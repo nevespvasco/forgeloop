@@ -56,6 +56,15 @@ export function ContextInspector({ projectPath, context }: Props) {
       >
         <span style={{ width: `${ratio * 100}%` }} />
       </div>
+      {data.sensitive?.length ? (
+        <div className="callout callout--warning" role="alert">
+          <Icon name="lock" size={16} />
+          <div className="callout__body">
+            <div className="callout__title">Credentials may be sent to the model</div>
+            These included files look like they hold secrets: <code>{data.sensitive.join(' ')}</code>. Remove them from the include list, or ignore them again.
+          </div>
+        </div>
+      ) : null}
       {data.truncated ? (
         <div className="callout callout--warning">
           <Icon name="alert" size={16} />

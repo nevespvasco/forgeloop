@@ -399,9 +399,19 @@ export function mockTree(projectPath: string): TreeNode {
       file('CHANGELOG.md', 1300),
       file('package.json', 980),
       dir('public', [file('public/logo.png', 18400)]),
-      file('tsconfig.json', 420)
+      file('tsconfig.json', 420),
+      file('.env', 310),
+      file('.env.example', 140),
+      dir('vendor', [file('vendor/acme-sdk.js', 22800)])
     ]
   }
+}
+
+/** The tree without what an ignore rule removes (directories are dropped whole, like the real walk does). */
+export function pruneTree(node: TreeNode, ignored?: (rel: string, name: string, isDir: boolean) => string | undefined): TreeNode {
+  if (!ignored) return node
+  const keep = (child: TreeNode): boolean => !ignored(child.path, child.name, child.type === 'dir')
+  return { ...node, children: (node.children ?? []).filter(keep).map((child) => (child.type === 'dir' ? pruneTree(child, ignored) : child)) }
 }
 
 export function flattenTree(node: TreeNode): TreeNode[] {

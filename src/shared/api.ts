@@ -184,7 +184,8 @@ export interface FactoryApi {
 
   project: {
     pickDirectory(): Promise<string | null>
-    tree(projectPath: string, depth?: number): Promise<TreeNode>
+    /** `scope` is the factory's own switches (`disabledDefaults`), so the tree shows what its context can see. */
+    tree(projectPath: string, depth?: number, scope?: Pick<ContextConfig, 'disabledDefaults'>): Promise<TreeNode>
     /** Renders the `{{files}}` block exactly as the engine would, for the context inspector. */
     previewContext(projectPath: string, context: ContextConfig): Promise<ContextPreview>
     openInFileManager(path: string): Promise<void>

@@ -1,0 +1,56 @@
+import { BUILTIN_CONTEXT_IGNORE, isSecretPattern, missingSecretPatterns } from '@shared/context-defaults'
+import { Badge } from '@/components/Badge'
+import { Button } from '@/components/Button'
+import { ErrorState } from '@/components/EmptyState'
+import { Icon } from '@/components/Icon'
+import { SkeletonBlock } from '@/components/Skeleton'
+import { PatternList } from '@/features/factories/PatternList'
+import { useCatalog } from '@/state/catalog'
+import { saveSettings } from '@/state/theme'
+
+/** The app-wide ignore list for the factory context. A factory can switch single entries off on its own Context tab. */
+export function ContextSection() {
+  const { data: settings, state, error } = useCatalog((s) => s.settings)
+  const loadSettings = useCatalog((s) => s.loadSettings)
+
+  if (state === 'error' && !settings) return <ErrorState title="Could not load settings" message={error ?? 'Unknown error'} onRetry={() => void loadSettings()} />
+  if (!settings) return <SkeletonBlock rows={5} label="Loading settings" />
+
+  const list = settings.contextIgnore ?? BUILTIN_CONTEXT_IGNORE
+  const customised = settings.contextIgnore !== undefined
+  const exposed = missingSecretPatterns(list)
+
+  return (
+    <div className="settings-general stack">
+      <section className="card" aria-labelledby="ignore-heading">
+        <h2 id="ignore-heading" className="design__heading">Files ignored by default</h2>
+        <p className="muted">
+          Files and folders that never go into <code>{'{{files}}'}</code> or the file tree, in every factory. A factory can switch single entries off on its Context tab, and add its own excludes there.
+        </p>
+        {exposed.length > 0 ? (
+          <div className="callout callout--warning" role="status">
+            <Icon name="alert" size={16} />
+            <div className="callout__body">
+              These credential patterns are not ignored: <code>{exposed.join(' ')}</code>. A matching file that a factory includes is sent to the model.
+            </div>
+          </div>
+        ) : null}
+        <PatternList
+          label="Ignored"
+          patterns={list}
+          placeholder="*.log, tmp/, !keep.log"
+          onChange={(contextIgnore) => void saveSettings({ contextIgnore })}
+          decorate={(pattern) => (isSecretPattern(pattern) ? <Badge tone="warning" icon="lock" title="Usually holds credentials">secret</Badge> : null)}
+        />
+        <p className="field__hint">
+          <code>*</code> <code>**</code> <code>?</code> are wildcards, a trailing <code>/</code> matches folders only, and a leading <code>!</code> keeps what another entry in this list would ignore.
+          Binary files (images, archives, fonts, media, compiled code) are always skipped.
+        </p>
+        <div className="row">
+          <Button variant="ghost" disabled={!customised} onClick={() => void saveSettings({ contextIgnore: undefined })}>Reset to built-in defaults</Button>
+          {customised ? null : <span className="faint">Using the built-in list, which picks up additions in new versions.</span>}
+        </div>
+      </section>
+    </div>
+  )
+}

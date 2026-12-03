@@ -1,3 +1,4 @@
+import { stripSecretDefaults } from '@shared/context-defaults'
 import { CustomTemplateSchema, newId, type CustomTemplate, type CustomTemplatePatch, type Factory, type FactoryTemplate } from '@shared/domain'
 
 /**
@@ -13,7 +14,8 @@ export function customTemplateFromFactory(factory: Factory, details: CustomTempl
     description: details.description ?? factory.description,
     category: details.category ?? 'build',
     inputHint: factory.inputHint,
-    context,
+    // A template is shared and reused: it never carries a switch that lets credential files into a prompt.
+    context: { ...context, ...(context.disabledDefaults ? { disabledDefaults: stripSecretDefaults(context.disabledDefaults) } : {}) },
     steps: structuredClone(factory.steps),
     skills: factory.skills,
     createdAt: now,

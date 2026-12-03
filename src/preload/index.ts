@@ -73,7 +73,7 @@ const api: FactoryApi = {
   },
   project: {
     pickDirectory: () => call('project.pickDirectory'),
-    tree: (projectPath, depth) => call('project.tree', projectPath, depth),
+    tree: (projectPath, depth, scope) => call('project.tree', projectPath, depth, scope),
     previewContext: (projectPath, context) => call('project.previewContext', projectPath, context),
     openInFileManager: (path) => call('project.openInFileManager', path),
     readFile: (projectPath, file) => call('project.readFile', projectPath, file)

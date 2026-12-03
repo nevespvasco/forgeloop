@@ -2,7 +2,7 @@
 // model server and drives the real UI. Run with `npm run e2e` (needs a display or xvfb-run).
 import { createServer } from 'node:http'
 import { existsSync } from 'node:fs'
-import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -165,6 +165,30 @@ try {
   const read = await api('project.readFile', project, 'src/greet.ts')
   if (!read.exists || !read.content.includes('greet')) throw new Error('readFile failed')
   log(`git status/commit/readFile ok (${commit.sha})`)
+
+  // 6a'. Context ignore defaults (ADR-0030): credential files are skipped, a factory can switch that off, and the preview says so.
+  await writeFile(join(project, '.env'), 'TOKEN=e2e-secret\n')
+  await mkdir(join(project, 'vendor'), { recursive: true })
+  await writeFile(join(project, 'vendor/lib.js'), 'vendored\n')
+  try {
+    const names = (tree) => (tree.children ?? []).map((c) => c.name)
+    if (names(await api('project.tree', project, 2)).some((n) => n === '.env' || n === 'vendor')) throw new Error('the tree shows ignored entries')
+    const base = { include: ['**'], exclude: [], maxBytes: 60_000, includeTree: false }
+    const hidden = await api('project.previewContext', project, base)
+    if (hidden.files.includes('.env') || hidden.text.includes('e2e-secret') || hidden.sensitive) throw new Error(`a credential file reached the context: ${JSON.stringify(hidden.files)}`)
+    const allowed = await api('project.previewContext', project, { ...base, disabledDefaults: ['.env', 'vendor/'] })
+    if (!allowed.files.includes('.env') || !allowed.files.includes('vendor/lib.js') || !allowed.sensitive?.includes('.env')) throw new Error(`switching defaults off failed: ${JSON.stringify(allowed)}`)
+    if (!names(await api('project.tree', project, 2, { disabledDefaults: ['vendor/'] })).includes('vendor')) throw new Error('the tree ignores the factory switch')
+    await api('settings.set', { contextIgnore: ['vendor/'] })
+    const custom = await api('project.previewContext', project, base)
+    if (custom.files.includes('vendor/lib.js') || !custom.files.includes('.env')) throw new Error('the app-wide list is not applied')
+    await api('settings.set', { contextIgnore: undefined })
+    if ((await api('settings.get')).contextIgnore !== undefined) throw new Error('reset to the built-in list failed')
+    log('context ignore defaults: credentials skipped, factory switch, app-wide list and reset')
+  } finally {
+    await rm(join(project, '.env'), { force: true })
+    await rm(join(project, 'vendor'), { recursive: true, force: true })
+  }
 
   // 6b. Search finds the finished run.
   const hits = await api('runs.search', 'greeting')

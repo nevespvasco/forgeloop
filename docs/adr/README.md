@@ -37,3 +37,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0027](0027-custom-templates-from-factories.md) | Custom templates: saved from a factory, never carrying trust, schedule, budget or project | Accepted |
 | [0028](0028-daily-limits-per-provider-and-forecast.md) | Daily limits per provider and in tokens, with a forecast from recent runs before each run | Accepted |
 | [0029](0029-recommended-models-across-provider-families.md) | Recommended models fit each step kind across all ready providers; shipped providers are added, not always listed | Accepted |
+| [0030](0030-context-ignore-defaults.md) | Context ignore defaults are user-editable, and credential files are defaults | Accepted |

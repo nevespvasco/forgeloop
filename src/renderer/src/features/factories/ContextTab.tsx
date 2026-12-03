@@ -6,6 +6,7 @@ import { errorMessage } from '@/lib/errors'
 import { formatBytes } from '@/lib/format'
 import { toast } from '@/state/toasts'
 import { ContextInspector } from './ContextInspector'
+import { DefaultIgnores } from './DefaultIgnores'
 import { FileTree } from './FileTree'
 import { GitPanel } from './GitPanel'
 import { PatternList } from './PatternList'
@@ -62,6 +63,7 @@ export function ContextTab({ draft }: { draft: FactoryDraft }) {
             <h2 id="rules-heading" className="design__heading">What goes into <code>{'{{files}}'}</code></h2>
             <PatternList label="Include" patterns={context.include} placeholder="src/**/*.ts, README.md, docs" onChange={(include) => setContext({ include })} />
             <PatternList label="Exclude" patterns={context.exclude} placeholder="**/*.test.ts, dist" onChange={(exclude) => setContext({ exclude })} />
+            <DefaultIgnores disabled={context.disabledDefaults ?? []} onChange={(disabledDefaults) => setContext({ disabledDefaults })} />
             <Field label="Size limit (bytes)" hint={`Currently ${formatBytes(context.maxBytes)}. Larger limits cost more tokens.`}>
               {(id) => <NumberField id={id} min={1024} max={2_000_000} step={1024} value={context.maxBytes} onCommit={(maxBytes) => setContext({ maxBytes })} />}
             </Field>
@@ -74,7 +76,7 @@ export function ContextTab({ draft }: { draft: FactoryDraft }) {
             <h2 id="tree-heading" className="design__heading">Project files</h2>
             <p className="muted">Click a file or folder to add it to, or remove it from, the include list.</p>
             {projectPath ? (
-              <div className="context__tree"><FileTree projectPath={projectPath} include={context.include} onToggle={toggleInclude} /></div>
+              <div className="context__tree"><FileTree projectPath={projectPath} include={context.include} disabledDefaults={context.disabledDefaults} onToggle={toggleInclude} /></div>
             ) : (
               <p className="faint">Choose a project folder to browse its files.</p>
             )}

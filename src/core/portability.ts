@@ -1,4 +1,5 @@
 import { FactoryExportSchema, FactorySchema, SCHEMA_VERSION, WORKFLOW_FORMAT, newId, type Factory, type FactoryExport } from '@shared/domain'
+import { stripSecretDefaults } from '@shared/context-defaults'
 import { cleanKindModels } from '@shared/model-strategy'
 import { AppError } from './errors'
 
@@ -76,7 +77,12 @@ function rekey(factory: Factory, options: ImportOptions): Factory {
     pinned: false,
     providerId: providerUnknown ? undefined : factory.providerId,
     model: providerUnknown ? undefined : factory.model,
-    context: { ...factory.context, projectPath: undefined },
+    // A file someone else wrote must not let credential files into the prompt; the user can switch those on here.
+    context: {
+      ...factory.context,
+      projectPath: undefined,
+      ...(factory.context.disabledDefaults ? { disabledDefaults: stripSecretDefaults(factory.context.disabledDefaults) } : {})
+    },
     steps: scrubStepProviders(factory.steps, known),
     kindModels,
     // An imported file is untrusted: its commands must ask first and it must never start running by itself.

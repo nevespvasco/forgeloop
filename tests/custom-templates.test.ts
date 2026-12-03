@@ -102,6 +102,20 @@ describe('custom templates', () => {
     await expect(h.api.templates.saveFromFactory('missing')).rejects.toThrow(/not found/i)
   })
 
+  it('never carries a switch that lets credential files into a prompt', () => {
+    const now = Date.now()
+    const template = customTemplateFromFactory(
+      {
+        id: 'f', name: 'F', description: '', inputHint: '', createdAt: now, updatedAt: now, pinned: false,
+        context: { include: [], exclude: [], disabledDefaults: ['.env', 'vendor/'], maxBytes: 60_000, includeTree: true },
+        steps: []
+      },
+      {},
+      now
+    )
+    expect(template.context?.disabledDefaults).toEqual(['vendor/'])
+  })
+
   it('keeps command steps as literal text', () => {
     const now = Date.now()
     const template = customTemplateFromFactory(

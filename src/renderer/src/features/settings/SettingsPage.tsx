@@ -4,6 +4,7 @@ import { useDocumentTitle } from '@/lib/hooks'
 import { navigate, type SettingsSection } from '@/lib/router'
 import { summarizeChecks, useDoctor } from '@/state/doctor'
 import { AboutSection } from './AboutSection'
+import { ContextSection } from './ContextSection'
 import { GeneralSection } from './GeneralSection'
 import { IntegrationsSection } from './IntegrationsSection'
 import { ModelsSection } from './ModelsSection'
@@ -21,13 +22,14 @@ export function SettingsPage({ section = 'providers' }: { section?: SettingsSect
     { id: 'models', label: 'Models' },
     { id: 'integrations', label: 'Integrations' },
     { id: 'general', label: 'General' },
+    { id: 'context', label: 'Context' },
     { id: 'skills', label: 'Skills' },
     { id: 'setup', label: 'Setup', badge: problems || undefined },
     { id: 'about', label: 'About' }
   ]
   return (
     <div className="page">
-      <PageHeader title="Settings" subtitle="AI backends, which model each step kind uses, GitHub and Notion, appearance, setup and storage.">
+      <PageHeader title="Settings" subtitle="AI backends, which model each step kind uses, GitHub and Notion, appearance, what files reach the model, setup and storage.">
         <div className="settings__tabs">
           <Tabs<SettingsSection>
             label="Settings sections"
@@ -43,6 +45,7 @@ export function SettingsPage({ section = 'providers' }: { section?: SettingsSect
         {section === 'models' ? <ModelsSection /> : null}
         {section === 'integrations' ? <IntegrationsSection /> : null}
         {section === 'general' ? <GeneralSection /> : null}
+        {section === 'context' ? <ContextSection /> : null}
         {section === 'skills' ? <SkillsSection /> : null}
         {section === 'setup' ? <SetupSection /> : null}
         {section === 'about' ? <AboutSection /> : null}

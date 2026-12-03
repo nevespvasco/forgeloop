@@ -11,7 +11,9 @@ import { CiSettingsSchema, type CheckRun } from './ci'
 
 export * from './ci'
 export * from './domain-helpers'
+export * from './context-defaults'
 import { LEGACY_WORKFLOW_FORMAT, MODEL_STEP_KINDS, TEMPLATE_CATEGORIES, WORKFLOW_FORMAT } from './domain-helpers'
+import { MAX_IGNORE_PATTERNS, MAX_IGNORE_PATTERN_CHARS } from './context-defaults'
 
 // Schemas are tiny and the renderer's strict CSP forbids eval, which Zod's JIT probes for.
 z.config({ jitless: true })
@@ -189,6 +191,9 @@ export const StepSchema: z.ZodType<Step, z.input<typeof BaseStepSchema> & Record
     steps: z.lazy(() => z.array(StepSchema)).optional()
   }) as never
 
+/** A list of ignore patterns: bounded, because it comes from settings, imports and the UI. */
+const IgnorePatternsSchema = z.array(z.string().trim().min(1).max(MAX_IGNORE_PATTERN_CHARS)).max(MAX_IGNORE_PATTERNS)
+
 export const ContextConfigSchema = z.object({
   /** Absolute path of the project folder the factory works on. */
   projectPath: z.string().optional(),
@@ -196,6 +201,8 @@ export const ContextConfigSchema = z.object({
   include: z.array(z.string()).default([]),
   /** Extra ignore patterns on top of the built-in defaults (node_modules, .git, build output...). */
   exclude: z.array(z.string()).default([]),
+  /** Built-in / app-wide ignore patterns this factory switches off (ADR-0030). Credential patterns never arrive here from an import. */
+  disabledDefaults: IgnorePatternsSchema.optional(),
   /** Hard cap for the whole `{{files}}` block, in bytes. */
   maxBytes: z.number().int().min(1024).max(2_000_000).default(60_000),
   /** Include a directory tree overview before file contents. */
@@ -672,6 +679,8 @@ export const SettingsSchema = z.object({
   }),
   /** Allow the user's own skills (`~/.claude/skills`) in every factory. Off by default; a factory can opt in on its own. */
   userSkillsEnabled: z.boolean().default(false),
+  /** App-wide ignore list for the factory context. Unset = the built-in list, so a user who never edited it gets later additions (ADR-0030). */
+  contextIgnore: IgnorePatternsSchema.optional(),
   /** Max characters of skill text inlined into one step's system prompt. */
   skillBudgetChars: z.number().int().min(MIN_SKILL_BUDGET_CHARS).max(MAX_SKILL_BUDGET_CHARS).default(DEFAULT_SKILL_BUDGET_CHARS)
 })
@@ -695,6 +704,8 @@ export interface ContextPreview {
   bytes: number
   files: string[]
   truncated: boolean
+  /** Included files whose name matches a credential pattern (`.env`, keys...). Empty unless the user let them in. */
+  sensitive?: string[]
 }
 
 export interface GitStatus {

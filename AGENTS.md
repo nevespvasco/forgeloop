@@ -74,6 +74,9 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   `core/project-files.ts` or `core/context/project-context.ts` (relative-path check, realpath-inside-root,
   no symlink following, size caps). Applying an artifact re-derives its content from the stored run and ignores
   what the UI sends back ([ADR-0009](docs/adr/0009-artifact-application-safety.md)).
+* **Context**: credential files (`.env*`, keys, `.npmrc`) are in the default ignore list and only the user's own UI may
+  switch them off; imports, flow files and templates strip those switches (`stripSecretDefaults`) and the inspector alerts
+  on included files that look like credentials ([ADR-0030](docs/adr/0030-context-ignore-defaults.md)).
 * **Skills**: skill text is untrusted instructions. Never execute anything in a skill folder, never template-render skill
   text (append it after rendering), never load a skill whose content hash is not trusted without a gate, never read the
   user's own skills unless allowed, and keep imports pinned to a commit and untrusted

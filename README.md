@@ -145,6 +145,8 @@ without FUSE but unpacks the app on every start (about one second slower to open
    it and you see exactly what the steps will receive as `{{files}}`. Without one, `{{files}}` steps and command steps
    fail, `{{diff}}` is empty and proposed files cannot be applied; choose **Skip for now** if the factory does not need
    your code, and set it later on the **Context** tab (next to **Run**).
+   Files that never reach the model (dependency and build folders, lockfiles, binaries and credential files such as
+   `.env`) are listed in **Settings → Context**; a factory can switch single entries off on its Context tab.
    To reuse a workflow you built, open its actions menu and choose **Save as template…**. It then shows up under
    **Your templates** on the Templates page, where you can edit its name, description and group or delete it.
    A template keeps the steps, prompts and context settings. It does not keep the project folder, command trust, the

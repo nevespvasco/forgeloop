@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Button, IconButton } from '@/components/Button'
 
 interface Props {
@@ -6,10 +6,12 @@ interface Props {
   patterns: readonly string[]
   placeholder: string
   onChange(patterns: string[]): void
+  /** Extra content after a pattern, such as a badge. */
+  decorate?(pattern: string): ReactNode
 }
 
 /** Editable list of path patterns (files, folders or simple globs). */
-export function PatternList({ label, patterns, placeholder, onChange }: Props) {
+export function PatternList({ label, patterns, placeholder, onChange, decorate }: Props) {
   const [draft, setDraft] = useState('')
 
   const add = (): void => {
@@ -26,6 +28,7 @@ export function PatternList({ label, patterns, placeholder, onChange }: Props) {
           {patterns.map((pattern) => (
             <li key={pattern} className="pattern-list__item">
               <code className="truncate">{pattern}</code>
+              {decorate?.(pattern)}
               <IconButton icon="x" size="sm" label={`Remove ${pattern}`} onClick={() => onChange(patterns.filter((p) => p !== pattern))} />
             </li>
           ))}

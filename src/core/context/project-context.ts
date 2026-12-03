@@ -1,18 +1,11 @@
 import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import type { ContextConfig, ContextPreview, TreeNode } from '@shared/domain'
+import { effectiveIgnore } from '@shared/context-defaults'
+import { compileIgnore, contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { languageFromPath } from '@shared/paths'
 import { AppError } from '../errors'
 
-export const DEFAULT_IGNORED_DIRS = new Set([
-  'node_modules', '.git', '.hg', '.svn', 'dist', 'build', 'out', 'target', '.next', '.nuxt',
-  '.svelte-kit', '.turbo', '.cache', '.venv', 'venv', '__pycache__', '.pytest_cache', '.mypy_cache',
-  'coverage', '.idea', '.gradle', 'vendor', 'Pods', '.terraform'
-])
-const IGNORED_FILES = new Set([
-  'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb', 'Cargo.lock', 'poetry.lock',
-  'composer.lock', 'Gemfile.lock', '.DS_Store'
-])
 const BINARY_EXT = new Set([
   'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'icns', 'pdf', 'zip', 'gz', 'tgz', 'tar', 'bz2', '7z',
   'woff', 'woff2', 'ttf', 'otf', 'eot', 'mp3', 'mp4', 'mov', 'wav', 'class', 'jar', 'so', 'dylib',
@@ -21,24 +14,7 @@ const BINARY_EXT = new Set([
 const MAX_FILE_BYTES = 256 * 1024
 const MAX_WALK_ENTRIES = 20_000
 
-/** Convert a simple glob (`*`, `**`, `?`) to a RegExp that matches `/`-separated relative paths. */
-export function globToRegExp(glob: string): RegExp {
-  let pattern = ''
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i] as string
-    if (c === '*') {
-      if (glob[i + 1] === '*') {
-        i++
-        if (glob[i + 1] === '/') {
-          i++
-          pattern += '(?:.*/)?'
-        } else pattern += '.*'
-      } else pattern += '[^/]*'
-    } else if (c === '?') pattern += '[^/]'
-    else pattern += c.replace(/[.+^${}()|[\]\\]/g, '\\$&')
-  }
-  return new RegExp(`^${pattern}$`)
-}
+export { globToRegExp }
 
 const hasGlob = (s: string) => /[*?]/.test(s)
 
@@ -58,7 +34,7 @@ async function resolveRoot(projectPath: string): Promise<string> {
   }
 }
 
-async function walk(root: string, exclude: RegExp[]): Promise<{ files: WalkedFile[]; dirs: string[] }> {
+async function walk(root: string, ignored: IgnoreMatcher): Promise<{ files: WalkedFile[]; dirs: string[] }> {
   const files: WalkedFile[] = []
   const dirs: string[] = []
   let count = 0
@@ -68,14 +44,13 @@ async function walk(root: string, exclude: RegExp[]): Promise<{ files: WalkedFil
     for (const entry of entries) {
       if (++count > MAX_WALK_ENTRIES) return
       const childRel = rel ? `${rel}/${entry.name}` : entry.name
-      if (exclude.some((re) => re.test(childRel) || re.test(entry.name))) continue
       if (entry.isSymbolicLink()) continue // never follow links out of the project
       if (entry.isDirectory()) {
-        if (DEFAULT_IGNORED_DIRS.has(entry.name)) continue
+        if (ignored(childRel, entry.name, true)) continue
         dirs.push(childRel)
         await visit(join(abs, entry.name), childRel)
       } else if (entry.isFile()) {
-        if (IGNORED_FILES.has(entry.name)) continue
+        if (ignored(childRel, entry.name, false)) continue
         const ext = entry.name.split('.').pop() ?? ''
         if (BINARY_EXT.has(ext)) continue
         const stat = await lstat(join(abs, entry.name)).catch(() => null)
@@ -124,10 +99,14 @@ function fenceFor(content: string): string {
  * Build the `{{files}}` block: a directory tree overview followed by selected files, capped at
  * `maxBytes`. Used by the engine and by the UI context inspector so both see the same thing.
  */
-export async function buildProjectContext(projectPath: string, config: ContextConfig): Promise<ContextPreview> {
+export async function buildProjectContext(
+  projectPath: string,
+  config: ContextConfig,
+  /** The app-wide ignore list from Settings; the built-in one when undefined. */
+  appIgnore?: readonly string[]
+): Promise<ContextPreview> {
   const root = await resolveRoot(projectPath)
-  const exclude = config.exclude.map((p) => globToRegExp(p.replace(/\/+$/, '')))
-  const { files, dirs } = await walk(root, exclude)
+  const { files, dirs } = await walk(root, contextIgnore(config, appIgnore))
 
   const selected: WalkedFile[] = []
   const seen = new Set<string>()
@@ -177,12 +156,19 @@ export async function buildProjectContext(projectPath: string, config: ContextCo
     }
   }
   if (selected.length > included.length) truncated = true
-  return { text: parts.join(''), bytes, files: included, truncated }
+  const sensitive = included.filter((rel) => isSecretFile(rel, basename(rel), false))
+  return { text: parts.join(''), bytes, files: included, truncated, ...(sensitive.length ? { sensitive } : {}) }
 }
 
 /** Directory listing for the UI file picker (default ignores applied, depth-limited). */
-export async function listTree(projectPath: string, depth = 3): Promise<TreeNode> {
+export async function listTree(
+  projectPath: string,
+  depth = 3,
+  scope: Pick<ContextConfig, 'disabledDefaults'> = {},
+  appIgnore?: readonly string[]
+): Promise<TreeNode> {
   const root = await resolveRoot(projectPath)
+  const ignored = compileIgnore(effectiveIgnore(appIgnore, scope.disabledDefaults))
   const build = async (abs: string, level: number): Promise<TreeNode[]> => {
     const entries = await readdir(abs, { withFileTypes: true }).catch(() => [])
     entries.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
@@ -191,14 +177,14 @@ export async function listTree(projectPath: string, depth = 3): Promise<TreeNode
       if (entry.isSymbolicLink()) continue
       const path = relative(root, join(abs, entry.name)).split(sep).join('/')
       if (entry.isDirectory()) {
-        if (DEFAULT_IGNORED_DIRS.has(entry.name)) continue
+        if (ignored(path, entry.name, true)) continue
         nodes.push({
           name: entry.name,
           path,
           type: 'dir',
           children: level < depth ? await build(join(abs, entry.name), level + 1) : []
         })
-      } else if (entry.isFile() && !IGNORED_FILES.has(entry.name)) {
+      } else if (entry.isFile() && !ignored(path, entry.name, false)) {
         const stat = await lstat(join(abs, entry.name)).catch(() => null)
         nodes.push({ name: entry.name, path, type: 'file', size: stat?.size })
       }

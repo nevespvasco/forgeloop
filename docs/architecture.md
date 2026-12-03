@@ -240,7 +240,10 @@ Most OpenAI-style services need no code at all: add a custom *OpenAI-compatible*
 ## 8. Project awareness and file safety
 
 * `{{files}}` = directory tree + selected files, capped at a byte budget, skipping dependency/build folders,
-  lockfiles and binaries, never following symlinks, and re-checking `realpath` before each read.
+  lockfiles, credential files (`.env*`, keys) and binaries, never following symlinks, and re-checking `realpath` before
+  each read. The skipped names are an editable ignore list: the app-wide one in Settings → Context, minus the entries a
+  factory switched off, plus the factory's own `exclude` ([ADR-0030](adr/0030-context-ignore-defaults.md)). The inspector
+  alerts when an included file looks like it holds credentials.
 * **`project.readFile`** (for diffs) applies the same rules to reading: plain relative path, the parent's
   `realpath` must stay inside the root, symbolic links are refused (and the file is opened with `O_NOFOLLOW`),
   1 MB cap with a `truncated` flag, and a NUL byte in the first 8 KB means `binary` with no content.

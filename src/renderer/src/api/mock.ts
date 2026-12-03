@@ -1,11 +1,12 @@
 import type { FactoryApi } from '@shared/api'
 import { SCHEMA_VERSION, WORKFLOW_FORMAT, newId, priceFor } from '@shared/domain-helpers'
-import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type DoctorCheck, type Factory, type FactoryTemplate, type FileContent, type GitStatus, type IntegrationKind, type IntegrationStatus, type KindModels, type ModelChoice, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
+import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DoctorCheck, type Factory, type FactoryTemplate, type FileContent, type GitStatus, type IntegrationKind, type IntegrationStatus, type KindModels, type ModelChoice, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
+import { contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { workItemKey } from '@shared/work'
 import { ESTIMATE_SAMPLE, checkDailyLimits, estimateNextRun, plannedProviders, spendReport, type SpendForecast, type SpendReport } from '@shared/spend'
 import { apiUrlProblem } from '../lib/work'
 import { nextRunTime } from '../lib/schedule'
-import { flattenTree, MOCK_BINARY_FILES, MOCK_PROJECT_PATH, MOCK_TEMPLATES, mockFileContent, mockTree, seedFactories, seedMemory, seedProviders } from './mockData'
+import { flattenTree, MOCK_BINARY_FILES, MOCK_PROJECT_PATH, MOCK_TEMPLATES, mockFileContent, mockTree, pruneTree, seedFactories, seedMemory, seedProviders } from './mockData'
 import { createMockCi } from './mockCi'
 import { MockRunEngine } from './mockRunner'
 import { detailFrom, MOCK_NOTION_DATABASE_ID, MOCK_NOTION_PARENT_ID, seedWork, syntheticSeed } from './mockWork'
@@ -126,10 +127,14 @@ export function createMockApi(): FactoryApi {
   const gitDisabled = new URLSearchParams(window.location.search).get('git') === 'none'
   const git = { branch: 'main', head: '3f9a2c1', branches: new Set(['main', 'develop']), changes: MOCK_GIT_CHANGES.map((c) => ({ ...c })) }
 
-  const treeFiles = (): string[] =>
-    flattenTree(mockTree(MOCK_PROJECT_PATH))
+  const treeFiles = (ignored?: IgnoreMatcher): string[] =>
+    flattenTree(pruneTree(mockTree(MOCK_PROJECT_PATH), ignored))
       .filter((n) => n.type === 'file')
       .map((n) => n.path)
+
+  /** The real matcher over the mock tree, so the mock honours the app list, a factory's switches and its excludes like the app does. */
+  const ignoreFor = (scope: Partial<Pick<ContextConfig, 'exclude' | 'disabledDefaults'>> = {}): IgnoreMatcher =>
+    contextIgnore({ exclude: scope.exclude ?? [], disabledDefaults: scope.disabledDefaults }, settings.contextIgnore)
 
   const mockSkills = createMockSkills(() => settings)
   const engine = new MockRunEngine({
@@ -705,15 +710,22 @@ export function createMockApi(): FactoryApi {
 
     project: {
       pickDirectory: () => latency(MOCK_PROJECT_PATH, 250),
-      tree: (projectPath) => latency(mockTree(projectPath), 200),
+      // The mock tree ignores `depth`; it only applies the ignore rules.
+      tree: (projectPath, _depth, scope) => latency(pruneTree(mockTree(projectPath), ignoreFor({ disabledDefaults: scope?.disabledDefaults })), 200),
       previewContext: (_projectPath, context) => {
-        const files = treeFiles().filter((file) => context.include.some((pattern) => file === pattern || file.startsWith(`${pattern.replace(/\/$/, '')}/`)))
+        const ignored = ignoreFor(context)
+        const matches = (file: string, raw: string): boolean => {
+          const pattern = raw.trim().replace(/^\.\//, '').replace(/\/+$/, '')
+          return /[*?]/.test(pattern) ? globToRegExp(pattern).test(file) : file === pattern || file.startsWith(`${pattern}/`)
+        }
+        const files = treeFiles(ignored).filter((file) => context.include.some((pattern) => matches(file, pattern)))
+        const sensitive = files.filter((file) => isSecretFile(file, file.slice(file.lastIndexOf('/') + 1), false))
         const blocks = files.map((file) => `=== ${file} ===\n${`// ${file}\nexport const placeholder = true\n`.repeat(6)}`)
         const tree = context.includeTree ? `Project tree:\n${treeFiles().map((f) => `  ${f}`).join('\n')}\n\n` : ''
         let text = tree + blocks.join('\n')
         const truncated = text.length > context.maxBytes
         if (truncated) text = text.slice(0, context.maxBytes)
-        return latency({ text, bytes: text.length, files, truncated }, 250)
+        return latency({ text, bytes: text.length, files, truncated, ...(sensitive.length ? { sensitive } : {}) }, 250)
       },
       openInFileManager: () => latency(undefined),
       readFile: (_projectPath, file) => {

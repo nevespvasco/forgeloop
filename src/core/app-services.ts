@@ -133,7 +133,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     buildFiles: async (factory) => {
       const projectPath = factory.context.projectPath
       if (!projectPath) throw new AppError('This factory uses {{files}} but has no project folder. Choose one on the Context tab.', 'config')
-      return (await buildProjectContext(projectPath, factory.context)).text
+      return (await buildProjectContext(projectPath, factory.context, (await settings.get()).contextIgnore)).text
     },
     buildDiff: (factory) => buildDiffBlock(factory.context.projectPath),
     buildItem: (origin) => integrations.itemText(origin),
@@ -427,7 +427,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         let overview = ''
         if (request.projectPath) {
           overview = (
-            await buildProjectContext(request.projectPath, { include: [], exclude: [], maxBytes: 8000, includeTree: true })
+            await buildProjectContext(request.projectPath, { include: [], exclude: [], maxBytes: 8000, includeTree: true }, (await settings.get()).contextIgnore)
           ).text
         }
         const controller = new AbortController()
@@ -448,8 +448,12 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
 
     project: {
       pickDirectory: () => host.chooseDirectory(),
-      tree: (projectPath, depth) => listTree(projectPath, depth),
-      previewContext: (projectPath, context) => buildProjectContext(projectPath, context),
+      async tree(projectPath, depth, scope) {
+        return listTree(projectPath, depth, scope ?? {}, (await settings.get()).contextIgnore)
+      },
+      async previewContext(projectPath, context) {
+        return buildProjectContext(projectPath, context, (await settings.get()).contextIgnore)
+      },
       openInFileManager: (path) => host.revealInFileManager(path),
       readFile: (projectPath, file) => readProjectFile(projectPath, file)
     },

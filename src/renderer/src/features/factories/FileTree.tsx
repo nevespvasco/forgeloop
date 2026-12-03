@@ -10,6 +10,8 @@ import { useAsync } from '@/lib/hooks'
 interface Props {
   projectPath: string
   include: readonly string[]
+  /** The factory's switched-off defaults, so the tree shows what its context can see. */
+  disabledDefaults?: readonly string[]
   onToggle(path: string): void
 }
 
@@ -18,8 +20,9 @@ function coveredByAncestor(path: string, include: readonly string[]): boolean {
   return include.some((pattern) => !/[*?]/.test(pattern) && pattern !== path && path.startsWith(`${pattern.replace(/\/$/, '')}/`))
 }
 
-export function FileTree({ projectPath, include, onToggle }: Props) {
-  const { data: root, error, loading, reload } = useAsync(() => api.project.tree(projectPath, 4), [projectPath])
+export function FileTree({ projectPath, include, disabledDefaults, onToggle }: Props) {
+  const scopeKey = JSON.stringify(disabledDefaults ?? [])
+  const { data: root, error, loading, reload } = useAsync(() => api.project.tree(projectPath, 4, { disabledDefaults: disabledDefaults ? [...disabledDefaults] : undefined }), [projectPath, scopeKey])
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set())
 
   const toggleOpen = (path: string): void =>

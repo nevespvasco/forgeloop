@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **The files a factory never sends to the model are now visible and editable.** Settings → Context holds the app-wide
+  ignore list (add, remove, reset to the built-in one), and each factory's Context tab shows it as chips you can switch
+  off for that factory ([ADR-0030](docs/adr/0030-context-ignore-defaults.md)). Entries accept `*`, `**`, `?`, a trailing
+  `/` for folders and a leading `!` for an exception.
+
+### Security
+- **Credential files are ignored by default**: `.env` and `.env.*` (not `.env.example`), `.npmrc`, `.netrc`, `*.pem`,
+  `*.key`, `*.p12`, `*.pfx` and SSH private keys no longer reach a prompt through a broad include pattern. Switching one
+  off shows a warning, the context inspector alerts when an included file looks like a credential, and imported
+  workflows, project flow files and templates can never switch these off.
+
 ## [0.5.0] - 2026-12-03
 
 ### Added
