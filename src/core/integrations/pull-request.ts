@@ -1,0 +1,133 @@
+import { createHash } from 'node:crypto'
+import type { PullRequestOutcome, PullRequestPlan, Run, Step } from '@shared/domain'
+import { PR_TITLE_LIMIT, branchNameFor, itemLabel } from '@shared/workspace-helpers'
+import { REPO_PATTERN } from '@shared/ci-helpers'
+import { AppError } from '../errors'
+import { gitBranchExists, gitBranchTip, gitCommit, gitCommitsAhead, gitCreateBranch, gitPendingFiles, gitPush, gitRepoOfFolder } from '../git'
+import type { GithubClient } from './github'
+import { PR_BODY_LIMIT } from './pr-description-publish'
+
+/**
+ * Opening a pull request from a run (ADR-0033). `prepare` works out, from the run and the project folder, exactly what
+ * would be written; the user approves that plan; `open` checks that nothing moved since and then writes it. Neither
+ * function takes a branch, a repository, a file list or text from the renderer.
+ */
+
+export interface PullRequestDeps {
+  github: Pick<GithubClient, 'defaultBranch' | 'findOpenPr' | 'createPullRequest'>
+  /** Throws when GitHub is switched off or has no credential, with a message that says how to fix it. */
+  requireEnabled(): Promise<void>
+  /** Tests only: accept local paths as remotes. */
+  allowLocalRemote?: boolean
+}
+
+export interface PrepareInput {
+  run: Run
+  step: Step
+  title: string
+  body: string
+}
+
+const footer = (runId: string) => `\n\n_Opened by Forgeloop · run ${runId}_`
+
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 32)
+
+function projectOf(run: Run): string {
+  const path = run.factory.context.projectPath
+  if (!path) throw new AppError('Opening a pull request needs a project folder. Choose one on the Context tab.', 'config')
+  return path
+}
+
+export function createPullRequestService(deps: PullRequestDeps) {
+  const { github } = deps
+
+  async function prepare({ run, step, title: rawTitle, body: rawBody }: PrepareInput): Promise<PullRequestPlan> {
+    await deps.requireEnabled()
+    const projectPath = projectOf(run)
+    const config = step.pullRequest ?? { writer: 'template' as const, draft: true }
+
+    const title = rawTitle.replace(/\s+/g, ' ').trim().slice(0, PR_TITLE_LIMIT)
+    if (!title) throw new AppError('The pull request has no title. Give the step a title, or have the model start its answer with one.', 'invalid')
+    const text = rawBody.trim()
+    const room = PR_BODY_LIMIT - footer(run.id).length
+    const body = `${text.length > room ? `${text.slice(0, room - 40).trimEnd()}\n\n… (cut to fit a pull request description)` : text}${footer(run.id)}`
+
+    // The repository: the item the run started from, else wherever the project's own remote points.
+    const origin = run.origin?.ref
+    const fromFolder = await gitRepoOfFolder(projectPath, deps.allowLocalRemote)
+    const repo = origin?.source === 'github' ? origin.repo : fromFolder?.repo
+    if (!repo || !REPO_PATTERN.test(repo))
+      throw new AppError('Cannot tell which GitHub repository this is: the project has no remote that points at one.', 'config')
+
+    const base = config.base?.trim() || run.workspace?.base || (await github.defaultBranch(repo))
+    const pending = await gitPendingFiles(projectPath)
+
+    const explicit = config.branch?.trim()
+    if (explicit) {
+      if (!(await gitBranchExists(projectPath, explicit))) throw new AppError(`There is no local branch "${explicit}" to push.`, 'not-found')
+      if (explicit === base) throw new AppError(`"${explicit}" is the branch the pull request would merge into.`, 'invalid')
+      const ahead = await gitCommitsAhead(projectPath, base, explicit)
+      if (!ahead) throw new AppError(`"${explicit}" has no commits that "${base}" lacks, so there is nothing to open a pull request for.`, 'invalid')
+      return {
+        repo, head: explicit, base, title, body, draft: config.draft, files: [], commit: false, createBranch: false, commitsAhead: ahead,
+        digest: sha256(`${explicit}:${(await gitBranchTip(projectPath, explicit)) ?? ''}`)
+      }
+    }
+
+    const current = pending.branch
+    if (!current) throw new AppError('The project is not on a branch (detached HEAD), so there is no branch to open a pull request from.', 'invalid')
+    const onBase = current === base
+    const head = onBase
+      ? branchNameFor(run.factory.workspace?.branchPattern, { factory: run.factory.name, run: run.id, item: itemLabel(run.origin) })
+      : current
+    if (onBase && (await gitBranchExists(projectPath, head))) throw new AppError(`The branch "${head}" already exists. Pick another branch pattern or switch to it.`, 'invalid')
+    const ahead = await gitCommitsAhead(projectPath, base, current)
+    if (pending.files.length === 0 && !ahead)
+      throw new AppError('There is nothing to open a pull request for: the run changed no files and the branch has no new commits.', 'invalid')
+    return {
+      repo, head, base, title, body, draft: config.draft, files: pending.files, commit: pending.files.length > 0, createBranch: onBase,
+      ...(ahead !== undefined ? { commitsAhead: ahead } : {}), digest: pending.digest
+    }
+  }
+
+  async function open({ run, plan, signal }: { run: Run; plan: PullRequestPlan; signal: AbortSignal }): Promise<PullRequestOutcome> {
+    await deps.requireEnabled()
+    const projectPath = projectOf(run)
+    if (!REPO_PATTERN.test(plan.repo)) throw new AppError('That is not a valid repository name.', 'invalid')
+
+    // Nothing is written unless the folder is exactly as it was when the plan was approved.
+    const stale = new AppError('The project changed after the pull request was approved, so nothing was written. Run the step again.', 'invalid')
+    if (plan.commit || plan.createBranch) {
+      if ((await gitPendingFiles(projectPath)).digest !== plan.digest) throw stale
+    } else if (sha256(`${plan.head}:${(await gitBranchTip(projectPath, plan.head)) ?? ''}`) !== plan.digest) throw stale
+    signal.throwIfAborted()
+
+    if (plan.createBranch) await gitCreateBranch(projectPath, plan.head)
+    let commit: PullRequestOutcome['commit']
+    if (plan.commit) {
+      const files = plan.files.map((f) => f.path)
+      const { sha } = await gitCommit({ projectPath, message: plan.title, files })
+      commit = { sha, files, message: plan.title }
+    }
+    signal.throwIfAborted()
+
+    const pushed = await gitPush({
+      projectPath, branch: plan.head, repo: plan.repo,
+      requireCheckedOut: plan.commit || plan.createBranch,
+      ...(deps.allowLocalRemote ? { allowLocalRemote: true } : {})
+    })
+    signal.throwIfAborted()
+
+    const existing = await github.findOpenPr(plan.repo, plan.head)
+    const made = existing ?? (await github.createPullRequest(plan.repo, { title: plan.title, head: plan.head, base: plan.base, body: plan.body, draft: plan.draft }))
+    return {
+      ...(commit ? { commit } : {}),
+      push: { remote: pushed.remote, branch: pushed.branch, repo: plan.repo, sha: pushed.sha },
+      result: { number: made.number, url: made.url, existing: !!existing }
+    }
+  }
+
+  return { prepare, open }
+}
+
+export type PullRequestService = ReturnType<typeof createPullRequestService>

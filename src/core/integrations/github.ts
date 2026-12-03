@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import type { GithubSettings, WorkItem, WorkItemDetail, WorkItemRef, WorkReason } from '@shared/domain'
+import { REPO_PATTERN } from '@shared/ci-helpers'
 import { HeadShaSchema, PrRefSchema, summariseChecks, type CheckRun, type PrRef, type PrStatus } from '@shared/ci'
 import { parseAiSection } from '@shared/pr-description'
 import { z } from 'zod'
@@ -138,6 +139,9 @@ const PullState = z.object({
   base: z.object({ ref: z.string() }),
   head: z.object({ ref: z.string(), sha: z.string(), repo: z.object({ full_name: z.string() }).nullish() })
 })
+const CreatedPull = z.object({ number: z.number().int().positive().max(2_000_000_000), html_url: z.string() })
+const OpenPulls = z.array(z.object({ number: z.number().int().positive().max(2_000_000_000), html_url: z.string(), head: z.object({ ref: z.string() }) }))
+const RepoInfo = z.object({ default_branch: z.string().min(1).max(200) })
 const CheckRunOutput = z.object({ output: z.object({ title: z.string().nullish(), summary: z.string().nullish(), text: z.string().nullish() }).nullish() })
 const CombinedStatus = z.object({ state: z.string(), total_count: z.number().optional() })
 
@@ -544,6 +548,48 @@ export class GithubClient {
     const { http } = await this.http()
     const json = (await http.json({ method: 'PATCH', path: `${this.repoPath(ref.repo)}/pulls/${ref.number}`, json: { body } })) as { html_url?: unknown }
     return typeof json.html_url === 'string' ? (safeUrl(json.html_url) ?? undefined) : undefined
+  }
+
+  /* ------------------------- opening a pull request (ADR-0033) ------------------------ */
+
+  private checkedRepoPath(repo: string): string {
+    if (!REPO_PATTERN.test(repo)) throw new AppError('That is not a valid repository name.', 'invalid')
+    return this.repoPath(repo)
+  }
+
+  /** The branch pull requests target when nothing else was chosen. */
+  async defaultBranch(repo: string): Promise<string> {
+    const { http } = await this.http()
+    const parsed = RepoInfo.safeParse(await http.json({ path: this.checkedRepoPath(repo) }))
+    if (!parsed.success) throw new AppError('GitHub returned a repository in a shape Forgeloop does not understand.', 'bad-request')
+    return parsed.data.default_branch
+  }
+
+  /** The open pull request whose head is `branch` in the same repository, if there is one. */
+  async findOpenPr(repo: string, branch: string): Promise<{ number: number; url: string } | undefined> {
+    const { http } = await this.http()
+    const owner = repo.split('/')[0] as string
+    const path = `${this.checkedRepoPath(repo)}/pulls?state=open&per_page=5&head=${encodeURIComponent(`${owner}:${branch}`)}`
+    const parsed = OpenPulls.safeParse(await http.json({ path }))
+    if (!parsed.success) throw new AppError('GitHub returned pull requests in a shape Forgeloop does not understand.', 'bad-request')
+    const found = parsed.data.find((p) => p.head.ref === branch)
+    const url = found ? safeUrl(found.html_url) : null
+    return found && url ? { number: found.number, url } : undefined
+  }
+
+  /** Opens a pull request. The branch must already be pushed. Callers have previewed and confirmed everything in `input`. */
+  async createPullRequest(repo: string, input: { title: string; head: string; base: string; body: string; draft: boolean }): Promise<{ number: number; url: string }> {
+    const { http } = await this.http()
+    const parsed = CreatedPull.safeParse(
+      await http.json({
+        method: 'POST',
+        path: `${this.checkedRepoPath(repo)}/pulls`,
+        json: { title: input.title, head: input.head, base: input.base, body: input.body, draft: input.draft }
+      })
+    )
+    const url = parsed.success ? safeUrl(parsed.data.html_url) : null
+    if (!parsed.success || !url) throw new AppError('GitHub opened the pull request but answered in a shape Forgeloop does not understand.', 'bad-request')
+    return { number: parsed.data.number, url }
   }
 
   /**

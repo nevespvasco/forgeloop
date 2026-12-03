@@ -3,6 +3,7 @@ import type { StepRun } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { Icon } from '@/components/Icon'
+import { PullRequestPlanView } from './PullRequestPlanView'
 import { errorMessage } from '@/lib/errors'
 import type { ApprovalGate } from '@/lib/runReducer'
 import { MAX_STEP_RETRIES, retryLabel } from '@/lib/runs'
@@ -26,7 +27,11 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
   const [rejecting, setRejecting] = useState(false)
   const [busy, setBusy] = useState<Busy>()
   const isCommand = step.kind === 'command' && gate === 'before'
-  const changed = gate === 'after' && edited !== step.output
+  // A pull request is shown as the plan core worked out. What is written is that plan, so there is no text to edit here.
+  const plan = step.kind === 'pull-request' && gate === 'after' ? step.pullRequest?.plan : undefined
+  // Only a pull request a model wrote can be asked again; templates would give the same text.
+  const canRetry = !plan || !!step.providerId
+  const changed = !plan && gate === 'after' && edited !== step.output
   const retries = step.retries ?? 0
   const retriesLeft = MAX_STEP_RETRIES - retries
   const untrustedSkills = gate === 'before' ? (step.skills ?? []).filter((k) => !k.trusted) : []
@@ -56,13 +61,15 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
   }
 
   return (
-    <section className="approval" aria-label={isCommand ? 'Approve command' : 'Approval required'}>
+    <section className="approval" aria-label={isCommand ? 'Approve command' : plan ? 'Approve pull request' : 'Approval required'}>
       <div className="approval__head">
-        <Icon name={isCommand ? 'terminal' : 'pause'} size={16} />
-        <strong>{isCommand ? 'This step runs a shell command' : gate === 'before' ? 'Step will run with this prompt' : 'Review and edit the output'}</strong>
+        <Icon name={isCommand ? 'terminal' : plan ? 'branch' : 'pause'} size={16} />
+        <strong>{isCommand ? 'This step runs a shell command' : plan ? 'This step opens a pull request' : gate === 'before' ? 'Step will run with this prompt' : 'Review and edit the output'}</strong>
         <span className="muted">
           {isCommand
             ? 'Nothing runs until you approve. Reject stops the run.'
+            : plan
+              ? `Nothing is committed, pushed or opened until you approve. Reject stops the run${canRetry ? '; Reject & retry asks the model again with your feedback' : ''}.`
             : gate === 'before'
               ? 'Approve to call the model, or reject to stop the run.'
               : 'Your edits replace the output passed to the next step.'}
@@ -97,19 +104,24 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
         <pre className="approval__prompt" tabIndex={0} aria-label="Rendered prompt">{step.prompt ?? '(prompt not available)'}</pre>
       ) : (
         <>
-          <textarea
-            className="input input--mono approval__edit"
-            aria-label="Step output"
-            rows={12}
-            value={edited}
-            onChange={(e) => setEdited(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault()
-                void approve()
-              }
-            }}
-          />
+          {plan ? (
+            <PullRequestPlanView plan={plan} />
+          ) : (
+            <textarea
+              className="input input--mono approval__edit"
+              aria-label="Step output"
+              rows={12}
+              value={edited}
+              onChange={(e) => setEdited(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                  e.preventDefault()
+                  void approve()
+                }
+              }}
+            />
+          )}
+          {canRetry ? (
           <div className="field">
             <label className="field__label" htmlFor={`feedback-${step.path}`}>Feedback for a retry</label>
             <textarea
@@ -125,6 +137,7 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
               {retriesLeft > 0 ? `${retriesLeft} retr${retriesLeft === 1 ? 'y' : 'ies'} left for this step.` : 'No retries left for this step; rejecting now stops the run.'}
             </p>
           </div>
+          ) : null}
         </>
       )}
 
@@ -154,6 +167,7 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
             <Button variant="danger" icon="x" loading={busy === 'reject'} disabled={busy !== undefined && busy !== 'reject'} onClick={() => void stopRun()} title="Stops the run">
               Reject
             </Button>
+            {canRetry ? (
             <Button
               icon="refresh"
               loading={busy === 'retry'}
@@ -163,8 +177,9 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
             >
               Reject &amp; retry
             </Button>
+            ) : null}
             <Button variant="primary" icon="check" loading={busy === 'approve'} disabled={busy !== undefined && busy !== 'approve'} onClick={() => void approve()}>
-              {changed ? 'Approve edited output' : 'Approve'}
+              {plan ? (plan.commit ? 'Commit, push & open PR' : 'Push & open PR') : changed ? 'Approve edited output' : 'Approve'}
             </Button>
           </>
         ) : rejecting ? (

@@ -174,6 +174,8 @@ without FUSE but unpacks the app on every start (about one second slower to open
 | **Loop** | A group of steps repeated until a stop phrase appears or the iteration cap is hit (e.g. review ↔ refine). |
 | **Parallel group** | Child steps that run at the same time; their outputs are merged under headings. |
 | **Command step** | Runs a literal shell command in the project folder instead of calling a model. Output ends with `exit code: N`. |
+| **Pull request step** | Commits what the run changed, pushes the branch and opens a pull request on GitHub. Always shows you everything and asks first. |
+| **Workspace** | Where a run works: the project folder, a new branch there, or a new branch in its own git worktree. Made before the first step. |
 | **Condition** | `when` on any step: skip it unless a previous output contains / does not contain / matches some text. |
 | **Run** | One execution; stored with a frozen copy of the factory, rendered prompts, outputs, usage and audit events. |
 | **Memory** | Notes injected as `{{memory}}`. Steps can save their output; you can curate entries. |
@@ -227,6 +229,32 @@ factories always start untrusted and with their schedule disabled.
 
 > [!WARNING]
 > Commands are not sandboxed beyond that: they can do anything your user can, so read them before approving.
+
+</details>
+
+<details>
+<summary><b>Opening a pull request from a factory</b></summary>
+
+End a factory with a **Pull request** step (*Add step → Pull request*). When the run reaches it, it works out what it
+would do and **asks you first, always**, even when the factory trusts commands: the repository, the branch it will
+create or push, the files it will commit, the title and the description. Approve, and it commits exactly those files,
+pushes the branch and opens the pull request (a draft by default); reject, and nothing was written. If a file changes
+between your approval and the commit, it stops instead. If the branch already has an open pull request, it pushes to it
+and reports it instead of opening a second one.
+
+* **Who writes the title and description.** *Templates* (the title, and a description that defaults to the previous
+  step's output; `{{steps.<id>.output}}` works, so a command step can supply the text) or *a model*: the step's prompt
+  writes it, the first line is the title, and a **skill** added to the step can bring its own template or way of writing
+  it. To choose between the two by situation, put the same step twice with a **Condition** on each.
+* **Where the run works** (*Context → Where a run works*): *the project folder* (default), *a new branch*, or *a new
+  worktree* in a folder you choose, so your own checkout is never touched. The branch name comes from a pattern
+  (`{factory}`, `{item}`, `{date}`, `{run}`). Leave it on the project folder when a skill or command step already makes
+  its own branch or worktree, and give the pull request step that branch (*Push this branch instead*).
+* **What it needs.** A project folder that is a git repository with a remote on GitHub, the GitHub integration switched
+  on, and a token with **Pull requests: write**, which comments already need. Pushing uses your own git credentials and
+  hooks. Forks are not supported. Worktrees are not removed for you; delete the folder and run `git worktree prune`.
+
+Design and limits: [ADR-0033](docs/adr/0033-opening-a-pull-request-from-a-run.md).
 
 </details>
 
@@ -351,7 +379,7 @@ app is closed, and only pull requests you follow are polled.
 
 Extra token permissions (fine-grained token): **Checks: read** (check runs and statuses), **Actions: read** (logs of failed
 jobs) and **Pull requests: write** (already needed for comments, also used for the description). Pushing needs none: it uses
-your own git credentials. Design and limits: [ADR-0021](docs/adr/0021-pushing-a-fix-to-the-pull-request-branch.md),
+your own git credentials (a factory's **Pull request** step uses the same permission, see *Opening a pull request from a factory*). Design and limits: [ADR-0021](docs/adr/0021-pushing-a-fix-to-the-pull-request-branch.md),
 [ADR-0022](docs/adr/0022-following-pull-request-checks-and-proposing-fixes.md),
 [ADR-0023](docs/adr/0023-the-ai-section-of-a-pull-request-description.md).
 

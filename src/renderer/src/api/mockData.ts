@@ -272,6 +272,28 @@ export function seedFactories(): Factory[] {
       pinned: false
     },
     {
+      id: 'fac_ship_pr',
+      name: 'Ship a change as a pull request',
+      description: 'Plans and builds a change on its own branch in a separate worktree, then asks before opening a pull request for it.',
+      providerId: 'anthropic',
+      context,
+      workspace: { mode: 'worktree', branchPattern: 'forgeloop/{item}-{run}', worktreeRoot: '/home/dev/worktrees/acme-api' },
+      inputHint: 'Describe the change, or start it from an issue on the Work page',
+      steps: [
+        step('plan', { title: 'Plan', kind: 'plan', prompt: PLAN_PROMPT }),
+        step('generate', { title: 'Implement', kind: 'generate', prompt: GENERATE_PROMPT, gate: 'after' }),
+        step('pr', {
+          title: 'Open pull request',
+          kind: 'pull-request',
+          prompt: '',
+          pullRequest: { writer: 'template', title: 'Fix: {{input}}', body: '## What changed\n\n{{steps.plan.output}}', draft: true }
+        })
+      ],
+      createdAt: NOW - 1 * 24 * HOUR,
+      updatedAt: NOW - 2 * HOUR,
+      pinned: false
+    },
+    {
       id: 'fac_pr_review',
       name: 'Pull request reviewer',
       description: 'Review a pull request from GitHub and draft the comment.',

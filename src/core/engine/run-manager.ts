@@ -1,5 +1,6 @@
 import type { ApprovalDecision, StartRunOptions } from '@shared/api'
-import type { Factory, KindModels, ModelChoice, Run, RunEvent, RunSummary, RunTrigger, StepRun, WorkOrigin } from '@shared/domain'
+import { stat } from 'node:fs/promises'
+import type { Factory, KindModels, ModelChoice, Run, RunEvent, RunSummary, RunTrigger, RunWorkspace, StepRun, WorkOrigin } from '@shared/domain'
 import { AppError } from '../errors'
 import type { DistributiveOmit } from '../store/stores'
 import { RunStore } from '../store/stores'
@@ -24,6 +25,13 @@ export interface RunManagerDeps {
   runCommand: EngineHost['runCommand']
   buildMemory: EngineHost['buildMemory']
   resolveSkills?: EngineHost['resolveSkills']
+  /** Opens pull requests for pull-request steps (ADR-0033). */
+  pullRequests?: EngineHost['pullRequests']
+  /**
+   * Makes the branch or worktree a factory asks for (`factory.workspace`), before the run exists. Throws when it
+   * cannot, so a run never starts in the wrong folder. Returns undefined when the factory works in its project folder.
+   */
+  prepareWorkspace?(input: { factory: Factory; runId: string; origin?: WorkOrigin }): Promise<RunWorkspace | undefined>
   remember: EngineHost['remember']
   maxRunsKept(): Promise<number>
   /** Called for every event after it has been persisted (UI push channel). */
@@ -99,7 +107,10 @@ export class RunManager {
     const previous = await this.deps.runs.get(runId)
     if (!previous) throw new AppError('Run not found.', 'not-found')
     await this.deps.assertDailyLimits?.(previous.factory, {}, previous.kindModels)
-    return this.launch(previous.factory, previous.input, {}, { trigger: 'rerun', origin: previous.origin, kindModels: previous.kindModels })
+    // The old run's branch or worktree is not reused: start again from the folder the user chose and make a new one.
+    const factory = structuredClone(previous.factory)
+    if (previous.workspace) factory.context.projectPath = previous.workspace.sourcePath
+    return this.launch(factory, previous.input, {}, { trigger: 'rerun', origin: previous.origin, kindModels: previous.kindModels })
   }
 
   /**
@@ -113,14 +124,21 @@ export class RunManager {
     if (this.active.has(runId) || (previous.status !== 'failed' && previous.status !== 'cancelled'))
       throw new AppError('Only a failed or cancelled run can be resumed.', 'invalid')
     await this.deps.assertDailyLimits?.(previous.factory, {}, previous.kindModels)
-    return this.launch(previous.factory, previous.input, {}, { trigger: 'resume', resumedFrom: previous.id, seed: previous.stepRuns, origin: previous.origin, kindModels: previous.kindModels })
+    if (previous.workspace) {
+      const usable = await stat(previous.workspace.path).then((s) => s.isDirectory(), () => false)
+      if (!usable) throw new AppError(`This run worked in ${previous.workspace.path}, which no longer exists, so it cannot be resumed. Run it again instead.`, 'invalid')
+    }
+    return this.launch(previous.factory, previous.input, {}, {
+      trigger: 'resume', resumedFrom: previous.id, seed: previous.stepRuns, origin: previous.origin, kindModels: previous.kindModels,
+      ...(previous.workspace ? { workspace: previous.workspace } : {})
+    })
   }
 
   private async launch(
     factory: Factory,
     input: string,
     override: { providerId?: string; model?: string },
-    extra: { trigger: RunTrigger; resumedFrom?: string; seed?: StepRun[]; origin?: WorkOrigin; requestId?: string; kindModels?: KindModels }
+    extra: { trigger: RunTrigger; resumedFrom?: string; seed?: StepRun[]; origin?: WorkOrigin; requestId?: string; kindModels?: KindModels; workspace?: RunWorkspace }
   ): Promise<{ runId: string }> {
     const run = createRun(factory, input, {
       trigger: extra.trigger,
@@ -129,6 +147,17 @@ export class RunManager {
       requestId: extra.requestId,
       kindModels: extra.kindModels
     })
+    // The branch or worktree is made before anything is saved, so a failure here leaves no half-started run behind.
+    let created = false
+    if (extra.workspace) run.workspace = extra.workspace // resume: the folder the finished steps worked in
+    else if (this.deps.prepareWorkspace) {
+      const made = await this.deps.prepareWorkspace({ factory: run.factory, runId: run.id, origin: extra.origin })
+      if (made) {
+        run.workspace = made
+        created = true
+      }
+    }
+    if (run.workspace) run.factory.context.projectPath = run.workspace.path
     const active: ActiveRun = {
       run,
       controller: new AbortController(),
@@ -139,6 +168,11 @@ export class RunManager {
     this.active.set(run.id, active)
     await this.deps.runs.save(run)
     await this.record(active, { type: 'run.started', run: structuredClone(run) })
+    if (created && run.workspace)
+      await this.record(active, {
+        type: 'workspace.created', mode: run.workspace.mode, path: run.workspace.path, branch: run.workspace.branch,
+        ...(run.workspace.base ? { base: run.workspace.base } : {})
+      })
 
     const host: EngineHost = {
       resolveProvider: (selector, f) => this.deps.resolveProvider(selector, f),
@@ -147,6 +181,7 @@ export class RunManager {
       buildItem: (o) => this.deps.buildItem(o),
       runCommand: (command, options) => this.deps.runCommand(command, options),
       buildMemory: (f) => this.deps.buildMemory(f),
+      ...(this.deps.pullRequests ? { pullRequests: this.deps.pullRequests } : {}),
       ...(this.deps.resolveSkills ? { resolveSkills: (f, names) => (this.deps.resolveSkills as NonNullable<EngineHost['resolveSkills']>)(f, names) } : {}),
       remember: (f, step: StepRun, text) => this.deps.remember(f, step, text),
       requestApproval: (path, gate, signal) =>

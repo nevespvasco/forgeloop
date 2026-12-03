@@ -648,7 +648,9 @@ export function createMockApi(): FactoryApi {
         } catch (error) {
           return Promise.reject(error)
         }
-        return latency({ runId: engine.start(run.factory, run.input, { trigger: 'rerun', kindModels: run.kindModels ?? null, ...(run.origin ? { origin: run.origin } : {}) }) }, 150)
+        // The old run's branch or worktree is not reused: start again from the folder the user chose.
+        const factory = run.workspace ? { ...run.factory, context: { ...run.factory.context, projectPath: run.workspace.sourcePath } } : run.factory
+        return latency({ runId: engine.start(factory, run.input, { trigger: 'rerun', kindModels: run.kindModels ?? null, ...(run.origin ? { origin: run.origin } : {}) }) }, 150)
       },
       resume: (runId) => {
         try {

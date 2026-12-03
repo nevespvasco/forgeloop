@@ -93,6 +93,12 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   parsed with schemas; writes go `previewPublish` → `publish(request, digest)` with the body re-derived from the stored
   run and an `integration.published` event. Never let the UI supply what is posted. No background polling, no
   automatic writes.
+* **Pull requests from a run** ([ADR-0033](docs/adr/0033-opening-a-pull-request-from-a-run.md)): a `pull-request` step always
+  raises its approval gate (whatever `gate` or `trustCommands` say) and ignores text sent back with it. The plan
+  (repository, branch, files, text) is built in `core/integrations/pull-request.ts` from the run, never from the UI;
+  `open` re-checks the plan's fingerprint and writes nothing if the folder changed. Branch names from patterns are fixed
+  tokens, sanitised and validated by git, never template-rendered. `workspace.worktreeRoot` is machine-specific and never
+  exported. Pushing stays `gitPush`; the pull request goes through `ApiHttp` with the existing token.
 * Do not add network calls other than the model endpoints the user configured and the GitHub / Notion hosts the user
   switched on, plus a fetch from one of the project's own https/ssh git remotes that the user asks for by pressing a button
   ([ADR-0032](docs/adr/0032-pulling-from-a-git-remote.md)). No telemetry. Background polling exists only for pull requests the user follows, only while the app is open

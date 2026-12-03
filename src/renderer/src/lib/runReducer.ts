@@ -116,6 +116,8 @@ export function reduceRunEvent(live: LiveRun | undefined, event: RunEvent): Live
     case 'artifact.applied':
     case 'git.committed':
     case 'git.pushed':
+    case 'workspace.created':
+    case 'pr.opened':
     case 'integration.published':
       return live
   }

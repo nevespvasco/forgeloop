@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
-import { lstat, realpath } from 'node:fs/promises'
-import { delimiter, join, sep } from 'node:path'
+import { createHash } from 'node:crypto'
+import { lstat, mkdir, realpath } from 'node:fs/promises'
+import { delimiter, isAbsolute, join, resolve, sep } from 'node:path'
 import type { GitBranches, GitPullResult, GitStatus } from '@shared/domain'
 import { isSafeRelativePath } from '@shared/paths'
 import { AppError } from './errors'
@@ -243,6 +244,120 @@ export async function buildDiffBlock(projectPath: string | undefined, budget = 3
 }
 
 /* -------------------------------------------------------------------------- */
+/* Worktrees and pending changes (ADR-0033)                                   */
+/* -------------------------------------------------------------------------- */
+
+export interface WorktreeInput {
+  projectPath: string
+  /** Absolute folder the worktree is made in (created if missing). */
+  root: string
+  /** The new branch. Validated like any branch name from outside. */
+  branch: string
+  /** What the new branch starts from. Default: where the project is now. */
+  base?: string
+}
+
+/**
+ * A new branch in its own git worktree, a folder of its own inside `root`, so the user's checkout is not touched.
+ * The folder is named after the branch, must not exist yet and cannot leave `root`.
+ */
+export async function gitWorktreeAdd(input: WorktreeInput): Promise<{ path: string; branch: string }> {
+  const repo = await projectRoot(input.projectPath)
+  if (!(await isRepo(repo))) throw new AppError('This folder is not a git repository.', 'invalid')
+  if (!(await hasHead(repo))) throw new AppError('This repository has no commit yet, so a worktree cannot be made from it.', 'invalid')
+  const branch = await validBranchName(repo, input.branch)
+  const base = input.base ? await validBranchName(repo, input.base) : undefined
+  if (!input.root || !isAbsolute(input.root)) throw new AppError('Choose an absolute folder for the worktrees.', 'invalid')
+  await mkdir(input.root, { recursive: true })
+  const root = await realpath(input.root).catch(() => {
+    throw new AppError(`The worktree folder is not usable: ${input.root}`, 'not-found')
+  })
+  const dir = resolve(root, branch.replace(/\//g, '-'))
+  if (!dir.startsWith(root + sep)) throw new AppError('That worktree would be outside its folder.', 'invalid')
+  if (await lstat(dir).then(() => true, () => false)) throw new AppError(`${dir} already exists. Choose another branch name or remove the folder.`, 'invalid')
+  const made = await run(repo, ['worktree', 'add', '-b', branch, '--', dir, ...(base ? [base] : [])], 1024 * 1024, PUSH_TIMEOUT_MS)
+  if (made.code !== 0) throw failure(made, `Could not make a worktree for "${branch}"`)
+  return { path: await realpath(dir), branch }
+}
+
+/** True when `branch` exists locally. */
+export async function gitBranchExists(projectPath: string, rawBranch: string): Promise<boolean> {
+  const root = await projectRoot(projectPath)
+  const branch = await validBranchName(root, rawBranch)
+  return (await run(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])).code === 0
+}
+
+/** The commit a local branch points at, or undefined when there is no such branch. */
+export async function gitBranchTip(projectPath: string, rawBranch: string): Promise<string | undefined> {
+  const root = await projectRoot(projectPath)
+  const branch = await validBranchName(root, rawBranch)
+  const tip = await run(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])
+  return tip.code === 0 ? firstLine(tip.stdout) : undefined
+}
+
+/** How many commits `head` has that `base` lacks, or undefined when git cannot tell (no such branch, no common history). */
+export async function gitCommitsAhead(projectPath: string, rawBase: string, rawHead: string): Promise<number | undefined> {
+  const root = await projectRoot(projectPath)
+  const base = await validBranchName(root, rawBase)
+  const head = await validBranchName(root, rawHead)
+  for (const ref of [`refs/remotes/origin/${base}`, `refs/heads/${base}`]) {
+    const counted = await run(root, ['rev-list', '--count', `${ref}..refs/heads/${head}`])
+    const n = Number(counted.stdout.trim())
+    if (counted.code === 0 && Number.isInteger(n)) return n
+  }
+  return undefined
+}
+
+/** The repository the project's remotes point at (`origin` first), by the same rules a push uses. */
+export async function gitRepoOfFolder(projectPath: string, allowLocal = false): Promise<{ repo: string; remote: string } | null> {
+  const root = await projectRoot(projectPath)
+  if (!(await isRepo(root))) return null
+  const names = (await run(root, ['remote'])).stdout.split('\n').map((n) => n.trim()).filter((n) => /^[A-Za-z0-9._][A-Za-z0-9._-]{0,99}$/.test(n))
+  names.sort((a, b) => Number(b === 'origin') - Number(a === 'origin'))
+  for (const name of names) {
+    const url = firstLine((await run(root, ['remote', 'get-url', '--push', '--', name])).stdout)
+    const repo = remoteRepoOf(url, allowLocal)
+    if (repo) return { repo, remote: name }
+  }
+  return null
+}
+
+export interface PendingTree {
+  branch?: string
+  head?: string
+  files: { path: string; code: string }[]
+  /** Fingerprint of the branch, the head commit and every changed file's path, state and content. */
+  digest: string
+}
+
+/**
+ * The files a commit of "everything the run changed" would contain, with a fingerprint of their content. Opening a
+ * pull request commits exactly what was approved: if the fingerprint no longer matches, it stops instead.
+ */
+export async function gitPendingFiles(projectPath: string): Promise<PendingTree> {
+  const status = await gitStatus(projectPath)
+  if (!status.isRepo) throw new AppError('This folder is not a git repository.', 'invalid')
+  if (status.changes.length > MAX_COMMIT_FILES) throw new AppError(`Too many changed files (${status.changes.length}; the limit is ${MAX_COMMIT_FILES}).`, 'invalid')
+  const root = await projectRoot(projectPath)
+  const files = status.changes.map(({ path, code }) => ({ path, code }))
+  for (const { path } of files) await checkCommitFile(root, path)
+  const present: string[] = []
+  for (const { path } of files) if (await lstat(join(root, ...path.split('/'))).then(() => true, () => false)) present.push(path)
+  const hashes = new Map<string, string>()
+  if (present.length > 0) {
+    const hashed = await run(root, ['hash-object', '--', ...present])
+    if (hashed.code !== 0) throw failure(hashed, 'Could not read the changed files')
+    const lines = hashed.stdout.trim().split('\n')
+    present.forEach((path, i) => hashes.set(path, lines[i] ?? ''))
+  }
+  const digest = createHash('sha256')
+    .update(JSON.stringify([status.branch ?? null, status.head ?? null, files.map((f) => [f.path, f.code, hashes.get(f.path) ?? null])]))
+    .digest('hex')
+    .slice(0, 32)
+  return { ...(status.branch ? { branch: status.branch } : {}), ...(status.head ? { head: status.head } : {}), files, digest }
+}
+
+/* -------------------------------------------------------------------------- */
 /* Push (ADR-0016)                                                            */
 /* -------------------------------------------------------------------------- */
 
@@ -288,6 +403,8 @@ export interface PushInput {
   repo: string
   /** Tests only: accept local paths and `file:` URLs as remotes. */
   allowLocalRemote?: boolean
+  /** Default true: `branch` must be the branch checked out. False pushes a local branch that is not checked out (a worktree's branch). */
+  requireCheckedOut?: boolean
 }
 
 /**
@@ -301,9 +418,14 @@ export async function gitPush(input: PushInput): Promise<{ remote: string; branc
   const branch = await validBranchName(root, input.branch)
   if (!/^[A-Za-z0-9_-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/.test(input.repo)) throw new AppError('That is not a valid repository name.', 'invalid')
 
-  const current = firstLine((await run(root, ['symbolic-ref', '--short', 'HEAD'])).stdout)
-  if (current !== branch)
-    throw new AppError(`The project is on "${current || 'no branch'}", but the pull request branch is "${branch}". Switch to it first.`, 'invalid')
+  if (input.requireCheckedOut === false) {
+    if ((await run(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])).code !== 0)
+      throw new AppError(`There is no local branch "${branch}" to push.`, 'not-found')
+  } else {
+    const current = firstLine((await run(root, ['symbolic-ref', '--short', 'HEAD'])).stdout)
+    if (current !== branch)
+      throw new AppError(`The project is on "${current || 'no branch'}", but the pull request branch is "${branch}". Switch to it first.`, 'invalid')
+  }
 
   await refuseHostileRemoteConfig(root, 'push')
 
@@ -330,7 +452,7 @@ export async function gitPush(input: PushInput): Promise<{ remote: string; branc
     const detail = (pushed.stderr || pushed.stdout).trim().split('\n').filter((l) => !l.startsWith('To ')).slice(0, 4).join(' ')
     throw new AppError(`Push failed${detail ? `: ${detail}` : ''}`, 'invalid')
   }
-  return { remote, branch, sha: firstLine((await run(root, ['rev-parse', 'HEAD'])).stdout) }
+  return { remote, branch, sha: firstLine((await run(root, ['rev-parse', `refs/heads/${branch}`])).stdout) }
 }
 
 /* -------------------------------------------------------------------------- */

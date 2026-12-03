@@ -2,7 +2,7 @@ import type { Factory, Step } from '@shared/domain'
 import { flattenSteps, isContainer } from './steps'
 
 /** Why a step is worse off, or fails, without a project folder. */
-export type FolderNeed = 'files' | 'diff' | 'artifacts' | 'command'
+export type FolderNeed = 'files' | 'diff' | 'artifacts' | 'command' | 'pull-request'
 
 export interface FolderUse {
   stepId: string
@@ -19,6 +19,7 @@ const ARTIFACT_BLOCK = /```[^\n`]*\b(?:file|path|filename)=/
 export function stepFolderNeeds(step: Step): FolderNeed[] {
   if (step.disabled || isContainer(step)) return []
   if (step.kind === 'command') return ['command']
+  if (step.kind === 'pull-request') return ['pull-request']
   const text = `${step.system}\n${step.prompt}`
   const needs: FolderNeed[] = []
   if (FILES.test(text)) needs.push('files')
@@ -47,7 +48,8 @@ const CONSEQUENCE: Record<FolderNeed, string> = {
   files: 'steps that read {{files}} fail',
   diff: '{{diff}} is empty',
   artifacts: 'proposed files cannot be applied',
-  command: 'command steps fail'
+  command: 'command steps fail',
+  'pull-request': 'pull request steps fail'
 }
 
 /** One plain sentence about what goes wrong without a folder, e.g. "Steps that read {{files}} fail and command steps fail." */
@@ -61,5 +63,5 @@ export function describeMissingFolder(uses: readonly FolderUse[]): string {
 
 /** True when the run cannot succeed without a folder (it stops at a {{files}} or command step), not just runs worse. */
 export function folderBlocksRun(uses: readonly FolderUse[]): boolean {
-  return uses.some((use) => use.needs.includes('files') || use.needs.includes('command'))
+  return uses.some((use) => use.needs.includes('files') || use.needs.includes('command') || use.needs.includes('pull-request'))
 }

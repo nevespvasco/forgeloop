@@ -23,6 +23,7 @@ import { createIntegrationService, normalizeIntegrationSettings } from './integr
 import { RunManager } from './engine/run-manager'
 import { runCommand } from './exec'
 import { buildDiffBlock, gitBranches, gitCommit, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
+import { prepareWorkspace } from './workspace'
 import { buildMemoryBlock } from './memory'
 import { breakdownGoal } from './planner'
 import { exportFactory, importFactory, scrubStepProviders } from './portability'
@@ -102,6 +103,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     appendEvent: async (id, event) => host.publish(await runs.append(id, event)),
     fetch: options.fetch,
     ghPath: options.ghPath,
+    allowLocalRemote: options.allowLocalRemote,
     // The CI service is created after the run manager (it starts runs), which itself needs `integrations`.
     onDescriptionPublished: (ref, sha) => ci?.onDescriptionPublished(ref, sha) ?? Promise.resolve()
   })
@@ -142,6 +144,8 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     assertDailyLimits: (factory, override, kindModels) => spend.assertCanStart(factory, override, kindModels),
     appKindModels: async () => (await settings.get()).kindModels,
     resolveSkills: (factory, names) => skills.resolveForRun(factory, names),
+    pullRequests: integrations.pullRequests,
+    prepareWorkspace: (input) => prepareWorkspace(input),
     runCommand,
     buildMemory: async (factory) =>
       buildMemoryBlock(await memory.list(), factory.id, (await settings.get()).memoryBudgetChars),

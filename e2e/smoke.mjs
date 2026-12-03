@@ -4,10 +4,12 @@ import { createServer } from 'node:http'
 import { existsSync } from 'node:fs'
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { _electron as electron } from 'playwright-core'
 
+// The git binary, found once on PATH, so the helpers below run a file path rather than a command name.
+const gitBin = (process.env.PATH ?? '').split(delimiter).map((dir) => join(dir, 'git')).find((file) => existsSync(file)) ?? 'git'
 const shots = process.env.E2E_SHOTS
 const log = (m) => console.log(`• ${m}`)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -42,12 +44,23 @@ const project = await mkdtemp(join(tmpdir(), 'aif-e2e-proj-'))
 await mkdir(join(project, 'src'))
 await writeFile(join(project, 'src/index.ts'), 'export const x = 1\n')
 
+// Opening a pull request (6i) pushes over ssh, the only transport besides https that the app allows. A stand-in `ssh`
+// hands the push to a local bare repository, so the real push code runs without a network.
+const prRoot = await mkdtemp(join(tmpdir(), 'aif-e2e-pr-'))
+const prBare = join(prRoot, 'acme', 'api.git')
+await mkdir(prBare, { recursive: true })
+execFileSync(gitBin, ['init', '-q', '--bare', '-b', 'main'], { cwd: prBare })
+await mkdir(join(prRoot, 'bin'))
+const fakeSsh = join(prRoot, 'bin', 'ssh')
+await writeFile(fakeSsh, `#!/bin/sh\nfor last; do :; done\nexec sh -c "$(printf '%s' "$last" | sed "s#'/acme/api.git'#'${prBare}'#")"\n`, { mode: 0o755 })
+
 // E2E_EXECUTABLE points at a packaged app (e.g. release/linux-unpacked/forgeloop) to test the real bundle.
 const packaged = process.env.E2E_EXECUTABLE
 const app = await electron.launch({
   ...(packaged ? { executablePath: packaged } : {}),
   args: [...(packaged ? [] : ['.']), `--user-data-dir=${userData}`, '--no-sandbox'],
-  cwd: process.cwd()
+  cwd: process.cwd(),
+  env: { ...process.env, GIT_SSH_COMMAND: fakeSsh }
 })
 const page = await app.firstWindow()
 const errors = []
@@ -620,6 +633,100 @@ try {
   } finally {
     github.close()
     notion.close()
+  }
+
+  // 6i. Opening a pull request from a run (ADR-0033): a worktree made at the start, a command step that changes a file,
+  // a plan shown and approved in the real UI, then commit, push (over the stand-in ssh) and the pull request.
+  const PR_TOKEN = 'ghp_e2eprtoken1234567890'
+  const prPosts = []
+  const prGithub = createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => (body += c))
+    req.on('end', () => {
+      const url = new URL(req.url, 'https://x')
+      if (req.headers.authorization !== `Bearer ${PR_TOKEN}`) return send(res, 401, { message: 'Bad credentials' })
+      if (url.pathname === '/repos/acme/api') return send(res, 200, { default_branch: 'main' })
+      if (url.pathname === '/repos/acme/api/pulls' && req.method === 'GET') return send(res, 200, [])
+      if (url.pathname === '/repos/acme/api/pulls' && req.method === 'POST') {
+        prPosts.push(JSON.parse(body))
+        return send(res, 201, { number: 77, html_url: 'https://github.com/acme/api/pull/77' })
+      }
+      send(res, 404, { message: 'Not Found' })
+    })
+  })
+  await new Promise((r) => prGithub.listen(0, '127.0.0.1', r))
+  try {
+    const prProject = await mkdtemp(join(tmpdir(), 'aif-e2e-prproj-'))
+    const pg = (...a) => execFileSync(gitBin, a, { cwd: prProject, stdio: 'pipe' }).toString().trim()
+    pg('init', '-q', '-b', 'main')
+    pg('config', 'user.email', 'e2e@example.test')
+    pg('config', 'user.name', 'E2E')
+    pg('config', 'commit.gpgsign', 'false')
+    pg('config', 'core.hooksPath', '/dev/null')
+    await writeFile(join(prProject, 'README.md'), '# e2e\n')
+    pg('add', '.')
+    pg('commit', '-q', '-m', 'init')
+    pg('remote', 'add', 'origin', 'ssh://git@e2e.invalid/acme/api.git')
+    pg('push', '-q', prBare, 'main') // the remote already has main, like a real one
+
+    const settings = await api('settings.get')
+    await api('settings.set', {
+      integrations: {
+        github: { ...settings.integrations.github, enabled: true, apiUrl: `http://127.0.0.1:${prGithub.address().port}`, auth: 'token', owners: [] },
+        notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }
+      }
+    })
+    await api('integrations.setSecret', 'github', PR_TOKEN)
+
+    const made = await api('factories.createFromTemplate', 'pr-description', 'E2E pull request')
+    const prFactory = await api('factories.save', {
+      ...made,
+      providerId: 'ollama',
+      context: { ...made.context, projectPath: prProject, include: [] },
+      trustCommands: true,
+      workspace: { mode: 'worktree', branchPattern: 'e2e/{factory}-{run}', worktreeRoot: join(prRoot, 'trees') },
+      steps: [
+        { id: 'make', title: 'Make a change', kind: 'command', prompt: '', system: '', gate: 'none', remember: false, disabled: false, command: 'echo hello > feature.txt' },
+        { id: 'pr', title: 'Open pull request', kind: 'pull-request', prompt: '', system: '', gate: 'none', remember: false, disabled: false, pullRequest: { writer: 'template', title: 'Add {{input}}', body: 'Written by the e2e run.\n\n{{previous}}', draft: true } }
+      ]
+    })
+    const { runId: prRun } = await api('runs.start', { factoryId: prFactory.id, input: 'a greeting' })
+    const waiting = await waitFor('the pull request plan to wait for approval', async () =>
+      (await api('runs.get', prRun))?.stepRuns.find((s) => s.kind === 'pull-request' && s.status === 'awaiting-approval')
+    )
+    const started = await api('runs.get', prRun)
+    const plan = waiting.pullRequest?.plan
+    if (!plan || plan.repo !== 'acme/api' || plan.base !== 'main' || plan.title !== 'Add a greeting' || !plan.commit || plan.createBranch || !plan.draft || !plan.files.some((f) => f.path === 'feature.txt'))
+      throw new Error(`plan: ${JSON.stringify(plan)}`)
+    if (started.workspace?.mode !== 'worktree' || !existsSync(join(started.workspace.path, 'feature.txt'))) throw new Error(`workspace: ${JSON.stringify(started.workspace)}`)
+    if (plan.head !== started.workspace.branch || !/^e2e\/e2e-pull-request-[a-z0-9]{6}$/.test(plan.head)) throw new Error(`branch name: ${plan.head}`)
+    if (prPosts.length || pg('rev-parse', '--abbrev-ref', 'HEAD') !== 'main' || pg('status', '--porcelain') !== '') throw new Error('something was written, or the checkout was touched, before approval')
+    log('pull request step: worktree made, plan shown, nothing written yet')
+
+    // Approve it in the real UI.
+    await page.evaluate((id) => (location.hash = `#/history/${id}`), prRun)
+    await page.getByText('This step opens a pull request').first().waitFor({ timeout: 10000 })
+    await page.getByText('feature.txt').first().waitFor({ timeout: 5000 })
+    await shot('12-pull-request-approval')
+    await page.getByRole('button', { name: /Commit, push & open PR/ }).click()
+    const prDone = await finish(prRun)
+    if (prDone.status !== 'succeeded') throw new Error(`pull request run: ${prDone.status} ${prDone.error}`)
+    const prStep = prDone.stepRuns.find((s) => s.stepId === 'pr')
+    if (prStep.output !== 'https://github.com/acme/api/pull/77' || prStep.pullRequest?.result?.number !== 77) throw new Error(`pull request step: ${JSON.stringify(prStep)}`)
+    const prEvents = await api('runs.events', prRun)
+    const wanted = ['workspace.created', 'approval.requested', 'approval.resolved', 'git.committed', 'git.pushed', 'pr.opened']
+    const seen = prEvents.map((e) => e.type).filter((t) => wanted.includes(t))
+    if (JSON.stringify(seen) !== JSON.stringify(wanted)) throw new Error(`events: ${seen}`)
+    if (prPosts.length !== 1 || prPosts[0].head !== plan.head || prPosts[0].base !== 'main' || prPosts[0].title !== 'Add a greeting' || prPosts[0].draft !== true || !prPosts[0].body.includes('Written by the e2e run.'))
+      throw new Error(`the pull request that reached GitHub: ${JSON.stringify(prPosts)}`)
+    const pushed = execFileSync(gitBin, ['ls-tree', '--name-only', plan.head], { cwd: prBare, stdio: 'pipe' }).toString()
+    if (!pushed.includes('feature.txt')) throw new Error(`the branch on the remote: ${pushed}`)
+    if (pg('rev-parse', '--abbrev-ref', 'HEAD') !== 'main' || pg('status', '--porcelain') !== '') throw new Error('the user checkout was touched')
+    if (JSON.stringify([prDone, prEvents]).includes(PR_TOKEN)) throw new Error('the token reached the run')
+    log('pull request step: approved in the UI, committed in the worktree, pushed, opened, checkout untouched')
+    await shot('13-pull-request-opened')
+  } finally {
+    prGithub.close()
   }
 
   if (errors.length) throw new Error(`renderer errors:\n${errors.join('\n')}`)

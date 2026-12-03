@@ -112,7 +112,9 @@ export const StepKindSchema = z.enum([
   /** Runs `command` in the project folder instead of calling a model. Always needs approval unless the factory trusts commands. */
   'command',
   /** Runs its child `steps` concurrently. Does not nest. */
-  'parallel'
+  'parallel',
+  /** Commits the run's changes, pushes the branch and opens a GitHub pull request. Always waits for approval (ADR-0033). */
+  'pull-request'
 ])
 export type StepKind = z.infer<typeof StepKindSchema>
 
@@ -148,6 +150,26 @@ export const ConditionSchema = z.object({
 })
 export type Condition = z.infer<typeof ConditionSchema>
 
+/**
+ * What a `pull-request` step does (ADR-0033). The text is either rendered from templates or written by a model step
+ * (its own prompt, system, provider and skills). The branch names are checked again in core; nothing here is trusted.
+ */
+export const PullRequestConfigSchema = z.object({
+  /** `template`: `title` and `body` are rendered. `model`: the step's prompt (and skills) write them; first line = title. */
+  writer: z.enum(['template', 'model']).default('template'),
+  /** Title template. Default: the title of the item the run started from, else the factory name. */
+  title: z.string().max(500).optional(),
+  /** Description template. Default: the previous step's output. */
+  body: z.string().max(60_000).optional(),
+  /** Branch to merge into. Default: the branch the run started from, else the repository's default branch. */
+  base: z.string().max(200).optional(),
+  /** An existing local branch to push as it is (nothing is committed). Default: commit the run's changes. */
+  branch: z.string().max(200).optional(),
+  /** Open it as a draft. */
+  draft: z.boolean().default(true)
+})
+export type PullRequestConfig = z.infer<typeof PullRequestConfigSchema>
+
 const BaseStepSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
@@ -177,7 +199,9 @@ const BaseStepSchema = z.object({
    * Model steps: names of skills inlined into the system prompt. Unset = use the factory's `skills`; `[]` = none.
    * Names only: an export carries references, never skill content. Never applies to command, loop or parallel steps.
    */
-  skills: z.array(SkillNameSchema).max(MAX_SKILLS_PER_STEP).optional()
+  skills: z.array(SkillNameSchema).max(MAX_SKILLS_PER_STEP).optional(),
+  /** Pull-request steps only: how the pull request is written and what it is made from. */
+  pullRequest: PullRequestConfigSchema.optional()
 })
 
 export interface Step extends z.infer<typeof BaseStepSchema> {
@@ -235,6 +259,19 @@ export const ScheduleSchema = z.object({
 })
 export type Schedule = z.infer<typeof ScheduleSchema>
 
+/**
+ * Where a run's work happens (ADR-0033). `folder`: the project folder as it is. `branch`: a new branch there.
+ * `worktree`: a new branch in its own git worktree, so the user's checkout is left alone.
+ */
+export const WorkspaceConfigSchema = z.object({
+  mode: z.enum(['folder', 'branch', 'worktree']).default('folder'),
+  /** Branch name pattern. Fixed tokens only, never template-rendered: `{factory}`, `{item}`, `{date}`, `{run}`. */
+  branchPattern: z.string().max(120).optional(),
+  /** `worktree` mode: absolute folder the worktrees are made in. Machine-specific, so never exported. */
+  worktreeRoot: z.string().max(1000).optional()
+})
+export type WorkspaceConfig = z.infer<typeof WorkspaceConfigSchema>
+
 export const FactorySchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -266,6 +303,8 @@ export const FactorySchema = z.object({
   skills: z.array(SkillNameSchema).max(MAX_SKILLS_PER_STEP).optional(),
   /** This factory may use the user's own skills (`~/.claude/skills`). Never exported; imports always reset it. */
   allowUserSkills: z.boolean().optional(),
+  /** Where runs work: the project folder, a new branch, or a new worktree. Unset = the project folder. */
+  workspace: WorkspaceConfigSchema.optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
   pinned: z.boolean().default(false)
@@ -401,6 +440,57 @@ export interface StepRun {
   skills?: UsedSkill[]
   /** Model steps: the CLI provider was allowed to edit the project folder directly (ADR-0031). */
   cliEdits?: boolean
+  /** Pull-request steps: what was shown for approval, and the pull request once it exists. */
+  pullRequest?: { plan: PullRequestPlan; result?: PullRequestResult }
+}
+
+/** What a pull-request step is about to do. Computed in core from the run, never from what the UI sends back. */
+export interface PullRequestPlan {
+  /** `owner/name`. */
+  repo: string
+  head: string
+  base: string
+  title: string
+  /** The description as it will be posted, footer included. */
+  body: string
+  draft: boolean
+  /** Files that will be committed (`code` is the two-letter git status). Empty when nothing is committed. */
+  files: { path: string; code: string }[]
+  /** Commit `files` before pushing. False when an existing branch is pushed as it is. */
+  commit: boolean
+  /** `head` does not exist yet: create it from where the folder is now (the run is on the base branch). */
+  createBranch: boolean
+  /** Commits `head` is ahead of `base` (when git can tell). */
+  commitsAhead?: number
+  /** Fingerprint of the working tree when the plan was made; opening refuses when it no longer matches. */
+  digest: string
+}
+
+export interface PullRequestResult {
+  number: number
+  url: string
+  /** An open pull request for this branch already existed, so no second one was made. */
+  existing: boolean
+}
+
+/** What opening a pull request did, in the order it happened. Each part becomes an audit event. */
+export interface PullRequestOutcome {
+  /** Set when the run's files were committed first. */
+  commit?: { sha: string; files: string[]; message: string }
+  push: { remote: string; branch: string; repo: string; sha: string }
+  result: PullRequestResult
+}
+
+/** The folder a run works in (ADR-0033). The frozen factory's project path points at `path`. */
+export interface RunWorkspace {
+  mode: 'branch' | 'worktree'
+  /** The project folder the user chose. */
+  sourcePath: string
+  /** Where the run works: `sourcePath` itself (`branch`) or the new worktree. */
+  path: string
+  branch: string
+  /** The branch the run started from, when it was on one. */
+  base?: string
 }
 
 export type RunTrigger = 'manual' | 'rerun' | 'resume' | 'schedule' | 'ci'
@@ -423,6 +513,8 @@ export interface Run {
   resumedFrom?: string
   /** The GitHub / Notion item this run works on. Feeds `{{item}}` and is the default target for publishing. */
   origin?: WorkOrigin
+  /** The branch or worktree made for this run, when the factory asks for one. */
+  workspace?: RunWorkspace
   /** Caller-chosen idempotency key: starting twice with the same key returns the first run. */
   requestId?: string
   /**
@@ -460,6 +552,10 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   | { type: 'git.committed'; sha: string; files: string[]; message: string }
   /** The checked-out pull request branch was pushed to its repository after the user confirmed. */
   | { type: 'git.pushed'; remote: string; branch: string; repo: string; sha: string }
+  /** A branch or worktree was made for the run before its first step. */
+  | { type: 'workspace.created'; mode: 'branch' | 'worktree'; path: string; branch: string; base?: string }
+  /** A pull-request step opened a pull request (or found the open one for its branch) after the user approved it. */
+  | { type: 'pr.opened'; repo: string; number: number; url: string; head: string; base: string; draft: boolean; existing: boolean; path: string }
   /** A step's output was sent to GitHub or Notion after the user confirmed the preview. */
   | { type: 'integration.published'; destination: string; url?: string; bytes: number; path: string }
   | { type: 'run.finished'; status: RunStatus; error?: string; usage: Usage }

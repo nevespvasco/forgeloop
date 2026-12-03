@@ -56,6 +56,12 @@ export interface FakeGithubOptions {
   /** Respond to /repos/acme/api/pulls/42 with a redirect to this absolute URL. */
   redirectTo?: string
   commentStatus?: number
+  /** Opening pull requests: the repository's default branch (default `main`). */
+  defaultBranch?: string
+  /** Open pull requests `GET /repos/acme/api/pulls?head=…` finds, by head branch. */
+  openPulls?: { number: number; head: string }[]
+  /** Answer `POST /repos/acme/api/pulls` with this status instead of creating one. */
+  createStatus?: number
 }
 
 export const GH_TOKEN = 'ghp_faketoken1234567890'
@@ -128,6 +134,16 @@ export async function fakeGithub(options: FakeGithubOptions = {}) {
         base: { ref: 'main' },
         head: { ref: 'feat/rate-limit', sha: 'abc1234def' }
       })
+    }
+    if (path === '/repos/acme/api' && req.method === 'GET') return json(res, 200, { default_branch: options.defaultBranch ?? 'main' })
+    if (path === '/repos/acme/api/pulls' && req.method === 'GET') {
+      const head = url.searchParams.get('head') ?? ''
+      const found = (options.openPulls ?? []).filter((p) => `acme:${p.head}` === head)
+      return json(res, 200, found.map((p) => ({ number: p.number, html_url: `https://github.com/acme/api/pull/${p.number}`, head: { ref: p.head } })))
+    }
+    if (path === '/repos/acme/api/pulls' && req.method === 'POST') {
+      if (options.createStatus) return json(res, options.createStatus, { message: 'Validation Failed', errors: [{ message: 'No commits between main and head' }] })
+      return json(res, 201, { number: 77, html_url: 'https://github.com/acme/api/pull/77' })
     }
     if (path === '/repos/acme/api/issues/42/comments' && req.method === 'POST') {
       if (options.commentStatus) return json(res, options.commentStatus, { message: 'Resource not accessible by personal access token' })

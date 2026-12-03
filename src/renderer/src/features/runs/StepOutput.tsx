@@ -6,6 +6,7 @@ import { Markdown } from '@/components/Markdown'
 import { Segmented } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { exitLabel } from '@/lib/runs'
+import { PullRequestPlanView } from './PullRequestPlanView'
 import { SendToMenu } from './publish'
 
 type View = 'rendered' | 'raw'
@@ -60,9 +61,34 @@ function TerminalOutput({ step }: { step: StepRun }) {
   )
 }
 
+/** What a pull-request step did (or was about to do when it stopped), once it is no longer waiting for the user. */
+function PullRequestOutput({ step }: { step: StepRun }) {
+  const pr = step.pullRequest
+  if (!pr) return null
+  const result = pr.result
+  return (
+    <div className="pr-output">
+      {result ? (
+        <p className="pr-output__result">
+          <Icon name="checkCircle" size={16} />
+          <span>
+            Pull request #{result.number} {result.existing ? 'was already open and has the new commits' : 'opened'}
+          </span>
+          <Button size="sm" variant="ghost" icon="external" onClick={() => void window.open(result.url, '_blank', 'noopener,noreferrer')}>
+            Open on GitHub
+          </Button>
+        </p>
+      ) : null}
+      <PullRequestPlanView plan={pr.plan} done={!!result} />
+    </div>
+  )
+}
+
 /** Output / prompt viewer for one step. Streams live while the step runs. */
 export function StepOutput({ step, onSaveToMemory }: Props) {
   if (step.kind === 'command') return <TerminalOutput step={step} />
+  // While the plan waits for approval the approval panel shows it; afterwards this is the record of it.
+  if (step.kind === 'pull-request' && step.pullRequest && step.status !== 'running' && step.status !== 'awaiting-approval') return <PullRequestOutput step={step} />
   return <ModelOutput step={step} onSaveToMemory={onSaveToMemory} />
 }
 

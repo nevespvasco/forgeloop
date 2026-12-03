@@ -1,6 +1,6 @@
 # ADR-0021: Pushing a fix to the pull request branch: confirmed, never forced, pinned to the PR's repository
 
-* Status: Accepted
+* Status: Accepted. Extended by [ADR-0033](0033-opening-a-pull-request-from-a-run.md): a pull-request step pushes its own branch the same way
 * Date: 2026-12-03
 
 ## Context

@@ -28,6 +28,7 @@ import type { DistributiveOmit } from '../store/stores'
 import type { CiApi } from './ci-service'
 import { GithubClient, ghHostFor } from './github'
 import { buildDescriptionPreview } from './pr-description-publish'
+import { createPullRequestService, type PullRequestService } from './pull-request'
 import { NotionClient } from './notion'
 import { NOTION_MAX_BLOCKS, markdownToNotionBlocks } from './notion-blocks'
 import { ApiHttp, validateApiUrl } from './net'
@@ -45,6 +46,8 @@ export interface IntegrationDeps {
   /** Tests inject a fake HTTP layer and a fake `gh`. */
   fetch?: typeof fetch
   ghPath?: string
+  /** Tests only: accept local paths as git remotes when a run opens a pull request. */
+  allowLocalRemote?: boolean
   /** A pull request description was written: the head commit it describes (the CI watch stores it to spot drift). */
   onDescriptionPublished?(ref: { repo: string; number: number }, sha: string): Promise<void>
 }
@@ -60,6 +63,8 @@ export interface IntegrationService {
   itemText(origin: WorkOrigin): Promise<string>
   /** Setup-checklist rows for the integrations that are switched on. No network. */
   doctorChecks(): Promise<DoctorCheck[]>
+  /** Opens pull requests for the engine's pull-request steps (ADR-0033). Never called outside a run. */
+  pullRequests: PullRequestService
   /** The GitHub HTTP layer for skill import, or undefined when GitHub is off or has no credential. Never contacts the network by itself. */
   githubHttp(): Promise<ApiHttp | undefined>
   /** Hosts whose web links may be imported from: the configured host (`github.com` for api.github.com). */
@@ -307,8 +312,18 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
     }
   }
 
+  const pullRequests = createPullRequestService({
+    github,
+    requireEnabled: async () => {
+      await requireEnabled('github')
+      if (!(await statusOf('github')).configured) throw new AppError('GitHub has no credential yet. Add a token in Settings → Integrations.', 'config')
+    },
+    ...(deps.allowLocalRemote ? { allowLocalRemote: true } : {})
+  })
+
   return {
     api,
+    pullRequests,
 
     async resolveOrigin(ref) {
       const detail = await fetchItem(ref)

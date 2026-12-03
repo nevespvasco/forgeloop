@@ -183,6 +183,31 @@ child's output is recorded under its id, and the group output (`### <title>` sec
 becomes `previous` for what follows. The run is `awaiting-approval` while any gate is open. Loops and parallel
 groups inside a group are skipped with a reason.
 
+### 5c. Workspaces and the pull-request step
+
+**Workspace** ([`src/core/workspace.ts`](../src/core/workspace.ts), [ADR-0033](adr/0033-opening-a-pull-request-from-a-run.md)).
+`factory.workspace` is `folder` (the default: nothing is made), `branch` or `worktree`. `RunManager.launch` calls
+`prepareWorkspace` after `createRun` and before anything is saved, so a failure (no project folder, not a repository,
+no worktree folder) refuses the start and leaves no run. The branch name is `branchNameFor(pattern, tokens)` from
+`shared/workspace-helpers.ts`: fixed tokens, never template-rendered, sanitised, then validated by git. `branch` runs
+`git switch -c`; `worktree` runs `git worktree add -b <branch> -- <dir> <base>` with `<dir>` named after the branch,
+inside the chosen folder, and refused if it exists. The frozen factory's `context.projectPath` is pointed at the
+workspace path, so commands, `{{files}}`, `{{diff}}` and artifacts all act there; `run.workspace` keeps the original
+folder (`sourcePath`), the branch and the base, and a `workspace.created` event follows `run.started`. `rerun` starts
+again from `sourcePath` and makes a new workspace; `resume` reuses the old one (refused if its folder is gone).
+
+**Pull-request steps** (`kind: 'pull-request'`). The engine treats it like a leaf: in `model` mode it resolves a provider
+and skills and calls `produceText`, in `template` mode it renders `title` and `body` with the same variables as a prompt.
+Either way `host.pullRequests.prepare` (`core/integrations/pull-request.ts`) returns a `PullRequestPlan`: repository
+(the run's GitHub origin, else the project's remote), head, base, files from `gitPendingFiles`, title (one line, 256),
+description (65 536, with a footer), draft, and a `digest` of the branch, head commit and the content hash of every changed
+file. The plan is stored on `stepRun.pullRequest` and the engine raises the `after` gate **unconditionally**, ignoring
+`step.gate`, `trustCommands` and any `editedOutput`. After approval `host.pullRequests.open` recomputes the digest and
+stops, writing nothing, if it differs; otherwise it creates the branch (when the run was on the base branch), commits
+exactly the listed files, pushes with `gitPush` and finds or creates the pull request (`GithubClient.findOpenPr`,
+`createPullRequest`: `POST /repos/{o}/{n}/pulls` through `ApiHttp`). The engine then emits `git.committed`, `git.pushed` and
+`pr.opened` through the normal `record` path and sets the output to the pull request's URL. A parallel group skips it.
+
 ## 6. Providers
 
 ```ts
@@ -277,6 +302,9 @@ tracked file deleted from disk is allowed so deletions can be committed). `commi
 `git add -- <files>` and `git commit -m <message> -- <files>`, so exactly those files are committed. The commit
 runs the repository's own hooks, as a normal `git commit` would. With a `runId` a `git.committed` event is
 appended to that run's audit trail. Untracked files are listed by `status` but are not part of `diff` / `{{diff}}`.
+For pull requests (ADR-0033) it also has `gitWorktreeAdd`, `gitPendingFiles` (the changed files plus a fingerprint of
+their content), `gitRepoOfFolder`, `gitCommitsAhead`, `gitBranchExists` and `gitBranchTip`, and `gitPush` can push a
+local branch that is not checked out (`requireCheckedOut: false`) with every other restriction unchanged.
 
 `branches` lists the project's https/ssh remotes and their remote-tracking branches from local refs. `fetch` and `pull`
 ([ADR-0032](adr/0032-pulling-from-a-git-remote.md)) are the only network calls git makes besides a confirmed push, and

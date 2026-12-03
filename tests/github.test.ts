@@ -130,6 +130,33 @@ describe('GitHub: connection and posting', () => {
     await expect((await client(readOnly.url)).postComment('acme/api', 42, 'x')).rejects.toThrow(/lacks permission/)
   })
 
+  it('opens a pull request with the fields it was given, and reads the default branch and an open pull request', async () => {
+    const gh = await fakeGithub({ defaultBranch: 'trunk', openPulls: [{ number: 9, head: 'bot/fixed' }] })
+    const c = await client(gh.url)
+    expect(await c.defaultBranch('acme/api')).toBe('trunk')
+    expect(await c.findOpenPr('acme/api', 'bot/fixed')).toEqual({ number: 9, url: 'https://github.com/acme/api/pull/9' })
+    expect(await c.findOpenPr('acme/api', 'other')).toBeUndefined()
+    expect(gh.requests.find((r) => r.path.startsWith('/repos/acme/api/pulls?'))?.path).toContain('head=acme%3Abot%2Ffixed')
+
+    const made = await c.createPullRequest('acme/api', { title: 'Add it', head: 'bot/fixed', base: 'trunk', body: 'Because.', draft: true })
+    expect(made).toEqual({ number: 77, url: 'https://github.com/acme/api/pull/77' })
+    const post = gh.requests.find((r) => r.method === 'POST' && r.path === '/repos/acme/api/pulls')
+    expect(JSON.parse(post?.body ?? '{}')).toEqual({ title: 'Add it', head: 'bot/fixed', base: 'trunk', body: 'Because.', draft: true })
+    expect(post?.headers.authorization).toBe(`Bearer ${GH_TOKEN}`)
+  })
+
+  it('explains a pull request GitHub refuses, and never lets a repository name steer the path', async () => {
+    const gh = await fakeGithub({ createStatus: 422 })
+    const c = await client(gh.url)
+    await expect(c.createPullRequest('acme/api', { title: 't', head: 'h', base: 'main', body: '', draft: false })).rejects.toThrow()
+    gh.requests.length = 0
+    for (const bad of ['acme/../x', '../x/y', 'acme', 'a/b/c', 'acme/api?x=1', 'acme/api#', '']) {
+      await expect(c.defaultBranch(bad), bad).rejects.toThrow(/not a valid repository/)
+      await expect(c.createPullRequest(bad, { title: 't', head: 'h', base: 'main', body: '', draft: false }), bad).rejects.toThrow(/not a valid repository/)
+    }
+    expect(gh.requests).toHaveLength(0)
+  })
+
   it('requires a stored token and a valid API URL', async () => {
     const gh = await fakeGithub()
     const none = new GithubClient({ settings: settings(gh.url), storedToken: async () => undefined })

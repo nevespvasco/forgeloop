@@ -8,6 +8,7 @@ export function exportFactory(factory: Factory): string {
   const portable: Factory = {
     ...structuredClone(factory),
     context: { ...factory.context, projectPath: undefined },
+    ...(factory.workspace ? { workspace: { ...factory.workspace, worktreeRoot: undefined } } : {}),
     pinned: false,
     // Skill references (names) travel with the factory; skill content and the local opt-in to the user's own skills never do.
     allowUserSkills: undefined
@@ -83,6 +84,7 @@ function rekey(factory: Factory, options: ImportOptions): Factory {
       projectPath: undefined,
       ...(factory.context.disabledDefaults ? { disabledDefaults: stripSecretDefaults(factory.context.disabledDefaults) } : {})
     },
+    ...(factory.workspace ? { workspace: { ...factory.workspace, worktreeRoot: undefined } } : {}),
     steps: scrubStepProviders(factory.steps, known),
     kindModels,
     // An imported file is untrusted: its commands must ask first and it must never start running by itself.

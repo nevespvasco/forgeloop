@@ -45,13 +45,14 @@ const KIND_TONE: Record<StepKind, Tone> = {
   custom: 'neutral',
   loop: 'info',
   command: 'accent',
-  parallel: 'info'
+  parallel: 'info',
+  'pull-request': 'success'
 }
 
-const KIND_ICON: Partial<Record<StepKind, IconName>> = { loop: 'loop', command: 'terminal', parallel: 'fork' }
+const KIND_ICON: Partial<Record<StepKind, IconName>> = { loop: 'loop', command: 'terminal', parallel: 'fork', 'pull-request': 'branch' }
 
 /** The order of the "Add step" menu: model steps, then commands, then the two containers. */
-const ADD_ORDER: StepKind[] = [...LEAF_KINDS.filter((k) => k !== 'command'), 'command', 'loop', 'parallel']
+const ADD_ORDER: StepKind[] = [...LEAF_KINDS.filter((k) => k !== 'command' && k !== 'pull-request'), 'command', 'pull-request', 'loop', 'parallel']
 
 const GATE_OPTIONS: { value: Gate; label: string }[] = [
   { value: 'none', label: 'None' },
@@ -200,6 +201,8 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
   const isGroup = step.kind === 'parallel'
   const isContainerStep = isLoop || isGroup
   const isCommand = step.kind === 'command'
+  const isPr = step.kind === 'pull-request'
+  const modelWriter = isPr && step.pullRequest?.writer === 'model'
   const skillScope = useSkillScope()
   const promptRef = useRef<HTMLTextAreaElement>(null)
   const systemRef = useRef<HTMLTextAreaElement>(null)
@@ -209,12 +212,16 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
   const bodyId = `step-body-${step.id}`
 
   const ctx = useMemo(() => lintContextFor(rootSteps, step.id), [rootSteps, step.id])
-  const templated = !isContainerStep && !isCommand
+  const templated = !isContainerStep && !isCommand && (!isPr || modelWriter)
   const promptIssues = useMemo(() => (templated ? lintTemplate(step.prompt, ctx) : []), [templated, step.prompt, ctx])
   const systemIssues = useMemo(() => (templated && step.system ? lintTemplate(step.system, { ...ctx, field: 'system' }) : []), [templated, step.system, ctx])
   const conditionIssue = useMemo(() => conditionProblem(step, rootSteps), [step, rootSteps])
   const commandIssue = isCommand && (step.command ?? '').trim() === '' ? 'Enter the command to run.' : undefined
-  const issueCount = promptIssues.length + systemIssues.length + (conditionIssue ? 1 : 0) + (commandIssue ? 1 : 0) + (isCommand && !projectPath ? 1 : 0)
+  const prTemplates = isPr && !modelWriter
+  const titleIssues = useMemo(() => (prTemplates && step.pullRequest?.title ? lintTemplate(step.pullRequest.title, ctx) : []), [prTemplates, step.pullRequest?.title, ctx])
+  const bodyIssues = useMemo(() => (prTemplates && step.pullRequest?.body ? lintTemplate(step.pullRequest.body, ctx) : []), [prTemplates, step.pullRequest?.body, ctx])
+  const issueCount =
+    promptIssues.length + systemIssues.length + titleIssues.length + bodyIssues.length + (conditionIssue ? 1 : 0) + (commandIssue ? 1 : 0) + ((isCommand || isPr) && !projectPath ? 1 : 0)
 
   const insert = (token: string): void => {
     const field = target === 'system' ? 'system' : 'prompt'
@@ -270,7 +277,8 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
         <div className="step-card__badges">
           {issueCount > 0 ? <Badge tone="warning" icon="alert" title="Template warnings">{issueCount}</Badge> : null}
           {step.when ? <Badge tone="info" icon="diamond" title={describeCondition(step.when, (id) => rootStepTitle(rootSteps, id))}>Conditional</Badge> : null}
-          {step.gate !== 'none' ? <Badge tone="warning" icon="pause">Gate {step.gate}</Badge> : null}
+          {isPr ? <Badge tone="warning" icon="pause" title="A pull request is always shown to you before anything is written">Asks first</Badge> : null}
+          {!isPr && step.gate !== 'none' ? <Badge tone="warning" icon="pause">Gate {step.gate}</Badge> : null}
           {isCommand && step.allowFailure ? <Badge title="A non-zero exit code does not fail the run">Allows failure</Badge> : null}
           {providerName ? <Badge icon="sparkles">{providerName}{step.model ? ` · ${step.model}` : ''}</Badge> : null}
           {step.remember ? <Badge icon="bookmark">Remember</Badge> : null}
@@ -288,6 +296,8 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
         <p className="step-card__preview mono truncate">
           {isCommand
             ? `$ ${excerpt(step.command ?? '', 140) || '(no command)'}`
+            : isPr
+              ? `${step.pullRequest?.writer === 'model' ? 'A model writes the title and description' : excerpt(step.pullRequest?.title ?? '', 100) || 'Title from the item or the factory name'} · ${step.pullRequest?.draft === false ? 'ready for review' : 'draft'}`
             : isLoop
               ? `Repeats ${(step.steps ?? []).length} step${(step.steps ?? []).length === 1 ? '' : 's'}, up to ${step.maxIterations ?? 3} times`
               : isGroup
@@ -357,7 +367,10 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
               </Field>
               {isCommand ? (
                 <CommandFields step={step} projectPath={projectPath} issue={commandIssue} onChange={onChange} />
-              ) : (
+              ) : isPr ? (
+                <PullRequestFields step={step} projectPath={projectPath} titleIssues={titleIssues} bodyIssues={bodyIssues} onChange={onChange} />
+              ) : null}
+              {!isCommand && (!isPr || modelWriter) ? (
               <>
               <Field label="Prompt">
                 {(id) => (
@@ -411,11 +424,13 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
                     onChange={(choice) => onChange({ ...step, providerId: choice.providerId, model: choice.model })}
                   />
                 </div>
-                <div className="field">
-                  <span className="field__label">Approval gate</span>
-                  <Segmented label="Approval gate" value={step.gate} options={GATE_OPTIONS} onChange={(gate) => onChange({ ...step, gate })} />
-                  <p className="field__hint">{GATE_HINT[step.gate]}</p>
-                </div>
+                {isPr ? null : (
+                  <div className="field">
+                    <span className="field__label">Approval gate</span>
+                    <Segmented label="Approval gate" value={step.gate} options={GATE_OPTIONS} onChange={(gate) => onChange({ ...step, gate })} />
+                    <p className="field__hint">{GATE_HINT[step.gate]}</p>
+                  </div>
+                )}
               </div>
               <SkillPicker
                 value={step.skills}
@@ -426,7 +441,7 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
                 onChange={(skills) => onChange(withSkills(step, skills))}
               />
               </>
-              )}
+              ) : null}
               {isCommand ? (
                 <div className="field">
                   <span className="field__label">Approval gate</span>
@@ -554,6 +569,74 @@ function ConditionEditor({ step, rootSteps, onChange }: { step: Step; rootSteps:
         </>
       ) : null}
     </fieldset>
+  )
+}
+
+const PR_WRITERS: { value: 'template' | 'model'; label: string }[] = [
+  { value: 'template', label: 'Templates' },
+  { value: 'model', label: 'A model (with skills)' }
+]
+
+function PullRequestFields({ step, projectPath, titleIssues, bodyIssues, onChange }: { step: Step; projectPath?: string; titleIssues: ReturnType<typeof lintTemplate>; bodyIssues: ReturnType<typeof lintTemplate>; onChange(step: Step): void }) {
+  const pr = step.pullRequest ?? { writer: 'template' as const, draft: true }
+  const set = (patch: Partial<NonNullable<Step['pullRequest']>>): void => onChange({ ...step, pullRequest: { ...pr, ...patch } })
+  const text = (value: string): string | undefined => (value.trim() === '' ? undefined : value)
+  const model = pr.writer === 'model'
+  return (
+    <>
+      {!projectPath ? (
+        <div className="callout callout--warning" role="alert">
+          <Icon name="alert" size={16} />
+          <div className="callout__body">
+            <div className="callout__title">This step needs a project folder</div>
+            It commits and pushes from the project folder. Choose one on the Context tab, otherwise this step cannot run.
+          </div>
+        </div>
+      ) : null}
+      <div className="callout callout--info">
+        <Icon name="branch" size={16} />
+        <div className="callout__body">
+          <div className="callout__title">It always asks before anything is written</div>
+          You see the repository, the branch, the files, the title and the description first. Nothing is committed, pushed or opened until you approve, even when this factory trusts commands.
+        </div>
+      </div>
+      <Field label="Who writes the title and description">
+        {() => <Segmented label="Who writes the title and description" value={pr.writer} options={PR_WRITERS} onChange={(writer) => set({ writer })} />}
+      </Field>
+      {model ? (
+        <p className="field__hint">
+          The prompt below writes it: the first line of the answer is the title and the rest is the description. A skill added below can bring its own template or way of writing it.
+        </p>
+      ) : (
+        <>
+          <Field label="Title" hint="Default: the title of the item this run started from, otherwise the factory name. Variables like {{previous}} work here.">
+            {(id) => (
+              <>
+                <input id={id} className="input" value={pr.title ?? ''} placeholder="e.g. Fix: {{input}}" onChange={(e) => set({ title: text(e.target.value) })} />
+                <LintList issues={titleIssues} />
+              </>
+            )}
+          </Field>
+          <Field label="Description" hint="Default: the previous step's output.">
+            {(id) => (
+              <>
+                <textarea id={id} className="input input--mono step-card__textarea" rows={5} spellCheck={false} value={pr.body ?? ''} placeholder="{{previous}}" onChange={(e) => set({ body: text(e.target.value) })} />
+                <LintList issues={bodyIssues} />
+              </>
+            )}
+          </Field>
+        </>
+      )}
+      <div className="form-row">
+        <Field label="Merge into" hint="Default: the branch the run started from, otherwise the repository's default branch.">
+          {(id) => <input id={id} className="input" value={pr.base ?? ''} placeholder="main" spellCheck={false} onChange={(e) => set({ base: text(e.target.value) })} />}
+        </Field>
+        <Field label="Push this branch instead" hint="An existing local branch, pushed as it is: nothing is committed. Leave empty to commit the run's changes.">
+          {(id) => <input id={id} className="input" value={pr.branch ?? ''} placeholder="(commit the run's changes)" spellCheck={false} onChange={(e) => set({ branch: text(e.target.value) })} />}
+        </Field>
+      </div>
+      <Switch checked={pr.draft} onChange={(draft) => set({ draft })} label="Open as a draft" description="A draft cannot be merged until someone marks it ready for review." />
+    </>
   )
 }
 

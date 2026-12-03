@@ -11,6 +11,7 @@ import { DefaultIgnores } from './DefaultIgnores'
 import { GitPanel } from './GitPanel'
 import { PatternList } from './PatternList'
 import { ProjectFiles } from './ProjectFiles'
+import { WorkspaceSection } from './WorkspaceSection'
 import type { FactoryDraft } from './useFactoryDraft'
 
 export function ContextTab({ draft }: { draft: FactoryDraft }) {
@@ -67,6 +68,8 @@ export function ContextTab({ draft }: { draft: FactoryDraft }) {
           </section>
 
           {projectPath ? <GitPanel projectPath={projectPath} revision={revision} onChanged={refresh} /> : null}
+
+          <WorkspaceSection draft={draft} />
 
           <section className="card" aria-labelledby="rules-heading">
             <h2 id="rules-heading" className="design__heading">What goes into <code>{'{{files}}'}</code></h2>

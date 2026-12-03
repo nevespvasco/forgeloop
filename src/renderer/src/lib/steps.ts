@@ -64,6 +64,13 @@ export const KIND_META: Record<StepKind, KindMeta> = {
     label: 'Parallel',
     description: 'Run several steps at the same time',
     prompt: ''
+  },
+  'pull-request': {
+    label: 'Pull request',
+    description: 'Commit the changes, push the branch and open a pull request (asks first)',
+    // Only used when a model writes the pull request: the first line is the title, the rest the description.
+    prompt:
+      'Write the pull request for the change below. The first line is the title (under 70 characters, no markdown). Then a blank line and the description: what changed, why, and how it was checked.\n\n## Task\n{{input}}\n\n## Change\n{{previous}}\n\n## Diff\n{{diff}}'
   }
 }
 
@@ -72,7 +79,7 @@ export const CONTAINER_KINDS: readonly StepKind[] = ['loop', 'parallel']
 export const isContainer = (step: Pick<Step, 'kind'>): boolean => step.kind === 'loop' || step.kind === 'parallel'
 
 /** Kinds a leaf step can be switched between in the editor (containers keep their kind). */
-export const LEAF_KINDS: readonly StepKind[] = ['plan', 'generate', 'review', 'refine', 'test', 'document', 'custom', 'command']
+export const LEAF_KINDS: readonly StepKind[] = ['plan', 'generate', 'review', 'refine', 'test', 'document', 'custom', 'command', 'pull-request']
 
 export const DEFAULT_COMMAND_TIMEOUT_SEC = 300
 
@@ -110,6 +117,7 @@ export function createStep(kind: StepKind): Step {
     }
   }
   if (kind === 'command') return { ...base, title: 'Run command', command: '' }
+  if (kind === 'pull-request') return { ...base, title: 'Open pull request', pullRequest: { writer: 'template', draft: true } }
   return base
 }
 
@@ -119,8 +127,9 @@ export function createStep(kind: StepKind): Step {
  */
 export function changeLeafKind(step: Step, kind: StepKind): Step {
   if (kind === step.kind) return step
-  const { command: _command, allowFailure: _allow, timeoutSec: _timeout, ...rest } = step
+  const { command: _command, allowFailure: _allow, timeoutSec: _timeout, pullRequest: _pullRequest, ...rest } = step
   if (kind === 'command') return { ...rest, kind, command: step.command ?? '' }
+  if (kind === 'pull-request') return { ...rest, kind, pullRequest: step.pullRequest ?? { writer: 'template', draft: true } }
   const prompt = step.kind === 'command' && rest.prompt.trim() === '' ? KIND_META[kind].prompt : rest.prompt
   return { ...rest, kind, prompt }
 }

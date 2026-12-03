@@ -26,6 +26,10 @@ export function describeEvent(event: RunEvent): string {
       return `${event.sha} · ${event.files.length} ${event.files.length === 1 ? 'file' : 'files'} · ${event.message}`
     case 'git.pushed':
       return `${event.repo} · ${event.branch} · ${event.sha.slice(0, 7)} via ${event.remote}`
+    case 'workspace.created':
+      return `${event.mode === 'worktree' ? 'worktree' : 'branch'} ${event.branch}${event.base ? ` from ${event.base}` : ''} · ${event.path}`
+    case 'pr.opened':
+      return `${event.repo}#${event.number} · ${event.head} → ${event.base}${event.draft ? ' · draft' : ''}${event.existing ? ' · already open, updated' : ''} · ${event.url}`
     case 'integration.published':
       return `${event.destination} · ${formatBytes(event.bytes)} · ${event.path}`
     case 'run.finished':
@@ -65,6 +69,8 @@ export function eventTone(event: RunEvent): 'neutral' | 'info' | 'success' | 'wa
       return event.trusted ? 'accent' : 'warning'
     case 'git.committed':
     case 'git.pushed':
+    case 'workspace.created':
+    case 'pr.opened':
     case 'integration.published':
       return 'success'
     case 'run.finished':

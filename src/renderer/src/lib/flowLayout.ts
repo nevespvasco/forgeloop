@@ -108,7 +108,8 @@ const KIND_LABEL: Record<StepKind, string> = {
   custom: 'Custom',
   loop: 'Loop',
   command: 'Command',
-  parallel: 'Parallel'
+  parallel: 'Parallel',
+  'pull-request': 'Pull request'
 }
 
 interface Block {
@@ -145,7 +146,9 @@ export function layoutFlow(steps: readonly Step[]): FlowLayout {
     const subtitle =
       step.kind === 'command'
         ? `$ ${truncateText((step.command ?? '').split('\n')[0] ?? '', 30) || '(no command)'}`
-        : `${KIND_LABEL[step.kind]}${step.gate !== 'none' ? ` · gate ${step.gate}` : ''}`
+        : step.kind === 'pull-request'
+          ? `Pull request · asks first${step.pullRequest?.writer === 'model' ? ' · model writes it' : ''}`
+          : `${KIND_LABEL[step.kind]}${step.gate !== 'none' ? ` · gate ${step.gate}` : ''}`
     return {
       id: `n:${step.id}`,
       stepId: step.id,

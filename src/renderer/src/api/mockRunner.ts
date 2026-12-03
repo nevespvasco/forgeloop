@@ -1,8 +1,9 @@
 import type { ApprovalDecision } from '@shared/api'
 import type { UsedSkill } from '@shared/skills'
 import { costOf, estimateTokens, formatUsd, newId } from '@shared/domain-helpers'
-import type { Artifact, Condition, Factory, KindModels, Price, Run, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
+import type { Artifact, Condition, Factory, KindModels, Price, PullRequestPlan, Run, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, RunWorkspace, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
 import { resolveStepModel, type ProviderLike } from '@shared/model-strategy'
+import { branchNameFor, itemLabel, splitTitleAndBody } from '@shared/workspace-helpers'
 import { describeCondition } from '../lib/condition'
 import { modelLabel } from '../lib/runs'
 import { mockProposedIndex } from './mockData'
@@ -57,6 +58,8 @@ export interface StartOverrides {
   origin?: WorkOrigin
   /** Idempotency key chosen by the caller. */
   requestId?: string
+  /** Resume: the branch or worktree the earlier run worked in, reused instead of making a new one. */
+  workspace?: RunWorkspace
   /** Re-run / resume: the app mapping frozen on the earlier run (`null` = it had none). Unset = take the current Settings. */
   kindModels?: KindModels | null
   /** Seeding: skip delays, auto-approve gates and use synthetic timestamps. */
@@ -114,6 +117,8 @@ function generateOutput(step: Step, input: string, iteration: number | undefined
       return `Regression tests:\n\n${FENCE}ts file=tests/${name}.test.ts\nimport { describe, expect, it } from 'vitest'\nimport { create } from '../src/lib/${name}'\n\ndescribe('${name}', () => {\n  it('blocks after the limit', () => {\n    const allow = create({ limit: 2, windowMs: 1000 })\n    expect([allow('a', 0), allow('a', 1), allow('a', 2)]).toEqual([true, true, false])\n  })\n\n  it('recovers after the window', () => {\n    const allow = create({ limit: 1, windowMs: 1000 })\n    allow('a', 0)\n    expect(allow('a', 1001)).toBe(true)\n  })\n})\n${FENCE}`
     case 'document':
       return `## Changelog\n\n### Added\n\n- Request rate limiting for ${topic}. Defaults to **100 requests per minute** per client.\n\n### Notes\n\n| Setting | Default |\n| --- | --- |\n| \`limit\` | 100 |\n| \`windowMs\` | 60000 |\n\nSee \`src/lib/${name}.ts\`.`
+    case 'pull-request':
+      return `${name.replace(/-/g, ' ')}\n\nAdds ${topic}.\n\n- New module in \`src/lib/${name}.ts\`, wired into \`src/index.ts\`.\n- Covered by tests.${feedback ? `\n\n> Revised after your feedback: “${feedback.slice(0, 120)}”` : ''}`
     case 'custom':
     case 'loop':
     case 'parallel':
@@ -216,11 +221,32 @@ export class MockRunEngine {
       ...(overrides.origin ? { origin: overrides.origin } : {}),
       ...(overrides.requestId ? { requestId: overrides.requestId } : {})
     }
+    // Like the real run manager: the branch or worktree is made before the run exists, and a failure means no run.
+    let createdWorkspace: RunWorkspace | undefined
+    if (overrides.workspace) run.workspace = structuredClone(overrides.workspace)
+    else if (factory.workspace && factory.workspace.mode !== 'folder') {
+      const config = { ...factory.workspace, mode: factory.workspace.mode }
+      const sourcePath = factory.context.projectPath
+      if (!sourcePath) throw new Error('This factory works on its own branch, so it needs a project folder. Choose one on the Context tab.')
+      if (config.mode === 'worktree' && !config.worktreeRoot?.trim()) throw new Error('This factory works in a worktree, so it needs a folder for it. Choose one on the Context tab.')
+      const branch = branchNameFor(config.branchPattern, { factory: factory.name, run: run.id, item: itemLabel(overrides.origin) })
+      createdWorkspace = {
+        mode: config.mode,
+        sourcePath,
+        path: config.mode === 'worktree' ? `${(config.worktreeRoot ?? '').replace(/\/+$/, '')}/${branch.replace(/\//g, '-')}` : sourcePath,
+        branch,
+        base: 'main'
+      }
+      run.workspace = createdWorkspace
+    }
+    if (run.workspace) run.factory.context.projectPath = run.workspace.path
     const kindModels = overrides.kindModels === undefined ? this.deps.appKindModels() : (overrides.kindModels ?? undefined)
     if (kindModels && Object.keys(kindModels).length) run.kindModels = structuredClone(kindModels)
     const live: LiveRun = { run, events: [], seq: 0, cancelled: false, fast: fast !== undefined, clock, pending: new Map() }
     this.runs.set(run.id, live)
     this.emit(live, { type: 'run.started', run: structuredClone(run) })
+    if (createdWorkspace)
+      this.emit(live, { type: 'workspace.created', mode: createdWorkspace.mode, path: createdWorkspace.path, branch: createdWorkspace.branch, ...(createdWorkspace.base ? { base: createdWorkspace.base } : {}) })
     void this.execute(live, overrides)
     return run.id
   }
@@ -235,6 +261,7 @@ export class MockRunEngine {
       resumedFrom: runId,
       ...(source.run.origin ? { origin: source.run.origin } : {}),
       kindModels: source.run.kindModels ?? null,
+      ...(source.run.workspace ? { workspace: source.run.workspace } : {}),
       prior: structuredClone(source.run.stepRuns.filter((s) => s.status === 'succeeded'))
     })
   }
@@ -406,6 +433,7 @@ export class MockRunEngine {
     if (step.kind === 'loop') await this.runLoop(live, step, context)
     else if (step.kind === 'parallel') await this.runParallel(live, step, path, context)
     else if (step.kind === 'command') await this.runCommand(live, step, path, iteration, context)
+    else if (step.kind === 'pull-request') await this.runPullRequest(live, step, path, iteration, context)
     else await this.runStep(live, step, path, iteration, context)
   }
 
@@ -481,7 +509,7 @@ export class MockRunEngine {
     status: StepRun['status'],
     extra: Partial<StepRun> = {}
   ): StepRun {
-    const isModel = step.kind !== 'loop' && step.kind !== 'parallel' && step.kind !== 'command'
+    const isModel = step.kind !== 'loop' && step.kind !== 'parallel' && step.kind !== 'command' && (step.kind !== 'pull-request' || step.pullRequest?.writer === 'model')
     const providers = this.deps.providers()
     const resolution = resolveStepModel({
       step,
@@ -545,7 +573,7 @@ export class MockRunEngine {
     stepRun.status = status
     stepRun.finishedAt = live.clock()
     if (error) stepRun.error = error
-    const isModel = stepRun.kind !== 'loop' && stepRun.kind !== 'parallel' && stepRun.kind !== 'command'
+    const isModel = stepRun.kind !== 'loop' && stepRun.kind !== 'parallel' && stepRun.kind !== 'command' && (stepRun.kind !== 'pull-request' || stepRun.providerId !== undefined)
     if (isModel && stepRun.prompt !== undefined && status === 'succeeded') {
       const inputTokens = tokens?.input ?? estimateTokens(stepRun.prompt) * TOKEN_SCALE
       const outputTokens = tokens?.output ?? estimateTokens(stepRun.output) * TOKEN_SCALE
@@ -599,6 +627,90 @@ export class MockRunEngine {
       const abort = caught instanceof RunAbort ? caught : new RunAbort('failed', caught instanceof Error ? caught.message : 'Unexpected error')
       this.finishStep(live, stepRun, abort.status === 'cancelled' ? 'cancelled' : 'failed', abort.status === 'cancelled' ? undefined : abort.message)
       throw abort
+    }
+  }
+
+  /** A pull-request step: the text, then the plan, then (always) the user's approval, then commit, push and open. */
+  private async runPullRequest(live: LiveRun, step: Step, path: string, iteration: number | undefined, context: ExecContext): Promise<void> {
+    const stepRun = this.begin(live, step, path, iteration, context, 'running')
+    const config = step.pullRequest ?? { writer: 'template' as const, draft: true }
+    try {
+      let feedback = ''
+      let shown = ''
+      for (;;) {
+        let title: string
+        let body: string
+        if (config.writer === 'model') {
+          await this.pause(live, 400)
+          ;({ title, body } = splitTitleAndBody(generateOutput(step, live.run.input, iteration, feedback)))
+        } else {
+          const vars = {
+            input: live.run.input,
+            previous: context.state.previous,
+            iteration: String(iteration ?? ''),
+            memory: this.deps.memoryText(live.run.factoryId),
+            diff: 'diff --git a/src/index.ts b/src/index.ts\n@@ -1,3 +1,4 @@ (mock working tree diff)',
+            item: this.deps.itemText(live.run.origin),
+            files: '',
+            feedback: '',
+            rejected: ''
+          }
+          title = config.title?.trim() ? renderPrompt(config.title, vars, context.outputs) : (live.run.origin?.title ?? live.run.factoryName)
+          body = renderPrompt(config.body ?? '{{previous}}', vars, context.outputs)
+        }
+        const plan = this.pullRequestPlan(live, step, title, body)
+        stepRun.pullRequest = { plan }
+        shown = `${plan.title}\n\n${plan.body}`
+        stepRun.output = shown
+        this.emit(live, { type: 'step.delta', path, text: shown })
+        // Always asked, whatever the step's gate says. What is written is the plan, so edited text is ignored.
+        const outcome = await this.awaitGate(live, stepRun, 'after', step)
+        stepRun.output = shown
+        if (!outcome.retry) break
+        feedback = outcome.reason ?? ''
+        stepRun.retries = (stepRun.retries ?? 0) + 1
+        stepRun.output = ''
+        stepRun.status = 'running'
+        this.emit(live, { type: 'step.started', step: structuredClone(stepRun) })
+      }
+      const plan = (stepRun.pullRequest as { plan: PullRequestPlan }).plan
+      await this.pause(live, 600)
+      const number = 100 + (live.run.id.length * 7 + plan.head.length * 13) % 800
+      const url = `https://github.com/${plan.repo}/pull/${number}`
+      const sha = Math.random().toString(16).slice(2, 9).padEnd(7, '0')
+      if (plan.commit) this.emit(live, { type: 'git.committed', sha, files: plan.files.map((f) => f.path), message: plan.title })
+      this.emit(live, { type: 'git.pushed', remote: 'origin', branch: plan.head, repo: plan.repo, sha: sha.padEnd(40, '0') })
+      this.emit(live, { type: 'pr.opened', repo: plan.repo, number, url, head: plan.head, base: plan.base, draft: plan.draft, existing: false, path })
+      stepRun.pullRequest = { plan, result: { number, url, existing: false } }
+      stepRun.output = url
+      context.outputs.set(step.id, url)
+      context.state.previous = url
+      this.finishStep(live, stepRun, 'succeeded')
+    } catch (caught) {
+      const abort = caught instanceof RunAbort ? caught : new RunAbort('failed', caught instanceof Error ? caught.message : 'Unexpected error')
+      this.finishStep(live, stepRun, abort.status === 'cancelled' ? 'cancelled' : 'failed', abort.status === 'cancelled' ? undefined : abort.message)
+      throw abort
+    }
+  }
+
+  /** What the mock pretends the project holds: the files the earlier steps proposed. */
+  private pullRequestPlan(live: LiveRun, step: Step, title: string, body: string): PullRequestPlan {
+    const config = step.pullRequest
+    const origin = live.run.origin?.ref
+    const name = slug(live.run.input)
+    const head = config?.branch?.trim() || live.run.workspace?.branch || branchNameFor(live.run.factory.workspace?.branchPattern, { factory: live.run.factoryName, run: live.run.id, item: itemLabel(live.run.origin) })
+    return {
+      repo: origin?.source === 'github' ? origin.repo : 'acme/api',
+      head,
+      base: config?.base?.trim() || live.run.workspace?.base || 'main',
+      title: title.replace(/\s+/g, ' ').trim().slice(0, 256) || live.run.factoryName,
+      body: `${body.trim()}\n\n_Opened by Forgeloop · run ${live.run.id}_`,
+      draft: config?.draft !== false,
+      files: config?.branch ? [] : [{ path: `src/lib/${name}.ts`, code: '??' }, { path: 'src/index.ts', code: ' M' }],
+      commit: !config?.branch,
+      createBranch: !config?.branch && !live.run.workspace,
+      ...(config?.branch ? { commitsAhead: 2 } : {}),
+      digest: 'mock'
     }
   }
 

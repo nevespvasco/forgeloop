@@ -677,6 +677,44 @@
 .approval__missing {
   color: var(--error);
 }
+.approval__files {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  max-height: 10rem;
+  overflow: auto;
+  list-style: none;
+}
+.approval__files li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.approval__files code {
+  overflow-wrap: anywhere;
+}
+.approval__file-state {
+  flex: none;
+  min-width: 4rem;
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.approval__file-state--success,
+.approval__file-state--info {
+  color: var(--success);
+}
+.approval__file-state--error {
+  color: var(--error);
+}
+.approval__file-state--warning {
+  color: var(--warning);
+}
 .approval__run-command {
   min-width: 9rem;
   height: 2.25rem;
@@ -1039,4 +1077,23 @@
 .step-output__scroll .md > * {
   content-visibility: auto;
   contain-intrinsic-size: auto 3rem;
+}
+
+/* ---------- Pull-request step ---------- */
+.pr-output {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.75rem;
+}
+.pr-output__result {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0;
+  font-weight: 600;
+}
+.pr-output__result > svg {
+  color: var(--success);
 }
