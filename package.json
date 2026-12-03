@@ -2,7 +2,7 @@
   "name": "ai-factory",
   "productName": "AI Factory",
   "desktopName": "ai-factory.desktop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A keyboard-first desktop workbench for planning, delegating and reviewing AI-assisted development work.",
   "author": "AI Factory contributors",
   "license": "MIT",
