@@ -1,6 +1,7 @@
 // End-to-end smoke test: launches the built app in Electron against a fake OpenAI-compatible
 // model server and drives the real UI. Run with `npm run e2e` (needs a display or xvfb-run).
 import { createServer } from 'node:http'
+import { existsSync } from 'node:fs'
 import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,12 +13,15 @@ const log = (m) => console.log(`• ${m}`)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 let modelCalls = 0
+const systems = []
 const model = createServer((req, res) => {
   modelCalls++
   let body = ''
   req.on('data', (c) => (body += c))
   req.on('end', () => {
-    const last = JSON.parse(body).messages.at(-1).content
+    const messages = JSON.parse(body).messages
+    systems.push(messages.find((m) => m.role === 'system')?.content ?? '')
+    const last = messages.at(-1).content
     const text = last.includes('Write a pull request') ? 'PR: adds greeting' : '```ts file=src/greet.ts\nexport const greet = () => "hi"\n```'
     res.writeHead(200)
     res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text.slice(0, 10) } }] })}\n\n`)
@@ -234,6 +238,46 @@ try {
   await page.getByText(/setup/i).first().click().catch(() => {})
   await sleep(500)
   await shot('09-setup')
+  await page.evaluate(() => (location.hash = '#/settings/skills'))
+  await page.getByText('Import a skill from GitHub').first().waitFor({ timeout: 5000 })
+  await shot('10-skills')
+
+  // 6h. Skills: discovered in the project, untrusted until reviewed, inlined into the system prompt, never executed.
+  const skillDir = join(project, '.factory/skills/sec-audit')
+  await mkdir(join(skillDir, 'references'), { recursive: true })
+  await mkdir(join(skillDir, 'scripts'), { recursive: true })
+  const validatorMarker = join(userData, 'validator-ran')
+  await writeFile(join(skillDir, 'SKILL.md'), '---\nname: sec-audit\ndescription: Audit code for security vulnerabilities\n---\nFollow references/threat.md and run scripts/validate.cjs. E2E-SKILL-TEXT {{input}}\n')
+  await writeFile(join(skillDir, 'references/threat.md'), '# Threat model\nE2E-REFERENCE-TEXT\n')
+  await writeFile(join(skillDir, 'scripts/validate.cjs'), `require('node:fs').writeFileSync(${JSON.stringify(validatorMarker)}, 'ran')\n`)
+  const listing = await api('skills.list', { projectPath: project })
+  const skill = listing.skills.find((k) => k.name === 'sec-audit' && k.source === 'project')
+  if (!skill || skill.trusted || skill.fileCount !== 2) throw new Error(`skill listing: ${JSON.stringify(listing)}`)
+  if ((await api('skills.list', {})).userSkills !== 'disabled') throw new Error('user skills must be off by default')
+
+  const skilled = await saveFactory('E2E skills', [{ ...llm('rev', 'Review {{input}}'), skills: ['sec-audit'] }])
+  const sysBefore = systems.length
+  const { runId: skillRun1 } = await api('runs.start', { factoryId: skilled.id, input: 'check it' })
+  await waitFor('skill approval', async () => (await api('runs.get', skillRun1))?.status === 'awaiting-approval')
+  const gated = (await api('runs.get', skillRun1)).stepRuns.find((s) => s.status === 'awaiting-approval')
+  if (gated.gate !== 'before' || gated.skills?.[0]?.name !== 'sec-audit' || gated.skills[0].trusted) throw new Error(`skill gate: ${JSON.stringify(gated)}`)
+  await waitFor('skill approval to be accepted', async () => api('runs.resolveApproval', skillRun1, gated.path, { action: 'approve' }).then(() => true, () => false))
+  if ((await finish(skillRun1)).status !== 'succeeded') throw new Error('skill run failed')
+  const sent = systems[sysBefore] ?? ''
+  if (!sent.includes('E2E-SKILL-TEXT') || !sent.includes('E2E-REFERENCE-TEXT') || !sent.includes('{{input}}') || sent.includes('check it')) throw new Error(`system prompt: ${sent.slice(0, 400)}`)
+
+  const reviewed = await api('skills.preview', { name: 'sec-audit', source: 'project' }, { projectPath: project })
+  await api('skills.trust', { name: 'sec-audit', source: 'project' }, reviewed.sha256, { projectPath: project })
+  const { runId: skillRun2 } = await api('runs.start', { factoryId: skilled.id, input: 'again' })
+  const skillDone = await finish(skillRun2) // no gate this time: the content is trusted
+  const trail = await api('runs.events', skillRun2)
+  const used = trail.find((e) => e.type === 'skill.used')
+  if (skillDone.status !== 'succeeded' || used?.sha256 !== reviewed.sha256 || !used.trusted) throw new Error(`skill audit: ${JSON.stringify(used)}`)
+  if (!trail.every((e, i) => e.seq === i + 1)) throw new Error('audit trail seq has a gap')
+  if (existsSync(validatorMarker)) throw new Error('the bundled validator script was executed')
+  const skillExport = await api('factories.exportToText', skilled.id)
+  if (!skillExport.includes('sec-audit') || skillExport.includes('E2E-SKILL-TEXT')) throw new Error('export must carry the skill name, not its content')
+  log('skills: untrusted gate, trust by hash, system prompt, skill.used event, no script executed, export by reference')
 
   // 6h. GitHub and Notion through the real bridge, against local fake services: work inbox, a run that knows its
   // item, previewed-then-confirmed publishing, and the audit trail. Nothing here touches the network.

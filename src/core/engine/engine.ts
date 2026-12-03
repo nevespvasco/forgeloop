@@ -16,9 +16,11 @@ import {
 } from '@shared/domain'
 import type { ApprovalDecision } from '@shared/api'
 import { renderTemplate } from '@shared/template'
+import type { ResolvedSkill, SkillSource } from '@shared/skills'
 import { AppError, errorMessage, isAbort } from '../errors'
 import type { CommandRequest, CommandResult } from '../exec'
 import type { ModelProvider } from '../providers/types'
+import { buildSkillSection } from '../skills/render'
 
 export interface ResolvedProvider {
   provider: ModelProvider
@@ -36,6 +38,7 @@ export type EngineEvent =
   | { type: 'approval.requested'; path: string; gate: 'before' | 'after'; step: StepRun }
   | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean }
   | { type: 'memory.saved'; entryId: string; path: string }
+  | { type: 'skill.used'; path: string; name: string; source: SkillSource; sha256: string; files: number; truncated: boolean; trusted: boolean }
 
 /** Everything the engine needs from the outside world. */
 export interface EngineHost {
@@ -47,6 +50,11 @@ export interface EngineHost {
   /** The `{{item}}` block for the GitHub / Notion item the run was started from. Lazy, at most once per run. */
   buildItem(origin: WorkOrigin): Promise<string>
   buildMemory(factory: Factory): Promise<string>
+  /**
+   * The skills a model step asked for: budgeted text, content hash and trust state. Optional so hosts without
+   * skills keep working; a step that names skills then fails with a clear message.
+   */
+  resolveSkills?(factory: Factory, names: readonly string[]): Promise<ResolvedSkill[]>
   remember(factory: Factory, step: StepRun, text: string): Promise<string>
   /**
    * Resolves when a human decides. `signal` aborts just this wait (a parallel sibling failed);
@@ -363,8 +371,28 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
         return renderTemplate(step.system, vars).text
       }
 
+      // Skills: model steps only. Resolved once per step (so a skill changing on disk mid-step cannot swap content),
+      // and their text is appended to the system prompt AFTER template rendering, so it is never re-expanded.
+      let skills: ResolvedSkill[] = []
+      if (!isCommand) {
+        const names = step.skills ?? factory.skills ?? []
+        if (names.length > 0) {
+          if (!host.resolveSkills) throw new Stop('failed', 'This build cannot load skills.')
+          try {
+            skills = await host.resolveSkills(factory, names)
+          } catch (e) {
+            throw new Stop('failed', errorMessage(e))
+          }
+          stepRun.skills = skills.map(({ name, source, sha256, trusted }) => ({ name, source, sha256, trusted }))
+        }
+      }
+      const withSkills = (rendered: string): string => {
+        const section = buildSkillSection(skills)
+        return section ? (rendered ? `${rendered}\n\n${section}` : section) : rendered
+      }
+
       let system = ''
-      if (!isCommand) system = await render()
+      if (!isCommand) system = withSkills(await render())
 
       let resolved: ResolvedProvider | undefined
       if (!isCommand) {
@@ -384,14 +412,17 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       await emit({ type: 'step.started', step: { ...stepRun } })
 
       // Shell commands always need a human yes, unless the factory is explicitly trusted.
-      const gateBefore = step.gate === 'before' || (isCommand && factory.trustCommands !== true)
+      // A skill whose exact content is not trusted yet also waits for a human, like an untrusted command.
+      const gateBefore = step.gate === 'before' || (isCommand && factory.trustCommands !== true) || skills.some((k) => !k.trusted)
       if (gateBefore) await gate(stepRun, 'before', ctx)
+      for (const skill of skills)
+        await emit({ type: 'skill.used', path, name: skill.name, source: skill.source, sha256: skill.sha256, files: skill.fileCount, truncated: skill.truncated, trusted: skill.trusted })
 
       for (;;) {
         checkAbort(ctx)
         if (retries > 0) {
           checkBudget()
-          system = isCommand ? '' : await render()
+          system = isCommand ? '' : withSkills(await render())
           stepRun.output = ''
           stepRun.error = undefined
           await emit({ type: 'step.started', step: { ...stepRun } }) // lets viewers reset the streamed text

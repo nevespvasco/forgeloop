@@ -1,4 +1,5 @@
 import type { ApprovalDecision } from '@shared/api'
+import type { UsedSkill } from '@shared/skills'
 import {
   costOf,
   estimateTokens,
@@ -78,6 +79,8 @@ export interface StartOverrides {
 }
 
 export interface EngineDeps {
+  /** The skills a step names (throws when one is missing), with their content hash and trust state. */
+  skills?(factory: Factory, names: readonly string[]): UsedSkill[]
   defaultProviderId(): string | undefined
   providerName(id: string | undefined): string | undefined
   providerDefaultModel(id: string | undefined): string | undefined
@@ -500,6 +503,7 @@ export class MockRunEngine {
       ...(isModel && providerId ? { providerId, providerName: this.deps.providerName(providerId) } : {}),
       ...(isModel && model ? { model } : {}),
       ...(isModel ? { prompt: this.renderStepPrompt(live, step, iteration, context, '', '') } : {}),
+      ...(isModel ? this.skillsFor(live, step) : {}),
       ...(step.kind === 'command' ? { command: step.command ?? '' } : {}),
       output: '',
       startedAt: live.clock(),
@@ -508,6 +512,12 @@ export class MockRunEngine {
     live.run.stepRuns.push(stepRun)
     this.emit(live, { type: 'step.started', step: structuredClone(stepRun) })
     return stepRun
+  }
+
+  private skillsFor(live: LiveRun, step: Step): { skills?: UsedSkill[] } {
+    const names = step.skills ?? live.run.factory.skills ?? []
+    if (names.length === 0 || !this.deps.skills) return {}
+    return { skills: this.deps.skills(live.run.factory, names) }
   }
 
   private renderStepPrompt(live: LiveRun, step: Step, iteration: number | undefined, context: ExecContext, feedback: string, rejected: string): string {
@@ -601,7 +611,9 @@ export class MockRunEngine {
     let rejected = ''
     const spent = { input: 0, output: 0 }
     try {
-      if (step.gate === 'before') await this.awaitGate(live, stepRun, 'before', step)
+      if (step.gate === 'before' || stepRun.skills?.some((k) => !k.trusted)) await this.awaitGate(live, stepRun, 'before', step)
+      for (const skill of stepRun.skills ?? [])
+        this.emit(live, { type: 'skill.used', path, name: skill.name, source: skill.source, sha256: skill.sha256, files: 1, truncated: false, trusted: skill.trusted })
       for (;;) {
         await this.pause(live, 500)
         const text = generateOutput(step, live.run.input, iteration, feedback)

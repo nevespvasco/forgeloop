@@ -29,6 +29,7 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
   const changed = gate === 'after' && edited !== step.output
   const retries = step.retries ?? 0
   const retriesLeft = MAX_STEP_RETRIES - retries
+  const untrustedSkills = gate === 'before' ? (step.skills ?? []).filter((k) => !k.trusted) : []
 
   const send = async (kind: Busy, decision: Parameters<typeof api.runs.resolveApproval>[2]): Promise<void> => {
     setBusy(kind)
@@ -67,6 +68,16 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
               : 'Your edits replace the output passed to the next step.'}
         </span>
       </div>
+
+      {untrustedSkills.length > 0 ? (
+        <div className="callout callout--warning" role="note">
+          <Icon name="alert" size={16} />
+          <div className="callout__body">
+            <div className="callout__title">This step uses skills you have not trusted</div>
+            {untrustedSkills.map((k) => `${k.name} (${k.source}, sha256 ${k.sha256.slice(0, 12)})`).join(', ')}. Their text is added to the model's instructions. Approving uses them this once; review and trust the exact content in the step's skill picker (Design tab) or Settings → Skills to stop being asked. Nothing in a skill is run.
+          </div>
+        </div>
+      ) : null}
 
       {isCommand ? (
         <dl className="approval__command">

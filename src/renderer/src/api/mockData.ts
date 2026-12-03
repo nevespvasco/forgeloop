@@ -59,6 +59,7 @@ export const MOCK_TEMPLATES: FactoryTemplate[] = [
     category: 'quality',
     outline: ['Summarise what changed', 'List issues by severity', 'Suggest follow-ups'],
     inputHint: 'Paste a diff or describe the change to review',
+    skillHint: { label: 'Use a security skill if one is available', keywords: ['security', 'vulnerab', 'audit', 'owasp'], stepIds: ['findings'] },
     steps: [
       step('summary', { title: 'Summarise', kind: 'custom', prompt: 'Summarise this change in five bullets.\n\n{{input}}' }),
       step('findings', { title: 'Findings', kind: 'review', prompt: 'List issues by severity.\n\n{{previous}}' })

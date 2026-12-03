@@ -17,6 +17,8 @@ export function describeEvent(event: RunEvent): string {
       return `${event.retry ? 'rejected, retry requested' : event.action}${event.edited ? ' (output edited)' : ''} · ${event.path}${event.reason ? ` · feedback: “${event.reason}”` : ''}`
     case 'memory.saved':
       return `entry ${event.entryId} · ${event.path}`
+    case 'skill.used':
+      return `${event.name} (${event.source}) · sha256 ${event.sha256.slice(0, 12)} · ${event.files} ${event.files === 1 ? 'file' : 'files'}${event.truncated ? ' · truncated to budget' : ''}${event.trusted ? '' : ' · approved at the gate (not yet trusted)'} · ${event.path}`
     case 'artifact.applied':
       return `${event.file} · ${formatBytes(event.bytes)}`
     case 'git.committed':
@@ -49,6 +51,8 @@ export function eventTone(event: RunEvent): 'neutral' | 'info' | 'success' | 'wa
     case 'memory.saved':
     case 'artifact.applied':
       return 'neutral'
+    case 'skill.used':
+      return event.trusted ? 'accent' : 'warning'
     case 'git.committed':
     case 'integration.published':
       return 'success'

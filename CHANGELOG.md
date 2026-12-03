@@ -16,6 +16,12 @@ All notable changes to this project are documented here. The format follows
 - Workflows as files in the project: `.factory/flows/*.flow.json` ([ADR-0018](docs/adr/0018-workflows-as-files-in-the-project.md)).
 - Setup checklist rows for the integrations; `Ctrl/⌘+6` opens Work; audit event `integration.published`.
 - Gap analysis against a larger design: [docs/roadmap-gaps.md](docs/roadmap-gaps.md).
+- Skills: steps can inline a skill (a folder with `SKILL.md`, optional text references) into their system prompt.
+  Discovery in `.factory/skills`, `.claude/skills` and `.agents/skills`, plus your own `~/.claude/skills` (off by default)
+  and skills imported from GitHub, pinned to a commit. A skill is used only after you trust its exact content (sha256),
+  scripts are never read or run, and a `skill.used` audit event is recorded. See ADR-0020.
+- Settings → Skills, a skill picker on steps and factories, and "Use a security skill if one is available" on the Code
+  review and Parallel review templates.
 
 ### Changed
 - The "no other network calls" rule now reads: model endpoints you configure plus the GitHub / Notion hosts you switch on.

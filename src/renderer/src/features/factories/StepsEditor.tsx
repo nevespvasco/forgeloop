@@ -23,6 +23,8 @@ import {
 } from '@/lib/steps'
 import { lintTemplate } from '@/lib/templateLint'
 import { useCatalog } from '@/state/catalog'
+import { SkillPicker } from '@/features/skills/SkillPicker'
+import { useSkillScope } from '@/features/skills/SkillScope'
 import { VariablesBar } from './VariablesBar'
 
 /** Set by the designer (e.g. from the Flow view) to open and focus one step wherever it is nested. */
@@ -197,6 +199,7 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
   const isGroup = step.kind === 'parallel'
   const isContainerStep = isLoop || isGroup
   const isCommand = step.kind === 'command'
+  const skillScope = useSkillScope()
   const promptRef = useRef<HTMLTextAreaElement>(null)
   const systemRef = useRef<HTMLTextAreaElement>(null)
   const [target, setTarget] = useState<'prompt' | 'system'>('prompt')
@@ -412,6 +415,14 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
                   <p className="field__hint">{GATE_HINT[step.gate]}</p>
                 </div>
               </div>
+              <SkillPicker
+                value={step.skills}
+                inheritFrom={skillScope.factorySkills}
+                kind={step.kind}
+                projectPath={skillScope.projectPath}
+                allowUserSkills={skillScope.allowUserSkills}
+                onChange={(skills) => onChange(withSkills(step, skills))}
+              />
               </>
               )}
               {isCommand ? (
@@ -465,6 +476,11 @@ function LintList({ issues }: { issues: ReturnType<typeof lintTemplate> }) {
       ))}
     </ul>
   )
+}
+
+function withSkills(step: Step, skills: string[] | undefined): Step {
+  const { skills: _old, ...rest } = step
+  return skills === undefined ? rest : { ...rest, skills }
 }
 
 function withoutWhen(step: Step): Step {

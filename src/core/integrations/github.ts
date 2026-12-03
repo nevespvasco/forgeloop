@@ -174,6 +174,11 @@ export class GithubClient {
     return { http, settings, tokenRef }
   }
 
+  /** The host-pinned HTTP layer (one configured host, size caps, token scrubbing) for features that read repository contents, such as skill import. */
+  async apiHttp(): Promise<ApiHttp> {
+    return (await this.http()).http
+  }
+
   /** Who the credential belongs to, plus warnings about how broad it is. */
   async whoami(): Promise<{ account: string; warnings: string[] }> {
     const { http, settings } = await this.http()

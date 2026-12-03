@@ -1,4 +1,5 @@
 import type { FactoryTemplate, Step } from '@shared/domain'
+import { SECURITY_KEYWORDS } from '@shared/skills'
 
 const base = { system: '', gate: 'none' as const, remember: false, disabled: false }
 const step = (s: Partial<Step> & Pick<Step, 'id' | 'title' | 'kind' | 'prompt'>): Step => ({ ...base, ...s })
@@ -112,6 +113,7 @@ export const TEMPLATES: FactoryTemplate[] = [
     inputHint: 'What changed and what should the review focus on?…',
     outline: ['Correctness and security pass', 'Design and maintainability pass', 'Consolidated review with severity'],
     context: { includeTree: true, include: [] },
+    skillHint: { label: 'Use a security skill if one is available', keywords: [...SECURITY_KEYWORDS], stepIds: ['correctness'] },
     steps: [
       step({
         id: 'correctness', title: 'Correctness and security', kind: 'review',
@@ -172,6 +174,7 @@ export const TEMPLATES: FactoryTemplate[] = [
     inputHint: 'What changed and what should the reviewers focus on?…',
     outline: ['Security, performance and maintainability reviews run in parallel', 'Synthesise one prioritised report'],
     context: { includeTree: true, include: [] },
+    skillHint: { label: 'Use a security skill if one is available', keywords: [...SECURITY_KEYWORDS], stepIds: ['security'] },
     steps: [
       step({
         id: 'reviews', title: 'Parallel reviews', kind: 'parallel', prompt: '',

@@ -1,0 +1,228 @@
+import type { FactoryApi } from '@shared/api'
+import {
+  SKILL_NAME_PATTERN,
+  type ResolvedSkill,
+  type SkillImportPreview,
+  type SkillListing,
+  type SkillPreview,
+  type SkillProblem,
+  type SkillQuery,
+  type SkillRef,
+  type SkillSource,
+  type SkillSummary,
+  type UsedSkill
+} from '@shared/skills'
+
+/**
+ * In-memory skills for `npm run dev:ui`: a few project, user and imported skills, with trust by content hash,
+ * the user-skills opt-in and a pretend GitHub import (`https://github.com/<owner>/<repo>/…`).
+ * Try `…/security-audit-skill` for a preview, or `…/several` for the "several skills" error.
+ */
+
+interface MockSkill {
+  name: string
+  source: SkillSource
+  description: string
+  body: string
+  files: { path: string; bytes: number; loaded: boolean; note?: string }[]
+  location: string
+  /** Bumped by "edit" to simulate a changed skill. */
+  version: number
+  origin?: SkillSummary['origin']
+}
+
+const hash = (skill: MockSkill): string => {
+  let h = 2166136261
+  for (const ch of `${skill.source}|${skill.name}|${skill.version}|${skill.body}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0
+  return h.toString(16).padStart(8, '0').repeat(8)
+}
+
+const SECURITY_BODY = `# Security audit
+
+Work through the repository in this order: entry points, authentication, authorisation, data handling, secrets,
+dependencies. Read \`references/threat-model.md\` first and write findings that match \`report-schema.json\`.
+
+## Reporting
+Every finding has a severity, a file and line, evidence and a fix.`
+
+export function createMockSkills(getSettings: () => { userSkillsEnabled: boolean }): { api: FactoryApi['skills']; resolve(names: readonly string[], allowUser: boolean): ResolvedSkill[]; used(names: readonly string[], allowUser: boolean): UsedSkill[] } {
+  const skills: MockSkill[] = [
+    {
+      name: 'repo-conventions',
+      source: 'project',
+      description: 'How this repository names things, structures modules and writes tests. Use when implementing code.',
+      location: '.factory/skills/repo-conventions',
+      body: '# Repo conventions\n\n- Services live in `src/services`.\n- Prefer small pure functions.\n- Every route has a contract test.',
+      files: [{ path: 'SKILL.md', bytes: 410, loaded: true }],
+      version: 1
+    },
+    {
+      name: 'review-checklist',
+      source: 'project',
+      description: 'A code review checklist covering correctness, error handling and tests.',
+      location: '.claude/skills/review-checklist',
+      body: '# Review checklist\n\n1. Does it do what the task says?\n2. What happens on failure?\n3. Is there a test?',
+      files: [{ path: 'SKILL.md', bytes: 260, loaded: true }, { path: 'extra.md', bytes: 800, loaded: true }],
+      version: 1
+    },
+    {
+      name: 'security-audit',
+      source: 'user',
+      description: 'Audit code for security vulnerabilities and write a structured report.',
+      location: '~/.claude/skills/security-audit',
+      body: SECURITY_BODY,
+      files: [
+        { path: 'SKILL.md', bytes: 22_400, loaded: true },
+        { path: 'references/threat-model.md', bytes: 5_100, loaded: true },
+        { path: 'report-schema.json', bytes: 1_900, loaded: true },
+        { path: 'scripts/validate-report.cjs', bytes: 0, loaded: false, note: 'not a text reference file (never read or run)' }
+      ],
+      version: 1
+    },
+    {
+      name: 'prose-style',
+      source: 'user',
+      description: 'Plain-language writing style for documentation.',
+      location: '~/.claude/skills/prose-style',
+      body: '# Prose style\n\nShort sentences. Active voice.',
+      files: [{ path: 'SKILL.md', bytes: 120, loaded: true }],
+      version: 1
+    }
+  ]
+  const trusted = new Map<string, string>()
+  const keyOf = (s: Pick<MockSkill, 'name' | 'source'>) => `${s.source}|${s.name}`
+  const pending = new Map<string, SkillImportPreview>()
+  const latency = <T>(value: T, ms = 90): Promise<T> => new Promise((resolve) => window.setTimeout(() => resolve(value), ms))
+  const fail = (message: string): Promise<never> => new Promise((_, reject) => window.setTimeout(() => reject(new Error(message)), 90))
+  const rank: SkillSource[] = ['project', 'user', 'imported']
+
+  const visible = (query: SkillQuery): MockSkill[] =>
+    skills
+      .filter((s) => (s.source === 'user' ? getSettings().userSkillsEnabled || query.allowUserSkills === true : true))
+      .filter((s) => (s.source === 'project' ? !!query.projectPath : true))
+      .sort((a, b) => rank.indexOf(a.source) - rank.indexOf(b.source))
+
+  const summary = (s: MockSkill, all: MockSkill[]): SkillSummary => {
+    const winner = all.find((o) => o.name === s.name)
+    return {
+      name: s.name,
+      source: s.source,
+      description: s.description,
+      sha256: hash(s),
+      location: s.location,
+      fileCount: s.files.filter((f) => f.loaded).length,
+      bytes: s.files.reduce((n, f) => n + f.bytes, 0),
+      trusted: trusted.get(keyOf(s)) === hash(s),
+      ...(winner && winner !== s ? { shadowedBy: winner.source } : {}),
+      ...(s.origin ? { origin: s.origin } : {})
+    }
+  }
+
+  const find = (ref: SkillRef, query: SkillQuery): MockSkill => {
+    const hit = visible(query).find((s) => s.name === ref.name && s.source === ref.source)
+    if (!hit) throw new Error(`Skill "${ref.name}" was not found (it may have been removed or changed).`)
+    return hit
+  }
+
+  const api: FactoryApi['skills'] = {
+    list(query = {}) {
+      const all = visible(query)
+      const userOn = getSettings().userSkillsEnabled || query.allowUserSkills === true
+      const problems: SkillProblem[] = query.projectPath ? [{ location: '.agents/skills/old-link', message: 'Skipped: symbolic links are never followed.' }] : []
+      const listing: SkillListing = { skills: all.map((s) => summary(s, all)), problems, userSkills: userOn ? 'enabled' : 'disabled' }
+      return latency(structuredClone(listing), 220)
+    },
+    preview(ref, query = {}) {
+      try {
+        const s = find(ref, query)
+        const preview: SkillPreview = { ...summary(s, visible(query)), body: s.body, files: s.files }
+        return latency(structuredClone(preview))
+      } catch (e) {
+        return fail((e as Error).message)
+      }
+    },
+    trust(ref, sha256, query = {}) {
+      try {
+        const s = find(ref, query)
+        if (hash(s) !== sha256) return fail(`Skill "${s.name}" changed since you reviewed it. Review it again before trusting it.`)
+        trusted.set(keyOf(s), sha256)
+        return latency(summary(s, visible(query)))
+      } catch (e) {
+        return fail((e as Error).message)
+      }
+    },
+    untrust(ref, query = {}) {
+      try {
+        const s = find(ref, query)
+        trusted.delete(keyOf(s))
+        return latency(summary(s, visible(query)))
+      } catch (e) {
+        return fail((e as Error).message)
+      }
+    },
+    previewImport(url) {
+      const match = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)/.exec(url.trim())
+      if (!match) return fail('Skill URLs must look like https://github.com/owner/repo/tree/<commit>/<folder>.')
+      if (/several/.test(url)) return fail('That location holds several skills (a, b, c). Link to one folder, e.g. …/tree/3f9a2c1/<folder>.')
+      const name = (match[2] ?? 'skill').replace(/-skill$/, '')
+      const existing = skills.find((s) => s.source === 'imported' && s.name === name)
+      const preview: SkillImportPreview = {
+        token: `tok_${Math.random().toString(36).slice(2)}`,
+        name,
+        description: 'Imported from GitHub: ' + (name === 'security-audit' ? 'audit a codebase for security vulnerabilities.' : 'a market skill.'),
+        url: url.trim(),
+        repo: `${match[1]}/${match[2]}`,
+        commit: '3f9a2c1d7e0b54a8c6f1e2d3b4a5968778695a4b',
+        path: '',
+        sha256: 'ab12'.repeat(16),
+        bytes: 31_200,
+        body: SECURITY_BODY,
+        files: [
+          { path: 'SKILL.md', bytes: 22_400, loaded: true },
+          { path: 'references/threat-model.md', bytes: 5_100, loaded: true },
+          { path: 'report-schema.json', bytes: 1_900, loaded: true },
+          { path: 'scripts/validate-report.cjs', bytes: 0, loaded: false, note: 'not a text reference file (not downloaded, never run)' }
+        ],
+        ...(existing?.origin ? { replaces: { commit: existing.origin.commit, sha256: hash(existing) } } : {})
+      }
+      pending.set(preview.token, preview)
+      return latency(structuredClone(preview), 600)
+    },
+    commitImport(token) {
+      const p = pending.get(token)
+      if (!p) return fail('That import preview expired. Preview the skill again.')
+      pending.delete(token)
+      const index = skills.findIndex((s) => s.source === 'imported' && s.name === p.name)
+      if (index !== -1) skills.splice(index, 1)
+      trusted.delete(`imported|${p.name}`)
+      const saved: MockSkill = {
+        name: p.name, source: 'imported', description: p.description, body: p.body, files: p.files, location: `imported/${p.name}`,
+        version: 1, origin: { url: p.url, commit: p.commit, path: p.path, importedAt: Date.now() }
+      }
+      skills.push(saved)
+      return latency(summary(saved, visible({ projectPath: '/mock' })))
+    },
+    removeImported(name) {
+      if (!SKILL_NAME_PATTERN.test(name)) return fail('Invalid skill name.')
+      const index = skills.findIndex((s) => s.source === 'imported' && s.name === name)
+      if (index !== -1) skills.splice(index, 1)
+      trusted.delete(`imported|${name}`)
+      return latency(undefined)
+    }
+  }
+
+  const used = (names: readonly string[], allowUser: boolean): UsedSkill[] => {
+    const all = visible({ projectPath: '/mock', allowUserSkills: allowUser })
+    return [...new Set(names)].map((name) => {
+      const s = all.find((x) => x.name === name)
+      if (!s) throw new Error(`Skill "${name}" was not found in this project, your enabled skills or the imported skills.`)
+      return { name, source: s.source, sha256: hash(s), trusted: trusted.get(keyOf(s)) === hash(s) }
+    })
+  }
+
+  return {
+    api,
+    used,
+    resolve: (names, allowUser) => used(names, allowUser).map((u) => ({ ...u, text: '', fileCount: 1, truncated: false }))
+  }
+}

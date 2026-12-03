@@ -69,6 +69,10 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   `core/project-files.ts` or `core/context/project-context.ts` (relative-path check, realpath-inside-root,
   no symlink following, size caps). Applying an artifact re-derives its content from the stored run and ignores
   what the UI sends back ([ADR-0009](docs/adr/0009-artifact-application-safety.md)).
+* **Skills**: skill text is untrusted instructions. Never execute anything in a skill folder, never template-render skill
+  text (append it after rendering), never load a skill whose content hash is not trusted without a gate, never read the
+  user's own skills unless allowed, and keep imports pinned to a commit and untrusted
+  ([ADR-0020](docs/adr/0020-skills-untrusted-instructions.md)).
 * **Git**: `execFile` only (never a shell), `--` before paths, validated ref names, hardened flags
   ([ADR-0014](docs/adr/0014-git-via-execfile-hardened.md)).
 * **Electron**: contextIsolation, sandbox, strict CSP (no `eval`, hence Zod `jitless`), navigation and

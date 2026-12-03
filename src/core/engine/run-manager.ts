@@ -18,6 +18,7 @@ export interface RunManagerDeps {
   dailyBudgetUsd(): Promise<number | undefined>
   runCommand: EngineHost['runCommand']
   buildMemory: EngineHost['buildMemory']
+  resolveSkills?: EngineHost['resolveSkills']
   remember: EngineHost['remember']
   maxRunsKept(): Promise<number>
   /** Called for every event after it has been persisted (UI push channel). */
@@ -148,6 +149,7 @@ export class RunManager {
       buildItem: (o) => this.deps.buildItem(o),
       runCommand: (command, options) => this.deps.runCommand(command, options),
       buildMemory: (f) => this.deps.buildMemory(f),
+      ...(this.deps.resolveSkills ? { resolveSkills: (f, names) => (this.deps.resolveSkills as NonNullable<EngineHost['resolveSkills']>)(f, names) } : {}),
       remember: (f, step: StepRun, text) => this.deps.remember(f, step, text),
       requestApproval: (path, gate, signal) =>
         new Promise<ApprovalDecision>((resolve, reject) => {

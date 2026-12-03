@@ -1,3 +1,4 @@
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { BreakdownRequest, FactoryApi, RunListFilter } from '@shared/api'
 import {
@@ -26,6 +27,7 @@ import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flow
 import { readProjectFile } from './project-files'
 import { ProviderRegistry } from './providers/registry'
 import { searchRuns } from './run-search'
+import { createSkillService, type SkillServiceDeps } from './skills/service'
 import { Scheduler } from './scheduler'
 import { FileSecretStore, type Cipher } from './store/secrets'
 import { FactoryStore, MemoryStore, ProviderStore, RunStore, SettingsStore } from './store/stores'
@@ -46,6 +48,8 @@ export interface Host {
   readTextFile(path: string): Promise<string>
   /** Push a run event to the UI. */
   publish(event: RunEvent): void
+  /** The user's home folder (where `~/.claude/skills` lives). Defaults to the OS home; tests pass a temp folder. */
+  homeDir?: string
 }
 
 /** The service layer behind `window.factory`. Pure Node; fully testable without Electron. */
@@ -59,6 +63,8 @@ export type AppServices = Omit<FactoryApi, 'onRunEvent' | 'onMenuCommand'> & {
 export interface ServiceOptions {
   fetch?: typeof fetch
   ghPath?: string
+  /** Replaces the GitHub HTTP layer skill import uses (a fake in unit tests of the skill service). */
+  skillHttp?: SkillServiceDeps['http']
 }
 
 export function createAppServices(host: Host, options: ServiceOptions = {}): AppServices {
@@ -80,6 +86,15 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     ghPath: options.ghPath
   })
 
+  const skills = createSkillService({
+    dataDir: host.dataDir,
+    homeDir: host.homeDir ?? homedir(),
+    settings: () => settings.get(),
+    // Import goes through the integration's host-pinned `ApiHttp`: only the configured GitHub host, caps, token scrubbing.
+    http: options.skillHttp ?? (() => integrations.githubHttp()),
+    webHosts: () => integrations.githubWebHosts()
+  })
+
   const manager = new RunManager({
     runs,
     getFactory: (id) => factories.get(id),
@@ -93,6 +108,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     buildItem: (origin) => integrations.itemText(origin),
     resolveOrigin: async (ref) => (await integrations.resolveOrigin(ref)).origin,
     dailyBudgetUsd: async () => (await settings.get()).dailyBudgetUsd,
+    resolveSkills: (factory, names) => skills.resolveForRun(factory, names),
     runCommand,
     buildMemory: async (factory) =>
       buildMemoryBlock(await memory.list(), factory.id, (await settings.get()).memoryBudgetChars),
@@ -368,6 +384,15 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     scheduler: { list: () => scheduler.list() },
 
     integrations: integrations.api,
+    skills: {
+      list: (query) => skills.list(query),
+      preview: (ref, query) => skills.preview(ref, query),
+      trust: (ref, sha256, query) => skills.trust(ref, sha256, query),
+      untrust: (ref, query) => skills.untrust(ref, query),
+      previewImport: (url) => skills.previewImport(url),
+      commitImport: (token) => skills.commitImport(token),
+      removeImported: (name) => skills.removeImported(name)
+    },
 
     settings: {
       get: () => settings.get(),

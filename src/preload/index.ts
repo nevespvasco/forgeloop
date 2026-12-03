@@ -90,6 +90,15 @@ const api: FactoryApi = {
     previewPublish: (request) => call('integrations.previewPublish', request),
     publish: (request, digest) => call('integrations.publish', request, digest)
   },
+  skills: {
+    list: (query) => call('skills.list', query),
+    preview: (ref, query) => call('skills.preview', ref, query),
+    trust: (ref, sha256, query) => call('skills.trust', ref, sha256, query),
+    untrust: (ref, query) => call('skills.untrust', ref, query),
+    previewImport: (url) => call('skills.previewImport', url),
+    commitImport: (token) => call('skills.commitImport', token),
+    removeImported: (name) => call('skills.removeImported', name)
+  },
   settings: {
     get: () => call('settings.get'),
     set: (patch) => call('settings.set', patch)

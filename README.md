@@ -78,6 +78,22 @@ factory has **Trust commands** switched on, the run pauses and shows the command
 factories always start untrusted and with their schedule disabled. Commands are not sandboxed beyond that: they can do
 anything your user can, so read them before approving.
 
+### Skills
+
+A **skill** is a folder with a `SKILL.md` (name and description in the frontmatter) and, optionally, reference
+documents. A model step can use skills: their text is added to the step's system prompt, so a Code review step can
+follow a security-audit method. Skills are found in your project (`.factory/skills`, plus `.claude/skills` and
+`.agents/skills` for compatibility), in your own `~/.claude/skills` (**off by default**; allow them in Settings → Skills
+or per factory), and in skills you **import from a GitHub link** (Settings → Skills; pinned to a commit, previewed
+before anything is saved, never updated automatically; needs the GitHub connection).
+
+Skills are treated as untrusted text. Nothing in a skill folder is ever run (scripts and validators are listed as
+"not loaded"), a skill is used without asking only after you **trust its exact content**, and a step that uses a skill
+you have not trusted pauses for approval, like an untrusted command. Changing any file in the skill, or importing it
+again, asks again. Each use is recorded in the audit trail (`skill.used`, with the content hash), exports carry skill
+names but never content, and the text added per step is capped (Settings → Skills → budget). The Code review and
+Parallel review templates offer "Use a security skill if one is available"; the app only ever suggests, you choose.
+
 ### Costs
 
 Hosted providers ship without prices because they change. Enter your own in **Settings → Providers → Pricing** (USD per

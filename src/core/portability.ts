@@ -6,7 +6,9 @@ export function exportFactory(factory: Factory): string {
   const portable: Factory = {
     ...structuredClone(factory),
     context: { ...factory.context, projectPath: undefined },
-    pinned: false
+    pinned: false,
+    // Skill references (names) travel with the factory; skill content and the local opt-in to the user's own skills never do.
+    allowUserSkills: undefined
   }
   const envelope: FactoryExport = {
     format: 'ai-factory.workflow',
@@ -63,6 +65,8 @@ function rekey(factory: Factory, options: ImportOptions): Factory {
     steps: factory.steps.map(scrub),
     // An imported file is untrusted: its commands must ask first and it must never start running by itself.
     trustCommands: false,
+    // Likewise the user's own skills are not made available by a file someone else wrote. Skill trust is a local, per-content decision.
+    allowUserSkills: false,
     ...(factory.schedule ? { schedule: { ...factory.schedule, enabled: false } } : {})
   }
 }

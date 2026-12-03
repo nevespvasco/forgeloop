@@ -1,0 +1,232 @@
+import { useState } from 'react'
+import { SKILL_SOURCE_LABEL, MAX_SKILL_BUDGET_CHARS, MIN_SKILL_BUDGET_CHARS, type SkillImportPreview, type SkillRef, type SkillSummary } from '@shared/skills'
+import { api } from '@/api'
+import { Badge } from '@/components/Badge'
+import { Button } from '@/components/Button'
+import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { Field, NumberField, Switch } from '@/components/Fields'
+import { Icon } from '@/components/Icon'
+import { SkeletonBlock } from '@/components/Skeleton'
+import { SkillReviewDialog } from '@/features/skills/SkillReviewDialog'
+import { useSkillListing } from '@/features/skills/useSkillListing'
+import { errorMessage } from '@/lib/errors'
+import { formatBytes } from '@/lib/format'
+import { useCatalog } from '@/state/catalog'
+import { confirm } from '@/state/confirm'
+import { saveSettings } from '@/state/theme'
+import { toast } from '@/state/toasts'
+import '@/features/skills/skills.css'
+
+function SkillLine({ skill, onReview, onRemove }: { skill: SkillSummary; onReview(): void; onRemove?(): void }) {
+  return (
+    <li className="skill-row">
+      <div className="skill-row__main">
+        <span className="skill-row__text">
+          <span className="skill-row__name">{skill.name}</span>
+          <span className="skill-row__desc">{skill.description || 'No description.'}</span>
+          {skill.origin ? <span className="skill-row__desc mono">{skill.origin.url} @ {skill.origin.commit.slice(0, 7)}</span> : <span className="skill-row__desc mono">{skill.location}</span>}
+        </span>
+      </div>
+      <span className="skill-row__badges">
+        <Badge tone={skill.trusted ? 'success' : 'warning'} icon={skill.trusted ? 'checkCircle' : 'alert'}>{skill.trusted ? 'Trusted' : 'Needs review'}</Badge>
+        <Button size="sm" variant="ghost" icon="eye" aria-label={`Review skill ${skill.name}`} onClick={onReview}>Review</Button>
+        {onRemove ? <Button size="sm" variant="ghost" icon="trash" aria-label={`Remove imported skill ${skill.name}`} onClick={onRemove}>Remove</Button> : null}
+      </span>
+    </li>
+  )
+}
+
+function ImportPanel({ onSaved }: { onSaved(): void }) {
+  const [url, setUrl] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const [preview, setPreview] = useState<SkillImportPreview>()
+
+  const fetchPreview = async (): Promise<void> => {
+    setBusy(true)
+    setError(undefined)
+    setPreview(undefined)
+    try {
+      setPreview(await api.skills.previewImport(url))
+    } catch (e) {
+      setError(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const save = async (): Promise<void> => {
+    if (!preview) return
+    setBusy(true)
+    try {
+      const saved = await api.skills.commitImport(preview.token)
+      toast.success('Skill imported', `${saved.name} · review it, then trust it to use it`)
+      setPreview(undefined)
+      setUrl('')
+      onSaved()
+    } catch (e) {
+      setError(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="skill-import-heading">
+      <h2 id="skill-import-heading" className="design__heading">Import a skill from GitHub</h2>
+      <p className="muted">Fetches the folder at an exact commit, shows you what is in it, and saves nothing until you say so. Only text files are downloaded; scripts are never fetched or run. It never updates by itself.</p>
+      <form
+        className="skill-import__form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (url.trim()) void fetchPreview()
+        }}
+      >
+        <label className="sr-only" htmlFor="skill-url">GitHub link to a skill folder</label>
+        <input id="skill-url" className="input" type="url" inputMode="url" spellCheck={false} placeholder="https://github.com/owner/repo/tree/<commit>/<folder>" value={url} onChange={(e) => setUrl(e.target.value)} />
+        <Button type="submit" variant="primary" icon="search" loading={busy && !preview} disabled={!url.trim()}>Preview</Button>
+      </form>
+      {error ? <p className="field__error" role="alert">{error}</p> : null}
+      {preview ? (
+        <div className="skill-import__preview" role="region" aria-label={`Preview of ${preview.name}`}>
+          <div className="skill-review__meta">
+            <strong>{preview.name}</strong>
+            <Badge icon="branch">{preview.repo}</Badge>
+            <span className="mono muted" title={preview.commit}>commit {preview.commit.slice(0, 12)}</span>
+            <span className="muted">{formatBytes(preview.bytes)}</span>
+          </div>
+          {preview.description ? <p>{preview.description}</p> : null}
+          {preview.replaces ? (
+            <div className="callout callout--warning" role="note">
+              <Icon name="alert" size={16} />
+              <div className="callout__body">An imported skill named “{preview.name}” already exists (commit {preview.replaces.commit.slice(0, 7)}). Saving replaces it and resets its trust.</div>
+            </div>
+          ) : null}
+          <ul className="skill-files" aria-label="Files in the skill">
+            {preview.files.map((f) => (
+              <li key={f.path} className={f.loaded ? undefined : 'muted'}>
+                <Icon name={f.loaded ? 'file' : 'ban'} size={13} /> <span className="mono">{f.path}</span>{' '}
+                <span className="muted">{f.loaded ? formatBytes(f.bytes) : f.note}</span>
+              </li>
+            ))}
+          </ul>
+          <details>
+            <summary>Read SKILL.md before saving</summary>
+            <pre className="skill-review__body" tabIndex={0} aria-label="Contents of SKILL.md">{preview.body}</pre>
+          </details>
+          <div className="skill-review__actions">
+            <Button onClick={() => setPreview(undefined)}>Discard</Button>
+            <Button variant="primary" icon="download" loading={busy} onClick={() => void save()}>Save (untrusted)</Button>
+          </div>
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+export function SkillsSection() {
+  const { data: settings, state, error: settingsError } = useCatalog((s) => s.settings)
+  const loadSettings = useCatalog((s) => s.loadSettings)
+  const { listing, loading, error, reload } = useSkillListing({})
+  const [reviewing, setReviewing] = useState<SkillRef>()
+
+  if (state === 'error' && !settings) return <ErrorState title="Could not load settings" message={settingsError ?? 'Unknown error'} onRetry={() => void loadSettings()} />
+  if (!settings) return <SkeletonBlock rows={5} label="Loading settings" />
+
+  const setUserSkills = async (on: boolean): Promise<void> => {
+    if (on) {
+      const ok = await confirm({
+        title: 'Allow your own skills?',
+        message:
+          'Skills in ~/.claude/skills become available to every factory. They are only inlined into a step when you pick them, and each one still needs you to trust its content. Nothing in a skill is ever run.',
+        confirmLabel: 'Allow my skills'
+      })
+      if (!ok) return
+    }
+    await saveSettings({ userSkillsEnabled: on })
+    reload()
+  }
+
+  const remove = async (skill: SkillSummary): Promise<void> => {
+    const ok = await confirm({
+      title: `Remove “${skill.name}”?`,
+      message: 'The imported copy is deleted from this computer. Factories that name it will fail until it is imported again.',
+      confirmLabel: 'Remove',
+      danger: true
+    })
+    if (!ok) return
+    try {
+      await api.skills.removeImported(skill.name)
+      toast.success('Skill removed', skill.name)
+      reload()
+    } catch (e) {
+      toast.error('Could not remove the skill', errorMessage(e))
+    }
+  }
+
+  const imported = listing?.skills.filter((s) => s.source === 'imported') ?? []
+  const own = listing?.skills.filter((s) => s.source === 'user') ?? []
+
+  return (
+    <div className="settings-skills stack">
+      <section className="card" aria-labelledby="skills-intro-heading">
+        <h2 id="skills-intro-heading" className="design__heading">Skills</h2>
+        <p className="muted">
+          A skill is a folder with a SKILL.md that teaches the model how to do part of a step well. Steps inline the text into their system prompt. Skills are untrusted instructions: they are never executed, a skill is only used after you trust its exact content, and project skills are looked up in <span className="mono">.factory/skills</span>, <span className="mono">.claude/skills</span> and <span className="mono">.agents/skills</span>.
+        </p>
+        <Switch
+          checked={settings.userSkillsEnabled}
+          onChange={(on) => void setUserSkills(on)}
+          label="Use my own skills (~/.claude/skills)"
+          description="Off by default. A single factory can also opt in on its Design tab."
+        />
+        <Field label="Skill budget per step (characters)" hint="Most skill text inlined into one step. Longer skills are cut, never the other way round.">
+          {(id) => (
+            <NumberField id={id} min={MIN_SKILL_BUDGET_CHARS} max={MAX_SKILL_BUDGET_CHARS} step={1000} value={settings.skillBudgetChars} onCommit={(skillBudgetChars) => void saveSettings({ skillBudgetChars })} />
+          )}
+        </Field>
+      </section>
+
+      <section className="card" aria-labelledby="skills-installed-heading">
+        <h2 id="skills-installed-heading" className="design__heading">Available skills</h2>
+        {error ? (
+          <ErrorState compact title="Could not list skills" message={error} onRetry={reload} />
+        ) : loading || !listing ? (
+          <SkeletonBlock rows={3} label="Loading skills" />
+        ) : (
+          <>
+            <h3 className="factory-settings__title">Imported ({imported.length})</h3>
+            {imported.length === 0 ? (
+              <EmptyState compact icon="download" title="Nothing imported" description="Import a market skill from GitHub below." />
+            ) : (
+              <ul className="skill-list" aria-label="Imported skills">
+                {imported.map((s) => <SkillLine key={s.name} skill={s} onReview={() => setReviewing({ name: s.name, source: 'imported' })} onRemove={() => void remove(s)} />)}
+              </ul>
+            )}
+            <h3 className="factory-settings__title">{SKILL_SOURCE_LABEL.user} ({own.length})</h3>
+            {listing.userSkills === 'disabled' ? (
+              <p className="muted">Your own skills are off. Turn them on above to list them here.</p>
+            ) : listing.userSkills === 'missing' ? (
+              <p className="muted">There is no <span className="mono">~/.claude/skills</span> folder.</p>
+            ) : own.length === 0 ? (
+              <p className="muted">No skills found in <span className="mono">~/.claude/skills</span>.</p>
+            ) : (
+              <ul className="skill-list" aria-label="My skills">
+                {own.map((s) => <SkillLine key={s.name} skill={s} onReview={() => setReviewing({ name: s.name, source: 'user' })} />)}
+              </ul>
+            )}
+            {listing.problems.length > 0 ? (
+              <details className="skill-problems">
+                <summary>{listing.problems.length} folder{listing.problems.length === 1 ? '' : 's'} skipped</summary>
+                <ul>{listing.problems.map((p) => <li key={p.location}><span className="mono">{p.location}</span> {p.message}</li>)}</ul>
+              </details>
+            ) : null}
+            <p className="field__hint">Project skills appear in a factory's step editor once the factory has a project folder.</p>
+          </>
+        )}
+      </section>
+
+      <ImportPanel onSaved={reload} />
+      <SkillReviewDialog skill={reviewing} query={{}} onClose={() => setReviewing(undefined)} onChanged={() => reload()} />
+    </div>
+  )
+}

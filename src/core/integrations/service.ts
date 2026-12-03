@@ -25,10 +25,10 @@ import { AppError, errorMessage } from '../errors'
 import { findExecutable } from '../providers/executable'
 import type { SecretStore } from '../store/secrets'
 import type { DistributiveOmit } from '../store/stores'
-import { GithubClient } from './github'
+import { GithubClient, ghHostFor } from './github'
 import { NotionClient } from './notion'
 import { NOTION_MAX_BLOCKS, markdownToNotionBlocks } from './notion-blocks'
-import { validateApiUrl } from './net'
+import { ApiHttp, validateApiUrl } from './net'
 
 const SECRET_KEY: Record<IntegrationKind, string> = { github: 'integration:github', notion: 'integration:notion' }
 const ITEM_CACHE_MS = 2 * 60_000
@@ -55,6 +55,10 @@ export interface IntegrationService {
   itemText(origin: WorkOrigin): Promise<string>
   /** Setup-checklist rows for the integrations that are switched on. No network. */
   doctorChecks(): Promise<DoctorCheck[]>
+  /** The GitHub HTTP layer for skill import, or undefined when GitHub is off or has no credential. Never contacts the network by itself. */
+  githubHttp(): Promise<ApiHttp | undefined>
+  /** Hosts whose web links may be imported from: the configured host (`github.com` for api.github.com). */
+  githubWebHosts(): Promise<string[]>
 }
 
 /** Validates what `settings.set` is about to store, and normalises Notion ids. Throws a readable error. */
@@ -296,6 +300,15 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
       const hit = cache.get(key)
       if (hit && Date.now() - hit.at < ITEM_CACHE_MS) return hit.detail.text
       return (await fetchItem(origin.ref)).text
+    },
+
+    async githubHttp() {
+      const status = await statusOf('github')
+      return status.enabled && status.configured ? github.apiHttp() : undefined
+    },
+
+    async githubWebHosts() {
+      return [ghHostFor((await integrations()).github.apiUrl).toLowerCase()]
     },
 
     async doctorChecks() {

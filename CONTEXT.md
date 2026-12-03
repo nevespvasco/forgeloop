@@ -38,6 +38,8 @@ running steps in isolated git worktrees, Windows.
 | **Context (`{{files}}`)** | The project tree plus selected files, rendered under a byte budget; the inspector shows exactly what the model gets. |
 | **Memory** | Notes (global or per factory) injected as `{{memory}}` within a character budget; steps may save their output. |
 | **Artifact** | A file the model proposed in a fenced code block that names its path; applied to the project only after confirmation. |
+| **Skill** | A folder with a `SKILL.md` (and optional text references) whose text a model step inlines into its system prompt. Untrusted instructions: never executed, used only after its content hash is trusted. Sources: project, your own (`~/.claude/skills`, off by default), imported (pinned to a GitHub commit). |
+| **Skill trust** | The user's decision that one exact skill content (sha256 over everything inlined) may be used without asking. Any change, and every import, resets it. |
 | **Template** | A shipped blueprint a factory is created from (feature, refactor, debug, review, tests, docs, PR, test-and-fix, parallel review). |
 | **Planner / breakdown** | A model call that turns a goal into proposed steps; command steps are never proposed. |
 | **Budget** | Optional `maxCostUsd` / `maxTokens` per factory; exceeding it fails the run. |
@@ -75,7 +77,8 @@ only). Rendering is single pass.
 | Step execution, gates, loops, parallel, cost | `src/core/engine/engine.ts` |
 | Run lifecycle, approvals, persistence | `src/core/engine/run-manager.ts` |
 | Provider implementations | `src/core/providers/` |
-| Path-safety rules | `src/core/artifacts.ts`, `project-files.ts`, `context/project-context.ts` |
+| Path-safety rules | `src/core/artifacts.ts`, `project-files.ts`, `context/project-context.ts`, `skills/safe-fs.ts` |
+| Skills (discovery, trust, import, rendering) | `src/core/skills/`, `src/shared/skills.ts` |
 | Shell and git execution | `src/core/exec.ts`, `src/core/git.ts` |
 | GitHub / Notion (HTTP guard, clients, publishing) | `src/core/integrations/` |
 | Workflow files in the project | `src/core/project-flows.ts` |

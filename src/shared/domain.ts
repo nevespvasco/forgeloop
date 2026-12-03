@@ -6,6 +6,7 @@
  * Zod schemas double as runtime validators for import/export and IPC boundaries.
  */
 import { z } from 'zod'
+import { MAX_SKILLS_PER_STEP, SkillNameSchema, DEFAULT_SKILL_BUDGET_CHARS, MAX_SKILL_BUDGET_CHARS, MIN_SKILL_BUDGET_CHARS, type SkillSource, type UsedSkill } from './skills'
 
 // Schemas are tiny and the renderer's strict CSP forbids eval, which Zod's JIT probes for.
 z.config({ jitless: true })
@@ -131,7 +132,12 @@ const BaseStepSchema = z.object({
   /** Command steps: a non-zero exit code is recorded in the output instead of failing the run (for test → fix loops). */
   allowFailure: z.boolean().optional(),
   /** Command steps: seconds before the process group is killed (default 300). */
-  timeoutSec: z.number().int().min(1).max(3600).optional()
+  timeoutSec: z.number().int().min(1).max(3600).optional(),
+  /**
+   * Model steps: names of skills inlined into the system prompt. Unset = use the factory's `skills`; `[]` = none.
+   * Names only: an export carries references, never skill content. Never applies to command, loop or parallel steps.
+   */
+  skills: z.array(SkillNameSchema).max(MAX_SKILLS_PER_STEP).optional()
 })
 
 export interface Step extends z.infer<typeof BaseStepSchema> {
@@ -207,6 +213,10 @@ export const FactorySchema = z.object({
   trustCommands: z.boolean().optional(),
   /** Runs while the app is open. Imports always start with the schedule disabled. */
   schedule: ScheduleSchema.optional(),
+  /** Skills used by every model step that does not set its own `skills`. Names only. */
+  skills: z.array(SkillNameSchema).max(MAX_SKILLS_PER_STEP).optional(),
+  /** This factory may use the user's own skills (`~/.claude/skills`). Never exported; imports always reset it. */
+  allowUserSkills: z.boolean().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
   pinned: z.boolean().default(false)
@@ -233,6 +243,8 @@ export interface FactoryTemplate {
   /** Blueprint used to create a factory (no ids/timestamps yet). */
   steps: Step[]
   context?: Partial<ContextConfig>
+  /** Offer "use a skill if one is available" for these steps (ids, possibly nested). The user picks; nothing loads silently. */
+  skillHint?: { label: string; keywords: string[]; stepIds: string[] }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -290,6 +302,8 @@ export interface StepRun {
   exitCode?: number | null
   /** How many times a reviewer rejected the output and asked for a retry. */
   retries?: number
+  /** Model steps: the skills inlined into this step's system prompt (name, source, content hash). */
+  skills?: UsedSkill[]
 }
 
 export type RunTrigger = 'manual' | 'rerun' | 'resume' | 'schedule'
@@ -339,6 +353,7 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   | { type: 'approval.requested'; path: string; gate: 'before' | 'after'; step: StepRun }
   | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean }
   | { type: 'memory.saved'; entryId: string; path: string }
+  | { type: 'skill.used'; path: string; name: string; source: SkillSource; sha256: string; files: number; truncated: boolean; trusted: boolean }
   | { type: 'artifact.applied'; file: string; bytes: number }
   | { type: 'git.committed'; sha: string; files: string[]; message: string }
   /** A step's output was sent to GitHub or Notion after the user confirmed the preview. */
@@ -550,7 +565,11 @@ export const SettingsSchema = z.object({
   integrations: IntegrationsSettingsSchema.default({
     github: { enabled: false, apiUrl: 'https://api.github.com', auth: 'token', owners: [] },
     notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }
-  })
+  }),
+  /** Allow the user's own skills (`~/.claude/skills`) in every factory. Off by default; a factory can opt in on its own. */
+  userSkillsEnabled: z.boolean().default(false),
+  /** Max characters of skill text inlined into one step's system prompt. */
+  skillBudgetChars: z.number().int().min(MIN_SKILL_BUDGET_CHARS).max(MAX_SKILL_BUDGET_CHARS).default(DEFAULT_SKILL_BUDGET_CHARS)
 })
 export type Settings = z.infer<typeof SettingsSchema>
 

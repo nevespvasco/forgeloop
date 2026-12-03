@@ -223,6 +223,17 @@ stops at `limit` hits; one hit per (run, input or step path), with a ~160 charac
 * The clock and timers are injected, so tests drive it with fake time. `scheduler.list()` returns a `ScheduleInfo`
   for every factory that has a schedule (next run, and last run from memory or run history).
 
+### Skills
+
+[`src/core/skills/`](../src/core/skills) (decision: [ADR-0020](adr/0020-skills-untrusted-instructions.md)).
+`service.ts` discovers skills (project, user when allowed, imported), computes a content hash per skill from the files
+it would inline (`bundle.ts`: text references only, caps on size and count, read through the same path rules as
+`project-files.ts`), tracks trust by hash (`trust.ts`), and imports from GitHub (`github-import.ts`, over a small
+`SkillHttp` interface that the integration's `ApiHttp` satisfies). `render.ts` builds the budgeted text: `SKILL.md`,
+then the references it mentions. The engine asks the host for `resolveSkills`, appends the text to the system prompt
+**after** template rendering, makes the step wait at a `before` gate when a skill is not trusted, and emits a
+`skill.used` event per skill. Nothing in a skill folder is executed.
+
 ### Setup check
 
 `app.doctor()` ([`src/core/doctor.ts`](../src/core/doctor.ts)) reports the secret-storage backend, whether any
@@ -274,6 +285,8 @@ gh auth token (opt.) ──┘   │             └─ NotionClient ─┘
   providers.json           provider configs (no secrets)
   secrets.json             encrypted keys
   settings.json  memory.json
+  skills/<name>/           imported skills (text only)    skills.imports.json   where each came from (URL, commit)
+  skill-trust.json         which skill content hashes the user trusted
   runs/<runId>/run.json    latest state incl. frozen factory
   runs/<runId>/events.jsonl   append-only audit trail
 ```

@@ -53,3 +53,6 @@
   font-size: var(--text-xs);
   border-top: 1px solid var(--border);
 }
+.template-card__skill {
+  margin-top: 0.25rem;
+}

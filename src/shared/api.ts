@@ -37,6 +37,14 @@ import type {
   WorkListing,
   WorkSource
 } from './domain'
+import type {
+  SkillImportPreview,
+  SkillListing,
+  SkillPreview,
+  SkillQuery,
+  SkillRef,
+  SkillSummary
+} from './skills'
 
 export type ApprovalDecision =
   | { action: 'approve'; editedOutput?: string }
@@ -205,6 +213,22 @@ export interface FactoryApi {
     previewPublish(request: PublishRequest): Promise<PublishPreview>
     /** Sends it. `digest` must be the one from the preview the user confirmed; the body is re-derived from the stored run, never taken from the UI. */
     publish(request: PublishRequest, digest: string): Promise<PublishResult>
+  }
+
+  /** Skills are untrusted instructions: they are listed, previewed and trusted by content hash; never executed. */
+  skills: {
+    /** Project skills (when `projectPath` is given), the user's own (only when allowed) and imported ones. */
+    list(query?: SkillQuery): Promise<SkillListing>
+    /** The exact content that would be inlined, for review before trusting. */
+    preview(ref: SkillRef, query?: SkillQuery): Promise<SkillPreview>
+    /** Trusts the content with this hash. Fails when the skill changed since it was previewed. */
+    trust(ref: SkillRef, sha256: string, query?: SkillQuery): Promise<SkillSummary>
+    untrust(ref: SkillRef, query?: SkillQuery): Promise<SkillSummary>
+    /** Fetches a skill folder from a GitHub URL, pinned to a commit, and keeps it in memory for review. Saves nothing. */
+    previewImport(url: string): Promise<SkillImportPreview>
+    /** Saves what `previewImport` showed (untrusted, even when an earlier import of the same name was trusted). */
+    commitImport(token: string): Promise<SkillSummary>
+    removeImported(name: string): Promise<void>
   }
 
   settings: {

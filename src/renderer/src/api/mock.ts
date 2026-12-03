@@ -34,6 +34,7 @@ import { nextRunTime } from '../lib/schedule'
 import { flattenTree, MOCK_BINARY_FILES, MOCK_PROJECT_PATH, MOCK_TEMPLATES, mockFileContent, mockTree, seedFactories, seedMemory, seedProviders } from './mockData'
 import { MockRunEngine } from './mockRunner'
 import { detailFrom, MOCK_NOTION_DATABASE_ID, MOCK_NOTION_PARENT_ID, seedWork, syntheticSeed } from './mockWork'
+import { createMockSkills } from './mockSkills'
 
 /**
  * Complete in-memory implementation of `FactoryApi`. Everything resets on reload. Behaviours worth knowing:
@@ -158,7 +159,9 @@ export function createMockApi(): FactoryApi {
       .filter((n) => n.type === 'file')
       .map((n) => n.path)
 
+  const mockSkills = createMockSkills(() => settings)
   const engine = new MockRunEngine({
+    skills: (factory, names) => mockSkills.used(names, factory.allowUserSkills === true),
     defaultProviderId: () => settings.defaultProviderId,
     providerName: (id) => (id ? providers.get(id)?.name : undefined),
     memoryText: (factoryId) =>
@@ -771,6 +774,7 @@ export function createMockApi(): FactoryApi {
         return latency({ url, destination: preview.destination, bytes: preview.bytes }, 600)
       }
     },
+    skills: mockSkills.api,
 
     settings: {
       get: () => latency(clone(settings)),

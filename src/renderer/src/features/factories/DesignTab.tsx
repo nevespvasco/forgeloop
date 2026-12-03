@@ -7,6 +7,8 @@ import { pluralize } from '@/lib/format'
 import { countCommandSteps, countLeafSteps } from '@/lib/steps'
 import { BreakdownDialog } from './BreakdownDialog'
 import { FactorySettings } from './FactorySettings'
+import { FactorySkills } from './FactorySkills'
+import { SkillScopeContext } from '@/features/skills/SkillScope'
 import { FlowGraph } from './FlowGraph'
 import { StepFocusContext, StepList, type StepFocus } from './StepsEditor'
 import type { FactoryDraft } from './useFactoryDraft'
@@ -85,6 +87,7 @@ export function DesignTab({ draft }: { draft: FactoryDraft }) {
         </section>
 
         <FactorySettings draft={draft} />
+        <FactorySkills draft={draft} />
 
         <section aria-labelledby="steps-heading">
           <div className="design__steps-head">
@@ -117,12 +120,16 @@ export function DesignTab({ draft }: { draft: FactoryDraft }) {
             )
           ) : (
             <StepFocusContext.Provider value={focus}>
-              <StepList
-                steps={factory.steps}
-                rootSteps={factory.steps}
-                projectPath={factory.context.projectPath}
-                onChange={(next) => update((f) => ({ ...f, steps: next }))}
-              />
+              <SkillScopeContext.Provider
+                value={{ projectPath: factory.context.projectPath, factorySkills: factory.skills ?? [], allowUserSkills: factory.allowUserSkills === true }}
+              >
+                <StepList
+                  steps={factory.steps}
+                  rootSteps={factory.steps}
+                  projectPath={factory.context.projectPath}
+                  onChange={(next) => update((f) => ({ ...f, steps: next }))}
+                />
+              </SkillScopeContext.Provider>
             </StepFocusContext.Provider>
           )}
         </section>
