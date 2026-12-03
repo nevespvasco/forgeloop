@@ -1,4 +1,5 @@
 import { Icon } from '@/components/Icon'
+import { LogoMark } from '@/components/LogoMark'
 import { IconButton } from '@/components/Button'
 import { Kbd } from '@/components/Kbd'
 import { Link } from '@/components/Link'
@@ -68,8 +69,8 @@ export function Sidebar() {
     <aside className={`sidebar${collapsed ? ' sidebar--collapsed' : ''}`} aria-label="Sidebar">
       <div className="sidebar__top">
         <div className="sidebar__brand" aria-hidden={collapsed || undefined}>
-          <span className="sidebar__logo" aria-hidden="true" />
-          <span className="sidebar__name">AI Factory</span>
+          <LogoMark className="sidebar__logo" size={18} />
+          <span className="sidebar__name">Forgeloop</span>
         </div>
         <IconButton
           icon="sidebar"

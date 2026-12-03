@@ -81,7 +81,7 @@ export function App() {
   useEffect(() => watchWindowWidth(), [])
 
   useEffect(() => {
-    document.title = awaiting > 0 ? `(${awaiting}) AI Factory` : 'AI Factory'
+    document.title = awaiting > 0 ? `(${awaiting}) Forgeloop` : 'Forgeloop'
   }, [awaiting])
 
   const routeKey = route.page === 'factory' ? `factory/${route.id}` : route.page

@@ -43,6 +43,7 @@ running steps in isolated git worktrees, Windows.
 | **Skill** | A folder with a `SKILL.md` (and optional text references) whose text a model step inlines into its system prompt. Untrusted instructions: never executed, used only after its content hash is trusted. Sources: project, your own (`~/.claude/skills`, off by default), imported (pinned to a GitHub commit). |
 | **Skill trust** | The user's decision that one exact skill content (sha256 over everything inlined) may be used without asking. Any change, and every import, resets it. |
 | **Template** | A shipped blueprint a factory is created from (feature, refactor, debug, review, tests, docs, PR, test-and-fix, parallel review). |
+| **Custom template** | A template the user saved from one of their factories (`templates/<id>.json`). Keeps steps, prompts and context settings; never the project folder, trust, schedule, budget or pin. Editable and deletable, unlike shipped ones. |
 | **Planner / breakdown** | A model call that turns a goal into proposed steps; command steps are never proposed. |
 | **Budget** | Optional `maxCostUsd` / `maxTokens` per factory; exceeding it fails the run. |
 | **Pricing** | User-entered USD-per-million-token prices per provider (`*` fallback). Costs are estimates; unpriced steps are excluded. |

@@ -13,6 +13,7 @@ import {
   type AppInfo,
   type DoctorCheck,
   type Factory,
+  type FactoryTemplate,
   type FileContent,
   type GitStatus,
   type IntegrationKind,
@@ -134,6 +135,8 @@ const BROKEN_FLOW = { file: `${MOCK_FLOW_DIR}/broken.flow.json`, error: 'factory
 
 export function createMockApi(): FactoryApi {
   const factories = new Map(seedFactories().map((f) => [f.id, f]))
+  /** Templates the user saved from a factory (the real app keeps one file each). */
+  const customTemplates = new Map<string, FactoryTemplate>()
   const providers = new Map<string, ProviderView>(seedProviders().map((p) => [p.id, p]))
   const memory = new Map<string, MemoryEntry>(seedMemory().map((m) => [m.id, m]))
   const githubOff = sourceMode('github') === 'off'
@@ -434,7 +437,7 @@ export function createMockApi(): FactoryApi {
         return latency(store({ ...clone(source), id: newId('factory'), name: `${source.name} (copy)`, steps: reidentify(source.steps), pinned: false, createdAt: now, updatedAt: now }))
       },
       createFromTemplate: (templateId, name) => {
-        const template = MOCK_TEMPLATES.find((t) => t.id === templateId)
+        const template = MOCK_TEMPLATES.find((t) => t.id === templateId) ?? customTemplates.get(templateId)
         if (!template) return Promise.reject(new Error('Template not found'))
         const now = Date.now()
         return latency(
@@ -513,7 +516,38 @@ export function createMockApi(): FactoryApi {
       }
     },
 
-    templates: { list: () => latency(clone(MOCK_TEMPLATES)) },
+    templates: {
+      list: () => latency(clone([...MOCK_TEMPLATES, ...[...customTemplates.values()].reverse()])),
+      saveFromFactory: (factoryId, details) => {
+        const source = requireFactory(factoryId)
+        const { projectPath: _projectPath, ...context } = source.context
+        const template: FactoryTemplate = {
+          id: newId('tpl'),
+          name: details?.name?.trim() || source.name,
+          description: details?.description ?? source.description,
+          category: details?.category ?? 'build',
+          custom: true,
+          outline: source.steps.filter((s) => !s.disabled).map((s) => s.title),
+          inputHint: source.inputHint,
+          steps: clone(source.steps),
+          context
+        }
+        customTemplates.set(template.id, template)
+        return latency(clone(template))
+      },
+      update: (id, patch) => {
+        const existing = customTemplates.get(id)
+        if (!existing) return Promise.reject(new Error('Template not found. Only templates you saved can be edited.'))
+        if (patch.name !== undefined && !patch.name.trim()) return Promise.reject(new Error('A template needs a name.'))
+        const next = { ...existing, ...(patch.name !== undefined ? { name: patch.name.trim() } : {}), ...(patch.description !== undefined ? { description: patch.description } : {}), ...(patch.category ? { category: patch.category } : {}) }
+        customTemplates.set(id, next)
+        return latency(clone(next))
+      },
+      delete: (id) => {
+        customTemplates.delete(id)
+        return latency(undefined)
+      }
+    },
 
     providers: {
       list: () => latency([...providers.values()].map(clone)),

@@ -1,11 +1,13 @@
 import { appendFile, mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
+  CustomTemplateSchema,
   FactorySchema,
   MemoryEntrySchema,
   ProviderConfigSchema,
   SettingsSchema,
   newId,
+  type CustomTemplate,
   type Factory,
   type MemoryEntry,
   type ProviderConfig,
@@ -49,6 +51,46 @@ export class FactoryStore {
 
   async save(factory: Factory): Promise<Factory> {
     const parsed = FactorySchema.parse(factory)
+    await writeJson(this.file(parsed.id), parsed)
+    return parsed
+  }
+
+  async delete(id: string): Promise<void> {
+    await rm(this.file(id), { force: true })
+  }
+}
+
+/* ------------------------------- templates ------------------------------- */
+
+/** The user's own templates, one file each. A file that no longer parses is skipped, never fatal. */
+export class TemplateStore {
+  constructor(private readonly dir: string) {}
+
+  private file(id: string): string {
+    if (!/^[\w-]+$/.test(id)) throw new AppError('Invalid template id.', 'invalid')
+    return join(this.dir, `${id}.json`)
+  }
+
+  async list(): Promise<CustomTemplate[]> {
+    await mkdir(this.dir, { recursive: true })
+    const result: CustomTemplate[] = []
+    for (const name of await readdir(this.dir)) {
+      if (!name.endsWith('.json')) continue
+      const parsed = CustomTemplateSchema.safeParse(await readJson(join(this.dir, name)).catch(() => undefined))
+      if (parsed.success) result.push(parsed.data)
+    }
+    return result.sort((a, b) => b.updatedAt - a.updatedAt)
+  }
+
+  async get(id: string): Promise<CustomTemplate | null> {
+    const raw = await readJson(this.file(id))
+    if (raw === undefined) return null
+    const parsed = CustomTemplateSchema.safeParse(raw)
+    return parsed.success ? parsed.data : null
+  }
+
+  async save(template: CustomTemplate): Promise<CustomTemplate> {
+    const parsed = CustomTemplateSchema.parse(template)
     await writeJson(this.file(parsed.id), parsed)
     return parsed
   }

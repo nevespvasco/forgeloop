@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="t">
+  <title id="t">Forgeloop</title>
+  <!--
+    The mark: a work loop (orange ring) that runs through three stations (the rivets),
+    hands over to a human gate (the white diamond) before it closes, and a spark of
+    model output glowing at the centre of the forge.
+  -->
+  <defs>
+    <linearGradient id="fl-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#24211f"/>
+      <stop offset="1" stop-color="#0e0d0c"/>
+    </linearGradient>
+    <linearGradient id="fl-ring" x1="56" y1="40" x2="200" y2="216" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffc08a"/>
+      <stop offset="0.45" stop-color="#f08a46"/>
+      <stop offset="1" stop-color="#c24f1c"/>
+    </linearGradient>
+    <radialGradient id="fl-glow" cx="128" cy="128" r="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f6a26a" stop-opacity="0.55"/>
+      <stop offset="0.55" stop-color="#f08a46" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#f08a46" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fl-spark" x1="128" y1="92" x2="128" y2="164" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff4e8"/>
+      <stop offset="1" stop-color="#ffb27a"/>
+    </linearGradient>
+  </defs>
+
+  <!-- tile -->
+  <rect x="0" y="0" width="256" height="256" rx="58" fill="url(#fl-bg)"/>
+  <rect x="1.5" y="1.5" width="253" height="253" rx="56.5" fill="none" stroke="#ffffff" stroke-opacity="0.07" stroke-width="3"/>
+
+  <!-- forge glow -->
+  <circle cx="128" cy="128" r="64" fill="url(#fl-glow)"/>
+
+  <!-- the loop: clockwise from upper right, round the bottom, ending in an arrow before the gate -->
+  <path d="M174.28 72.85 A72 72 0 1 1 115.50 57.09" fill="none" stroke="url(#fl-ring)" stroke-width="18"/>
+  <path d="M111.07 40.61 L131.26 54.31 L116.97 74.09 Z" fill="url(#fl-ring)"/>
+
+  <!-- stations on the loop -->
+  <g fill="#141312">
+    <circle cx="195.66" cy="152.62" r="5.5"/>
+    <circle cx="103.38" cy="195.66" r="5.5"/>
+    <circle cx="60.34" cy="103.38" r="5.5"/>
+  </g>
+
+  <!-- the human gate -->
+  <rect x="147.78" y="52.73" width="19" height="19" rx="3" transform="rotate(45 157.28 62.23)" fill="#f4f1ec"/>
+
+  <!-- the spark -->
+  <path d="M128 92 C131 117 139 125 164 128 C139 131 131 139 128 164 C125 139 117 131 92 128 C117 125 125 117 128 92 Z" fill="url(#fl-spark)"/>
+</svg>

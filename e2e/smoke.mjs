@@ -236,6 +236,19 @@ try {
   if (imported.trustCommands || imported.schedule?.enabled) throw new Error('import kept trust or schedule')
   log('scheduler, doctor and safe import ok')
 
+  // 6f2. Custom templates cross the bridge: saved without trust or schedule, usable, editable, deletable.
+  const trusted = await api('factories.save', { ...flaky, trustCommands: true })
+  const tpl = await api('templates.saveFromFactory', trusted.id, { name: 'E2E template', category: 'quality' })
+  if (!tpl.custom || tpl.category !== 'quality') throw new Error(`template: ${JSON.stringify(tpl)}`)
+  if (!(await api('templates.list')).some((t) => t.id === tpl.id && t.custom)) throw new Error('custom template not listed')
+  const fromTpl = await api('factories.createFromTemplate', tpl.id)
+  if (fromTpl.trustCommands || fromTpl.schedule || fromTpl.templateId !== tpl.id) throw new Error(`template use kept trust or schedule: ${JSON.stringify(fromTpl)}`)
+  if ((await api('templates.update', tpl.id, { name: 'Renamed' })).name !== 'Renamed') throw new Error('template rename')
+  await api('factories.delete', fromTpl.id) // keeps the sidebar's recent list as the later steps expect
+  await api('templates.delete', tpl.id)
+  if ((await api('templates.list')).some((t) => t.id === tpl.id)) throw new Error('template not deleted')
+  log('custom template saved, used untrusted, renamed and deleted')
+
   // 6f2. Model strategy: Settings maps a step kind, the factory can override it or opt out, runs record what they used.
   await api('settings.set', { kindModels: { plan: { providerId: 'ollama', model: 'e2e-strong' }, document: { providerId: 'missing-provider' } } })
   const strategic = await saveFactory('E2E strategy', [{ ...llm('pl', 'Plan {{input}}'), kind: 'plan' }, llm('gen', 'Make code'), { ...llm('doc', 'Docs'), kind: 'document' }])

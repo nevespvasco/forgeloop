@@ -35,7 +35,12 @@ const api: FactoryApi = {
     listProjectFlows: (projectPath) => call('factories.listProjectFlows', projectPath),
     importFromProject: (projectPath, file) => call('factories.importFromProject', projectPath, file)
   },
-  templates: { list: () => call('templates.list') },
+  templates: {
+    list: () => call('templates.list'),
+    saveFromFactory: (factoryId, details) => call('templates.saveFromFactory', factoryId, details),
+    update: (id, patch) => call('templates.update', id, patch),
+    delete: (id) => call('templates.delete', id)
+  },
   providers: {
     list: () => call('providers.list'),
     save: (provider) => call('providers.save', provider),

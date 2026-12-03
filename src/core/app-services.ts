@@ -6,6 +6,7 @@ import {
   IntegrationsSettingsSchema,
   newId,
   type AppInfo,
+  CustomTemplatePatchSchema,
   type Factory,
   type FactoryTemplate,
   type ProviderConfig,
@@ -23,7 +24,7 @@ import { runCommand } from './exec'
 import { buildDiffBlock, gitCommit, gitCreateBranch, gitDiff, gitStatus, gitVersion } from './git'
 import { buildMemoryBlock } from './memory'
 import { breakdownGoal } from './planner'
-import { exportFactory, importFactory } from './portability'
+import { exportFactory, importFactory, scrubStepProviders } from './portability'
 import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flows'
 import { readProjectFile } from './project-files'
 import { ProviderRegistry } from './providers/registry'
@@ -31,8 +32,9 @@ import { searchRuns } from './run-search'
 import { createSkillService, type SkillServiceDeps } from './skills/service'
 import { Scheduler } from './scheduler'
 import { FileSecretStore, type Cipher } from './store/secrets'
-import { FactoryStore, MemoryStore, ProviderStore, RunStore, SettingsStore } from './store/stores'
+import { FactoryStore, MemoryStore, ProviderStore, RunStore, SettingsStore, TemplateStore } from './store/stores'
 import { TEMPLATES } from './templates'
+import { customTemplateFromFactory, viewCustomTemplate } from './templates/custom'
 
 /** Things only the host application (Electron) can do. Everything else lives in core. */
 export interface Host {
@@ -77,6 +79,7 @@ export interface ServiceOptions {
 export function createAppServices(host: Host, options: ServiceOptions = {}): AppServices {
   const data = (...p: string[]) => join(host.dataDir, ...p)
   const factories = new FactoryStore(data('factories'))
+  const templates = new TemplateStore(data('templates'))
   const providers = new ProviderStore(data('providers.json'))
   const settings = new SettingsStore(data('settings.json'))
   const memory = new MemoryStore(data('memory.json'))
@@ -172,7 +175,11 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
   const blankFactory = (name: string): Factory =>
     FactorySchema.parse({ id: newId('fac'), name, createdAt: Date.now(), updatedAt: Date.now() })
 
-  const fromTemplate = (template: FactoryTemplate, name?: string): Factory => {
+  const fromTemplate = (
+    template: FactoryTemplate,
+    name?: string,
+    extra: { skills?: Factory['skills']; known?: ReadonlySet<string> } = {}
+  ): Factory => {
     const now = Date.now()
     return FactorySchema.parse({
       id: newId('fac'),
@@ -181,7 +188,8 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       templateId: template.id,
       inputHint: template.inputHint,
       context: template.context,
-      steps: structuredClone(template.steps),
+      steps: scrubStepProviders(structuredClone(template.steps), extra.known),
+      skills: extra.skills,
       createdAt: now,
       updatedAt: now
     })
@@ -239,9 +247,13 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         return factories.save({ ...structuredClone(source), id: newId('fac'), name: `${source.name} (copy)`, pinned: false, createdAt: now, updatedAt: now })
       },
       async createFromTemplate(templateId, name) {
-        const template = TEMPLATES.find((t) => t.id === templateId)
-        if (!template) throw new AppError('Template not found.', 'not-found')
-        return factories.save(fromTemplate(template, name))
+        const shipped = TEMPLATES.find((t) => t.id === templateId)
+        if (shipped) return factories.save(fromTemplate(shipped, name))
+        const mine = await templates.get(templateId)
+        if (!mine) throw new AppError('Template not found.', 'not-found')
+        // A provider chosen on a step may have been removed since the template was saved.
+        const known = new Set((await providers.list()).map((p) => p.id))
+        return factories.save(fromTemplate(viewCustomTemplate(mine), name, { skills: mine.skills, known }))
       },
       async exportToFile(id) {
         const factory = await requireFactory(id)
@@ -278,7 +290,23 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       }
     },
 
-    templates: { list: async () => TEMPLATES },
+    templates: {
+      list: async () => [...TEMPLATES, ...(await templates.list()).map(viewCustomTemplate)],
+      async saveFromFactory(factoryId, details) {
+        const patch = CustomTemplatePatchSchema.safeParse(details ?? {})
+        if (!patch.success) throw new AppError('Those template details are not valid.', 'invalid', { cause: patch.error })
+        const source = await requireFactory(factoryId)
+        return viewCustomTemplate(await templates.save(customTemplateFromFactory(source, patch.data)))
+      },
+      async update(id, details) {
+        const patch = CustomTemplatePatchSchema.safeParse(details)
+        if (!patch.success) throw new AppError('Those template details are not valid.', 'invalid', { cause: patch.error })
+        const existing = await templates.get(id)
+        if (!existing) throw new AppError('Template not found. Only templates you saved can be edited.', 'not-found')
+        return viewCustomTemplate(await templates.save({ ...existing, ...patch.data, updatedAt: Date.now() }))
+      },
+      delete: (id) => templates.delete(id)
+    },
 
     providers: {
       list: () => registry.views(),

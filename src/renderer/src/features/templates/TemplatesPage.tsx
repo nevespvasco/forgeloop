@@ -3,6 +3,7 @@ import type { Factory, FactoryTemplate, Step } from '@shared/domain'
 import { SKILL_SOURCE_LABEL, suggestSkills } from '@shared/skills'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
+import { Menu } from '@/components/Menu'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
 import { SkeletonCards } from '@/components/Skeleton'
@@ -13,16 +14,11 @@ import { errorMessage } from '@/lib/errors'
 import { pluralize } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
 import { countLeafSteps } from '@/lib/steps'
+import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
+import { CATEGORY_LABEL, CATEGORY_ORDER } from './categories'
+import { TemplateDetailsDialog } from './TemplateDetailsDialog'
 import './templates.css'
-
-const CATEGORY_LABEL: Record<FactoryTemplate['category'], string> = {
-  build: 'Build',
-  fix: 'Fix',
-  quality: 'Quality',
-  docs: 'Docs'
-}
-const CATEGORY_ORDER: FactoryTemplate['category'][] = ['build', 'fix', 'quality', 'docs']
 
 function withSkill(steps: Step[], ids: readonly string[], skill: string): Step[] {
   return steps.map((s) => ({
@@ -78,8 +74,9 @@ function SkillHint({ hint, selected, onSelect }: { hint: NonNullable<FactoryTemp
   )
 }
 
-function TemplateCard({ template }: { template: FactoryTemplate }) {
+function TemplateCard({ template, onChanged }: { template: FactoryTemplate; onChanged(): void }) {
   const [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [wantSkill, setWantSkill] = useState(false)
   const [skill, setSkill] = useState<string>()
   const hint = template.skillHint
@@ -95,10 +92,54 @@ function TemplateCard({ template }: { template: FactoryTemplate }) {
       setBusy(false)
     }
   }
+  const remove = async (): Promise<void> => {
+    const ok = await confirm({
+      title: `Delete template “${template.name}”?`,
+      message: 'Factories already created from it are not affected.',
+      confirmLabel: 'Delete template',
+      danger: true
+    })
+    if (!ok) return
+    try {
+      await api.templates.delete(template.id)
+      toast.success('Template deleted', template.name)
+      onChanged()
+    } catch (error) {
+      toast.error('Could not delete the template', errorMessage(error))
+    }
+  }
   return (
     <li className="card template-card">
-      <h3 className="template-card__title">{template.name}</h3>
-      <p className="template-card__description">{template.description}</p>
+      <div className="template-card__head">
+        <h3 className="template-card__title">{template.name}</h3>
+        {template.custom ? (
+          <Menu
+            iconOnly
+            size="sm"
+            align="end"
+            label={`Actions for template ${template.name}`}
+            items={[
+              { id: 'edit', label: 'Edit details…', icon: 'edit', onSelect: () => setEditing(true) },
+              { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void remove() }
+            ]}
+          />
+        ) : null}
+      </div>
+      <p className="template-card__description">{template.description || <span className="faint">No description</span>}</p>
+      {template.custom ? (
+        <TemplateDetailsDialog
+          open={editing}
+          title="Edit template"
+          description="Only the card changes. Factories already made from this template are not touched."
+          confirmLabel="Save"
+          initial={{ name: template.name, description: template.description, category: template.category }}
+          onSubmit={async (details) => {
+            await api.templates.update(template.id, details)
+            onChanged()
+          }}
+          onClose={() => setEditing(false)}
+        />
+      ) : null}
       <ol className="template-card__outline">
         {template.outline.map((line) => <li key={line}>{line}</li>)}
       </ol>
@@ -125,6 +166,8 @@ function TemplateCard({ template }: { template: FactoryTemplate }) {
 export function TemplatesPage() {
   useDocumentTitle('Templates · AI Factory')
   const { data, error, loading, reload } = useAsync(() => api.templates.list(), [])
+  const mine = (data ?? []).filter((t) => t.custom)
+  const shipped = (data ?? []).filter((t) => !t.custom)
 
   return (
     <div className="page">
@@ -137,16 +180,28 @@ export function TemplatesPage() {
         ) : !data || data.length === 0 ? (
           <EmptyState icon="grid" title="No templates available" description="Build a factory from scratch instead." />
         ) : (
-          CATEGORY_ORDER.map((category) => {
-            const items = data.filter((t) => t.category === category)
-            if (items.length === 0) return null
-            return (
-              <section key={category} className="template-group" aria-labelledby={`tpl-${category}`}>
-                <h2 id={`tpl-${category}`} className="section-title">{CATEGORY_LABEL[category]}</h2>
-                <ul className="card-grid">{items.map((t) => <TemplateCard key={t.id} template={t} />)}</ul>
-              </section>
-            )
-          })
+          <>
+            <section className="template-group" aria-labelledby="tpl-mine">
+              <h2 id="tpl-mine" className="section-title">Your templates</h2>
+              {mine.length === 0 ? (
+                <p className="muted">
+                  Nothing saved yet. Open a factory&rsquo;s actions menu and choose <strong>Save as template…</strong> to reuse its steps later.
+                </p>
+              ) : (
+                <ul className="card-grid">{mine.map((t) => <TemplateCard key={t.id} template={t} onChanged={reload} />)}</ul>
+              )}
+            </section>
+            {CATEGORY_ORDER.map((category) => {
+              const items = shipped.filter((t) => t.category === category)
+              if (items.length === 0) return null
+              return (
+                <section key={category} className="template-group" aria-labelledby={`tpl-${category}`}>
+                  <h2 id={`tpl-${category}`} className="section-title">{CATEGORY_LABEL[category]}</h2>
+                  <ul className="card-grid">{items.map((t) => <TemplateCard key={t.id} template={t} onChanged={reload} />)}</ul>
+                </section>
+              )
+            })}
+          </>
         )}
       </div>
     </div>

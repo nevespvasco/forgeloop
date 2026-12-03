@@ -10,6 +10,7 @@ import type {
   Artifact,
   ContextConfig,
   ContextPreview,
+  CustomTemplatePatch,
   DoctorCheck,
   Factory,
   FileContent,
@@ -124,7 +125,14 @@ export interface FactoryApi {
   }
 
   templates: {
+    /** Shipped templates first, then the user's own (`custom: true`), newest first. */
     list(): Promise<FactoryTemplate[]>
+    /** Saves a factory's reusable shape as a template of your own. Project folder, trust, schedule, budget and pin are left out. */
+    saveFromFactory(factoryId: string, details?: CustomTemplatePatch): Promise<FactoryTemplate>
+    /** Renames or recategorises one of your templates. Shipped templates cannot be changed. */
+    update(id: string, patch: CustomTemplatePatch): Promise<FactoryTemplate>
+    /** Deletes one of your templates. Factories already created from it are untouched. */
+    delete(id: string): Promise<void>
   }
 
   providers: {

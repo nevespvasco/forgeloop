@@ -19,6 +19,7 @@ import { isProviderUsable, providerLabel, useCatalog } from '@/state/catalog'
 import { hasProviderFailure, useDoctor } from '@/state/doctor'
 import { useRuns } from '@/state/runs'
 import { deleteFactory, duplicateFactory, exportFactory, togglePin } from './factoryActions'
+import { useSaveAsTemplate } from '@/features/templates/useSaveAsTemplate'
 import { newFactoryMenuItems, useNewFactoryActions } from './newFactory'
 import './factories.css'
 
@@ -72,8 +73,10 @@ function FactoryCard({ factory, lastRun, schedule }: { factory: Factory; lastRun
   const providers = useCatalog((s) => s.providers.data)
   const schedulerOn = useCatalog((s) => s.settings.data?.schedulerEnabled ?? true)
   const stepCount = countLeafSteps(factory.steps)
+  const saveTemplate = useSaveAsTemplate()
   return (
     <li className="card factory-card">
+      {saveTemplate.dialog}
       <div className="factory-card__head">
         <h3 className="factory-card__title">
           <Link
@@ -101,6 +104,7 @@ function FactoryCard({ factory, lastRun, schedule }: { factory: Factory; lastRun
             items={[
               { id: 'design', label: 'Edit steps', icon: 'edit', onSelect: () => navigate({ page: 'factory', id: factory.id, tab: 'design' }) },
               { id: 'duplicate', label: 'Duplicate', icon: 'copy', onSelect: () => void duplicateFactory(factory.id) },
+              { id: 'template', label: 'Save as template…', icon: 'grid', onSelect: () => saveTemplate.start(factory) },
               { id: 'export', label: 'Export to file…', icon: 'download', onSelect: () => void exportFactory(factory.id) },
               { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteFactory(factory) }
             ]}

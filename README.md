@@ -1,81 +1,187 @@
-# AI Factory
+<p align="center">
+  <img src="docs/assets/forgeloop-banner.svg" alt="Forgeloop: plan it, delegate it, review it, loop until it's right" width="100%">
+</p>
 
-A keyboard-first desktop workbench (Linux + macOS) for the way senior developers actually use AI: **plan the
-work, delegate steps to models, review and edit what comes back, and keep the context and history.**
+<p align="center">
+  <a href="https://github.com/nevespvasco/ai-factory/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/nevespvasco/ai-factory/ci.yml?branch=main&style=flat-square&label=ci&labelColor=141312"></a>
+  <a href="https://github.com/nevespvasco/ai-factory/releases"><img alt="Release" src="https://img.shields.io/github/v/release/nevespvasco/ai-factory?style=flat-square&color=f08a46&labelColor=141312&include_prereleases"></a>
+  <img alt="Platforms" src="https://img.shields.io/badge/platform-linux%20%C2%B7%20macos-edebe7?style=flat-square&labelColor=141312">
+  <img alt="Local-first" src="https://img.shields.io/badge/local--first-no%20account%20%C2%B7%20no%20telemetry-5cc08f?style=flat-square&labelColor=141312">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-a9a49d?style=flat-square&labelColor=141312"></a>
+</p>
 
-You design reusable **factories** (multi-step workflows), point them at a project folder, and run them with
-whichever backend suits the task — your Claude API key, your Claude CLI subscription, an OpenAI-compatible
-endpoint, or a local model. Human approval gates and review/refine loops keep you in control.
+<p align="center">
+  <a href="#-install"><b>Install</b></a> ·
+  <a href="#-quick-start"><b>Quick start</b></a> ·
+  <a href="#-concepts"><b>Concepts</b></a> ·
+  <a href="#-guides"><b>Guides</b></a> ·
+  <a href="#-keyboard"><b>Keyboard</b></a> ·
+  <a href="#-develop"><b>Develop</b></a> ·
+  <a href="docs/architecture.md"><b>Architecture</b></a>
+</p>
 
-* **Multi-step orchestration** with live status, per-step provider/model overrides, approval gates, review ↔ refine loops,
-  conditional steps, parallel groups, reject-with-feedback retries, and resume from the failed step
-* **Run your tests in the loop**: command steps run a shell command in the project (always behind an approval unless
-  you trust the factory), so *generate → test → fix* loops work end to end
-* **Cost and budgets**: per-provider price lists, estimated cost per step and run, and a token/cost budget that stops a run
-* **Git-aware**: branch and changes at a glance, real diffs before overwriting a file, commit the files a run applied,
-  and a `{{diff}}` variable for review workflows
-* **GitHub and Notion** (opt-in): a **Work** inbox with your review requests, assigned issues, pull requests and a Notion
-  board; start a factory *from* an item (`{{item}}` carries the description, comments and the pull request diff) and send
-  the result back as a comment or a Notion page, after you confirm exactly what will be sent
-* **Workflows as files**: save a factory into the project (`.factory/flows/`) so it travels with the code through git
-* **Schedules**: run a factory daily or every N minutes while the app is open
-* **Setup checklist** that checks your providers, CLIs, git and secret storage
-* **Backend flexibility**: Claude API (bring your own key), Claude CLI / Codex CLI / Gemini CLI / any CLI, OpenAI-compatible (OpenAI, Ollama, LM Studio, OpenRouter…)
-* **Secure credentials**: keys are encrypted with the OS keychain and never reach the UI
-* **Project awareness**: a context inspector shows exactly which files the model receives
-* **Memory** across steps and runs (global or per factory)
-* **AI-assisted task breakdown**: describe a goal, get proposed steps
-* **Apply results safely**: code blocks that name a file can be written into the project after confirmation
-* **History and audit trail**: frozen workflow, rendered prompts, outputs, tokens, cost, gap-free event log; full-text search, re-run and export
-* **Templates**: feature, refactor, debug, code review, tests, documentation, PR description, test-and-fix loop, parallel review
-* **Export / import** workflows as JSON (no secrets, no local paths)
-* Dark by default, light/system themes, command palette, shortcuts everywhere
+---
 
-## Install
+**Forgeloop** is a keyboard-first desktop workbench (Linux + macOS) for the way senior developers actually use AI:
+**plan the work, delegate steps to models, review and edit what comes back, and keep the context and history.**
 
-Download the latest build from the [Releases](../../releases) page:
+You design reusable **factories**: multi-step workflows that you point at a project folder and run with whichever
+backend suits the task: your Claude API key, your Claude CLI subscription, an OpenAI-compatible endpoint, or a local
+model. Approval gates and review ↔ refine loops keep a human in charge of every step that matters.
+
+> [!NOTE]
+> Forgeloop was previously called **AI Factory**. Some identifiers (the data folder, release file names, the
+> `ai-factory.workflow` export format and the `<!-- ai-factory:… -->` description markers) still use the old name.
+
+## ✦ The loop
+
+```mermaid
+flowchart LR
+    G([Goal or work item]) --> P[Plan]
+    P --> D[Generate]
+    D --> T[Test<br/><sub>command step</sub>]
+    T --> R{Review}
+    R -- needs work --> F[Refine]
+    F --> T
+    R -- looks good --> H{{You approve}}
+    H -- reject + feedback --> D
+    H -- approve --> A[Apply · Commit · Send back]
+
+    classDef human fill:#f4f1ec,stroke:#f4f1ec,color:#141312
+    classDef forge fill:#f08a46,stroke:#f08a46,color:#1b0e05
+    class H human
+    class A forge
+```
+
+The mark says the same thing: an orange **loop** of work passing through its **stations**, a white **gate** where it
+stops for you before it closes, and the **spark** of model output glowing at the centre of the forge.
+
+## ✦ Features
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h4>🔁 Orchestrate</h4>
+      Multi-step workflows with live status, per-step provider/model overrides, approval gates, review ↔ refine
+      loops, conditional steps, parallel groups, reject-with-feedback retries and resume from the failed step.
+      <br/><br/>
+      <b>Tests in the loop:</b> command steps run a shell command in the project, so
+      <i>generate → test → fix</i> works end to end.
+    </td>
+    <td width="50%" valign="top">
+      <h4>🛂 Stay in control</h4>
+      Gates before a step (approve the prompt) or after it (approve or edit the output). Commands pause for approval
+      unless you trust the factory. Proposed files are written only after a create/overwrite confirmation.
+      <br/><br/>
+      <b>Budgets:</b> per-provider price lists, cost per step and run, token/cost caps and a daily budget.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h4>🌿 Git-aware</h4>
+      Branch and changes at a glance, real diffs before overwriting a file, commit the files a run applied, and a
+      <code>{{diff}}</code> variable for review workflows. Save a factory into the project
+      (<code>.factory/flows/</code>) so it travels with the code.
+    </td>
+    <td valign="top">
+      <h4>📬 GitHub &amp; Notion <sub>(opt-in)</sub></h4>
+      A <b>Work</b> inbox with review requests, assigned issues, pull requests and a Notion board. Start a run
+      <i>from</i> an item, follow pull request checks, propose CI fixes, and send results back only after you preview
+      exactly what will be sent.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h4>🧠 Any model, the right one per step</h4>
+      Claude API (bring your own key), Claude / Codex / Gemini / any CLI, OpenAI-compatible endpoints (OpenAI, Ollama,
+      LM Studio, OpenRouter…). Map a strong model to planning and review and a fast one to docs.
+    </td>
+    <td valign="top">
+      <h4>📜 Remember everything</h4>
+      Frozen workflow, rendered prompts, outputs, tokens, cost and a gap-free audit log for every run. Full-text
+      search, re-run, export. <b>Memory</b> across steps and runs, and a context inspector that shows exactly which
+      files the model receives.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h4>🧩 Start fast</h4>
+      Templates for features, refactors, debugging, code review, tests, docs, PR descriptions, test-and-fix loops and
+      parallel review, plus your own: save any factory as a template. Describe a goal and get proposed steps. Run on a
+      schedule while the app is open.
+    </td>
+    <td valign="top">
+      <h4>🔐 Private by design</h4>
+      Local-first: no server, no account, no telemetry. Keys are encrypted with the OS keychain and never reach the UI.
+      Exports carry no secrets and no local paths. Dark by default, command palette, shortcuts everywhere.
+    </td>
+  </tr>
+</table>
+
+## ⬇ Install
+
+Download the latest build from the [Releases](https://github.com/nevespvasco/ai-factory/releases) page:
 
 | OS | File |
 | --- | --- |
-| Linux | `AI Factory-<version>-linux-x86_64.AppImage` (`chmod +x`, then run) or the `.deb` |
-| macOS | `AI Factory-<version>-mac-arm64.dmg` / `-x64.dmg`. Builds are unsigned unless the release was signed: first launch via right-click → **Open**. |
+| 🐧 Linux | `…-linux-x86_64.AppImage` (`chmod +x`, then run) or the `.deb` |
+| 🍎 macOS | `…-mac-arm64.dmg` / `…-mac-x64.dmg`. Builds are unsigned unless the release was signed: first launch via right-click → **Open**. |
 
-## First run
+## 🚀 Quick start
 
-1. Open **Settings → Providers**.
-2. Pick one:
-   * **Claude API** — paste your Anthropic API key, press **Test connection**.
-   * **Claude CLI** — install and log in to `claude` once in a terminal; nothing else to configure.
-   * **OpenAI / Local model** — enable it, set the base URL and model (no key needed for local servers).
-3. Go to **Templates** and choose *Implement a feature*. The first thing the new factory asks for is your **project
-   folder**: pick it and you see exactly what the steps will receive as `{{files}}`. Without one, `{{files}}` steps and
-   command steps fail, `{{diff}}` is empty and proposed files cannot be applied; choose **Skip for now** if the factory
-   does not need your code, and set it later on the **Context** tab (next to **Run**).
-4. On the **Run** tab describe the task and press <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd>. If a step needs the
+1. Open **Settings → Providers** and pick one:
+   * **Claude API**: paste your Anthropic API key, press **Test connection**.
+   * **Claude CLI**: install and log in to `claude` once in a terminal; nothing else to configure.
+   * **OpenAI / Local model**: enable it, set the base URL and model (no key needed for local servers).
+2. Go to **Templates** and choose *Implement a feature*. The new factory first asks for your **project folder**: pick
+   it and you see exactly what the steps will receive as `{{files}}`. Without one, `{{files}}` steps and command steps
+   fail, `{{diff}}` is empty and proposed files cannot be applied; choose **Skip for now** if the factory does not need
+   your code, and set it later on the **Context** tab (next to **Run**).
+   To reuse a workflow you built, open its actions menu and choose **Save as template…**. It then shows up under
+   **Your templates** on the Templates page, where you can edit its name, description and group or delete it.
+   A template keeps the steps, prompts and context settings. It does not keep the project folder, command trust, the
+   schedule, the budget or the pin, so a factory made from it always starts untrusted and unscheduled. Provider and
+   model choices on steps are kept, and cleared if that provider no longer exists.
+3. On the **Run** tab describe the task and press <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd>. If a step needs the
    project and no folder is set, the Run tab says so and offers **Choose folder…** before the run starts.
+   A row of stage cards across the top of the run shows every step left to right: what finished, what is running
+   or waiting for you, how long each took and the model each uses (dashed when the step has not started yet).
+   Click a card to open that step's output below.
 
-## Concepts
+## 📖 Concepts
 
 | Concept | What it is |
 | --- | --- |
-| Factory | A saved workflow: provider defaults, project context settings and ordered steps. |
-| Step | One model call: prompt, optional system prompt, optional provider/model override, optional gate. |
-| Model strategy | Which provider and model each kind of step uses (plan, generate, review…), in Settings → Models and per factory. |
-| Gate | Pause **before** a step (approve the prompt) or **after** it (approve or edit the output). |
-| Loop | A group of steps repeated until a stop phrase appears or the iteration cap is hit (e.g. review ↔ refine). |
-| Parallel group | Child steps that run at the same time; their outputs are merged under headings. |
-| Command step | Runs a literal shell command in the project folder instead of calling a model. Output ends with `exit code: N`. |
-| Condition | `when` on any step: skip it unless a previous output contains / does not contain / matches some text. |
-| Run | One execution; stored with a frozen copy of the factory, rendered prompts, outputs, usage and audit events. |
-| Memory | Notes injected as `{{memory}}`. Steps can save their output; you can curate entries. |
-| Work item | A GitHub issue or pull request, or a Notion page. Start a run from one; the run remembers it as its **origin**. |
-| Publish | Send a finished step's output back: a GitHub comment, a new Notion page, or text appended to a Notion page. Always previewed first. |
+| **Factory** | A saved workflow: provider defaults, project context settings and ordered steps. |
+| **Step** | One model call: prompt, optional system prompt, optional provider/model override, optional gate. |
+| **Model strategy** | Which provider and model each kind of step uses (plan, generate, review…), in Settings → Models and per factory. |
+| **Gate** | Pause **before** a step (approve the prompt) or **after** it (approve or edit the output). |
+| **Loop** | A group of steps repeated until a stop phrase appears or the iteration cap is hit (e.g. review ↔ refine). |
+| **Parallel group** | Child steps that run at the same time; their outputs are merged under headings. |
+| **Command step** | Runs a literal shell command in the project folder instead of calling a model. Output ends with `exit code: N`. |
+| **Condition** | `when` on any step: skip it unless a previous output contains / does not contain / matches some text. |
+| **Run** | One execution; stored with a frozen copy of the factory, rendered prompts, outputs, usage and audit events. |
+| **Memory** | Notes injected as `{{memory}}`. Steps can save their output; you can curate entries. |
+| **Work item** | A GitHub issue or pull request, or a Notion page. Start a run from one; the run remembers it as its **origin**. |
+| **Publish** | Send a finished step's output back: a GitHub comment, a new Notion page, or text appended to a Notion page. Always previewed first. |
 
-Prompt variables: `{{input}}` the task, `{{files}}` project context, `{{diff}}` uncommitted changes in the project,
-`{{item}}` the GitHub / Notion item the run was started from, `{{memory}}`, `{{previous}}` previous output, `{{iteration}}`, `{{steps.<id>.output}}`. After a reviewer rejects an
-output with **Reject & retry**, the step runs again with `{{feedback}}` and `{{rejected}}`.
+**Prompt variables**
 
-### Models per step kind
+| Variable | Expands to |
+| --- | --- |
+| `{{input}}` | The task you typed |
+| `{{files}}` | Project context (the files the context inspector shows) |
+| `{{diff}}` | Uncommitted changes in the project |
+| `{{item}}` | The GitHub / Notion item the run was started from |
+| `{{memory}}` | Memory entries |
+| `{{previous}}` · `{{steps.<id>.output}}` | The previous output · a specific step's output |
+| `{{iteration}}` | The current loop iteration |
+| `{{feedback}}` · `{{rejected}}` | After **Reject & retry**: the reviewer's feedback and the rejected output |
+
+## 🛠 Guides
+
+<details>
+<summary><b>Models per step kind</b></summary>
 
 Each kind of step can use its own provider and model: for example a strong model to plan and review, a balanced one to
 write and fix code, and a fast cheap one for docs.
@@ -92,15 +198,32 @@ write and fix code, and a fast cheap one for docs.
 * Every run keeps a copy of the mapping it used and records the provider, model and reason for each step (hover the
   model on a step, or see the audit trail). Resume and re-run use the same models even if Settings changed since.
 
-### Command steps and trust
+</details>
+
+<details>
+<summary><b>Command steps and trust</b></summary>
 
 A command step runs exactly the text you wrote, with `/bin/sh -c` in the project folder, with a minimal environment
 (no API keys or other app secrets). The command is never templated, so model output cannot change it. Unless the
 factory has **Trust commands** switched on, the run pauses and shows the command for your approval first. Imported
-factories always start untrusted and with their schedule disabled. Commands are not sandboxed beyond that: they can do
-anything your user can, so read them before approving.
+factories always start untrusted and with their schedule disabled.
 
-### Skills
+> [!WARNING]
+> Commands are not sandboxed beyond that: they can do anything your user can, so read them before approving.
+
+</details>
+
+<details>
+<summary><b>Applying proposed files</b></summary>
+
+To let a model propose files, instruct it to fence each file with its path, e.g. ` ```ts file=src/x.ts `. The Run
+view then offers **Apply to project** with a create/overwrite confirmation. Shipped templates already do this. What is
+written is re-derived from the stored run, never from what the screen sends back.
+
+</details>
+
+<details>
+<summary><b>Skills</b></summary>
 
 A **skill** is a folder with a `SKILL.md` (name and description in the frontmatter) and, optionally, reference
 documents. A model step can use skills: their text is added to the step's system prompt, so a Code review step can
@@ -116,34 +239,48 @@ again, asks again. Each use is recorded in the audit trail (`skill.used`, with t
 names but never content, and the text added per step is capped (Settings → Skills → budget). The Code review and
 Parallel review templates offer "Use a security skill if one is available"; the app only ever suggests, you choose.
 
-### Costs
+</details>
+
+<details>
+<summary><b>Costs and budgets</b></summary>
 
 Hosted providers ship without prices because they change. Enter your own in **Settings → Providers → Pricing** (USD per
 million tokens, `*` as a fallback). Costs are estimates and steps without a price are left out of the total. A factory
-budget (max cost and/or max tokens) fails the run once it is exceeded.
+budget (max cost and/or max tokens) fails the run once it is exceeded, and a *daily budget* (Settings → General) refuses
+new runs once the day's estimated cost is reached.
 
-### Schedules
+</details>
 
-A factory can run daily at a set time or every N minutes. Schedules only fire while AI Factory is open; runs missed
-while it was closed are skipped, and a scheduled run that reaches a command gate waits for you.
+<details>
+<summary><b>Schedules</b></summary>
 
-To let a model propose files, instruct it to fence each file with its path, e.g. ` ```ts file=src/x.ts `. The Run
-view then offers **Apply to project** with a create/overwrite confirmation. Shipped templates already do this.
+A factory can run daily at a set time or every N minutes. Schedules only fire while Forgeloop is open; runs missed while
+it was closed are skipped, and a scheduled run that reaches a command gate waits for you.
 
-### GitHub and Notion
+</details>
+
+<details>
+<summary><b>Workflows in the project</b></summary>
+
+*Save into project* (on a factory's Design tab, when it has a project folder) writes `.factory/flows/<name>.flow.json`
+(stable output, so git diffs show only real changes). *Import from project folder…* (in the import menu) lists those
+files with any problems (line and path) and imports them like any import: untrusted commands, schedule off
+([ADR-0018](docs/adr/0018-workflows-as-files-in-the-project.md)).
+
+</details>
+
+<details>
+<summary><b>GitHub and Notion</b></summary>
 
 Everything here is **off until you switch it on** in *Settings → Integrations*; while off, nothing is contacted.
 
 1. **Connect.** GitHub: create a *fine-grained personal access token* limited to the repositories you work in, with
-   only **Issues** and **Pull requests** read/write (plus **Checks** and **Actions** read for
-   [pull request checks](#pull-request-checks-fixes-and-descriptions)), and paste it (it goes into your keychain and is never shown again).
-   Or choose *GitHub CLI login* to reuse `gh` (nothing is stored). GitHub Enterprise: set the API URL to
-   A row of stage cards across the top of the run shows every step left to right: what finished, what is running
-   or waiting for you, how long each took and the model each uses (dashed when the step has not started yet).
-   Click a card to open that step's output below.
-   `https://<host>/api/v3`; if your organisation uses SSO, authorise the token for it. Notion: create an *internal
-   integration*, paste its token, and add it under **Connections** on the pages and the board database you want it to see.
-   Press **Test connection**: it shows the account and warns about over-broad classic tokens.
+   only **Issues** and **Pull requests** read/write (plus **Checks** and **Actions** read for pull request checks), and
+   paste it (it goes into your keychain and is never shown again). Or choose *GitHub CLI login* to reuse `gh` (nothing
+   is stored). GitHub Enterprise: set the API URL to `https://<host>/api/v3`; if your organisation uses SSO, authorise
+   the token for it. Notion: create an *internal integration*, paste its token, and add it under **Connections** on the
+   pages and the board database you want it to see. Press **Test connection**: it shows the account and warns about
+   over-broad classic tokens.
 2. **Pick something to work on.** *Work → Inbox* lists what needs you (review requests, assigned issues, your open pull
    requests, mentions, the Notion board). You can also paste a GitHub or Notion link. The detail pane shows the
    description, the comments and, for a pull request, the checks and the diff, plus the exact `{{item}}` text.
@@ -154,7 +291,15 @@ Everything here is **off until you switch it on** in *Settings → Integrations*
    what is sent is re-derived from the stored run, so nothing can change it between the preview and the send. Each send
    is recorded in the run's audit trail.
 
-#### Pull request checks, fixes and descriptions
+Text from issues, pull requests and pages was written by other people; it is passed to the model as data and the shipped
+templates say so, but still read what you approve. Details and limits:
+[ADR-0016](docs/adr/0016-github-and-notion-integrations.md); what is not built yet:
+[docs/roadmap-gaps.md](docs/roadmap-gaps.md).
+
+</details>
+
+<details>
+<summary><b>Pull request checks, fixes and descriptions</b></summary>
 
 Open a pull request in *Work* and press **Follow checks** (first switch on *Follow pull request checks* in *Settings →
 Integrations → GitHub*). While the app is open it looks at the pull request's checks every minute or so (every five
@@ -180,18 +325,9 @@ your own git credentials. Design and limits: [ADR-0021](docs/adr/0021-pushing-a-
 [ADR-0022](docs/adr/0022-following-pull-request-checks-and-proposing-fixes.md),
 [ADR-0023](docs/adr/0023-the-ai-section-of-a-pull-request-description.md).
 
-Text from issues, pull requests and pages was written by other people; it is passed to the model as data and the shipped
-templates say so, but still read what you approve. A *daily budget* (Settings → General) refuses new runs once the day's
-estimated cost is reached. Details and limits: [ADR-0016](docs/adr/0016-github-and-notion-integrations.md); what is not
-built yet: [docs/roadmap-gaps.md](docs/roadmap-gaps.md).
+</details>
 
-### Workflows in the project
-
-*Save into project* (on a factory's Design tab, when it has a project folder) writes `.factory/flows/<name>.flow.json`
-(stable output, so git diffs show only real changes). *Import from project folder…* (in the import menu) lists those
-files with any problems (line and path) and imports them like any import: untrusted commands, schedule off ([ADR-0018](docs/adr/0018-workflows-as-files-in-the-project.md)).
-
-## Keyboard
+## ⌨ Keyboard
 
 | Keys | Action |
 | --- | --- |
@@ -206,7 +342,7 @@ files with any problems (line and path) and imports them like any import: untrus
 | <kbd>?</kbd> | Shortcut cheat sheet |
 | <kbd>Esc</kbd> | Close dialog / palette |
 
-## Develop
+## 🧪 Develop
 
 Requirements: Node.js ≥ 22 (24 recommended) and npm. On Linux, a desktop session for `npm run dev`.
 
@@ -215,12 +351,12 @@ npm install
 npm run dev          # Electron with hot reload
 npm run dev:ui       # renderer only in a normal browser, backed by an in-memory mock API
 npm test             # unit + integration tests (no Electron needed)
+npm run check        # typecheck + tests: run before every commit
 npm run e2e          # launches the built app in Electron and drives the real UI (needs a display or xvfb-run)
-npm run typecheck
 npm run build        # production bundles into out/
 ```
 
-### Package
+**Package**
 
 ```bash
 npm run dist:linux   # AppImage + deb  → release/   (run on Linux)
@@ -231,7 +367,7 @@ npm run pack         # unpacked app for the current OS, fast smoke test
 macOS signing/notarization is optional; see [docs/releasing.md](docs/releasing.md).
 Tagging `vX.Y.Z` runs `.github/workflows/release.yml`, which builds both platforms and attaches the artifacts.
 
-## Architecture
+## 🏗 Architecture
 
 ```
 src/shared    domain model (Zod), typed IPC contract, template renderer, artifact parser
@@ -254,13 +390,19 @@ credential handling, file-safety rules and extension points.
 | [docs/releasing.md](docs/releasing.md) | Cutting releases, macOS signing |
 | [CHANGELOG.md](CHANGELOG.md) | What changed |
 
-## Data and privacy
+## 🔒 Data and privacy
 
-Everything is stored locally under the app's user-data folder (`Settings → About` shows the path). There is no
+Everything is stored locally under the app's user-data folder (*Settings → About* shows the path). There is no
 telemetry and no account. The app contacts only the model endpoints you configure and, if you switch them on, the
-GitHub and Notion addresses in *Settings → Integrations* (it reads when you open the inbox or an item, polls only the pull
-requests you chose to follow and only while the app is open, and writes only after you confirm a preview). CLI providers run the commands you configure, inside the project folder.
+GitHub and Notion addresses in *Settings → Integrations*: it reads when you open the inbox or an item, polls only the
+pull requests you chose to follow and only while the app is open, and writes only after you confirm a preview. CLI
+providers run the commands you configure, inside the project folder.
 
-## License
+## 📄 License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
+
+<p align="center">
+  <img src="docs/assets/forgeloop-mark.svg" alt="" width="56"><br/>
+  <sub>Forged locally. Reviewed by you.</sub>
+</p>

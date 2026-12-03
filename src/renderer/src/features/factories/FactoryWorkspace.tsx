@@ -16,6 +16,7 @@ import { ScheduleTab } from './ScheduleTab'
 import { DesignTab } from './DesignTab'
 import { ProjectFolderDialog } from './ProjectFolderDialog'
 import { deleteFactory, duplicateFactory, exportFactory } from './factoryActions'
+import { useSaveAsTemplate } from '@/features/templates/useSaveAsTemplate'
 import { useFactoryDraft, type FactoryDraft } from './useFactoryDraft'
 import './factories.css'
 
@@ -54,6 +55,7 @@ interface Props {
 export function FactoryWorkspace({ id, tab, runId }: Props) {
   const draft = useFactoryDraft(id)
   const { factory, load } = draft
+  const saveTemplate = useSaveAsTemplate()
   const runRequest = useUi((s) => s.runRequest)
   const folderSetupFor = useUi((s) => s.folderSetupFor)
   const setFolderSetupFor = useUi((s) => s.setFolderSetupFor)
@@ -103,6 +105,7 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
             <span className="workspace__sep" aria-hidden="true">/</span>
           </nav>
           <h1 className="workspace__title truncate">{factory.name}</h1>
+          {saveTemplate.dialog}
           <SaveIndicator draft={draft} />
           <span className="spacer" />
           <IconButton
@@ -119,6 +122,7 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
             label="Factory actions"
             items={[
               { id: 'duplicate', label: 'Duplicate', icon: 'copy', onSelect: () => void duplicateFactory(factory.id).then((copy) => copy && navigate({ page: 'factory', id: copy.id, tab: 'design' })) },
+              { id: 'template', label: 'Save as template…', icon: 'grid', onSelect: () => saveTemplate.start(factory) },
               { id: 'export', label: 'Export to file…', icon: 'download', onSelect: () => void exportFactory(factory.id) },
               { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteFactory(factory).then((gone) => gone && navigate({ page: 'factories' })) }
             ]}

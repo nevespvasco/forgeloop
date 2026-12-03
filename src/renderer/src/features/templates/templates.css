@@ -56,3 +56,10 @@
 .template-card__skill {
   margin-top: 0.25rem;
 }
+
+.template-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+}

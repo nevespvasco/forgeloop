@@ -29,7 +29,7 @@ export function AboutSection() {
   return (
     <div className="stack settings-general">
       <section className="card" aria-labelledby="about-heading">
-        <h2 id="about-heading" className="design__heading">AI Factory</h2>
+        <h2 id="about-heading" className="design__heading">Forgeloop</h2>
         <dl className="about">
           <div><dt>Version</dt><dd className="mono">{info.version}</dd></div>
           <div><dt>Platform</dt><dd className="mono">{info.platform}</dd></div>

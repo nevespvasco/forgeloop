@@ -339,6 +339,16 @@ previewPublish(github-pr-description) ─ getPrBody ─ applyAiSection ─ diges
 * **Storage.** `ci-watches.json` (array of `CiWatch`, invalid entries dropped on load). Settings: `integrations.github.ci`
   `{watch, autoFix, factoryId}`, all off by default and optional so older settings files stay valid.
 
+### Custom templates
+
+A template the user saved lives in `templates/<id>.json` (`CustomTemplateSchema`, `core/templates/custom.ts`,
+`TemplateStore`). Saving re-reads the factory from its store and keeps only the reusable shape: steps, prompts, context
+settings (without `projectPath`), input hint and default skill names. Trust, schedule, budget, pin and the own-skills
+opt-in are never stored, so using a template yields a factory that is untrusted and unscheduled, like an import
+([ADR-0027](adr/0027-custom-templates-from-factories.md)). `templates.list` returns shipped templates first, then the
+user's (`custom: true`); only those can be edited or deleted. Step provider choices that no longer exist are cleared
+when a template is used (`scrubStepProviders`, shared with import).
+
 ### Run start guards and workflow files
 
 `RunManager.start` implements the idempotency key and the daily ceiling
@@ -351,6 +361,7 @@ previewPublish(github-pr-description) ─ getPrBody ─ applyAiSection ─ diges
 ```
 <userData>/data/
   factories/<id>.json      one file per workflow (easy to back up and diff)
+  templates/<id>.json      one file per template the user saved from a factory
   providers.json           provider configs (no secrets)
   secrets.json             encrypted keys
   settings.json  memory.json

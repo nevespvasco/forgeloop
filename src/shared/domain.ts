@@ -259,11 +259,44 @@ export const FactoryExportSchema = z.object({
 })
 export type FactoryExport = z.infer<typeof FactoryExportSchema>
 
+export const TEMPLATE_CATEGORIES = ['build', 'fix', 'quality', 'docs'] as const
+export type TemplateCategory = (typeof TEMPLATE_CATEGORIES)[number]
+
+/**
+ * A template the user saved from one of their own factories. One file per template in the data folder.
+ * Only the reusable shape is kept: no project path, trust, schedule, budget or pin (see `core/templates/custom.ts`).
+ */
+export const CustomTemplateSchema = z.object({
+  id: z.string().regex(/^[\w-]+$/),
+  name: z.string().trim().min(1).max(80),
+  description: z.string().max(500).default(''),
+  category: z.enum(TEMPLATE_CATEGORIES).default('build'),
+  inputHint: z.string().default(''),
+  /** Context settings without the project folder (a template is not tied to a machine or a project). */
+  context: ContextConfigSchema.omit({ projectPath: true }).partial().optional(),
+  steps: z.array(StepSchema).default([]),
+  /** Skill names the factory used by default (names only; content and trust stay local). */
+  skills: z.array(SkillNameSchema).max(MAX_SKILLS_PER_STEP).optional(),
+  createdAt: z.number(),
+  updatedAt: z.number()
+})
+export type CustomTemplate = z.infer<typeof CustomTemplateSchema>
+
+/** What the user may edit about a saved template. */
+export const CustomTemplatePatchSchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  description: z.string().max(500).optional(),
+  category: z.enum(TEMPLATE_CATEGORIES).optional()
+})
+export type CustomTemplatePatch = z.infer<typeof CustomTemplatePatchSchema>
+
 export interface FactoryTemplate {
   id: string
   name: string
   description: string
-  category: 'build' | 'fix' | 'quality' | 'docs'
+  category: TemplateCategory
+  /** True for a template the user saved; only those can be edited or deleted. */
+  custom?: boolean
   /** Short list of what happens, for the gallery card. */
   outline: string[]
   inputHint: string

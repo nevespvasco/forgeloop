@@ -45,13 +45,21 @@ export function importFactory(text: string, options: ImportOptions = {}): Factor
   return rekey(envelope.data.factory, options)
 }
 
-function rekey(factory: Factory, options: ImportOptions): Factory {
-  const known = options.knownProviderIds
-  const scrub = <T extends { providerId?: string; model?: string; steps?: T[] }>(step: T): T => ({
+/** Clears step-level provider / model choices that name a provider this machine does not have. */
+export function scrubStepProviders<T extends { providerId?: string; model?: string; steps?: T[] }>(
+  steps: T[],
+  known: ReadonlySet<string> | undefined
+): T[] {
+  const scrub = (step: T): T => ({
     ...step,
     ...(step.providerId && known && !known.has(step.providerId) ? { providerId: undefined, model: undefined } : {}),
     ...(step.steps ? { steps: step.steps.map(scrub) } : {})
   })
+  return steps.map(scrub)
+}
+
+function rekey(factory: Factory, options: ImportOptions): Factory {
+  const known = options.knownProviderIds
   // A kind mapping that names a provider this machine does not have is dropped whole (its model belongs to that provider).
   const kindModels = cleanKindModels(
     factory.kindModels && known
@@ -69,7 +77,7 @@ function rekey(factory: Factory, options: ImportOptions): Factory {
     providerId: providerUnknown ? undefined : factory.providerId,
     model: providerUnknown ? undefined : factory.model,
     context: { ...factory.context, projectPath: undefined },
-    steps: factory.steps.map(scrub),
+    steps: scrubStepProviders(factory.steps, known),
     kindModels,
     // An imported file is untrusted: its commands must ask first and it must never start running by itself.
     trustCommands: false,
