@@ -8,14 +8,19 @@ import { FactorySchema, StepSchema, type Factory, type RunEvent, type StepRun } 
 import { buildSkillSection, renderSkill } from '../src/core/skills/render'
 import { loadBundle } from '../src/core/skills/bundle'
 import { parseFrontmatter } from '../src/core/skills/frontmatter'
-import { fetchGithubSkill, gitBlobSha, parseGithubUrl, type SkillHttp } from '../src/core/skills/github-import'
+import { fetchGithubSkill, gitBlobSha, parseGithubUrl, SeveralSkillsError, type SkillHttp } from '../src/core/skills/github-import'
 import { createAppServices, type AppServices, type Host } from '../src/core/app-services'
 import { exportFactory, importFactory } from '../src/core/portability'
-import { suggestSkills, SECURITY_KEYWORDS } from '../src/shared/skills'
+import { suggestSkills, SECURITY_KEYWORDS, type SkillImportPreview, type SkillImportResult } from '../src/shared/skills'
 import { TEMPLATES } from '../src/core/templates'
 import { tempDir } from './helpers'
 
 const servers: Server[] = []
+
+function asPreview(result: SkillImportResult): SkillImportPreview {
+  if ('choices' in result) throw new Error(`expected a preview, got choices: ${JSON.stringify(result)}`)
+  return result
+}
 afterEach(() => servers.splice(0).forEach((s) => s.close()))
 
 /* ------------------------------- fixtures -------------------------------- */
@@ -444,9 +449,38 @@ describe('import from GitHub', () => {
     expect(result.bundle.notLoaded.find((n) => n.path === 'references/threat-model.md')?.reason).toMatch(/does not match/)
   })
 
-  it('asks for a folder when a repository holds several skills', async () => {
-    const files = { 'a/SKILL.md': skillMd('a', 'A'), 'b/SKILL.md': skillMd('b', 'B') }
-    await expect(fetchGithubSkill(fakeGithub(files).http, parseGithubUrl('https://github.com/o/r'))).rejects.toThrow(/several skills \(a, b\)/)
+  it('lists the skill folders, downloading none, when a location holds several skills', async () => {
+    const files = { 'b/SKILL.md': skillMd('b', 'B'), 'a/SKILL.md': skillMd('a', 'A') }
+    const gh = fakeGithub(files)
+    const error = await fetchGithubSkill(gh.http, parseGithubUrl('https://github.com/o/r')).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(SeveralSkillsError)
+    expect(error).toMatchObject({ commit: COMMIT, folders: ['a', 'b'], truncated: false })
+    expect(gh.requested.some((p) => p.includes('/contents/'))).toBe(false)
+  })
+
+  it('offers nested skills to pick from, pinned to the commit, and previews the one picked', async () => {
+    const files = {
+      'skills/engineering/code-review/SKILL.md': skillMd('code-review', 'Review code'),
+      'skills/engineering/diagnosing-bugs/SKILL.md': skillMd('diagnosing-bugs', 'Diagnose bugs'),
+      'skills/README.md': '# skills'
+    }
+    const gh = fakeGithub(files)
+    const { api } = await setup({ http: gh.http })
+    const result = await api.skills.previewImport(`https://github.com/o/r/tree/${COMMIT}/skills`)
+    expect(result).toEqual({
+      kind: 'choose',
+      repo: 'o/r',
+      commit: COMMIT,
+      truncated: false,
+      choices: [
+        { path: 'skills/engineering/code-review', url: `https://github.com/o/r/tree/${COMMIT}/skills/engineering/code-review` },
+        { path: 'skills/engineering/diagnosing-bugs', url: `https://github.com/o/r/tree/${COMMIT}/skills/engineering/diagnosing-bugs` }
+      ]
+    })
+    if (!('choices' in result)) throw new Error('expected choices')
+    const picked = asPreview(await api.skills.previewImport(result.choices[1]!.url))
+    expect(picked).toMatchObject({ name: 'diagnosing-bugs', commit: COMMIT, path: 'skills/engineering/diagnosing-bugs' })
+    expect((await api.skills.list()).skills).toEqual([]) // still nothing saved
   })
 
   it('previews without saving, saves what was previewed as untrusted, and resets trust on re-import', async () => {
@@ -454,7 +488,7 @@ describe('import from GitHub', () => {
     const gh = fakeGithub(repoFiles(marker))
     const { api, dataDir } = await setup({ http: gh.http })
 
-    const preview = await api.skills.previewImport('https://github.com/o/r/tree/main/security-audit')
+    const preview = asPreview(await api.skills.previewImport('https://github.com/o/r/tree/main/security-audit'))
     expect(preview).toMatchObject({ name: 'security-audit', commit: COMMIT, repo: 'o/r' })
     expect(existsSync(join(dataDir, 'skills'))).toBe(false) // nothing saved yet
     expect((await api.skills.list()).skills).toEqual([])
@@ -469,7 +503,7 @@ describe('import from GitHub', () => {
     expect((await api.skills.list()).skills[0]?.trusted).toBe(true)
 
     // Importing the very same content again still starts untrusted.
-    const again = await api.skills.previewImport('https://github.com/o/r/tree/main/security-audit')
+    const again = asPreview(await api.skills.previewImport('https://github.com/o/r/tree/main/security-audit'))
     expect(again.replaces?.commit).toBe(COMMIT)
     const resaved = await api.skills.commitImport(again.token)
     expect(resaved.trusted).toBe(false)

@@ -278,7 +278,7 @@ method.
 | --- | --- |
 | Your project | `.factory/skills`, plus `.claude/skills` and `.agents/skills` |
 | `~/.claude/skills` | **Off by default.** Allow in Settings → Skills or per factory. |
-| A GitHub link | Settings → Skills. Pinned to a commit, previewed first, never auto-updated. Needs the GitHub connection. |
+| A GitHub link | Settings → Skills. Paste a repository or folder link; if it holds several skills, pick one from the list. Pinned to a commit, previewed first, never auto-updated. Needs the GitHub connection. |
 
 **Safety rules**
 

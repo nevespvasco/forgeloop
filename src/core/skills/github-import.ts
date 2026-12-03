@@ -25,6 +25,21 @@ export interface GithubSkillUrl {
 const SEGMENT = /^[A-Za-z0-9._-]+$/
 const SHA = /^[0-9a-f]{40}$/i
 export const MAX_IMPORT_FILES = 80
+/** Most skill folders offered to pick from when a link holds several. */
+export const MAX_IMPORT_CHOICES = 60
+
+/** The location holds more than one skill. Nothing was downloaded; the caller offers the folders to pick from. */
+export class SeveralSkillsError extends AppError {
+  constructor(
+    readonly commit: string,
+    /** Skill folders inside the repository, sorted, at most `MAX_IMPORT_CHOICES`. */
+    readonly folders: string[],
+    readonly truncated: boolean
+  ) {
+    super(`That location holds several skills (${folders.slice(0, 6).join(', ')}${folders.length > 6 || truncated ? ', …' : ''}). Pick one.`, 'invalid')
+    this.name = 'SeveralSkillsError'
+  }
+}
 
 /** `https://github.com/<owner>/<repo>[/tree/<ref>[/<folder>]]`, or a `/blob/<ref>/<folder>/SKILL.md` link. */
 export function parseGithubUrl(raw: string, webHosts: readonly string[] = ['github.com']): GithubSkillUrl {
@@ -101,11 +116,10 @@ export async function fetchGithubSkill(http: SkillHttp, target: GithubSkillUrl):
   if (!blobs.some((e) => e.path === `${prefix}SKILL.md`)) {
     const candidates = blobs.filter((e) => e.path.startsWith(prefix) && e.path.endsWith('/SKILL.md') && e.path.slice(prefix.length).split('/').length <= 4)
     if (candidates.length === 0) throw new AppError('No SKILL.md was found at that location.', 'not-found')
-    if (candidates.length > 1)
-      throw new AppError(
-        `That location holds several skills (${candidates.slice(0, 6).map((c) => c.path.replace(/\/SKILL\.md$/, '')).join(', ')}). Link to one folder, e.g. …/tree/${commit.slice(0, 7)}/<folder>.`,
-        'invalid'
-      )
+    if (candidates.length > 1) {
+      const folders = candidates.map((c) => c.path.replace(/\/SKILL\.md$/, '')).sort((a, b) => a.localeCompare(b))
+      throw new SeveralSkillsError(commit, folders.slice(0, MAX_IMPORT_CHOICES), folders.length > MAX_IMPORT_CHOICES)
+    }
     dir = (candidates[0] as TreeEntry).path.replace(/\/SKILL\.md$/, '')
   }
   const dirPrefix = dir ? `${dir}/` : ''

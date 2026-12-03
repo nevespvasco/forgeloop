@@ -34,7 +34,9 @@ describe('skill import through the integration HTTP layer', () => {
     // The only importable host is the configured one (here a loopback address, https links as written by a user).
     await expect(h.api.skills.previewImport('https://github.com/o/r/tree/main/security-audit')).rejects.toThrow(/can only be imported from 127\.0\.0\.1/)
 
-    const preview = await h.api.skills.previewImport('https://127.0.0.1/o/r/tree/main/security-audit')
+    const result = await h.api.skills.previewImport('https://127.0.0.1/o/r/tree/main/security-audit')
+    if ('choices' in result) throw new Error('expected a preview')
+    const preview = result
     expect(preview).toMatchObject({ name: 'security-audit', commit: COMMIT, repo: 'o/r' })
     expect(preview.files.find((f) => f.path === 'scripts/validate.cjs')).toMatchObject({ loaded: false })
     expect(gh.requests.every((r) => r.headers.authorization === `Bearer ${GH_TOKEN}`)).toBe(true)

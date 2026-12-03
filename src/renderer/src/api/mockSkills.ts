@@ -1,6 +1,6 @@
 import type { FactoryApi } from '@shared/api'
 import { SKILL_NAME_PATTERN } from '@shared/skills-helpers'
-import type { ResolvedSkill, SkillImportPreview, SkillListing, SkillPreview, SkillProblem, SkillQuery, SkillRef, SkillSource, SkillSummary, UsedSkill } from '@shared/skills'
+import type { ResolvedSkill, SkillImportChoices, SkillImportPreview, SkillListing, SkillPreview, SkillProblem, SkillQuery, SkillRef, SkillSource, SkillSummary, UsedSkill } from '@shared/skills'
 
 /**
  * In-memory skills for `npm run dev:ui`: a few project, user and imported skills, with trust by content hash,
@@ -152,8 +152,23 @@ export function createMockSkills(getSettings: () => { userSkillsEnabled: boolean
     previewImport(url) {
       const match = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)/.exec(url.trim())
       if (!match) return fail('Skill URLs must look like https://github.com/owner/repo/tree/<commit>/<folder>.')
-      if (/several/.test(url)) return fail('That location holds several skills (a, b, c). Link to one folder, e.g. …/tree/3f9a2c1/<folder>.')
-      const name = (match[2] ?? 'skill').replace(/-skill$/, '')
+      const commit = '3f9a2c1d7e0b54a8c6f1e2d3b4a5968778695a4b'
+      // A bare repository link (or one ending at the ref) holds several skills: offer them to pick from.
+      const folder = /\/(?:tree|blob)\/[^/]+\/(.+?)\/?$/.exec(url.trim())?.[1]
+      if (!folder) {
+        const choices: SkillImportChoices = {
+          kind: 'choose',
+          repo: `${match[1]}/${match[2]}`,
+          commit,
+          truncated: false,
+          choices: ['skills/engineering/code-review', 'skills/engineering/diagnosing-bugs', 'skills/security/security-audit', 'skills/writing/release-notes'].map((path) => ({
+            path,
+            url: `https://github.com/${match[1]}/${match[2]}/tree/${commit}/${path}`
+          }))
+        }
+        return latency(choices, 500)
+      }
+      const name = (folder.split('/').pop() ?? 'skill').replace(/-skill$/, '')
       const existing = skills.find((s) => s.source === 'imported' && s.name === name)
       const preview: SkillImportPreview = {
         token: `tok_${Math.random().toString(36).slice(2)}`,
@@ -161,8 +176,8 @@ export function createMockSkills(getSettings: () => { userSkillsEnabled: boolean
         description: 'Imported from GitHub: ' + (name === 'security-audit' ? 'audit a codebase for security vulnerabilities.' : 'a market skill.'),
         url: url.trim(),
         repo: `${match[1]}/${match[2]}`,
-        commit: '3f9a2c1d7e0b54a8c6f1e2d3b4a5968778695a4b',
-        path: '',
+        commit,
+        path: folder,
         sha256: 'ab12'.repeat(16),
         bytes: 31_200,
         body: SECURITY_BODY,

@@ -48,7 +48,7 @@ import type {
 } from './domain'
 import type { SpendForecast, SpendReport } from './spend'
 import type {
-  SkillImportPreview,
+  SkillImportResult,
   SkillListing,
   SkillPreview,
   SkillQuery,
@@ -294,8 +294,11 @@ export interface FactoryApi {
     /** Trusts the content with this hash. Fails when the skill changed since it was previewed. */
     trust(ref: SkillRef, sha256: string, query?: SkillQuery): Promise<SkillSummary>
     untrust(ref: SkillRef, query?: SkillQuery): Promise<SkillSummary>
-    /** Fetches a skill folder from a GitHub URL, pinned to a commit, and keeps it in memory for review. Saves nothing. */
-    previewImport(url: string): Promise<SkillImportPreview>
+    /**
+     * Fetches a skill folder from a GitHub URL, pinned to a commit, and keeps it in memory for review. Saves nothing.
+     * When the link holds several skills it returns them to pick from (`kind: 'choose'`) and downloads none.
+     */
+    previewImport(url: string): Promise<SkillImportResult>
     /** Saves what `previewImport` showed (untrusted, even when an earlier import of the same name was trusted). */
     commitImport(token: string): Promise<SkillSummary>
     removeImported(name: string): Promise<void>

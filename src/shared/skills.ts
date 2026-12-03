@@ -88,6 +88,26 @@ export interface SkillImportPreview {
   replaces?: { commit: string; sha256: string }
 }
 
+/** One skill folder found under a link that holds several. */
+export interface SkillImportChoice {
+  /** Folder inside the repository. */
+  path: string
+  /** A link to that folder pinned to `commit`; pass it back to `previewImport`. */
+  url: string
+}
+
+/** The link pointed at a folder holding several skills: pick one, nothing was downloaded yet. */
+export interface SkillImportChoices {
+  kind: 'choose'
+  repo: string
+  commit: string
+  choices: SkillImportChoice[]
+  /** More skills were found than are listed. */
+  truncated: boolean
+}
+
+export type SkillImportResult = SkillImportPreview | SkillImportChoices
+
 /** The skill as it was used by a step run (audit trail, approval panel). */
 export interface UsedSkill extends SkillRef {
   sha256: string

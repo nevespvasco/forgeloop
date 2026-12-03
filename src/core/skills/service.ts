@@ -8,7 +8,7 @@ import {
   SKILL_SOURCES,
   SkillSourceSchema,
   type ResolvedSkill,
-  type SkillImportPreview,
+  type SkillImportResult,
   type SkillListing,
   type SkillPreview,
   type SkillProblem,
@@ -20,7 +20,7 @@ import {
 import { AppError } from '../errors'
 import { readJson, writeJson } from '../store/fs-util'
 import { loadBundle, type SkillBundle } from './bundle'
-import { fetchGithubSkill, parseGithubUrl, type FetchedSkill, type SkillHttp } from './github-import'
+import { fetchGithubSkill, parseGithubUrl, SeveralSkillsError, type FetchedSkill, type SkillHttp } from './github-import'
 import { listDir } from './safe-fs'
 import { renderSkill } from './render'
 import { SkillTrustStore, trustKey } from './trust'
@@ -73,7 +73,7 @@ export interface SkillService {
   preview(ref: SkillRef, query?: SkillQuery): Promise<SkillPreview>
   trust(ref: SkillRef, sha256: string, query?: SkillQuery): Promise<SkillSummary>
   untrust(ref: SkillRef, query?: SkillQuery): Promise<SkillSummary>
-  previewImport(url: string): Promise<SkillImportPreview>
+  previewImport(url: string): Promise<SkillImportResult>
   commitImport(token: string): Promise<SkillSummary>
   removeImported(name: string): Promise<void>
   /** For the engine: the skills a step asked for, as budgeted text plus their hash and trust state. */
@@ -207,7 +207,22 @@ export function createSkillService(deps: SkillServiceDeps): SkillService {
       const http = await deps.http?.()
       if (!http) throw new AppError('Importing skills needs the GitHub connection. Add the GitHub host and token in Settings → Integrations first.', 'config')
       const target = parseGithubUrl(url, (await deps.webHosts?.()) ?? ['github.com'])
-      const fetched = await fetchGithubSkill(http, target)
+      let fetched: FetchedSkill
+      try {
+        fetched = await fetchGithubSkill(http, target)
+      } catch (e) {
+        if (!(e instanceof SeveralSkillsError)) throw e
+        // Links built here, from the parsed URL's own host, so picking one cannot point anywhere else.
+        const origin = new URL(url.trim()).origin
+        const repoPath = `${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}`
+        return {
+          kind: 'choose',
+          repo: `${target.owner}/${target.repo}`,
+          commit: e.commit,
+          choices: e.folders.map((path) => ({ path, url: `${origin}/${repoPath}/tree/${e.commit}/${path.split('/').map(encodeURIComponent).join('/')}` })),
+          truncated: e.truncated
+        }
+      }
 
       const now = Date.now()
       for (const [token, p] of pending) if (p.expires < now) pending.delete(token)
