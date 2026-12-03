@@ -29,8 +29,10 @@ function blankFactory(): Factory {
   }
 }
 
+/** Opens a factory that was just created or imported. Without a project folder, choosing one is the first step. */
 export function openFactory(factory: Factory, tab: 'run' | 'design' = 'design'): void {
   useCatalog.getState().upsertFactory(factory)
+  if (!factory.context.projectPath) useUi.getState().setFolderSetupFor(factory.id)
   navigate({ page: 'factory', id: factory.id, tab })
 }
 

@@ -31,3 +31,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0021](0021-pushing-a-fix-to-the-pull-request-branch.md) | Pushing a fix: confirmed, never forced, pinned to the PR's repository | Accepted |
 | [0022](0022-following-pull-request-checks-and-proposing-fixes.md) | Following pull request checks and proposing fixes (opt-in polling, bounded) | Accepted |
 | [0023](0023-the-ai-section-of-a-pull-request-description.md) | The AI section of a pull request description: marked, previewed, human text untouched | Accepted |
+| [0024](0024-project-folder-first.md) | The project folder is chosen first: a first step for new factories, Context before Design | Accepted |

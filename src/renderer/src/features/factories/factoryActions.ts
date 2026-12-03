@@ -56,3 +56,13 @@ export async function deleteFactory(factory: Factory): Promise<boolean> {
     return false
   }
 }
+
+/** Opens the native folder picker. Resolves the chosen path, or null when cancelled or the picker failed (toasted). */
+export async function pickProjectFolder(): Promise<string | null> {
+  try {
+    return (await api.project.pickDirectory()) ?? null
+  } catch (error) {
+    toast.error('Could not open the folder picker', errorMessage(error))
+    return null
+  }
+}

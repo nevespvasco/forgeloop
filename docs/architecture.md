@@ -69,6 +69,8 @@ reviewer rejects with feedback, `{{feedback}}` and `{{rejected}}`.
 Rendering is single-pass: content injected through a variable (file contents, model output) is never
 re-interpreted as template syntax, which prevents prompt-injection through `{{…}}` in source files.
 `{{files}}`, `{{memory}}` and `{{diff}}` are computed lazily and only when a step mentions them.
+Inside a loop, step outputs persist across iterations, so a body step may read its own `{{steps.<id>.output}}` or a
+later body step's: it gets the previous round's (empty in the first round). The template linter allows exactly that.
 A `command` step's command text is **never** rendered at all.
 
 ## 5. Run lifecycle
@@ -186,6 +188,10 @@ Most OpenAI-style services need no code at all: add a custom *OpenAI-compatible*
   accepts only relative paths, checks the deepest existing ancestor's `realpath` is inside the project, refuses
   symlink targets, caps size, and re-derives the content from the stored run — the UI cannot smuggle different
   bytes or paths. Every apply is recorded in the audit trail.
+* **No folder**: building `{{files}}` and running a command fail the step, `{{diff}}` is empty and artifacts cannot be
+  applied. The renderer surfaces this up front ([ADR-0024](adr/0024-project-folder-first.md)): a new factory without
+  a folder opens a "choose the project folder" first step, the Context tab sits before Design, and the Run tab
+  shows a notice (and asks before a run that would stop) using the pure checks in `renderer/src/lib/projectFolder.ts`.
 
 ### Git
 
@@ -356,4 +362,4 @@ temporary repositories (skipped if git is missing), the scheduler on fake time, 
 (attempt cap, idempotent request id, refused starts), CI log scrubbing, the description markers (round trips, forged and damaged
 markers), `git push` against local bare remotes, the setup check, every provider
 against local mock servers or fake CLIs, and full run flows through the service layer. UI logic that is pure (event reducer, template linter,
-markdown parser) is tested the same way.
+markdown parser, project-folder checks) is tested the same way.

@@ -14,14 +14,17 @@ import { useUi } from '@/state/ui'
 import { ContextTab } from './ContextTab'
 import { ScheduleTab } from './ScheduleTab'
 import { DesignTab } from './DesignTab'
+import { ProjectFolderDialog } from './ProjectFolderDialog'
 import { deleteFactory, duplicateFactory, exportFactory } from './factoryActions'
 import { useFactoryDraft, type FactoryDraft } from './useFactoryDraft'
 import './factories.css'
 
+// Context comes before Design: the project folder decides what {{files}}, {{diff}}, commands and applied files can do,
+// so it is set up first (ADR-0024).
 const TABS: readonly TabItem<FactoryTab>[] = [
   { id: 'run', label: 'Run' },
-  { id: 'design', label: 'Design' },
   { id: 'context', label: 'Context' },
+  { id: 'design', label: 'Design' },
   { id: 'schedule', label: 'Schedule' }
 ]
 
@@ -52,6 +55,8 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
   const draft = useFactoryDraft(id)
   const { factory, load } = draft
   const runRequest = useUi((s) => s.runRequest)
+  const folderSetupFor = useUi((s) => s.folderSetupFor)
+  const setFolderSetupFor = useUi((s) => s.setFolderSetupFor)
   useDocumentTitle(factory ? `${factory.name} · AI Factory` : 'Factory · AI Factory')
 
   // Ctrl/Cmd+Enter from another tab jumps to Run; the Run tab then consumes the request.
@@ -77,8 +82,20 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
     )
   }
 
+  const setProjectPath = (projectPath: string): void => {
+    draft.update((f) => ({ ...f, context: { ...f.context, projectPath } }))
+    // Saved right away: a run started next reads the stored factory, not this draft.
+    void draft.saveNow()
+  }
+
   return (
     <div className="page page--fill workspace">
+      <ProjectFolderDialog
+        open={folderSetupFor === id}
+        factory={factory}
+        onProjectPath={setProjectPath}
+        onClose={() => setFolderSetupFor(null)}
+      />
       <header className="workspace__header">
         <div className="workspace__title-row">
           <nav className="workspace__crumbs" aria-label="Breadcrumb">
@@ -116,7 +133,7 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
         />
       </header>
       <div className="workspace__panel" {...tabPanelProps('workspace', tab)}>
-        {tab === 'run' ? <RunTab factory={factory} runId={runId} /> : null}
+        {tab === 'run' ? <RunTab factory={factory} runId={runId} onProjectPath={setProjectPath} /> : null}
         {tab === 'design' ? <DesignTab draft={draft} /> : null}
         {tab === 'context' ? <ContextTab draft={draft} /> : null}
         {tab === 'schedule' ? <ScheduleTab draft={draft} /> : null}

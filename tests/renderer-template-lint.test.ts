@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Step } from '@shared/domain'
-import { flattenSteps } from '../src/renderer/src/lib/steps'
+import { TEMPLATES } from '../src/core/templates'
+import { flattenSteps, lintContextFor } from '../src/renderer/src/lib/steps'
 import { lintTemplate, type LintContext } from '../src/renderer/src/lib/templateLint'
 
 const ctx = (overrides: Partial<LintContext> = {}): LintContext => ({
@@ -27,6 +28,34 @@ describe('lintTemplate', () => {
     expect(messages[0]).toMatch(/runs later/)
     expect(messages[1]).toMatch(/No step/)
     expect(messages[2]).toMatch(/own output/)
+  })
+
+  it('lets a step inside a loop read its own output from the previous iteration, but not outside a loop', () => {
+    expect(lintTemplate('{{steps.b.output}}', ctx({ inLoop: true }))).toEqual([])
+    expect(lintTemplate('{{steps.b.output}}', ctx())[0]?.message).toMatch(/own output/)
+  })
+
+  it('lets a loop body step read a later step of the same body (previous round), but not a later step elsewhere', () => {
+    const inLoop = ctx({ inLoop: true, loopBodyIds: new Set(['b', 'c']), allStepIds: new Set(['a', 'b', 'c', 'd']) })
+    expect(lintTemplate('{{steps.c.output}}', inLoop)).toEqual([])
+    expect(lintTemplate('{{steps.d.output}}', inLoop)[0]?.message).toMatch(/runs later/)
+    expect(lintTemplate('{{steps.c.output}}', ctx())[0]?.message).toMatch(/runs later/)
+  })
+
+  it('has no warnings for the self-reference in the shipped "Implement a feature" refine step', () => {
+    const steps = TEMPLATES.find((t) => t.id === 'feature')?.steps ?? []
+    const refine = flattenSteps(steps).find((f) => f.step.id === 'refine')
+    expect(refine?.loopId).toBe('polish')
+    expect(lintTemplate(refine?.step.prompt ?? '', lintContextFor(steps, 'refine'))).toEqual([])
+  })
+
+  it('reports nothing for any step of any shipped template', () => {
+    for (const template of TEMPLATES) {
+      for (const { step } of flattenSteps(template.steps)) {
+        const issues = lintTemplate(step.prompt, lintContextFor(template.steps, step.id))
+        expect({ template: template.id, step: step.id, issues }).toEqual({ template: template.id, step: step.id, issues: [] })
+      }
+    }
   })
 
   it('only allows {{iteration}} inside loops', () => {

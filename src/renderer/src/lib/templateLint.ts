@@ -27,6 +27,8 @@ export interface LintContext {
   earlierStepIds: ReadonlySet<string>
   allStepIds: ReadonlySet<string>
   inLoop: boolean
+  /** Ids of the steps in the same loop body as this one (when `inLoop`). Their outputs are the previous round's. */
+  loopBodyIds?: ReadonlySet<string>
   /** Which field is being linted. Defaults to the step prompt. */
   field?: 'prompt' | 'system'
   /** The step has an `after` gate, so a reviewer can reject it and trigger a retry. Undefined skips that check. */
@@ -80,9 +82,13 @@ export function lintTemplate(text: string, ctx: LintContext): TemplateIssue[] {
       continue
     }
     const id = ref[1] ?? ''
-    if (id === ctx.currentId) report(start, token, 'A step cannot read its own output.')
-    else if (!ctx.allStepIds.has(id)) report(start, token, `No step with id "${id}".`)
-    else if (!ctx.earlierStepIds.has(id)) report(start, token, `Step "${id}" runs later, so its output is not available yet.`)
+    if (!ctx.allStepIds.has(id)) report(start, token, `No step with id "${id}".`)
+    else if (ctx.earlierStepIds.has(id)) continue
+    // Inside a loop, outputs persist across iterations: a body step reading itself or a later step of the same body gets
+    // the previous round's output (empty in the first round). That is how refine-and-retest loops build on themselves.
+    else if (ctx.inLoop && (id === ctx.currentId || ctx.loopBodyIds?.has(id))) continue
+    else if (id === ctx.currentId) report(start, token, 'A step cannot read its own output (only inside a loop, where it is the previous round\'s).')
+    else report(start, token, `Step "${id}" runs later, so its output is not available yet.`)
   }
 
   for (const match of text.matchAll(UNCLOSED)) {

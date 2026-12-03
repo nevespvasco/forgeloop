@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Factory } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
@@ -11,8 +11,11 @@ import { isActiveStatus } from '@/lib/runReducer'
 import { navigate } from '@/lib/router'
 import { isProviderUsable, useCatalog } from '@/state/catalog'
 import { useRuns } from '@/state/runs'
+import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 import { useUi } from '@/state/ui'
+import { pickProjectFolder } from '@/features/factories/factoryActions'
+import { describeMissingFolder, folderBlocksRun, missingFolderUses } from '@/lib/projectFolder'
 import { RunConsole } from './RunConsole'
 import { useRunDraft, useRunDrafts } from './runDraft'
 
@@ -31,9 +34,48 @@ function useDefaultRunId(factoryId: string): string | undefined {
 interface Props {
   factory: Factory
   runId: string | undefined
+  /** Stores a project folder chosen from the "no folder" notice. */
+  onProjectPath(path: string): void
 }
 
-export function RunTab({ factory, runId }: Props) {
+/** Shown above the Run button when steps read the project but the factory has no folder, so the run never starts blind. */
+function MissingFolderNotice({ factory, onProjectPath }: { factory: Factory; onProjectPath(path: string): void }) {
+  const uses = useMemo(() => missingFolderUses(factory), [factory])
+  const [picking, setPicking] = useState(false)
+  if (uses.length === 0) return null
+  const blocks = folderBlocksRun(uses)
+  const titles = uses.map((use) => use.title).join(', ')
+
+  const choose = async (): Promise<void> => {
+    setPicking(true)
+    try {
+      const picked = await pickProjectFolder()
+      if (picked) onProjectPath(picked)
+    } finally {
+      setPicking(false)
+    }
+  }
+
+  return (
+    <div className={`callout ${blocks ? 'callout--warning' : 'callout--info'} run-form__folder`} role="status" data-missing-folder>
+      <Icon name={blocks ? 'alert' : 'folder'} size={16} />
+      <div className="callout__body">
+        <p>
+          <strong>No project folder.</strong> {describeMissingFolder(uses)}{' '}
+          <span className="muted">({uses.length === 1 ? 'step' : 'steps'}: {titles})</span>
+        </p>
+        <div className="row">
+          <Button size="sm" icon="folder" loading={picking} onClick={() => void choose()}>Choose folder…</Button>
+          <button type="button" className="link-button" onClick={() => navigate({ page: 'factory', id: factory.id, tab: 'context' })}>
+            Open the Context tab
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function RunTab({ factory, runId, onProjectPath }: Props) {
   const draft = useRunDraft(factory.id)
   const patch = useRunDrafts((s) => s.patch)
   const providers = useCatalog((s) => s.providers.data)
@@ -53,6 +95,16 @@ export function RunTab({ factory, runId }: Props) {
       inputRef.current?.focus()
       toast.info('Write a task first', 'Describe what this run should do.')
       return
+    }
+    const uses = missingFolderUses(factory)
+    if (folderBlocksRun(uses)) {
+      const stop = uses.find((use) => use.needs.includes('files') || use.needs.includes('command'))
+      const ok = await confirm({
+        title: 'Run without a project folder?',
+        message: `This factory has no project folder, so the run will stop when it reaches “${stop?.title ?? 'a step that needs it'}”. Choose a folder first, or run anyway.`,
+        confirmLabel: 'Run anyway'
+      })
+      if (!ok) return
     }
     setStarting(true)
     try {
@@ -88,6 +140,7 @@ export function RunTab({ factory, runId }: Props) {
     <div className="tab-scroll">
       <div className="run-tab">
         <section className="card run-form" aria-label="New run">
+          <MissingFolderNotice factory={factory} onProjectPath={onProjectPath} />
           <label className="field__label" htmlFor="run-task">Task</label>
           <textarea
             id="run-task"

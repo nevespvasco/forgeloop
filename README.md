@@ -47,8 +47,12 @@ Download the latest build from the [Releases](../../releases) page:
    * **Claude API** — paste your Anthropic API key, press **Test connection**.
    * **Claude CLI** — install and log in to `claude` once in a terminal; nothing else to configure.
    * **OpenAI / Local model** — enable it, set the base URL and model (no key needed for local servers).
-3. Go to **Templates**, choose *Implement a feature*, and on the **Context** tab pick your project folder.
-4. On the **Run** tab describe the task and press <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd>.
+3. Go to **Templates** and choose *Implement a feature*. The first thing the new factory asks for is your **project
+   folder**: pick it and you see exactly what the steps will receive as `{{files}}`. Without one, `{{files}}` steps and
+   command steps fail, `{{diff}}` is empty and proposed files cannot be applied; choose **Skip for now** if the factory
+   does not need your code, and set it later on the **Context** tab (next to **Run**).
+4. On the **Run** tab describe the task and press <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd>. If a step needs the
+   project and no folder is set, the Run tab says so and offers **Choose folder…** before the run starts.
 
 ## Concepts
 

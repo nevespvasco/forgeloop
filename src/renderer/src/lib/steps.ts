@@ -200,11 +200,13 @@ export function lintContextFor(steps: readonly Step[], stepId: string): LintCont
   const flat = flattenSteps(steps)
   const index = flat.findIndex((f) => f.step.id === stepId)
   const current = flat[index]?.step
+  const loopId = flat[index]?.loopId
   return {
     currentId: stepId,
     earlierStepIds: new Set(precedingSteps(flat, index).map((f) => f.step.id)),
     allStepIds: new Set(flat.map((f) => f.step.id)),
-    inLoop: flat[index]?.loopId !== undefined,
+    inLoop: loopId !== undefined,
+    loopBodyIds: loopId === undefined ? undefined : new Set(flat.filter((f) => f.loopId === loopId).map((f) => f.step.id)),
     retryable: current?.gate === 'after'
   }
 }
