@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/nevespvasco/ai-factory/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/nevespvasco/ai-factory/ci.yml?branch=main&style=flat-square&label=ci&labelColor=141312"></a>
-  <a href="https://github.com/nevespvasco/ai-factory/releases"><img alt="Release" src="https://img.shields.io/github/v/release/nevespvasco/ai-factory?style=flat-square&color=f08a46&labelColor=141312&include_prereleases"></a>
+  <a href="https://github.com/nevespvasco/forgeloop/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/nevespvasco/forgeloop/ci.yml?branch=main&style=flat-square&label=ci&labelColor=141312"></a>
+  <a href="https://github.com/nevespvasco/forgeloop/releases"><img alt="Release" src="https://img.shields.io/github/v/release/nevespvasco/forgeloop?style=flat-square&color=f08a46&labelColor=141312&include_prereleases"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platform-linux%20%C2%B7%20macos-edebe7?style=flat-square&labelColor=141312">
   <img alt="Local-first" src="https://img.shields.io/badge/local--first-no%20account%20%C2%B7%20no%20telemetry-5cc08f?style=flat-square&labelColor=141312">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-a9a49d?style=flat-square&labelColor=141312"></a>
@@ -121,7 +121,7 @@ stops for you before it closes, and the **spark** of model output glowing at the
 
 ## ⬇ Install
 
-Download the latest build from the [Releases](https://github.com/nevespvasco/ai-factory/releases) page:
+Download the latest build from the [Releases](https://github.com/nevespvasco/forgeloop/releases) page:
 
 | OS | File |
 | --- | --- |

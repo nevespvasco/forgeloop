@@ -23,7 +23,10 @@ are read back later, so renaming them carelessly loses data or breaks files peop
 * **Renderer preferences** in localStorage under `ai-factory.theme` and `ai-factory.sidebar*`.
 
 Other identifiers are not about the product name and stay: the `factory` domain concept, `.factory/` folders,
-`window.factory`, the GitHub repository and its URLs, and the SonarCloud project key.
+`window.factory`, and the SonarCloud project key (`nevespvasco_ai-factory`, which must match the SonarCloud dashboard).
+
+The GitHub repository was first kept as `ai-factory`, then renamed to `nevespvasco/forgeloop` the same day. GitHub
+redirects the old web and git URLs, so existing clones, issue links and links in old PR descriptions keep working.
 
 ## Decision
 

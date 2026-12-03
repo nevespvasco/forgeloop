@@ -19,7 +19,7 @@ All notable changes to this project are documented here. The format follows
   `dev.forgeloop.app`. Remove the old AppImage, `.deb` (`ai-factory`) or `AI Factory.app` once the new one runs.
 
 ### Added
-- **Model strategy** ([#47](https://github.com/nevespvasco/ai-factory/issues/47), [ADR-0025](docs/adr/0025-model-strategy-per-step-kind.md)):
+- **Model strategy** ([#47](https://github.com/nevespvasco/forgeloop/issues/47), [ADR-0025](docs/adr/0025-model-strategy-per-step-kind.md)):
   a provider and model per step kind, app-wide (Settings → Models) and per factory (Design tab → Model strategy:
   *Single model* or *By step kind*). **Apply recommended…** suggests a strong model to plan and review, a balanced one to
   generate, refine and test and a fast one for docs, from the providers you have enabled, and applies it only after you
