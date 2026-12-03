@@ -1,5 +1,5 @@
 import type { ApprovalDecision, StartRunOptions } from '@shared/api'
-import type { Factory, Run, RunEvent, RunSummary, RunTrigger, StepRun } from '@shared/domain'
+import type { Factory, Run, RunEvent, RunSummary, RunTrigger, StepRun, WorkOrigin } from '@shared/domain'
 import { AppError } from '../errors'
 import type { DistributiveOmit } from '../store/stores'
 import { RunStore } from '../store/stores'
@@ -11,6 +11,11 @@ export interface RunManagerDeps {
   resolveProvider: EngineHost['resolveProvider']
   buildFiles: EngineHost['buildFiles']
   buildDiff: EngineHost['buildDiff']
+  buildItem: EngineHost['buildItem']
+  /** Fetches the GitHub / Notion item a new run is about (validates the ref, checks the integration is on). */
+  resolveOrigin(ref: NonNullable<StartRunOptions['origin']>): Promise<WorkOrigin>
+  /** The daily budget in USD, if one is set. */
+  dailyBudgetUsd(): Promise<number | undefined>
   runCommand: EngineHost['runCommand']
   buildMemory: EngineHost['buildMemory']
   remember: EngineHost['remember']
@@ -30,6 +35,8 @@ interface ActiveRun {
 /** Owns in-flight runs: lifecycle, human approvals, cancellation, persistence and the audit trail. */
 export class RunManager {
   private readonly active = new Map<string, ActiveRun>()
+  /** Starts in progress, by idempotency key, so two simultaneous calls cannot both create a run. */
+  private readonly starting = new Map<string, Promise<{ runId: string }>>()
 
   constructor(private readonly deps: RunManagerDeps) {}
 
@@ -50,16 +57,56 @@ export class RunManager {
   }
 
   async start(options: StartRunOptions, trigger: RunTrigger = 'manual'): Promise<{ runId: string }> {
+    const requestId = options.requestId?.trim()
+    if (requestId !== undefined && !/^[\w.:#/@-]{1,100}$/.test(requestId))
+      throw new AppError('The request id may only contain letters, digits and . _ : # / @ - (max 100 characters).', 'invalid')
+    if (!requestId) return this.startNew(options, trigger, undefined)
+
+    const inFlight = this.starting.get(requestId)
+    if (inFlight) return inFlight
+    const attempt = (async () => {
+      const existing = (await this.deps.runs.list()).find((r) => r.requestId === requestId)
+      if (existing) return { runId: existing.id }
+      return this.startNew(options, trigger, requestId)
+    })()
+    this.starting.set(requestId, attempt)
+    try {
+      return await attempt
+    } finally {
+      this.starting.delete(requestId)
+    }
+  }
+
+  private async startNew(options: StartRunOptions, trigger: RunTrigger, requestId: string | undefined): Promise<{ runId: string }> {
     const factory = await this.deps.getFactory(options.factoryId)
     if (!factory) throw new AppError('Factory not found.', 'not-found')
     if (!options.input.trim()) throw new AppError('Describe the task before running.', 'invalid')
-    return this.launch(factory, options.input, { providerId: options.providerId, model: options.model }, { trigger })
+    await this.assertWithinDailyBudget()
+    const origin = options.origin ? await this.deps.resolveOrigin(options.origin) : undefined
+    return this.launch(factory, options.input, { providerId: options.providerId, model: options.model }, { trigger, origin, requestId })
+  }
+
+  /** Refuses new runs once today's estimated spend (local midnight until now) has reached the daily budget. */
+  private async assertWithinDailyBudget(): Promise<void> {
+    const budget = await this.deps.dailyBudgetUsd()
+    if (budget === undefined) return
+    const midnight = new Date()
+    midnight.setHours(0, 0, 0, 0)
+    const spent = (await this.deps.runs.list())
+      .filter((r) => r.startedAt >= midnight.getTime())
+      .reduce((sum, r) => sum + (r.usage.costUsd ?? 0), 0)
+    if (spent >= budget)
+      throw new AppError(
+        `Today's budget of USD ${budget.toFixed(2)} is used up (USD ${spent.toFixed(2)} spent). Raise it in Settings → General, or try again tomorrow.`,
+        'invalid'
+      )
   }
 
   async rerun(runId: string): Promise<{ runId: string }> {
     const previous = await this.deps.runs.get(runId)
     if (!previous) throw new AppError('Run not found.', 'not-found')
-    return this.launch(previous.factory, previous.input, {}, { trigger: 'rerun' })
+    await this.assertWithinDailyBudget()
+    return this.launch(previous.factory, previous.input, {}, { trigger: 'rerun', origin: previous.origin })
   }
 
   /**
@@ -72,16 +119,17 @@ export class RunManager {
     if (!previous) throw new AppError('Run not found.', 'not-found')
     if (this.active.has(runId) || (previous.status !== 'failed' && previous.status !== 'cancelled'))
       throw new AppError('Only a failed or cancelled run can be resumed.', 'invalid')
-    return this.launch(previous.factory, previous.input, {}, { trigger: 'resume', resumedFrom: previous.id, seed: previous.stepRuns })
+    await this.assertWithinDailyBudget()
+    return this.launch(previous.factory, previous.input, {}, { trigger: 'resume', resumedFrom: previous.id, seed: previous.stepRuns, origin: previous.origin })
   }
 
   private async launch(
     factory: Factory,
     input: string,
     override: { providerId?: string; model?: string },
-    extra: { trigger: RunTrigger; resumedFrom?: string; seed?: StepRun[] }
+    extra: { trigger: RunTrigger; resumedFrom?: string; seed?: StepRun[]; origin?: WorkOrigin; requestId?: string }
   ): Promise<{ runId: string }> {
-    const run = createRun(factory, input, { trigger: extra.trigger, resumedFrom: extra.resumedFrom })
+    const run = createRun(factory, input, { trigger: extra.trigger, resumedFrom: extra.resumedFrom, origin: extra.origin, requestId: extra.requestId })
     const active: ActiveRun = {
       run,
       controller: new AbortController(),
@@ -97,6 +145,7 @@ export class RunManager {
       resolveProvider: (selector, f) => this.deps.resolveProvider(selector, f),
       buildFiles: (f) => this.deps.buildFiles(f),
       buildDiff: (f) => this.deps.buildDiff(f),
+      buildItem: (o) => this.deps.buildItem(o),
       runCommand: (command, options) => this.deps.runCommand(command, options),
       buildMemory: (f) => this.deps.buildMemory(f),
       remember: (f, step: StepRun, text) => this.deps.remember(f, step, text),

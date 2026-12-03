@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { Factory } from '@shared/domain'
+import { api } from '@/api'
+import { Button } from '@/components/Button'
 import { Field, Switch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { cleanBudget, parseOptionalPositive } from '@/lib/budget'
+import { errorMessage } from '@/lib/errors'
 import { countCommandSteps } from '@/lib/steps'
 import { confirm } from '@/state/confirm'
+import { toast } from '@/state/toasts'
 import type { FactoryDraft } from './useFactoryDraft'
 
 interface LimitProps {
@@ -66,6 +70,21 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
   if (!factory) return null
   const commands = countCommandSteps(factory.steps)
   const budget = factory.budget
+  const projectPath = factory.context.projectPath
+  const [saving, setSaving] = useState(false)
+
+  const saveIntoProject = async (): Promise<void> => {
+    setSaving(true)
+    try {
+      await draft.saveNow() // export what is on screen, not an older saved copy
+      const { file, created } = await api.factories.exportToProject(factory.id)
+      toast.success(created ? 'Saved into the project' : 'Project file updated', `${file}. Commit it with your code to share this workflow.`)
+    } catch (error) {
+      toast.error('Could not save into the project', errorMessage(error))
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const setBudget = (patch: { maxCostUsd?: number | undefined; maxTokens?: number | undefined }): void =>
     update((f) => {
@@ -133,6 +152,18 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
               </div>
             </div>
           ) : null}
+        </div>
+
+        <div className="factory-settings__block">
+          <h3 className="factory-settings__title">Project file</h3>
+          <p className="muted">
+            Save this workflow as <code>.factory/flows/{'<name>'}.flow.json</code> in the project folder, so it can be committed with the code and imported by teammates
+            (<em>New factory → Import from project folder</em>). Importing never trusts commands and always turns the schedule off.
+          </p>
+          <div className="row">
+            <Button icon="download" loading={saving} disabled={!projectPath} onClick={() => void saveIntoProject()}>Save into project</Button>
+            {!projectPath ? <span className="faint">Choose a project folder on the Context tab first.</span> : null}
+          </div>
         </div>
       </div>
     </section>

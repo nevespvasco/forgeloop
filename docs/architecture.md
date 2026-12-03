@@ -13,7 +13,8 @@ This document explains how AI Factory is built, why, and where to extend it.
 | Tests | **Vitest** | Core is plain Node, so ~all logic is tested without launching Electron. |
 | Packaging | **electron-builder** | AppImage + deb on Linux, dmg + zip (arm64/x64) on macOS. |
 
-No telemetry. The only network traffic is the model calls the user configures.
+No telemetry. The only network traffic is the model calls the user configures and, if switched on, GitHub and Notion
+(section 8b).
 
 ## 2. Layers
 
@@ -225,8 +226,45 @@ stops at `limit` hits; one hit per (run, input or step path), with a ~160 charac
 ### Setup check
 
 `app.doctor()` ([`src/core/doctor.ts`](../src/core/doctor.ts)) reports the secret-storage backend, whether any
-provider is usable, each enabled CLI provider (found on the augmented `PATH`?), the default provider, git and
-whether the data folder is writable, each with a short `fix`. Details never contain key material.
+provider is usable, each enabled CLI provider (found on the augmented `PATH`?), the default provider, git, a row for
+each integration that is switched on (credential present or not; no network) and whether the data folder is writable,
+each with a short `fix`. Details never contain key material.
+
+## 8b. Integrations: GitHub and Notion
+
+Decision and reasons: [ADR-0016](adr/0016-github-and-notion-integrations.md). Code: `src/core/integrations/`.
+
+```
+settings.integrations ─┐                 ┌─ GithubClient ─┐
+secret store ──────────┼─ service.ts ────┤                ├─ ApiHttp (net.ts) ─ the one configured host
+gh auth token (opt.) ──┘   │             └─ NotionClient ─┘
+                           ├─ listWork / getItem  → WorkItem, WorkItemDetail.text  ({{item}})
+                           └─ previewPublish → digest → publish → run event `integration.published`
+```
+
+* **`ApiHttp`** is the only network door: validated API root, same-origin redirects only, timeout, size cap, readable
+  error mapping, token scrubbed. Clients receive a token per operation (`gh` is asked once per operation).
+* **Reading.** `listWork` runs four GitHub searches (review requested, assigned, authored pull requests, mentions) and
+  one Notion database query; a failing source is reported in `WorkListing.errors` and does not hide the other.
+  `getItem` builds `WorkItemDetail`; `describe.ts` renders its `text` with caps (description 20k, comment 4k, 30
+  comments, diff 200 KiB, total 300k characters).
+* **Runs.** `StartRunOptions.origin` is a ref; `RunManager` resolves it through `resolveOrigin` (validate ref → check the
+  integration is on → fetch) and stores `Run.origin`. `{{item}}` is lazy and at most once per run, like `{{diff}}`; the
+  fetched item is cached for two minutes so a start does not fetch twice.
+* **Writing.** `previewPublish` picks the step (default: the last that succeeded), builds the body (output plus a
+  one-line footer with the run id), applies the destination's limit and returns a `digest` over target, title and body.
+  `publish` recomputes everything from the stored run and refuses on a digest mismatch or a duplicate in flight. Notion
+  text goes through `notion-blocks.ts` (headings, lists, to-dos, quotes, fenced code with a language map; chunks of 2000
+  characters per rich-text element and 100 blocks per request).
+* **Storage.** Connection settings live in `settings.json`; tokens in `secrets.json` under `integration:github` and
+  `integration:notion`.
+
+### Run start guards and workflow files
+
+`RunManager.start` implements the idempotency key and the daily ceiling
+([ADR-0017](adr/0017-run-start-guards-idempotency-and-daily-budget.md)). `core/project-flows.ts` reads and writes
+`.factory/flows/*.flow.json` through the confined file helpers
+([ADR-0018](adr/0018-workflows-as-files-in-the-project.md)).
 
 ## 9. Storage layout
 
@@ -259,7 +297,9 @@ rather than crashing the app.
 
 `npm test` covers templates, path/artifact safety, project context (including symlink escapes), the engine
 (gates, loops, conditions, parallel groups, reject-with-feedback, cost and budget, resume, retries,
-cancellation, precedence), real shell commands (environment, process-group kill, output cap), git against real
+cancellation, precedence), GitHub and Notion against local fake servers (redirects, size caps, timeouts, error
+mapping, token scrubbing, pagination, hostile refs, a fake `gh`), runs started from items, publishing with digest
+checks, workflow files, real shell commands (environment, process-group kill, output cap), git against real
 temporary repositories (skipped if git is missing), the scheduler on fake time, the setup check, every provider
 against local mock servers or fake CLIs, and full run flows through the service layer. UI logic that is pure (event reducer, template linter,
 markdown parser) is tested the same way.

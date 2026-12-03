@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { parseOptionalPositive } from '@/lib/budget'
 import { Field, NumberField, Segmented, Select, Switch } from '@/components/Fields'
 import { ErrorState } from '@/components/EmptyState'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -29,6 +30,42 @@ function UiScale({ value }: { value: number }) {
         onChange={(e) => setLocal(Number(e.target.value))}
       />
       <span className="mono">{Math.round(local * 100)}%</span>
+    </div>
+  )
+}
+
+/** Optional dollar amount; empty means no daily limit. Saved on blur / Enter when valid. */
+function DailyBudget({ id, value }: { id: string; value: number | undefined }) {
+  const [text, setText] = useState(value === undefined ? '' : String(value))
+  const [error, setError] = useState<string>()
+  useEffect(() => setText(value === undefined ? '' : String(value)), [value])
+  const commit = (): void => {
+    const parsed = parseOptionalPositive(text, { label: 'The daily budget' })
+    if (!parsed.ok) return setError(parsed.error)
+    setError(undefined)
+    if (parsed.value !== value) void saveSettings({ dailyBudgetUsd: parsed.value })
+  }
+  return (
+    <div className="limit">
+      <div className="limit__control">
+        <span className="limit__prefix" aria-hidden="true">$</span>
+        <input
+          id={id}
+          className="input input--number limit__input--prefixed"
+          inputMode="decimal"
+          placeholder="No limit"
+          value={text}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commit()
+            else if (e.key === 'Escape') setText(value === undefined ? '' : String(value))
+          }}
+        />
+      </div>
+      {error ? <p id={`${id}-error`} className="field__error" role="alert">{error}</p> : null}
     </div>
   )
 }
@@ -75,6 +112,9 @@ export function GeneralSection() {
         </Field>
         <Field label="Runs kept in history" hint="Oldest runs are pruned beyond this. 0 keeps everything.">
           {(id) => <NumberField id={id} min={0} max={100_000} step={50} value={settings.maxRunsKept} onCommit={(maxRunsKept) => void saveSettings({ maxRunsKept })} />}
+        </Field>
+        <Field label="Daily budget (USD)" hint="New runs are refused once today's estimated cost reaches this. Runs without provider pricing are not counted. Empty means no limit.">
+          {(id) => <DailyBudget id={id} value={settings.dailyBudgetUsd} />}
         </Field>
       </section>
 

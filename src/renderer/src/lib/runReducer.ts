@@ -99,6 +99,7 @@ export function reduceRunEvent(live: LiveRun | undefined, event: RunEvent): Live
     case 'memory.saved':
     case 'artifact.applied':
     case 'git.committed':
+    case 'integration.published':
       return live
   }
 }

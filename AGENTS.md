@@ -73,7 +73,15 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   ([ADR-0014](docs/adr/0014-git-via-execfile-hardened.md)).
 * **Electron**: contextIsolation, sandbox, strict CSP (no `eval`, hence Zod `jitless`), navigation and
   `window.open` blocked, permissions denied, IPC sender URL checked ([ADR-0004](docs/adr/0004-typed-ipc-and-electron-hardening.md)).
-* Do not add network calls other than the model endpoints the user configured. No telemetry.
+* **Integrations** (GitHub, Notion; [ADR-0016](docs/adr/0016-github-and-notion-integrations.md)): off by default; all
+  traffic through `ApiHttp` in `core/integrations/net.ts` (validated https API root, same-origin redirects only, timeout,
+  size cap, token scrubbed from errors); tokens only in the secret store (`integration:*`) or from `gh auth token` per
+  call; refs from the UI are re-validated (`WorkItemRefSchema`: the repo lands in an API path); service payloads are
+  parsed with schemas; writes go `previewPublish` → `publish(request, digest)` with the body re-derived from the stored
+  run and an `integration.published` event. Never let the UI supply what is posted. No background polling, no
+  automatic writes.
+* Do not add network calls other than the model endpoints the user configured and the GitHub / Notion hosts the user
+  switched on. No telemetry.
 
 ## Conventions
 
@@ -95,7 +103,7 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
 
 * `Step` is a hand-written interface (recursive) paired with a Zod schema cast; adding a field means touching both
   `BaseStepSchema` and keeping it optional or defaulted.
-* `{{files}}`, `{{memory}}`, `{{diff}}` are computed lazily, at most once per run. Variable rendering is single-pass,
+* `{{files}}`, `{{memory}}`, `{{diff}}`, `{{item}}` are computed lazily, at most once per run. Variable rendering is single-pass,
   so injected content is never re-expanded.
 * Resume reuses only a *prefix* of finished top-level steps; a loop that failed restarts from iteration 1.
 * Scheduled runs only fire while the app is open; missed slots are skipped.

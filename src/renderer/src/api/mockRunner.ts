@@ -16,7 +16,8 @@ import {
   type RunTrigger,
   type Step,
   type StepRun,
-  type Usage
+  type Usage,
+  type WorkOrigin
 } from '@shared/domain'
 import { describeCondition } from '../lib/condition'
 import { modelLabel } from '../lib/runs'
@@ -68,6 +69,10 @@ export interface StartOverrides {
   /** `resume`: the run being continued, and its finished steps (reused instead of re-run). */
   resumedFrom?: string
   prior?: StepRun[]
+  /** The GitHub / Notion item the run works on (feeds `{{item}}`). */
+  origin?: WorkOrigin
+  /** Idempotency key chosen by the caller. */
+  requestId?: string
   /** Seeding: skip delays, auto-approve gates and use synthetic timestamps. */
   fast?: { startedAt: number }
 }
@@ -79,6 +84,8 @@ export interface EngineDeps {
   /** Price per million tokens for a provider/model, if the provider has pricing. */
   price(id: string | undefined, model: string | undefined): Price | undefined
   memoryText(factoryId: string): string
+  /** The text `{{item}}` expands to for a run's origin ('' without one). */
+  itemText(origin: WorkOrigin | undefined): string
   projectFiles(): string[]
   fileExists(file: string): boolean
 }
@@ -214,7 +221,9 @@ export class MockRunEngine {
       usage: { inputTokens: 0, outputTokens: 0 },
       factory: structuredClone(factory),
       trigger: overrides.trigger ?? 'manual',
-      ...(overrides.resumedFrom ? { resumedFrom: overrides.resumedFrom } : {})
+      ...(overrides.resumedFrom ? { resumedFrom: overrides.resumedFrom } : {}),
+      ...(overrides.origin ? { origin: overrides.origin } : {}),
+      ...(overrides.requestId ? { requestId: overrides.requestId } : {})
     }
     const live: LiveRun = { run, events: [], seq: 0, cancelled: false, fast: fast !== undefined, clock, pending: new Map() }
     this.runs.set(run.id, live)
@@ -231,6 +240,7 @@ export class MockRunEngine {
     return this.start(source.run.factory, source.run.input, {
       trigger: 'resume',
       resumedFrom: runId,
+      ...(source.run.origin ? { origin: source.run.origin } : {}),
       prior: structuredClone(source.run.stepRuns.filter((s) => s.status === 'succeeded'))
     })
   }
@@ -278,7 +288,9 @@ export class MockRunEngine {
       stepCount: run.stepRuns.length,
       failedStep: run.stepRuns.find((s) => s.status === 'failed')?.title,
       models: [...new Set(run.stepRuns.map(modelLabel).filter((l): l is string => !!l))],
-      ...(run.trigger ? { trigger: run.trigger } : {})
+      ...(run.trigger ? { trigger: run.trigger } : {}),
+      ...(run.origin ? { origin: run.origin } : {}),
+      ...(run.requestId ? { requestId: run.requestId } : {})
     }
   }
 
@@ -307,6 +319,11 @@ export class MockRunEngine {
   recordApplied(runId: string, file: string, bytes: number): void {
     const live = this.runs.get(runId)
     if (live) this.emit(live, { type: 'artifact.applied', file, bytes })
+  }
+
+  recordPublished(runId: string, destination: string, url: string | undefined, bytes: number, path: string): void {
+    const live = this.runs.get(runId)
+    if (live) this.emit(live, { type: 'integration.published', destination, ...(url ? { url } : {}), bytes, path })
   }
 
   recordCommitted(runId: string | undefined, sha: string, files: string[], message: string): void {
@@ -503,6 +520,7 @@ export class MockRunEngine {
         previous: context.state.previous,
         iteration: String(iteration ?? ''),
         diff: 'diff --git a/src/index.ts b/src/index.ts\n@@ -1,3 +1,4 @@ (mock working tree diff)',
+        item: this.deps.itemText(live.run.origin),
         feedback,
         rejected
       },

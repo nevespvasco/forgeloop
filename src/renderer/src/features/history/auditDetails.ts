@@ -21,6 +21,8 @@ export function describeEvent(event: RunEvent): string {
       return `${event.file} · ${formatBytes(event.bytes)}`
     case 'git.committed':
       return `${event.sha} · ${event.files.length} ${event.files.length === 1 ? 'file' : 'files'} · ${event.message}`
+    case 'integration.published':
+      return `${event.destination} · ${formatBytes(event.bytes)} · ${event.path}`
     case 'run.finished':
       return `${event.status}${event.error ? ` · ${event.error}` : ''} · ${formatUsage(event.usage)}${costSuffix(event.usage)}`
   }
@@ -48,6 +50,7 @@ export function eventTone(event: RunEvent): 'neutral' | 'info' | 'success' | 'wa
     case 'artifact.applied':
       return 'neutral'
     case 'git.committed':
+    case 'integration.published':
       return 'success'
     case 'run.finished':
       return event.status === 'succeeded' ? 'success' : event.status === 'failed' ? 'error' : 'neutral'

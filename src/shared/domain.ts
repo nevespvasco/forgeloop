@@ -310,6 +310,10 @@ export interface Run {
   trigger?: RunTrigger
   /** For `resume`: the run whose finished steps were reused. */
   resumedFrom?: string
+  /** The GitHub / Notion item this run works on. Feeds `{{item}}` and is the default target for publishing. */
+  origin?: WorkOrigin
+  /** Caller-chosen idempotency key: starting twice with the same key returns the first run. */
+  requestId?: string
 }
 
 export type RunSummary = Pick<
@@ -322,6 +326,8 @@ export type RunSummary = Pick<
   /** Distinct `Provider · model` labels used by the run's steps (empty while nothing has started). */
   models: string[]
   trigger?: RunTrigger
+  origin?: WorkOrigin
+  requestId?: string
 }
 
 /** Append-only audit trail entries. `seq` is gap-free per run; ephemeral `step.delta`s share the seq of the event before them. */
@@ -335,6 +341,8 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   | { type: 'memory.saved'; entryId: string; path: string }
   | { type: 'artifact.applied'; file: string; bytes: number }
   | { type: 'git.committed'; sha: string; files: string[]; message: string }
+  /** A step's output was sent to GitHub or Notion after the user confirmed the preview. */
+  | { type: 'integration.published'; destination: string; url?: string; bytes: number; path: string }
   | { type: 'run.finished'; status: RunStatus; error?: string; usage: Usage }
 )
 
@@ -368,6 +376,161 @@ export const MemoryEntrySchema = z.object({
 export type MemoryEntry = z.infer<typeof MemoryEntrySchema>
 
 /* -------------------------------------------------------------------------- */
+/* Integrations (GitHub, Notion)                                              */
+/* -------------------------------------------------------------------------- */
+
+export const IntegrationKindSchema = z.enum(['github', 'notion'])
+export type IntegrationKind = z.infer<typeof IntegrationKindSchema>
+
+/** Connection settings only. Tokens are NEVER stored here: they live in the secret store (`hasSecret` in the status). */
+export const GithubSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  /** REST API root: `https://api.github.com`, or `https://<host>/api/v3` for GitHub Enterprise Server. Must be https (http only for localhost). */
+  apiUrl: z.string().default('https://api.github.com'),
+  /** `token`: a personal access token in the keychain. `gh`: ask the GitHub CLI for its token on every call (nothing is stored). */
+  auth: z.enum(['token', 'gh']).default('token'),
+  /** Show only items from these owners / organisations. Empty = everything the account can see. */
+  owners: z.array(z.string()).default([])
+})
+export type GithubSettings = z.infer<typeof GithubSettingsSchema>
+
+export const NotionSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  /** REST API root. Must be https (http only for localhost). */
+  apiUrl: z.string().default('https://api.notion.com/v1'),
+  /** A shared database whose pages are listed in the Work inbox (a task board). */
+  databaseId: z.string().optional(),
+  /** Page under which "save to Notion" creates new pages. */
+  parentPageId: z.string().optional()
+})
+export type NotionSettings = z.infer<typeof NotionSettingsSchema>
+
+export const IntegrationsSettingsSchema = z.object({
+  github: GithubSettingsSchema.default({ enabled: false, apiUrl: 'https://api.github.com', auth: 'token', owners: [] }),
+  notion: NotionSettingsSchema.default({ enabled: false, apiUrl: 'https://api.notion.com/v1' })
+})
+export type IntegrationsSettings = z.infer<typeof IntegrationsSettingsSchema>
+
+/** Whether an integration can be used right now. Never contains token material. */
+export interface IntegrationStatus {
+  kind: IntegrationKind
+  enabled: boolean
+  /** A credential is available: a stored token, or (GitHub with `auth: 'gh'`) a CLI login. */
+  configured: boolean
+  hasSecret: boolean
+  /** Who the credential belongs to; only known after a successful `test`. */
+  account?: string
+  detail: string
+  /** Things worth fixing even though the connection works (for example a broad classic token). */
+  warnings: string[]
+  fix?: string
+}
+
+/** A reference to one thing in GitHub or Notion. Validated again in core: the renderer is not trusted. */
+export const WorkItemRefSchema = z.discriminatedUnion('source', [
+  z.object({
+    source: z.literal('github'),
+    /** `owner/name`. No dots in the owner and no `.` / `..` repository: the value ends up in an API path, and dot segments would be normalised away by the URL parser. */
+    repo: z.string().regex(/^[A-Za-z0-9_-]{1,100}\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/),
+    number: z.number().int().positive().max(2_000_000_000),
+    kind: z.enum(['issue', 'pr'])
+  }),
+  z.object({
+    source: z.literal('notion'),
+    /** A page id: 32 hex digits, with or without dashes. */
+    pageId: z.string().regex(/^[0-9a-fA-F]{32}$|^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/)
+  })
+])
+export type WorkItemRef = z.infer<typeof WorkItemRefSchema>
+export type WorkSource = WorkItemRef['source']
+
+export type WorkReason = 'assigned' | 'review-requested' | 'authored' | 'mentioned' | 'board'
+
+export interface WorkItem {
+  ref: WorkItemRef
+  title: string
+  url: string
+  /** `open`, `closed`, `merged`, or a Notion status text. */
+  state: string
+  reasons: WorkReason[]
+  labels: string[]
+  author?: string
+  /** `owner/repo` or the Notion database / workspace name. */
+  container?: string
+  draft?: boolean
+  updatedAt: number
+}
+
+export interface WorkListing {
+  items: WorkItem[]
+  /** One entry per source that failed, so a broken Notion token does not hide GitHub items. */
+  errors: { source: WorkSource; message: string }[]
+  fetchedAt: number
+}
+
+export interface WorkItemDetail {
+  item: WorkItem
+  /** Markdown-ish body (issue description, PR description, Notion page text). Untrusted. */
+  body: string
+  comments: { author: string; createdAt: number; body: string }[]
+  /** Pull requests only. */
+  pr?: {
+    base: string
+    head: string
+    changedFiles: number
+    additions: number
+    deletions: number
+    ci: 'success' | 'failure' | 'pending' | 'none'
+    diff: string
+    diffTruncated: boolean
+  }
+  /** Exactly what `{{item}}` expands to in prompts. */
+  text: string
+  truncated: boolean
+}
+
+/** Where a run came from. Stored on the run so history can link back and results can be published there. */
+export interface WorkOrigin {
+  ref: WorkItemRef
+  title: string
+  url: string
+}
+
+export type PublishTarget =
+  /** A comment on a GitHub issue or pull request. */
+  | { kind: 'github-comment'; repo: string; number: number }
+  /** A new page in Notion under `parentPageId` (default: the one in settings). */
+  | { kind: 'notion-page'; parentPageId?: string }
+  /** Text appended to an existing Notion page. */
+  | { kind: 'notion-append'; pageId: string }
+
+export interface PublishRequest {
+  runId: string
+  /** `StepRun.path` whose output is published. Default: the last step that succeeded. */
+  path?: string
+  target: PublishTarget
+}
+
+/** Exactly what will be sent. The renderer shows it; `publish` must echo `digest` so a stale preview cannot be confirmed. */
+export interface PublishPreview {
+  target: PublishTarget
+  /** Human-readable destination, e.g. `acme/api#42` or `Notion · Release notes`. */
+  destination: string
+  title?: string
+  body: string
+  bytes: number
+  /** The body was cut to the destination's limit. */
+  truncated: boolean
+  digest: string
+}
+
+export interface PublishResult {
+  url?: string
+  destination: string
+  bytes: number
+}
+
+/* -------------------------------------------------------------------------- */
 /* Settings                                                                   */
 /* -------------------------------------------------------------------------- */
 
@@ -381,7 +544,13 @@ export const SettingsSchema = z.object({
   maxRunsKept: z.number().int().min(0).default(500),
   uiScale: z.number().min(0.8).max(1.5).default(1),
   /** Master switch for scheduled runs (they only fire while the app is open). */
-  schedulerEnabled: z.boolean().default(true)
+  schedulerEnabled: z.boolean().default(true),
+  /** New runs are refused once today's estimated cost (local midnight to midnight) reaches this. Needs provider pricing. */
+  dailyBudgetUsd: z.number().positive().optional(),
+  integrations: IntegrationsSettingsSchema.default({
+    github: { enabled: false, apiUrl: 'https://api.github.com', auth: 'token', owners: [] },
+    notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }
+  })
 })
 export type Settings = z.infer<typeof SettingsSchema>
 

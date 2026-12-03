@@ -2,9 +2,12 @@ import type { FactoryApi } from '@shared/api'
 import {
   FactoryExportSchema,
   FactorySchema,
+  IntegrationKindSchema,
   ProviderConfigSchema,
   SCHEMA_VERSION,
   SettingsSchema,
+  WorkItemRefSchema,
+  formatUsd,
   newId,
   priceFor,
   type AppInfo,
@@ -12,16 +15,25 @@ import {
   type Factory,
   type FileContent,
   type GitStatus,
+  type IntegrationKind,
+  type IntegrationStatus,
   type MemoryEntry,
   type ProviderView,
+  type PublishPreview,
+  type PublishRequest,
   type RunEvent,
   type ScheduleInfo,
   type Settings,
-  type Step
+  type Step,
+  type WorkItemRef,
+  type WorkOrigin
 } from '@shared/domain'
+import { workItemKey } from '@shared/work'
+import { apiUrlProblem } from '../lib/work'
 import { nextRunTime } from '../lib/schedule'
 import { flattenTree, MOCK_BINARY_FILES, MOCK_PROJECT_PATH, MOCK_TEMPLATES, mockFileContent, mockTree, seedFactories, seedMemory, seedProviders } from './mockData'
 import { MockRunEngine } from './mockRunner'
+import { detailFrom, MOCK_NOTION_DATABASE_ID, MOCK_NOTION_PARENT_ID, seedWork, syntheticSeed } from './mockWork'
 
 /**
  * Complete in-memory implementation of `FactoryApi`. Everything resets on reload. Behaviours worth knowing:
@@ -32,6 +44,12 @@ import { MockRunEngine } from './mockRunner'
  *  - a commit message containing "hook-fail" simulates a failing pre-commit hook
  *  - branch names are validated like `git check-ref-format`
  *  - seeded factories show off command steps, parallel groups, conditions, retry gates, budgets and a schedule
+ *  - `?github=off` / `?notion=off` start with that integration disabled and no token; `?github=error` / `?notion=error`
+ *    make every call to it fail like a rejected token, so the per-source error banners can be seen
+ *  - links pasted on the Work page work for any repository: unknown items get a generic description
+ *  - a token starting with `ghp_` is treated as a classic token (and gets the broad-scope warning on "Test connection")
+ *  - the daily budget counts the estimated cost of today's mock runs (set it low in Settings → General to see the refusal)
+ *  - "Save into project" and "Import from project folder" use an in-memory `.factory/flows` folder with one valid and one broken file
  */
 
 const LATENCY_MS = 90
@@ -94,11 +112,42 @@ function reidentify(steps: readonly Step[]): Step[] {
   return steps.map((s) => ({ ...clone(s), ...(s.steps ? { steps: reidentify(s.steps) } : {}) }))
 }
 
+const sourceMode = (name: 'github' | 'notion'): string | null => new URLSearchParams(window.location.search).get(name)
+
+/** Small stable hash so a preview can be matched to what is sent. */
+function digestOf(text: string): string {
+  let h = 5381
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0
+  return `mock-${(h >>> 0).toString(16)}`
+}
+
+const startOfToday = (): number => {
+  const d = new Date()
+  d.setHours(0, 0, 0, 0)
+  return d.getTime()
+}
+
+const MOCK_FLOW_DIR = '.factory/flows'
+const BROKEN_FLOW = { file: `${MOCK_FLOW_DIR}/broken.flow.json`, error: 'factory.steps[1].kind: Invalid option: expected one of "plan" | "generate" | "review" | "refine" | "test" | "document" | "custom" | "loop" | "command" | "parallel" (line 14).' }
+
 export function createMockApi(): FactoryApi {
   const factories = new Map(seedFactories().map((f) => [f.id, f]))
   const providers = new Map<string, ProviderView>(seedProviders().map((p) => [p.id, p]))
   const memory = new Map<string, MemoryEntry>(seedMemory().map((m) => [m.id, m]))
-  let settings: Settings = SettingsSchema.parse({ defaultProviderId: 'anthropic' })
+  const githubOff = sourceMode('github') === 'off'
+  const notionOff = sourceMode('notion') === 'off'
+  let settings: Settings = SettingsSchema.parse({
+    defaultProviderId: 'anthropic',
+    integrations: {
+      github: { enabled: !githubOff },
+      notion: { enabled: !notionOff, databaseId: MOCK_NOTION_DATABASE_ID, parentPageId: MOCK_NOTION_PARENT_ID }
+    }
+  })
+  const secrets: Record<IntegrationKind, string | undefined> = { github: githubOff ? undefined : 'github_pat_mock', notion: notionOff ? undefined : 'secret_mock' }
+  const tested: Partial<Record<IntegrationKind, { account: string; warnings: string[] }>> = {}
+  const seeds = seedWork()
+  const seedFor = (ref: WorkItemRef) => seeds.find((s) => workItemKey(s.item.ref) === workItemKey(ref)) ?? syntheticSeed(ref)
+  const projectFlows = new Map<string, string>()
   const appliedFiles = new Set<string>()
   const fileContents = new Map<string, string>()
   const gitDisabled = new URLSearchParams(window.location.search).get('git') === 'none'
@@ -117,6 +166,7 @@ export function createMockApi(): FactoryApi {
         .filter((m) => m.scope === 'global' || m.scope === factoryId)
         .map((m) => `- ${m.title}: ${m.text}`)
         .join('\n'),
+    itemText: (origin) => (origin ? detailFrom(seedFor(origin.ref)).text : ''),
     projectFiles: treeFiles,
     fileExists: (file) => appliedFiles.has(file) || treeFiles().includes(file),
     providerDefaultModel: (id) => (id ? providers.get(id)?.defaultModel || undefined : undefined),
@@ -195,6 +245,14 @@ export function createMockApi(): FactoryApi {
         ? { id: 'cli-claude', label: 'Claude CLI', status: 'ok', detail: '`claude` found on PATH (2.1.4).' }
         : { id: 'cli-claude', label: 'Claude CLI', status: 'warn', detail: '`claude` is installed but the provider is disabled.', fix: 'Enable "Claude CLI" in Settings → Providers to use your subscription.' },
       { id: 'git', label: 'git', status: 'ok', detail: 'git 2.45.1 found on PATH. Needed for the Git panel, {{diff}} and committing applied files.' },
+      ...(['github', 'notion'] as const).flatMap<DoctorCheck>((kind) => {
+        const status = integrationStatus(kind)
+        if (!status.enabled) return []
+        const label = kind === 'github' ? 'GitHub' : 'Notion'
+        if (!status.configured) return [{ id: kind, label, status: 'warn', detail: `${label} is turned on, but no token is stored.`, fix: `Add a ${label} token in Settings → Integrations, then test the connection.` }]
+        if (sourceMode(kind) === 'error') return [{ id: kind, label, status: 'fail', detail: `${label} rejected the stored token (HTTP 401).`, fix: `Create a new ${label} token and paste it in Settings → Integrations.` }]
+        return [{ id: kind, label, status: 'ok', detail: `${label} token stored; last test ${tested[kind] ? `succeeded as ${tested[kind]?.account}` : 'not run yet'}.` }]
+      }),
       backend === 'os-keychain'
         ? { id: 'secrets', label: 'Secret storage', status: 'ok', detail: 'API keys are encrypted with the OS keychain.' }
         : backend === 'basic-text'
@@ -213,6 +271,106 @@ export function createMockApi(): FactoryApi {
     if (treeFiles().includes(file)) return { exists: true, content: mockFileContent(file) }
     return { exists: false }
   }
+
+  const integrationStatus = (kind: IntegrationKind): IntegrationStatus => {
+    const config = settings.integrations[kind]
+    const viaCli = kind === 'github' && settings.integrations.github.auth === 'gh'
+    const hasSecret = secrets[kind] !== undefined
+    const configured = hasSecret || viaCli
+    const label = kind === 'github' ? 'GitHub' : 'Notion'
+    const known = tested[kind]
+    return {
+      kind,
+      enabled: config.enabled,
+      configured,
+      hasSecret,
+      ...(known && configured ? { account: known.account } : {}),
+      detail: !config.enabled
+        ? `${label} is off. Nothing is sent to it.`
+        : !configured
+          ? `${label} is on, but no token is stored yet.`
+          : viaCli
+            ? 'Uses the login of the GitHub CLI (`gh`). Nothing is stored here.'
+            : known
+              ? `Connected as ${known.account}.`
+              : 'A token is stored. Use Test connection to check it.',
+      warnings: configured && known ? known.warnings : [],
+      ...(config.enabled && !configured ? { fix: `Paste a ${label} token below, then test the connection.` } : {})
+    }
+  }
+
+  const requireIntegration = (kind: IntegrationKind): void => {
+    const label = kind === 'github' ? 'GitHub' : 'Notion'
+    const status = integrationStatus(kind)
+    if (!status.enabled) throw new Error(`${label} is turned off. Turn it on in Settings → Integrations.`)
+    if (!status.configured) throw new Error(`No ${label} token is stored. Add one in Settings → Integrations.`)
+    if (sourceMode(kind) === 'error') {
+      throw new Error(
+        kind === 'github'
+          ? 'GitHub rejected the token (HTTP 401: Bad credentials). Create a new token and paste it in Settings → Integrations.'
+          : 'Notion rejected the token (HTTP 401). The token may have been revoked, or the page is not shared with the integration.'
+      )
+    }
+  }
+
+  const originFor = (ref: WorkItemRef): WorkOrigin => {
+    const { item } = seedFor(ref)
+    return { ref: item.ref, title: item.title, url: item.url }
+  }
+
+  /** The exact text that would be sent, plus what a successful send would record. */
+  const buildPublish = (request: PublishRequest): { preview: PublishPreview; path: string; url: string } => {
+    const run = engine.get(request.runId)
+    if (!run) throw new Error('Run not found.')
+    const step = request.path
+      ? run.stepRuns.find((s) => s.path === request.path && s.status === 'succeeded')
+      : [...run.stepRuns].reverse().find((s) => s.status === 'succeeded' && s.output.trim() !== '' && s.kind !== 'loop' && s.kind !== 'parallel')
+    if (!step || step.output.trim() === '') throw new Error('This run has no finished step with output to send.')
+    const target = request.target
+    let destination: string
+    let title: string | undefined
+    let limit = 65_536
+    let url: string
+    if (target.kind === 'github-comment') {
+      requireIntegration('github')
+      destination = `${target.repo}#${target.number}`
+      url = `https://github.com/${target.repo}/issues/${target.number}#issuecomment-${Math.floor(Math.random() * 1e9)}`
+    } else {
+      requireIntegration('notion')
+      limit = 200_000
+      if (target.kind === 'notion-page') {
+        const parent = target.parentPageId ?? settings.integrations.notion.parentPageId
+        if (!parent) throw new Error('Choose a parent page in Settings → Integrations first.')
+        title = `${run.factoryName} · ${run.origin?.title ?? run.input.split('\n')[0]?.slice(0, 60) ?? 'run'}`
+        destination = 'Notion · new page'
+      } else {
+        destination = run.origin?.ref.source === 'notion' && run.origin.ref.pageId === target.pageId ? `Notion · ${run.origin.title}` : 'Notion · existing page'
+      }
+      url = `https://www.notion.so/${newId('page').replace(/\W/g, '')}`
+    }
+    const full = `${step.output.trim()}\n\n— Sent from AI Factory (run ${run.id})`
+    const truncated = full.length > limit
+    const body = truncated ? full.slice(0, limit) : full
+    return {
+      preview: {
+        target,
+        destination,
+        ...(title ? { title } : {}),
+        body,
+        bytes: new TextEncoder().encode(body).length,
+        truncated,
+        digest: digestOf(`${destination}\n${title ?? ''}\n${body}`)
+      },
+      path: step.path,
+      url
+    }
+  }
+
+  const todaySpend = (): number =>
+    engine
+      .summaries()
+      .filter((r) => r.startedAt >= startOfToday())
+      .reduce((sum, r) => sum + (r.usage.costUsd ?? 0), 0)
 
   const api: FactoryApi = {
     app: {
@@ -276,6 +434,44 @@ export function createMockApi(): FactoryApi {
             2
           )
         )
+      },
+      exportToProject: (id) => {
+        const factory = requireFactory(id)
+        if (!factory.context.projectPath) return Promise.reject(new Error('This factory has no project folder yet. Choose one on the Context tab.'))
+        const file = `${MOCK_FLOW_DIR}/${factory.name.replace(/\W+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'factory'}.flow.json`
+        const created = !projectFlows.has(file)
+        return api.factories.exportToText(id).then((json) => {
+          projectFlows.set(file, json)
+          return { file, created }
+        })
+      },
+      listProjectFlows: () => {
+        const release = `${MOCK_FLOW_DIR}/release-checklist.flow.json`
+        const rows = [
+          { file: BROKEN_FLOW.file, error: BROKEN_FLOW.error },
+          { file: release, name: 'Release checklist' },
+          ...[...projectFlows.entries()].map(([file, json]) => {
+            const parsed = FactoryExportSchema.safeParse(JSON.parse(json))
+            return parsed.success ? { file, name: parsed.data.factory.name } : { file, error: parsed.error.issues[0]?.message ?? 'Invalid workflow' }
+          })
+        ]
+        return latency(rows.filter((r, i) => rows.findIndex((o) => o.file === r.file) === i).sort((a, b) => a.file.localeCompare(b.file)), 220)
+      },
+      importFromProject: (_projectPath, file) => {
+        if (file === BROKEN_FLOW.file) return Promise.reject(new Error(`${file}: ${BROKEN_FLOW.error}`))
+        const saved = projectFlows.get(file)
+        if (saved) return latency(importFactory(saved), 200)
+        if (file !== `${MOCK_FLOW_DIR}/release-checklist.flow.json`) return Promise.reject(new Error(`${file} was not found in the project folder.`))
+        const now = Date.now()
+        const factory = FactorySchema.parse({
+          id: 'from-project',
+          name: 'Release checklist',
+          description: 'Committed with the project in .factory/flows.',
+          steps: [{ id: 'checklist', title: 'Build the checklist', kind: 'custom', prompt: 'Turn these changes into a release checklist.\n\n{{input}}' }],
+          createdAt: now,
+          updatedAt: now
+        })
+        return latency(importFactory(JSON.stringify({ format: 'ai-factory.workflow', schemaVersion: SCHEMA_VERSION, exportedAt: now, factory })), 200)
       }
     },
 
@@ -322,10 +518,23 @@ export function createMockApi(): FactoryApi {
     },
 
     runs: {
-      start: ({ factoryId, input, providerId, model }) => {
+      start: async ({ factoryId, input, providerId, model, origin, requestId }) => {
         const factory = requireFactory(factoryId)
-        if (!input.trim()) return Promise.reject(new Error('The task is empty.'))
-        return latency({ runId: engine.start(factory, input, { providerId, model }) }, 150)
+        if (!input.trim()) throw new Error('The task is empty.')
+        if (requestId !== undefined && !/^[\w.:-]{1,100}$/.test(requestId)) throw new Error('The request id may only contain letters, digits and . : _ -')
+        const earlier = requestId ? engine.summaries().find((r) => r.requestId === requestId) : undefined
+        if (earlier) return latency({ runId: earlier.id }, 60)
+        const budget = settings.dailyBudgetUsd
+        if (budget !== undefined && todaySpend() >= budget) {
+          throw new Error(`Today's budget of ${formatUsd(budget)} is used up (${formatUsd(todaySpend())} spent). Raise it in Settings → General, or wait until tomorrow.`)
+        }
+        let resolved: WorkOrigin | undefined
+        if (origin) {
+          const ref = WorkItemRefSchema.parse(origin)
+          requireIntegration(ref.source)
+          resolved = originFor(ref)
+        }
+        return latency({ runId: engine.start(factory, input, { providerId, model, ...(resolved ? { origin: resolved } : {}), ...(requestId ? { requestId } : {}) }) }, 150)
       },
       cancel: (runId) => {
         engine.cancel(runId)
@@ -354,7 +563,7 @@ export function createMockApi(): FactoryApi {
       rerun: (runId) => {
         const run = engine.get(runId)
         if (!run) return Promise.reject(new Error('Run not found'))
-        return latency({ runId: engine.start(run.factory, run.input, { trigger: 'rerun' }) }, 150)
+        return latency({ runId: engine.start(run.factory, run.input, { trigger: 'rerun', ...(run.origin ? { origin: run.origin } : {}) }) }, 150)
       },
       resume: (runId) => {
         try {
@@ -497,11 +706,81 @@ export function createMockApi(): FactoryApi {
       }
     },
 
+    integrations: {
+      status: () => latency(IntegrationKindSchema.options.map(integrationStatus), 80),
+      setSecret: (kind, secret) => {
+        if (!IntegrationKindSchema.safeParse(kind).success) return Promise.reject(new Error('Unknown integration.'))
+        if (!secret.trim()) return Promise.reject(new Error('The token is empty.'))
+        if (secretBackend() === 'unavailable') return Promise.reject(new Error('Secure storage is unavailable on this machine.'))
+        secrets[kind] = secret.trim()
+        delete tested[kind]
+        return latency(integrationStatus(kind), 200)
+      },
+      clearSecret: (kind) => {
+        secrets[kind] = undefined
+        delete tested[kind]
+        return latency(integrationStatus(kind), 120)
+      },
+      test: async (kind) => {
+        const status = integrationStatus(kind)
+        if (!status.enabled || !status.configured) return latency(status, 300)
+        requireIntegration(kind)
+        const token = secrets[kind] ?? ''
+        tested[kind] = {
+          account: kind === 'github' ? 'dev-user' : 'Acme workspace',
+          warnings:
+            kind === 'github' && token.startsWith('ghp_')
+              ? ['This is a classic token: it can reach every repository you can. Prefer a fine-grained token limited to Issues and Pull requests on the repositories you use.']
+              : []
+        }
+        return latency(integrationStatus(kind), 700)
+      },
+      listWork: async (options) => {
+        const sources = options?.sources ?? ['github', 'notion']
+        const items = []
+        const errors: { source: 'github' | 'notion'; message: string }[] = []
+        for (const source of sources) {
+          if (!settings.integrations[source].enabled) continue
+          try {
+            requireIntegration(source)
+          } catch (error) {
+            errors.push({ source, message: error instanceof Error ? error.message : 'Could not load.' })
+            continue
+          }
+          if (source === 'notion' && !settings.integrations.notion.databaseId) continue
+          const owners = settings.integrations.github.owners
+          for (const seed of seeds) {
+            if (seed.item.ref.source !== source) continue
+            if (source === 'github' && owners.length > 0 && !owners.includes((seed.item.container ?? '').split('/')[0] ?? '')) continue
+            items.push(clone(seed.item))
+          }
+        }
+        return latency({ items, errors, fetchedAt: Date.now() }, 420)
+      },
+      getItem: async (ref) => {
+        const parsed = WorkItemRefSchema.safeParse(ref)
+        if (!parsed.success) throw new Error('That is not a GitHub issue, pull request or Notion page.')
+        requireIntegration(parsed.data.source)
+        return latency(clone(detailFrom(seedFor(parsed.data))), 260)
+      },
+      previewPublish: async (request) => latency(buildPublish(request).preview, 200),
+      publish: async (request, digest) => {
+        const { preview, path, url } = buildPublish(request)
+        if (preview.digest !== digest) throw new Error('The text changed since you looked at it. Open the preview again before sending.')
+        engine.recordPublished(request.runId, preview.destination, url, preview.bytes, path)
+        return latency({ url, destination: preview.destination, bytes: preview.bytes }, 600)
+      }
+    },
+
     settings: {
       get: () => latency(clone(settings)),
       set: (patch) => {
         const parsed = SettingsSchema.safeParse({ ...settings, ...patch })
         if (!parsed.success) return Promise.reject(new Error(parsed.error.issues[0]?.message ?? 'Invalid settings'))
+        for (const kind of IntegrationKindSchema.options) {
+          const problem = apiUrlProblem(parsed.data.integrations[kind].apiUrl)
+          if (problem) return Promise.reject(new Error(`${kind === 'github' ? 'GitHub' : 'Notion'} address: ${problem}`))
+        }
         settings = parsed.data
         return latency(clone(settings))
       }

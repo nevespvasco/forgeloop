@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import type { BreakdownRequest, FactoryApi, RunListFilter } from '@shared/api'
 import {
   FactorySchema,
+  IntegrationsSettingsSchema,
   newId,
   type AppInfo,
   type Factory,
@@ -14,12 +15,14 @@ import { AppError } from './errors'
 import { artifactsFromOutput, writeArtifact } from './artifacts'
 import { buildProjectContext, listTree } from './context/project-context'
 import { runDoctor } from './doctor'
+import { createIntegrationService, normalizeIntegrationSettings } from './integrations/service'
 import { RunManager } from './engine/run-manager'
 import { runCommand } from './exec'
 import { buildDiffBlock, gitCommit, gitCreateBranch, gitDiff, gitStatus, gitVersion } from './git'
 import { buildMemoryBlock } from './memory'
 import { breakdownGoal } from './planner'
 import { exportFactory, importFactory } from './portability'
+import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flows'
 import { readProjectFile } from './project-files'
 import { ProviderRegistry } from './providers/registry'
 import { searchRuns } from './run-search'
@@ -52,7 +55,13 @@ export type AppServices = Omit<FactoryApi, 'onRunEvent' | 'onMenuCommand'> & {
   shutdown(): void
 }
 
-export function createAppServices(host: Host): AppServices {
+/** Test seams: a fake HTTP layer for GitHub / Notion and a fake `gh` executable. Production passes nothing. */
+export interface ServiceOptions {
+  fetch?: typeof fetch
+  ghPath?: string
+}
+
+export function createAppServices(host: Host, options: ServiceOptions = {}): AppServices {
   const data = (...p: string[]) => join(host.dataDir, ...p)
   const factories = new FactoryStore(data('factories'))
   const providers = new ProviderStore(data('providers.json'))
@@ -61,6 +70,15 @@ export function createAppServices(host: Host): AppServices {
   const runs = new RunStore(data('runs'))
   const secrets = new FileSecretStore(data('secrets.json'), host.cipher)
   const registry = new ProviderRegistry(providers, secrets, settings)
+  const integrations = createIntegrationService({
+    settings: () => settings.get(),
+    secrets,
+    getRun: (id) => runs.get(id),
+    // Persisted first, then pushed to the UI, like every other run event.
+    appendEvent: async (id, event) => host.publish(await runs.append(id, event)),
+    fetch: options.fetch,
+    ghPath: options.ghPath
+  })
 
   const manager = new RunManager({
     runs,
@@ -72,6 +90,9 @@ export function createAppServices(host: Host): AppServices {
       return (await buildProjectContext(projectPath, factory.context)).text
     },
     buildDiff: (factory) => buildDiffBlock(factory.context.projectPath),
+    buildItem: (origin) => integrations.itemText(origin),
+    resolveOrigin: async (ref) => (await integrations.resolveOrigin(ref)).origin,
+    dailyBudgetUsd: async () => (await settings.get()).dailyBudgetUsd,
     runCommand,
     buildMemory: async (factory) =>
       buildMemoryBlock(await memory.list(), factory.id, (await settings.get()).memoryBudgetChars),
@@ -152,7 +173,8 @@ export function createAppServices(host: Host): AppServices {
           providers: () => providers.list(),
           hasSecret: (id) => secrets.has(id),
           settings: () => settings.get(),
-          gitVersion
+          gitVersion,
+          integrations: () => integrations.doctorChecks()
         })
     },
 
@@ -197,6 +219,18 @@ export function createAppServices(host: Host): AppServices {
       async importFromText(json) {
         const known = new Set((await providers.list()).map((p) => p.id))
         return factories.save(importFactory(json, { knownProviderIds: known }))
+      },
+      async exportToProject(id) {
+        return writeProjectFlow(await requireFactory(id))
+      },
+      async listProjectFlows(projectPath) {
+        return listProjectFlows(projectPath, new Set((await providers.list()).map((p) => p.id)))
+      },
+      async importFromProject(projectPath, file) {
+        const text = await readFlowText(projectPath, file)
+        const known = new Set((await providers.list()).map((p) => p.id))
+        const imported = importFactory(text, { knownProviderIds: known })
+        return factories.save({ ...imported, context: { ...imported.context, projectPath } })
       }
     },
 
@@ -333,9 +367,17 @@ export function createAppServices(host: Host): AppServices {
 
     scheduler: { list: () => scheduler.list() },
 
+    integrations: integrations.api,
+
     settings: {
       get: () => settings.get(),
-      set: (patch) => settings.set(patch)
+      // async so that a validation error rejects instead of throwing before a promise exists
+      set: async (patch) =>
+        settings.set(
+          patch.integrations
+            ? { ...patch, integrations: normalizeIntegrationSettings(IntegrationsSettingsSchema.parse(patch.integrations)) }
+            : patch
+        )
     }
   }
 }

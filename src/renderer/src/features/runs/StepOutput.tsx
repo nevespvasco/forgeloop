@@ -6,6 +6,7 @@ import { Markdown } from '@/components/Markdown'
 import { Segmented } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { exitLabel } from '@/lib/runs'
+import { SendToMenu } from './publish'
 
 type View = 'rendered' | 'raw'
 type Section = 'output' | 'prompt'
@@ -111,6 +112,7 @@ function ModelOutput({ step, onSaveToMemory }: Props) {
             Save to memory
           </Button>
         ) : null}
+        {section === 'output' ? <SendToMenu step={step} size="sm" /> : null}
       </div>
 
       {section === 'prompt' ? (

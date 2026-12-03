@@ -1,7 +1,10 @@
 import { useRef, useState } from 'react'
 import { newId, type Factory } from '@shared/domain'
+import type { ProjectFlow } from '@shared/api'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
+import { EmptyState } from '@/components/EmptyState'
+import { Icon } from '@/components/Icon'
 import { Modal } from '@/components/Modal'
 import type { MenuItem } from '@/components/Menu'
 import { errorMessage } from '@/lib/errors'
@@ -36,11 +39,13 @@ export interface NewFactoryActions {
   fromTemplate(): void
   fromFile(): Promise<void>
   fromText(): void
+  fromProject(): void
 }
 
 export function useNewFactoryActions(): NewFactoryActions {
   const setImportTextOpen = useUi((s) => s.setImportTextOpen)
   const setNewFactoryOpen = useUi((s) => s.setNewFactoryOpen)
+  const setProjectFlowsOpen = useUi((s) => s.setProjectFlowsOpen)
   return {
     blank: async () => {
       setNewFactoryOpen(false)
@@ -68,6 +73,10 @@ export function useNewFactoryActions(): NewFactoryActions {
     fromText: () => {
       setNewFactoryOpen(false)
       setImportTextOpen(true)
+    },
+    fromProject: () => {
+      setNewFactoryOpen(false)
+      setProjectFlowsOpen(true)
     }
   }
 }
@@ -77,7 +86,8 @@ export function newFactoryMenuItems(actions: NewFactoryActions): MenuItem[] {
     { id: 'template', label: 'From template…', icon: 'grid', onSelect: actions.fromTemplate },
     { id: 'blank', label: 'Blank factory', icon: 'plus', onSelect: () => void actions.blank() },
     { id: 'file', label: 'Import from file…', icon: 'upload', separated: true, onSelect: () => void actions.fromFile() },
-    { id: 'text', label: 'Import from pasted JSON…', icon: 'braces', onSelect: actions.fromText }
+    { id: 'text', label: 'Import from pasted JSON…', icon: 'braces', onSelect: actions.fromText },
+    { id: 'project', label: 'Import from project folder…', icon: 'folder', onSelect: actions.fromProject }
   ]
 }
 
@@ -155,7 +165,8 @@ const HINTS: Record<string, string> = {
   template: 'Pick a ready-made workflow from the gallery',
   blank: 'Start from a single custom step',
   file: 'Open a workflow exported from AI Factory',
-  text: 'Paste the JSON of an exported workflow'
+  text: 'Paste the JSON of an exported workflow',
+  project: 'Pick a project folder and choose from the workflows committed in .factory/flows'
 }
 
 function NewFactoryDialog() {
@@ -178,12 +189,99 @@ function NewFactoryDialog() {
   )
 }
 
+/** Workflows committed with a project (`.factory/flows/*.flow.json`): pick a folder, see which files are valid, import one. */
+function ProjectFlowsDialog() {
+  const open = useUi((s) => s.projectFlowsOpen)
+  const setOpen = useUi((s) => s.setProjectFlowsOpen)
+  const [folder, setFolder] = useState<string>()
+  const [flows, setFlows] = useState<ProjectFlow[]>()
+  const [busy, setBusy] = useState<string>()
+  const [error, setError] = useState<string>()
+
+  const close = (): void => {
+    setOpen(false)
+    setFolder(undefined)
+    setFlows(undefined)
+    setError(undefined)
+  }
+
+  const choose = async (): Promise<void> => {
+    setError(undefined)
+    try {
+      const picked = await api.project.pickDirectory()
+      if (!picked) return
+      setFolder(picked)
+      setFlows(undefined)
+      setFlows(await api.factories.listProjectFlows(picked))
+    } catch (e) {
+      setError(errorMessage(e))
+    }
+  }
+
+  const importOne = async (flow: ProjectFlow): Promise<void> => {
+    if (!folder) return
+    setBusy(flow.file)
+    setError(undefined)
+    try {
+      const imported = await api.factories.importFromProject(folder, flow.file)
+      toast.success('Workflow imported', `${imported.name}. Commands are not trusted and any schedule is off.`)
+      close()
+      openFactory(imported)
+    } catch (e) {
+      setError(errorMessage(e))
+    } finally {
+      setBusy(undefined)
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={close}
+      title="Import from a project folder"
+      description="Looks for workflow files in .factory/flows. They start untrusted: commands ask for approval and schedules are off."
+      size="lg"
+      footer={<Button onClick={close}>Close</Button>}
+    >
+      <div className="stack">
+        <div className="row">
+          <Button icon="folder" onClick={() => void choose()}>{folder ? 'Choose another folder…' : 'Choose a folder…'}</Button>
+          {folder ? <code className="truncate" title={folder}>{folder}</code> : null}
+        </div>
+        {error ? <p className="field__error" role="alert">{error}</p> : null}
+        {folder && flows === undefined && !error ? <p className="muted" role="status">Looking for workflows…</p> : null}
+        {flows && flows.length === 0 ? (
+          <EmptyState compact icon="folder" title="No workflows here" description="Nothing was found in .factory/flows. Use “Save into project” on a factory's Design tab to add one." />
+        ) : null}
+        {flows && flows.length > 0 ? (
+          <ul className="project-flows" aria-label="Workflow files">
+            {flows.map((flow) => (
+              <li key={flow.file} className={`project-flow${flow.error ? ' project-flow--invalid' : ''}`}>
+                <Icon name={flow.error ? 'errorCircle' : 'file'} size={16} />
+                <div className="project-flow__text">
+                  <strong>{flow.name ?? flow.file.split('/').pop()}</strong>
+                  <code className="faint">{flow.file}</code>
+                  {flow.error ? <span className="project-flow__error">{flow.error}</span> : null}
+                </div>
+                <Button size="sm" variant="primary" loading={busy === flow.file} disabled={!!flow.error || (busy !== undefined && busy !== flow.file)} onClick={() => void importOne(flow)}>
+                  Import
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+    </Modal>
+  )
+}
+
 /** Global dialogs for creating and importing factories. Mount once. */
 export function NewFactoryHost() {
   return (
     <>
       <NewFactoryDialog />
       <ImportTextDialog />
+      <ProjectFlowsDialog />
     </>
   )
 }

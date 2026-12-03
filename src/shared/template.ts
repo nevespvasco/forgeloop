@@ -34,4 +34,4 @@ export function listVariables(template: string): string[] {
 }
 
 /** The built-in, always-available variables. `steps.<id>.output` is dynamic. */
-export const BUILTIN_VARIABLES = ['input', 'memory', 'files', 'previous', 'iteration', 'diff', 'feedback', 'rejected'] as const
+export const BUILTIN_VARIABLES = ['input', 'memory', 'files', 'previous', 'iteration', 'diff', 'item', 'feedback', 'rejected'] as const

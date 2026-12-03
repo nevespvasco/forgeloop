@@ -235,6 +235,119 @@ try {
   await sleep(500)
   await shot('09-setup')
 
+  // 6h. GitHub and Notion through the real bridge, against local fake services: work inbox, a run that knows its
+  // item, previewed-then-confirmed publishing, and the audit trail. Nothing here touches the network.
+  const GH_TOKEN = 'ghp_e2efaketoken123456'
+  const NOTION_TOKEN = 'ntn_e2efaketoken123456'
+  const send = (res, status, body, headers = {}) => (res.writeHead(status, { 'content-type': 'application/json', ...headers }), res.end(JSON.stringify(body)))
+  let ghPosts = []
+  const github = createServer((req, res) => {
+    let body = ''
+    req.on('data', (c) => (body += c))
+    req.on('end', () => {
+      const url = new URL(req.url, 'http://x')
+      if (req.headers.authorization !== `Bearer ${GH_TOKEN}`) return send(res, 401, { message: 'Bad credentials' })
+      if (url.pathname === '/user') return send(res, 200, { login: 'e2e-user' })
+      if (url.pathname === '/search/issues') {
+        const q = url.searchParams.get('q') ?? ''
+        const items = q.includes('review-requested')
+          ? [{ number: 42, title: 'Add rate limiting', html_url: 'https://github.com/acme/api/pull/42', state: 'open', repository_url: `http://127.0.0.1:${github.address().port}/repos/acme/api`, labels: [], user: { login: 'alice' }, updated_at: '2026-03-03T10:00:00Z', pull_request: {} }]
+          : []
+        return send(res, 200, { items })
+      }
+      if (url.pathname === '/repos/acme/api/pulls/42')
+        return String(req.headers.accept).includes('diff')
+          ? (res.writeHead(200), res.end('diff --git a/a.ts b/a.ts\n+added line\n'))
+          : send(res, 200, { number: 42, title: 'Add rate limiting', body: 'Adds a limiter.', state: 'open', merged: false, html_url: 'https://github.com/acme/api/pull/42', user: { login: 'alice' }, labels: [], updated_at: '2026-03-03T10:00:00Z', changed_files: 1, additions: 1, deletions: 0, base: { ref: 'main' }, head: { ref: 'feat', sha: 'abc1234' } })
+      if (url.pathname === '/repos/acme/api/issues/42/comments' && req.method === 'POST') {
+        ghPosts.push(JSON.parse(body).body)
+        return send(res, 201, { html_url: 'https://github.com/acme/api/pull/42#issuecomment-1' })
+      }
+      if (url.pathname.endsWith('/comments') || url.pathname.endsWith('/check-runs')) return send(res, 200, url.pathname.endsWith('/check-runs') ? { check_runs: [] } : [])
+      if (url.pathname.endsWith('/status')) return send(res, 200, { state: 'pending', total_count: 0 })
+      send(res, 404, { message: 'Not Found' })
+    })
+  })
+  await new Promise((r) => github.listen(0, '127.0.0.1', r))
+  const notion = createServer((req, res) => {
+    if (req.headers.authorization !== `Bearer ${NOTION_TOKEN}`) return send(res, 401, { message: 'API token is invalid.' })
+    send(res, 200, { name: 'E2E bot', bot: { workspace_name: 'E2E' } })
+  })
+  await new Promise((r) => notion.listen(0, '127.0.0.1', r))
+
+  try {
+    // Off by default: nothing is contacted until the user switches an integration on.
+    const fresh = await api('settings.get')
+    if (fresh.integrations.github.enabled || fresh.integrations.notion.enabled) throw new Error('integrations must start switched off')
+    const off = await api('integrations.listWork')
+    if (off.items.length || off.errors.length) throw new Error('a switched-off integration must list nothing')
+
+    await api('settings.set', {
+      integrations: {
+        github: { enabled: true, apiUrl: `http://127.0.0.1:${github.address().port}`, auth: 'token', owners: [] },
+        notion: { enabled: true, apiUrl: `http://127.0.0.1:${notion.address().port}` }
+      }
+    })
+    await api('integrations.setSecret', 'github', GH_TOKEN)
+    await api('integrations.setSecret', 'notion', NOTION_TOKEN)
+    const gh = await api('integrations.test', 'github')
+    const nt = await api('integrations.test', 'notion')
+    if (gh.account !== 'e2e-user' || !/E2E bot/.test(nt.account ?? '')) throw new Error(`integration test: ${JSON.stringify([gh, nt])}`)
+    const settingsText = JSON.stringify(await api('settings.get')) + JSON.stringify(await api('integrations.status'))
+    if (settingsText.includes(GH_TOKEN) || settingsText.includes(NOTION_TOKEN)) throw new Error('a token reached the renderer')
+    log('GitHub and Notion connect; tokens never reach the renderer')
+
+    const work = await api('integrations.listWork', { sources: ['github'] })
+    const pr = work.items.find((i) => i.title === 'Add rate limiting')
+    if (!pr || pr.ref.number !== 42 || !pr.reasons.includes('review-requested')) throw new Error(`work inbox: ${JSON.stringify(work)}`)
+
+    // A run started from the pull request: {{item}} carries it, the same request id returns the same run.
+    const reviewer = await saveFactory('E2E PR review', [llm('rev', 'Summarise this pull request:\n{{item}}')])
+    const start = () => api('runs.start', { factoryId: reviewer.id, input: 'check it', origin: pr.ref, requestId: 'e2e:pr42:1' })
+    const [first, again] = await Promise.all([start(), start()])
+    if (first.runId !== again.runId) throw new Error('request id did not deduplicate')
+    const prRun = await finish(first.runId)
+    const prompt = prRun.stepRuns[0].prompt
+    if (prRun.status !== 'succeeded' || prRun.origin?.title !== 'Add rate limiting' || !prompt.includes('+added line') || !prompt.includes('Adds a limiter.'))
+      throw new Error(`pr run: ${prRun.status} ${JSON.stringify(prRun.origin)} ${prompt.slice(0, 200)}`)
+    log('run from a pull request: {{item}} filled, duplicate start returned the same run')
+
+    // Publishing: preview first, a wrong digest sends nothing, the right one posts exactly the previewed text.
+    const target = { kind: 'github-comment', repo: 'acme/api', number: 42 }
+    const preview = await api('integrations.previewPublish', { runId: prRun.id, target })
+    let refused = false
+    await api('integrations.publish', { runId: prRun.id, target }, 'not-the-digest').catch(() => (refused = true))
+    if (!refused || ghPosts.length) throw new Error('a stale digest must send nothing')
+    const posted = await api('integrations.publish', { runId: prRun.id, target }, preview.digest)
+    if (ghPosts.length !== 1 || ghPosts[0] !== preview.body || !posted.url) throw new Error(`publish: ${JSON.stringify([ghPosts, posted])}`)
+    if (!(await api('runs.events', prRun.id)).some((e) => e.type === 'integration.published' && e.destination === 'acme/api#42')) throw new Error('publication missing from the audit trail')
+    log('publish: preview, confirm, post, audit event')
+
+    // Workflow files kept in the project.
+    const saved = await api('factories.exportToProject', reviewer.id)
+    const listed = await api('factories.listProjectFlows', project)
+    if (!listed.some((f) => f.file === saved.file && f.name === 'E2E PR review')) throw new Error(`project flows: ${JSON.stringify(listed)}`)
+    log(`workflow saved to ${saved.file} and listed back`)
+
+    // The UI: the inbox shows the pull request, and the integrations settings render.
+    await page.evaluate(() => (location.hash = '#/work'))
+    await page.getByText('Add rate limiting').first().waitFor({ timeout: 15000 })
+    await shot('10-work-inbox')
+    // Reload so the page reads the persisted settings, then check the switches reflect what was saved.
+    await page.evaluate(() => (location.hash = '#/settings/integrations'))
+    await page.reload()
+    await page.waitForLoadState('domcontentloaded')
+    const githubSwitch = page.getByRole('switch', { name: /Use GitHub/ })
+    await githubSwitch.waitFor({ timeout: 10000 })
+    if (!(await githubSwitch.isChecked())) throw new Error('the GitHub switch does not reflect the saved settings')
+    await page.getByText(/Connected as|Token stored/).first().waitFor({ timeout: 10000 }).catch(() => {})
+    await shot('11-integrations')
+    log('Work inbox and Integrations settings render against the real bridge')
+  } finally {
+    github.close()
+    notion.close()
+  }
+
   if (errors.length) throw new Error(`renderer errors:\n${errors.join('\n')}`)
   log('E2E OK')
 } catch (error) {

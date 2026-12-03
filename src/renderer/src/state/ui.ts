@@ -36,6 +36,7 @@ interface UiState {
   shortcutsOpen: boolean
   newFactoryOpen: boolean
   importTextOpen: boolean
+  projectFlowsOpen: boolean
   /** Set by Ctrl/Cmd+Enter; the Run tab consumes it. */
   runRequest: { factoryId: string; nonce: number } | null
   toggleSidebar(): void
@@ -46,6 +47,7 @@ interface UiState {
   setShortcutsOpen(open: boolean): void
   setNewFactoryOpen(open: boolean): void
   setImportTextOpen(open: boolean): void
+  setProjectFlowsOpen(open: boolean): void
   requestRun(factoryId: string): void
   clearRunRequest(): void
 }
@@ -62,6 +64,7 @@ export const useUi = hotStore<UiState>(import.meta.hot, 'ui', (set) => ({
   shortcutsOpen: false,
   newFactoryOpen: false,
   importTextOpen: false,
+  projectFlowsOpen: false,
   runRequest: null,
   toggleSidebar: () =>
     set((s) => {
@@ -77,6 +80,7 @@ export const useUi = hotStore<UiState>(import.meta.hot, 'ui', (set) => ({
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
   setNewFactoryOpen: (newFactoryOpen) => set({ newFactoryOpen }),
   setImportTextOpen: (importTextOpen) => set({ importTextOpen }),
+  setProjectFlowsOpen: (projectFlowsOpen) => set({ projectFlowsOpen }),
   requestRun: (factoryId) => set({ runRequest: { factoryId, nonce: Date.now() } }),
   clearRunRequest: () => set({ runRequest: null })
 }))

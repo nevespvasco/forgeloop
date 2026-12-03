@@ -1,0 +1,319 @@
+import { createHash } from 'node:crypto'
+import {
+  WorkItemRefSchema,
+  type DoctorCheck,
+  type IntegrationKind,
+  type IntegrationStatus,
+  type IntegrationsSettings,
+  type PublishPreview,
+  type PublishRequest,
+  type PublishResult,
+  type PublishTarget,
+  type Run,
+  type RunEvent,
+  type Settings,
+  type WorkItem,
+  type WorkItemDetail,
+  type WorkItemRef,
+  type WorkListing,
+  type WorkOrigin,
+  type WorkSource
+} from '@shared/domain'
+import type { FactoryApi } from '@shared/api'
+import { extractNotionId, workItemKey } from '@shared/work'
+import { AppError, errorMessage } from '../errors'
+import { findExecutable } from '../providers/executable'
+import type { SecretStore } from '../store/secrets'
+import type { DistributiveOmit } from '../store/stores'
+import { GithubClient } from './github'
+import { NotionClient } from './notion'
+import { NOTION_MAX_BLOCKS, markdownToNotionBlocks } from './notion-blocks'
+import { validateApiUrl } from './net'
+
+const SECRET_KEY: Record<IntegrationKind, string> = { github: 'integration:github', notion: 'integration:notion' }
+const ITEM_CACHE_MS = 2 * 60_000
+const GITHUB_COMMENT_LIMIT = 60_000
+const FOOTER = (runId: string) => `\n\n---\n_Sent from AI Factory · run ${runId}_`
+
+export interface IntegrationDeps {
+  settings(): Promise<Settings>
+  secrets: SecretStore
+  getRun(runId: string): Promise<Run | null>
+  appendEvent(runId: string, event: DistributiveOmit<RunEvent, 'seq' | 'ts' | 'runId'>): Promise<unknown>
+  /** Tests inject a fake HTTP layer and a fake `gh`. */
+  fetch?: typeof fetch
+  ghPath?: string
+}
+
+type IntegrationsApi = FactoryApi['integrations']
+
+export interface IntegrationService {
+  api: IntegrationsApi
+  /** Fetches an item for a new run. Throws when the integration is off or the item is unreachable. */
+  resolveOrigin(ref: WorkItemRef): Promise<{ origin: WorkOrigin; detail: WorkItemDetail }>
+  /** The `{{item}}` text for a run's origin (cached for a couple of minutes, so starting a run does not fetch twice). */
+  itemText(origin: WorkOrigin): Promise<string>
+  /** Setup-checklist rows for the integrations that are switched on. No network. */
+  doctorChecks(): Promise<DoctorCheck[]>
+}
+
+/** Validates what `settings.set` is about to store, and normalises Notion ids. Throws a readable error. */
+export function normalizeIntegrationSettings(next: IntegrationsSettings): IntegrationsSettings {
+  const github = { ...next.github, apiUrl: validateApiUrl(next.github.apiUrl, 'The GitHub API URL'), owners: [...new Set(next.github.owners.map((o) => o.trim()).filter(Boolean))] }
+  for (const owner of github.owners)
+    if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(owner)) throw new AppError(`"${owner}" is not a valid GitHub user or organisation name.`, 'invalid')
+  const id = (value: string | undefined, label: string): string | undefined => {
+    if (!value?.trim()) return undefined
+    const parsed = extractNotionId(value)
+    if (!parsed) throw new AppError(`${label} must be a Notion page link or id.`, 'invalid')
+    return parsed
+  }
+  const notion = {
+    ...next.notion,
+    apiUrl: validateApiUrl(next.notion.apiUrl, 'The Notion API URL'),
+    databaseId: id(next.notion.databaseId, 'The board database'),
+    parentPageId: id(next.notion.parentPageId, 'The parent page')
+  }
+  return { github, notion }
+}
+
+export function createIntegrationService(deps: IntegrationDeps): IntegrationService {
+  const integrations = async (): Promise<IntegrationsSettings> => (await deps.settings()).integrations
+  const github = new GithubClient({
+    settings: async () => (await integrations()).github,
+    storedToken: () => deps.secrets.get(SECRET_KEY.github),
+    ghPath: deps.ghPath,
+    fetch: deps.fetch
+  })
+  const notion = new NotionClient({
+    settings: async () => (await integrations()).notion,
+    token: () => deps.secrets.get(SECRET_KEY.notion),
+    fetch: deps.fetch
+  })
+
+  const requireEnabled = async (kind: IntegrationKind): Promise<void> => {
+    if (!(await integrations())[kind].enabled)
+      throw new AppError(`${kind === 'github' ? 'GitHub' : 'Notion'} is switched off. Turn it on in Settings → Integrations.`, 'config')
+  }
+
+  const ghAvailable = (): boolean => (deps.ghPath ? true : findExecutable('gh') !== null)
+
+  const statusOf = async (kind: IntegrationKind): Promise<IntegrationStatus> => {
+    const settings = (await integrations())[kind]
+    const hasSecret = await deps.secrets.has(SECRET_KEY[kind])
+    const label = kind === 'github' ? 'GitHub' : 'Notion'
+    const usesCli = kind === 'github' && (settings as IntegrationsSettings['github']).auth === 'gh'
+    const configured = usesCli ? ghAvailable() : hasSecret
+    if (!settings.enabled)
+      return { kind, enabled: false, configured, hasSecret, detail: `${label} is switched off. Nothing is sent to ${label}.`, warnings: [] }
+    if (!configured) {
+      return {
+        kind,
+        enabled: true,
+        configured,
+        hasSecret,
+        detail: usesCli ? 'The GitHub CLI (gh) was not found.' : `No ${label} token is saved yet.`,
+        warnings: [],
+        fix: usesCli ? 'Install gh and run `gh auth login`, or switch to a personal access token.' : `Paste a ${label} token in Settings → Integrations and press Test connection.`
+      }
+    }
+    return {
+      kind,
+      enabled: true,
+      configured,
+      hasSecret,
+      detail: usesCli ? 'Using the GitHub CLI login. Press Test connection to verify it.' : 'A token is saved. Press Test connection to verify it.',
+      warnings: []
+    }
+  }
+
+  /* --------------------------------- items --------------------------------- */
+
+  const cache = new Map<string, { at: number; detail: WorkItemDetail }>()
+
+  const fetchItem = async (rawRef: WorkItemRef): Promise<WorkItemDetail> => {
+    const parsed = WorkItemRefSchema.safeParse(rawRef)
+    if (!parsed.success) throw new AppError('That is not a valid GitHub or Notion item.', 'invalid')
+    const ref = parsed.data
+    await requireEnabled(ref.source)
+    const detail = ref.source === 'github' ? await github.getItem(ref) : await notion.getItem(ref)
+    cache.set(workItemKey(ref), { at: Date.now(), detail })
+    return detail
+  }
+
+  const originOf = (detail: WorkItemDetail): WorkOrigin => ({ ref: detail.item.ref, title: detail.item.title, url: detail.item.url })
+
+  /* -------------------------------- publishing ------------------------------ */
+
+  const lastSucceeded = (run: Run): { path: string; output: string } | undefined => {
+    for (const step of [...run.stepRuns].reverse()) if (step.status === 'succeeded' && step.output.trim()) return { path: step.path, output: step.output }
+    return undefined
+  }
+
+  const buildPreview = async (request: PublishRequest): Promise<{ preview: PublishPreview; path: string; run: Run }> => {
+    const run = await deps.getRun(request.runId)
+    if (!run) throw new AppError('Run not found.', 'not-found')
+    const chosen = request.path ? run.stepRuns.find((s) => s.path === request.path && s.status === 'succeeded') : lastSucceeded(run)
+    if (!chosen || !chosen.output.trim()) throw new AppError('This run has no finished output to send yet.', 'invalid')
+    const path = chosen.path
+
+    let body = chosen.output.trim() + FOOTER(run.id)
+    let truncated = false
+    let destination: string
+    let title: string | undefined
+    let target: PublishTarget
+
+    const t = request.target
+    if (t.kind === 'github-comment') {
+      const ref = WorkItemRefSchema.safeParse({ source: 'github', repo: t.repo, number: t.number, kind: 'issue' })
+      if (!ref.success) throw new AppError('That is not a valid GitHub issue or pull request.', 'invalid')
+      await requireEnabled('github')
+      target = { kind: 'github-comment', repo: t.repo, number: t.number }
+      destination = `${t.repo}#${t.number}`
+      if (body.length > GITHUB_COMMENT_LIMIT) {
+        body = `${chosen.output.trim().slice(0, GITHUB_COMMENT_LIMIT - 200)}\n\n… (cut to fit a GitHub comment)${FOOTER(run.id)}`
+        truncated = true
+      }
+    } else {
+      await requireEnabled('notion')
+      if (t.kind === 'notion-page') {
+        const settings = (await integrations()).notion
+        const parent = t.parentPageId ? extractNotionId(t.parentPageId) : settings.parentPageId
+        if (!parent) throw new AppError('Choose the Notion page to save under: set a parent page in Settings → Integrations.', 'config')
+        target = { kind: 'notion-page', parentPageId: parent }
+        title = `${run.factoryName} · ${(run.origin?.title ?? run.input).split('\n')[0]?.slice(0, 120) ?? ''}`.trim()
+        destination = `Notion · new page "${title}"`
+      } else {
+        const pageId = extractNotionId(t.pageId)
+        if (!pageId) throw new AppError('That is not a valid Notion page.', 'invalid')
+        target = { kind: 'notion-append', pageId }
+        destination = 'Notion · end of an existing page'
+      }
+      if (markdownToNotionBlocks(body, Number.MAX_SAFE_INTEGER).blocks.length > NOTION_MAX_BLOCKS) {
+        truncated = true
+        body = `${chosen.output.trim().split('\n').slice(0, 2000).join('\n')}\n\n… (cut to fit a Notion page)${FOOTER(run.id)}`
+      }
+    }
+
+    const digest = createHash('sha256').update(JSON.stringify([target, title ?? null, body])).digest('hex').slice(0, 32)
+    return {
+      preview: { target, destination, ...(title ? { title } : {}), body, bytes: Buffer.byteLength(body), truncated, digest },
+      path,
+      run
+    }
+  }
+
+  const inFlight = new Set<string>()
+
+  /* ---------------------------------- api ---------------------------------- */
+
+  const api: IntegrationsApi = {
+    status: async () => Promise.all((['github', 'notion'] as const).map(statusOf)),
+
+    async setSecret(kind, secret) {
+      const value = secret.trim()
+      if (!value) throw new AppError('The token is empty.', 'invalid')
+      if (value.length > 600 || /\s/.test(value)) throw new AppError('That does not look like a token (it contains spaces or is far too long).', 'invalid')
+      await deps.secrets.set(SECRET_KEY[kind], value)
+      return statusOf(kind)
+    },
+
+    async clearSecret(kind) {
+      await deps.secrets.delete(SECRET_KEY[kind])
+      return statusOf(kind)
+    },
+
+    async test(kind) {
+      const base = await statusOf(kind)
+      if (!base.enabled) return { ...base, fix: `Switch ${kind === 'github' ? 'GitHub' : 'Notion'} on first.` }
+      if (!base.configured) return base
+      try {
+        const who = kind === 'github' ? await github.whoami() : await notion.whoami()
+        return { ...base, account: who.account, detail: `Connected as ${who.account}.`, warnings: who.warnings }
+      } catch (error) {
+        const code = error instanceof AppError ? error.code : 'unknown'
+        return {
+          ...base,
+          detail: errorMessage(error),
+          fix: code === 'auth' ? 'Create a new token and save it here.' : code === 'network' || code === 'timeout' ? 'Check the API URL and your connection.' : undefined
+        }
+      }
+    },
+
+    async listWork(options) {
+      const settings = await integrations()
+      const sources: WorkSource[] = (options?.sources ?? ['github', 'notion']).filter((s) => settings[s].enabled)
+      const items: WorkItem[] = []
+      const errors: WorkListing['errors'] = []
+      await Promise.all(
+        sources.map(async (source) => {
+          try {
+            items.push(...(source === 'github' ? await github.listWork() : await notion.listBoard()))
+          } catch (error) {
+            errors.push({ source, message: errorMessage(error) })
+          }
+        })
+      )
+      return { items: items.sort((a, b) => b.updatedAt - a.updatedAt), errors, fetchedAt: Date.now() }
+    },
+
+    getItem: (ref) => fetchItem(ref),
+
+    async previewPublish(request) {
+      return (await buildPreview(request)).preview
+    },
+
+    async publish(request, digest) {
+      const { preview, path } = await buildPreview(request)
+      if (preview.digest !== digest) throw new AppError('The output changed since you previewed it. Open the preview again before sending.', 'invalid')
+      const lock = `${request.runId}:${digest}`
+      if (inFlight.has(lock)) throw new AppError('This is already being sent.', 'invalid')
+      inFlight.add(lock)
+      try {
+        const t = preview.target
+        let url: string | undefined
+        if (t.kind === 'github-comment') url = await github.postComment(t.repo, t.number, preview.body)
+        else if (t.kind === 'notion-page') url = await notion.createPage(t.parentPageId as string, preview.title ?? 'AI Factory', preview.body)
+        else url = await notion.appendToPage(t.pageId, preview.body)
+        await deps.appendEvent(request.runId, { type: 'integration.published', destination: preview.destination, ...(url ? { url } : {}), bytes: preview.bytes, path })
+        return { destination: preview.destination, bytes: preview.bytes, ...(url ? { url } : {}) } satisfies PublishResult
+      } finally {
+        inFlight.delete(lock)
+      }
+    }
+  }
+
+  return {
+    api,
+
+    async resolveOrigin(ref) {
+      const detail = await fetchItem(ref)
+      return { origin: originOf(detail), detail }
+    },
+
+    async itemText(origin) {
+      const key = workItemKey(origin.ref)
+      const hit = cache.get(key)
+      if (hit && Date.now() - hit.at < ITEM_CACHE_MS) return hit.detail.text
+      return (await fetchItem(origin.ref)).text
+    },
+
+    async doctorChecks() {
+      const checks: DoctorCheck[] = []
+      for (const kind of ['github', 'notion'] as const) {
+        const s = await statusOf(kind)
+        if (!s.enabled) continue
+        const label = kind === 'github' ? 'GitHub' : 'Notion'
+        checks.push({
+          // The Setup tab keys its "Open integrations" button on these ids.
+          id: kind,
+          label,
+          status: s.configured ? 'ok' : 'warn',
+          detail: s.configured ? s.detail : s.detail,
+          ...(s.fix ? { fix: s.fix } : {})
+        })
+      }
+      return checks
+    }
+  }
+}

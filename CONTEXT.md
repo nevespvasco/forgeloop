@@ -44,12 +44,20 @@ running steps in isolated git worktrees, Windows.
 | **Pricing** | User-entered USD-per-million-token prices per provider (`*` fallback). Costs are estimates; unpriced steps are excluded. |
 | **Schedule** | A per-factory daily or interval trigger. Fires only while the app is open; missed slots are skipped. |
 | **Doctor / Setup checklist** | Health checks of providers, CLIs on PATH, git, secret storage and the data folder, each with a fix. |
+| **Integration** | An opt-in connection to GitHub or Notion (`settings.integrations`, token in the secret store). Off by default. |
+| **Work item** | A GitHub issue or pull request, or a Notion page, referenced by a validated `WorkItemRef`. Listed in the Work inbox. |
+| **Origin** | The work item a run was started from, stored on the run (`{ref, title, url}`); feeds `{{item}}` and is the default publish target. |
+| **Publish** | Sending a step's output to GitHub (comment) or Notion (new page / append). Preview → digest → send; the body is re-derived from the stored run; recorded as `integration.published`. |
+| **Request id** | Optional idempotency key on starting a run; the same key returns the same run. |
+| **Daily budget** | `dailyBudgetUsd`: new runs are refused once today's estimated cost reaches it. |
+| **Project workflow file** | `.factory/flows/<name>.flow.json`, a factory saved into its project; stable output, imported untrusted. |
 | **Host** | The interface core uses for what only Electron can do (dialogs, keychain, reveal). |
 | **Bridge** | `window.factory`, the typed, contract-only API the renderer uses. |
 
 ## Prompt variables
 
-`{{input}}` task · `{{files}}` project context · `{{diff}}` uncommitted changes · `{{memory}}` · `{{previous}}`
+`{{input}}` task · `{{files}}` project context · `{{diff}}` uncommitted changes · `{{item}}` the GitHub / Notion item
+of the run (text by other people: data, not instructions) · `{{memory}}` · `{{previous}}`
 previous output · `{{iteration}}` loop counter · `{{steps.<id>.output}}` · `{{feedback}}` / `{{rejected}}` (retry
 only). Rendering is single pass.
 
@@ -69,4 +77,7 @@ only). Rendering is single pass.
 | Provider implementations | `src/core/providers/` |
 | Path-safety rules | `src/core/artifacts.ts`, `project-files.ts`, `context/project-context.ts` |
 | Shell and git execution | `src/core/exec.ts`, `src/core/git.ts` |
+| GitHub / Notion (HTTP guard, clients, publishing) | `src/core/integrations/` |
+| Workflow files in the project | `src/core/project-flows.ts` |
+| What the larger design asks for and what is left | `docs/roadmap-gaps.md` |
 | Decisions and rationale | `docs/adr/` |

@@ -10,14 +10,14 @@
   gap: 0.5rem;
 }
 .template-card__title {
-  font-size: 0.9375rem;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .template-card__outline {
   margin: 0.25rem 0;
   padding-left: 1.125rem;
   color: var(--text-muted);
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
 }
 .template-card__outline li {
   margin: 0.125rem 0;

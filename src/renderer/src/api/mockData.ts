@@ -103,6 +103,33 @@ export const MOCK_TEMPLATES: FactoryTemplate[] = [
     inputHint: 'Which docs should be updated?',
     steps: [step('docs', { title: 'Update docs', kind: 'document', prompt: 'Update the docs.\n\n{{input}}\n\n{{files}}' })],
     context: { include: ['README.md', 'docs'] }
+  },
+  {
+    id: 'review-pull-request',
+    name: 'Review a pull request',
+    description: 'Reads a pull request from GitHub (description, comments and diff), lists findings by severity and drafts a review comment you can post back.',
+    category: 'quality',
+    outline: ['Summarise the change', 'List findings by severity', 'Draft a short review comment'],
+    inputHint: 'Start it from the Work page, or paste a pull request link there',
+    steps: [
+      step('summary', { title: 'Summarise', kind: 'custom', prompt: 'Summarise this pull request in five bullets.\n\n{{item}}' }),
+      step('findings', { title: 'Findings', kind: 'review', prompt: 'List problems by severity. Quote the lines you mean.\n\n{{item}}\n\n## Summary\n{{previous}}' }),
+      step('comment', { title: 'Review comment', kind: 'custom', prompt: 'Write a short, friendly review comment for the author from these findings. No headings.\n\n{{previous}}', gate: 'after' })
+    ],
+    context: { includeTree: false }
+  },
+  {
+    id: 'work-on-issue',
+    name: 'Work on an issue',
+    description: 'Turns a GitHub issue or Notion page into a plan and a proposed change, with your approval before anything is written.',
+    category: 'build',
+    outline: ['Plan from the issue text and project files', 'Propose the change and wait for your approval'],
+    inputHint: 'Start it from the Work page, or describe the task',
+    steps: [
+      step('plan', { title: 'Plan', kind: 'plan', prompt: 'Plan how to resolve this.\n\n{{item}}\n\n## Task\n{{input}}\n\n{{files}}' }),
+      step('generate', { title: 'Implement', kind: 'generate', prompt: `Implement the plan. Return each file as a fenced block like ${FENCE}ts file=src/example.ts\n\n{{steps.plan.output}}\n\n{{files}}`, gate: 'after' })
+    ],
+    context: { include: ['src'] }
   }
 ]
 
@@ -218,6 +245,32 @@ export function seedFactories(): Factory[] {
       trustCommands: true,
       createdAt: NOW - 1 * 24 * HOUR,
       updatedAt: NOW - 1 * 24 * HOUR,
+      pinned: false
+    },
+    {
+      id: 'fac_pr_review',
+      name: 'Pull request reviewer',
+      description: 'Review a pull request from GitHub and draft the comment.',
+      templateId: 'review-pull-request',
+      providerId: 'anthropic',
+      context: { include: [], exclude: [], maxBytes: 20_000, includeTree: false },
+      inputHint: 'Start it from the Work page',
+      steps: MOCK_TEMPLATES.find((t) => t.id === 'review-pull-request')?.steps ?? [],
+      createdAt: NOW - 4 * 24 * HOUR,
+      updatedAt: NOW - 6 * HOUR,
+      pinned: false
+    },
+    {
+      id: 'fac_issue',
+      name: 'Issue worker',
+      description: 'Plan and propose a change for an issue or a Notion task.',
+      templateId: 'work-on-issue',
+      providerId: 'anthropic',
+      context,
+      inputHint: 'Start it from the Work page',
+      steps: MOCK_TEMPLATES.find((t) => t.id === 'work-on-issue')?.steps ?? [],
+      createdAt: NOW - 4 * 24 * HOUR,
+      updatedAt: NOW - 7 * HOUR,
       pinned: false
     },
     {

@@ -5,6 +5,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **GitHub and Notion integrations** (opt-in, off by default; [ADR-0016](docs/adr/0016-github-and-notion-integrations.md)):
+  a *Work* page with an inbox (review requests, assigned issues, your pull requests, mentions, a Notion board) and a
+  runs board; read an issue, pull request (comments, checks, diff) or Notion page; start a factory from it with the new
+  `{{item}}` variable; send a result back as a GitHub comment, a new Notion page or appended text after previewing the
+  exact content. GitHub Enterprise hosts, fine-grained tokens or the `gh` login, classic-token warnings.
+- Templates *Review a pull request* and *Work on an issue*.
+- Idempotent run start (`requestId`) and a daily spend ceiling ([ADR-0017](docs/adr/0017-run-start-guards-idempotency-and-daily-budget.md)).
+- Workflows as files in the project: `.factory/flows/*.flow.json` ([ADR-0018](docs/adr/0018-workflows-as-files-in-the-project.md)).
+- Setup checklist rows for the integrations; `Ctrl/⌘+6` opens Work; audit event `integration.published`.
+- Gap analysis against a larger design: [docs/roadmap-gaps.md](docs/roadmap-gaps.md).
+
+### Changed
+- The "no other network calls" rule now reads: model endpoints you configure plus the GitHub / Notion hosts you switch on.
+- `settings.set` rejects (instead of throwing synchronously) when integration settings are invalid.
+
 ## [0.2.0] - 2026-12-03
 
 ### Added

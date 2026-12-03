@@ -73,6 +73,9 @@ export function SetupSection() {
                   {check.id.includes('provider') && check.status !== 'ok' ? (
                     <Button size="sm" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Open providers</Button>
                   ) : null}
+                  {/^(github|notion)/i.test(check.id) && check.status !== 'ok' ? (
+                    <Button size="sm" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Open integrations</Button>
+                  ) : null}
                 </div>
               </li>
             )

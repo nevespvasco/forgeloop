@@ -36,6 +36,7 @@ export function host(provider: ModelProvider, extra: Partial<EngineHost> = {}) {
     buildFiles: async () => 'FILES',
     buildMemory: async () => 'MEMORY',
     buildDiff: async () => 'DIFF',
+    buildItem: async () => 'ITEM',
     runCommand: async () => ({ exitCode: 0, output: '', timedOut: false }),
     remember: async () => 'mem_1',
     requestApproval: async () => ({ action: 'approve' }),

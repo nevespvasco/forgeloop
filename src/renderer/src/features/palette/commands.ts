@@ -18,10 +18,12 @@ export interface PaletteItem {
   run(): void
 }
 
-type TopLevelRoute = Extract<Route, { page: 'factories' | 'history' | 'templates' | 'memory' | 'settings' }>
+type TopLevelRoute = Extract<Route, { page: 'factories' | 'work' | 'history' | 'templates' | 'memory' | 'settings' }>
 
 export const PAGE_SHORTCUTS: { route: TopLevelRoute; label: string; icon: IconName; key: string }[] = [
   { route: { page: 'factories' }, label: 'Factories', icon: 'layers', key: 'mod+1' },
+  // Work is listed second in the sidebar but takes the new key, so the keys people already know do not move.
+  { route: { page: 'work' }, label: 'Work', icon: 'inbox', key: 'mod+6' },
   { route: { page: 'history' }, label: 'History', icon: 'history', key: 'mod+2' },
   { route: { page: 'templates' }, label: 'Templates', icon: 'grid', key: 'mod+3' },
   { route: { page: 'memory' }, label: 'Memory', icon: 'database', key: 'mod+4' },
@@ -43,6 +45,8 @@ export function useStaticCommands(): PaletteItem[] {
       { id: 'import-file', title: 'Import workflow from file…', group: 'Actions', icon: 'upload', keywords: 'open json', run: () => void actions.fromFile() },
       { id: 'import-text', title: 'Import workflow from pasted JSON…', group: 'Actions', icon: 'braces', keywords: 'paste', run: actions.fromText },
       { id: 'open-settings', title: 'Open settings', group: 'Actions', icon: 'sliders', shortcut: 'mod+,', keywords: 'preferences providers', run: () => navigate({ page: 'settings' }) },
+      { id: 'open-integrations', title: 'Open GitHub and Notion settings', group: 'Actions', icon: 'inbox', keywords: 'integrations github notion token connect', run: () => navigate({ page: 'settings', section: 'integrations' }) },
+      { id: 'import-project', title: 'Import workflow from project folder…', group: 'Actions', icon: 'folder', keywords: '.factory flows committed repository', run: actions.fromProject },
       { id: 'open-setup', title: 'Open setup checklist', group: 'Actions', icon: 'clipboard', keywords: 'doctor check providers git keychain first run', run: () => navigate({ page: 'settings', section: 'setup' }) },
       { id: 'toggle-theme', title: 'Toggle theme', group: 'Actions', icon: 'sun', keywords: 'dark light appearance', run: toggleTheme },
       { id: 'toggle-sidebar', title: 'Toggle sidebar', group: 'Actions', icon: 'sidebar', shortcut: 'mod+b', run: toggleSidebar },

@@ -15,6 +15,7 @@ import { SettingsPage } from '@/features/settings/SettingsPage'
 import { Sidebar } from '@/features/shell/Sidebar'
 import { useGlobalHotkeys } from '@/features/shell/useGlobalHotkeys'
 import { TemplatesPage } from '@/features/templates/TemplatesPage'
+import { WorkPage } from '@/features/work/WorkPage'
 import { useRoute, type Route } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { startRunSync, useAwaitingCount } from '@/state/runs'
@@ -26,6 +27,8 @@ function Page({ route }: { route: Route }) {
   switch (route.page) {
     case 'factories':
       return <FactoriesPage />
+    case 'work':
+      return <WorkPage tab={route.tab} />
     case 'factory':
       return <FactoryWorkspace key={route.id} id={route.id} tab={route.tab} runId={route.runId} />
     case 'history':

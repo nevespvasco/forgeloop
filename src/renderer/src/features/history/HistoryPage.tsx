@@ -13,6 +13,7 @@ import { PageHeader } from '@/components/PageHeader'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { Tabs, tabPanelProps } from '@/components/Tabs'
 import { errorMessage } from '@/lib/errors'
+import { workItemLabel } from '@shared/work'
 import { excerpt, formatCount, formatDuration, formatRelative } from '@/lib/format'
 import { highlightSegments } from '@/lib/highlight'
 import { useAsync, useDebounced, useDocumentTitle } from '@/lib/hooks'
@@ -42,11 +43,12 @@ function Snippet({ text, query }: { text: string; query: string }) {
 
 function RunMeta({ row }: { row: RunSummary }) {
   const trigger = triggerBadge(row.trigger)
-  if (!trigger && row.models.length === 0 && row.usage.costUsd === undefined) return null
+  if (!trigger && !row.origin && row.models.length === 0 && row.usage.costUsd === undefined) return null
   const [first, ...rest] = row.models
   return (
     <span className="history__meta">
       {trigger ? <Badge tone="info" icon={trigger.icon}>{trigger.label}</Badge> : null}
+      {row.origin ? <Badge icon={row.origin.ref.source === 'github' ? 'branch' : 'file'} title={row.origin.title}>{workItemLabel(row.origin.ref)}</Badge> : null}
       {first ? (
         <span className="history__models truncate" title={row.models.join('\n')}>
           <Icon name="sparkles" size={12} /> {first}{rest.length > 0 ? ` +${rest.length}` : ''}

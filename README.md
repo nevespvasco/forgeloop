@@ -14,6 +14,10 @@ endpoint, or a local model. Human approval gates and review/refine loops keep yo
 * **Cost and budgets**: per-provider price lists, estimated cost per step and run, and a token/cost budget that stops a run
 * **Git-aware**: branch and changes at a glance, real diffs before overwriting a file, commit the files a run applied,
   and a `{{diff}}` variable for review workflows
+* **GitHub and Notion** (opt-in): a **Work** inbox with your review requests, assigned issues, pull requests and a Notion
+  board; start a factory *from* an item (`{{item}}` carries the description, comments and the pull request diff) and send
+  the result back as a comment or a Notion page, after you confirm exactly what will be sent
+* **Workflows as files**: save a factory into the project (`.factory/flows/`) so it travels with the code through git
 * **Schedules**: run a factory daily or every N minutes while the app is open
 * **Setup checklist** that checks your providers, CLIs, git and secret storage
 * **Backend flexibility**: Claude API (bring your own key), Claude CLI / Codex CLI / Gemini CLI / any CLI, OpenAI-compatible (OpenAI, Ollama, LM Studio, OpenRouter…)
@@ -59,9 +63,11 @@ Download the latest build from the [Releases](../../releases) page:
 | Condition | `when` on any step: skip it unless a previous output contains / does not contain / matches some text. |
 | Run | One execution; stored with a frozen copy of the factory, rendered prompts, outputs, usage and audit events. |
 | Memory | Notes injected as `{{memory}}`. Steps can save their output; you can curate entries. |
+| Work item | A GitHub issue or pull request, or a Notion page. Start a run from one; the run remembers it as its **origin**. |
+| Publish | Send a finished step's output back: a GitHub comment, a new Notion page, or text appended to a Notion page. Always previewed first. |
 
 Prompt variables: `{{input}}` the task, `{{files}}` project context, `{{diff}}` uncommitted changes in the project,
-`{{memory}}`, `{{previous}}` previous output, `{{iteration}}`, `{{steps.<id>.output}}`. After a reviewer rejects an
+`{{item}}` the GitHub / Notion item the run was started from, `{{memory}}`, `{{previous}}` previous output, `{{iteration}}`, `{{steps.<id>.output}}`. After a reviewer rejects an
 output with **Reject & retry**, the step runs again with `{{feedback}}` and `{{rejected}}`.
 
 ### Command steps and trust
@@ -86,6 +92,37 @@ while it was closed are skipped, and a scheduled run that reaches a command gate
 To let a model propose files, instruct it to fence each file with its path, e.g. ` ```ts file=src/x.ts `. The Run
 view then offers **Apply to project** with a create/overwrite confirmation. Shipped templates already do this.
 
+### GitHub and Notion
+
+Everything here is **off until you switch it on** in *Settings → Integrations*; while off, nothing is contacted.
+
+1. **Connect.** GitHub: create a *fine-grained personal access token* limited to the repositories you work in, with
+   only **Issues** and **Pull requests** read/write, and paste it (it goes into your keychain and is never shown again).
+   Or choose *GitHub CLI login* to reuse `gh` (nothing is stored). GitHub Enterprise: set the API URL to
+   `https://<host>/api/v3`; if your organisation uses SSO, authorise the token for it. Notion: create an *internal
+   integration*, paste its token, and add it under **Connections** on the pages and the board database you want it to see.
+   Press **Test connection**: it shows the account and warns about over-broad classic tokens.
+2. **Pick something to work on.** *Work → Inbox* lists what needs you (review requests, assigned issues, your open pull
+   requests, mentions, the Notion board). You can also paste a GitHub or Notion link. The detail pane shows the
+   description, the comments and, for a pull request, the checks and the diff, plus the exact `{{item}}` text.
+3. **Run a factory on it.** The *Review a pull request* and *Work on an issue* templates are made for this; any factory
+   can use `{{item}}`. Starting the same item twice by accident does not start two runs.
+4. **Send the result back.** On a finished step choose **Send to…**: a comment on the pull request or issue, a new Notion
+   page under the parent you configured, or text appended to a page. You see the destination and the exact text first;
+   what is sent is re-derived from the stored run, so nothing can change it between the preview and the send. Each send
+   is recorded in the run's audit trail.
+
+Text from issues, pull requests and pages was written by other people; it is passed to the model as data and the shipped
+templates say so, but still read what you approve. A *daily budget* (Settings → General) refuses new runs once the day's
+estimated cost is reached. Details and limits: [ADR-0016](docs/adr/0016-github-and-notion-integrations.md); what is not
+built yet: [docs/roadmap-gaps.md](docs/roadmap-gaps.md).
+
+### Workflows in the project
+
+*Save into project* (on a factory's Design tab, when it has a project folder) writes `.factory/flows/<name>.flow.json`
+(stable output, so git diffs show only real changes). *Import from project folder…* (in the import menu) lists those
+files with any problems (line and path) and imports them like any import: untrusted commands, schedule off ([ADR-0018](docs/adr/0018-workflows-as-files-in-the-project.md)).
+
 ## Keyboard
 
 | Keys | Action |
@@ -94,6 +131,7 @@ view then offers **Apply to project** with a create/overwrite confirmation. Ship
 | <kbd>Ctrl/⌘</kbd>+<kbd>N</kbd> | New factory |
 | <kbd>Ctrl/⌘</kbd>+<kbd>Enter</kbd> | Run the current factory |
 | <kbd>Ctrl/⌘</kbd>+<kbd>1</kbd>…<kbd>5</kbd> | Go to Factories, History, Templates, Memory, Settings |
+| <kbd>Ctrl/⌘</kbd>+<kbd>6</kbd> | Go to Work (GitHub / Notion inbox and runs board) |
 | <kbd>Ctrl/⌘</kbd>+<kbd>,</kbd> | Settings |
 | <kbd>Ctrl/⌘</kbd>+<kbd>B</kbd> | Toggle sidebar |
 | <kbd>/</kbd> | Focus search |
@@ -151,8 +189,9 @@ credential handling, file-safety rules and extension points.
 ## Data and privacy
 
 Everything is stored locally under the app's user-data folder (`Settings → About` shows the path). There is no
-telemetry and no account. The app contacts only the model endpoints you configure; CLI providers run the
-commands you configure, inside the project folder.
+telemetry and no account. The app contacts only the model endpoints you configure and, if you switch them on, the
+GitHub and Notion addresses in *Settings → Integrations* (it reads when you open the inbox or an item, and writes only
+after you confirm a preview). CLI providers run the commands you configure, inside the project folder.
 
 ## License
 

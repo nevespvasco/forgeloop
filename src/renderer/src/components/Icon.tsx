@@ -62,6 +62,8 @@ const PATHS = {
   fork: <path d="M12 3v6M12 9 5.5 14.5V21M12 9l6.5 5.5V21M12 9v12" />,
   diamond: <path d="M12 3.5 20.5 12 12 20.5 3.5 12 12 3.5z" />,
   flow: <><rect x="9" y="3" width="6" height="5" rx="1.2" /><rect x="3" y="16" width="6" height="5" rx="1.2" /><rect x="15" y="16" width="6" height="5" rx="1.2" /><path d="M12 8v4M6 16v-2.5a1.5 1.5 0 0 1 1.5-1.5h9a1.5 1.5 0 0 1 1.5 1.5V16" /></>,
+  inbox: <path d="M4 13l2.5-7.5A2 2 0 0 1 8.4 4h7.2a2 2 0 0 1 1.9 1.5L20 13M4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5M4 13h4.5l1 2.5h5l1-2.5H20" />,
+  send: <path d="M21 3 10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5 21 3z" />,
   clipboard: <><rect x="6" y="5" width="12" height="16" rx="2" /><path d="M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1M9 12l2 2 4-4" /></>
 } as const
 

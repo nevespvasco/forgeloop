@@ -7,6 +7,7 @@ import { CostLabel } from '@/components/CostLabel'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
 import { Link } from '@/components/Link'
+import { workItemLabel } from '@shared/work'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { budgetProgress } from '@/lib/budget'
 import { errorMessage } from '@/lib/errors'
@@ -21,6 +22,7 @@ import { navigate } from '@/lib/router'
 import { BudgetMeter } from './BudgetMeter'
 import { ArtifactsPanel } from './ArtifactsPanel'
 import { SaveMemoryDialog } from './SaveMemoryDialog'
+import { PublishScopeProvider, SendToMenu } from './publish'
 import { StepItem } from './StepItem'
 import './runs.css'
 
@@ -87,12 +89,20 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
   }
 
   return (
+    <PublishScopeProvider runId={run.id} origin={run.origin} ready={!active && run.stepRuns.some((s) => s.status === 'succeeded' && s.output.trim() !== '')}>
     <div className="run">
       <header className="run__header">
         <div className="run__title-row">
           <h2 className="run__title truncate">{run.factoryName}</h2>
           <StatusPill status={run.status} />
           {trigger ? <Badge icon={trigger.icon} tone="info" title={`Started by: ${trigger.label.toLowerCase()}`}>{trigger.label}</Badge> : null}
+          {run.origin ? (
+            <a className="run__origin" href={run.origin.url} target="_blank" rel="noreferrer noopener" title={`Started from ${run.origin.title}. Opens in your browser.`}>
+              <Icon name={run.origin.ref.source === 'github' ? 'branch' : 'file'} size={12} />
+              <span className="truncate">{workItemLabel(run.origin.ref)} · {run.origin.title}</span>
+              <Icon name="external" size={11} />
+            </a>
+          ) : null}
           <span className="spacer" />
           {active ? (
             <Button
@@ -142,6 +152,7 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
               >
                 Re-run
               </Button>
+              <SendToMenu variant="secondary" />
               <Button
                 icon="download"
                 loading={busy === 'export'}
@@ -236,6 +247,7 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
       <ArtifactsPanel run={run} />
       <SaveMemoryDialog run={run} step={memoryStep} onClose={() => setMemoryStep(null)} />
     </div>
+    </PublishScopeProvider>
   )
 }
 

@@ -30,7 +30,10 @@ const api: FactoryApi = {
     exportToFile: (id) => call('factories.exportToFile', id),
     importFromFile: () => call('factories.importFromFile'),
     importFromText: (json) => call('factories.importFromText', json),
-    exportToText: (id) => call('factories.exportToText', id)
+    exportToText: (id) => call('factories.exportToText', id),
+    exportToProject: (id) => call('factories.exportToProject', id),
+    listProjectFlows: (projectPath) => call('factories.listProjectFlows', projectPath),
+    importFromProject: (projectPath, file) => call('factories.importFromProject', projectPath, file)
   },
   templates: { list: () => call('templates.list') },
   providers: {
@@ -77,6 +80,16 @@ const api: FactoryApi = {
     commit: (options) => call('git.commit', options)
   },
   scheduler: { list: () => call('scheduler.list') },
+  integrations: {
+    status: () => call('integrations.status'),
+    setSecret: (kind, secret) => call('integrations.setSecret', kind, secret),
+    clearSecret: (kind) => call('integrations.clearSecret', kind),
+    test: (kind) => call('integrations.test', kind),
+    listWork: (options) => call('integrations.listWork', options),
+    getItem: (ref) => call('integrations.getItem', ref),
+    previewPublish: (request) => call('integrations.previewPublish', request),
+    publish: (request, digest) => call('integrations.publish', request, digest)
+  },
   settings: {
     get: () => call('settings.get'),
     set: (patch) => call('settings.set', patch)

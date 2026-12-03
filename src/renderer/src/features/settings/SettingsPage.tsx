@@ -5,6 +5,7 @@ import { navigate, type SettingsSection } from '@/lib/router'
 import { summarizeChecks, useDoctor } from '@/state/doctor'
 import { AboutSection } from './AboutSection'
 import { GeneralSection } from './GeneralSection'
+import { IntegrationsSection } from './IntegrationsSection'
 import { ProvidersSection } from './ProvidersSection'
 import { SetupSection } from './SetupSection'
 import './settings.css'
@@ -15,13 +16,14 @@ export function SettingsPage({ section = 'providers' }: { section?: SettingsSect
   const problems = summarizeChecks(checks).fail
   const sections: readonly TabItem<SettingsSection>[] = [
     { id: 'providers', label: 'Providers', icon: 'sparkles' },
+    { id: 'integrations', label: 'Integrations', icon: 'inbox' },
     { id: 'general', label: 'General', icon: 'sliders' },
     { id: 'setup', label: 'Setup', icon: 'clipboard', badge: problems || undefined },
     { id: 'about', label: 'About', icon: 'info' }
   ]
   return (
     <div className="page">
-      <PageHeader title="Settings" subtitle="AI backends, appearance, setup and storage.">
+      <PageHeader title="Settings" subtitle="AI backends, GitHub and Notion, appearance, setup and storage.">
         <div className="settings__tabs">
           <Tabs<SettingsSection>
             label="Settings sections"
@@ -34,6 +36,7 @@ export function SettingsPage({ section = 'providers' }: { section?: SettingsSect
       </PageHeader>
       <div className="page__inner" {...tabPanelProps('settings', section)}>
         {section === 'providers' ? <ProvidersSection /> : null}
+        {section === 'integrations' ? <IntegrationsSection /> : null}
         {section === 'general' ? <GeneralSection /> : null}
         {section === 'setup' ? <SetupSection /> : null}
         {section === 'about' ? <AboutSection /> : null}

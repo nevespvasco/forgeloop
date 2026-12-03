@@ -51,7 +51,7 @@
   z-index: 1;
   padding: 0.5rem 0.75rem;
   text-align: left;
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -88,12 +88,12 @@
 }
 .history__task {
   color: var(--text-muted);
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
 }
 .history__col-meta,
 .history__col-when {
   white-space: nowrap;
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
 }
 /* Secondary columns only appear when the list is wide enough to hold them. */
 .history__col-status,
@@ -163,12 +163,12 @@
 .audit__table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
 }
 .audit__table th {
   padding: 0.375rem 0.625rem;
   text-align: left;
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-faint);
@@ -201,7 +201,7 @@
   padding: 0.625rem 0.75rem;
   max-height: 24rem;
   overflow: auto;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   background: var(--code-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -251,7 +251,7 @@
 .history__models {
   min-width: 0;
   flex: 0 1 auto;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   color: var(--text-faint);
 }
 .history__models > svg {
@@ -323,7 +323,7 @@
 .hit__snippet {
   display: -webkit-box;
   overflow: hidden;
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   overflow-wrap: anywhere;
   -webkit-line-clamp: 3;

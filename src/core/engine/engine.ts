@@ -11,7 +11,8 @@ import {
   type RunTrigger,
   type Step,
   type StepRun,
-  type Usage
+  type Usage,
+  type WorkOrigin
 } from '@shared/domain'
 import type { ApprovalDecision } from '@shared/api'
 import { renderTemplate } from '@shared/template'
@@ -43,6 +44,8 @@ export interface EngineHost {
   buildFiles(factory: Factory): Promise<string>
   /** The `{{diff}}` block (capped working-tree diff; empty when there is no repository). Lazy, at most once per run. */
   buildDiff(factory: Factory): Promise<string>
+  /** The `{{item}}` block for the GitHub / Notion item the run was started from. Lazy, at most once per run. */
+  buildItem(origin: WorkOrigin): Promise<string>
   buildMemory(factory: Factory): Promise<string>
   remember(factory: Factory, step: StepRun, text: string): Promise<string>
   /**
@@ -173,6 +176,13 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   )
   const memoryBlock = lazy(() => host.buildMemory(factory))
   const diffBlock = lazy(() => host.buildDiff(factory).catch(() => ''))
+  const itemBlock = lazy(() => {
+    const origin = run.origin
+    if (!origin) return Promise.resolve('(No GitHub or Notion item is attached to this run.)')
+    return host.buildItem(origin).catch((e) => {
+      throw new Stop('failed', `Could not load ${origin.title ? `"${origin.title}"` : 'the linked item'}: ${errorMessage(e)}`)
+    })
+  })
 
   const emit = async (event: EngineEvent) => {
     await host.emit(event)
@@ -341,6 +351,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           files: mentions('files') ? await filesBlock() : '',
           memory: mentions('memory') ? await memoryBlock() : '',
           diff: mentions('diff') ? await diffBlock() : '',
+          item: mentions('item') ? await itemBlock() : '',
           previous,
           iteration: String(iteration ?? 1),
           feedback: review?.feedback ?? '',
@@ -680,7 +691,11 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   return run
 }
 
-export function createRun(factory: Factory, input: string, extra: { trigger?: RunTrigger; resumedFrom?: string } = {}): Run {
+export function createRun(
+  factory: Factory,
+  input: string,
+  extra: { trigger?: RunTrigger; resumedFrom?: string; origin?: WorkOrigin; requestId?: string } = {}
+): Run {
   return {
     id: newId('run'),
     factoryId: factory.id,
@@ -692,7 +707,9 @@ export function createRun(factory: Factory, input: string, extra: { trigger?: Ru
     usage: { inputTokens: 0, outputTokens: 0 },
     factory: structuredClone(factory),
     ...(extra.trigger ? { trigger: extra.trigger } : {}),
-    ...(extra.resumedFrom ? { resumedFrom: extra.resumedFrom } : {})
+    ...(extra.resumedFrom ? { resumedFrom: extra.resumedFrom } : {}),
+    ...(extra.origin ? { origin: extra.origin } : {}),
+    ...(extra.requestId ? { requestId: extra.requestId } : {})
   }
 }
 

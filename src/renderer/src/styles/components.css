@@ -9,7 +9,7 @@
   border: 1px solid transparent;
   border-radius: var(--radius);
   font-weight: 500;
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
   line-height: 1;
   white-space: nowrap;
   background: transparent;
@@ -18,7 +18,7 @@
 .btn--sm {
   height: 1.625rem;
   padding: 0 0.5rem;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
 }
 .btn:disabled {
   opacity: 0.5;
@@ -88,7 +88,7 @@
   min-width: 1.25rem;
   height: 1.25rem;
   padding: 0 0.3125rem;
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   font-weight: 500;
   line-height: 1;
   color: var(--text-muted);
@@ -126,7 +126,7 @@
   gap: 0.5rem;
   max-width: min(22rem, calc(100vw - 1rem));
   padding: 0.25rem 0.5rem;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   line-height: 1.3;
   color: var(--text);
   background: var(--bg-raised);
@@ -191,7 +191,7 @@
   padding: 1rem 1rem 0.75rem 1.25rem;
 }
 .modal__title {
-  font-size: 1rem;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .modal__description {
@@ -316,7 +316,7 @@
 .tabs__badge {
   min-width: 1.125rem;
   padding: 0 0.3125rem;
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   line-height: 1.125rem;
   text-align: center;
   color: var(--accent-contrast);
@@ -331,7 +331,7 @@
   gap: 0.25rem;
   height: 1.25rem;
   padding: 0 0.4375rem;
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   font-weight: 500;
   letter-spacing: 0.01em;
   white-space: nowrap;
@@ -437,7 +437,7 @@
   border-color: transparent;
 }
 .empty__title {
-  font-size: 0.9375rem;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 .empty__description {
@@ -555,16 +555,16 @@
   min-width: 0;
 }
 .field__label {
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--text-muted);
 }
 .field__hint {
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   color: var(--text-faint);
 }
 .field__error {
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   color: var(--error);
 }
 .input {
@@ -600,7 +600,7 @@ textarea.input {
 textarea.input--mono,
 .input--mono {
   font-family: var(--font-mono);
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
 }
 .input--number {
   max-width: 8rem;
@@ -646,7 +646,7 @@ textarea.input--mono,
   font-weight: 500;
 }
 .switch-row__description {
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   color: var(--text-faint);
 }
 .switch {
@@ -690,7 +690,7 @@ textarea.input--mono,
 .segmented__option {
   height: 1.625rem;
   padding: 0 0.625rem;
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--text-muted);
   background: transparent;
@@ -700,7 +700,7 @@ textarea.input--mono,
 .segmented--sm .segmented__option {
   height: 1.375rem;
   padding: 0 0.5rem;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
 }
 .segmented__option:hover {
   color: var(--text);
@@ -733,7 +733,7 @@ textarea.input--mono,
 .combobox__option {
   padding: 0.3125rem 0.5rem;
   font-family: var(--font-mono);
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
@@ -781,18 +781,18 @@ textarea.input--mono,
   font-weight: 600;
 }
 .md-heading--1 {
-  font-size: 1.1875rem;
+  font-size: var(--text-lg);
 }
 .md-heading--2 {
-  font-size: 1.0625rem;
+  font-size: var(--text-lg);
 }
 .md-heading--3 {
-  font-size: 0.9375rem;
+  font-size: var(--text-md);
 }
 .md-heading--4,
 .md-heading--5,
 .md-heading--6 {
-  font-size: 0.875rem;
+  font-size: var(--text-base);
   color: var(--text-muted);
 }
 .md-list {
@@ -843,7 +843,7 @@ textarea.input--mono,
   min-height: 1.875rem;
   padding: 0 0.25rem 0 0.75rem;
   font-family: var(--font-mono);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   color: var(--text-muted);
   border-bottom: 1px solid var(--border);
 }
@@ -860,7 +860,7 @@ textarea.input--mono,
   margin: 0;
   padding: 0.625rem 0.75rem;
   overflow: auto;
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
   line-height: 1.55;
   tab-size: 2;
 }
@@ -870,7 +870,7 @@ textarea.input--mono,
 }
 .md-table {
   border-collapse: collapse;
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
 }
 .md-table th,
 .md-table td {
@@ -955,7 +955,7 @@ textarea.input--mono,
 /* ---------- Cost & exit chips ---------- */
 .cost {
   font-family: var(--font-mono);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   color: var(--text-muted);
   white-space: nowrap;
   border-radius: var(--radius-sm);
@@ -970,7 +970,7 @@ textarea.input--mono,
   height: 1.25rem;
   padding: 0 0.4375rem;
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   font-weight: 600;
   white-space: nowrap;
   border-radius: var(--radius-sm);

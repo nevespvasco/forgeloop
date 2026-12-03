@@ -18,7 +18,7 @@ body,
 
 body {
   font-family: var(--font-sans);
-  font-size: 0.875rem;
+  font-size: var(--text-base);
   line-height: 1.5;
   color: var(--text);
   background: var(--bg);
@@ -58,10 +58,19 @@ kbd,
 pre,
 .mono {
   font-family: var(--font-mono);
+  letter-spacing: 0;
+  font-feature-settings: normal;
+}
+
+/* Numbers that sit in columns or update live never jitter. */
+.num,
+time,
+.cost {
+  font-variant-numeric: tabular-nums;
 }
 
 ::selection {
-  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 :focus-visible {
@@ -85,6 +94,13 @@ pre,
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
+}
+
+hr {
+  height: 1px;
+  margin: 0;
+  background: var(--border);
+  border: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

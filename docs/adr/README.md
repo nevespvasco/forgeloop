@@ -23,3 +23,6 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0013](0013-scheduler-while-app-open.md) | Scheduler runs only while the app is open | Accepted |
 | [0014](0014-git-via-execfile-hardened.md) | Git through `execFile` with hardened flags | Accepted |
 | [0015](0015-renderer-mock-api.md) | Renderer developed against an in-memory mock API | Accepted |
+| [0016](0016-github-and-notion-integrations.md) | GitHub and Notion: opt-in, host-pinned, write only after confirmation | Accepted |
+| [0017](0017-run-start-guards-idempotency-and-daily-budget.md) | Run start guards: idempotency key and daily budget | Accepted |
+| [0018](0018-workflows-as-files-in-the-project.md) | Workflows as files in the project | Accepted |

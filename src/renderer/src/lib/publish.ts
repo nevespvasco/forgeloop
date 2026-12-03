@@ -1,0 +1,58 @@
+import type { IntegrationsSettings, PublishRequest, PublishTarget, WorkOrigin } from '@shared/domain'
+import { workItemLabel } from '@shared/work'
+import type { IconName } from '@/components/Icon'
+
+export interface PublishChoice {
+  id: string
+  label: string
+  icon: IconName
+  target: PublishTarget
+  /** Why the choice cannot be used yet; the menu shows it greyed out instead of hiding it. */
+  disabledReason?: string
+}
+
+/**
+ * Where a run's output can be sent. GitHub comments and Notion appends go back to the item the run
+ * started from; "new Notion page" works for any run once a parent page is chosen in Settings.
+ */
+export function publishChoices(origin: WorkOrigin | undefined, integrations: IntegrationsSettings | undefined): PublishChoice[] {
+  const github = integrations?.github
+  const notion = integrations?.notion
+  const choices: PublishChoice[] = []
+
+  if (origin?.ref.source === 'github') {
+    const { repo, number } = origin.ref
+    choices.push({
+      id: 'github-comment',
+      label: `Comment on ${workItemLabel(origin.ref)}`,
+      icon: 'send',
+      target: { kind: 'github-comment', repo, number },
+      ...(github?.enabled ? {} : { disabledReason: 'Turn on GitHub in Settings → Integrations first.' })
+    })
+  }
+  if (origin?.ref.source === 'notion') {
+    choices.push({
+      id: 'notion-append',
+      label: 'Append to the Notion page',
+      icon: 'send',
+      target: { kind: 'notion-append', pageId: origin.ref.pageId },
+      ...(notion?.enabled ? {} : { disabledReason: 'Turn on Notion in Settings → Integrations first.' })
+    })
+  }
+  choices.push({
+    id: 'notion-page',
+    label: 'Save as a new Notion page',
+    icon: 'file',
+    target: { kind: 'notion-page' },
+    ...(!notion?.enabled
+      ? { disabledReason: 'Turn on Notion in Settings → Integrations first.' }
+      : !notion.parentPageId
+        ? { disabledReason: 'Choose a parent page in Settings → Integrations first.' }
+        : {})
+  })
+  return choices
+}
+
+export function publishRequest(runId: string, target: PublishTarget, path?: string): PublishRequest {
+  return { runId, target, ...(path ? { path } : {}) }
+}

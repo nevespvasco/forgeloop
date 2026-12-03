@@ -1,10 +1,12 @@
 import { useMemo, useSyncExternalStore } from 'react'
 
 export type FactoryTab = 'run' | 'design' | 'context' | 'schedule'
-export type SettingsSection = 'providers' | 'general' | 'setup' | 'about'
+export type SettingsSection = 'providers' | 'integrations' | 'general' | 'setup' | 'about'
+export type WorkTab = 'inbox' | 'board'
 
 export type Route =
   | { page: 'factories' }
+  | { page: 'work'; tab?: WorkTab }
   | { page: 'factory'; id: string; tab: FactoryTab; runId?: string }
   /** `step` is a `StepRun.path` (or `input`) to scroll to and open, e.g. from a search hit. */
   | { page: 'history'; runId?: string; step?: string }
@@ -13,7 +15,8 @@ export type Route =
   | { page: 'settings'; section?: SettingsSection }
 
 const TABS: readonly FactoryTab[] = ['run', 'design', 'context', 'schedule']
-const SECTIONS: readonly SettingsSection[] = ['providers', 'general', 'setup', 'about']
+const SECTIONS: readonly SettingsSection[] = ['providers', 'integrations', 'general', 'setup', 'about']
+const WORK_TABS: readonly WorkTab[] = ['inbox', 'board']
 
 export function parseHash(hash: string): Route {
   const [, page, a, b, c] = hash.replace(/^#/, '').split('/').map(decodeURIComponent)
@@ -25,6 +28,10 @@ export function parseHash(hash: string): Route {
     }
     case 'history':
       return { page: 'history', ...(a ? { runId: a } : {}), ...(a && b ? { step: b } : {}) }
+    case 'work': {
+      const tab = WORK_TABS.find((t) => t === a)
+      return { page, ...(tab ? { tab } : {}) }
+    }
     case 'settings': {
       const section = SECTIONS.find((x) => x === a)
       return { page, ...(section ? { section } : {}) }
@@ -44,6 +51,8 @@ export function routePath(route: Route): string {
       return `/factory/${enc(route.id)}/${route.tab}${route.runId ? `/${enc(route.runId)}` : ''}`
     case 'history':
       return `/history${route.runId ? `/${enc(route.runId)}${route.step ? `/${enc(route.step)}` : ''}` : ''}`
+    case 'work':
+      return `/work${route.tab ? `/${route.tab}` : ''}`
     case 'settings':
       return `/settings${route.section ? `/${route.section}` : ''}`
     default:

@@ -21,7 +21,8 @@ const GROUPS: { title: string; items: { keys: string; label: string }[] }[] = [
       { keys: 'mod+2', label: 'History' },
       { keys: 'mod+3', label: 'Templates' },
       { keys: 'mod+4', label: 'Memory' },
-      { keys: 'mod+5', label: 'Settings' }
+      { keys: 'mod+5', label: 'Settings' },
+      { keys: 'mod+6', label: 'Work' }
     ]
   },
   {

@@ -196,7 +196,9 @@ export class RunStore {
       stepCount: run.stepRuns.length,
       failedStep: failed?.title,
       models,
-      ...(run.trigger ? { trigger: run.trigger } : {})
+      ...(run.trigger ? { trigger: run.trigger } : {}),
+      ...(run.origin ? { origin: run.origin } : {}),
+      ...(run.requestId ? { requestId: run.requestId } : {})
     }
   }
 

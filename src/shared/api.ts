@@ -15,10 +15,15 @@ import type {
   FileContent,
   GitStatus,
   FactoryTemplate,
+  IntegrationKind,
+  IntegrationStatus,
   MemoryEntry,
   ProviderConfig,
   ProviderTestResult,
   ProviderView,
+  PublishPreview,
+  PublishRequest,
+  PublishResult,
   Run,
   RunEvent,
   RunSearchHit,
@@ -26,7 +31,11 @@ import type {
   ScheduleInfo,
   Settings,
   Step,
-  TreeNode
+  TreeNode,
+  WorkItemDetail,
+  WorkItemRef,
+  WorkListing,
+  WorkSource
 } from './domain'
 
 export type ApprovalDecision =
@@ -43,6 +52,20 @@ export interface StartRunOptions {
   /** Override provider/model for the whole run (steps with explicit overrides still win). */
   providerId?: string
   model?: string
+  /** The GitHub / Notion item the run is about. Core fetches it: the renderer's copy of its text is never trusted. */
+  origin?: WorkItemRef
+  /** Idempotency key (`[\w.:-]`, max 100). A second start with the same key returns the run the first one created. */
+  requestId?: string
+}
+
+/** One `.factory/flows/*.flow.json` file found in a project folder. */
+export interface ProjectFlow {
+  /** Path relative to the project root. */
+  file: string
+  /** Present when the file is a valid workflow. */
+  name?: string
+  /** Present when it is not: says what is wrong and where. */
+  error?: string
 }
 
 export interface RunListFilter {
@@ -81,6 +104,12 @@ export interface FactoryApi {
     /** Imports from pasted JSON text. */
     importFromText(json: string): Promise<Factory>
     exportToText(id: string): Promise<string>
+    /** Writes the factory as `.factory/flows/<name>.flow.json` in its own project folder, so it can be committed with the code. */
+    exportToProject(id: string): Promise<{ file: string; created: boolean }>
+    /** Lists the workflow files committed in a project folder, each validated. */
+    listProjectFlows(projectPath: string): Promise<ProjectFlow[]>
+    /** Imports one of those files. Like every import it starts untrusted with its schedule off. */
+    importFromProject(projectPath: string, file: string): Promise<Factory>
   }
 
   templates: {
@@ -155,6 +184,27 @@ export interface FactoryApi {
 
   scheduler: {
     list(): Promise<ScheduleInfo[]>
+  }
+
+  /**
+   * GitHub and Notion. Everything here is opt-in (settings) and only talks to the hosts the user configured.
+   * Tokens go in through `setSecret` and never come back out.
+   */
+  integrations: {
+    /** Cheap, no network: which integrations are enabled and have a credential. */
+    status(): Promise<IntegrationStatus[]>
+    setSecret(kind: IntegrationKind, secret: string): Promise<IntegrationStatus>
+    clearSecret(kind: IntegrationKind): Promise<IntegrationStatus>
+    /** Calls the service once to verify the credential; fills `account` and any warnings. */
+    test(kind: IntegrationKind): Promise<IntegrationStatus>
+    /** "My work": assigned issues, review requests, authored pull requests, the Notion board. A failing source is reported, not thrown. */
+    listWork(options?: { sources?: WorkSource[] }): Promise<WorkListing>
+    /** One item with its description, comments and (pull requests) diff, plus the exact `{{item}}` text. */
+    getItem(ref: WorkItemRef): Promise<WorkItemDetail>
+    /** What would be sent for this run output, byte for byte. Sends nothing. */
+    previewPublish(request: PublishRequest): Promise<PublishPreview>
+    /** Sends it. `digest` must be the one from the preview the user confirmed; the body is re-derived from the stored run, never taken from the UI. */
+    publish(request: PublishRequest, digest: string): Promise<PublishResult>
   }
 
   settings: {
