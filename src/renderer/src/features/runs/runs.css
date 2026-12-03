@@ -1030,3 +1030,13 @@
   margin: 0;
   font-size: var(--text-sm);
 }
+
+/*
+ * A long answer is hundreds of blocks inside a scroller a few screens tall. Blocks outside the visible part skip
+ * layout and painting until they are scrolled near (the browser keeps their last measured height), so streaming into
+ * the bottom no longer re-lays out the whole document.
+ */
+.step-output__scroll .md > * {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3rem;
+}

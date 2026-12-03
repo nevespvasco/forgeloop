@@ -61,11 +61,15 @@ async function once() {
     const page = await app.firstWindow()
     await page.waitForSelector('#root .app', { timeout: 60_000 })
     const api = (method, ...args) => page.evaluate(([m, a]) => m.split('.').reduce((o, k) => o[k], window.factory)(...a), [method, args])
-    const ollama = (await api('providers.list')).find((p) => p.id === 'ollama')
+    // Hermetic: only the fake server may answer. Without this the app picks the first ready provider, which on a
+    // developer machine is the real `claude` CLI (a real, billed call that also makes the numbers meaningless).
+    const providers = await api('providers.list')
+    for (const p of providers) if (p.id !== 'ollama' && p.enabled) await api('providers.save', { ...p, enabled: false })
+    const ollama = providers.find((p) => p.id === 'ollama')
     await api('providers.save', { ...ollama, enabled: true, baseUrl: modelUrl, defaultModel: 'fake' })
     const created = await api('factories.createFromTemplate', 'pr-description', 'Stream bench')
     const steps = Array.from({ length: STEPS }, (_, i) => ({ ...created.steps[0], id: `s${i}`, title: `Step ${i + 1}`, kind: 'generate', prompt: 'write it' }))
-    const factory = await api('factories.save', { ...created, steps })
+    const factory = await api('factories.save', { ...created, providerId: 'ollama', model: 'fake', steps })
 
     const cdp = await page.context().newCDPSession(page)
     await cdp.send('Performance.enable')
@@ -86,6 +90,12 @@ async function once() {
       await new Promise((r) => setTimeout(r, 200))
     }
     const seconds = (Date.now() - t0) / 1000
+    const finished = await api('runs.get', runId)
+    const used = finished.stepRuns.filter((st) => st.kind === 'generate')
+    // Refuse to report numbers for a run the fake model did not produce.
+    if (finished.status !== 'succeeded' || used.length !== STEPS || used.some((st) => st.providerId !== 'ollama' || st.output.length < TEXT.length * 0.99)) {
+      throw new Error(`the run did not stream from the fake model (status ${finished.status}, providers ${used.map((st) => st.providerId)}, output sizes ${used.map((st) => st.output.length)})`)
+    }
     const after = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]))
     const cpu = (name) => (after[name] - before[name]) * 1000
     const m = await page.evaluate(() => ({ long: window.__bench.long, frames: window.__bench.frames, heap: performance.memory?.usedJSHeapSize ?? 0 }))
