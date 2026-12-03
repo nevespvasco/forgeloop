@@ -19,7 +19,9 @@ kinds that looked like repeats, and the default-provider select in General liste
   (or no known models, so its own default is assumed to suit any tier), 2 or 1 for the closest other tier it has.
   Claude keeps its table (CLI aliases, API ids). Any other provider is judged by `modelTier(name)`, a name heuristic
   (`mini`, `lite`, `haiku` fast; `opus`, `pro`, `ultra`, `max`, `o<n>` strong; the rest balanced) over its model list
-  and default model. No vendor id is hard-coded: ids change too often, and the user's own list is the source.
+  and default model, including the family words OpenAI and Google use for tiers (`astra`, `carbon`, `terra`, `luna`).
+  The shipped Codex, Gemini and OpenAI lists hold one current id per tier from each vendor's own model page; they
+  are suggestions (free text is always allowed), and the user's own list is what the recommender reads.
 * **Choice per kind**: highest score, then the app default provider, then a CLI before an API, then list order. One
   ready provider therefore takes every kind, and a non-Claude default no longer loses to the Claude CLI.
 * **Ready** means added, enabled and, for a keyed API, with a key stored.

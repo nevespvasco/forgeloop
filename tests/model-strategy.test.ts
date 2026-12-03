@@ -10,6 +10,7 @@ import {
   tierFit,
   type ProviderLike
 } from '../src/shared/model-strategy'
+import { PRESET_PROVIDERS } from '../src/core/providers/presets'
 import { ProviderRegistry } from '../src/core/providers/registry'
 import type { SecretStore } from '../src/core/store/secrets'
 import { ProviderStore, RunStore, SettingsStore } from '../src/core/store/stores'
@@ -110,6 +111,15 @@ describe('modelTier', () => {
     expect(modelTier('gpt-4.1')).toBe('balanced')
     expect(modelTier('gemini-3-flash')).toBe('balanced')
     expect(modelTier('qwen3:8b')).toBe('balanced')
+    // the family names on the current OpenAI and Gemini model pages
+    expect(modelTier('gpt-6.2-astra')).toBe('strong')
+    expect(modelTier('gpt-6.2-sol')).toBe('balanced')
+    expect(modelTier('gpt-6.1-terra')).toBe('fast')
+    expect(modelTier('gpt-6-luna')).toBe('fast')
+    expect(modelTier('gemini-4-carbon')).toBe('strong')
+    expect(modelTier('gemini-4-hydrogen')).toBe('balanced')
+    expect(modelTier('gemini-3.8-flash')).toBe('balanced')
+    expect(modelTier('gemini-3.5-flash-lite')).toBe('fast')
   })
 })
 
@@ -153,6 +163,14 @@ describe('recommendedKindModels', () => {
     expect(r.providers).toHaveLength(1)
     expect(everyRoleOn(recommendedKindModels([ollama]), 'ollama')).toBe(true)
     expect(recommendedKindModels([ollama]).mapping.document).toEqual({ providerId: 'ollama', model: 'qwen3:8b' })
+  })
+
+  it('maps each shipped Codex, Gemini and OpenAI list onto the three tiers', () => {
+    const shipped = (id: string): ProviderLike => ({ ...PRESET_PROVIDERS.find((p) => p.id === id)!, added: true, enabled: true, hasSecret: true })
+    const pick = (id: string) => recommendedKindModels([shipped(id)]).mapping
+    expect(pick('codex-cli')).toMatchObject({ plan: { model: 'gpt-6.2-astra' }, review: { model: 'gpt-6.2-astra' }, generate: { model: 'gpt-6.2-sol' }, document: { model: 'gpt-6.1-terra' } })
+    expect(pick('openai')).toMatchObject({ plan: { model: 'gpt-6.2-astra' }, generate: { model: 'gpt-6.2-sol' }, document: { model: 'gpt-6.1-terra' } })
+    expect(pick('gemini-cli')).toMatchObject({ plan: { model: 'gemini-3.1-pro-preview' }, generate: { model: 'gemini-3.8-flash' }, document: { model: 'gemini-3.5-flash-lite' } })
   })
 
   it('picks the model of the right tier from a provider that lists several', () => {

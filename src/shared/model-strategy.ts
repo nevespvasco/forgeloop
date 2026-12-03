@@ -190,12 +190,14 @@ const TIER_ORDER: readonly ModelTier[] = ['strong', 'balanced', 'fast']
 /**
  * Which tier a model id belongs to, judged by its name alone: `mini`, `lite`, `haiku` and the like are fast; `opus`, `pro`,
  * `ultra`, `max` and reasoning ids such as `o3` are strong; everything else (`sonnet`, `flash`, a plain `gpt-4.1`, a local
- * model) is balanced. A name heuristic, not a catalogue: it never invents ids and keeps working as vendors rename models.
+ * model) is balanced. The family words OpenAI and Google now use for their tiers are read too (`astra`, `carbon` strong;
+ * `terra`, `luna` fast; `sol`, `hydrogen` fall through to balanced). A name heuristic, not a catalogue: it keeps working
+ * as vendors rename models, and an id it misreads is still editable in the row.
  */
 export function modelTier(model: string): ModelTier {
   const id = model.toLowerCase()
-  if (/(^|[^a-z])(mini|nano|lite|haiku|small|tiny|instant)([^a-z]|$)/.test(id)) return 'fast'
-  if (/(^|[^a-z])(opus|pro|ultra|large|max)([^a-z]|$)|(^|[^a-z0-9])o\d/.test(id)) return 'strong'
+  if (/(^|[^a-z])(mini|nano|lite|haiku|small|tiny|instant|terra|luna)([^a-z]|$)/.test(id)) return 'fast'
+  if (/(^|[^a-z])(opus|pro|ultra|large|max|astra|carbon)([^a-z]|$)|(^|[^a-z0-9])o\d/.test(id)) return 'strong'
   return 'balanced'
 }
 
