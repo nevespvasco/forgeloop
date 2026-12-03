@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { lstat, realpath } from 'node:fs/promises'
 import { delimiter, join, sep } from 'node:path'
-import type { GitStatus } from '@shared/domain'
+import type { GitBranches, GitPullResult, GitStatus } from '@shared/domain'
 import { isSafeRelativePath } from '@shared/paths'
 import { AppError } from './errors'
 import { searchPath } from './providers/executable'
@@ -271,8 +271,14 @@ export function remoteRepoOf(url: string, allowLocal = false): string | null {
   return allowLocal && text.startsWith('/') ? lastTwo(text) : null
 }
 
-/** Repository config that makes git run a program on push. Refused: a cloned repository could carry it. */
-const HOSTILE_PUSH_CONFIG = /^(core\.sshcommand|core\.gitproxy|credential\.(?:.*\.)?helper|remote\.[^\s]*\.(?:receivepack|uploadpack|proxy|vcs))\s/im
+async function refuseHostileRemoteConfig(root: string, verb: 'push' | 'fetch'): Promise<void> {
+  const hostile = await run(root, ['config', '--local', '--get-regexp', '.'])
+  if (hostile.code === 0 && HOSTILE_REMOTE_CONFIG.test(hostile.stdout))
+    throw new AppError(`This repository's own git configuration would run a program during a ${verb} (core.sshCommand, a credential helper or a proxy command). Use a terminal for this instead.`, 'invalid')
+}
+
+/** Repository config that makes git run a program when it talks to a remote. Refused: a cloned repository could carry it. */
+const HOSTILE_REMOTE_CONFIG = /^(core\.sshcommand|core\.gitproxy|credential\.(?:.*\.)?helper|remote\.[^\s]*\.(?:receivepack|uploadpack|proxy|vcs))\s/im
 
 export interface PushInput {
   projectPath: string
@@ -299,9 +305,7 @@ export async function gitPush(input: PushInput): Promise<{ remote: string; branc
   if (current !== branch)
     throw new AppError(`The project is on "${current || 'no branch'}", but the pull request branch is "${branch}". Switch to it first.`, 'invalid')
 
-  const hostile = await run(root, ['config', '--local', '--get-regexp', '.'])
-  if (hostile.code === 0 && HOSTILE_PUSH_CONFIG.test(hostile.stdout))
-    throw new AppError('This repository\'s own git configuration would run a program during a push (core.sshCommand, a credential helper or a proxy command). Push from a terminal instead.', 'invalid')
+  await refuseHostileRemoteConfig(root, 'push')
 
   const names = (await run(root, ['remote'])).stdout.split('\n').map((n) => n.trim()).filter((n) => /^[A-Za-z0-9._][A-Za-z0-9._-]{0,99}$/.test(n))
   let remote: string | undefined
@@ -327,4 +331,124 @@ export async function gitPush(input: PushInput): Promise<{ remote: string; branc
     throw new AppError(`Push failed${detail ? `: ${detail}` : ''}`, 'invalid')
   }
   return { remote, branch, sha: firstLine((await run(root, ['rev-parse', 'HEAD'])).stdout) }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Fetch and pull (ADR-0032)                                                  */
+/* -------------------------------------------------------------------------- */
+
+const REMOTE_NAME = /^[A-Za-z0-9._][A-Za-z0-9._-]{0,99}$/
+
+/** The same transport rules as a push: https and ssh only, nothing a helper or the local disk could answer. */
+const FETCH_PROTOCOLS = ['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always', '-c', 'protocol.ssh.allow=always']
+const protocolFlags = (allowLocal?: boolean): string[] => [...FETCH_PROTOCOLS, '-c', `protocol.file.allow=${allowLocal ? 'always' : 'never'}`]
+
+/** The project's remotes that a fetch may talk to: a plain name and an https or ssh URL. */
+async function usableRemotes(root: string, allowLocal?: boolean): Promise<{ name: string; repo: string; url: string }[]> {
+  const names = (await run(root, ['remote'])).stdout.split('\n').map((n) => n.trim()).filter((n) => REMOTE_NAME.test(n))
+  const found: { name: string; repo: string; url: string }[] = []
+  for (const name of names) {
+    const url = firstLine((await run(root, ['remote', 'get-url', '--', name])).stdout)
+    const repo = remoteRepoOf(url, allowLocal)
+    if (repo) found.push({ name, repo, url })
+  }
+  return found
+}
+
+/** Remote-tracking branches of the usable remotes, from local refs only (no network). */
+export async function gitBranches(projectPath: string, allowLocalRemote?: boolean): Promise<GitBranches> {
+  const root = await projectRoot(projectPath)
+  if (!(await isRepo(root))) return { isRepo: false, remotes: [], branches: [] }
+  const current = firstLine((await run(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).stdout) || undefined
+  const upstream = firstLine((await run(root, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'])).stdout) || undefined
+  const remotes = await usableRemotes(root, allowLocalRemote)
+  const refs = (await run(root, ['for-each-ref', '--format=%(refname)', 'refs/remotes'])).stdout.split('\n').map((l) => l.trim()).filter(Boolean)
+  const branches: GitBranches['branches'] = []
+  for (const ref of refs) {
+    const rest = ref.slice('refs/remotes/'.length)
+    const remote = remotes.find((r) => rest.startsWith(`${r.name}/`))
+    const branch = remote ? rest.slice(remote.name.length + 1) : ''
+    if (remote && branch && branch !== 'HEAD') branches.push({ remote: remote.name, branch })
+  }
+  branches.sort((a, b) => a.remote.localeCompare(b.remote) || a.branch.localeCompare(b.branch))
+  return { isRepo: true, ...(current ? { current } : {}), ...(upstream ? { upstream } : {}), remotes: remotes.map(({ name, repo }) => ({ name, repo })), branches }
+}
+
+/**
+ * Updates the remote-tracking branches of one of the project's remotes. The remote is validated against the project's own
+ * remotes (a name from the caller, never a URL), and the fetch runs against that remote's URL with a fixed refspec: git
+ * applies a remote's configured refspecs to the refs it fetches by name, so a repository's own `remote.<name>.fetch` could
+ * otherwise rewrite local branches. Nothing in the working tree changes.
+ */
+async function fetchRemote(root: string, rawRemote: string, allowLocal?: boolean): Promise<string> {
+  const remote = typeof rawRemote === 'string' ? rawRemote.trim() : ''
+  if (!REMOTE_NAME.test(remote)) throw new AppError('That is not a valid remote name.', 'invalid')
+  const known = (await usableRemotes(root, allowLocal)).find((r) => r.name === remote)
+  if (!known)
+    throw new AppError(`"${remote}" is not a git remote of this project that Forgeloop can fetch from (https or ssh only).`, 'invalid')
+  await refuseHostileRemoteConfig(root, 'fetch')
+  const fetched = await run(
+    root,
+    [...protocolFlags(allowLocal), 'fetch', '--prune', '--no-tags', '--no-recurse-submodules', '--', known.url, `+refs/heads/*:refs/remotes/${remote}/*`],
+    1024 * 1024,
+    PUSH_TIMEOUT_MS
+  )
+  if (fetched.code !== 0) throw failure(fetched, `Could not fetch from "${remote}"`)
+  return remote
+}
+
+export interface FetchInput {
+  projectPath: string
+  remote: string
+  /** Tests only: accept local paths and `file:` URLs as remotes. */
+  allowLocalRemote?: boolean
+}
+
+/** User-triggered fetch of one remote, so branches pushed since appear in the list. Returns the refreshed branch list. */
+export async function gitFetch(input: FetchInput): Promise<GitBranches> {
+  const root = await projectRoot(input.projectPath)
+  if (!(await isRepo(root))) throw new AppError('This folder is not a git repository.', 'invalid')
+  await fetchRemote(root, input.remote, input.allowLocalRemote)
+  return gitBranches(input.projectPath, input.allowLocalRemote)
+}
+
+export interface PullInput extends FetchInput {
+  /** A branch of that remote, such as `develop`. */
+  branch: string
+}
+
+/**
+ * Brings the checked-out branch up to date with `<remote>/<branch>`: fetch, then fast-forward only. It never creates a
+ * merge commit, never rebases and never discards anything: it refuses a detached HEAD and tracked local changes, and
+ * when the branches have diverged it stops and leaves the branch where it was. No git hook runs.
+ */
+export async function gitPull(input: PullInput): Promise<GitPullResult> {
+  const root = await projectRoot(input.projectPath)
+  if (!(await isRepo(root))) throw new AppError('This folder is not a git repository.', 'invalid')
+  const branch = await validBranchName(root, input.branch)
+  const current = firstLine((await run(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).stdout)
+  if (!current) throw new AppError('The project is not on a branch (detached HEAD). Switch to a branch first.', 'invalid')
+  if (!(await hasHead(root))) throw new AppError('This repository has no commits yet.', 'invalid')
+  const dirty = await run(root, ['status', '--porcelain=v1', '--untracked-files=no'])
+  if (dirty.stdout.trim()) throw new AppError('You have uncommitted changes to tracked files. Commit or stash them first, so nothing is overwritten.', 'invalid')
+
+  const remote = await fetchRemote(root, input.remote, input.allowLocalRemote)
+  const target = `refs/remotes/${remote}/${branch}`
+  if ((await run(root, ['rev-parse', '--verify', '--quiet', `${target}^{commit}`])).code !== 0)
+    throw new AppError(`"${remote}" has no branch "${branch}".`, 'invalid')
+
+  const short = async (rev: string): Promise<string> => firstLine((await run(root, ['rev-parse', '--short', rev])).stdout)
+  const before = await short('HEAD')
+  if ((await run(root, ['merge-base', '--is-ancestor', target, 'HEAD'])).code === 0)
+    return { remote, branch, before, after: before, commits: 0, files: 0 }
+  if ((await run(root, ['merge-base', '--is-ancestor', 'HEAD', target])).code !== 0)
+    throw new AppError(`"${current}" and ${remote}/${branch} have diverged, so they cannot be fast-forwarded. Nothing was changed; merge or rebase in a terminal.`, 'invalid')
+
+  const beforeFull = firstLine((await run(root, ['rev-parse', 'HEAD'])).stdout)
+  const merged = await run(root, ['-c', 'core.hooksPath=/dev/null', 'merge', '--ff-only', '--no-edit', '--quiet', target])
+  if (merged.code !== 0) throw failure(merged, `Could not update "${current}" from ${remote}/${branch}`)
+  const afterFull = firstLine((await run(root, ['rev-parse', 'HEAD'])).stdout)
+  const commits = Number(firstLine((await run(root, ['rev-list', '--count', `${beforeFull}..${afterFull}`])).stdout)) || 0
+  const changed = (await run(root, ['diff', '--name-only', '-z', beforeFull, afterFull])).stdout.split('\0').filter(Boolean).length
+  return { remote, branch, before, after: await short('HEAD'), commits, files: changed }
 }

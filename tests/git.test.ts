@@ -1,26 +1,10 @@
-import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { chmod, mkdir, readFile, symlink, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { buildDiffBlock, gitCommit, gitCreateBranch, gitDiff, gitStatus, gitVersion } from '../src/core/git'
+import { git, hasGit } from './git-helpers'
 import { tempDir } from './helpers'
-
-const hasGit = (() => {
-  try {
-    execFileSync('git', ['--version'], { stdio: 'ignore' })
-    return true
-  } catch {
-    return false
-  }
-})()
-
-const git = (cwd: string, ...args: string[]) =>
-  execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], {
-    cwd,
-    encoding: 'utf8',
-    env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' }
-  }).trim()
 
 async function repo(options: { commit?: boolean } = { commit: true }): Promise<string> {
   const dir = await tempDir('aif-git-')

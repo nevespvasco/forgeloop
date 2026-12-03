@@ -733,6 +733,28 @@ export interface ContextPreview {
   sensitive?: string[]
 }
 
+/** The project's remotes and their remote-tracking branches, from local refs. */
+export interface GitBranches {
+  isRepo: boolean
+  /** The checked-out branch; absent when HEAD is detached. */
+  current?: string
+  /** What the current branch tracks, such as `origin/main`. */
+  upstream?: string
+  /** Remotes a fetch may use (https or ssh), with the `owner/name` their URL points at. */
+  remotes: { name: string; repo: string }[]
+  branches: { remote: string; branch: string }[]
+}
+
+export interface GitPullResult {
+  remote: string
+  branch: string
+  /** Short hashes of HEAD before and after. Equal when the branch was already up to date. */
+  before: string
+  after: string
+  commits: number
+  files: number
+}
+
 export interface GitStatus {
   isRepo: boolean
   branch?: string

@@ -66,7 +66,7 @@ export function ContextTab({ draft }: { draft: FactoryDraft }) {
             </div>
           </section>
 
-          {projectPath ? <GitPanel projectPath={projectPath} revision={revision} /> : null}
+          {projectPath ? <GitPanel projectPath={projectPath} revision={revision} onChanged={refresh} /> : null}
 
           <section className="card" aria-labelledby="rules-heading">
             <h2 id="rules-heading" className="design__heading">What goes into <code>{'{{files}}'}</code></h2>

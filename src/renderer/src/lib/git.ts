@@ -1,4 +1,4 @@
-import type { RunEvent } from '@shared/domain'
+import type { GitBranches, RunEvent } from '@shared/domain'
 
 /** Commit message prefilled from the run's task: its first non-empty line, kept short. */
 export function defaultCommitMessage(input: string, max = 72): string {
@@ -48,4 +48,27 @@ export function needsPush(events: readonly RunEvent[]): { committed: boolean; pu
     } else if (event.type === 'git.pushed') pushed = event
   }
   return { committed, ...(pushed ? { pushed } : {}) }
+}
+
+export interface PullTarget {
+  /** `origin/develop`, as the user knows it. */
+  value: string
+  remote: string
+  branch: string
+}
+
+/** The remote branches a pull can take, listed as `remote/branch`. */
+export function pullTargets(data: Pick<GitBranches, 'branches'>): PullTarget[] {
+  return data.branches.map(({ remote, branch }) => ({ value: `${remote}/${branch}`, remote, branch }))
+}
+
+/** What the dialog starts on: the branch the current one tracks, else the first one listed. */
+export function defaultPullTarget(data: Pick<GitBranches, 'upstream'>, targets: readonly PullTarget[]): PullTarget | undefined {
+  return targets.find((t) => t.value === data.upstream) ?? targets[0]
+}
+
+/** One line for the toast after a pull. */
+export function describePull(result: { branch: string; remote: string; commits: number; files: number }): string {
+  if (result.commits === 0) return `Already up to date with ${result.remote}/${result.branch}.`
+  return `${result.commits} ${result.commits === 1 ? 'commit' : 'commits'}, ${result.files} ${result.files === 1 ? 'file' : 'files'} from ${result.remote}/${result.branch}.`
 }

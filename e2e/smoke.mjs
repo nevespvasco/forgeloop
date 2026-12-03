@@ -166,6 +166,24 @@ try {
   if (!read.exists || !read.content.includes('greet')) throw new Error('readFile failed')
   log(`git status/commit/readFile ok (${commit.sha})`)
 
+  // 6a''. Branches and pull over the bridge (ADR-0032): local refs only, and a remote that is not https or ssh is refused.
+  const branches = await api('git.branches', project)
+  if (!branches.isRepo || !branches.current || branches.remotes.length || branches.branches.length) throw new Error(`git.branches: ${JSON.stringify(branches)}`)
+  const refuses = async (method, ...args) => {
+    try {
+      await api(method, ...args)
+    } catch (error) {
+      return String(error?.message ?? error)
+    }
+    throw new Error(`${method} should have been refused`)
+  }
+  if (!/not a git remote/.test(await refuses('git.fetch', project, 'origin'))) throw new Error('git.fetch accepted an unknown remote')
+  if (!/valid remote name/.test(await refuses('git.pull', { projectPath: project, remote: '--upload-pack=x', branch: 'main' }))) throw new Error('git.pull accepted an option as the remote')
+  git('remote', 'add', 'local', project)
+  if (!/https or ssh only/.test(await refuses('git.fetch', project, 'local'))) throw new Error('git.fetch accepted a local path as a remote')
+  git('remote', 'remove', 'local')
+  log('git branches listed from local refs; fetch and pull refuse unknown and local remotes')
+
   // 6a'. Context ignore defaults (ADR-0030): credential files are skipped, a factory can switch that off, and the preview says so.
   await writeFile(join(project, '.env'), 'TOKEN=e2e-secret\n')
   await mkdir(join(project, 'vendor'), { recursive: true })

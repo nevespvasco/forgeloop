@@ -278,6 +278,13 @@ tracked file deleted from disk is allowed so deletions can be committed). `commi
 runs the repository's own hooks, as a normal `git commit` would. With a `runId` a `git.committed` event is
 appended to that run's audit trail. Untracked files are listed by `status` but are not part of `diff` / `{{diff}}`.
 
+`branches` lists the project's https/ssh remotes and their remote-tracking branches from local refs. `fetch` and `pull`
+([ADR-0032](adr/0032-pulling-from-a-git-remote.md)) are the only network calls git makes besides a confirmed push, and
+only when the user presses a button: the caller names one of the project's remotes (never a URL), the fetch runs against
+that remote's URL with a fixed refspec, the push protocol rules and hostile-config refusal apply, and `pull` then
+fast-forwards with `merge --ff-only` and no hooks. It refuses a detached HEAD, tracked local changes, and (in
+`app-services`) a folder a run in flight uses; diverged branches stop it with nothing changed.
+
 ### Run search
 
 `runs.search(query)` is a case-insensitive substring search (not a regex) over run inputs, step prompts and

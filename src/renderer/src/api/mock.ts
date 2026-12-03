@@ -1,6 +1,6 @@
 import type { FactoryApi } from '@shared/api'
 import { SCHEMA_VERSION, WORKFLOW_FORMAT, newId, priceFor } from '@shared/domain-helpers'
-import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DoctorCheck, type Factory, type FactoryTemplate, type FileContent, type GitStatus, type IntegrationKind, type IntegrationStatus, type KindModels, type ModelChoice, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
+import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DoctorCheck, type Factory, type FactoryTemplate, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type KindModels, type ModelChoice, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
 import { contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { workItemKey } from '@shared/work'
 import { ESTIMATE_SAMPLE, checkDailyLimits, estimateNextRun, plannedProviders, spendReport, type SpendForecast, type SpendReport } from '@shared/spend'
@@ -125,7 +125,14 @@ export function createMockApi(): FactoryApi {
   const appliedFiles = new Set<string>()
   const fileContents = new Map<string, string>()
   const gitDisabled = new URLSearchParams(window.location.search).get('git') === 'none'
-  const git = { branch: 'main', head: '3f9a2c1', branches: new Set(['main', 'develop']), changes: MOCK_GIT_CHANGES.map((c) => ({ ...c })) }
+  const git = {
+    branch: 'main',
+    head: '3f9a2c1',
+    branches: new Set(['main', 'develop']),
+    changes: MOCK_GIT_CHANGES.map((c) => ({ ...c })),
+    /** Remote-tracking branches of `origin`; a fetch adds one. */
+    remote: new Set(['main', 'develop', 'feature/login'])
+  }
 
   const treeFiles = (ignored?: IgnoreMatcher): string[] =>
     flattenTree(pruneTree(mockTree(MOCK_PROJECT_PATH), ignored))
@@ -244,6 +251,17 @@ export function createMockApi(): FactoryApi {
 
   const repoStatus = (): GitStatus =>
     gitDisabled ? { isRepo: false, changes: [] } : { isRepo: true, branch: git.branch, head: git.head, changes: git.changes.map((c) => ({ ...c })), ahead: 1, behind: 0 }
+
+  const mockBranches = (): GitBranches =>
+    gitDisabled
+      ? { isRepo: false, remotes: [], branches: [] }
+      : {
+          isRepo: true,
+          current: git.branch,
+          upstream: 'origin/main',
+          remotes: [{ name: 'origin', repo: 'acme/api' }],
+          branches: [...git.remote].sort((a, b) => a.localeCompare(b)).map((branch) => ({ remote: 'origin', branch }))
+        }
 
   const readMockFile = (file: string): FileContent => {
     if (MOCK_BINARY_FILES.has(file)) return { exists: true, binary: true }
@@ -766,6 +784,24 @@ export function createMockApi(): FactoryApi {
         git.branches.add(name.trim())
         git.branch = name.trim()
         return latency(repoStatus(), 300)
+      },
+      branches: () => latency(mockBranches(), 120),
+      fetch: (_projectPath, remote) => {
+        if (gitDisabled) return Promise.reject(new Error('This folder is not a git repository.'))
+        if (remote !== 'origin') return Promise.reject(new Error(`"${remote}" is not a git remote of this project that Forgeloop can fetch from (https or ssh only).`))
+        git.remote.add('release/1.0')
+        return latency(mockBranches(), 900)
+      },
+      pull: ({ remote, branch }) => {
+        if (gitDisabled) return Promise.reject(new Error('This folder is not a git repository.'))
+        if (remote !== 'origin' || !git.remote.has(branch)) return Promise.reject(new Error(`"${remote}" has no branch "${branch}".`))
+        if (git.changes.some((c) => c.code !== '??'))
+          return Promise.reject(new Error('You have uncommitted changes to tracked files. Commit or stash them first, so nothing is overwritten.'))
+        if (branch === 'develop')
+          return Promise.reject(new Error(`"${git.branch}" and ${remote}/${branch} have diverged, so they cannot be fast-forwarded. Nothing was changed; merge or rebase in a terminal.`))
+        const before = git.head
+        git.head = randomSha()
+        return latency({ remote, branch, before, after: git.head, commits: 3, files: 5 }, 1100)
       },
       commit: ({ message, files, runId }) => {
         if (gitDisabled) return Promise.reject(new Error('This folder is not a git repository.'))

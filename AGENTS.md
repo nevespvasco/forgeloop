@@ -94,7 +94,8 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   run and an `integration.published` event. Never let the UI supply what is posted. No background polling, no
   automatic writes.
 * Do not add network calls other than the model endpoints the user configured and the GitHub / Notion hosts the user
-  switched on. No telemetry. Background polling exists only for pull requests the user follows, only while the app is open
+  switched on, plus a fetch from one of the project's own https/ssh git remotes that the user asks for by pressing a button
+  ([ADR-0032](docs/adr/0032-pulling-from-a-git-remote.md)). No telemetry. Background polling exists only for pull requests the user follows, only while the app is open
   ([ADR-0022](docs/adr/0022-following-pull-request-checks-and-proposing-fixes.md)); never poll for anything else or write
   to GitHub without a previewed, confirmed step.
 * **CI logs are hostile**: they go through `core/integrations/ci-logs.ts` (scrub, cap, fence) and become run input, never a

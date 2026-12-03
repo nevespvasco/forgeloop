@@ -15,6 +15,11 @@ All notable changes to this project are documented here. The format follows
   can be added as an include pattern. A refresh button re-reads the tree, the inspector and git status, and they also refresh
   when you come back to the window. Files and folders the context ignores can be shown greyed with the rule that ignores
   them and a **Stop ignoring** action.
+- **Pull a branch from the Git panel.** **Pull…** on the Context tab lists the remote branches (from local refs), can refresh
+  them from the remote on request, and fast-forwards the current branch to the one you pick, such as `origin/develop`. It
+  never merges, rebases or discards anything: it refuses a detached HEAD, tracked local changes and a folder a run is using,
+  and stops with nothing changed when the branches have diverged. Only https and ssh remotes are used, no git hook runs,
+  and nothing happens unless you press the button ([ADR-0032](docs/adr/0032-pulling-from-a-git-remote.md)).
 
 ### Security
 - **Credential files are ignored by default**: `.env` and `.env.*` (not `.env.example`), `.npmrc`, `.netrc`, `*.pem`,

@@ -1,3 +1,4 @@
+import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { BreakdownRequest, FactoryApi, RunListFilter } from '@shared/api'
@@ -21,7 +22,7 @@ import { createCiService, type CiService } from './integrations/ci-service'
 import { createIntegrationService, normalizeIntegrationSettings } from './integrations/service'
 import { RunManager } from './engine/run-manager'
 import { runCommand } from './exec'
-import { buildDiffBlock, gitCommit, gitCreateBranch, gitDiff, gitStatus, gitVersion } from './git'
+import { buildDiffBlock, gitBranches, gitCommit, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
 import { buildMemoryBlock } from './memory'
 import { breakdownGoal } from './planner'
 import { exportFactory, importFactory, scrubStepProviders } from './portability'
@@ -465,6 +466,17 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       status: (projectPath) => gitStatus(projectPath),
       diff: (projectPath, file) => gitDiff(projectPath, file),
       createBranch: (projectPath, name) => gitCreateBranch(projectPath, name),
+      branches: (projectPath) => gitBranches(projectPath),
+      fetch: (projectPath, remote) => gitFetch({ projectPath, remote }),
+      async pull({ projectPath, remote, branch }) {
+        // A run reads and writes this folder; changing files under it would corrupt its context and its artifacts.
+        const resolve = (path: string): Promise<string> => realpath(path).catch(() => path)
+        const target = await resolve(projectPath)
+        if ((await Promise.all(manager.activeProjectPaths().map(resolve))).includes(target))
+          throw new AppError('A run is using this folder. Wait for it to finish or cancel it, then pull.', 'invalid')
+        // Only these three fields cross from the renderer: never the test-only `allowLocalRemote`.
+        return gitPull({ projectPath, remote, branch })
+      },
       async commit({ projectPath, message, files, runId }) {
         // Check the run first so a bad id cannot leave a commit without its audit entry.
         if (runId && !(await runs.get(runId))) throw new AppError('Run not found.', 'not-found')

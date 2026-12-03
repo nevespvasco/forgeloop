@@ -14,6 +14,8 @@ import type {
   DoctorCheck,
   Factory,
   FileContent,
+  GitBranches,
+  GitPullResult,
   GitStatus,
   FactoryTemplate,
   CiWatchView,
@@ -208,6 +210,15 @@ export interface FactoryApi {
     createBranch(projectPath: string, name: string): Promise<GitStatus>
     /** Stages exactly `files` and commits them. Records `git.committed` on the run when `runId` is given. */
     commit(options: { projectPath: string; message: string; files: string[]; runId?: string }): Promise<{ sha: string }>
+    /** The project's remotes and remote-tracking branches. Local refs only: no network. */
+    branches(projectPath: string): Promise<GitBranches>
+    /** Fetches one of the project's remotes so newly pushed branches appear (a network call; the user asks for it). Returns the refreshed list. */
+    fetch(projectPath: string, remote: string): Promise<GitBranches>
+    /**
+     * Fetches `remote` and fast-forwards the checked-out branch to `<remote>/<branch>` (ADR-0032). Refused with tracked local
+     * changes, on a detached HEAD, while a run uses the folder, and when the branches have diverged.
+     */
+    pull(options: { projectPath: string; remote: string; branch: string }): Promise<GitPullResult>
   }
 
   scheduler: {

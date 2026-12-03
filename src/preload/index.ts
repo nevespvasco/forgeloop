@@ -83,7 +83,10 @@ const api: FactoryApi = {
     status: (projectPath) => call('git.status', projectPath),
     diff: (projectPath, file) => call('git.diff', projectPath, file),
     createBranch: (projectPath, name) => call('git.createBranch', projectPath, name),
-    commit: (options) => call('git.commit', options)
+    commit: (options) => call('git.commit', options),
+    branches: (projectPath) => call('git.branches', projectPath),
+    fetch: (projectPath, remote) => call('git.fetch', projectPath, remote),
+    pull: (options) => call('git.pull', options)
   },
   scheduler: { list: () => call('scheduler.list') },
   spend: {

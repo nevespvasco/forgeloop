@@ -9,9 +9,10 @@ import { Modal } from '@/components/Modal'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
 import { pluralize } from '@/lib/format'
-import { describeChange } from '@/lib/git'
+import { describeChange, describePull } from '@/lib/git'
 import { useAsync } from '@/lib/hooks'
 import { toast } from '@/state/toasts'
+import { PullDialog } from './PullDialog'
 
 function NewBranchDialog({ projectPath, open, onClose, onCreated }: { projectPath: string; open: boolean; onClose(): void; onCreated(branch: string): void }) {
   const [name, setName] = useState('')
@@ -91,10 +92,11 @@ function NewBranchDialog({ projectPath, open, onClose, onCreated }: { projectPat
 }
 
 /** Compact view of the project's git state: branch, HEAD, changed files, and a new-branch action. */
-export function GitPanel({ projectPath, revision = 0 }: { projectPath: string; revision?: number }) {
+export function GitPanel({ projectPath, revision = 0, onChanged }: { projectPath: string; revision?: number; onChanged?(): void }) {
   const { data: status, error, loading, reload } = useAsync(() => api.git.status(projectPath), [projectPath, revision])
   const [showChanges, setShowChanges] = useState(false)
   const [branchOpen, setBranchOpen] = useState(false)
+  const [pullOpen, setPullOpen] = useState(false)
   const listId = 'git-changes'
 
   return (
@@ -147,8 +149,23 @@ export function GitPanel({ projectPath, revision = 0 }: { projectPath: string; r
           ) : null}
           <div className="row">
             <Button size="sm" icon="plus" onClick={() => setBranchOpen(true)}>New branch…</Button>
+            <Button size="sm" icon="download" onClick={() => setPullOpen(true)}>Pull…</Button>
           </div>
         </div>
+      ) : null}
+
+      {pullOpen ? (
+        <PullDialog
+          projectPath={projectPath}
+          onClose={() => setPullOpen(false)}
+          onPulled={(result) => {
+            setPullOpen(false)
+            toast.success(result.commits === 0 ? 'Already up to date' : `Updated ${result.before}..${result.after}`, describePull(result))
+            reload()
+            // The files under the folder changed: the tree, search and inspector re-read them.
+            onChanged?.()
+          }}
+        />
       ) : null}
 
       <NewBranchDialog

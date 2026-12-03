@@ -208,6 +208,11 @@ export class RunManager {
     return [...this.active.values()].map((a) => ({ ...RunStore.summarize(a.run), usage: { ...a.run.usage } }))
   }
 
+  /** The project folders of the runs in flight (as frozen on each run), so a pull can refuse to change files under one. */
+  activeProjectPaths(): string[] {
+    return [...this.active.values()].flatMap((a) => (a.run.factory.context.projectPath ? [a.run.factory.context.projectPath] : []))
+  }
+
   isActive(runId: string): boolean {
     return this.active.has(runId)
   }
