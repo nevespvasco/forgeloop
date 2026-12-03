@@ -283,6 +283,31 @@ try {
   await api('factories.delete', strategic.id) // keeps the sidebar's recent list as the later steps expect
   log('model strategy: Settings and factory kind mappings, single model, frozen on the run, shown in the UI')
 
+  // 6f3. Daily limits (ADR-0028): today's use per provider, a forecast from the factory's history, the Run tab warning,
+  // and the refusal once a provider's limit is used up. Token limits, so it holds whether or not the provider is priced.
+  const limited = await saveFactory('E2E limits', [llm('gen', 'Make code')])
+  const limitedRun = await finish((await api('runs.start', { factoryId: limited.id, input: 'l' })).runId)
+  if (limitedRun.status !== 'succeeded') throw new Error(`limits run: ${limitedRun.status} ${limitedRun.error ?? ''}`)
+  const perRun = limitedRun.usage.inputTokens + limitedRun.usage.outputTokens
+  const spentToday = await api('spend.today')
+  const ollamaToday = spentToday.providers.find((p) => p.providerId === 'ollama')
+  if (!ollamaToday || ollamaToday.tokens < perRun || spentToday.all.tokens < ollamaToday.tokens) throw new Error(`spend.today: ${JSON.stringify(spentToday)}`)
+  const ollamaConfig = (await api('providers.list')).find((p) => p.id === 'ollama')
+  const { hasSecret: _hasSecret, ...ollamaPlain } = ollamaConfig
+  await api('providers.save', { ...ollamaPlain, dailyMaxTokens: ollamaToday.tokens + Math.ceil(perRun / 2) })
+  const forecast = await api('spend.forecast', { factoryId: limited.id })
+  if (forecast.estimate.sampleSize < 1 || !forecast.check.warnings.some((w) => w.providerId === 'ollama' && w.measure === 'tokens' && w.level === 'will-exceed'))
+    throw new Error(`forecast: ${JSON.stringify(forecast)}`)
+  await page.evaluate((id) => (location.hash = `#/factory/${id}/run`), limited.id)
+  await page.locator('[data-spend-notice="warning"]').waitFor({ timeout: 5000 })
+  await shot('09c-daily-limit-warning')
+  await api('providers.save', { ...ollamaPlain, dailyMaxTokens: 1 })
+  const refusal = await api('runs.start', { factoryId: limited.id, input: 'refused' }).then(() => 'started', (e) => String(e?.message ?? e))
+  if (!/daily token limit of 1 tokens is used up/.test(refusal)) throw new Error(`refusal: ${refusal}`)
+  await api('providers.save', { ...ollamaPlain, dailyMaxTokens: undefined })
+  await api('factories.delete', limited.id)
+  log('daily limits: today per provider, forecast warning on the Run tab, refusal at the limit')
+
   // 6g. The new UI surfaces render against the real bridge without console errors.
   await page.reload()
   await page.waitForLoadState('domcontentloaded')

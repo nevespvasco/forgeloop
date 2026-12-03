@@ -1,12 +1,17 @@
 import { useMemo, useState } from 'react'
 import type { ProviderConfig, ProviderTestResult, ProviderView } from '@shared/domain'
+import { providerLimit, type SpendLine } from '@shared/spend'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button, IconButton } from '@/components/Button'
 import { Combobox } from '@/components/Combobox'
 import { Field, NumberField, Segmented, Switch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
+import { LimitInput } from '@/components/LimitInput'
+import { SpendMeters } from '@/components/SpendMeters'
 import { errorMessage } from '@/lib/errors'
+import { useAsync } from '@/lib/hooks'
+import { useRuns } from '@/state/runs'
 import { FALLBACK_MODEL, parsePriceRows, rowsFromPricing, type PriceRow } from '@/lib/pricing'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
@@ -213,6 +218,31 @@ function TestSection({ config, ensureSaved }: { config: ProviderConfig; ensureSa
   )
 }
 
+/** This provider's own daily limits (saved with the provider) and what it used today, measured against the limits being edited. */
+function DailyLimitsSection({ draft, isNew, onChange }: { draft: ProviderConfig; isNew: boolean; onChange(patch: Partial<ProviderConfig>): void }) {
+  const finished = useRuns((s) => s.finishedTick)
+  const today = useAsync(() => (isNew ? Promise.resolve(undefined) : api.spend.today()), [finished, isNew, draft.id])
+  const used = today.data?.providers.find((p) => p.providerId === draft.id)
+  const line: SpendLine = { ...(used ?? { costUsd: 0, tokens: 0, unpricedTokens: 0, runs: 0 }), scope: 'provider', providerId: draft.id, name: draft.name, limit: providerLimit(draft) }
+  return (
+    <section className="provider-section" aria-labelledby="provider-daily-heading">
+      <h3 id="provider-daily-heading" className="provider-section__title">Daily limits</h3>
+      <p className="muted">
+        Counted from local midnight for this provider alone, on top of the limits for all providers in Settings → General. A run that would call this provider is refused once one is reached. The token limit also works without prices, for example for a CLI on a subscription.
+      </p>
+      <div className="form-row">
+        <Field label="Daily budget (USD)" hint={draft.pricing ? 'Estimated cost today. Empty means no limit.' : 'Needs prices above: without them nothing is counted.'}>
+          {(id) => <LimitInput id={id} label="The daily budget" prefix="$" value={draft.dailyBudgetUsd} placeholder="No limit" onCommit={(dailyBudgetUsd) => onChange({ dailyBudgetUsd })} />}
+        </Field>
+        <Field label="Daily tokens" hint="Input and output tokens today. Empty means no limit.">
+          {(id) => <LimitInput id={id} label="The daily token limit" integer value={draft.dailyMaxTokens} placeholder="No limit" onCommit={(dailyMaxTokens) => onChange({ dailyMaxTokens })} />}
+        </Field>
+      </div>
+      {!isNew && today.data ? <SpendMeters line={line} /> : null}
+    </section>
+  )
+}
+
 export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDeleted }: Props) {
   const upsert = useCatalog((s) => s.upsertProvider)
   const removeProvider = useCatalog((s) => s.removeProvider)
@@ -369,6 +399,8 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
         )}
 
         <PricingTable rows={priceRows} onChange={setPriceRows} errors={priced.errors} models={[...new Set([draft.defaultModel, ...draft.models].filter(Boolean))]} />
+
+        <DailyLimitsSection draft={effective} isNew={isNew} onChange={set} />
 
         {error ? <div className="callout callout--error" role="alert"><Icon name="errorCircle" size={16} /><div className="callout__body">{error}</div></div> : null}
 

@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Factory } from '@shared/domain'
+import type { SpendForecast } from '@shared/spend'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { EmptyState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
 import { ProviderModelPicker } from '@/components/ProviderModelPicker'
+import { SpendMeters } from '@/components/SpendMeters'
+import { describeEstimate, forecastNotice, limitMeterRows } from '@/lib/spend'
 import { errorMessage } from '@/lib/errors'
 import { useAsync } from '@/lib/hooks'
 import { isActiveStatus } from '@/lib/runReducer'
@@ -75,6 +78,42 @@ function MissingFolderNotice({ factory, onProjectPath }: { factory: Factory; onP
   )
 }
 
+/**
+ * Daily limits before a run: today's use against the limits this run would draw on, and what a run of this factory
+ * usually uses (from its recent runs). Says nothing when there is neither history nor a limit.
+ */
+function SpendForecastNotice({ forecast }: { forecast: SpendForecast | undefined }) {
+  if (!forecast) return null
+  const notice = forecastNotice(forecast)
+  const estimate = describeEstimate(forecast.estimate)
+  const limited = [forecast.report.all, ...forecast.report.providers.filter((p) => p.providerId && forecast.providerIds.includes(p.providerId))].filter((l) => limitMeterRows(l).length > 0)
+  if (!notice && !estimate && limited.length === 0) return null
+  if (!notice)
+    return (
+      <p className="run-form__estimate faint" data-spend-estimate>
+        {estimate}
+        {limited.length > 0 ? ` Today: ${limited.map((l) => `${l.name} ${limitMeterRows(l).map((r) => r.label).join(', ')}`).join('; ')}.` : ''}
+      </p>
+    )
+  const tone = notice.tone === 'blocked' ? 'callout--error' : notice.tone === 'warning' ? 'callout--warning' : 'callout--info'
+  return (
+    <div className={`callout ${tone} run-form__spend`} role="status" data-spend-notice={notice.tone}>
+      <Icon name={notice.tone === 'caution' ? 'info' : 'alert'} size={16} />
+      <div className="callout__body">
+        <p><strong>{notice.title}</strong></p>
+        <ul className="run-form__spend-list">
+          {notice.lines.map((line) => <li key={line}>{line}</li>)}
+        </ul>
+        {estimate && notice.tone !== 'blocked' ? <p className="muted">{estimate}</p> : null}
+        <div className="row">
+          {limited.map((line) => <SpendMeters key={line.providerId ?? 'all'} line={{ ...line, name: line.name }} showUsage={false} />)}
+        </div>
+        <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'general' })}>Daily limits in Settings</button>
+      </div>
+    </div>
+  )
+}
+
 export function RunTab({ factory, runId, onProjectPath }: Props) {
   const draft = useRunDraft(factory.id)
   const patch = useRunDrafts((s) => s.patch)
@@ -86,6 +125,12 @@ export function RunTab({ factory, runId, onProjectPath }: Props) {
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const defaultRunId = useDefaultRunId(factory.id)
   const shownRunId = runId ?? defaultRunId
+
+  const finished = useRuns((s) => s.finishedTick)
+  const forecast = useAsync(
+    () => api.spend.forecast({ factoryId: factory.id, providerId: draft.choice.providerId, model: draft.choice.model }),
+    [factory, draft.choice.providerId, draft.choice.model, finished, settings, providers]
+  )
 
   const effective = providers.find((p) => p.id === (draft.choice.providerId ?? factory.providerId ?? settings?.defaultProviderId))
   const unusable = effective !== undefined && !isProviderUsable(effective)
@@ -102,6 +147,19 @@ export function RunTab({ factory, runId, onProjectPath }: Props) {
       const ok = await confirm({
         title: 'Run without a project folder?',
         message: `This factory has no project folder, so the run will stop when it reaches “${stop?.title ?? 'a step that needs it'}”. Choose a folder first, or run anyway.`,
+        confirmLabel: 'Run anyway'
+      })
+      if (!ok) return
+    }
+    // Fresh numbers: another factory may have run since the notice was drawn. A failure here never blocks the run;
+    // the start guard in core still refuses a limit that is used up.
+    const latest = await api.spend.forecast({ factoryId: factory.id, providerId: draft.choice.providerId, model: draft.choice.model }).catch(() => undefined)
+    const notice = latest ? forecastNotice(latest) : undefined
+    if (latest) forecast.setData(latest)
+    if (notice?.tone === 'warning') {
+      const ok = await confirm({
+        title: 'Run past a daily limit?',
+        message: `${notice.lines.join('\n\n')}\n\nThe run is not stopped when it passes the limit, but the next one will be refused.`,
         confirmLabel: 'Run anyway'
       })
       if (!ok) return
@@ -141,6 +199,7 @@ export function RunTab({ factory, runId, onProjectPath }: Props) {
       <div className="run-tab">
         <section className="card run-form" aria-label="New run">
           <MissingFolderNotice factory={factory} onProjectPath={onProjectPath} />
+          <SpendForecastNotice forecast={forecast.data} />
           <label className="field__label" htmlFor="run-task">Task</label>
           <textarea
             id="run-task"

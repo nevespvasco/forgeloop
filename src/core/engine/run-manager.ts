@@ -1,5 +1,5 @@
 import type { ApprovalDecision, StartRunOptions } from '@shared/api'
-import type { Factory, KindModels, Run, RunEvent, RunSummary, RunTrigger, StepRun, WorkOrigin } from '@shared/domain'
+import type { Factory, KindModels, ModelChoice, Run, RunEvent, RunSummary, RunTrigger, StepRun, WorkOrigin } from '@shared/domain'
 import { AppError } from '../errors'
 import type { DistributiveOmit } from '../store/stores'
 import { RunStore } from '../store/stores'
@@ -16,8 +16,11 @@ export interface RunManagerDeps {
   resolveOrigin(ref: NonNullable<StartRunOptions['origin']>): Promise<WorkOrigin>
   /** The app-level model strategy (Settings → kind mappings), frozen on every new run. */
   appKindModels?(): Promise<KindModels | undefined>
-  /** The daily budget in USD, if one is set. */
-  dailyBudgetUsd(): Promise<number | undefined>
+  /**
+   * Daily limits start guard (ADR-0017, ADR-0028): throws when a limit the run would draw on is already reached.
+   * Gets the factory, the run's provider / model override and the app kind mapping the run will freeze.
+   */
+  assertDailyLimits?(factory: Factory, override: ModelChoice, kindModels: KindModels | undefined): Promise<void>
   runCommand: EngineHost['runCommand']
   buildMemory: EngineHost['buildMemory']
   resolveSkills?: EngineHost['resolveSkills']
@@ -84,32 +87,17 @@ export class RunManager {
     const factory = await this.deps.getFactory(options.factoryId)
     if (!factory) throw new AppError('Factory not found.', 'not-found')
     if (!options.input.trim()) throw new AppError('Describe the task before running.', 'invalid')
-    await this.assertWithinDailyBudget()
-    const origin = options.origin ? await this.deps.resolveOrigin(options.origin) : undefined
+    const override = { providerId: options.providerId, model: options.model }
     const kindModels = await this.deps.appKindModels?.()
-    return this.launch(factory, options.input, { providerId: options.providerId, model: options.model }, { trigger, origin, requestId, kindModels })
-  }
-
-  /** Refuses new runs once today's estimated spend (local midnight until now) has reached the daily budget. */
-  private async assertWithinDailyBudget(): Promise<void> {
-    const budget = await this.deps.dailyBudgetUsd()
-    if (budget === undefined) return
-    const midnight = new Date()
-    midnight.setHours(0, 0, 0, 0)
-    const spent = (await this.deps.runs.list())
-      .filter((r) => r.startedAt >= midnight.getTime())
-      .reduce((sum, r) => sum + (r.usage.costUsd ?? 0), 0)
-    if (spent >= budget)
-      throw new AppError(
-        `Today's budget of USD ${budget.toFixed(2)} is used up (USD ${spent.toFixed(2)} spent). Raise it in Settings → General, or try again tomorrow.`,
-        'invalid'
-      )
+    await this.deps.assertDailyLimits?.(factory, override, kindModels)
+    const origin = options.origin ? await this.deps.resolveOrigin(options.origin) : undefined
+    return this.launch(factory, options.input, override, { trigger, origin, requestId, kindModels })
   }
 
   async rerun(runId: string): Promise<{ runId: string }> {
     const previous = await this.deps.runs.get(runId)
     if (!previous) throw new AppError('Run not found.', 'not-found')
-    await this.assertWithinDailyBudget()
+    await this.deps.assertDailyLimits?.(previous.factory, {}, previous.kindModels)
     return this.launch(previous.factory, previous.input, {}, { trigger: 'rerun', origin: previous.origin, kindModels: previous.kindModels })
   }
 
@@ -123,7 +111,7 @@ export class RunManager {
     if (!previous) throw new AppError('Run not found.', 'not-found')
     if (this.active.has(runId) || (previous.status !== 'failed' && previous.status !== 'cancelled'))
       throw new AppError('Only a failed or cancelled run can be resumed.', 'invalid')
-    await this.assertWithinDailyBudget()
+    await this.deps.assertDailyLimits?.(previous.factory, {}, previous.kindModels)
     return this.launch(previous.factory, previous.input, {}, { trigger: 'resume', resumedFrom: previous.id, seed: previous.stepRuns, origin: previous.origin, kindModels: previous.kindModels })
   }
 

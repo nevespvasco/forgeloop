@@ -1,6 +1,6 @@
 # ADR-0017: Run start guards: idempotency key and daily budget
 
-* Status: Accepted
+* Status: Accepted (daily budget extended by [ADR-0028](0028-daily-limits-per-provider-and-forecast.md): per provider, in tokens, with a forecast)
 * Date: 2026-12-03
 
 ## Context

@@ -74,7 +74,7 @@ stops for you before it closes, and the **spark** of model output glowing at the
       Gates before a step (approve the prompt) or after it (approve or edit the output). Commands pause for approval
       unless you trust the factory. Proposed files are written only after a create/overwrite confirmation.
       <br/><br/>
-      <b>Budgets:</b> per-provider price lists, cost per step and run, token/cost caps and a daily budget.
+      <b>Budgets:</b> per-provider price lists, tokens and cost per step and run, token/cost caps per run, and daily limits (cost or tokens, all providers or per provider) with a warning before a run that would pass one.
     </td>
   </tr>
   <tr>
@@ -246,9 +246,21 @@ Parallel review templates offer "Use a security skill if one is available"; the 
 <summary><b>Costs and budgets</b></summary>
 
 Hosted providers ship without prices because they change. Enter your own in **Settings → Providers → Pricing** (USD per
-million tokens, `*` as a fallback). Costs are estimates and steps without a price are left out of the total. A factory
-budget (max cost and/or max tokens) fails the run once it is exceeded, and a *daily budget* (Settings → General) refuses
-new runs once the day's estimated cost is reached.
+million tokens, `*` as a fallback). Costs are estimates and steps without a price are left out of the total. The run
+view shows tokens (in and out) and cost per step and per run; History shows the cost.
+
+A factory budget (max cost and/or max tokens) fails the run once it is exceeded.
+
+*Daily limits* cap a whole day, counted from local midnight, in USD and/or in tokens. Tokens count whether or not a
+provider is priced, so they also work for a CLI on a subscription.
+
+* **All providers together:** Settings → General → Daily limits, which also shows today's use against each limit.
+* **One provider:** Settings → Providers → *provider* → Daily limits.
+
+A new run is refused when a limit it would use is already reached. A provider's limit only blocks runs that call that
+provider. Before you press Run, the Run tab estimates the next run from that factory's recent runs: it warns (and asks
+to confirm) when a typical run would pass a limit, and notes when only the costliest recent run would. A run in
+progress is never stopped by a daily limit.
 
 </details>
 

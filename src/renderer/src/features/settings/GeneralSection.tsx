@@ -3,7 +3,11 @@ import { parseOptionalPositive } from '@/lib/budget'
 import { Field, NumberField, Segmented, Select, Switch } from '@/components/Fields'
 import { ErrorState } from '@/components/EmptyState'
 import { SkeletonBlock } from '@/components/Skeleton'
-import { useDebounced } from '@/lib/hooks'
+import { useAsync, useDebounced } from '@/lib/hooks'
+import { navigate } from '@/lib/router'
+import { api } from '@/api'
+import { SpendMeters } from '@/components/SpendMeters'
+import { useRuns } from '@/state/runs'
 import { useCatalog } from '@/state/catalog'
 import { saveSettings } from '@/state/theme'
 
@@ -34,25 +38,25 @@ function UiScale({ value }: { value: number }) {
   )
 }
 
-/** Optional dollar amount; empty means no daily limit. Saved on blur / Enter when valid. */
-function DailyBudget({ id, value }: { id: string; value: number | undefined }) {
+/** Optional positive limit; empty means none. Saved on blur / Enter when valid, so typing "10" never saves "1" first. */
+function DailyLimitInput({ id, value, label, integer, prefix, onSave }: { id: string; value: number | undefined; label: string; integer?: boolean; prefix?: string; onSave(value: number | undefined): void }) {
   const [text, setText] = useState(value === undefined ? '' : String(value))
   const [error, setError] = useState<string>()
   useEffect(() => setText(value === undefined ? '' : String(value)), [value])
   const commit = (): void => {
-    const parsed = parseOptionalPositive(text, { label: 'The daily budget' })
+    const parsed = parseOptionalPositive(text, { label, integer })
     if (!parsed.ok) return setError(parsed.error)
     setError(undefined)
-    if (parsed.value !== value) void saveSettings({ dailyBudgetUsd: parsed.value })
+    if (parsed.value !== value) onSave(parsed.value)
   }
   return (
     <div className="limit">
       <div className="limit__control">
-        <span className="limit__prefix" aria-hidden="true">$</span>
+        {prefix ? <span className="limit__prefix" aria-hidden="true">{prefix}</span> : null}
         <input
           id={id}
-          className="input input--number limit__input--prefixed"
-          inputMode="decimal"
+          className={`input input--number${prefix ? ' limit__input--prefixed' : ''}`}
+          inputMode={integer ? 'numeric' : 'decimal'}
           placeholder="No limit"
           value={text}
           aria-invalid={error ? true : undefined}
@@ -66,6 +70,35 @@ function DailyBudget({ id, value }: { id: string; value: number | undefined }) {
         />
       </div>
       {error ? <p id={`${id}-error`} className="field__error" role="alert">{error}</p> : null}
+    </div>
+  )
+}
+
+/** Today's use, all providers together and per provider, against their daily limits. Refreshes when a run finishes. */
+function TodaySpend() {
+  const finished = useRuns((s) => s.finishedTick)
+  const settings = useCatalog((s) => s.settings.data)
+  const providers = useCatalog((s) => s.providers.data)
+  const { data, error, loading, reload } = useAsync(() => api.spend.today(), [finished, settings?.dailyBudgetUsd, settings?.dailyMaxTokens, providers])
+  if (error && !data) return <ErrorState title="Could not read today's usage" message={error} onRetry={reload} />
+  if (!data) return loading ? <SkeletonBlock rows={2} label="Loading today's usage" /> : null
+  return (
+    <div className="today-spend" aria-live="polite">
+      <h3 className="today-spend__title">Today</h3>
+      <div className="today-spend__row">
+        <span className="today-spend__name">{data.all.name}</span>
+        <SpendMeters line={data.all} />
+      </div>
+      {data.providers.map((line) => (
+        <div key={line.providerId} className="today-spend__row">
+          <span className="today-spend__name">{line.name}</span>
+          <SpendMeters line={line} />
+        </div>
+      ))}
+      <p className="faint">
+        Limits for one provider are set on that provider.{' '}
+        <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Open Providers</button>
+      </p>
     </div>
   )
 }
@@ -113,9 +146,22 @@ export function GeneralSection() {
         <Field label="Runs kept in history" hint="Oldest runs are pruned beyond this. 0 keeps everything.">
           {(id) => <NumberField id={id} min={0} max={100_000} step={50} value={settings.maxRunsKept} onCommit={(maxRunsKept) => void saveSettings({ maxRunsKept })} />}
         </Field>
-        <Field label="Daily budget (USD)" hint="New runs are refused once today's estimated cost reaches this. Runs without provider pricing are not counted. Empty means no limit.">
-          {(id) => <DailyBudget id={id} value={settings.dailyBudgetUsd} />}
-        </Field>
+      </section>
+
+      <section className="card" aria-labelledby="daily-heading">
+        <h2 id="daily-heading" className="design__heading">Daily limits</h2>
+        <p className="muted">
+          Counted from local midnight, all providers together. A run is refused when a limit it would use is already reached, and the Run tab warns when one more run of a factory is likely to pass one, judging by that factory's recent runs. Cost needs provider pricing; tokens are always counted.
+        </p>
+        <div className="form-row">
+          <Field label="Daily budget (USD)" hint="Estimated cost of all runs today. Empty means no limit.">
+            {(id) => <DailyLimitInput id={id} label="The daily budget" prefix="$" value={settings.dailyBudgetUsd} onSave={(dailyBudgetUsd) => void saveSettings({ dailyBudgetUsd })} />}
+          </Field>
+          <Field label="Daily tokens" hint="Input and output tokens of all runs today, priced or not. Empty means no limit.">
+            {(id) => <DailyLimitInput id={id} label="The daily token limit" integer value={settings.dailyMaxTokens} onSave={(dailyMaxTokens) => void saveSettings({ dailyMaxTokens })} />}
+          </Field>
+        </div>
+        <TodaySpend />
       </section>
 
       <section className="card" aria-labelledby="scheduler-heading">

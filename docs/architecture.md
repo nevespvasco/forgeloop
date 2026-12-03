@@ -354,8 +354,23 @@ when a template is used (`scrubStepProviders`, shared with import).
 
 ### Run start guards and workflow files
 
-`RunManager.start` implements the idempotency key and the daily ceiling
-([ADR-0017](adr/0017-run-start-guards-idempotency-and-daily-budget.md)). `core/project-flows.ts` reads and writes
+`RunManager.start` implements the idempotency key ([ADR-0017](adr/0017-run-start-guards-idempotency-and-daily-budget.md))
+and calls the daily limits guard (`assertDailyLimits`) for start, re-run and resume
+([ADR-0026](adr/0026-daily-limits-per-provider-and-forecast.md)). The guard lives in `core/spend.ts`; the logic is the
+pure `src/shared/spend.ts`:
+
+* `tallyRun` sums model usage per provider from the step runs, skipping steps a resume copied (they started before the
+  run did). `spendReport` adds up today's runs (local midnight) against `settings.dailyBudgetUsd` / `dailyMaxTokens`
+  and each provider's `dailyBudgetUsd` / `dailyMaxTokens`.
+* `plannedProviders` runs the model resolver over the factory's enabled model steps (into loops and groups); core adds
+  the first usable provider when a step has none at any layer.
+* `checkDailyLimits` reports `reached` limits (blocking: the all-providers limit, and those of the planned providers)
+  and, given an estimate, `will-exceed` (mean of recent runs passes it) and `may-exceed` (the costliest one would).
+* `estimateNextRun` takes the factory's last 10 successful runs (else finished ones that used a model).
+
+The bridge exposes `spend.today()` and `spend.forecast({ factoryId, providerId?, model? })`; the Run tab shows the
+forecast and confirms on `will-exceed`, and Settings → General and the provider editor show today's use per limit.
+`core/project-flows.ts` reads and writes
 `.factory/flows/*.flow.json` through the confined file helpers
 ([ADR-0018](adr/0018-workflows-as-files-in-the-project.md)).
 

@@ -8,7 +8,6 @@ import {
   SettingsSchema,
   WORKFLOW_FORMAT,
   WorkItemRefSchema,
-  formatUsd,
   newId,
   priceFor,
   type AppInfo,
@@ -19,6 +18,9 @@ import {
   type GitStatus,
   type IntegrationKind,
   type IntegrationStatus,
+  type KindModels,
+  type ModelChoice,
+  type Run,
   type MemoryEntry,
   type ProviderView,
   type PublishPreview,
@@ -31,6 +33,7 @@ import {
   type WorkOrigin
 } from '@shared/domain'
 import { workItemKey } from '@shared/work'
+import { ESTIMATE_SAMPLE, checkDailyLimits, estimateNextRun, plannedProviders, spendReport, type SpendForecast, type SpendReport } from '@shared/spend'
 import { apiUrlProblem } from '../lib/work'
 import { nextRunTime } from '../lib/schedule'
 import { flattenTree, MOCK_BINARY_FILES, MOCK_PROJECT_PATH, MOCK_TEMPLATES, mockFileContent, mockTree, seedFactories, seedMemory, seedProviders } from './mockData'
@@ -52,7 +55,8 @@ import { createMockSkills } from './mockSkills'
  *    make every call to it fail like a rejected token, so the per-source error banners can be seen
  *  - links pasted on the Work page work for any repository: unknown items get a generic description
  *  - a token starting with `ghp_` is treated as a classic token (and gets the broad-scope warning on "Test connection")
- *  - the daily budget counts the estimated cost of today's mock runs (set it low in Settings → General to see the refusal)
+ *  - daily limits (cost and tokens, all providers and per provider) count today's mock runs with the same code core uses;
+ *    set one low in Settings → General or on a provider to see the Run tab warning, then the refusal
  *  - "Save into project" and "Import from project folder" use an in-memory `.factory/flows` folder with one valid and one broken file
  */
 
@@ -123,12 +127,6 @@ function digestOf(text: string): string {
   let h = 5381
   for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0
   return `mock-${(h >>> 0).toString(16)}`
-}
-
-const startOfToday = (): number => {
-  const d = new Date()
-  d.setHours(0, 0, 0, 0)
-  return d.getTime()
 }
 
 const MOCK_FLOW_DIR = '.factory/flows'
@@ -394,11 +392,31 @@ export function createMockApi(): FactoryApi {
     }
   }
 
-  const todaySpend = (): number =>
-    engine
+  /* Daily limits: the same pure functions core uses (`@shared/spend`), over the mock's own runs. */
+  const fullRuns = (summaries: { id: string }[]): Run[] => summaries.map((r) => engine.get(r.id)).filter((r): r is Run => r !== null)
+  const mockToday = (): SpendReport => spendReport({ runs: fullRuns(engine.summaries()), providers: [...providers.values()], settings })
+  const mockProviderIds = (factory: Factory, override: ModelChoice, kindModels: KindModels | undefined): string[] => {
+    const all = [...providers.values()]
+    const planned = plannedProviders({ factory, override, appKindModels: kindModels, defaultProviderId: settings.defaultProviderId, providers: all })
+    // `auto`: the mock's "first ready provider" is the first enabled one, as in the mock engine.
+    const first = planned.auto ? all.find((p) => p.enabled)?.id : undefined
+    return first ? [...new Set([...planned.providerIds, first])] : planned.providerIds
+  }
+  const assertDailyLimits = (factory: Factory, override: ModelChoice, kindModels: KindModels | undefined): void => {
+    const { blocking } = checkDailyLimits(mockToday(), { providerIds: mockProviderIds(factory, override, kindModels) })
+    if (blocking.length > 0) throw new Error(blocking.map((b) => b.message).join(' '))
+  }
+  const mockForecast = (factoryId: string, override: ModelChoice): SpendForecast => {
+    const factory = requireFactory(factoryId)
+    const mine = engine
       .summaries()
-      .filter((r) => r.startedAt >= startOfToday())
-      .reduce((sum, r) => sum + (r.usage.costUsd ?? 0), 0)
+      .filter((r) => r.factoryId === factoryId && (r.status === 'succeeded' || r.status === 'failed' || r.status === 'cancelled') && r.usage.inputTokens + r.usage.outputTokens > 0)
+    const succeeded = mine.filter((r) => r.status === 'succeeded')
+    const estimate = estimateNextRun(fullRuns((succeeded.length > 0 ? succeeded : mine).slice(0, ESTIMATE_SAMPLE)), [...providers.values()])
+    const report = mockToday()
+    const providerIds = mockProviderIds(factory, override, settings.kindModels)
+    return { report, estimate, providerIds, check: checkDailyLimits(report, { providerIds, estimate }) }
+  }
 
   const ci = createMockCi({
     requireWatching: () => {
@@ -597,10 +615,7 @@ export function createMockApi(): FactoryApi {
         if (requestId !== undefined && !/^[\w.:#/@-]{1,100}$/.test(requestId)) throw new Error('The request id may only contain letters, digits and . _ : # / @ - (max 100 characters).')
         const earlier = requestId ? engine.summaries().find((r) => r.requestId === requestId) : undefined
         if (earlier) return latency({ runId: earlier.id }, 60)
-        const budget = settings.dailyBudgetUsd
-        if (budget !== undefined && todaySpend() >= budget) {
-          throw new Error(`Today's budget of ${formatUsd(budget)} is used up (${formatUsd(todaySpend())} spent). Raise it in Settings → General, or wait until tomorrow.`)
-        }
+        assertDailyLimits(factory, { providerId, model }, settings.kindModels)
         let resolved: WorkOrigin | undefined
         if (origin) {
           const ref = WorkItemRefSchema.parse(origin)
@@ -636,10 +651,17 @@ export function createMockApi(): FactoryApi {
       rerun: (runId) => {
         const run = engine.get(runId)
         if (!run) return Promise.reject(new Error('Run not found'))
+        try {
+          assertDailyLimits(run.factory, {}, run.kindModels)
+        } catch (error) {
+          return Promise.reject(error)
+        }
         return latency({ runId: engine.start(run.factory, run.input, { trigger: 'rerun', kindModels: run.kindModels ?? null, ...(run.origin ? { origin: run.origin } : {}) }) }, 150)
       },
       resume: (runId) => {
         try {
+          const run = engine.get(runId)
+          if (run) assertDailyLimits(run.factory, {}, run.kindModels)
           return latency({ runId: engine.resume(runId) }, 150)
         } catch (error) {
           return Promise.reject(error)
@@ -755,6 +777,17 @@ export function createMockApi(): FactoryApi {
         git.changes = git.changes.filter((c) => !files.includes(c.path))
         engine.recordCommitted(runId, sha, files, message)
         return latency({ sha }, 500)
+      }
+    },
+
+    spend: {
+      today: () => latency(mockToday(), 60),
+      forecast: ({ factoryId, providerId, model }) => {
+        try {
+          return latency(mockForecast(factoryId, { ...(providerId ? { providerId } : {}), ...(model ? { model } : {}) }), 80)
+        } catch (error) {
+          return Promise.reject(error)
+        }
       }
     },
 

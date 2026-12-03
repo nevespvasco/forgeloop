@@ -194,7 +194,6 @@ describe('runs and the model strategy', () => {
       appKindModels: async () => (await settingsStore.get()).kindModels,
       buildFiles: async () => '', buildMemory: async () => '', buildDiff: async () => '', buildItem: async () => '',
       resolveOrigin: async () => { throw new Error('unused') },
-      dailyBudgetUsd: async () => undefined,
       runCommand: async () => ({ exitCode: 0, output: '', timedOut: false }),
       remember: async () => 'm',
       maxRunsKept: async () => 0,

@@ -85,6 +85,10 @@ const api: FactoryApi = {
     commit: (options) => call('git.commit', options)
   },
   scheduler: { list: () => call('scheduler.list') },
+  spend: {
+    today: () => call('spend.today'),
+    forecast: (options) => call('spend.forecast', options)
+  },
   integrations: {
     status: () => call('integrations.status'),
     setSecret: (kind, secret) => call('integrations.setSecret', kind, secret),

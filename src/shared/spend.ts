@@ -1,0 +1,343 @@
+/**
+ * Daily spend: what today's runs used, overall and per provider, against the daily limits, and what one more run of a
+ * factory is likely to add, estimated from its own recent runs.
+ *
+ * Pure and browser-safe. Core enforces with it, the UI and the mock API show it, so numbers and wording agree
+ * everywhere. Decision record: docs/adr/0028-daily-limits-per-provider-and-forecast.md.
+ *
+ * Two measures, two scopes: a limit can be set in USD (needs provider pricing, ADR-0011) and in tokens (works for
+ * unpriced providers too, such as CLIs on a subscription), for all providers together (Settings → General) and for each
+ * provider (Settings → Providers). A run is refused at start only when a limit it would draw on is already reached;
+ * a limit one more run is likely to pass is a warning the user can run through.
+ */
+import { formatUsd, type Factory, type KindModels, type ModelChoice, type ProviderConfig, type Run, type Settings, type Step } from './domain'
+import { isModelStepKind, resolveStepModel, type ProviderLike } from './model-strategy'
+
+export interface DailyLimit {
+  maxCostUsd?: number
+  maxTokens?: number
+}
+
+export interface SpendTally {
+  /** Estimated USD of the priced model calls. */
+  costUsd: number
+  /** Input + output tokens of every model call, priced or not. */
+  tokens: number
+  /** Tokens of calls without a price: counted in `tokens`, missing from `costUsd`. */
+  unpricedTokens: number
+  /** Runs that used this scope at least once. */
+  runs: number
+}
+
+export interface SpendLine extends SpendTally {
+  scope: 'all' | 'provider'
+  /** Absent for `all`. */
+  providerId?: string
+  /** "All providers", or the provider's name. */
+  name: string
+  limit: DailyLimit
+}
+
+export interface SpendReport {
+  /** Epoch ms of local midnight: the window is from then until now. */
+  since: number
+  all: SpendLine
+  /** Providers that used something today or have a daily limit; the ones that used most first. */
+  providers: SpendLine[]
+}
+
+export interface EstimateLine {
+  providerId?: string
+  name: string
+  /** Mean estimated USD per run; absent when none of the sampled runs had a price here. */
+  costUsd?: number
+  /** The most expensive sampled run. */
+  highCostUsd?: number
+  /** Mean tokens per run. */
+  tokens: number
+  highTokens: number
+}
+
+export interface RunEstimate {
+  /** How many recent runs the estimate is based on (0: no history, nothing to estimate). */
+  sampleSize: number
+  /** `succeeded` runs when there are any, else every finished run that used a model. */
+  basis: 'succeeded' | 'finished' | 'none'
+  all: EstimateLine
+  providers: EstimateLine[]
+}
+
+/** `reached`: already at the limit (the run is refused). `will-exceed`: a typical run passes it. `may-exceed`: the costliest recent run would. */
+export type LimitLevel = 'reached' | 'will-exceed' | 'may-exceed'
+
+export interface LimitWarning {
+  scope: 'all' | 'provider'
+  providerId?: string
+  name: string
+  measure: 'cost' | 'tokens'
+  level: LimitLevel
+  spent: number
+  limit: number
+  /** Typical next run (mean of recent runs), when there is history. */
+  estimate?: number
+  /** Costliest recent run. */
+  high?: number
+  /** Safe to show as-is. */
+  message: string
+}
+
+export interface LimitCheck {
+  /** Limits already reached that this run would draw on: starting is refused. */
+  blocking: LimitWarning[]
+  /** Limits one more run is likely (or could) pass. Starting is allowed. */
+  warnings: LimitWarning[]
+}
+
+export interface SpendForecast {
+  report: SpendReport
+  estimate: RunEstimate
+  /** Providers the next run is expected to call (from the model strategy, `auto` resolved to the first ready provider). */
+  providerIds: string[]
+  check: LimitCheck
+}
+
+/** How many recent runs of a factory the estimate looks at. */
+export const ESTIMATE_SAMPLE = 10
+
+export const ALL_PROVIDERS = 'All providers'
+
+export function startOfLocalDay(now: number = Date.now()): number {
+  const midnight = new Date(now)
+  midnight.setHours(0, 0, 0, 0)
+  return midnight.getTime()
+}
+
+export function settingsLimit(settings: Pick<Settings, 'dailyBudgetUsd' | 'dailyMaxTokens'>): DailyLimit {
+  return limitOf(settings.dailyBudgetUsd, settings.dailyMaxTokens)
+}
+
+export function providerLimit(provider: Pick<ProviderConfig, 'dailyBudgetUsd' | 'dailyMaxTokens'>): DailyLimit {
+  return limitOf(provider.dailyBudgetUsd, provider.dailyMaxTokens)
+}
+
+function limitOf(maxCostUsd: number | undefined, maxTokens: number | undefined): DailyLimit {
+  return { ...(maxCostUsd !== undefined ? { maxCostUsd } : {}), ...(maxTokens !== undefined ? { maxTokens } : {}) }
+}
+
+export const hasLimit = (limit: DailyLimit): boolean => limit.maxCostUsd !== undefined || limit.maxTokens !== undefined
+
+type RunLike = Pick<Run, 'startedAt' | 'stepRuns'>
+
+const emptyTally = (): SpendTally => ({ costUsd: 0, tokens: 0, unpricedTokens: 0, runs: 0 })
+
+/**
+ * Model usage of one run, overall and per provider. Steps a resumed run copied from the run it resumes (they started
+ * before this run did) are left out: that money was spent by the earlier run and is already counted there.
+ */
+export function tallyRun(run: RunLike): { all: SpendTally; byProvider: Map<string, SpendTally>; priced: Set<string> } {
+  const all = emptyTally()
+  const byProvider = new Map<string, SpendTally>()
+  const priced = new Set<string>()
+  for (const step of run.stepRuns) {
+    if (!step.usage || !step.providerId) continue
+    if (step.startedAt !== undefined && step.startedAt < run.startedAt) continue
+    const tokens = step.usage.inputTokens + step.usage.outputTokens
+    const cost = step.usage.costUsd
+    const line = byProvider.get(step.providerId) ?? emptyTally()
+    for (const t of [all, line]) {
+      t.tokens += tokens
+      if (cost === undefined) t.unpricedTokens += tokens
+      else t.costUsd += cost
+    }
+    if (cost !== undefined) priced.add(step.providerId)
+    byProvider.set(step.providerId, line)
+  }
+  if (all.tokens > 0) all.runs = 1
+  for (const line of byProvider.values()) line.runs = 1
+  return { all, byProvider, priced }
+}
+
+function add(into: SpendTally, from: SpendTally): void {
+  into.costUsd += from.costUsd
+  into.tokens += from.tokens
+  into.unpricedTokens += from.unpricedTokens
+  into.runs += from.runs
+}
+
+type ProviderInfo = Pick<ProviderConfig, 'id' | 'name' | 'dailyBudgetUsd' | 'dailyMaxTokens'>
+
+/** Today's usage (local midnight until `now`) against the daily limits. `runs` may hold older runs: they are skipped. */
+export function spendReport(input: {
+  runs: readonly RunLike[]
+  providers: readonly ProviderInfo[]
+  settings: Pick<Settings, 'dailyBudgetUsd' | 'dailyMaxTokens'>
+  now?: number
+}): SpendReport {
+  const since = startOfLocalDay(input.now)
+  const all = emptyTally()
+  const byProvider = new Map<string, SpendTally>()
+  for (const run of input.runs) {
+    if (run.startedAt < since) continue
+    const tally = tallyRun(run)
+    add(all, tally.all)
+    for (const [id, line] of tally.byProvider) {
+      const into = byProvider.get(id) ?? emptyTally()
+      add(into, line)
+      byProvider.set(id, into)
+    }
+  }
+  const providers: SpendLine[] = []
+  for (const provider of input.providers) {
+    const tally = byProvider.get(provider.id) ?? emptyTally()
+    const limit = providerLimit(provider)
+    if (tally.tokens === 0 && !hasLimit(limit)) continue
+    providers.push({ ...tally, scope: 'provider', providerId: provider.id, name: provider.name, limit })
+  }
+  // A provider deleted since it was used today still counts toward the total; list it under its id.
+  for (const [id, tally] of byProvider)
+    if (!input.providers.some((p) => p.id === id)) providers.push({ ...tally, scope: 'provider', providerId: id, name: id, limit: {} })
+  providers.sort((a, b) => b.costUsd - a.costUsd || b.tokens - a.tokens || a.name.localeCompare(b.name))
+  return { since, all: { ...all, scope: 'all', name: ALL_PROVIDERS, limit: settingsLimit(input.settings) }, providers }
+}
+
+/**
+ * What one more run is likely to use, from the factory's most recent runs (newest first in `history`): the mean per
+ * run, and the costliest run as the upper end. Succeeded runs are the sample when there are any, since a failed run
+ * stopped early and would make the next one look cheaper than it is.
+ */
+export function estimateNextRun(
+  history: readonly (RunLike & Pick<Run, 'status'>)[],
+  providers: readonly Pick<ProviderConfig, 'id' | 'name'>[],
+  sample: number = ESTIMATE_SAMPLE
+): RunEstimate {
+  const finished = history.filter((r) => r.status === 'succeeded' || r.status === 'failed' || r.status === 'cancelled')
+  const succeeded = finished.filter((r) => r.status === 'succeeded')
+  const basis: RunEstimate['basis'] = succeeded.length > 0 ? 'succeeded' : 'finished'
+  const picked = (succeeded.length > 0 ? succeeded : finished).map(tallyRun).filter((t) => t.all.tokens > 0).slice(0, sample)
+  const nameOf = (id: string): string => providers.find((p) => p.id === id)?.name ?? id
+  if (picked.length === 0) return { sampleSize: 0, basis: 'none', all: { name: ALL_PROVIDERS, tokens: 0, highTokens: 0 }, providers: [] }
+
+  const line = (name: string, pick: (t: ReturnType<typeof tallyRun>) => SpendTally | undefined, isPriced: (t: ReturnType<typeof tallyRun>) => boolean, providerId?: string): EstimateLine => {
+    const tallies = picked.map((t) => pick(t) ?? emptyTally())
+    const priced = picked.some(isPriced)
+    const tokens = tallies.map((t) => t.tokens)
+    const costs = tallies.map((t) => t.costUsd)
+    return {
+      ...(providerId ? { providerId } : {}),
+      name,
+      ...(priced ? { costUsd: mean(costs), highCostUsd: Math.max(...costs) } : {}),
+      tokens: Math.round(mean(tokens)),
+      highTokens: Math.max(...tokens)
+    }
+  }
+
+  const ids = [...new Set(picked.flatMap((t) => [...t.byProvider.keys()]))]
+  return {
+    sampleSize: picked.length,
+    basis,
+    all: line(ALL_PROVIDERS, (t) => t.all, (t) => t.priced.size > 0),
+    providers: ids
+      .map((id) => line(nameOf(id), (t) => t.byProvider.get(id), (t) => t.priced.has(id), id))
+      .sort((a, b) => (b.costUsd ?? 0) - (a.costUsd ?? 0) || b.tokens - a.tokens)
+  }
+}
+
+const mean = (values: number[]): number => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0)
+
+const usd = (value: number): string => `USD ${value.toFixed(2)}`
+const tokenText = (value: number): string => `${Math.round(value).toLocaleString('en-US')} tokens`
+
+/**
+ * Which daily limits stand in the way of one more run. `providerIds` are the providers the run will call; a provider
+ * limit counts only for those. Without an `estimate` only `reached` limits are reported (that is the start guard).
+ */
+export function checkDailyLimits(report: SpendReport, options: { providerIds: readonly string[]; estimate?: RunEstimate }): LimitCheck {
+  const blocking: LimitWarning[] = []
+  const warnings: LimitWarning[] = []
+  const scopes: { line: SpendLine; estimate?: EstimateLine }[] = [{ line: report.all, estimate: options.estimate?.all }]
+  for (const id of new Set(options.providerIds)) {
+    const line = report.providers.find((p) => p.providerId === id)
+    if (!line || !hasLimit(line.limit)) continue
+    scopes.push({ line, estimate: options.estimate?.providers.find((p) => p.providerId === id) ?? (options.estimate?.sampleSize ? { name: line.name, tokens: 0, highTokens: 0 } : undefined) })
+  }
+
+  for (const { line, estimate } of scopes) {
+    const measures: { measure: 'cost' | 'tokens'; spent: number; limit?: number; estimate?: number; high?: number }[] = [
+      { measure: 'cost', spent: line.costUsd, limit: line.limit.maxCostUsd, estimate: estimate?.costUsd, high: estimate?.highCostUsd },
+      { measure: 'tokens', spent: line.tokens, limit: line.limit.maxTokens, estimate: estimate?.tokens, high: estimate?.highTokens }
+    ]
+    for (const m of measures) {
+      if (m.limit === undefined) continue
+      const level: LimitLevel | undefined =
+        m.spent >= m.limit
+          ? 'reached'
+          : m.estimate !== undefined && m.spent + m.estimate > m.limit
+            ? 'will-exceed'
+            : m.high !== undefined && m.spent + m.high > m.limit
+              ? 'may-exceed'
+              : undefined
+      if (!level) continue
+      const warning: LimitWarning = {
+        scope: line.scope,
+        ...(line.providerId ? { providerId: line.providerId } : {}),
+        name: line.name,
+        measure: m.measure,
+        level,
+        spent: m.spent,
+        limit: m.limit,
+        ...(m.estimate !== undefined ? { estimate: m.estimate } : {}),
+        ...(m.high !== undefined ? { high: m.high } : {}),
+        message: ''
+      }
+      warning.message = describeLimit(warning, options.estimate?.sampleSize ?? 0)
+      ;(level === 'reached' ? blocking : warnings).push(warning)
+    }
+  }
+  return { blocking, warnings }
+}
+
+/** One sentence per limit, the same in core errors, the Run tab and the mock API. */
+export function describeLimit(w: Pick<LimitWarning, 'scope' | 'name' | 'measure' | 'level' | 'spent' | 'limit' | 'estimate' | 'high'>, sampleSize = 0): string {
+  const fmt = w.measure === 'cost' ? usd : tokenText
+  const where = w.scope === 'all' ? 'Settings → General' : `Settings → Providers → ${w.name}`
+  const what = w.scope === 'all' ? `Today's ${w.measure === 'cost' ? 'budget' : 'token limit'}` : `${w.name}'s daily ${w.measure === 'cost' ? 'budget' : 'token limit'}`
+  if (w.level === 'reached')
+    return `${what} of ${fmt(w.limit)} is used up (${fmt(w.spent)} used). Raise it in ${where}, or try again tomorrow.`
+  const runs = sampleSize === 1 ? 'the last run' : `the last ${sampleSize} runs`
+  if (w.level === 'will-exceed')
+    return `${what} of ${fmt(w.limit)} will likely be passed: ${fmt(w.spent)} used so far, and a run of this factory uses about ${fmt(w.estimate ?? 0)} (average of ${runs}).`
+  return `${what} of ${fmt(w.limit)} could be passed: ${fmt(w.spent)} used so far, and the costliest of ${runs} used ${fmt(w.high ?? 0)}.`
+}
+
+/** Short form for compact places (a meter caption). */
+export function formatLimitValue(measure: 'cost' | 'tokens', value: number): string {
+  return measure === 'cost' ? formatUsd(value) : tokenText(value)
+}
+
+/**
+ * The providers a run of this factory will call, from the same resolver the engine uses. `auto` is true when at least
+ * one model step has no provider at any layer: the first ready provider is picked at run time, which only the caller
+ * (core, with access to keys and executables) can tell.
+ */
+export function plannedProviders(input: {
+  factory: Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy' | 'kindModels'>
+  override?: ModelChoice
+  appKindModels?: KindModels
+  defaultProviderId?: string
+  providers: readonly ProviderLike[]
+}): { providerIds: string[]; auto: boolean } {
+  const ids = new Set<string>()
+  let auto = false
+  const visit = (steps: readonly Step[]): void => {
+    for (const step of steps) {
+      if (step.disabled) continue
+      if (step.steps?.length) visit(step.steps)
+      if (!isModelStepKind(step.kind)) continue
+      const resolution = resolveStepModel({ step, override: input.override, factory: input.factory, appKindModels: input.appKindModels, defaultProviderId: input.defaultProviderId, providers: input.providers })
+      if (resolution.providerId) ids.add(resolution.providerId)
+      else auto = true
+    }
+  }
+  visit(input.factory.steps)
+  return { providerIds: [...ids], auto }
+}

@@ -41,6 +41,7 @@ import type {
   WorkListing,
   WorkSource
 } from './domain'
+import type { SpendForecast, SpendReport } from './spend'
 import type {
   SkillImportPreview,
   SkillListing,
@@ -203,6 +204,17 @@ export interface FactoryApi {
 
   scheduler: {
     list(): Promise<ScheduleInfo[]>
+  }
+
+  /** Daily limits (ADR-0028). Reads local run history only: no network. */
+  spend: {
+    /** Today's usage (local midnight until now), all providers together and per provider, with their daily limits. */
+    today(): Promise<SpendReport>
+    /**
+     * What one more run of this factory is likely to use, from its recent runs, and which daily limits that would
+     * reach or pass. Pass the same provider / model override the run would start with.
+     */
+    forecast(options: { factoryId: string; providerId?: string; model?: string }): Promise<SpendForecast>
   }
 
   /**

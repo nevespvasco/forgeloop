@@ -316,3 +316,28 @@
 .integration .segmented {
   align-self: flex-start;
 }
+
+/* ---------- Daily limits: today's use ---------- */
+.today-spend {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+.today-spend__title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.today-spend__row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 12rem) 1fr;
+  gap: var(--space-3);
+  align-items: start;
+}
+.today-spend__name {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}

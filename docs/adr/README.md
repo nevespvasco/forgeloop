@@ -35,3 +35,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0025](0025-model-strategy-per-step-kind.md) | Model strategy: provider and model per step kind, one pure resolver, a recommended preset the user applies | Accepted |
 | [0026](0026-renaming-the-app-to-forgeloop.md) | Renaming the app to Forgeloop: write the new name, keep reading the old one, copy the data folder | Accepted |
 | [0027](0027-custom-templates-from-factories.md) | Custom templates: saved from a factory, never carrying trust, schedule, budget or project | Accepted |
+| [0028](0028-daily-limits-per-provider-and-forecast.md) | Daily limits per provider and in tokens, with a forecast from recent runs before each run | Accepted |

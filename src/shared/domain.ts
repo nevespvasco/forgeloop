@@ -60,6 +60,10 @@ export const ProviderConfigSchema = z.object({
   timeoutSec: z.number().int().min(0).default(900),
   /** Price list in USD per million tokens, keyed by model id. `*` is the fallback for any model. Empty = unpriced. */
   pricing: z.record(z.string(), PriceSchema).optional(),
+  /** New runs that would call this provider are refused once its estimated cost today reaches this. Needs pricing. */
+  dailyBudgetUsd: z.number().positive().optional(),
+  /** New runs that would call this provider are refused once its tokens today reach this. Works without pricing. */
+  dailyMaxTokens: z.number().int().positive().optional(),
   /** Shipped preset (can be edited but not deleted). */
   builtin: z.boolean().default(false)
 })
@@ -660,6 +664,8 @@ export const SettingsSchema = z.object({
   schedulerEnabled: z.boolean().default(true),
   /** New runs are refused once today's estimated cost (local midnight to midnight) reaches this. Needs provider pricing. */
   dailyBudgetUsd: z.number().positive().optional(),
+  /** New runs are refused once today's tokens, all providers together, reach this. Works without pricing. */
+  dailyMaxTokens: z.number().int().positive().optional(),
   integrations: IntegrationsSettingsSchema.default({
     github: { enabled: false, apiUrl: 'https://api.github.com', auth: 'token', owners: [] },
     notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }

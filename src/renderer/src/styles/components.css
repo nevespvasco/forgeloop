@@ -1030,3 +1030,15 @@ textarea.input--mono,
   color: var(--error);
   background: var(--error-soft);
 }
+
+/* ---------- Daily limits: one scope's use against its limits ---------- */
+.spend-meters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.spend-meters__usage {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}

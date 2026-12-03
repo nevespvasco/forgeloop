@@ -30,7 +30,6 @@ describe('RunManager ordering', () => {
       resolveOrigin: async () => {
         throw new Error('not used')
       },
-      dailyBudgetUsd: async () => undefined,
       runCommand: async () => ({ exitCode: 0, output: '', timedOut: false }),
       remember: async () => 'mem',
       maxRunsKept: async () => 0,
