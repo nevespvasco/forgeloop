@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-03
+
 ### Added
 - **GitHub and Notion integrations** (opt-in, off by default; [ADR-0016](docs/adr/0016-github-and-notion-integrations.md)):
   a *Work* page with an inbox (review requests, assigned issues, your pull requests, mentions, a Notion board) and a
@@ -40,6 +42,7 @@ All notable changes to this project are documented here. The format follows
 - Extra token permissions for these features: Checks (read), Actions (read), Pull requests (write); documented in the README.
 
 ### Changed
+- Renderer redesign finished, with animated theme switches.
 - The "no other network calls" rule now reads: model endpoints you configure plus the GitHub / Notion hosts you switch on; the only background polling is for pull requests you follow, while the app is open.
 - `settings.set` rejects (instead of throwing synchronously) when integration settings are invalid.
 
