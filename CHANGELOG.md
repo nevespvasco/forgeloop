@@ -10,6 +10,11 @@ All notable changes to this project are documented here. The format follows
   ignore list (add, remove, reset to the built-in one), and each factory's Context tab shows it as chips you can switch
   off for that factory ([ADR-0030](docs/adr/0030-context-ignore-defaults.md)). Entries accept `*`, `**`, `?`, a trailing
   `/` for folders and a leading `!` for an exception.
+- **Project files can be refreshed and searched.** The Context tab has a search box that finds files and folders by name,
+  path or glob (`*.ts`) across the whole folder, not just the first four levels, with the same include checkboxes; a glob
+  can be added as an include pattern. A refresh button re-reads the tree, the inspector and git status, and they also refresh
+  when you come back to the window. Files and folders the context ignores can be shown greyed with the rule that ignores
+  them and a **Stop ignoring** action.
 
 ### Security
 - **Credential files are ignored by default**: `.env` and `.env.*` (not `.env.example`), `.npmrc`, `.netrc`, `*.pem`,

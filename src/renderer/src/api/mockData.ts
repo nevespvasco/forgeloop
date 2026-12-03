@@ -403,8 +403,21 @@ export function mockTree(projectPath: string): TreeNode {
       file('tsconfig.json', 420),
       file('.env', 310),
       file('.env.example', 140),
-      dir('vendor', [file('vendor/acme-sdk.js', 22800)])
+      dir('vendor', [file('vendor/acme-sdk.js', 22800)]),
+      dir('node_modules', [dir('node_modules/acme', [file('node_modules/acme/index.js', 5400)])])
     ]
+  }
+}
+
+/** The tree as the app lists it: ignored entries stay, marked with the pattern, and ignored folders are not opened. */
+export function markIgnored(node: TreeNode, ignored: (rel: string, name: string, isDir: boolean) => string | undefined): TreeNode {
+  return {
+    ...node,
+    children: (node.children ?? []).map((child) => {
+      const ignoredBy = ignored(child.path, child.name, child.type === 'dir')
+      if (child.type === 'dir') return { ...child, children: ignoredBy ? [] : (markIgnored(child, ignored).children ?? []), ...(ignoredBy ? { ignoredBy } : {}) }
+      return ignoredBy ? { ...child, ignoredBy } : child
+    })
   }
 }
 

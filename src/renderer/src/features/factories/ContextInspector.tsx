@@ -15,11 +15,13 @@ const DISPLAY_LIMIT = 200_000
 interface Props {
   projectPath: string | undefined
   context: ContextConfig
+  /** Bumped to rebuild the preview from disk. */
+  revision?: number
 }
 
 /** Shows the exact `{{files}}` block the engine would inject. */
-export function ContextInspector({ projectPath, context }: Props) {
-  const key = useDebounced(JSON.stringify([projectPath, context]), 500)
+export function ContextInspector({ projectPath, context, revision = 0 }: Props) {
+  const key = useDebounced(JSON.stringify([projectPath, context, revision]), 500)
   const { data, error, loading, reload } = useAsync(async () => {
     if (!projectPath) return null
     return api.project.previewContext(projectPath, context)

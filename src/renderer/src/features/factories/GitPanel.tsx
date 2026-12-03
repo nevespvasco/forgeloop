@@ -91,8 +91,8 @@ function NewBranchDialog({ projectPath, open, onClose, onCreated }: { projectPat
 }
 
 /** Compact view of the project's git state: branch, HEAD, changed files, and a new-branch action. */
-export function GitPanel({ projectPath }: { projectPath: string }) {
-  const { data: status, error, loading, reload } = useAsync(() => api.git.status(projectPath), [projectPath])
+export function GitPanel({ projectPath, revision = 0 }: { projectPath: string; revision?: number }) {
+  const { data: status, error, loading, reload } = useAsync(() => api.git.status(projectPath), [projectPath, revision])
   const [showChanges, setShowChanges] = useState(false)
   const [branchOpen, setBranchOpen] = useState(false)
   const listId = 'git-changes'

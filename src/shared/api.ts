@@ -36,6 +36,8 @@ import type {
   Settings,
   Step,
   TreeNode,
+  TreeScope,
+  TreeSearchResult,
   WorkItemDetail,
   WorkItemRef,
   WorkListing,
@@ -184,8 +186,13 @@ export interface FactoryApi {
 
   project: {
     pickDirectory(): Promise<string | null>
-    /** `scope` is the factory's own switches (`disabledDefaults`), so the tree shows what its context can see. */
-    tree(projectPath: string, depth?: number, scope?: Pick<ContextConfig, 'disabledDefaults'>): Promise<TreeNode>
+    /**
+     * Lists the folder to `depth`. `scope` is the factory's own ignore rules (`exclude`, `disabledDefaults`); entries the
+     * context would skip are listed too, marked with `ignoredBy`.
+     */
+    tree(projectPath: string, depth?: number, scope?: TreeScope): Promise<TreeNode>
+    /** Finds files and folders by name, path or glob across the whole project, under the same ignore rules as the context. */
+    search(projectPath: string, query: string, scope?: TreeScope): Promise<TreeSearchResult>
     /** Renders the `{{files}}` block exactly as the engine would, for the context inspector. */
     previewContext(projectPath: string, context: ContextConfig): Promise<ContextPreview>
     openInFileManager(path: string): Promise<void>

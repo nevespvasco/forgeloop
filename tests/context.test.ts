@@ -2,7 +2,7 @@ import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { writeArtifact } from '../src/core/artifacts'
-import { buildProjectContext, globToRegExp, listTree } from '../src/core/context/project-context'
+import { buildProjectContext, globToRegExp, listTree, searchProjectFiles } from '../src/core/context/project-context'
 import { BUILTIN_CONTEXT_IGNORE } from '../src/shared/context-defaults'
 import { compileIgnore } from '../src/shared/context-ignore'
 import { tempDir } from './helpers'
@@ -103,7 +103,7 @@ describe('ignore defaults', () => {
     expect(ctx.files).not.toContain('.env.local')
     expect(ctx.sensitive).toEqual(['.env', 'config/.env'])
     const tree = await listTree(root, 2, { disabledDefaults: ['vendor/'] })
-    expect(tree.children?.map((c) => c.name)).toContain('vendor')
+    expect(tree.children?.find((c) => c.name === 'vendor')?.ignoredBy).toBeUndefined()
   })
 
   it('uses the app-wide list instead of the built-in one, and negation keeps an entry', async () => {
@@ -148,11 +148,78 @@ describe('ignore defaults', () => {
 })
 
 describe('listTree', () => {
-  it('lists directories first and hides ignored folders', async () => {
+  it('lists directories first and marks ignored folders without opening them', async () => {
     const root = await project()
     const tree = await listTree(root, 2)
-    const names = tree.children?.map((c) => c.name)
-    expect(names).toEqual(['src', 'logo.png', 'README.md'])
+    expect(tree.children?.map((c) => c.name)).toEqual(['node_modules', 'src', 'logo.png', 'README.md'])
+    const modules = tree.children?.find((c) => c.name === 'node_modules')
+    expect(modules).toMatchObject({ ignoredBy: 'node_modules/', children: [] })
+    expect(tree.children?.find((c) => c.name === 'src')?.ignoredBy).toBeUndefined()
+  })
+
+  it("marks what the factory's own rules ignore, and drops a mark when the default is switched off", async () => {
+    const root = await withSecrets()
+    const names = (nodes: { name: string; ignoredBy?: string }[] | undefined) => Object.fromEntries((nodes ?? []).map((n) => [n.name, n.ignoredBy]))
+    const base = names((await listTree(root, 2)).children)
+    expect(base['vendor']).toBe('vendor/')
+    expect(base['.env']).toBe('.env')
+    expect(base['.env.example']).toBeUndefined()
+    expect(base['package-lock.json']).toBe('package-lock.json')
+    const scoped = names((await listTree(root, 2, { exclude: ['src'], disabledDefaults: ['vendor/'] })).children)
+    expect(scoped['vendor']).toBeUndefined()
+    expect(scoped['src']).toBe('src')
+  })
+
+  it('refuses a malformed scope', async () => {
+    const root = await project()
+    await expect(listTree(root, 2, { exclude: [42] })).rejects.toThrow(/Invalid request/)
+  })
+})
+
+describe('searchProjectFiles', () => {
+  it('matches a plain query on the path, case-insensitively, names first', async () => {
+    const root = await project()
+    const { matches, truncated } = await searchProjectFiles(root, 'DEEP')
+    expect(truncated).toBe(false)
+    expect(matches.map((m) => m.path)).toEqual(['src/deep', 'src/deep/b.ts'])
+    expect(matches[0]).toMatchObject({ type: 'dir' })
+    expect(matches[1]).toMatchObject({ type: 'file', size: 19 })
+  })
+
+  it('treats * and ? as a glob that also matches the bare name', async () => {
+    const root = await project()
+    expect((await searchProjectFiles(root, '*.ts')).matches.map((m) => m.path)).toEqual(['src/a.ts', 'src/deep/b.ts'])
+    expect((await searchProjectFiles(root, 'src/**/*.ts')).matches.map((m) => m.path)).toEqual(['src/a.ts', 'src/deep/b.ts'])
+    expect((await searchProjectFiles(root, 'a?.ts')).matches).toEqual([])
+  })
+
+  it('searches under the same ignore rules as the context', async () => {
+    const root = await withSecrets()
+    expect((await searchProjectFiles(root, 'env')).matches).toEqual([{ path: '.env.example', type: 'file', size: 6 }])
+    expect((await searchProjectFiles(root, 'lib')).matches.map((m) => m.path)).toEqual([])
+    expect((await searchProjectFiles(root, 'lib', { disabledDefaults: ['vendor/'] })).matches.map((m) => m.path)).toEqual(['vendor/lib.js'])
+    expect((await searchProjectFiles(root, 'a', { exclude: ['src'] })).matches.map((m) => m.path)).not.toContain('src/a.ts')
+    expect((await searchProjectFiles(root, '.env', undefined, ['*.pem'])).matches.map((m) => m.path)).toContain('.env')
+  })
+
+  it('returns nothing for an empty query, caps the list, and refuses bad input', async () => {
+    const root = await project()
+    expect(await searchProjectFiles(root, '   ')).toEqual({ matches: [], truncated: false })
+    for (let i = 0; i < 6; i++) await writeFile(join(root, `n${i}.txt`), 'x')
+    const capped = await searchProjectFiles(root, 'n', {}, undefined, 4)
+    expect(capped.matches).toHaveLength(4)
+    expect(capped.truncated).toBe(true)
+    await expect(searchProjectFiles(root, 42)).rejects.toThrow(/Invalid search/)
+    await expect(searchProjectFiles(root, 'x'.repeat(201))).rejects.toThrow(/Invalid search/)
+    await expect(searchProjectFiles('/definitely/not/here', 'a')).rejects.toThrow(/not found/)
+  })
+
+  it('never follows a symlink out of the project', async () => {
+    const root = await project()
+    const outside = await tempDir()
+    await writeFile(join(outside, 'secret.txt'), 'x')
+    await symlink(outside, join(root, 'link'))
+    expect((await searchProjectFiles(root, 'secret')).matches).toEqual([])
   })
 })
 

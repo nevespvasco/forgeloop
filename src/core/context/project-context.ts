@@ -1,6 +1,6 @@
 import { lstat, open, readdir, realpath } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
-import type { ContextConfig, ContextPreview, TreeNode } from '@shared/domain'
+import { TreeScopeSchema, type ContextConfig, type ContextPreview, type TreeNode, type TreeScope, type TreeSearchMatch, type TreeSearchResult } from '@shared/domain'
 import { effectiveIgnore } from '@shared/context-defaults'
 import { compileIgnore, contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { languageFromPath } from '@shared/paths'
@@ -34,15 +34,19 @@ async function resolveRoot(projectPath: string): Promise<string> {
   }
 }
 
-async function walk(root: string, ignored: IgnoreMatcher): Promise<{ files: WalkedFile[]; dirs: string[] }> {
+async function walk(root: string, ignored: IgnoreMatcher): Promise<{ files: WalkedFile[]; dirs: string[]; capped: boolean }> {
   const files: WalkedFile[] = []
   const dirs: string[] = []
   let count = 0
+  let capped = false
   const visit = async (abs: string, rel: string): Promise<void> => {
     const entries = await readdir(abs, { withFileTypes: true }).catch(() => [])
     entries.sort((a, b) => a.name.localeCompare(b.name))
     for (const entry of entries) {
-      if (++count > MAX_WALK_ENTRIES) return
+      if (++count > MAX_WALK_ENTRIES) {
+        capped = true
+        return
+      }
       const childRel = rel ? `${rel}/${entry.name}` : entry.name
       if (entry.isSymbolicLink()) continue // never follow links out of the project
       if (entry.isDirectory()) {
@@ -59,7 +63,7 @@ async function walk(root: string, ignored: IgnoreMatcher): Promise<{ files: Walk
     }
   }
   await visit(root, '')
-  return { files, dirs }
+  return { files, dirs, capped }
 }
 
 function renderTree(name: string, files: WalkedFile[], dirs: string[], limit = 400): string {
@@ -160,15 +164,21 @@ export async function buildProjectContext(
   return { text: parts.join(''), bytes, files: included, truncated, ...(sensitive.length ? { sensitive } : {}) }
 }
 
-/** Directory listing for the UI file picker (default ignores applied, depth-limited). */
-export async function listTree(
-  projectPath: string,
-  depth = 3,
-  scope: Pick<ContextConfig, 'disabledDefaults'> = {},
-  appIgnore?: readonly string[]
-): Promise<TreeNode> {
+/** The scope arrives from the renderer unparsed (IPC does not validate), so it is checked here before it reaches a RegExp. */
+function parseScope(scope: unknown): TreeScope {
+  const parsed = TreeScopeSchema.safeParse(scope ?? {})
+  if (!parsed.success) throw new AppError('Invalid request.', 'invalid')
+  return parsed.data
+}
+
+/**
+ * Directory listing for the UI file picker, depth-limited. Entries the context would skip are listed too, marked with
+ * the pattern that ignores them, so the user can see them and stop ignoring one; ignored folders are not opened.
+ */
+export async function listTree(projectPath: string, depth = 3, rawScope: unknown = {}, appIgnore?: readonly string[]): Promise<TreeNode> {
   const root = await resolveRoot(projectPath)
-  const ignored = compileIgnore(effectiveIgnore(appIgnore, scope.disabledDefaults))
+  const scope = parseScope(rawScope)
+  const ignored = contextIgnore({ exclude: scope.exclude ?? [], disabledDefaults: scope.disabledDefaults }, appIgnore)
   const build = async (abs: string, level: number): Promise<TreeNode[]> => {
     const entries = await readdir(abs, { withFileTypes: true }).catch(() => [])
     entries.sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
@@ -177,19 +187,54 @@ export async function listTree(
       if (entry.isSymbolicLink()) continue
       const path = relative(root, join(abs, entry.name)).split(sep).join('/')
       if (entry.isDirectory()) {
-        if (ignored(path, entry.name, true)) continue
+        const ignoredBy = ignored(path, entry.name, true)
         nodes.push({
           name: entry.name,
           path,
           type: 'dir',
-          children: level < depth ? await build(join(abs, entry.name), level + 1) : []
+          children: ignoredBy || level >= depth ? [] : await build(join(abs, entry.name), level + 1),
+          ...(ignoredBy ? { ignoredBy } : {})
         })
-      } else if (entry.isFile() && !ignored(path, entry.name, false)) {
+      } else if (entry.isFile()) {
         const stat = await lstat(join(abs, entry.name)).catch(() => null)
-        nodes.push({ name: entry.name, path, type: 'file', size: stat?.size })
+        const ignoredBy = ignored(path, entry.name, false)
+        nodes.push({ name: entry.name, path, type: 'file', size: stat?.size, ...(ignoredBy ? { ignoredBy } : {}) })
       }
     }
     return nodes
   }
   return { name: basename(root), path: '', type: 'dir', children: await build(root, 1) }
+}
+
+export const SEARCH_LIMIT = 200
+const MAX_QUERY_CHARS = 200
+
+/**
+ * Finds files and folders by name or path across the whole project, under the same ignore rules as the context.
+ * Plain text is a case-insensitive substring of the path; a query with `*` or `?` is a glob (matched against the path
+ * or the bare name, so `*.ts` finds `src/a.ts`), which also previews what an include pattern would pick up.
+ */
+export async function searchProjectFiles(projectPath: string, query: unknown, rawScope: unknown = {}, appIgnore?: readonly string[], limit = SEARCH_LIMIT): Promise<TreeSearchResult> {
+  if (typeof query !== 'string' || query.length > MAX_QUERY_CHARS) throw new AppError('Invalid search.', 'invalid')
+  const root = await resolveRoot(projectPath)
+  const scope = parseScope(rawScope)
+  const text = query.trim()
+  if (!text) return { matches: [], truncated: false }
+  const { files, dirs, capped } = await walk(root, contextIgnore({ exclude: scope.exclude ?? [], disabledDefaults: scope.disabledDefaults }, appIgnore))
+
+  let test: (path: string) => boolean
+  if (hasGlob(text)) {
+    const re = globToRegExp(text.replace(/^\.\//, ''))
+    test = (path) => re.test(path) || re.test(path.slice(path.lastIndexOf('/') + 1))
+  } else {
+    const needle = text.toLowerCase()
+    test = (path) => path.toLowerCase().includes(needle)
+  }
+  const lowered = text.toLowerCase()
+  const nameHit = (path: string): number => (path.slice(path.lastIndexOf('/') + 1).toLowerCase().includes(lowered) ? 0 : 1)
+  const matches: TreeSearchMatch[] = [
+    ...dirs.filter(test).map((path): TreeSearchMatch => ({ path, type: 'dir' })),
+    ...files.filter((f) => test(f.rel)).map((f): TreeSearchMatch => ({ path: f.rel, type: 'file', size: f.size }))
+  ].sort((a, b) => nameHit(a.path) - nameHit(b.path) || a.path.localeCompare(b.path))
+  return { matches: matches.slice(0, limit), truncated: matches.length > limit || capped }
 }

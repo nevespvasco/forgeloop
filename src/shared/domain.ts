@@ -704,6 +704,24 @@ export interface TreeNode {
   type: 'file' | 'dir'
   size?: number
   children?: TreeNode[]
+  /** The ignore pattern that keeps this entry out of the context. Ignored folders are listed but not opened. */
+  ignoredBy?: string
+}
+
+/** What a factory adds to the ignore rules; the tree and the search apply them like its context does. */
+export const TreeScopeSchema = ContextConfigSchema.pick({ exclude: true, disabledDefaults: true }).partial()
+export type TreeScope = z.infer<typeof TreeScopeSchema>
+
+export interface TreeSearchMatch {
+  path: string
+  type: 'file' | 'dir'
+  size?: number
+}
+
+export interface TreeSearchResult {
+  matches: TreeSearchMatch[]
+  /** More entries matched than were returned, or the project was too large to walk completely. */
+  truncated: boolean
 }
 
 export interface ContextPreview {

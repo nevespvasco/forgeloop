@@ -15,7 +15,7 @@ import {
 } from '@shared/domain'
 import { AppError } from './errors'
 import { artifactsFromOutput, writeArtifact } from './artifacts'
-import { buildProjectContext, listTree } from './context/project-context'
+import { buildProjectContext, searchProjectFiles, listTree } from './context/project-context'
 import { runDoctor } from './doctor'
 import { createCiService, type CiService } from './integrations/ci-service'
 import { createIntegrationService, normalizeIntegrationSettings } from './integrations/service'
@@ -450,6 +450,9 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       pickDirectory: () => host.chooseDirectory(),
       async tree(projectPath, depth, scope) {
         return listTree(projectPath, depth, scope ?? {}, (await settings.get()).contextIgnore)
+      },
+      async search(projectPath, query, scope) {
+        return searchProjectFiles(projectPath, query, scope ?? {}, (await settings.get()).contextIgnore)
       },
       async previewContext(projectPath, context) {
         return buildProjectContext(projectPath, context, (await settings.get()).contextIgnore)

@@ -6,7 +6,7 @@ import { workItemKey } from '@shared/work'
 import { ESTIMATE_SAMPLE, checkDailyLimits, estimateNextRun, plannedProviders, spendReport, type SpendForecast, type SpendReport } from '@shared/spend'
 import { apiUrlProblem } from '../lib/work'
 import { nextRunTime } from '../lib/schedule'
-import { flattenTree, MOCK_BINARY_FILES, MOCK_PROJECT_PATH, MOCK_TEMPLATES, mockFileContent, mockTree, pruneTree, seedFactories, seedMemory, seedProviders } from './mockData'
+import { flattenTree, MOCK_BINARY_FILES, MOCK_PROJECT_PATH, MOCK_TEMPLATES, mockFileContent, markIgnored, mockTree, pruneTree, seedFactories, seedMemory, seedProviders } from './mockData'
 import { createMockCi } from './mockCi'
 import { MockRunEngine } from './mockRunner'
 import { detailFrom, MOCK_NOTION_DATABASE_ID, MOCK_NOTION_PARENT_ID, seedWork, syntheticSeed } from './mockWork'
@@ -711,7 +711,26 @@ export function createMockApi(): FactoryApi {
     project: {
       pickDirectory: () => latency(MOCK_PROJECT_PATH, 250),
       // The mock tree ignores `depth`; it only applies the ignore rules.
-      tree: (projectPath, _depth, scope) => latency(pruneTree(mockTree(projectPath), ignoreFor({ disabledDefaults: scope?.disabledDefaults })), 200),
+      tree: (projectPath, _depth, scope) => latency(markIgnored(mockTree(projectPath), ignoreFor(scope)), 200),
+      search: (_projectPath, query, scope) => {
+        const text = query.trim()
+        if (!text) return latency({ matches: [], truncated: false }, 120)
+        const ignored = ignoreFor(scope)
+        let test: (path: string) => boolean
+        if (/[*?]/.test(text)) {
+          const re = globToRegExp(text.replace(/^\.\//, ''))
+          test = (path) => re.test(path) || re.test(path.slice(path.lastIndexOf('/') + 1))
+        } else {
+          const needle = text.toLowerCase()
+          test = (path) => path.toLowerCase().includes(needle)
+        }
+        const nameHit = (path: string): number => (path.slice(path.lastIndexOf('/') + 1).toLowerCase().includes(text.toLowerCase()) ? 0 : 1)
+        const all = flattenTree(pruneTree(mockTree(MOCK_PROJECT_PATH), ignored)).filter((n) => n.path && test(n.path))
+        const matches = all
+          .map((n) => ({ path: n.path, type: n.type, ...(n.size !== undefined ? { size: n.size } : {}) }))
+          .sort((a, b) => nameHit(a.path) - nameHit(b.path) || a.path.localeCompare(b.path))
+        return latency({ matches: matches.slice(0, 200), truncated: matches.length > 200 }, 150)
+      },
       previewContext: (_projectPath, context) => {
         const ignored = ignoreFor(context)
         const matches = (file: string, raw: string): boolean => {
@@ -721,7 +740,7 @@ export function createMockApi(): FactoryApi {
         const files = treeFiles(ignored).filter((file) => context.include.some((pattern) => matches(file, pattern)))
         const sensitive = files.filter((file) => isSecretFile(file, file.slice(file.lastIndexOf('/') + 1), false))
         const blocks = files.map((file) => `=== ${file} ===\n${`// ${file}\nexport const placeholder = true\n`.repeat(6)}`)
-        const tree = context.includeTree ? `Project tree:\n${treeFiles().map((f) => `  ${f}`).join('\n')}\n\n` : ''
+        const tree = context.includeTree ? `Project tree:\n${treeFiles(ignored).map((f) => `  ${f}`).join('\n')}\n\n` : ''
         let text = tree + blocks.join('\n')
         const truncated = text.length > context.maxBytes
         if (truncated) text = text.slice(0, context.maxBytes)

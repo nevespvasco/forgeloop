@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { Field, NumberField, Switch } from '@/components/Fields'
@@ -7,9 +8,9 @@ import { formatBytes } from '@/lib/format'
 import { toast } from '@/state/toasts'
 import { ContextInspector } from './ContextInspector'
 import { DefaultIgnores } from './DefaultIgnores'
-import { FileTree } from './FileTree'
 import { GitPanel } from './GitPanel'
 import { PatternList } from './PatternList'
+import { ProjectFiles } from './ProjectFiles'
 import type { FactoryDraft } from './useFactoryDraft'
 
 export function ContextTab({ draft }: { draft: FactoryDraft }) {
@@ -17,6 +18,14 @@ export function ContextTab({ draft }: { draft: FactoryDraft }) {
   if (!factory) return null
   const { context } = factory
   const projectPath = context.projectPath
+
+  // Files change on disk while the tab is open: the refresh button and coming back to the window re-read them.
+  const [revision, setRevision] = useState(0)
+  const refresh = (): void => setRevision((n) => n + 1)
+  useEffect(() => {
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [])
 
   const setContext = (patch: Partial<typeof context>): void => update((f) => ({ ...f, context: { ...f.context, ...patch } }))
 
@@ -57,7 +66,7 @@ export function ContextTab({ draft }: { draft: FactoryDraft }) {
             </div>
           </section>
 
-          {projectPath ? <GitPanel projectPath={projectPath} /> : null}
+          {projectPath ? <GitPanel projectPath={projectPath} revision={revision} /> : null}
 
           <section className="card" aria-labelledby="rules-heading">
             <h2 id="rules-heading" className="design__heading">What goes into <code>{'{{files}}'}</code></h2>
@@ -74,16 +83,16 @@ export function ContextTab({ draft }: { draft: FactoryDraft }) {
         <div className="context__preview stack">
           <section className="card" aria-labelledby="tree-heading">
             <h2 id="tree-heading" className="design__heading">Project files</h2>
-            <p className="muted">Click a file or folder to add it to, or remove it from, the include list.</p>
+            <p className="muted">Click a file or folder to add it to, or remove it from, the include list. Search covers the whole folder.</p>
             {projectPath ? (
-              <div className="context__tree"><FileTree projectPath={projectPath} include={context.include} disabledDefaults={context.disabledDefaults} onToggle={toggleInclude} /></div>
+              <ProjectFiles projectPath={projectPath} context={context} revision={revision} onRefresh={refresh} onToggleInclude={toggleInclude} onChange={setContext} />
             ) : (
               <p className="faint">Choose a project folder to browse its files.</p>
             )}
           </section>
           <section className="card" aria-labelledby="inspector-heading">
             <h2 id="inspector-heading" className="design__heading">Context inspector</h2>
-            <ContextInspector projectPath={projectPath} context={context} />
+            <ContextInspector projectPath={projectPath} context={context} revision={revision} />
           </section>
         </div>
       </div>
