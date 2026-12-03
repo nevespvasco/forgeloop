@@ -42,3 +42,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0032](0032-pulling-from-a-git-remote.md) | Pulling from a git remote: user-triggered, fast-forward only, hardened like a push | Accepted |
 | [0033](0033-opening-a-pull-request-from-a-run.md) | Opening a pull request from a run: one step, always approved, planned in core and re-checked before it writes | Accepted |
 | [0034](0034-cli-command-access.md) | The Claude CLI may run commands: levels, an ask-first list, and a private approval bridge | Accepted |
+| [0035](0035-device-targets-for-command-steps.md) | Device targets for command steps: structured, approved first, one holder per device | Proposed |

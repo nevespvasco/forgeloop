@@ -22,6 +22,8 @@ running steps in isolated git worktrees, Windows.
 | **Step** | One unit of work in a factory. Kinds: `plan`, `generate`, `review`, `refine`, `test`, `document`, `custom` (all model calls, differing only in default prompt and badge), `command` (shell), `loop`, `parallel`. |
 | **Model step** | A step whose output comes from a provider. Has a prompt template, optional system prompt, optional provider/model override. |
 | **Command step** | A step that runs a literal shell command in the project folder. Never templated. Output ends with `exit code: N`. |
+| **Device target** | Optional `target` on a command step: the browser, Android emulator or iOS simulator it runs against. Prepared only after approval; adds only allow-listed environment names, never changes the command. All three have a driver; iOS simulators need macOS. |
+| **Device lease** | A ready device held by a step (`keep: 'step'`) or by the whole run (`keep: 'run'`). One holder per emulator or simulator; only devices Forgeloop started are shut down. |
 | **Loop** | A step containing body steps repeated up to `maxIterations`, stopping early when an output contains `stopWhen`. Does not nest. |
 | **Parallel group** | A step whose child steps run concurrently; outputs are merged under `### title` headings. Does not nest. |
 | **Gate** | A human checkpoint on a step: `before` (approve before it runs) or `after` (approve or edit the output). Command steps get an implicit `before` gate unless the factory is trusted. |

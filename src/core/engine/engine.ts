@@ -6,6 +6,8 @@ import {
   type ApprovalCommand,
   type CommandAccess,
   type Condition,
+  type DeviceTarget,
+  type DeviceUse,
   type Factory,
   type KindModels,
   type ModelSourceInfo,
@@ -21,10 +23,12 @@ import {
   type WorkOrigin
 } from '@shared/domain'
 import type { ApprovalDecision } from '@shared/api'
+import { describeTarget } from '@shared/domain-helpers'
 import { renderTemplate } from '@shared/template'
 import { splitTitleAndBody } from '@shared/workspace-helpers'
 import type { ResolvedSkill, SkillSource } from '@shared/skills'
 import { AppError, errorMessage, isAbort } from '../errors'
+import type { DeviceHandle } from '../devices/types'
 import type { CommandRequest, CommandResult } from '../exec'
 import type { ModelProvider, PermissionAnswer, PermissionAsk } from '../providers/types'
 import { buildSkillSection } from '../skills/render'
@@ -64,6 +68,7 @@ export type EngineEvent =
   | { type: 'step.finished'; step: StepRun }
   | { type: 'approval.requested'; path: string; gate: 'before' | 'after' | 'command'; step: StepRun }
   | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean; command?: ApprovalCommand }
+  | { type: 'device.ready'; path: string; device: DeviceUse }
   | { type: 'memory.saved'; entryId: string; path: string }
   | { type: 'skill.used'; path: string; name: string; source: SkillSource; sha256: string; files: number; truncated: boolean; trusted: boolean }
   | { type: 'git.committed'; sha: string; files: string[]; message: string }
@@ -101,6 +106,11 @@ export interface EngineHost {
     prepare(input: { run: Run; step: Step; title: string; body: string }): Promise<PullRequestPlan>
     open(input: { run: Run; plan: PullRequestPlan; signal: AbortSignal }): Promise<PullRequestOutcome>
   }
+  /**
+   * Prepares the device a command step's `target` names (ADR-0035). Optional so hosts without devices keep working;
+   * a step that has a target then fails with a clear message. Called only after the step's approval.
+   */
+  devices?: { acquire(target: DeviceTarget, signal: AbortSignal): Promise<DeviceHandle> }
   emit(event: EngineEvent): void | Promise<void>
 }
 
@@ -420,6 +430,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
 
       // Command text is never rendered: it is exactly what was written (and approved), whatever earlier steps produced.
       const command = isCommand ? step.command : undefined
+      if (!isCommand && step.target) throw new Stop('failed', `Step "${step.title}" has a device target, which only command steps can use.`)
       if (isCommand) {
         if (!command?.trim()) throw new Stop('failed', `Command step "${step.title}" has no command.`)
         stepRun.command = command
@@ -701,6 +712,22 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       deltas = deltas.then(() => emit({ type: 'step.delta', path: stepRun.path, text }))
       deltas.catch(() => undefined) // surfaced when awaited below
     }
+
+    // The device is prepared after the approval gate, so nothing boots before a human said yes. A device that fails to
+    // start fails the step even with `allowFailure`: that flag is about the command's exit code, not about the setup.
+    let device: DeviceHandle | undefined
+    if (step.target) {
+      if (!host.devices) throw new Stop('failed', `This build cannot run steps on ${describeTarget(step.target)}.`)
+      try {
+        device = await host.devices.acquire(step.target, ctx.signal)
+      } catch (error) {
+        if (ctx.signal.aborted || isAbort(error)) throw cancelStop(ctx)
+        throw new Stop('failed', `Could not prepare ${describeTarget(step.target)}: ${errorMessage(error)}`)
+      }
+      stepRun.device = device.device
+      await emit({ type: 'device.ready', path: stepRun.path, device: device.device })
+    }
+
     let result: CommandResult
     try {
       result = await host.runCommand(command, {
@@ -711,11 +738,14 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           streamed += text
           stepRun.output = streamed
           queue(text)
-        }
+        },
+        ...(device ? { extraEnv: device.env, extraPath: device.pathDirs, ...(device.wrap ? { wrap: device.wrap } : {}) } : {})
       })
     } catch (error) {
       if (ctx.signal.aborted || isAbort(error)) throw cancelStop(ctx)
       throw new Stop('failed', errorMessage(error))
+    } finally {
+      await device?.release().catch(() => undefined)
     }
     await deltas
     if (ctx.signal.aborted) {
@@ -724,7 +754,8 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     }
 
     const exitLine = result.timedOut ? `timed out after ${timeoutSec}s` : `exit code: ${result.exitCode ?? 'none (terminated)'}`
-    const text = `${result.output}${result.output && !result.output.endsWith('\n') ? '\n' : ''}${exitLine}`
+    const deviceLine = device ? `device: ${device.device.label}\n` : ''
+    const text = `${result.output}${result.output && !result.output.endsWith('\n') ? '\n' : ''}${deviceLine}${exitLine}`
     if (text.startsWith(streamed) && text.length > streamed.length) await emit({ type: 'step.delta', path: stepRun.path, text: text.slice(streamed.length) })
     stepRun.output = text
     stepRun.exitCode = result.exitCode

@@ -22,6 +22,12 @@ import { runDoctor } from './doctor'
 import { createCiService, type CiService } from './integrations/ci-service'
 import { createIntegrationService, normalizeIntegrationSettings } from './integrations/service'
 import { RunManager } from './engine/run-manager'
+import { createAndroidDriver } from './devices/android'
+import { createBrowserDriver } from './devices/browser'
+import { createIosDriver } from './devices/ios'
+import { deviceChecks } from './devices/checks'
+import { DeviceManager } from './devices/manager'
+import type { DeviceDriver } from './devices/types'
 import { runCommand } from './exec'
 import { buildDiffBlock, gitBranches, gitCommit, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
 import { prepareWorkspace } from './workspace'
@@ -88,6 +94,8 @@ export interface ServiceOptions {
   logHostAllowed?: (target: URL, api: URL) => boolean
   /** Accept local paths as git remotes when pushing a fix (tests). */
   allowLocalRemote?: boolean
+  /** Replaces or adds device drivers (fake drivers in tests). Production passes nothing. */
+  deviceDrivers?: DeviceDriver[]
   /** Poll timing for the pull request watcher (tests run it on fake time). */
   ciTiming?: NonNullable<Parameters<typeof createCiService>[0]['timing']>
 }
@@ -136,6 +144,13 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     }
   })
 
+  const devices = new DeviceManager({
+    browser: createBrowserDriver(),
+    android: createAndroidDriver(),
+    ios: createIosDriver(),
+    ...Object.fromEntries((options.deviceDrivers ?? []).map((driver) => [driver.kind, driver]))
+  })
+
   const manager = new RunManager({
     runs,
     getFactory: (id) => factories.get(id),
@@ -154,6 +169,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     pullRequests: integrations.pullRequests,
     prepareWorkspace: (input) => prepareWorkspace(input),
     runCommand,
+    devices,
     buildMemory: async (factory) =>
       buildMemoryBlock(await memory.list(), factory.id, (await settings.get()).memoryBudgetChars),
     remember: async (factory, step, text) => {
@@ -252,6 +268,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       scheduler.stop()
       ciService.stop()
       manager.cancelAll()
+      void devices.releaseAll() // best effort: devices Forgeloop booted should not outlive the app
     },
 
     app: {
@@ -267,9 +284,14 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
           hasSecret: (id) => secrets.has(id),
           settings: () => settings.get(),
           gitVersion,
-          integrations: () => integrations.doctorChecks()
+          integrations: () => integrations.doctorChecks(),
+          devices: async () => deviceChecks()
         })
       }
+    },
+
+    devices: {
+      list: () => devices.list()
     },
 
     factories: {

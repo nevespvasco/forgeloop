@@ -59,7 +59,7 @@ flowchart LR
 | | |
 | --- | --- |
 | 🔁 **Orchestrate** | Multi-step workflows, loops, parallel steps, conditions, retries, resume from a failed step. |
-| 🧪 **Tests in the loop** | Command steps run your tests, so *generate → test → fix* works end to end. |
+| 🧪 **Tests in the loop** | Command steps run your tests, so *generate → test → fix* works end to end, even in a browser. |
 | 🛂 **Stay in control** | Approve prompts or outputs, approve commands, confirm every file write. |
 | 💰 **Budgets** | Tokens and cost per step and run, per-run caps and daily limits. |
 | 🌿 **Git-aware** | Branch status, real diffs, commit applied files, pull from a remote, open a pull request from a run. |
@@ -124,6 +124,7 @@ Stage cards across the top show each step: done, running or waiting for you. Cli
 | **Loop** | Steps repeated until a stop phrase appears or a max count is hit (e.g. review ↔ refine). |
 | **Parallel group** | Steps that run at the same time; outputs are merged. |
 | **Command step** | Runs a shell command in the project instead of calling a model. |
+| **Device target** | The browser, Android emulator or iOS simulator a command step runs against. Prepared after you approve. |
 | **Pull request step** | Commits the run's changes, pushes the branch and opens a pull request. Always asks first. |
 | **Workspace** | Where a run works: the project folder, a new branch, or a new git worktree. |
 | **Condition** | Skip a step unless an earlier output contains (or matches) some text. |
@@ -156,6 +157,7 @@ Stage cards across the top show each step: done, running or waiting for you. Cli
 | --- | --- |
 | [Models per step](docs/guides.md#pick-a-model-for-each-step) | Use a strong model to plan and a fast one for docs |
 | [Command steps](docs/guides.md#command-steps-and-trust) | Run tests and scripts safely |
+| [Browser and device tests](docs/guides.md#run-tests-on-a-browser-or-device) | Run a command step against a browser *(early)* |
 | [Apply files](docs/guides.md#apply-proposed-files) | Write model output into your project |
 | [Claude CLI](docs/guides.md#claude-cli-edits-and-commands) | Let the CLI edit files and run commands |
 | [Open a pull request](docs/guides.md#open-a-pull-request-from-a-factory) | Commit, push and open a PR at the end of a run |

@@ -195,6 +195,42 @@ export const PullRequestConfigSchema = z.object({
 })
 export type PullRequestConfig = z.infer<typeof PullRequestConfigSchema>
 
+/**
+ * Where a command step runs (ADR-0035). Structured data only: the command text stays literal and approved, and
+ * the target decides which device Forgeloop prepares and which environment the command gets.
+ */
+const DeviceTargetCommon = {
+  /** Seconds allowed to boot and become ready; separate from the command's own `timeoutSec`. */
+  bootTimeoutSec: z.number().int().min(10).max(900).default(240),
+  /** `run` keeps the device for the rest of the run (a test → fix loop boots once); `step` releases it after the step. */
+  keep: z.enum(['step', 'run']).default('run')
+}
+export const BrowserTargetSchema = z.object({
+  kind: z.literal('browser'),
+  browser: z.enum(['chromium', 'firefox', 'webkit']).default('chromium'),
+  headless: z.boolean().default(true),
+  ...DeviceTargetCommon
+})
+export const AndroidTargetSchema = z.object({
+  kind: z.literal('android'),
+  /** Name of an Android Virtual Device (`emulator -list-avds`). */
+  avd: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/),
+  headless: z.boolean().default(true),
+  coldBoot: z.boolean().default(false),
+  ...DeviceTargetCommon
+})
+export const IosTargetSchema = z.object({
+  kind: z.literal('ios'),
+  /** A simulator UDID or its name (`xcrun simctl list devices`). */
+  device: z.string().regex(/^\w[\w .()-]{0,99}$/),
+  /** Narrows a name that exists under several runtimes, e.g. `iOS-18-2`. */
+  runtime: z.string().regex(/^\w[\w.-]{0,99}$/).optional(),
+  ...DeviceTargetCommon
+})
+export const DeviceTargetSchema = z.discriminatedUnion('kind', [BrowserTargetSchema, AndroidTargetSchema, IosTargetSchema])
+export type DeviceTarget = z.infer<typeof DeviceTargetSchema>
+export type DeviceKind = DeviceTarget['kind']
+
 const BaseStepSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
@@ -220,6 +256,8 @@ const BaseStepSchema = z.object({
   allowFailure: z.boolean().optional(),
   /** Command steps: seconds before the process group is killed (default 300). */
   timeoutSec: z.number().int().min(1).max(3600).optional(),
+  /** Command steps: the device (browser, Android emulator, iOS simulator) the command runs against. Unset = this machine, as before. */
+  target: DeviceTargetSchema.optional(),
   /**
    * Model steps: names of skills inlined into the system prompt. Unset = use the factory's `skills`; `[]` = none.
    * Names only: an export carries references, never skill content. Never applies to command, loop or parallel steps.
@@ -473,6 +511,8 @@ export interface StepRun {
   command?: string
   /** Command steps: process exit code (null if killed). */
   exitCode?: number | null
+  /** Command steps with a device target: the device the command ran on. */
+  device?: DeviceUse
   /** How many times a reviewer rejected the output and asked for a retry. */
   retries?: number
   /** Model steps: the skills inlined into this step's system prompt (name, source, content hash). */
@@ -534,6 +574,32 @@ export interface RunWorkspace {
   base?: string
 }
 
+/** A device a command step ran on (audit trail; also shown in the UI). */
+export interface DeviceUse {
+  kind: DeviceKind
+  /** Stable id: `browser:chromium`, `android:<avd>`, `ios:<udid or name>`. */
+  id: string
+  label: string
+  /** Forgeloop started it (and so shuts it down) rather than finding it already running. */
+  bootedByForgeloop: boolean
+  /** Another step of the same run already had it ready. */
+  reused: boolean
+  bootMs: number
+}
+
+/** What Settings and the step editor know about a device Forgeloop could run on. */
+export interface DeviceInfo {
+  kind: DeviceKind
+  id: string
+  label: string
+  state: 'ready' | 'stopped' | 'running'
+  available: boolean
+  /** Why it is not available, in words the user can act on. */
+  reason?: string
+  /** Extra information that does not block anything. */
+  note?: string
+}
+
 export type RunTrigger = 'manual' | 'rerun' | 'resume' | 'schedule' | 'ci'
 
 export interface Run {
@@ -589,6 +655,10 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean; command?: ApprovalCommand }
   | { type: 'memory.saved'; entryId: string; path: string }
   | { type: 'skill.used'; path: string; name: string; source: SkillSource; sha256: string; files: number; truncated: boolean; trusted: boolean }
+  /** A command step's device is ready (booted, or found already running). */
+  | { type: 'device.ready'; path: string; device: DeviceUse }
+  /** A device was released at the end of a step or run; `shutDown` is true when Forgeloop stopped it. */
+  | { type: 'device.released'; id: string; label: string; shutDown: boolean }
   | { type: 'artifact.applied'; file: string; bytes: number }
   | { type: 'git.committed'; sha: string; files: string[]; message: string }
   /** The checked-out pull request branch was pushed to its repository after the user confirmed. */

@@ -16,6 +16,8 @@ export interface DoctorDeps {
   gitVersion(): Promise<string | null>
   /** Rows for the GitHub / Notion integrations that are switched on (no network). */
   integrations?(): Promise<DoctorCheck[]>
+  /** Rows for device targets (browser, Android emulator, iOS simulator). */
+  devices?(): Promise<DoctorCheck[]>
 }
 
 /**
@@ -129,6 +131,7 @@ export async function runDoctor(deps: DoctorDeps): Promise<DoctorCheck[]> {
 
   // 5. Integrations (only the ones the user switched on)
   checks.push(...((await deps.integrations?.().catch(() => [])) ?? []))
+  checks.push(...((await deps.devices?.().catch(() => [])) ?? []))
 
   // 6. Data directory
   try {

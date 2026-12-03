@@ -1,7 +1,7 @@
 import type { ApprovalDecision } from '@shared/api'
 import type { UsedSkill } from '@shared/skills'
-import { costOf, estimateTokens, formatUsd, newId } from '@shared/domain-helpers'
-import type { Artifact, Condition, Factory, KindModels, Price, PullRequestPlan, Run, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, RunWorkspace, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
+import { costOf, describeTarget, estimateTokens, formatUsd, newId } from '@shared/domain-helpers'
+import type { Artifact, Condition, DeviceUse, Factory, KindModels, Price, PullRequestPlan, Run, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, RunWorkspace, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
 import { resolveStepModel, type ProviderLike } from '@shared/model-strategy'
 import { branchNameFor, itemLabel, splitTitleAndBody } from '@shared/workspace-helpers'
 import { describeCondition } from '../lib/condition'
@@ -604,6 +604,13 @@ export class MockRunEngine {
     const stepRun = this.begin(live, step, path, iteration, context, 'running')
     try {
       if (!live.run.factory.trustCommands || step.gate === 'before') await this.awaitGate(live, stepRun, 'before', step)
+      if (step.target) {
+        const label = describeTarget(step.target)
+        const device: DeviceUse = { kind: step.target.kind, id: `${step.target.kind}:mock`, label, bootedByForgeloop: step.target.kind !== 'browser', reused: false, bootMs: step.target.kind === 'browser' ? 0 : 6200 }
+        stepRun.device = device
+        this.emit(live, { type: 'device.ready', path, device })
+        await this.pause(live, 200)
+      }
       const result = commandResult(step.command ?? '', live.run.input, iteration)
       const lines = result.text.split('\n')
       for (const [i, line] of lines.entries()) {

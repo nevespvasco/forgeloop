@@ -5,7 +5,7 @@
  * parses with those schemas, can import them without loading Zod. `domain.ts` re-exports everything here, so core
  * and main keep importing from one place. Types come from `domain.ts` with `import type`, which is erased.
  */
-import type { Price, StepKind, Usage } from './domain'
+import type { DeviceTarget, Price, StepKind, Usage } from './domain'
 
 export const SCHEMA_VERSION = 1
 
@@ -101,4 +101,21 @@ export function isClaudeCli(config: { id: string; kind: string; command?: string
 /** A command prefix the user may list: one line, no glob or rule syntax, nothing that could widen a permission rule. */
 export function isValidCommandPattern(pattern: string): boolean {
   return pattern.trim() === pattern && pattern.length > 0 && pattern.length <= MAX_COMMAND_PATTERN_CHARS && !/[\n\r\0()*]/.test(pattern)
+}
+
+/** "Chromium (headless)", "Android emulator Pixel_8", "iOS simulator iPhone 16": how a device target reads in the UI and in errors. */
+export function describeTarget(target: DeviceTarget): string {
+  switch (target.kind) {
+    case 'browser':
+      return `${target.browser === 'webkit' ? 'WebKit' : target.browser === 'firefox' ? 'Firefox' : 'Chromium'} (${target.headless ? 'headless' : 'headed'})`
+    case 'android':
+      return `Android emulator ${target.avd}${target.headless ? ' (headless)' : ''}`
+    case 'ios':
+      return `iOS simulator ${target.device}${target.runtime ? ` (${target.runtime})` : ''}`
+  }
+}
+
+/** Whether a kind of target can run on this operating system (iOS simulators need macOS). */
+export function targetAvailableOn(kind: DeviceTarget['kind'], platform: string): boolean {
+  return kind === 'ios' ? platform === 'darwin' : platform === 'linux' || platform === 'darwin'
 }

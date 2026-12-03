@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { lstat, realpath } from 'node:fs/promises'
-import { delimiter } from 'node:path'
+import { delimiter, isAbsolute } from 'node:path'
 import { AppError } from './errors'
 import { searchPath } from './providers/executable'
 
@@ -14,6 +14,12 @@ export interface CommandRequest {
   signal: AbortSignal
   /** Called with merged stdout+stderr as it arrives. Stops being called once ~200 KB has been streamed. */
   onData?: (text: string) => void
+  /** Device target: extra environment for the child. Only `DEVICE_ENV_KEYS` and `FORGELOOP_*` names are accepted. */
+  extraEnv?: Record<string, string>
+  /** Device target: absolute folders put in front of PATH (the Android SDK tools). */
+  extraPath?: string[]
+  /** Device target: a program the shell is started through (e.g. `xvfb-run -a`). The command stays one argv element. */
+  wrap?: { file: string; args: string[] }
 }
 
 export interface CommandResult {
@@ -47,6 +53,30 @@ export function commandEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.Process
   return safe
 }
 
+/**
+ * What a device target may add to a command's environment. A fixed list, so a lease can never widen the
+ * environment to anything secret; `FORGELOOP_*` names are Forgeloop's own and carry no secrets either.
+ */
+export const DEVICE_ENV_KEYS: ReadonlySet<string> = new Set([
+  'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'PLAYWRIGHT_BROWSERS_PATH',
+  'ANDROID_HOME', 'ANDROID_SDK_ROOT', 'ANDROID_SERIAL', 'JAVA_HOME', 'DEVELOPER_DIR', 'SIMULATOR_UDID'
+])
+const MAX_EXTRA_ENV_CHARS = 4096
+
+/** The command's environment plus the validated device extras. */
+export function deviceCommandEnv(request: Pick<CommandRequest, 'extraEnv' | 'extraPath'>, base: NodeJS.ProcessEnv = commandEnv()): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...base }
+  for (const [key, value] of Object.entries(request.extraEnv ?? {})) {
+    if (!DEVICE_ENV_KEYS.has(key) && !/^FORGELOOP_[A-Z0-9_]+$/.test(key)) throw new AppError(`A device target may not set ${key}.`, 'invalid')
+    if (value.length > MAX_EXTRA_ENV_CHARS || value.includes('\0')) throw new AppError(`The value of ${key} is not valid.`, 'invalid')
+    env[key] = value
+  }
+  const extra = request.extraPath ?? []
+  for (const dir of extra) if (!isAbsolute(dir) || dir.includes(delimiter) || dir.includes('\0')) throw new AppError('A device tool folder must be an absolute path.', 'invalid')
+  if (extra.length > 0) env.PATH = [...extra, env.PATH ?? ''].filter(Boolean).join(delimiter)
+  return env
+}
+
 /** Resolve `cwd` to a real directory or fail with a message the user can act on. */
 export async function resolveCommandCwd(cwd: string | undefined): Promise<string> {
   if (!cwd) throw new AppError('This command step needs a project folder. Choose one on the Context tab.', 'config')
@@ -69,9 +99,13 @@ export async function runCommand(command: string, request: CommandRequest): Prom
   const cwd = await resolveCommandCwd(request.cwd)
   if (request.signal.aborted) throw new AppError('Cancelled', 'cancelled')
 
-  const child = spawn('/bin/sh', ['-c', command], {
+  const env = deviceCommandEnv(request)
+  const wrap = request.wrap
+  if (wrap && (!isAbsolute(wrap.file) || wrap.file.includes('\0') || wrap.args.some((a) => a.includes('\0')))) throw new AppError('The device wrapper is not valid.', 'invalid')
+  const [file, args] = wrap ? [wrap.file, [...wrap.args, '/bin/sh', '-c', command]] : ['/bin/sh', ['-c', command]]
+  const child = spawn(file, args, {
     cwd,
-    env: commandEnv(),
+    env,
     stdio: ['ignore', 'pipe', 'pipe'],
     // Own process group, so cancel/timeout also stops everything the command started.
     detached: true

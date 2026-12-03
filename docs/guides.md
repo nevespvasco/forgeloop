@@ -6,6 +6,7 @@ Short, task-focused guides. New here? Start with the [Quick start](../README.md#
 
 * [Pick a model for each step](#pick-a-model-for-each-step)
 * [Command steps and trust](#command-steps-and-trust)
+* [Run tests on a browser or device](#run-tests-on-a-browser-or-device)
 * [Apply proposed files](#apply-proposed-files)
 * [Claude CLI: edits and commands](#claude-cli-edits-and-commands)
 * [Open a pull request from a factory](#open-a-pull-request-from-a-factory)
@@ -67,6 +68,75 @@ Imported factories always start untrusted, with their schedule off.
 
 > [!WARNING]
 > Commands are not sandboxed beyond this. They can do anything your user can, so read them before approving.
+
+---
+
+## Run tests on a browser or device
+
+A command step can name a **device target**: the device its command runs against. Forgeloop gets the device ready, runs
+your command, and cleans up afterwards. The command text stays exactly what you wrote and approved.
+
+> [!NOTE]
+> **Early feature.** **Browser**, **Android emulator** and **iOS simulator** targets work today. There is no editor for
+> targets yet: add one to a workflow file (see below).
+
+### Targets
+
+| Target | Options | Notes |
+| --- | --- | --- |
+| `browser` | `browser`: `chromium` (default), `firefox` or `webkit` · `headless`: `true` (default) or `false` | Your project's own test runner starts the browser. |
+| `android` | `avd`: the emulator name (`emulator -list-avds`) · `headless`: `true` (default) or `false` · `coldBoot` | Linux and macOS. Needs the Android SDK emulator and `adb` (Android Studio); set `ANDROID_HOME` if the SDK is not in the default folder. An emulator that is already running is used as it is and left running. The command gets `ANDROID_SERIAL`. |
+| `ios` | `device`: a simulator name or UDID (`xcrun simctl list devices`) · `runtime` (optional, e.g. `18.2`) | macOS only. Needs Xcode and an iOS simulator runtime. Without `runtime`, a name that exists under several runtimes gets the booted one, else the newest. Boots without opening the Simulator app; a simulator that is already booted is used as it is and left running. The command gets `SIMULATOR_UDID` (for example `xcodebuild test -destination "id=$SIMULATOR_UDID"`). |
+
+Every target also takes:
+
+* `keep` (emulators and simulators): `run` (default) keeps the device for the rest of the run, so a test → fix loop
+  boots it once. `step` releases it right after the step. Browsers are started fresh by your test runner every time.
+* `bootTimeoutSec`: how long the device may take to get ready (default 240). The command's own timeout starts after that.
+
+### Add a target to a step
+
+1. Save the factory into the project (Design tab → **Save into project**). This writes `.factory/flows/<name>.flow.json`.
+2. Add a `target` to the command step:
+
+   ```json
+   {
+     "id": "e2e",
+     "title": "Browser tests",
+     "kind": "command",
+     "command": "npm run test:e2e",
+     "timeoutSec": 600,
+     "target": { "kind": "browser", "browser": "firefox", "headless": true }
+   }
+   ```
+
+3. **Import from project folder…** and pick the file. As with any import, commands start untrusted.
+
+### What your command gets
+
+| Variable | Value |
+| --- | --- |
+| `FORGELOOP_BROWSER` | `chromium`, `firefox` or `webkit` |
+| `FORGELOOP_HEADLESS` | `1` or `0` |
+| `PLAYWRIGHT_BROWSERS_PATH` | Passed on if you set it |
+| `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY` | For a headed browser, when this session has a screen |
+
+Read `FORGELOOP_BROWSER` and `FORGELOOP_HEADLESS` in your test config (or in the command) to pick the browser.
+
+**Headed browsers** open on your screen. On Linux without a screen, Forgeloop starts the command on a virtual display
+with `xvfb-run`. Without either, the step fails and says what to install (for example `sudo apt install xvfb`).
+**Settings → Setup** shows a *Browser tests* row with what works on this machine.
+
+### Safety
+
+* The device is prepared **only after you approve** the step. A rejected step starts nothing.
+* A device that fails to start fails the step, even with *Allow non-zero exit* on.
+* Only one step or run uses an emulator or simulator at a time. Others wait, and you can cancel them while they wait.
+* A target can only add the variables listed above (plus device tool folders), never your secrets.
+* Forgeloop only shuts down devices it started. One that was already running is left running.
+* The run's audit trail records which device was used and whether it was shut down.
+
+Details: [ADR-0035](adr/0035-device-targets-for-command-steps.md).
 
 ---
 

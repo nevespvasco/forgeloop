@@ -208,6 +208,39 @@ exactly the listed files, pushes with `gitPush` and finds or creates the pull re
 `createPullRequest`: `POST /repos/{o}/{n}/pulls` through `ApiHttp`). The engine then emits `git.committed`, `git.pushed` and
 `pr.opened` through the normal `record` path and sets the output to the pull request's URL. A parallel group skips it.
 
+### 5d. Device targets
+
+A command step may carry `target` (`DeviceTargetSchema`: `browser`, `android` or `ios`, each with `bootTimeoutSec` and
+`keep: 'step' | 'run'`; [ADR-0035](adr/0035-device-targets-for-command-steps.md)). It is structured data and never reaches
+the command text; a model step with a target fails the run.
+
+* **Order.** The engine asks `host.devices.acquire(target, signal)` only after the command's gate (or trust) let it
+  through, so a rejection boots nothing. A failure to prepare the device fails the step even with `allowFailure`. Once
+  ready it sets `stepRun.device` and emits `device.ready`; the command then runs with the lease's extras, and a
+  `keep: 'step'` device is released in a `finally`, whatever the exit code. The output gets `device: <label>` above the exit line.
+* **Environment.** `runCommand` builds the child environment with `deviceCommandEnv` (`core/exec.ts`): the usual
+  allow-list plus only `DEVICE_ENV_KEYS` (`DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`, `PLAYWRIGHT_BROWSERS_PATH`,
+  `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `ANDROID_SERIAL`, `JAVA_HOME`, `DEVELOPER_DIR`, `SIMULATOR_UDID`) and
+  `FORGELOOP_*` names, values capped at 4 096 characters without NUL. Extra tool folders must be absolute and go in front
+  of `PATH`. A `wrap` (for example `xvfb-run -a`) must be an absolute program; the child is then
+  `wrap.file ...wrap.args /bin/sh -c <command>`, so the command is still one argument.
+* **`DeviceManager`** (`core/devices/manager.ts`) owns the drivers (`DeviceDriver`: `list`, `acquire`) and the leases.
+  `deviceKey` gives emulators and simulators a key (`android:<avd>`, `ios:<device>[@runtime]`); a `KeyedMutex` hands each
+  key to one holder at a time, in arrival order, honouring cancel while waiting. Browsers have no key and are never cached.
+  A `keep: 'run'` keyed lease is stored per run and handed back with `reused: true`. `RunManager` calls `releaseRun` before
+  the final event on every outcome and records a `device.released` per device; `createAppServices` calls `releaseAll` on
+  quit. A lease reports `shutDown: false` for a device that was already running; a release that throws is ignored.
+* **Drivers.** `createBrowserDriver` (`core/devices/browser.ts`) boots nothing, sets `FORGELOOP_BROWSER` /
+  `FORGELOOP_HEADLESS`, and for a headed browser passes the display through or wraps the command in `xvfb-run`, else
+  fails with what to install. `createAndroidDriver` (`core/devices/android.ts`) finds the SDK (`findAndroidTools`), lists
+  AVDs, reuses one adb already sees running, or starts the emulator detached on a free console port and polls
+  `sys.boot_completed` within `bootTimeoutSec`; the lease carries `ANDROID_SERIAL` and the SDK folders, and release stops
+  only what it started. `createIosDriver` (`core/devices/ios.ts`, macOS only) reads `xcrun simctl list devices --json`
+  (`parseSimulators`), picks the simulator by UDID or name and runtime (`pickSimulator`), reuses one already booted, or runs
+  `simctl boot` then `simctl bootstatus` within `bootTimeoutSec`; the lease carries `SIMULATOR_UDID`, and release shuts
+  down only what it booted. Tools run through `execFile`/`spawn` (`core/devices/tools.ts`), never a shell.
+  `devices.list()` reports each device with `available` and a `reason`.
+
 ## 6. Providers
 
 ```ts
@@ -358,7 +391,8 @@ then the references it mentions. The engine asks the host for `resolveSkills`, a
 
 `app.doctor()` ([`src/core/doctor.ts`](../src/core/doctor.ts)) reports the secret-storage backend, whether any
 provider is usable, each enabled CLI provider (found on the augmented `PATH`?), the default provider, git, a row for
-each integration that is switched on (credential present or not; no network) and whether the data folder is writable,
+each integration that is switched on (credential present or not; no network), a *Browser tests* row (headless, and how
+a headed browser would get a screen) and whether the data folder is writable,
 each with a short `fix`. Details never contain key material.
 
 ## 8b. Integrations: GitHub and Notion
@@ -442,7 +476,7 @@ when a template is used (`scrubStepProviders`, shared with import).
 
 `RunManager.start` implements the idempotency key ([ADR-0017](adr/0017-run-start-guards-idempotency-and-daily-budget.md))
 and calls the daily limits guard (`assertDailyLimits`) for start, re-run and resume
-([ADR-0026](adr/0026-daily-limits-per-provider-and-forecast.md)). The guard lives in `core/spend.ts`; the logic is the
+([ADR-0028](adr/0028-daily-limits-per-provider-and-forecast.md)). The guard lives in `core/spend.ts`; the logic is the
 pure `src/shared/spend.ts`:
 
 * `tallyRun` sums model usage per provider from the step runs, skipping steps a resume copied (they started before the
@@ -504,7 +538,8 @@ PR description markers and renderer preferences written under the old name are s
 (gates, loops, conditions, parallel groups, reject-with-feedback, cost and budget, resume, retries,
 cancellation, precedence), GitHub and Notion against local fake servers (redirects, size caps, timeouts, error
 mapping, token scrubbing, pagination, hostile refs, a fake `gh`), runs started from items, publishing with digest
-checks, workflow files, real shell commands (environment, process-group kill, output cap), git against real
+checks, workflow files, real shell commands (environment, process-group kill, output cap), device targets (mutex, manager, browser driver,
+the device environment rules, release on every run outcome), git against real
 temporary repositories (skipped if git is missing), the scheduler on fake time, the pull request watcher (intervals, ETag and 304, back-off, one event per commit), the fix policy
 (attempt cap, idempotent request id, refused starts), CI log scrubbing, the description markers (round trips, forged and damaged
 markers), `git push` against local bare remotes, the setup check, every provider

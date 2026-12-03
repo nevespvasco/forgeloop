@@ -61,6 +61,21 @@ function fold(events: RunEvent[]): LiveRun | undefined {
 }
 
 describe('reduceRunEvent', () => {
+  it('keeps the run when device events arrive and shows the device on the step', () => {
+    const device = { kind: 'android' as const, id: 'android:Pixel_8', label: 'Android emulator Pixel_8', bootedByForgeloop: true, reused: false, bootMs: 4200 }
+    const live = fold([
+      event({ type: 'run.started', run }),
+      event({ type: 'step.started', step: step({ path: 'tests', kind: 'command' }) }),
+      event({ type: 'device.ready', path: 'tests', device }),
+      event({ type: 'device.ready', path: 'unknown-step', device }),
+      event({ type: 'step.delta', path: 'tests', text: 'ok' }),
+      event({ type: 'device.released', id: device.id, label: device.label, shutDown: true })
+    ])
+    expect(live).toBeDefined()
+    expect(live?.run.stepRuns).toHaveLength(1)
+    expect(live?.run.stepRuns[0]).toMatchObject({ output: 'ok', device })
+  })
+
   it('builds a run from started, deltas and finished events', () => {
     const live = fold([
       event({ type: 'run.started', run }),

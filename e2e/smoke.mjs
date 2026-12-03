@@ -253,6 +253,25 @@ try {
   if (modelCalls - callsBefore !== 2) throw new Error('expected two model calls around the command step')
   log('command step gated, approved, exit code captured')
 
+  // 6c2. A command step with a device target: the bridge lists devices, the engine prepares a headless browser
+  // after approval, the command sees it in its environment, and the run records the device.
+  const devices = await api('devices.list')
+  if (!devices.some((d) => d.id === 'browser:chromium' && d.available)) throw new Error(`devices.list: ${JSON.stringify(devices)}`)
+  const onBrowser = await saveFactory(
+    'E2E device',
+    [{ ...llm('b', ''), title: 'Browser tests', kind: 'command', command: 'echo "browser=$FORGELOOP_BROWSER headless=$FORGELOOP_HEADLESS"', target: { kind: 'browser', browser: 'chromium', headless: true } }],
+    { trustCommands: true }
+  )
+  const { runId: deviceRun } = await api('runs.start', { factoryId: onBrowser.id, input: 'x' })
+  const deviceDone = await finish(deviceRun)
+  const b = deviceDone.stepRuns.find((s) => s.stepId === 'b')
+  if (deviceDone.status !== 'succeeded' || !b.output.includes('browser=chromium headless=1') || b.device?.id !== 'browser:chromium')
+    throw new Error(`device run: ${deviceDone.status} ${JSON.stringify(b)}`)
+  const deviceEvents = await api('runs.events', deviceRun)
+  if (!deviceEvents.some((e) => e.type === 'device.ready' && e.path === 'b')) throw new Error('no device.ready event')
+  await api('factories.delete', onBrowser.id) // the sidebar lists only the most recent factories; later UI steps look for older ones
+  log('command step ran on a browser target')
+
   // 6d. A trusted factory runs the command unattended; a failing command fails the run, and resume reuses finished steps.
   const flaky = await saveFactory(
     'E2E resume',

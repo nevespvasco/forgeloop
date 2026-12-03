@@ -1,6 +1,7 @@
 import type { ApprovalDecision, StartRunOptions } from '@shared/api'
 import { stat } from 'node:fs/promises'
 import type { Factory, KindModels, ModelChoice, Run, RunEvent, RunSummary, RunTrigger, RunWorkspace, StepRun, WorkOrigin } from '@shared/domain'
+import type { DeviceProvider } from '../devices/types'
 import { AppError } from '../errors'
 import type { DistributiveOmit } from '../store/stores'
 import { RunStore } from '../store/stores'
@@ -23,6 +24,8 @@ export interface RunManagerDeps {
    */
   assertDailyLimits?(factory: Factory, override: ModelChoice, kindModels: KindModels | undefined): Promise<void>
   runCommand: EngineHost['runCommand']
+  /** Browsers, emulators and simulators for command steps with a device target. Absent = such steps fail with a clear message. */
+  devices?: DeviceProvider
   buildMemory: EngineHost['buildMemory']
   resolveSkills?: EngineHost['resolveSkills']
   /** Opens pull requests for pull-request steps (ADR-0033). */
@@ -180,6 +183,7 @@ export class RunManager {
       buildDiff: (f) => this.deps.buildDiff(f),
       buildItem: (o) => this.deps.buildItem(o),
       runCommand: (command, options) => this.deps.runCommand(command, options),
+      ...(this.deps.devices ? { devices: { acquire: (target, signal) => (this.deps.devices as DeviceProvider).acquire(target, { runId: run.id, signal }) } } : {}),
       buildMemory: (f) => this.deps.buildMemory(f),
       ...(this.deps.pullRequests ? { pullRequests: this.deps.pullRequests } : {}),
       ...(this.deps.resolveSkills ? { resolveSkills: (f, names) => (this.deps.resolveSkills as NonNullable<EngineHost['resolveSkills']>)(f, names) } : {}),
@@ -208,6 +212,8 @@ export class RunManager {
     }
 
     active.done = executeRun({ run, host, signal: active.controller.signal, override, seed: extra.seed }).then(async (finished) => {
+      // Devices the run kept (an emulator reused by a test → fix loop) go back before the final event, whatever the outcome.
+      await this.releaseDevices(active)
       // `record` saves the final snapshot and leaves the active set *before* publishing `run.finished`, so
       // anyone reacting to that event (the UI, tests) reads the final run and no longer sees it as active.
       await this.record(active, { type: 'run.finished', status: finished.status, error: finished.error, usage: finished.usage })
@@ -216,8 +222,17 @@ export class RunManager {
       return finished
     })
     // Failures inside bookkeeping must not become unhandled rejections.
-    active.done.catch(() => this.active.delete(run.id))
+    active.done.catch(() => {
+      this.active.delete(run.id)
+      void this.deps.devices?.releaseRun(run.id).catch(() => undefined)
+    })
     return { runId: run.id }
+  }
+
+  private async releaseDevices(active: ActiveRun): Promise<void> {
+    if (!this.deps.devices) return
+    const released = await this.deps.devices.releaseRun(active.run.id).catch(() => [])
+    for (const device of released) await this.record(active, { type: 'device.released', ...device })
   }
 
   /** Resolves when the run has finished. Test helper and used by shutdown. */

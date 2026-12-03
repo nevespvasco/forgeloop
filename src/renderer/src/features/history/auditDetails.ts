@@ -27,6 +27,10 @@ export function describeEvent(event: RunEvent): string {
       return `entry ${event.entryId} · ${event.path}`
     case 'skill.used':
       return `${event.name} (${event.source}) · sha256 ${event.sha256.slice(0, 12)} · ${event.files} ${event.files === 1 ? 'file' : 'files'}${event.truncated ? ' · truncated to budget' : ''}${event.trusted ? '' : ' · approved at the gate (not yet trusted)'} · ${event.path}`
+    case 'device.ready':
+      return `${event.device.label}${event.device.reused ? ' · already ready' : event.device.bootedByForgeloop ? ` · booted in ${Math.round(event.device.bootMs / 1000)}s` : ''} · ${event.path}`
+    case 'device.released':
+      return `${event.label}${event.shutDown ? ' · shut down' : ' · left running'}`
     case 'artifact.applied':
       return `${event.file} · ${formatBytes(event.bytes)}`
     case 'git.committed':
@@ -71,7 +75,10 @@ export function eventTone(event: RunEvent): 'neutral' | 'info' | 'success' | 'wa
       return event.retry ? 'warning' : event.action === 'reject' ? 'error' : 'success'
     case 'memory.saved':
     case 'artifact.applied':
+    case 'device.released':
       return 'neutral'
+    case 'device.ready':
+      return 'info'
     case 'skill.used':
       return event.trusted ? 'accent' : 'warning'
     case 'git.committed':

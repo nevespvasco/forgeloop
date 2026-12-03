@@ -11,6 +11,7 @@ import type {
   ContextConfig,
   ContextPreview,
   CustomTemplatePatch,
+  DeviceInfo,
   DoctorCheck,
   Factory,
   FileContent,
@@ -104,6 +105,11 @@ export interface FactoryApi {
     info(): Promise<AppInfo>
     /** Setup checklist: providers, CLIs on PATH, git, secret storage. */
     doctor(): Promise<DoctorCheck[]>
+  }
+
+  devices: {
+    /** Browsers, Android emulators and iOS simulators Forgeloop could run a command step on, with why one is unavailable. */
+    list(): Promise<DeviceInfo[]>
   }
 
   factories: {
