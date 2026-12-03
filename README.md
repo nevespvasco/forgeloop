@@ -128,6 +128,10 @@ Download the latest build from the [Releases](https://github.com/nevespvasco/for
 | 🐧 Linux | `…-linux-x86_64.AppImage` (`chmod +x`, then run) or the `.deb` |
 | 🍎 macOS | `…-mac-arm64.dmg` / `…-mac-x64.dmg`. Builds are unsigned unless the release was signed: first launch via right-click → **Open**. |
 
+The AppImage needs FUSE 2. If it stops with `error loading libfuse.so.2` (recent Ubuntu releases do not ship it), install
+`libfuse2` (`libfuse2t64` on Ubuntu 24.04), use the `.deb`, or start it with `APPIMAGE_EXTRACT_AND_RUN=1`, which works
+without FUSE but unpacks the app on every start (about one second slower to open).
+
 ## 🚀 Quick start
 
 1. Open **Settings → Providers**. The list holds the providers you have added (Claude API and Claude CLI to start);

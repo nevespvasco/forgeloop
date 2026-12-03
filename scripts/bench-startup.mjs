@@ -1,6 +1,7 @@
 // Startup benchmark: seeds a run history, launches the built app several times and reports how long it takes to
 // show the UI and to answer the first history request. Run with `npm run bench:startup` (needs a display).
 //
+//   BENCH_EXECUTABLE=/path/to/forgeloop node scripts/bench-startup.mjs   (optional: a packaged app)
 //   node scripts/bench-startup.mjs [--runs 5] [--history 300] [--output-kb 50] [--electron-arg=--some-switch ...]
 //
 // It also reports the memory of every process once the window has been idle for a few seconds. `--electron-arg`
@@ -12,6 +13,12 @@ import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron } from 'playwright-core'
+
+// BENCH_EXECUTABLE points at a packaged app (release/linux-unpacked/forgeloop, an AppImage...) to measure the real
+// bundle instead of `electron .` on the working tree.
+const EXECUTABLE = process.env.BENCH_EXECUTABLE
+// The scripts pass --no-sandbox like the e2e does; BENCH_SANDBOX=1 leaves the Chromium sandbox on, as for a user.
+const SANDBOX_ARGS = process.env.BENCH_SANDBOX ? [] : ['--no-sandbox']
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`)
@@ -43,7 +50,7 @@ async function seed(userData) {
 
 async function launch(userData) {
   const t0 = performance.now()
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`, '--no-sandbox', ...EXTRA_ARGS], cwd: process.cwd() })
+  const app = await electron.launch({ ...(EXECUTABLE ? { executablePath: EXECUTABLE } : {}), args: [...(EXECUTABLE ? [] : ['.']), `--user-data-dir=${userData}`, ...SANDBOX_ARGS, ...EXTRA_ARGS], cwd: process.cwd() })
   try {
     const page = await app.firstWindow()
     await page.waitForSelector('#root .app', { timeout: 60_000 })

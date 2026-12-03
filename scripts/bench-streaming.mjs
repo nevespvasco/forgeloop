@@ -12,6 +12,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron } from 'playwright-core'
 
+// BENCH_EXECUTABLE points at a packaged app (release/linux-unpacked/forgeloop, an AppImage...) to measure the real
+// bundle instead of `electron .` on the working tree.
+const EXECUTABLE = process.env.BENCH_EXECUTABLE
+// The scripts pass --no-sandbox like the e2e does; BENCH_SANDBOX=1 leaves the Chromium sandbox on, as for a user.
+const SANDBOX_ARGS = process.env.BENCH_SANDBOX ? [] : ['--no-sandbox']
+
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`)
   return i > 0 ? Number(process.argv[i + 1]) : fallback
@@ -57,7 +63,7 @@ const modelUrl = `http://127.0.0.1:${model.address().port}/v1`
 
 async function once() {
   const userData = await mkdtemp(join(tmpdir(), 'forgeloop-bench-'))
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`, '--no-sandbox'], cwd: process.cwd() })
+  const app = await electron.launch({ ...(EXECUTABLE ? { executablePath: EXECUTABLE } : {}), args: [...(EXECUTABLE ? [] : ['.']), `--user-data-dir=${userData}`, ...SANDBOX_ARGS], cwd: process.cwd() })
   try {
     const page = await app.firstWindow()
     await page.waitForSelector('#root .app', { timeout: 60_000 })
