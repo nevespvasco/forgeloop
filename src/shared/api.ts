@@ -15,12 +15,15 @@ import type {
   FileContent,
   GitStatus,
   FactoryTemplate,
+  CiWatchView,
   IntegrationKind,
   IntegrationStatus,
   MemoryEntry,
   ProviderConfig,
   ProviderTestResult,
   ProviderView,
+  PrRef,
+  PrStatus,
   PublishPreview,
   PublishRequest,
   PublishResult,
@@ -213,6 +216,26 @@ export interface FactoryApi {
     previewPublish(request: PublishRequest): Promise<PublishPreview>
     /** Sends it. `digest` must be the one from the preview the user confirmed; the body is re-derived from the stored run, never taken from the UI. */
     publish(request: PublishRequest, digest: string): Promise<PublishResult>
+
+    /* Pull request checks (CI). Polling happens only while the app is open and only for pull requests the user follows (ADR-0022). */
+
+    /** The pull request's head commit and checks, fetched now. Reads only. */
+    getPrStatus(ref: PrRef): Promise<PrStatus>
+    /** The pull requests being followed, with their last known status. Answers from memory: no network. */
+    ciWatches(): Promise<CiWatchView[]>
+    /** Follow a pull request (needs "Follow pull request checks" in Settings). Auto-fix stays off unless asked for. */
+    watchPr(ref: PrRef, options?: { autoFix?: boolean; maxAttempts?: number; factoryId?: string }): Promise<CiWatchView>
+    updateWatch(ref: PrRef, patch: { autoFix?: boolean; maxAttempts?: number; factoryId?: string }): Promise<CiWatchView>
+    unwatchPr(ref: PrRef): Promise<void>
+    /** Look at it now instead of at the next scheduled poll. */
+    refreshWatch(ref: PrRef): Promise<CiWatchView>
+    /** Start the fix run for the current failing commit, once. Honours the attempt limit and the daily budget. */
+    fixNow(ref: PrRef): Promise<{ runId: string } | { skipped: string }>
+    /**
+     * Push the branch of the run's pull request after the user confirmed. Never forces. The branch and repository come
+     * from GitHub, and the project folder from the run's factory; the renderer supplies only the run id.
+     */
+    pushFix(runId: string): Promise<{ remote: string; branch: string; repo: string; sha: string }>
   }
 
   /** Skills are untrusted instructions: they are listed, previewed and trusted by content hash; never executed. */

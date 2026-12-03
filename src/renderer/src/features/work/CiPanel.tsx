@@ -1,0 +1,161 @@
+import { useEffect, useState } from 'react'
+import type { CiWatchView, PrRef } from '@shared/domain'
+import { api } from '@/api'
+import { Badge } from '@/components/Badge'
+import { Button } from '@/components/Button'
+import { Icon } from '@/components/Icon'
+import { Switch } from '@/components/Fields'
+import { errorMessage } from '@/lib/errors'
+import { CI_BADGE, checkBadge, fixSummary, shortSha, sortChecks } from '@/lib/ci'
+import { navigate } from '@/lib/router'
+import { useCatalog } from '@/state/catalog'
+import { toast } from '@/state/toasts'
+
+const REFRESH_MS = 15_000
+
+/** Starts the description run: finds the user's "Refresh the PR description" factory, or makes one from the template. */
+async function startDescriptionRun(pr: PrRef): Promise<void> {
+  const factories = await api.factories.list()
+  const existing = factories.find((f) => f.templateId === 'pr-description-sync')
+  const factory = existing ?? (await api.factories.createFromTemplate('pr-description-sync'))
+  const { runId } = await api.runs.start({
+    factoryId: factory.id,
+    input: 'Describe the pull request as it is now.',
+    origin: { source: 'github', repo: pr.repo, number: pr.number, kind: 'pr' },
+    requestId: `description:${pr.repo}#${pr.number}:${Date.now().toString(36)}`
+  })
+  navigate({ page: 'factory', id: factory.id, tab: 'run', runId })
+}
+
+/**
+ * Checks of a pull request, whether to follow them, automatic fixing, and the state of the AI part of the description.
+ * Reading is on request; following (polling GitHub while the app is open) and fixing are separate, explicit switches.
+ */
+export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeof CI_BADGE }) {
+  const settings = useCatalog((s) => s.settings.data)
+  const github = settings?.integrations.github
+  const watchOn = github?.ci?.watch ?? false
+  const autoFixOn = github?.ci?.autoFix ?? false
+  const [view, setView] = useState<CiWatchView>()
+  const [busy, setBusy] = useState<string>()
+  const [error, setError] = useState<string>()
+
+  const load = async (): Promise<void> => {
+    try {
+      const watches = await api.integrations.ciWatches()
+      setView(watches.find((w) => w.watch.ref.repo.toLowerCase() === pr.repo.toLowerCase() && w.watch.ref.number === pr.number))
+    } catch (e) {
+      setError(errorMessage(e))
+    }
+  }
+  useEffect(() => {
+    void load()
+    const id = window.setInterval(() => void load(), REFRESH_MS)
+    return () => window.clearInterval(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pr.repo, pr.number])
+
+  const run = async (name: string, work: () => Promise<void>): Promise<void> => {
+    setBusy(name)
+    setError(undefined)
+    try {
+      await work()
+    } catch (e) {
+      setError(errorMessage(e))
+    } finally {
+      setBusy(undefined)
+    }
+  }
+
+  const status = view?.status
+  const ci = CI_BADGE[status?.ci ?? fallbackCi]
+  const watch = view?.watch
+
+  return (
+    <section className="card ci-panel" aria-labelledby="ci-heading">
+      <div className="ci-panel__head">
+        <h3 id="ci-heading" className="work-run__heading">Checks</h3>
+        <Badge tone={ci.tone}>{ci.label}</Badge>
+        {status ? <span className="faint mono" title="Head commit">{shortSha(status.headSha)}</span> : null}
+        <span className="spacer" />
+        {watch ? (
+          <>
+            <Button size="sm" icon="refresh" loading={busy === 'refresh'} onClick={() => void run('refresh', async () => setView(await api.integrations.refreshWatch(pr)))}>Refresh</Button>
+            <Button size="sm" variant="ghost" loading={busy === 'stop'} onClick={() => void run('stop', async () => { await api.integrations.unwatchPr(pr); setView(undefined) })}>Stop following</Button>
+          </>
+        ) : (
+          <Button size="sm" icon="eye" disabled={!watchOn} loading={busy === 'follow'} onClick={() => void run('follow', async () => setView(await api.integrations.watchPr(pr)))}>Follow checks</Button>
+        )}
+      </div>
+
+      {!watchOn && !watch ? (
+        <p className="faint">
+          Following checks is off. It polls GitHub while the app is open, only for pull requests you choose.{' '}
+          <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Turn it on in Settings</button>
+        </p>
+      ) : null}
+
+      {error ? <div className="callout callout--error" role="alert"><Icon name="errorCircle" size={16} /><div className="callout__body">{error}</div></div> : null}
+      {view?.error ? <div className="callout callout--warning" role="status"><Icon name="alert" size={16} /><div className="callout__body">The last check of GitHub failed: {view.error}. It will be tried again.</div></div> : null}
+
+      {status ? (
+        <ul className="ci-checks" aria-label="Check runs">
+          {sortChecks(status.checks).map((check, i) => {
+            const badge = checkBadge(check)
+            return (
+              <li key={`${check.name}:${i}`} className="ci-check">
+                <Badge tone={badge.tone}>{badge.label}</Badge>
+                {check.detailsUrl ? <a href={check.detailsUrl} target="_blank" rel="noreferrer noopener" className="truncate">{check.name}</a> : <span className="truncate">{check.name}</span>}
+              </li>
+            )
+          })}
+          {status.checks.length === 0 ? <li className="faint">No checks on this commit.</li> : null}
+        </ul>
+      ) : null}
+
+      {watch && status ? (
+        <>
+          <div className="ci-panel__fix">
+            <Switch
+              checked={watch.autoFix}
+              disabled={!autoFixOn}
+              onChange={(autoFix) => void run('autofix', async () => setView(await api.integrations.updateWatch(pr, { autoFix })))}
+              label="Propose a fix when checks fail"
+              description={
+                autoFixOn
+                  ? `Starts one run per failing commit and waits for your approval before anything is applied. ${fixSummary(watch)}.`
+                  : 'Automatic fixing is off in Settings → Integrations. Nothing starts by itself.'
+              }
+            />
+            {status.ci === 'failure' ? (
+              <Button size="sm" icon="zap" disabled={!autoFixOn} loading={busy === 'fix'} onClick={() => void run('fix', async () => {
+                const result = await api.integrations.fixNow(pr)
+                if ('runId' in result) toast.success('Fix run started', 'It stops at its approval step.')
+                else toast.info('No fix started', result.skipped)
+                await load()
+              })}>Fix now</Button>
+            ) : null}
+            {watch.lastFixRunId ? <span className="faint">Last fix run: <button type="button" className="link-button" onClick={() => void api.runs.get(watch.lastFixRunId as string).then((r) => r && navigate({ page: 'factory', id: r.factoryId, tab: 'run', runId: r.id }))}>open</button></span> : null}
+          </div>
+
+          {view?.descriptionStale ? (
+            <div className="callout callout--warning" role="status">
+              <Icon name="alert" size={16} />
+              <div className="callout__body">
+                The AI-written part of the description was written for an earlier commit ({shortSha(status.descriptionSha ?? watch.describedAtSha)}); the branch is now at {shortSha(status.headSha)}.{' '}
+                <button type="button" className="link-button" disabled={busy === 'describe'} onClick={() => void run('describe', () => startDescriptionRun(pr))}>Draft a new one</button>. You preview it before anything changes, and only that section is edited.
+              </div>
+            </div>
+          ) : !status.hasAiSection ? (
+            <p className="faint">
+              The description has no AI section.{' '}
+              <button type="button" className="link-button" disabled={busy === 'describe'} onClick={() => void run('describe', () => startDescriptionRun(pr))}>Draft one</button>; you preview it first, and what people wrote is never changed.
+            </p>
+          ) : (
+            <p className="faint">The AI section of the description is up to date.</p>
+          )}
+        </>
+      ) : null}
+    </section>
+  )
+}

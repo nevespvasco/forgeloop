@@ -22,9 +22,25 @@ All notable changes to this project are documented here. The format follows
   scripts are never read or run, and a `skill.used` audit event is recorded. See ADR-0020.
 - Settings → Skills, a skill picker on steps and factories, and "Use a security skill if one is available" on the Code
   review and Parallel review templates.
+- **Pull request checks** (opt-in, off by default; [ADR-0022](docs/adr/0022-following-pull-request-checks-and-proposing-fixes.md)):
+  follow a pull request and see its check runs, polled only while the app is open with conditional requests (ETag), back-off
+  and a cap of 20 followed pull requests. `integrations.getPrStatus`, `ciWatches`, `watchPr`, `updateWatch`, `unwatchPr`,
+  `refreshWatch`, `fixNow`; `WorkItemDetail.pr` gains optional `headSha` and `checks`.
+- **Proposed fixes for failing checks** (a second switch, plus one per pull request): at most one run per head commit
+  (`requestId = ci-fix:<repo>#<n>:<sha>`), bounded attempts per pull request, counted against the daily budget, failure
+  logs capped and scrubbed and passed as data; the run stops at an approval gate. New template *Fix failing CI*, run
+  trigger `ci`.
+- **Push after confirmation** (`integrations.pushFix`, event `git.pushed`): never forces, pushes only the pull request's
+  branch to the remote that points at its repository, refuses repositories whose own config would run a program
+  ([ADR-0021](docs/adr/0021-pushing-a-fix-to-the-pull-request-branch.md)).
+- **PR description sync**: the AI-written part of a description lives between `<!-- ai-factory:begin sha=… -->` and
+  `<!-- ai-factory:end -->`, is marked out of date when new commits land, and is updated through a new publish target
+  (`github-pr-description`) with the usual preview and digest; human text is never changed
+  ([ADR-0023](docs/adr/0023-the-ai-section-of-a-pull-request-description.md)). New template *Refresh the PR description*.
+- Extra token permissions for these features: Checks (read), Actions (read), Pull requests (write); documented in the README.
 
 ### Changed
-- The "no other network calls" rule now reads: model endpoints you configure plus the GitHub / Notion hosts you switch on.
+- The "no other network calls" rule now reads: model endpoints you configure plus the GitHub / Notion hosts you switch on; the only background polling is for pull requests you follow, while the app is open.
 - `settings.set` rejects (instead of throwing synchronously) when integration settings are invalid.
 
 ## [0.2.0] - 2026-12-03

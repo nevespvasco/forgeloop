@@ -42,11 +42,12 @@ export const TRIGGER_LABEL: Record<RunTrigger, string> = {
   manual: 'Manual',
   rerun: 'Re-run',
   resume: 'Resumed',
-  schedule: 'Scheduled'
+  schedule: 'Scheduled',
+  ci: 'Failing checks'
 }
 
 /** Triggers worth a badge (a plain manual start is the default and stays quiet). */
-export function triggerBadge(trigger: RunTrigger | undefined): { label: string; icon: 'refresh' | 'skip' | 'clock' } | undefined {
+export function triggerBadge(trigger: RunTrigger | undefined): { label: string; icon: 'refresh' | 'skip' | 'clock' | 'zap' } | undefined {
   switch (trigger) {
     case 'rerun':
       return { label: TRIGGER_LABEL.rerun, icon: 'refresh' }
@@ -54,6 +55,8 @@ export function triggerBadge(trigger: RunTrigger | undefined): { label: string; 
       return { label: TRIGGER_LABEL.resume, icon: 'skip' }
     case 'schedule':
       return { label: TRIGGER_LABEL.schedule, icon: 'clock' }
+    case 'ci':
+      return { label: TRIGGER_LABEL.ci, icon: 'zap' }
     default:
       return undefined
   }

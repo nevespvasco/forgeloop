@@ -21,6 +21,7 @@ import { toast } from '@/state/toasts'
 import { navigate } from '@/lib/router'
 import { BudgetMeter } from './BudgetMeter'
 import { ArtifactsPanel } from './ArtifactsPanel'
+import { PushFixPanel } from './PushFixPanel'
 import { SaveMemoryDialog } from './SaveMemoryDialog'
 import { PublishScopeProvider, SendToMenu } from './publish'
 import { StepItem } from './StepItem'
@@ -246,6 +247,7 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
       </ol>
 
       <ArtifactsPanel run={run} />
+      <PushFixPanel run={run} />
       <SaveMemoryDialog run={run} step={memoryStep} onClose={() => setMemoryStep(null)} />
     </div>
     </PublishScopeProvider>

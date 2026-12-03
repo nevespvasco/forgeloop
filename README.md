@@ -113,7 +113,8 @@ view then offers **Apply to project** with a create/overwrite confirmation. Ship
 Everything here is **off until you switch it on** in *Settings → Integrations*; while off, nothing is contacted.
 
 1. **Connect.** GitHub: create a *fine-grained personal access token* limited to the repositories you work in, with
-   only **Issues** and **Pull requests** read/write, and paste it (it goes into your keychain and is never shown again).
+   only **Issues** and **Pull requests** read/write (plus **Checks** and **Actions** read for
+   [pull request checks](#pull-request-checks-fixes-and-descriptions)), and paste it (it goes into your keychain and is never shown again).
    Or choose *GitHub CLI login* to reuse `gh` (nothing is stored). GitHub Enterprise: set the API URL to
    `https://<host>/api/v3`; if your organisation uses SSO, authorise the token for it. Notion: create an *internal
    integration*, paste its token, and add it under **Connections** on the pages and the board database you want it to see.
@@ -127,6 +128,32 @@ Everything here is **off until you switch it on** in *Settings → Integrations*
    page under the parent you configured, or text appended to a page. You see the destination and the exact text first;
    what is sent is re-derived from the stored run, so nothing can change it between the preview and the send. Each send
    is recorded in the run's audit trail.
+
+#### Pull request checks, fixes and descriptions
+
+Open a pull request in *Work* and press **Follow checks** (first switch on *Follow pull request checks* in *Settings →
+Integrations → GitHub*). While the app is open it looks at the pull request's checks every minute or so (every five
+once they have settled), using conditional requests, and shows each check run with its result. Nothing runs when the
+app is closed, and only pull requests you follow are polled.
+
+* **Fix failing checks (off by default).** Turn on *Allow fixing failing checks*, choose a workflow made from the
+  *Fix failing CI* template, and switch on *Propose a fix when checks fail* for the pull request. When a followed pull
+  request's checks fail, it starts **one run per failing commit** with the failure logs as input, up to a few attempts
+  per pull request, counted against your daily budget. The run only *proposes*: it stops at an approval gate, and you
+  still apply the files, commit and push yourself (**Push the fix** asks first, never forces, and uses your own git
+  credentials). Logs are treated as hostile: capped, secrets scrubbed, passed as data, never put into a command. Command
+  steps keep their usual approval. The project folder of the fix workflow must be on the pull request's branch.
+* **Keep the description current.** The AI-written part of a description lives between
+  `<!-- ai-factory:begin sha=… -->` and `<!-- ai-factory:end -->`. When new commits land the panel says the section is out
+  of date; **Draft a new one** runs the *Refresh the PR description* workflow, then **Send to… → Update the AI section**
+  shows the whole resulting description first. Only the marked section is edited; what people wrote is never changed, and
+  if someone edits the description after your preview, the update is refused.
+
+Extra token permissions (fine-grained token): **Checks: read** (check runs and statuses), **Actions: read** (logs of failed
+jobs) and **Pull requests: write** (already needed for comments, also used for the description). Pushing needs none: it uses
+your own git credentials. Design and limits: [ADR-0021](docs/adr/0021-pushing-a-fix-to-the-pull-request-branch.md),
+[ADR-0022](docs/adr/0022-following-pull-request-checks-and-proposing-fixes.md),
+[ADR-0023](docs/adr/0023-the-ai-section-of-a-pull-request-description.md).
 
 Text from issues, pull requests and pages was written by other people; it is passed to the model as data and the shipped
 templates say so, but still read what you approve. A *daily budget* (Settings → General) refuses new runs once the day's
@@ -206,8 +233,8 @@ credential handling, file-safety rules and extension points.
 
 Everything is stored locally under the app's user-data folder (`Settings → About` shows the path). There is no
 telemetry and no account. The app contacts only the model endpoints you configure and, if you switch them on, the
-GitHub and Notion addresses in *Settings → Integrations* (it reads when you open the inbox or an item, and writes only
-after you confirm a preview). CLI providers run the commands you configure, inside the project folder.
+GitHub and Notion addresses in *Settings → Integrations* (it reads when you open the inbox or an item, polls only the pull
+requests you chose to follow and only while the app is open, and writes only after you confirm a preview). CLI providers run the commands you configure, inside the project folder.
 
 ## License
 

@@ -7,6 +7,9 @@
  */
 import { z } from 'zod'
 import { MAX_SKILLS_PER_STEP, SkillNameSchema, DEFAULT_SKILL_BUDGET_CHARS, MAX_SKILL_BUDGET_CHARS, MIN_SKILL_BUDGET_CHARS, type SkillSource, type UsedSkill } from './skills'
+import { CiSettingsSchema, type CheckRun } from './ci'
+
+export * from './ci'
 
 // Schemas are tiny and the renderer's strict CSP forbids eval, which Zod's JIT probes for.
 z.config({ jitless: true })
@@ -306,7 +309,7 @@ export interface StepRun {
   skills?: UsedSkill[]
 }
 
-export type RunTrigger = 'manual' | 'rerun' | 'resume' | 'schedule'
+export type RunTrigger = 'manual' | 'rerun' | 'resume' | 'schedule' | 'ci'
 
 export interface Run {
   id: string
@@ -356,6 +359,8 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   | { type: 'skill.used'; path: string; name: string; source: SkillSource; sha256: string; files: number; truncated: boolean; trusted: boolean }
   | { type: 'artifact.applied'; file: string; bytes: number }
   | { type: 'git.committed'; sha: string; files: string[]; message: string }
+  /** The checked-out pull request branch was pushed to its repository after the user confirmed. */
+  | { type: 'git.pushed'; remote: string; branch: string; repo: string; sha: string }
   /** A step's output was sent to GitHub or Notion after the user confirmed the preview. */
   | { type: 'integration.published'; destination: string; url?: string; bytes: number; path: string }
   | { type: 'run.finished'; status: RunStatus; error?: string; usage: Usage }
@@ -405,7 +410,9 @@ export const GithubSettingsSchema = z.object({
   /** `token`: a personal access token in the keychain. `gh`: ask the GitHub CLI for its token on every call (nothing is stored). */
   auth: z.enum(['token', 'gh']).default('token'),
   /** Show only items from these owners / organisations. Empty = everything the account can see. */
-  owners: z.array(z.string()).default([])
+  owners: z.array(z.string()).default([]),
+  /** Pull request checks: watching, automatic fixing, the fix factory. Optional so older files and literals stay valid. */
+  ci: CiSettingsSchema.optional()
 })
 export type GithubSettings = z.infer<typeof GithubSettingsSchema>
 
@@ -496,6 +503,10 @@ export interface WorkItemDetail {
     additions: number
     deletions: number
     ci: 'success' | 'failure' | 'pending' | 'none'
+    /** The head commit the checks and the diff belong to. */
+    headSha?: string
+    /** The check runs behind `ci`, when they were fetched. */
+    checks?: CheckRun[]
     diff: string
     diffTruncated: boolean
   }
@@ -509,11 +520,15 @@ export interface WorkOrigin {
   ref: WorkItemRef
   title: string
   url: string
+  /** Pull requests: the head commit when the run started, so a description written from this run says which commit it describes. */
+  headSha?: string
 }
 
 export type PublishTarget =
   /** A comment on a GitHub issue or pull request. */
   | { kind: 'github-comment'; repo: string; number: number }
+  /** The AI Factory section of a pull request's description (and nothing else in it). Goes through preview and digest like every target. */
+  | { kind: 'github-pr-description'; repo: string; number: number }
   /** A new page in Notion under `parentPageId` (default: the one in settings). */
   | { kind: 'notion-page'; parentPageId?: string }
   /** Text appended to an existing Notion page. */

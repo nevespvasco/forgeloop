@@ -23,6 +23,8 @@ export function describeEvent(event: RunEvent): string {
       return `${event.file} · ${formatBytes(event.bytes)}`
     case 'git.committed':
       return `${event.sha} · ${event.files.length} ${event.files.length === 1 ? 'file' : 'files'} · ${event.message}`
+    case 'git.pushed':
+      return `${event.repo} · ${event.branch} · ${event.sha.slice(0, 7)} via ${event.remote}`
     case 'integration.published':
       return `${event.destination} · ${formatBytes(event.bytes)} · ${event.path}`
     case 'run.finished':
@@ -54,6 +56,7 @@ export function eventTone(event: RunEvent): 'neutral' | 'info' | 'success' | 'wa
     case 'skill.used':
       return event.trusted ? 'accent' : 'warning'
     case 'git.committed':
+    case 'git.pushed':
     case 'integration.published':
       return 'success'
     case 'run.finished':

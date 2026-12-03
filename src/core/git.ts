@@ -16,6 +16,7 @@ import { searchPath } from './providers/executable'
  */
 
 const GIT_TIMEOUT_MS = 20_000
+const PUSH_TIMEOUT_MS = 120_000
 const DIFF_LIMIT = 200 * 1024
 const MAX_STATUS_ENTRIES = 2000
 const MAX_COMMIT_FILES = 500
@@ -40,20 +41,20 @@ function gitEnv(): NodeJS.ProcessEnv {
 }
 
 /** Run git; resolves with the exit code instead of rejecting on non-zero. Rejects only if git cannot run. */
-function run(cwd: string, args: string[], maxBuffer = 8 * 1024 * 1024): Promise<GitResult & { overflow: boolean }> {
+function run(cwd: string, args: string[], maxBuffer = 8 * 1024 * 1024, timeout = GIT_TIMEOUT_MS): Promise<GitResult & { overflow: boolean }> {
   return new Promise((resolve, reject) => {
     execFile(
       'git',
       // fsmonitor is a repo-config hook that can launch arbitrary programs on `git status`.
       ['-c', 'core.fsmonitor=false', ...args],
-      { cwd, env: gitEnv(), timeout: GIT_TIMEOUT_MS, maxBuffer, encoding: 'utf8', windowsHide: true },
+      { cwd, env: gitEnv(), timeout, maxBuffer, encoding: 'utf8', windowsHide: true },
       (error, stdout, stderr) => {
         if (!error) return resolve({ stdout, stderr, code: 0, overflow: false })
         const e = error as NodeJS.ErrnoException & { code?: string | number; killed?: boolean; stdout?: string; stderr?: string }
         if (e.code === 'ENOENT') return reject(new AppError('Git is not installed (or not on PATH).', 'config'))
         if (e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
           return resolve({ stdout: e.stdout ?? stdout ?? '', stderr: e.stderr ?? stderr ?? '', code: 0, overflow: true })
-        if (e.killed) return reject(new AppError('Git took too long (20 s) and was stopped.', 'timeout'))
+        if (e.killed) return reject(new AppError(`Git took too long (${Math.round(timeout / 1000)} s) and was stopped.`, 'timeout'))
         resolve({ stdout: stdout ?? '', stderr: stderr ?? '', code: typeof e.code === 'number' ? e.code : 1, overflow: false })
       }
     )
@@ -239,4 +240,91 @@ export async function buildDiffBlock(projectPath: string | undefined, budget = 3
   } catch {
     return ''
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Push (ADR-0016)                                                            */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * `owner/name` a remote URL points at, or null when the URL is not one we are willing to push to: only https and ssh
+ * (plus plain paths and `file:` when `allowLocal`, for tests), never `ext::` or other helper transports, never anything
+ * that could be read as an option. Hosts are not checked here; the repository name is, by the caller.
+ */
+export function remoteRepoOf(url: string, allowLocal = false): string | null {
+  const text = url.trim()
+  if (!text || text.startsWith('-') || /[\s\0]/.test(text) || text.includes('::')) return null
+  const lastTwo = (path: string): string | null => {
+    const parts = path.replace(/\/+$/, '').replace(/\.git$/, '').split('/').filter(Boolean)
+    const [owner, name] = parts.slice(-2)
+    return owner && name && /^[A-Za-z0-9_-]+$/.test(owner) && /^(?!\.{1,2}$)[A-Za-z0-9_.-]+$/.test(name) ? `${owner}/${name}` : null
+  }
+  const scp = /^(?:[A-Za-z0-9_.-]+@)?[A-Za-z0-9.-]+:(?!\/\/)(.+)$/.exec(text)
+  if (scp && !/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) return lastTwo(scp[1] as string)
+  try {
+    const parsed = new URL(text)
+    if (parsed.protocol === 'https:' || parsed.protocol === 'ssh:') return lastTwo(parsed.pathname)
+    if (allowLocal && parsed.protocol === 'file:') return lastTwo(decodeURIComponent(parsed.pathname))
+  } catch {
+    /* not a URL: maybe a path */
+  }
+  return allowLocal && text.startsWith('/') ? lastTwo(text) : null
+}
+
+/** Repository config that makes git run a program on push. Refused: a cloned repository could carry it. */
+const HOSTILE_PUSH_CONFIG = /^(core\.sshcommand|core\.gitproxy|credential\.(?:.*\.)?helper|remote\.[^\s]*\.(?:receivepack|uploadpack|proxy|vcs))\s/im
+
+export interface PushInput {
+  projectPath: string
+  /** The pull request's head branch. It must be the branch checked out in the project folder. */
+  branch: string
+  /** `owner/name` of the repository that owns that branch. The remote used must point at it. */
+  repo: string
+  /** Tests only: accept local paths and `file:` URLs as remotes. */
+  allowLocalRemote?: boolean
+}
+
+/**
+ * Pushes the checked-out PR branch to the remote that points at the PR's repository. It never forces, pushes exactly
+ * one explicit refspec, uses only the remote found by matching the repository name (never a name or URL given by the
+ * caller), and refuses repositories whose own configuration would run a program during the push.
+ */
+export async function gitPush(input: PushInput): Promise<{ remote: string; branch: string; sha: string }> {
+  const root = await projectRoot(input.projectPath)
+  if (!(await isRepo(root))) throw new AppError('This folder is not a git repository.', 'invalid')
+  const branch = await validBranchName(root, input.branch)
+  if (!/^[A-Za-z0-9_-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/.test(input.repo)) throw new AppError('That is not a valid repository name.', 'invalid')
+
+  const current = firstLine((await run(root, ['symbolic-ref', '--short', 'HEAD'])).stdout)
+  if (current !== branch)
+    throw new AppError(`The project is on "${current || 'no branch'}", but the pull request branch is "${branch}". Switch to it first.`, 'invalid')
+
+  const hostile = await run(root, ['config', '--local', '--get-regexp', '.'])
+  if (hostile.code === 0 && HOSTILE_PUSH_CONFIG.test(hostile.stdout))
+    throw new AppError('This repository\'s own git configuration would run a program during a push (core.sshCommand, a credential helper or a proxy command). Push from a terminal instead.', 'invalid')
+
+  const names = (await run(root, ['remote'])).stdout.split('\n').map((n) => n.trim()).filter((n) => /^[A-Za-z0-9._][A-Za-z0-9._-]{0,99}$/.test(n))
+  let remote: string | undefined
+  for (const name of names) {
+    const url = firstLine((await run(root, ['remote', 'get-url', '--push', '--', name])).stdout)
+    if (remoteRepoOf(url, input.allowLocalRemote)?.toLowerCase() === input.repo.toLowerCase()) {
+      remote = name
+      break
+    }
+  }
+  if (!remote) throw new AppError(`No git remote in this project points at ${input.repo}, so nothing was pushed.`, 'invalid')
+
+  const refspec = `refs/heads/${branch}:refs/heads/${branch}`
+  const allow = input.allowLocalRemote ? ['-c', 'protocol.file.allow=always'] : ['-c', 'protocol.file.allow=never']
+  const pushed = await run(
+    root,
+    ['-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always', '-c', 'protocol.ssh.allow=always', ...allow, 'push', '--porcelain', '--no-recurse-submodules', '--', remote, refspec],
+    1024 * 1024,
+    PUSH_TIMEOUT_MS
+  )
+  if (pushed.code !== 0) {
+    const detail = (pushed.stderr || pushed.stdout).trim().split('\n').filter((l) => !l.startsWith('To ')).slice(0, 4).join(' ')
+    throw new AppError(`Push failed${detail ? `: ${detail}` : ''}`, 'invalid')
+  }
+  return { remote, branch, sha: firstLine((await run(root, ['rev-parse', 'HEAD'])).stdout) }
 }

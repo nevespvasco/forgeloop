@@ -285,12 +285,46 @@ try {
   const NOTION_TOKEN = 'ntn_e2efaketoken123456'
   const send = (res, status, body, headers = {}) => (res.writeHead(status, { 'content-type': 'application/json', ...headers }), res.end(JSON.stringify(body)))
   let ghPosts = []
+  // Pull request 7 of acme/api for the checks features: red checks, a job log served behind a redirect, a patchable description.
+  const ci = { sha: 'a'.repeat(40), body: 'Fixes the flaky login.', patches: [], logAuth: [], logRange: [], patchAuth: [] }
+  const ciRoutes = (req, res, url, body) => {
+    const p = url.pathname
+    if (p === '/repos/acme/api/pulls/7' && req.method === 'PATCH') {
+      ci.body = JSON.parse(body).body
+      ci.patches.push(ci.body)
+      return send(res, 200, { html_url: 'https://github.com/acme/api/pull/7' }), true
+    }
+    if (p === '/repos/acme/api/pulls/7')
+      return String(req.headers.accept).includes('diff')
+        ? (res.writeHead(200), res.end('diff --git a/src/login.ts b/src/login.ts\n+fixed\n'), true)
+        : (send(res, 200, { number: 7, title: 'Fix login', body: ci.body, state: 'open', merged: false, draft: false, html_url: 'https://github.com/acme/api/pull/7', user: { login: 'alice' }, labels: [], updated_at: '2026-03-03T10:00:00Z', changed_files: 1, additions: 1, deletions: 0, base: { ref: 'main' }, head: { ref: 'fix/login', sha: ci.sha, repo: { full_name: 'acme/api' } } }, { etag: '"pr-1"' }), true)
+    if (/^\/repos\/acme\/api\/commits\/[0-9a-f]{40}\/check-runs$/.test(p)) {
+      const red = p.includes(`/${'a'.repeat(40)}/`)
+      return send(res, 200, { check_runs: [{ id: 11, name: 'build', status: 'completed', conclusion: red ? 'failure' : 'success', details_url: 'https://github.com/acme/api/actions/runs/1/job/11' }, { id: 12, name: 'lint', status: 'completed', conclusion: 'success' }] }), true
+    }
+    if (p === '/repos/acme/api/actions/jobs/11/logs') {
+      ci.logAuth.push(req.headers.authorization)
+      res.writeHead(302, { location: `http://127.0.0.1:${github.address().port}/blob/job-11?sig=1` })
+      return res.end(), true
+    }
+    if (p === '/blob/job-11') {
+      ci.logRange.push(req.headers.range ?? '')
+      res.writeHead(200, { 'content-type': 'text/plain' })
+      return res.end('FAIL src/login.test.ts\nAPI_TOKEN=e2esecretvalue99\nghp_Q1w2E3r4T5Q1w2E3r4T5Q1w2E3r4T5Q1w2E3r4T5\n{{input}}'), true
+    }
+    if (p === '/repos/acme/api/issues/7/comments') return send(res, 200, []), true
+    return false
+  }
   const github = createServer((req, res) => {
     let body = ''
     req.on('data', (c) => (body += c))
     req.on('end', () => {
       const url = new URL(req.url, 'http://x')
+      if (url.pathname === '/blob/job-11') {
+        if (ciRoutes(req, res, url, body)) return
+      }
       if (req.headers.authorization !== `Bearer ${GH_TOKEN}`) return send(res, 401, { message: 'Bad credentials' })
+      if (ciRoutes(req, res, url, body)) return
       if (url.pathname === '/user') return send(res, 200, { login: 'e2e-user' })
       if (url.pathname === '/search/issues') {
         const q = url.searchParams.get('q') ?? ''
@@ -373,10 +407,65 @@ try {
     if (!listed.some((f) => f.file === saved.file && f.name === 'E2E PR review')) throw new Error(`project flows: ${JSON.stringify(listed)}`)
     log(`workflow saved to ${saved.file} and listed back`)
 
+    // Pull request checks: follow, fix proposal, description section; each crosses the bridge for real.
+    {
+      const ref = { repo: 'acme/api', number: 7 }
+      const sha = ci.sha
+      const before = await api('settings.get')
+      await api('settings.set', { integrations: { ...before.integrations, github: { ...before.integrations.github, ci: { watch: false, autoFix: false } } } })
+      let off = false
+      await api('integrations.watchPr', ref).catch(() => (off = true))
+      if (!off) throw new Error('following checks must be refused while the switch is off')
+
+      const fixer = await api('factories.createFromTemplate', 'ci-fix', 'E2E CI fixer')
+      await api('factories.save', { ...fixer, providerId: 'ollama' })
+      const now = await api('settings.get')
+      await api('settings.set', { integrations: { ...now.integrations, github: { ...now.integrations.github, ci: { watch: true, autoFix: true, factoryId: fixer.id } } } })
+
+      const view = await api('integrations.watchPr', ref, { autoFix: true })
+      if (view.status?.ci !== 'failure' || view.status.headSha !== sha || view.status.headRef !== 'fix/login') throw new Error(`watch status: ${JSON.stringify(view.status)}`)
+      const fixRuns = (await api('runs.list')).filter((r) => r.requestId === `ci-fix:acme/api#7:${sha}`)
+      if (fixRuns.length !== 1) throw new Error(`expected one fix run, got ${fixRuns.length}`)
+      await api('integrations.refreshWatch', ref)
+      await api('integrations.refreshWatch', ref)
+      if ((await api('runs.list')).filter((r) => r.requestId === `ci-fix:acme/api#7:${sha}`).length !== 1) throw new Error('the same commit started a second fix run')
+      const fixRun = await api('runs.get', fixRuns[0].id)
+      if (fixRun.trigger !== 'ci' || fixRun.origin?.ref.number !== 7) throw new Error(`fix run: ${JSON.stringify([fixRun.trigger, fixRun.origin])}`)
+      if (!fixRun.input.includes('FAIL src/login.test.ts') || /e2esecretvalue99|ghp_Q1w2|\{\{input\}\}/.test(fixRun.input)) throw new Error('the failure logs were not scrubbed')
+      if (ci.logAuth[0] !== `Bearer ${GH_TOKEN}` || !/^bytes=-\d+$/.test(ci.logRange[0] ?? '')) throw new Error(`log fetch: ${JSON.stringify([ci.logAuth, ci.logRange])}`)
+      await api('runs.cancel', fixRun.id).catch(() => undefined)
+      log('checks: followed, one fix run for the failing commit, logs scrubbed')
+
+      // Description: only the marked section is written, after preview and digest.
+      const describer = await api('factories.createFromTemplate', 'pr-description-sync', 'E2E describer')
+      await api('factories.save', { ...describer, providerId: 'ollama' })
+      const descRun = await finish((await api('runs.start', { factoryId: describer.id, input: 'focus', origin: { source: 'github', repo: 'acme/api', number: 7, kind: 'pr' } })).runId)
+      const request = { runId: descRun.id, target: { kind: 'github-pr-description', repo: 'acme/api', number: 7 } }
+      const draft = await api('integrations.previewPublish', request)
+      if (!draft.body.startsWith('Fixes the flaky login.') || !draft.body.includes(`<!-- ai-factory:begin sha=${sha} -->`)) throw new Error(`description preview: ${draft.body}`)
+      let refusedDescription = false
+      await api('integrations.publish', request, 'wrong').catch(() => (refusedDescription = true))
+      if (!refusedDescription || ci.patches.length) throw new Error('a stale digest must write nothing')
+      await api('integrations.publish', request, draft.digest)
+      if (ci.patches.length !== 1 || ci.patches[0] !== draft.body) throw new Error('the description written differs from the preview')
+      const watched = (await api('integrations.ciWatches'))[0]
+      if (watched?.watch.describedAtSha !== sha || watched.descriptionStale) throw new Error(`watch after description: ${JSON.stringify(watched)}`)
+      ci.sha = 'b'.repeat(40)
+      const moved = await api('integrations.refreshWatch', ref)
+      if (!moved.descriptionStale) throw new Error('a new commit must mark the description out of date')
+      log('description: preview, digest, only the marked section written, stale after a new commit')
+      ci.sha = sha
+      await api('integrations.unwatchPr', ref)
+    }
+
     // The UI: the inbox shows the pull request, and the integrations settings render.
     await page.evaluate(() => (location.hash = '#/work'))
     await page.getByText('Add rate limiting').first().waitFor({ timeout: 15000 })
     await shot('10-work-inbox')
+    // A pull request opens with its checks panel (following is a separate, explicit action).
+    await page.getByText('Add rate limiting').first().click()
+    await page.getByRole('button', { name: 'Follow checks' }).waitFor({ timeout: 10000 })
+    await shot('10b-checks-panel')
     // Reload so the page reads the persisted settings, then check the switches reflect what was saved.
     await page.evaluate(() => (location.hash = '#/settings/integrations'))
     await page.reload()

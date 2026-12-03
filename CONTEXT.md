@@ -53,6 +53,9 @@ running steps in isolated git worktrees, Windows.
 | **Request id** | Optional idempotency key on starting a run; the same key returns the same run. |
 | **Daily budget** | `dailyBudgetUsd`: new runs are refused once today's estimated cost reaches it. |
 | **Project workflow file** | `.factory/flows/<name>.flow.json`, a factory saved into its project; stable output, imported untrusted. |
+| **Watch** | A pull request the user follows. The app polls its checks while it is open; stored in `ci-watches.json` with the SHAs it already handled. |
+| **Fix run** | A run started for a failing commit of a watched pull request (trigger `ci`, `requestId = ci-fix:…:<sha>`). It only proposes; applying, committing and pushing are separate confirmed actions. |
+| **AI section** | The part of a pull request description between the `ai-factory:begin` / `ai-factory:end` markers. The only part the app ever edits. |
 | **Host** | The interface core uses for what only Electron can do (dialogs, keychain, reveal). |
 | **Bridge** | `window.factory`, the typed, contract-only API the renderer uses. |
 

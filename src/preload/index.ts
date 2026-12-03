@@ -88,7 +88,15 @@ const api: FactoryApi = {
     listWork: (options) => call('integrations.listWork', options),
     getItem: (ref) => call('integrations.getItem', ref),
     previewPublish: (request) => call('integrations.previewPublish', request),
-    publish: (request, digest) => call('integrations.publish', request, digest)
+    publish: (request, digest) => call('integrations.publish', request, digest),
+    getPrStatus: (ref) => call('integrations.getPrStatus', ref),
+    ciWatches: () => call('integrations.ciWatches'),
+    watchPr: (ref, options) => call('integrations.watchPr', ref, options),
+    updateWatch: (ref, patch) => call('integrations.updateWatch', ref, patch),
+    unwatchPr: (ref) => call('integrations.unwatchPr', ref),
+    refreshWatch: (ref) => call('integrations.refreshWatch', ref),
+    fixNow: (ref) => call('integrations.fixNow', ref),
+    pushFix: (runId) => call('integrations.pushFix', runId)
   },
   skills: {
     list: (query) => call('skills.list', query),

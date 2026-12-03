@@ -5,7 +5,7 @@ import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { ErrorState } from '@/components/EmptyState'
-import { Field, Segmented, Switch } from '@/components/Fields'
+import { Field, Segmented, Select, Switch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
@@ -206,6 +206,7 @@ export function IntegrationsSection() {
   const loadSettings = useCatalog((s) => s.loadSettings)
   const statuses = useIntegrations((s) => s.statuses)
   const loadStatuses = useIntegrations((s) => s.load)
+  const factories = useCatalog((s) => s.factories.data)
 
   useEffect(() => {
     void loadStatuses()
@@ -215,6 +216,7 @@ export function IntegrationsSection() {
   if (!settings) return <SkeletonBlock rows={6} label="Loading settings" />
 
   const { github, notion } = settings.integrations
+  const ci = { watch: github.ci?.watch ?? false, autoFix: github.ci?.autoFix ?? false, factoryId: github.ci?.factoryId }
   const statusOf = (kind: IntegrationKind): IntegrationStatus | undefined => statuses.find((s) => s.kind === kind)
 
   const save = async (next: Partial<{ github: GithubSettings; notion: NotionSettings }>): Promise<void> => {
@@ -259,9 +261,38 @@ export function IntegrationsSection() {
           {(id) => <CommitField id={id} value={github.owners.join(', ')} placeholder="acme, platform-team" onCommit={(text) => void setGithub({ owners: parseOwners(text) })} />}
         </Field>
         <Connection kind="github" status={statusOf('github')} />
+        <div className="stack" role="group" aria-label="Pull request checks">
+          <Switch
+            checked={github.ci?.watch ?? false}
+            onChange={(watch) => void setGithub({ ci: { ...ci, watch, autoFix: watch ? ci.autoFix : false } })}
+            label="Follow pull request checks"
+            description="Looks at GitHub every minute or so while the app is open, but only for pull requests you choose to follow. Nothing runs in the background when the app is closed."
+          />
+          {ci.watch ? (
+            <>
+              <Switch
+                checked={ci.autoFix}
+                onChange={(autoFix) => void setGithub({ ci: { ...ci, autoFix } })}
+                label="Allow fixing failing checks"
+                description="A followed pull request whose checks fail can start one run per failing commit, with its failure logs as untrusted input. The run only proposes a change: you approve it, apply it, commit it and push it. It stops after a few attempts per pull request, and it counts against your daily budget. Each pull request must also opt in."
+              />
+              {ci.autoFix ? (
+                <Field label="Workflow that fixes failing checks" hint="Make one from the “Fix failing CI” template. If it has command steps they still ask for approval, as everywhere.">
+                  {(id) => (
+                    <Select id={id} value={ci.factoryId ?? ''} onChange={(e) => void setGithub({ ci: { ...ci, factoryId: e.target.value || undefined } })}>
+                      <option value="">Choose a workflow…</option>
+                      {factories.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                    </Select>
+                  )}
+                </Field>
+              ) : null}
+            </>
+          ) : null}
+        </div>
         <details className="integration__help">
           <summary>Which token should I create?</summary>
           <p>Create a <strong>fine-grained personal access token</strong> limited to the repositories you work in, with only <strong>Issues: read and write</strong> and <strong>Pull requests: read and write</strong>. Read and write are needed to list, read the diff and post a comment. Do not give it Contents, Administration or Workflows. Classic tokens can reach every repository you can, so you will see a warning if you use one.</p>
+          <p>For pull request checks also add <strong>Checks: read</strong> (check runs and statuses) and <strong>Actions: read</strong> (the logs of failed jobs). Updating a pull request description uses the <strong>Pull requests: write</strong> you already have. Pushing a fix uses your own git credentials, never this token.</p>
           <p>If your company requires SSO, authorise the token for your organisation after creating it, or use the GitHub CLI login option.</p>
         </details>
       </Card>

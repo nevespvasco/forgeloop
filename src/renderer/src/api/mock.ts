@@ -32,6 +32,7 @@ import { workItemKey } from '@shared/work'
 import { apiUrlProblem } from '../lib/work'
 import { nextRunTime } from '../lib/schedule'
 import { flattenTree, MOCK_BINARY_FILES, MOCK_PROJECT_PATH, MOCK_TEMPLATES, mockFileContent, mockTree, seedFactories, seedMemory, seedProviders } from './mockData'
+import { createMockCi } from './mockCi'
 import { MockRunEngine } from './mockRunner'
 import { detailFrom, MOCK_NOTION_DATABASE_ID, MOCK_NOTION_PARENT_ID, seedWork, syntheticSeed } from './mockWork'
 import { createMockSkills } from './mockSkills'
@@ -334,6 +335,25 @@ export function createMockApi(): FactoryApi {
     let title: string | undefined
     let limit = 65_536
     let url: string
+    if (target.kind === 'github-pr-description') {
+      requireIntegration('github')
+      const current = `Adds a rate limiter to the public API.\n\nCloses #31.`
+      const sha = '0123456789abcdef0123456789abcdef01234567'
+      const body = `${current}\n\n<!-- ai-factory:begin sha=${sha} -->\n${step.output.trim()}\n<!-- ai-factory:end -->`
+      return {
+        preview: {
+          target,
+          destination: `${target.repo}#${target.number} · adds an AI Factory section of the description`,
+          title: `${target.repo}#${target.number} description`,
+          body,
+          bytes: new TextEncoder().encode(body).length,
+          truncated: false,
+          digest: digestOf(`${target.repo}#${target.number}\n${body}`)
+        },
+        path: step.path,
+        url: `https://github.com/${target.repo}/pull/${target.number}`
+      }
+    }
     if (target.kind === 'github-comment') {
       requireIntegration('github')
       destination = `${target.repo}#${target.number}`
@@ -374,6 +394,20 @@ export function createMockApi(): FactoryApi {
       .summaries()
       .filter((r) => r.startedAt >= startOfToday())
       .reduce((sum, r) => sum + (r.usage.costUsd ?? 0), 0)
+
+  const ci = createMockCi({
+    requireWatching: () => {
+      requireIntegration('github')
+      if (!settings.integrations.github.ci?.watch) throw new Error('Following pull request checks is switched off. Turn it on in Settings → Integrations → GitHub.')
+    },
+    startFix: (ref, report) => {
+      const factoryId = settings.integrations.github.ci?.factoryId
+      const factory = (factoryId ? factories.get(factoryId) : undefined) ?? [...factories.values()].find((f) => f.templateId === 'ci-fix')
+      if (!factory) throw new Error('Choose the workflow that fixes failing checks (Settings → Integrations → GitHub) before using automatic fixing.')
+      const origin = originFor({ source: 'github', repo: ref.repo, number: ref.number, kind: 'pr' })
+      return engine.start(factory, report, { trigger: 'ci', origin, requestId: `ci-fix:${ref.repo.toLowerCase()}#${ref.number}:${Date.now().toString(16)}` })
+    }
+  })
 
   const api: FactoryApi = {
     app: {
@@ -524,7 +558,7 @@ export function createMockApi(): FactoryApi {
       start: async ({ factoryId, input, providerId, model, origin, requestId }) => {
         const factory = requireFactory(factoryId)
         if (!input.trim()) throw new Error('The task is empty.')
-        if (requestId !== undefined && !/^[\w.:-]{1,100}$/.test(requestId)) throw new Error('The request id may only contain letters, digits and . : _ -')
+        if (requestId !== undefined && !/^[\w.:#/@-]{1,100}$/.test(requestId)) throw new Error('The request id may only contain letters, digits and . _ : # / @ - (max 100 characters).')
         const earlier = requestId ? engine.summaries().find((r) => r.requestId === requestId) : undefined
         if (earlier) return latency({ runId: earlier.id }, 60)
         const budget = settings.dailyBudgetUsd
@@ -771,8 +805,17 @@ export function createMockApi(): FactoryApi {
         const { preview, path, url } = buildPublish(request)
         if (preview.digest !== digest) throw new Error('The text changed since you looked at it. Open the preview again before sending.')
         engine.recordPublished(request.runId, preview.destination, url, preview.bytes, path)
+        if (preview.target.kind === 'github-pr-description') ci.markDescribed({ repo: preview.target.repo, number: preview.target.number })
         return latency({ url, destination: preview.destination, bytes: preview.bytes }, 600)
-      }
+      },
+      getPrStatus: ci.getPrStatus,
+      ciWatches: ci.ciWatches,
+      watchPr: ci.watchPr,
+      updateWatch: ci.updateWatch,
+      unwatchPr: ci.unwatchPr,
+      refreshWatch: ci.refreshWatch,
+      fixNow: ci.fixNow,
+      pushFix: ci.pushFix
     },
     skills: mockSkills.api,
 

@@ -36,3 +36,16 @@ export function describeChange(code: string): ChangeKind {
   if (trimmed.includes('M')) return { label: 'Modified', tone: 'warning' }
   return { label: trimmed || 'Changed', tone: 'neutral' }
 }
+
+/** What the audit trail says about pushing: whether anything was committed, and the push that came after the last commit (if any). */
+export function needsPush(events: readonly RunEvent[]): { committed: boolean; pushed?: Extract<RunEvent, { type: 'git.pushed' }> } {
+  let committed = false
+  let pushed: Extract<RunEvent, { type: 'git.pushed' }> | undefined
+  for (const event of events) {
+    if (event.type === 'git.committed') {
+      committed = true
+      pushed = undefined
+    } else if (event.type === 'git.pushed') pushed = event
+  }
+  return { committed, ...(pushed ? { pushed } : {}) }
+}

@@ -270,6 +270,44 @@ gh auth token (opt.) ──┘   │             └─ NotionClient ─┘
 * **Storage.** Connection settings live in `settings.json`; tokens in `secrets.json` under `integration:github` and
   `integration:notion`.
 
+### 8c. Pull request checks, fixes and descriptions
+
+Decisions: [ADR-0021](adr/0021-pushing-a-fix-to-the-pull-request-branch.md),
+[ADR-0022](adr/0022-following-pull-request-checks-and-proposing-fixes.md),
+[ADR-0023](adr/0023-the-ai-section-of-a-pull-request-description.md). Pure shared code: `shared/ci.ts` (schemas, the verdict
+over check runs, `isSettledRed`, staleness) and `shared/pr-description.ts` (the marked section).
+
+```
+settings.integrations.github.ci ─┐
+ci-watches.json (CiWatchStore) ──┼─ CiWatcher (ci-watch.ts) ── fetchStatus ─ GithubClient.getPrStatus ─ ApiHttp
+                                 │      │  30 s tick, per-watch due time, ETag, back-off
+                                 │      └─ onRed (once per head SHA, only when nothing runs) ─ createCiFix (ci-fix.ts)
+                                 │             ├─ failureLogs → prepareCiLog (ci-logs.ts: strip, scrub, defuse, cap, fence)
+                                 │             └─ manager.start({requestId: ci-fix:…, origin: PR}, 'ci') → run stops at its `after` gate
+integrations.pushFix(runId) ─ branch+repo from GitHub, folder from the run ─ gitPush (core/git.ts) ─ event git.pushed
+previewPublish(github-pr-description) ─ getPrBody ─ applyAiSection ─ digest(whole new body) ─ publish ─ setPrBody (PATCH)
+```
+
+* **Poller.** `CiWatcher` is a state machine over injected `list/create/update/remove/fetchStatus/onRed` and an injected
+  clock, so tests run it on fake time. A watch is updated with `update(ref, patch)` (applied atomically in the store; a
+  watch removed meanwhile is not resurrected). `fetchStatus` receives the previous ETag and status: the GitHub client
+  sends `If-None-Match` for the pull request and for the check runs of the same commit and answers `notModified` only when
+  both are 304. If `onRed` throws (a transient error reading logs) the commit is retried after the normal back-off, also
+  when GitHub keeps answering 304.
+* **Policy.** `decideCiFix` is pure: off → ignore; not open → ignore; something still running → wait; SHA already in
+  `fixedShas` → ignore; nothing a patch can fix → skip with a reason; attempts used up → skip with a reason; otherwise start.
+  `fixedShas` is appended only after the run was created, so a refused start (daily budget) costs no attempt.
+* **Logs.** `GithubClient.failureLogs` reads at most six failed checks. The job-log request is made with
+  `followRedirects: false`; the `Location` must be https (or the API's own origin when that is plain-http loopback) and
+  an allowed host (`*.githubusercontent.com`, `*.blob.core.windows.net`, the API origin); it is fetched by a second
+  `ApiHttp` that sends no credentials and asks for the tail with `Range`. `ci-logs.ts` does the rest.
+* **Description.** `buildDescriptionPreview` fetches the current body, writes the marked section into it with
+  `applyAiSection`, and returns the whole new body; `publish` rebuilds it, compares the digest, and PATCHes. The marker's
+  SHA is the head the run started from (`WorkOrigin.headSha`), so a draft written for an older commit is recorded as
+  such. The watch stores it too (`describedAtSha`).
+* **Storage.** `ci-watches.json` (array of `CiWatch`, invalid entries dropped on load). Settings: `integrations.github.ci`
+  `{watch, autoFix, factoryId}`, all off by default and optional so older settings files stay valid.
+
 ### Run start guards and workflow files
 
 `RunManager.start` implements the idempotency key and the daily ceiling
@@ -287,6 +325,7 @@ gh auth token (opt.) ──┘   │             └─ NotionClient ─┘
   settings.json  memory.json
   skills/<name>/           imported skills (text only)    skills.imports.json   where each came from (URL, commit)
   skill-trust.json         which skill content hashes the user trusted
+  ci-watches.json          pull requests being followed (no secrets)
   runs/<runId>/run.json    latest state incl. frozen factory
   runs/<runId>/events.jsonl   append-only audit trail
 ```
@@ -313,6 +352,8 @@ rather than crashing the app.
 cancellation, precedence), GitHub and Notion against local fake servers (redirects, size caps, timeouts, error
 mapping, token scrubbing, pagination, hostile refs, a fake `gh`), runs started from items, publishing with digest
 checks, workflow files, real shell commands (environment, process-group kill, output cap), git against real
-temporary repositories (skipped if git is missing), the scheduler on fake time, the setup check, every provider
+temporary repositories (skipped if git is missing), the scheduler on fake time, the pull request watcher (intervals, ETag and 304, back-off, one event per commit), the fix policy
+(attempt cap, idempotent request id, refused starts), CI log scrubbing, the description markers (round trips, forged and damaged
+markers), `git push` against local bare remotes, the setup check, every provider
 against local mock servers or fake CLIs, and full run flows through the service layer. UI logic that is pure (event reducer, template linter,
 markdown parser) is tested the same way.

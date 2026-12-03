@@ -25,7 +25,9 @@ import { AppError, errorMessage } from '../errors'
 import { findExecutable } from '../providers/executable'
 import type { SecretStore } from '../store/secrets'
 import type { DistributiveOmit } from '../store/stores'
+import type { CiApi } from './ci-service'
 import { GithubClient, ghHostFor } from './github'
+import { buildDescriptionPreview } from './pr-description-publish'
 import { NotionClient } from './notion'
 import { NOTION_MAX_BLOCKS, markdownToNotionBlocks } from './notion-blocks'
 import { ApiHttp, validateApiUrl } from './net'
@@ -43,9 +45,12 @@ export interface IntegrationDeps {
   /** Tests inject a fake HTTP layer and a fake `gh`. */
   fetch?: typeof fetch
   ghPath?: string
+  /** A pull request description was written: the head commit it describes (the CI watch stores it to spot drift). */
+  onDescriptionPublished?(ref: { repo: string; number: number }, sha: string): Promise<void>
 }
 
-type IntegrationsApi = FactoryApi['integrations']
+/** The calls this service implements; the pull request check calls live in `ci-service.ts`. */
+type IntegrationsApi = Omit<FactoryApi['integrations'], keyof CiApi>
 
 export interface IntegrationService {
   api: IntegrationsApi
@@ -145,7 +150,12 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
     return detail
   }
 
-  const originOf = (detail: WorkItemDetail): WorkOrigin => ({ ref: detail.item.ref, title: detail.item.title, url: detail.item.url })
+  const originOf = (detail: WorkItemDetail): WorkOrigin => ({
+    ref: detail.item.ref,
+    title: detail.item.title,
+    url: detail.item.url,
+    ...(detail.pr?.headSha ? { headSha: detail.pr.headSha } : {})
+  })
 
   /* -------------------------------- publishing ------------------------------ */
 
@@ -154,7 +164,7 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
     return undefined
   }
 
-  const buildPreview = async (request: PublishRequest): Promise<{ preview: PublishPreview; path: string; run: Run }> => {
+  const buildPreview = async (request: PublishRequest): Promise<{ preview: PublishPreview; path: string; run: Run; describedAtSha?: string }> => {
     const run = await deps.getRun(request.runId)
     if (!run) throw new AppError('Run not found.', 'not-found')
     const chosen = request.path ? run.stepRuns.find((s) => s.path === request.path && s.status === 'succeeded') : lastSucceeded(run)
@@ -166,6 +176,7 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
     let destination: string
     let title: string | undefined
     let target: PublishTarget
+    let describedAtSha: string | undefined
 
     const t = request.target
     if (t.kind === 'github-comment') {
@@ -178,6 +189,10 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
         body = `${chosen.output.trim().slice(0, GITHUB_COMMENT_LIMIT - 200)}\n\n… (cut to fit a GitHub comment)${FOOTER(run.id)}`
         truncated = true
       }
+    } else if (t.kind === 'github-pr-description') {
+      await requireEnabled('github')
+      const draft = await buildDescriptionPreview({ github, run, output: chosen.output, target: t })
+      ;({ target, destination, title, body, truncated, describedAtSha } = draft)
     } else {
       await requireEnabled('notion')
       if (t.kind === 'notion-page') {
@@ -203,7 +218,8 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
     return {
       preview: { target, destination, ...(title ? { title } : {}), body, bytes: Buffer.byteLength(body), truncated, digest },
       path,
-      run
+      run,
+      ...(describedAtSha ? { describedAtSha } : {})
     }
   }
 
@@ -268,7 +284,7 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
     },
 
     async publish(request, digest) {
-      const { preview, path } = await buildPreview(request)
+      const { preview, path, describedAtSha } = await buildPreview(request)
       if (preview.digest !== digest) throw new AppError('The output changed since you previewed it. Open the preview again before sending.', 'invalid')
       const lock = `${request.runId}:${digest}`
       if (inFlight.has(lock)) throw new AppError('This is already being sent.', 'invalid')
@@ -277,6 +293,10 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
         const t = preview.target
         let url: string | undefined
         if (t.kind === 'github-comment') url = await github.postComment(t.repo, t.number, preview.body)
+        else if (t.kind === 'github-pr-description') {
+          url = await github.setPrBody({ repo: t.repo, number: t.number }, preview.body)
+          if (describedAtSha) await deps.onDescriptionPublished?.({ repo: t.repo, number: t.number }, describedAtSha).catch(() => undefined)
+        }
         else if (t.kind === 'notion-page') url = await notion.createPage(t.parentPageId as string, preview.title ?? 'AI Factory', preview.body)
         else url = await notion.appendToPage(t.pageId, preview.body)
         await deps.appendEvent(request.runId, { type: 'integration.published', destination: preview.destination, ...(url ? { url } : {}), bytes: preview.bytes, path })

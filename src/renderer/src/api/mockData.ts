@@ -131,6 +131,28 @@ export const MOCK_TEMPLATES: FactoryTemplate[] = [
       step('generate', { title: 'Implement', kind: 'generate', prompt: `Implement the plan. Return each file as a fenced block like ${FENCE}ts file=src/example.ts\n\n{{steps.plan.output}}\n\n{{files}}`, gate: 'after' })
     ],
     context: { include: ['src'] }
+  },
+  {
+    id: 'ci-fix',
+    name: 'Fix failing CI',
+    description: 'Finds the cause of failing checks in their logs and proposes a minimal fix that waits for your approval.',
+    category: 'fix',
+    outline: ['Find the cause in the failure logs', 'Propose the fix and wait for your approval'],
+    inputHint: 'Filled in for you when a pull request starts this',
+    steps: [
+      step('diagnose', { title: 'Find the cause', kind: 'plan', prompt: '{{input}}\n\n{{item}}\n\n{{files}}\n\nName the most likely root cause.' }),
+      step('fix', { title: 'Propose the fix', kind: 'generate', prompt: `Propose the smallest change that makes the checks pass. Return each file as a fenced block like ${FENCE}ts file=src/example.ts\n\n{{steps.diagnose.output}}\n\n{{files}}`, gate: 'after' })
+    ],
+    context: { include: ['src'] }
+  },
+  {
+    id: 'pr-description-sync',
+    name: 'Refresh the PR description',
+    description: 'Writes the AI section of a pull request description; only that section is ever edited.',
+    category: 'docs',
+    outline: ['Summarise the pull request as it is now'],
+    inputHint: 'Anything the description should emphasise (optional)',
+    steps: [step('summary', { title: 'PR summary', kind: 'document', prompt: 'Write the generated part of the pull request description.\n\n{{item}}\n\n{{input}}' })]
   }
 ]
 

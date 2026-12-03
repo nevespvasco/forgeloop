@@ -14,6 +14,8 @@ import { errorMessage } from '@/lib/errors'
 import { formatBytes, formatCount, formatRelative } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
+import { prRefOf } from '@/lib/ci'
+import { CiPanel } from './CiPanel'
 import { defaultFactoryId, defaultTask, runRequestId, tokenEstimateLabel } from '@/lib/work'
 import { useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
@@ -144,6 +146,10 @@ export function WorkDetail({ itemRef, onBack }: Props) {
 
           <RunOnItem detail={detail} />
           <Facts detail={detail} />
+          {(() => {
+            const prRef = prRefOf(detail.item.ref)
+            return prRef && detail.pr ? <CiPanel pr={prRef} fallbackCi={detail.pr.ci} /> : null
+          })()}
 
           <details className="work-section" open>
             <summary>Description</summary>

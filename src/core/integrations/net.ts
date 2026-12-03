@@ -35,6 +35,12 @@ export interface HttpRequest {
   json?: unknown
   /** Cap for the response body in bytes (default 2 MiB). */
   maxBytes?: number
+  /**
+   * `false`: a redirect is returned to the caller as an ordinary response (status 3xx, `location` header) and is not
+   * followed. Used for job logs, which GitHub serves from another host: the caller fetches that host through its own
+   * credential-free `ApiHttp`, so the token still never leaves the configured origin.
+   */
+  followRedirects?: boolean
 }
 
 export interface HttpResponse {
@@ -123,7 +129,7 @@ export class ApiHttp {
         throw new AppError(`Could not reach ${this.options.service} at ${url.host}: ${reason}.`, timedOut ? 'timeout' : 'network', { retryable: true })
       }
 
-      if ([301, 302, 307, 308].includes(response.status)) {
+      if (request.followRedirects !== false && [301, 302, 307, 308].includes(response.status)) {
         const location = response.headers.get('location')
         await response.body?.cancel().catch(() => undefined)
         const next = location ? new URL(location, url) : null

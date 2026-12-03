@@ -1,8 +1,12 @@
 import { execFile } from 'node:child_process'
 import type { GithubSettings, WorkItem, WorkItemDetail, WorkItemRef, WorkReason } from '@shared/domain'
+import { HeadShaSchema, PrRefSchema, summariseChecks, type CheckRun, type PrRef, type PrStatus } from '@shared/ci'
+import { parseAiSection } from '@shared/pr-description'
 import { z } from 'zod'
 import { AppError } from '../errors'
 import { childEnv, findExecutable } from '../providers/executable'
+import { LOG_DOWNLOAD_BYTES, failedChecks, type FailedCheckLog } from './ci-logs'
+import type { StatusFetch } from './ci-watch'
 import { renderWorkText } from './describe'
 import { ApiHttp, validateApiUrl } from './net'
 
@@ -24,7 +28,15 @@ export interface GithubDeps {
   /** Absolute path of the `gh` executable (tests inject a fake); default: look it up. */
   ghPath?: string
   fetch?: typeof fetch
+  /**
+   * Hosts job logs may be downloaded from besides the API host itself. Default: GitHub's log storage
+   * (`*.githubusercontent.com`, `*.blob.core.windows.net`). Tests inject their own.
+   */
+  logHostAllowed?: (target: URL, api: URL) => boolean
 }
+
+const defaultLogHost = (target: URL, api: URL): boolean =>
+  target.origin === api.origin || /(^|\.)githubusercontent\.com$/i.test(target.hostname) || /(^|\.)blob\.core\.windows\.net$/i.test(target.hostname)
 
 /* ------------------------------- credentials ------------------------------ */
 
@@ -105,10 +117,39 @@ const Pull = z.object({
 })
 
 const Comments = z.array(z.object({ user: User, created_at: z.string(), body: z.string().nullish() }))
-const CheckRuns = z.object({ check_runs: z.array(z.object({ status: z.string(), conclusion: z.string().nullish() })) })
+const CheckRuns = z.object({
+  check_runs: z.array(
+    z.object({
+      id: z.number().int().nonnegative().optional(),
+      name: z.string().optional(),
+      status: z.string(),
+      conclusion: z.string().nullish(),
+      details_url: z.string().nullish()
+    })
+  )
+})
+const LegacyStatuses = z.object({ statuses: z.array(z.object({ context: z.string(), state: z.string(), target_url: z.string().nullish() })).default([]) })
+const PullState = z.object({
+  state: z.string(),
+  merged: z.boolean().optional(),
+  draft: z.boolean().optional(),
+  body: z.string().nullish(),
+  html_url: z.string().optional(),
+  base: z.object({ ref: z.string() }),
+  head: z.object({ ref: z.string(), sha: z.string(), repo: z.object({ full_name: z.string() }).nullish() })
+})
+const CheckRunOutput = z.object({ output: z.object({ title: z.string().nullish(), summary: z.string().nullish(), text: z.string().nullish() }).nullish() })
 const CombinedStatus = z.object({ state: z.string(), total_count: z.number().optional() })
 
 /* ---------------------------------- helpers -------------------------------- */
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
 
 function safeUrl(text: string): string | null {
   try {
@@ -136,6 +177,53 @@ export function rollupChecks(runs: { status: string; conclusion?: string | null 
   if (combined === 'pending') return 'pending'
   if (combined === 'success') return 'success'
   return 'none'
+}
+
+const KNOWN_CONCLUSIONS = new Set(['success', 'failure', 'neutral', 'cancelled', 'skipped', 'timed_out', 'action_required', 'stale', 'startup_failure'])
+
+/** GitHub's check run payload → ours. Unknown states become "waiting for a person", never "green". */
+export function toCheckRuns(runs: z.infer<typeof CheckRuns>['check_runs']): CheckRun[] {
+  return runs.slice(0, 200).map((r) => {
+    const status = r.status === 'completed' ? 'completed' : r.status === 'in_progress' ? 'in_progress' : 'queued'
+    const conclusion = status !== 'completed' ? null : r.conclusion && KNOWN_CONCLUSIONS.has(r.conclusion) ? (r.conclusion as CheckRun['conclusion']) : 'action_required'
+    const details = r.details_url ? safeUrl(r.details_url) : null
+    return {
+      ...(r.id !== undefined ? { id: r.id } : {}),
+      name: (r.name ?? 'check').slice(0, 300),
+      status,
+      conclusion,
+      ...(details ? { detailsUrl: details.slice(0, 2000) } : {})
+    }
+  })
+}
+
+/** Older CI systems report commit statuses instead of check runs. */
+function statusesToChecks(raw: z.infer<typeof LegacyStatuses>['statuses']): CheckRun[] {
+  return raw.slice(0, 200).map((s) => {
+    const details = s.target_url ? safeUrl(s.target_url) : null
+    const done = s.state === 'success' || s.state === 'failure' || s.state === 'error'
+    return {
+      name: s.context.slice(0, 300),
+      status: done ? ('completed' as const) : ('in_progress' as const),
+      conclusion: s.state === 'success' ? ('success' as const) : s.state === 'failure' || s.state === 'error' ? ('failure' as const) : null,
+      ...(details ? { detailsUrl: details.slice(0, 2000) } : {})
+    }
+  })
+}
+
+/** The opaque ETag handed to the poller: what the last two answers were tagged with, and for which commit. */
+interface StatusTags {
+  pr?: string
+  sha?: string
+  checks?: string
+}
+const readTags = (etag: string | undefined): StatusTags => {
+  try {
+    const parsed = etag ? (JSON.parse(etag) as StatusTags) : {}
+    return { pr: typeof parsed.pr === 'string' ? parsed.pr : undefined, sha: typeof parsed.sha === 'string' ? parsed.sha : undefined, checks: typeof parsed.checks === 'string' ? parsed.checks : undefined }
+  } catch {
+    return {}
+  }
 }
 
 const SEARCHES: { reason: WorkReason; q: string; perPage: number }[] = [
@@ -304,7 +392,9 @@ export class GithubClient {
           changedFiles: p.changed_files,
           additions: p.additions,
           deletions: p.deletions,
-          ci,
+          ci: ci.ci,
+          ...(HeadShaSchema.safeParse(p.head.sha).success ? { headSha: p.head.sha } : {}),
+          ...(ci.checks ? { checks: ci.checks } : {}),
           diff,
           diffTruncated: diffResponse.truncated
         }
@@ -335,16 +425,17 @@ export class GithubClient {
     return { ...detail, ...renderWorkText(detail) }
   }
 
-  private async ci(http: ApiHttp, repoPath: string, sha: string): Promise<'success' | 'failure' | 'pending' | 'none'> {
-    if (!/^[0-9a-fA-F]{7,64}$/.test(sha)) return 'none'
+  private async ci(http: ApiHttp, repoPath: string, sha: string): Promise<{ ci: 'success' | 'failure' | 'pending' | 'none'; checks?: CheckRun[] }> {
+    if (!/^[0-9a-fA-F]{7,64}$/.test(sha)) return { ci: 'none' }
     try {
       const runs = CheckRuns.safeParse(await http.json({ path: `${repoPath}/commits/${sha}/check-runs?per_page=100` }))
       const rolled = rollupChecks(runs.success ? runs.data.check_runs : [])
-      if (rolled !== 'none') return rolled
+      const checks = runs.success ? toCheckRuns(runs.data.check_runs) : undefined
+      if (rolled !== 'none') return { ci: rolled, ...(checks ? { checks } : {}) }
       const status = CombinedStatus.safeParse(await http.json({ path: `${repoPath}/commits/${sha}/status` }))
-      return status.success && (status.data.total_count ?? 1) > 0 ? rollupChecks([], status.data.state) : 'none'
+      return { ci: status.success && (status.data.total_count ?? 1) > 0 ? rollupChecks([], status.data.state) : 'none' }
     } catch {
-      return 'none' // checks are a nicety; never fail the whole item over them
+      return { ci: 'none' } // checks are a nicety; never fail the whole item over them
     }
   }
 
@@ -358,5 +449,154 @@ export class GithubClient {
       json: { body }
     })) as { html_url?: unknown }
     return typeof json.html_url === 'string' ? (safeUrl(json.html_url) ?? undefined) : undefined
+  }
+
+  /* ------------------------- pull request checks (CI) ------------------------ */
+
+  private repoPath(repo: string): string {
+    const [owner, name] = repo.split('/') as [string, string]
+    return `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`
+  }
+
+  /**
+   * One poll: the pull request, then the check runs of its head commit, both as conditional requests. A 304 on both
+   * (the common case) costs no rate limit and returns `notModified`. `previous` is what the poller remembers.
+   */
+  async getPrStatus(rawRef: PrRef, previous?: { etag?: string; status?: PrStatus }): Promise<StatusFetch> {
+    const parsed = PrRefSchema.safeParse(rawRef)
+    if (!parsed.success) throw new AppError('That is not a valid pull request.', 'invalid')
+    const ref = parsed.data
+    const { http } = await this.http()
+    const repoPath = this.repoPath(ref.repo)
+    const tags = readTags(previous?.etag)
+    const cached = previous?.status && tags.pr && tags.sha === previous.status.headSha ? previous.status : undefined
+
+    const prRes = await http.send({ path: `${repoPath}/pulls/${ref.number}`, ...(cached ? { headers: { 'If-None-Match': tags.pr as string } } : {}) })
+    let pull: z.infer<typeof PullState> | undefined
+    if (prRes.status !== 304 || !cached) {
+      if (!prRes.ok) throw http.failure(prRes)
+      const body = PullState.safeParse(safeJson(prRes.text))
+      if (!body.success || !HeadShaSchema.safeParse(body.data.head.sha).success)
+        throw new AppError('GitHub returned a pull request in a shape AI Factory does not understand.', 'bad-request')
+      pull = body.data
+    }
+    const sha = pull?.head.sha ?? (cached as PrStatus).headSha
+    const sameCommit = tags.sha === sha
+    const prTag = prRes.headers.get('etag') ?? (prRes.status === 304 ? tags.pr : undefined)
+
+    const checksRes = await http.send({
+      path: `${repoPath}/commits/${sha}/check-runs?per_page=100`,
+      ...(sameCommit && tags.checks ? { headers: { 'If-None-Match': tags.checks } } : {})
+    })
+    let checks: CheckRun[]
+    if (checksRes.status === 304 && cached && sameCommit) {
+      if (!pull) return { notModified: true }
+      checks = cached.checks
+    } else {
+      if (!checksRes.ok) throw http.failure(checksRes)
+      const runs = CheckRuns.safeParse(safeJson(checksRes.text))
+      checks = runs.success ? toCheckRuns(runs.data.check_runs) : []
+      if (checks.length === 0) {
+        // Not every CI reports check runs: fall back to commit statuses.
+        const legacy = await http.send({ path: `${repoPath}/commits/${sha}/status` })
+        const parsedLegacy = legacy.ok ? LegacyStatuses.safeParse(safeJson(legacy.text)) : undefined
+        if (parsedLegacy?.success) checks = statusesToChecks(parsedLegacy.data.statuses)
+      }
+    }
+
+    const base = pull
+      ? (() => {
+          const section = parseAiSection(pull.body ?? '')
+          return {
+            state: pull.merged ? ('merged' as const) : pull.state === 'closed' ? ('closed' as const) : ('open' as const),
+            draft: pull.draft ?? false,
+            headRef: pull.head.ref.slice(0, 250),
+            headRepo: pull.head.repo?.full_name && /^[A-Za-z0-9_-]+\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/.test(pull.head.repo.full_name) ? pull.head.repo.full_name : ref.repo,
+            baseRef: pull.base.ref.slice(0, 250),
+            hasAiSection: section.kind === 'ok',
+            ...(section.kind === 'ok' && section.sha && HeadShaSchema.safeParse(section.sha).success ? { descriptionSha: section.sha } : {})
+          }
+        })()
+      : (() => {
+          const c = cached as PrStatus
+          return { state: c.state, draft: c.draft, headRef: c.headRef, headRepo: c.headRepo, baseRef: c.baseRef, hasAiSection: c.hasAiSection, ...(c.descriptionSha ? { descriptionSha: c.descriptionSha } : {}) }
+        })()
+
+    const status: PrStatus = { ref, ...base, headSha: sha, ci: summariseChecks(checks), checks, fetchedAt: Date.now() }
+    const etag = JSON.stringify({ pr: prTag, sha, checks: checksRes.headers.get('etag') ?? undefined } satisfies StatusTags)
+    return { notModified: false, status, etag }
+  }
+
+  /** The description as it is now, and the commit it sits on. Fetched fresh for every preview and every write. */
+  async getPrBody(rawRef: PrRef): Promise<{ body: string; headSha: string; state: PrStatus['state'] }> {
+    const ref = PrRefSchema.parse(rawRef)
+    const { http } = await this.http()
+    const parsed = PullState.safeParse(await http.json({ path: `${this.repoPath(ref.repo)}/pulls/${ref.number}` }))
+    if (!parsed.success || !HeadShaSchema.safeParse(parsed.data.head.sha).success)
+      throw new AppError('GitHub returned a pull request in a shape AI Factory does not understand.', 'bad-request')
+    const p = parsed.data
+    return { body: p.body ?? '', headSha: p.head.sha, state: p.merged ? 'merged' : p.state === 'closed' ? 'closed' : 'open' }
+  }
+
+  /** Replaces the description. Returns the pull request's link. Callers have already merged only the AI section into it. */
+  async setPrBody(rawRef: PrRef, body: string): Promise<string | undefined> {
+    const ref = PrRefSchema.parse(rawRef)
+    const { http } = await this.http()
+    const json = (await http.json({ method: 'PATCH', path: `${this.repoPath(ref.repo)}/pulls/${ref.number}`, json: { body } })) as { html_url?: unknown }
+    return typeof json.html_url === 'string' ? (safeUrl(json.html_url) ?? undefined) : undefined
+  }
+
+  /**
+   * Logs of the failed checks (at most six), raw. GitHub answers the job-log request with a redirect to its log
+   * storage; that second request goes out through its own `ApiHttp` without the token, and only to an allowed host.
+   * A check that is not a GitHub Actions job falls back to the text the check itself reported.
+   */
+  async failureLogs(status: PrStatus): Promise<FailedCheckLog[]> {
+    const { http, settings } = await this.http()
+    const apiOrigin = new URL(validateApiUrl(settings.apiUrl, 'The GitHub API URL'))
+    const allowed = this.deps.logHostAllowed ?? defaultLogHost
+    const repoPath = this.repoPath(status.ref.repo)
+    const out: FailedCheckLog[] = []
+    for (const check of failedChecks(status)) {
+      if (check.id === undefined) {
+        out.push({ check, log: '', unavailable: 'the check has no job id' })
+        continue
+      }
+      try {
+        const first = await http.send({ path: `${repoPath}/actions/jobs/${check.id}/logs`, followRedirects: false, maxBytes: 64 * 1024 })
+        let text = ''
+        if (first.status >= 300 && first.status < 400) {
+          const location = first.headers.get('location')
+          const target = location ? new URL(location, apiOrigin) : null
+          if (!target || !allowed(target, apiOrigin) || (target.protocol !== 'https:' && apiOrigin.protocol !== 'http:'))
+            throw new AppError('GitHub sent the log to a host AI Factory does not download from.', 'invalid')
+          const storage = new ApiHttp({ base: target.origin, service: 'GitHub', fetch: this.deps.fetch, headers: async () => ({}) })
+          const blob = await storage.send({
+            path: `${target.pathname}${target.search}`,
+            headers: { Range: `bytes=-${LOG_DOWNLOAD_BYTES}` },
+            maxBytes: 4 * 1024 * 1024,
+            followRedirects: false
+          })
+          if (!blob.ok) throw new AppError(`The log could not be downloaded (HTTP ${blob.status}).`, 'not-found')
+          text = blob.text
+        } else if (first.ok) {
+          text = first.text
+        } else if (first.status !== 404 && first.status !== 410) {
+          throw http.failure(first)
+        }
+        if (!text.trim()) {
+          // Not an Actions job (or its log expired): use what the check itself reported.
+          const reported = CheckRunOutput.safeParse(safeJson((await http.send({ path: `${repoPath}/check-runs/${check.id}` })).text))
+          const o = reported.success ? reported.data.output : undefined
+          text = [o?.title, o?.summary, o?.text].filter((part): part is string => !!part).join('\n\n')
+        }
+        out.push(text.trim() ? { check, log: text } : { check, log: '', unavailable: 'the log has expired or the check reported no text' })
+      } catch (error) {
+        // Rate limits and outages are worth another try later; the caller decides.
+        if (error instanceof AppError && error.retryable) throw error
+        out.push({ check, log: '', unavailable: error instanceof Error ? error.message : 'unknown error' })
+      }
+    }
+    return out
   }
 }

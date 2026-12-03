@@ -12,8 +12,8 @@ export interface PublishChoice {
 }
 
 /**
- * Where a run's output can be sent. GitHub comments and Notion appends go back to the item the run
- * started from; "new Notion page" works for any run once a parent page is chosen in Settings.
+ * Where a run's output can be sent. GitHub comments, the AI section of a pull request description and Notion
+ * appends go back to the item the run started from; "new Notion page" works for any run once a parent page is chosen in Settings.
  */
 export function publishChoices(origin: WorkOrigin | undefined, integrations: IntegrationsSettings | undefined): PublishChoice[] {
   const github = integrations?.github
@@ -29,6 +29,15 @@ export function publishChoices(origin: WorkOrigin | undefined, integrations: Int
       target: { kind: 'github-comment', repo, number },
       ...(github?.enabled ? {} : { disabledReason: 'Turn on GitHub in Settings → Integrations first.' })
     })
+    if (origin.ref.kind === 'pr') {
+      choices.push({
+        id: 'github-pr-description',
+        label: `Update the AI section of ${workItemLabel(origin.ref)}'s description`,
+        icon: 'edit',
+        target: { kind: 'github-pr-description', repo, number },
+        ...(github?.enabled ? {} : { disabledReason: 'Turn on GitHub in Settings → Integrations first.' })
+      })
+    }
   }
   if (origin?.ref.source === 'notion') {
     choices.push({

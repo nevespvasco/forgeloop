@@ -1,0 +1,78 @@
+import { useEffect, useState } from 'react'
+import type { Run, RunEvent } from '@shared/domain'
+import { api } from '@/api'
+import { Badge } from '@/components/Badge'
+import { Button } from '@/components/Button'
+import { Icon } from '@/components/Icon'
+import { errorMessage } from '@/lib/errors'
+import { prRefOf, shortSha } from '@/lib/ci'
+import { needsPush } from '@/lib/git'
+import { confirm } from '@/state/confirm'
+import { toast } from '@/state/toasts'
+
+/**
+ * After a fix was applied and committed, offers to push it to the pull request's branch. The confirmation names the
+ * repository, the branch and the folder; core takes all three from GitHub and the run, never from this component.
+ */
+export function PushFixPanel({ run }: { run: Run }) {
+  const pr = run.origin ? prRefOf(run.origin.ref) : undefined
+  const projectPath = run.factory.context.projectPath
+  const [events, setEvents] = useState<RunEvent[]>([])
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    void api.runs.events(run.id).then((e) => !cancelled && setEvents(e)).catch(() => undefined)
+    const off = api.onRunEvent((event) => {
+      if (event.runId === run.id && (event.type === 'git.committed' || event.type === 'git.pushed')) setEvents((all) => [...all, event])
+    })
+    return () => {
+      cancelled = true
+      off()
+    }
+  }, [run.id])
+
+  if (!pr || !projectPath) return null
+  const { committed, pushed } = needsPush(events)
+  if (!committed) return null
+  if (pushed) {
+    return (
+      <section className="artifacts" aria-label="Push">
+        <div className="artifacts__head">
+          <Badge tone="success" icon="check">Pushed</Badge>
+          <span className="faint">{pushed.repo} · <code>{pushed.branch}</code> · {shortSha(pushed.sha)}</span>
+        </div>
+      </section>
+    )
+  }
+
+  const push = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      const status = await api.integrations.getPrStatus(pr)
+      const ok = await confirm({
+        title: `Push to ${status.headRepo}?`,
+        message: `Sends the commits of the branch checked out in\n${projectPath}\n\nto the branch "${status.headRef}" of ${status.headRepo}, which is the branch of ${pr.repo}#${pr.number}.\n\nNothing is forced: if the branch moved on GitHub, the push is refused. Your own git credentials are used, and your git hooks run as usual.`,
+        confirmLabel: 'Push'
+      })
+      if (!ok) return
+      const result = await api.integrations.pushFix(run.id)
+      toast.success('Pushed', `${result.repo} · ${result.branch} · ${shortSha(result.sha)}`)
+    } catch (error) {
+      toast.error('Could not push', errorMessage(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="artifacts" aria-label="Push">
+      <div className="artifacts__head">
+        <h3 className="artifacts__title"><Icon name="upload" size={16} /> Push the fix</h3>
+        <span className="spacer" />
+        <span className="faint">Committed here, not on GitHub yet.</span>
+        <Button size="sm" variant="primary" icon="upload" loading={busy} onClick={() => void push()}>Push to the pull request…</Button>
+      </div>
+    </section>
+  )
+}

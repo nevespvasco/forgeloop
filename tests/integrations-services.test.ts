@@ -274,7 +274,10 @@ describe('daily budget', () => {
     await expect(h.api.runs.start({ factoryId: factory.id, input: 'two' })).rejects.toThrow(/Today's budget of USD 0\.00 is used up/)
     await expect(h.api.runs.rerun(first.id)).rejects.toThrow(/budget/)
     await h.api.settings.set({ dailyBudgetUsd: 100 })
-    await expect(h.api.runs.start({ factoryId: factory.id, input: 'three' })).resolves.toBeTruthy()
+    const third = await h.api.runs.start({ factoryId: factory.id, input: 'three' })
+    expect(third.runId).toBeTruthy()
+    // Let the run finish: the temp folder is removed right after the test, and a run still writing into it fails that cleanup.
+    await h.finished(third.runId)
   })
 
   it('does nothing without a budget, or when runs have no price', async () => {

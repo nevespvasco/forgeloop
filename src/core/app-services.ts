@@ -16,6 +16,7 @@ import { AppError } from './errors'
 import { artifactsFromOutput, writeArtifact } from './artifacts'
 import { buildProjectContext, listTree } from './context/project-context'
 import { runDoctor } from './doctor'
+import { createCiService, type CiService } from './integrations/ci-service'
 import { createIntegrationService, normalizeIntegrationSettings } from './integrations/service'
 import { RunManager } from './engine/run-manager'
 import { runCommand } from './exec'
@@ -65,6 +66,12 @@ export interface ServiceOptions {
   ghPath?: string
   /** Replaces the GitHub HTTP layer skill import uses (a fake in unit tests of the skill service). */
   skillHttp?: SkillServiceDeps['http']
+  /** Where CI job logs may be downloaded from besides the API host (tests use a second local server). */
+  logHostAllowed?: (target: URL, api: URL) => boolean
+  /** Accept local paths as git remotes when pushing a fix (tests). */
+  allowLocalRemote?: boolean
+  /** Poll timing for the pull request watcher (tests run it on fake time). */
+  ciTiming?: NonNullable<Parameters<typeof createCiService>[0]['timing']>
 }
 
 export function createAppServices(host: Host, options: ServiceOptions = {}): AppServices {
@@ -83,8 +90,11 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     // Persisted first, then pushed to the UI, like every other run event.
     appendEvent: async (id, event) => host.publish(await runs.append(id, event)),
     fetch: options.fetch,
-    ghPath: options.ghPath
+    ghPath: options.ghPath,
+    // The CI service is created after the run manager (it starts runs), which itself needs `integrations`.
+    onDescriptionPublished: (ref, sha) => ci?.onDescriptionPublished(ref, sha) ?? Promise.resolve()
   })
+  let ci: CiService | undefined
 
   const skills = createSkillService({
     dataDir: host.dataDir,
@@ -125,6 +135,21 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     maxRunsKept: async () => (await settings.get()).maxRunsKept,
     publish: (event) => host.publish(event)
   })
+
+  ci = createCiService({
+    settings: () => settings.get(),
+    secrets,
+    watchFile: data('ci-watches.json'),
+    getRun: (id) => runs.get(id),
+    appendEvent: async (id, event) => host.publish(await runs.append(id, event)),
+    startRun: (startOptions, trigger) => manager.start(startOptions, trigger),
+    fetch: options.fetch,
+    ghPath: options.ghPath,
+    logHostAllowed: options.logHostAllowed,
+    allowLocalRemote: options.allowLocalRemote,
+    timing: options.ciTiming
+  })
+  const ciService = ci
 
   const scheduler = new Scheduler({
     listFactories: () => factories.list(),
@@ -172,9 +197,11 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     async init() {
       await manager.recoverInterrupted()
       scheduler.start()
+      ciService.start()
     },
     shutdown() {
       scheduler.stop()
+      ciService.stop()
       manager.cancelAll()
     },
 
@@ -383,7 +410,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
 
     scheduler: { list: () => scheduler.list() },
 
-    integrations: integrations.api,
+    integrations: { ...integrations.api, ...ciService.api },
     skills: {
       list: (query) => skills.list(query),
       preview: (ref, query) => skills.preview(ref, query),
