@@ -1,4 +1,5 @@
 import type { FactoryTemplate, Step } from '@shared/domain'
+import { FILE_PROPOSAL_RULE } from '@shared/artifacts'
 import { SECURITY_KEYWORDS } from '@shared/skills'
 
 const base = { system: '', gate: 'none' as const, remember: false, disabled: false }
@@ -7,8 +8,7 @@ const step = (s: Partial<Step> & Pick<Step, 'id' | 'title' | 'kind' | 'prompt'>)
 const ENGINEER =
   'You are a staff-level software engineer working inside a real codebase. Be precise, prefer small, reviewable changes, follow the conventions visible in the provided code, and say so explicitly when you are unsure instead of guessing.'
 
-const FILE_RULE =
-  'When you propose file contents, put each file in its own fenced code block whose info string names the path, for example ```ts file=src/example.ts, and include the complete new file content.'
+const FILE_RULE = FILE_PROPOSAL_RULE
 
 /** What a review looks at: the selected files, or, when none are selected, the working-tree diff. */
 const REVIEW_SUBJECT =

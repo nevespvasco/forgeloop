@@ -9,6 +9,10 @@
  */
 import { isSafeRelativePath, languageFromPath, normalizeRelativePath } from './paths'
 
+/** What to tell a model so its proposed files are picked up as artifacts (and what a read-only CLI is told instead of editing). */
+export const FILE_PROPOSAL_RULE =
+  'When you propose file contents, put each file in its own fenced code block whose info string names the path, for example ```ts file=src/example.ts, and include the complete new file content.'
+
 export interface ExtractedArtifact {
   file: string
   language: string

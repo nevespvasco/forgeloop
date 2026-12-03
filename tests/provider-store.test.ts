@@ -41,3 +41,26 @@ describe('providers in the list and in the Add menu', () => {
     expect(isProviderAdded({ added: false })).toBe(false)
   })
 })
+
+describe('edit args of CLI presets', () => {
+  const claude = () => PRESET_PROVIDERS.find((p) => p.id === 'claude-cli')!
+
+  it('ships edit args for the CLI presets', () => {
+    for (const id of ['claude-cli', 'codex-cli', 'gemini-cli']) expect(PRESET_PROVIDERS.find((p) => p.id === id)?.editArgs?.length).toBeGreaterThan(0)
+  })
+
+  it('fills them in for a provider file saved before they existed', async () => {
+    const file = join(await tempDir('aif-prov-'), 'providers.json')
+    const { editArgs: _editArgs, ...old } = claude()
+    await writeFile(file, JSON.stringify([old]))
+    expect((await new ProviderStore(file).list()).find((p) => p.id === 'claude-cli')?.editArgs).toEqual(claude().editArgs)
+  })
+
+  it('keeps what the user set, including an empty list that keeps the tool read-only', async () => {
+    const store = new ProviderStore(join(await tempDir('aif-prov-'), 'providers.json'))
+    await store.save({ ...claude(), editArgs: [] })
+    expect((await store.list()).find((p) => p.id === 'claude-cli')?.editArgs).toEqual([])
+    await store.save({ ...claude(), editArgs: ['--mine'] })
+    expect((await store.list()).find((p) => p.id === 'claude-cli')?.editArgs).toEqual(['--mine'])
+  })
+})

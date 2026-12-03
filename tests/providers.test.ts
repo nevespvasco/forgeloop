@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ProviderConfigSchema, type ProviderConfig } from '../src/shared/domain'
 import { AnthropicProvider } from '../src/core/providers/anthropic'
-import { buildCliArgs, CliProvider } from '../src/core/providers/cli'
+import { buildCliArgs, canEditProject, CliProvider, READ_ONLY_RULE } from '../src/core/providers/cli'
 import { OpenAICompatibleProvider } from '../src/core/providers/openai'
 import { parseSse } from '../src/core/providers/sse'
 import type { Chunk, ModelProvider } from '../src/core/providers/types'
@@ -30,7 +30,7 @@ async function serve(handler: (req: IncomingMessage, res: ServerResponse, body: 
 const config = (extra: Partial<ProviderConfig>): ProviderConfig =>
   ProviderConfigSchema.parse({ id: 'p', name: 'P', kind: 'openai-compatible', defaultModel: 'm', ...extra })
 
-async function collect(provider: ModelProvider, prompt = 'hi', extra: { signal?: AbortSignal; system?: string; cwd?: string } = {}) {
+async function collect(provider: ModelProvider, prompt = 'hi', extra: { signal?: AbortSignal; system?: string; cwd?: string; allowEdits?: boolean } = {}) {
   let text = ''
   const usage: Chunk[] = []
   for await (const c of provider.generate({ prompt, signal: extra.signal ?? new AbortController().signal, ...extra })) {
@@ -156,6 +156,52 @@ describe('CliProvider', () => {
     expect(buildCliArgs(base, 'opus', 'PROMPT')).toEqual(['-p', '--model', 'opus', 'PROMPT'])
     expect(buildCliArgs({ ...base, args: ['run', '{model}', '{prompt}'] }, 'm', 'P')).toEqual(['run', 'm', 'P'])
     expect(buildCliArgs({ ...base, promptVia: 'stdin' }, undefined, 'P')).toEqual(['-p'])
+  })
+
+  it('adds the edit args only when edits are allowed, before a trailing stdin marker', () => {
+    const claude = config({ kind: 'cli', command: 'x', args: ['-p', '--output-format', 'text'], editArgs: ['--permission-mode', 'acceptEdits'], modelFlag: '--model' })
+    expect(buildCliArgs(claude, 'opus', 'P')).toEqual(['-p', '--output-format', 'text', '--model', 'opus'])
+    expect(buildCliArgs(claude, 'opus', 'P', true)).toEqual(['-p', '--output-format', 'text', '--permission-mode', 'acceptEdits', '--model', 'opus'])
+    const codex = config({ kind: 'cli', command: 'x', args: ['exec', '-'], editArgs: ['--sandbox', 'workspace-write'] })
+    expect(buildCliArgs(codex, undefined, 'P', true)).toEqual(['exec', '--sandbox', 'workspace-write', '-'])
+    expect(buildCliArgs(config({ kind: 'cli', command: 'x', args: ['-p'] }), undefined, 'P', true)).toEqual(['-p'])
+  })
+
+  it('edits only with permission, a project folder and edit args', () => {
+    const cli = config({ kind: 'cli', command: 'x', editArgs: ['--e'] })
+    expect(canEditProject(cli, { allowEdits: true, cwd: '/p' })).toBe(true)
+    expect(canEditProject(cli, { allowEdits: false, cwd: '/p' })).toBe(false)
+    expect(canEditProject(cli, { allowEdits: true })).toBe(false)
+    expect(canEditProject({ ...cli, editArgs: [] }, { allowEdits: true, cwd: '/p' })).toBe(false)
+    expect(canEditProject({ ...cli, editArgs: undefined }, { allowEdits: true, cwd: '/p' })).toBe(false)
+    expect(canEditProject({ ...cli, kind: 'openai-compatible' }, { allowEdits: true, cwd: '/p' })).toBe(false)
+  })
+
+  it('gives the tool the edit args on an attended run and no proposal rule', async () => {
+    const cwd = await tempDir()
+    const command = await script('echo "args=$@"; cat')
+    const provider = new CliProvider(config({ kind: 'cli', command, args: ['-p'], editArgs: ['--allow-edits'] }))
+    const { text } = await collect(provider, 'do it', { system: 'SYS', cwd, allowEdits: true })
+    expect(text).toContain('args=-p --allow-edits')
+    expect(text).toContain('SYS\n\n---\n\ndo it')
+    expect(text).not.toContain(READ_ONLY_RULE)
+  })
+
+  it('keeps the tool read-only and tells it to propose files otherwise', async () => {
+    const cwd = await tempDir()
+    const command = await script('echo "args=$@"; cat')
+    const provider = new CliProvider(config({ kind: 'cli', command, args: ['-p'], editArgs: ['--allow-edits'] }))
+    for (const extra of [{ cwd }, { cwd, allowEdits: false }]) {
+      const { text } = await collect(provider, 'do it', extra)
+      expect(text).toContain('args=-p\n')
+      expect(text).toContain(READ_ONLY_RULE)
+      expect(text).toContain('file=src/example.ts')
+    }
+    expect((await collect(provider, 'do it', { cwd, system: 'SYS' })).text).toMatch(/SYS\n\nYou cannot modify files/)
+    // Without a project folder there is nothing to edit and nothing to refuse: the prompt is left as it was.
+    const bare = (await collect(provider, 'do it', { allowEdits: true })).text
+    expect(bare).toContain('args=-p\n')
+    expect(bare).not.toContain(READ_ONLY_RULE)
   })
 
   it('pipes the prompt on stdin and streams stdout, running in the given cwd', async () => {

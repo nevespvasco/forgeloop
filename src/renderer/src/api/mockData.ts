@@ -353,6 +353,7 @@ export function seedProviders(): ProviderView[] {
       requiresKey: false,
       command: 'claude',
       args: ['-p', '--output-format', 'text'],
+      editArgs: ['--permission-mode', 'acceptEdits'],
       modelFlag: '--model',
       promptVia: 'stdin',
       timeoutSec: 900,

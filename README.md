@@ -139,7 +139,10 @@ without FUSE but unpacks the app on every start (about one second slower to open
    then custom API and CLI entries. A shipped provider you remove goes back to that menu. **Settings → General →
    Default provider** lists exactly the providers in this list.
    * **Claude API**: paste your Anthropic API key, press **Test connection**.
-   * **Claude CLI**: install and log in to `claude` once in a terminal; nothing else to configure.
+   * **Claude CLI**: install and log in to `claude` once in a terminal; nothing else to configure. On runs you start
+     yourself in a factory with a project folder it edits files directly (the run shows **Edits files**; review them in
+     the Git panel). Scheduled and CI runs only propose files. Empty **Arguments that allow editing** in the provider's
+     settings to keep it read-only.
    * **OpenAI / Local model**: add it, set the base URL and model (no key needed for local servers).
 2. Go to **Templates** and choose *Implement a feature*. The new factory first asks for your **project folder**: pick
    it and you see exactly what the steps will receive as `{{files}}`. Without one, `{{files}}` steps and command steps

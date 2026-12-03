@@ -87,7 +87,8 @@ export class ProviderRegistry {
       providerName: config.name,
       model,
       source: resolution.source,
-      ...(config.pricing ? { pricing: config.pricing } : {})
+      ...(config.pricing ? { pricing: config.pricing } : {}),
+      ...(config.kind === 'cli' && config.editArgs?.length ? { canEditProject: true } : {})
     }
   }
 

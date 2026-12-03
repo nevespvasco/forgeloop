@@ -129,7 +129,7 @@ export class ProviderStore {
       if (!mine) return preset
       // Files written before `added` existed hold every preset: keep only the ones the user switched on or that ship in the list.
       const added = mine.added ?? (preset.added !== false || mine.enabled)
-      return { ...mine, pricing: mine.pricing ?? preset.pricing, builtin: true, added }
+      return { ...mine, pricing: mine.pricing ?? preset.pricing, editArgs: mine.editArgs ?? preset.editArgs, builtin: true, added }
     })
     const custom = saved.filter((p) => !PRESET_PROVIDERS.some((preset) => preset.id === p.id)).map((p) => ({ ...p, added: true }))
     return [...merged, ...custom]

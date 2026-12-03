@@ -33,6 +33,8 @@ export interface ResolvedProvider {
   source?: ModelSourceInfo
   /** USD per million tokens by model id (`*` = any model). Absent = unpriced, so no cost is computed. */
   pricing?: Record<string, Price>
+  /** A CLI provider that has `editArgs`: on an attended run with a project folder it edits files directly (ADR-0031). */
+  canEditProject?: boolean
 }
 
 /** What the engine asks for when a model step starts. `providerId` / `model` are the step's own override. */
@@ -506,6 +508,10 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     const maxOutput = options.maxOutputChars ?? MAX_STEP_OUTPUT_CHARS
     let attempt = 0
     let usage: Usage = ZERO
+    // Edits only where a person can see them happen: never on scheduled or CI-started runs (ADR-0031, ADR-0022).
+    const projectPath = factory.context.projectPath
+    const allowEdits = !!projectPath && options.run.trigger !== 'schedule' && options.run.trigger !== 'ci'
+    if (allowEdits && resolved.canEditProject) stepRun.cliEdits = true
     for (;;) {
       checkAbort(ctx)
       stepRun.output = ''
@@ -516,7 +522,8 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           system: system || undefined,
           prompt: stepRun.prompt as string,
           model: resolved.model,
-          cwd: factory.context.projectPath,
+          cwd: projectPath,
+          allowEdits,
           signal: ctx.signal
         })) {
           if (chunk.type === 'text') {

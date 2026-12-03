@@ -66,6 +66,9 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
           {retries > 0 ? (
             <Badge tone="warning" icon="refresh" title={`The reviewer rejected the output and asked for another attempt (${retryLabel(retries)})`}>{retryLabel(retries)}</Badge>
           ) : null}
+          {step.cliEdits ? (
+            <Badge tone="neutral" icon="edit" title="The command-line model was allowed to edit files in the project folder directly. Review the changes in Git.">Edits files</Badge>
+          ) : null}
           {exit ? (
             <span className={`exit-chip exit-chip--${exit.tone}`} title={step.exitCode === 0 ? 'The command succeeded' : 'The command did not succeed'}>{exit.text}</span>
           ) : null}

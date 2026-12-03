@@ -258,6 +258,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
   const [priceRows, setPriceRows] = useState<PriceRow[]>(() => rowsFromPricing(draft.pricing))
   const priced = useMemo(() => parsePriceRows(priceRows), [priceRows])
   const [argsText, setArgsText] = useState(draft.args.join('\n'))
+  const [editArgsText, setEditArgsText] = useState((draft.editArgs ?? []).join('\n'))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string>()
 
@@ -371,6 +372,26 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
                   onChange={(e) => {
                     setArgsText(e.target.value)
                     set({ args: lines(e.target.value) })
+                  }}
+                />
+              )}
+            </Field>
+            <Field
+              label="Arguments that allow editing (one per line)"
+              hint="Added only to runs you start yourself in a factory with a project folder. Leave empty to keep the tool read-only: it then proposes files you apply."
+              info="Without these a command-line tool that runs without a person at the keyboard is refused every file edit. Scheduled and CI-started runs never get them."
+            >
+              {(id) => (
+                <textarea
+                  id={id}
+                  className="input input--mono"
+                  rows={2}
+                  spellCheck={false}
+                  value={editArgsText}
+                  placeholder={'--permission-mode\nacceptEdits'}
+                  onChange={(e) => {
+                    setEditArgsText(e.target.value)
+                    set({ editArgs: lines(e.target.value) })
                   }}
                 />
               )}

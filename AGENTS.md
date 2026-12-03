@@ -73,7 +73,8 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
 * **Files**: everything that touches the user's project goes through `core/artifacts.ts`,
   `core/project-files.ts` or `core/context/project-context.ts` (relative-path check, realpath-inside-root,
   no symlink following, size caps). Applying an artifact re-derives its content from the stored run and ignores
-  what the UI sends back ([ADR-0009](docs/adr/0009-artifact-application-safety.md)).
+  what the UI sends back ([ADR-0009](docs/adr/0009-artifact-application-safety.md)). The one exception is a CLI provider's
+  own edits on an attended run with a project folder, never on `schedule`/`ci` runs ([ADR-0031](docs/adr/0031-cli-providers-may-edit-the-project.md)).
 * **Context**: credential files (`.env*`, keys, `.npmrc`) are in the default ignore list and only the user's own UI may
   switch them off; imports, flow files and templates strip those switches (`stripSecretDefaults`) and the inspector alerts
   on included files that look like credentials ([ADR-0030](docs/adr/0030-context-ignore-defaults.md)).

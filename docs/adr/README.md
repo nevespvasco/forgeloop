@@ -38,3 +38,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0028](0028-daily-limits-per-provider-and-forecast.md) | Daily limits per provider and in tokens, with a forecast from recent runs before each run | Accepted |
 | [0029](0029-recommended-models-across-provider-families.md) | Recommended models fit each step kind across all ready providers; shipped providers are added, not always listed | Accepted |
 | [0030](0030-context-ignore-defaults.md) | Context ignore defaults are user-editable, and credential files are defaults | Accepted |
+| [0031](0031-cli-providers-may-edit-the-project.md) | CLI providers may edit the project on attended runs; unattended runs and runs without a folder only propose | Accepted |

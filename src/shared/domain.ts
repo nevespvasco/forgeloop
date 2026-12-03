@@ -54,6 +54,11 @@ export const ProviderConfigSchema = z.object({
   command: z.string().optional(),
   /** CLI providers: static args. `{model}` is replaced when a model is chosen. */
   args: z.array(z.string()).default([]),
+  /**
+   * CLI providers: extra args that let the tool edit files in the project folder (ADR-0031). Added only on attended runs
+   * that have a project folder. Empty or unset = the tool stays read-only and proposes files instead.
+   */
+  editArgs: z.array(z.string()).optional(),
   /** CLI providers: flag used to pass the model, e.g. `--model`. Omitted when no model chosen. */
   modelFlag: z.string().optional(),
   /** CLI providers: how the prompt is delivered. */
@@ -394,6 +399,8 @@ export interface StepRun {
   retries?: number
   /** Model steps: the skills inlined into this step's system prompt (name, source, content hash). */
   skills?: UsedSkill[]
+  /** Model steps: the CLI provider was allowed to edit the project folder directly (ADR-0031). */
+  cliEdits?: boolean
 }
 
 export type RunTrigger = 'manual' | 'rerun' | 'resume' | 'schedule' | 'ci'

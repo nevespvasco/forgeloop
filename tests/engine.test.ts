@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ApprovalDecision } from '../src/shared/api'
 import type { RunEvent } from '../src/shared/domain'
-import { executeRun, type EngineEvent } from '../src/core/engine/engine'
+import { createRun, executeRun, type EngineEvent } from '../src/core/engine/engine'
 import { AppError } from '../src/core/errors'
 import type { ModelProvider } from '../src/core/providers/types'
 import { factory, host, run, scripted, step } from './engine-helpers'
@@ -200,3 +200,45 @@ describe('executeRun', () => {
 })
 
 export type { RunEvent }
+
+describe('letting a CLI provider edit the project (ADR-0031)', () => {
+  const withProject = { context: { projectPath: '/proj', include: [], exclude: [], maxBytes: 60_000, includeTree: true } }
+  const editor = (provider: ModelProvider) => (sel: { providerId?: string; model?: string }) =>
+    Promise.resolve({ provider, providerId: sel.providerId ?? 'fake', providerName: 'Fake', model: sel.model, canEditProject: true })
+
+  async function go(extra: Parameters<typeof createRun>[2], f = factory([step({ id: 'a', prompt: 'a' })], withProject), canEdit = true) {
+    const provider = scripted(() => 'x')
+    const { h } = host(provider, canEdit ? { resolveProvider: editor(provider) } : {})
+    const r = createRun(f, 'task', extra)
+    await executeRun({ run: r, host: h, signal: new AbortController().signal })
+    return { r, request: provider.requests[0] }
+  }
+
+  it('allows edits on a run a person started in a factory with a project folder, and records it', async () => {
+    for (const trigger of [undefined, 'manual', 'rerun', 'resume'] as const) {
+      const { r, request } = await go({ trigger })
+      expect(request?.allowEdits, String(trigger)).toBe(true)
+      expect(request?.cwd).toBe('/proj')
+      expect(r.stepRuns[0]?.cliEdits).toBe(true)
+    }
+  })
+
+  it('never allows edits on scheduled or CI-started runs', async () => {
+    for (const trigger of ['schedule', 'ci'] as const) {
+      const { r, request } = await go({ trigger })
+      expect(request?.allowEdits, trigger).toBe(false)
+      expect(r.stepRuns[0]?.cliEdits).toBeUndefined()
+    }
+  })
+
+  it('does not allow edits without a project folder', async () => {
+    const { r, request } = await go({ trigger: 'manual' }, factory([step({ id: 'a', prompt: 'a' })]))
+    expect(request?.allowEdits).toBe(false)
+    expect(r.stepRuns[0]?.cliEdits).toBeUndefined()
+  })
+
+  it('records no edits for a provider that cannot edit', async () => {
+    const { r } = await go({ trigger: 'manual' }, undefined, false)
+    expect(r.stepRuns[0]?.cliEdits).toBeUndefined()
+  })
+})
