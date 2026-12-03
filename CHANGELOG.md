@@ -5,7 +5,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-03
+
 ### Added
+- **A factory can open a pull request.** The new **Pull request** step commits what the run changed, pushes the branch and
+  opens a draft pull request on GitHub. It always shows the repository, branch, files, title and description first and
+  asks, even when the factory trusts commands; if a file changes after you approve, it stops and writes nothing. The title
+  and description come from templates (the default description is the previous step's output) or from a model step, so a
+  skill can bring its own template. It needs the GitHub integration and the *Pull requests: write* permission comments
+  already use ([ADR-0033](docs/adr/0033-opening-a-pull-request-from-a-run.md)).
+- **A run can work on its own branch or in its own git worktree.** *Context → Where a run works* makes a new branch, or a
+  new worktree in a folder you choose, before the first step, so your own checkout is never touched. A re-run makes a new
+  one; a resume reuses the old one. The worktree folder is not exported with the factory.
 - **The files a factory never sends to the model are now visible and editable.** Settings → Context holds the app-wide
   ignore list (add, remove, reset to the built-in one), and each factory's Context tab shows it as chips you can switch
   off for that factory ([ADR-0030](docs/adr/0030-context-ignore-defaults.md)). Entries accept `*`, `**`, `?`, a trailing
@@ -20,6 +31,12 @@ All notable changes to this project are documented here. The format follows
   never merges, rebases or discards anything: it refuses a detached HEAD, tracked local changes and a folder a run is using,
   and stops with nothing changed when the branches have diverged. Only https and ssh remotes are used, no git hook runs,
   and nothing happens unless you press the button ([ADR-0032](docs/adr/0032-pulling-from-a-git-remote.md)).
+
+### Changed
+- **CLI providers can edit the project on runs you start.** The Claude, Codex and Gemini CLI presets now let the tool edit
+  files in the project folder when a person started the run and the factory has a folder; scheduled and CI runs, and runs
+  without a folder, still only propose files to apply. The run marks such steps "Edits files"
+  ([ADR-0031](docs/adr/0031-cli-providers-may-edit-the-project.md)).
 
 ### Security
 - **Credential files are ignored by default**: `.env` and `.env.*` (not `.env.example`), `.npmrc`, `.netrc`, `*.pem`,
