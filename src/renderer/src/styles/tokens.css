@@ -84,6 +84,7 @@
   --info: #79a9ec;
   --info-soft: rgb(121 169 236 / 0.13);
 
+  --input-bg: var(--bg-sunken);
   --code-bg: #100f0e;
   --diff-add: rgb(92 192 143 / 0.12);
   --diff-del: rgb(240 114 114 / 0.12);
@@ -107,11 +108,11 @@
   --text-muted: #57534d;
   --text-faint: #6f6a63;
 
-  --accent: #c2520f;
-  --accent-strong: #a6450b;
+  --accent: #b5490a;
+  --accent-strong: #983d08;
   --accent-contrast: #ffffff;
-  --accent-soft: rgb(194 82 15 / 0.09);
-  --accent-line: rgb(194 82 15 / 0.38);
+  --accent-soft: rgb(181 73 10 / 0.09);
+  --accent-line: rgb(181 73 10 / 0.36);
 
   --success: #1b7a4c;
   --success-soft: rgb(27 122 76 / 0.09);
@@ -122,6 +123,7 @@
   --info: #22609f;
   --info-soft: rgb(34 96 159 / 0.09);
 
+  --input-bg: #ffffff;
   --code-bg: #f4f2ee;
   --diff-add: rgb(27 122 76 / 0.1);
   --diff-del: rgb(194 45 45 / 0.09);

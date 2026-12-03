@@ -34,7 +34,7 @@ interface Position {
   right?: number
 }
 
-export function Menu({ items, label, icon, iconOnly, variant = 'secondary', align = 'start', size = 'md', header }: MenuProps) {
+export function Menu({ items, label, icon, iconOnly, variant = iconOnly ? 'ghost' : 'secondary', align = 'start', size = 'md', header }: MenuProps) {
   const [open, setOpen] = useState(false)
   const [position, setPosition] = useState<Position>({ top: 0 })
   const triggerRef = useRef<HTMLButtonElement>(null)

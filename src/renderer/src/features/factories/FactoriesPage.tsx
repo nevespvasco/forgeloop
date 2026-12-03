@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Factory, RunStatus, ScheduleInfo } from '@shared/domain'
 import { api } from '@/api'
 import { Button, IconButton } from '@/components/Button'
-import { Badge, StatusPill } from '@/components/Badge'
+import { StatusPill } from '@/components/Badge'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
 import { Kbd } from '@/components/Kbd'
@@ -48,7 +48,7 @@ function useLastRuns(): Map<string, LastRun> {
 function OnboardingCard() {
   return (
     <section className="onboarding" aria-labelledby="onboarding-title">
-      <span className="onboarding__icon"><Icon name="key" size={20} /></span>
+      <span className="onboarding__icon"><Icon name="key" size={18} /></span>
       <div className="onboarding__text">
         <h2 id="onboarding-title">Finish setting up</h2>
         <p>
@@ -56,7 +56,7 @@ function OnboardingCard() {
           AI Factory at a CLI tool such as <code>claude</code>. The setup checklist shows what is missing and how to fix it.
         </p>
       </div>
-      <Button variant="primary" icon="clipboard" onClick={() => navigate({ page: 'settings', section: 'setup' })}>Open setup checklist</Button>
+      <Button variant="primary" onClick={() => navigate({ page: 'settings', section: 'setup' })}>Open setup checklist</Button>
     </section>
   )
 }
@@ -107,28 +107,33 @@ function FactoryCard({ factory, lastRun, schedule }: { factory: Factory; lastRun
           />
         </div>
       </div>
-      <p className="factory-card__description">{factory.description || 'No description'}</p>
+      <p className="factory-card__description">{factory.description || <span className="faint">No description</span>}</p>
       <div className="factory-card__meta">
-        <Badge icon="sparkles" tone="accent">{providerLabel(providers, factory.providerId)}</Badge>
-        <Badge icon="list">{pluralize(stepCount, 'step')}</Badge>
-        {factory.schedule?.enabled ? (
-          <Badge
-            icon="clock"
-            tone={schedulerOn ? 'info' : 'neutral'}
-            title={`${describeSchedule(factory.schedule)}${schedulerOn ? '' : ' (paused: scheduled runs are off in Settings)'}${schedule?.nextRunAt ? `. Next run ${new Date(schedule.nextRunAt).toLocaleString()}` : ''}`}
-          >
-            <span className="sr-only">Scheduled: </span>
-            {describeSchedule(factory.schedule)}
-          </Badge>
-        ) : null}
-        <span className="spacer" />
+        <span className="factory-card__facts">
+          <span className="truncate">{providerLabel(providers, factory.providerId)}</span>
+          <span aria-hidden="true">·</span>
+          <span>{pluralize(stepCount, 'step')}</span>
+          {factory.schedule?.enabled ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span
+                className={`factory-card__schedule${schedulerOn ? '' : ' is-paused'}`}
+                title={`${describeSchedule(factory.schedule)}${schedulerOn ? '' : ' (paused: scheduled runs are off in Settings)'}${schedule?.nextRunAt ? `. Next run ${new Date(schedule.nextRunAt).toLocaleString()}` : ''}`}
+              >
+                <Icon name="clock" size={12} />
+                <span className="sr-only">Scheduled: </span>
+                {describeSchedule(factory.schedule)}
+              </span>
+            </>
+          ) : null}
+        </span>
         {lastRun ? (
-          <>
+          <span className="factory-card__last">
             <StatusPill status={lastRun.status} />
-            <span className="faint">{formatRelative(lastRun.startedAt)}</span>
-          </>
+            <time className="faint" dateTime={new Date(lastRun.startedAt).toISOString()}>{formatRelative(lastRun.startedAt)}</time>
+          </span>
         ) : (
-          <span className="faint">Never run</span>
+          <span className="factory-card__last faint">Never run</span>
         )}
       </div>
     </li>

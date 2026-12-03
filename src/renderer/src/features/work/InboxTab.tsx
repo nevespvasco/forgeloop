@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { WorkItem, WorkItemRef, WorkSource } from '@shared/domain'
 import { parseWorkItemUrl, workItemKey } from '@shared/work'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
-import { Button } from '@/components/Button'
+import { Button, IconButton } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Segmented } from '@/components/Fields'
 import { Icon, type IconName } from '@/components/Icon'
@@ -58,8 +58,6 @@ export function InboxTab() {
   const [selected, setSelected] = useState<WorkItemRef | null>(null)
   const [source, setSource] = useState<SourceFilter>('all')
   const [text, setText] = useState('')
-  const [link, setLink] = useState('')
-  const [linkError, setLinkError] = useState<string>()
 
   useEffect(() => {
     void loadStatuses()
@@ -72,21 +70,22 @@ export function InboxTab() {
     [usableKey]
   )
 
+  // One field does both jobs: words filter the list, a pasted link opens that item.
+  const linkRef = useMemo(() => parseWorkItemUrl(text.trim()), [text])
+  const looksLikeLink = /^https?:\/\//i.test(text.trim())
+  const filterText = looksLikeLink ? '' : text
   const items = listing.data?.items ?? []
-  const visible = useMemo(() => filterWorkItems(items, { sources: source === 'all' ? undefined : new Set([source]), text }), [items, source, text])
+  const visible = useMemo(
+    () => filterWorkItems(items, { sources: source === 'all' ? undefined : new Set([source]), text: filterText }),
+    [items, source, filterText]
+  )
   const groups = useMemo(() => groupWorkItems(visible), [visible])
-  const filtered = text.trim() !== '' || source !== 'all'
+  const filtered = filterText.trim() !== '' || source !== 'all'
 
-  const openLink = (event: FormEvent): void => {
-    event.preventDefault()
-    const ref = parseWorkItemUrl(link)
-    if (!ref) {
-      setLinkError('That does not look like a GitHub issue, pull request or Notion page link.')
-      return
-    }
-    setLinkError(undefined)
-    setLink('')
-    setSelected(ref)
+  const openLink = (): void => {
+    if (!linkRef) return
+    setText('')
+    setSelected(linkRef)
   }
 
   if (statusState === 'error' && statuses.length === 0) {
@@ -125,12 +124,17 @@ export function InboxTab() {
               className="input"
               type="search"
               data-search-input
-              aria-label="Filter work items"
-              placeholder="Filter by title, repository, label or author"
+              aria-label="Filter work items, or paste a GitHub or Notion link to open it"
+              aria-invalid={looksLikeLink && !linkRef ? true : undefined}
+              aria-describedby={looksLikeLink ? 'work-link-hint' : undefined}
+              placeholder="Filter, or paste a link"
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Escape' && text) {
+                if (e.key === 'Enter' && linkRef) {
+                  e.preventDefault()
+                  openLink()
+                } else if (e.key === 'Escape' && text) {
                   e.stopPropagation()
                   setText('')
                 }
@@ -138,38 +142,29 @@ export function InboxTab() {
             />
             {text ? null : <span className="search__hint"><Kbd shortcut="/" /></span>}
           </div>
-          <div className="work__toolbar-row">
-            {usable.length > 1 ? (
-              <Segmented<SourceFilter>
-                size="sm"
-                label="Source"
-                value={source}
-                options={[{ value: 'all', label: 'All' }, ...usable.map((k) => ({ value: k, label: INTEGRATION_LABEL[k] }))]}
-                onChange={setSource}
-              />
-            ) : null}
-            <span className="spacer" />
-            <Button size="sm" icon="refresh" loading={listing.loading && !!listing.data} onClick={listing.reload}>Refresh</Button>
-          </div>
+          {usable.length > 1 ? (
+            <Segmented<SourceFilter>
+              size="sm"
+              label="Source"
+              value={source}
+              options={[{ value: 'all', label: 'All' }, ...usable.map((k) => ({ value: k, label: INTEGRATION_LABEL[k] }))]}
+              onChange={setSource}
+            />
+          ) : null}
+          <IconButton size="sm" icon="refresh" label="Refresh" disabled={listing.loading} onClick={listing.reload} />
         </div>
 
-        <form className="work__link" onSubmit={openLink}>
-          <label className="sr-only" htmlFor="work-link">Open an issue, pull request or Notion page by link</label>
-          <input
-            id="work-link"
-            className="input"
-            placeholder="Paste a GitHub or Notion link to open it"
-            value={link}
-            aria-invalid={linkError ? true : undefined}
-            aria-describedby={linkError ? 'work-link-error' : undefined}
-            onChange={(e) => {
-              setLink(e.target.value)
-              setLinkError(undefined)
-            }}
-          />
-          <Button type="submit" icon="arrowRightSmall" disabled={link.trim() === ''}>Open</Button>
-        </form>
-        {linkError ? <p id="work-link-error" className="field__error" role="alert">{linkError}</p> : null}
+        {looksLikeLink ? (
+          linkRef ? (
+            <button type="button" id="work-link-hint" className="work__link-hint" onClick={openLink}>
+              <Icon name="arrowRightSmall" size={14} />
+              <span className="truncate">Open {linkRef.source === 'notion' ? 'Notion page' : linkRef.kind === 'pr' ? `pull request #${linkRef.number}` : `issue #${linkRef.number}`}</span>
+              <Kbd shortcut="enter" />
+            </button>
+          ) : (
+            <p id="work-link-hint" className="field__error" role="alert">That is not a GitHub issue, pull request or Notion page link.</p>
+          )
+        ) : null}
 
         {listing.data?.errors.map((e) => (
           <div key={e.source} className="callout callout--error" role="alert">
@@ -195,7 +190,7 @@ export function InboxTab() {
               compact
               icon="inbox"
               title={filtered ? 'Nothing matches' : 'Nothing assigned to you'}
-              description={filtered ? 'Try another word, or show every source.' : 'Issues assigned to you, review requests, your pull requests and your Notion board show up here. You can still paste a link above.'}
+              description={filtered ? 'Try another word, or show every source.' : 'Issues assigned to you, review requests, your pull requests and your Notion board show up here. You can still paste a link in the filter.'}
             >
               {filtered ? <Button onClick={() => { setText(''); setSource('all') }}>Clear filters</Button> : null}
             </EmptyState>

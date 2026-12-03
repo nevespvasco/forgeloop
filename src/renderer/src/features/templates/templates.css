@@ -1,5 +1,5 @@
 .template-group + .template-group {
-  margin-top: 1.75rem;
+  margin-top: var(--space-8);
 }
 .template-group .card-grid {
   margin: 0;
@@ -7,27 +7,49 @@
   list-style: none;
 }
 .template-card {
-  gap: 0.5rem;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
 }
 .template-card__title {
   font-size: var(--text-md);
   font-weight: 600;
 }
-.template-card__outline {
-  margin: 0.25rem 0;
-  padding-left: 1.125rem;
-  color: var(--text-muted);
+.template-card__description {
   font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+/* The outline is the template's real content: numbered like a recipe, quiet enough to skim. */
+.template-card__outline {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3125rem;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: outline;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
 }
 .template-card__outline li {
-  margin: 0.125rem 0;
+  display: flex;
+  gap: var(--space-2);
+  counter-increment: outline;
 }
-.template-card__outline li::marker {
-  color: var(--accent);
+.template-card__outline li::before {
+  content: counter(outline);
+  flex: none;
+  width: 1rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--text-faint);
+  text-align: right;
 }
 .template-card__footer {
   display: flex;
   align-items: center;
   margin-top: auto;
-  padding-top: 0.5rem;
+  padding-top: var(--space-3);
+  font-size: var(--text-xs);
+  border-top: 1px solid var(--border);
 }

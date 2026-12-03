@@ -12,8 +12,8 @@ export function WorkPage({ tab = 'inbox' }: { tab?: WorkTab }) {
   useDocumentTitle('Work · AI Factory')
   const awaiting = useAwaitingCount()
   const tabs: readonly TabItem<WorkTab>[] = [
-    { id: 'inbox', label: 'Inbox', icon: 'inbox' },
-    { id: 'board', label: 'Board', icon: 'layers', badge: awaiting || undefined }
+    { id: 'inbox', label: 'Inbox' },
+    { id: 'board', label: 'Board', badge: awaiting || undefined }
   ]
   return (
     <div className="page page--fill work">

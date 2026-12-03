@@ -92,7 +92,8 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
 * Run events are the audit trail: `seq` is gap-free per run and persisted before it is published. Do not emit
   events around `RunManager.record`.
 * Renderer: zustand stores live behind `state/hot.ts` helpers so hot reload cannot duplicate them; every screen needs
-  loading, empty and error states, keyboard access and aria labels; colours come from `styles/tokens.css`.
+  loading, empty and error states, keyboard access and aria labels; colours, type sizes and spacing come from
+  `styles/tokens.css`, and the accent is only for what the user can act on ([ADR-0019](docs/adr/0019-renderer-visual-system.md)).
 * Tests use fake providers, local mock servers, fake CLIs and temp directories. Never call a real model, a real
   account or the network. Git tests use real temp repositories and skip if git is missing.
 * Commits are small and reference the issue (`feat(core): … (#32)`). Work is tracked in GitHub issues.

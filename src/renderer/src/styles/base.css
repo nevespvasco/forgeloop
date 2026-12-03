@@ -20,10 +20,27 @@ body {
   font-family: var(--font-sans);
   font-size: var(--text-base);
   line-height: 1.5;
+  letter-spacing: var(--tracking-tight);
   color: var(--text);
   background: var(--bg);
+  font-feature-settings: 'cv11', 'ss01', 'ss03';
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
   overflow: hidden;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-weight: 600;
+  letter-spacing: var(--tracking-title);
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
 }
 
 h1,
@@ -112,4 +129,25 @@ hr {
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* ---------- Theme switch (see lib/themeTransition.ts) ---------- */
+/* The browser's default cross-fade is replaced by a clip-path circle animated from script. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+/* Shrinking into the click point: the old (light) snapshot has to stay above the new one. */
+:root[data-theme-transition='shrink']::view-transition-old(root) {
+  z-index: 2;
+}
+:root[data-theme-transition='shrink']::view-transition-new(root) {
+  z-index: 1;
+}
+/* The circle is the transition: element-level colour fades would tween inside it. */
+:root[data-theme-transition] *,
+:root[data-theme-transition] *::before,
+:root[data-theme-transition] *::after {
+  transition: none !important;
 }

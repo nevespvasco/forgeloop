@@ -15,11 +15,11 @@ export function SettingsPage({ section = 'providers' }: { section?: SettingsSect
   const checks = useDoctor((s) => s.checks)
   const problems = summarizeChecks(checks).fail
   const sections: readonly TabItem<SettingsSection>[] = [
-    { id: 'providers', label: 'Providers', icon: 'sparkles' },
-    { id: 'integrations', label: 'Integrations', icon: 'inbox' },
-    { id: 'general', label: 'General', icon: 'sliders' },
-    { id: 'setup', label: 'Setup', icon: 'clipboard', badge: problems || undefined },
-    { id: 'about', label: 'About', icon: 'info' }
+    { id: 'providers', label: 'Providers' },
+    { id: 'integrations', label: 'Integrations' },
+    { id: 'general', label: 'General' },
+    { id: 'setup', label: 'Setup', badge: problems || undefined },
+    { id: 'about', label: 'About' }
   ]
   return (
     <div className="page">

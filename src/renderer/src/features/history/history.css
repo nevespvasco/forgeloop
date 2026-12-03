@@ -1,13 +1,13 @@
 .history__layout {
   display: grid;
-  grid-template-columns: minmax(17rem, 1fr) minmax(0, 2fr);
+  grid-template-columns: minmax(19rem, 2fr) minmax(0, 3fr);
   flex: 1;
   min-height: 0;
-  gap: 1.25rem;
+  gap: var(--space-6);
   width: 100%;
-  max-width: 96rem;
-  margin: 1rem auto 0;
-  padding: 0 2rem 1.5rem;
+  max-width: var(--content-width);
+  margin: var(--space-5) auto 0;
+  padding: 0 var(--space-8) var(--space-6);
 }
 .history__list,
 .history__pane {
@@ -53,7 +53,7 @@
   text-align: left;
   font-size: var(--text-2xs);
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: var(--text-faint);
   background: var(--bg-elevated);
@@ -72,7 +72,10 @@
   background: var(--bg-hover);
 }
 .history__table tbody tr.is-selected {
-  background: var(--accent-soft);
+  background: var(--bg-active);
+}
+.history__table tbody tr.is-selected > td:first-child {
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 .history__table tbody tr:last-child td {
   border-bottom: 0;
@@ -169,7 +172,7 @@
   padding: 0.375rem 0.625rem;
   text-align: left;
   font-size: var(--text-2xs);
-  letter-spacing: 0.06em;
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: var(--text-faint);
   background: var(--bg-sunken);
@@ -210,7 +213,7 @@
 @media (max-width: 62rem) {
   .history__layout {
     grid-template-columns: minmax(0, 1fr);
-    padding-inline: 1.25rem;
+    padding-inline: var(--space-5);
   }
   .history--detail .history__list {
     display: none;
@@ -294,8 +297,8 @@
   background: var(--bg-hover);
 }
 .hit.is-selected {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: var(--bg-active);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 .hit__link {
   display: flex;

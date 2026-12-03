@@ -89,7 +89,7 @@ function RunDetail({ runId, step, onDeleted }: { runId: string; step?: string; o
           idPrefix="history"
           value={tab}
           onChange={setTab}
-          tabs={[{ id: 'run', label: 'Run', icon: 'play' }, { id: 'audit', label: 'Audit trail', icon: 'list' }]}
+          tabs={[{ id: 'run', label: 'Run' }, { id: 'audit', label: 'Audit trail' }]}
         />
         <span className="spacer" />
         <Button variant="ghost" icon="trash" onClick={() => void remove()}>Delete</Button>

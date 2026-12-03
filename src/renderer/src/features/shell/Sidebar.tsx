@@ -4,12 +4,18 @@ import { Kbd } from '@/components/Kbd'
 import { Link } from '@/components/Link'
 import { Tooltip } from '@/components/Tooltip'
 import { PAGE_SHORTCUTS } from '@/features/palette/commands'
-import { useRoute } from '@/lib/router'
+import { useRoute, type Route } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { useAwaitingCount, useRuns } from '@/state/runs'
 import { useUi } from '@/state/ui'
 
 const RECENT_LIMIT = 5
+
+type NavPage = (typeof PAGE_SHORTCUTS)[number]['route']['page']
+
+/** Daily work first, reference material second, configuration last (pinned to the bottom). */
+const NAV_GROUPS: readonly (readonly NavPage[])[] = [['factories', 'work', 'history'], ['templates', 'memory']]
+const FOOTER_PAGE: NavPage = 'settings'
 
 export function Sidebar() {
   const route = useRoute()
@@ -23,6 +29,7 @@ export function Sidebar() {
 
   const pinned = factories.filter((f) => f.pinned)
   const recent = factories.filter((f) => !f.pinned).slice(0, RECENT_LIMIT)
+  const shortcuts = [...pinned, ...recent]
   const activeFactoryId = route.page === 'factory' ? route.id : undefined
   const runningFactoryIds = new Set(
     Object.values(live)
@@ -30,25 +37,38 @@ export function Sidebar() {
       .map((l) => l.run.factoryId)
   )
 
-  const factoryLink = (id: string, name: string) => (
-    <li key={id}>
-      <Link
-        to={{ page: 'factory', id, tab: 'run' }}
-        className={`sidebar__link${activeFactoryId === id ? ' is-active' : ''}`}
-        aria-current={activeFactoryId === id ? 'page' : undefined}
-        title={name}
-      >
-        <span className="sidebar__link-label truncate">{name}</span>
-        {runningFactoryIds.has(id) ? <span className="sidebar__live" role="img" aria-label="Running" /> : null}
-      </Link>
-    </li>
-  )
+  const navItem = (page: NavPage) => {
+    const entry = PAGE_SHORTCUTS.find((p) => p.route.page === page)
+    if (!entry) return null
+    const current = route.page === page || (page === 'factories' && route.page === 'factory')
+    // Something is waiting for you: the Work link opens straight onto the board where it is.
+    const badge = page === 'work' ? awaiting : 0
+    const to: Route = badge > 0 ? { page: 'work', tab: 'board' } : entry.route
+    return (
+      <li key={page}>
+        <Tooltip label={badge > 0 ? `${entry.label} · ${badge} waiting for you` : entry.label} shortcut={entry.key} side="right">
+          <Link
+            to={to}
+            className={`sidebar__link sidebar__link--nav${current ? ' is-active' : ''}`}
+            aria-current={route.page === page ? 'page' : undefined}
+            aria-label={collapsed ? entry.label : undefined}
+          >
+            <Icon name={entry.icon} size={16} />
+            <span className="sidebar__link-label">{entry.label}</span>
+            {badge > 0 ? (
+              <span className="sidebar__badge" aria-label={`${badge} awaiting approval`}>{badge}</span>
+            ) : null}
+          </Link>
+        </Tooltip>
+      </li>
+    )
+  }
 
   return (
     <aside className={`sidebar${collapsed ? ' sidebar--collapsed' : ''}`} aria-label="Sidebar">
       <div className="sidebar__top">
         <div className="sidebar__brand" aria-hidden={collapsed || undefined}>
-          <span className="sidebar__logo"><Icon name="zap" size={14} /></span>
+          <span className="sidebar__logo" aria-hidden="true" />
           <span className="sidebar__name">AI Factory</span>
         </div>
         <IconButton
@@ -63,58 +83,53 @@ export function Sidebar() {
 
       <Tooltip label="Search or run…" shortcut="mod+k" side="right">
         <button type="button" className="sidebar__search" onClick={() => openPalette()} aria-label="Open command palette">
-          <Icon name="search" />
+          <Icon name="search" size={14} />
           <span className="sidebar__search-label">Search or run…</span>
           <Kbd shortcut="mod+k" />
         </button>
       </Tooltip>
 
       <nav className="sidebar__nav" aria-label="Main">
-        <ul>
-          {PAGE_SHORTCUTS.map((p) => {
-            const current = route.page === p.route.page
-            const badge = p.route.page === 'history' ? awaiting : 0
-            return (
-              <li key={p.route.page}>
-                <Tooltip label={p.label} shortcut={p.key} side={collapsed ? 'right' : 'top'}>
-                  <Link
-                    to={p.route}
-                    className={`sidebar__link sidebar__link--nav${current ? ' is-active' : ''}`}
-                    aria-current={current ? 'page' : undefined}
-                    aria-label={collapsed ? p.label : undefined}
-                  >
-                    <Icon name={p.icon} size={17} />
-                    <span className="sidebar__link-label">{p.label}</span>
-                    {badge > 0 ? (
-                      <span className="sidebar__badge" aria-label={`${badge} awaiting approval`}>{badge}</span>
-                    ) : null}
-                  </Link>
-                </Tooltip>
-              </li>
-            )
-          })}
-        </ul>
+        {NAV_GROUPS.map((group, index) => (
+          <ul key={index} className="sidebar__group">{group.map(navItem)}</ul>
+        ))}
       </nav>
 
       {!collapsed ? (
-        <div className="sidebar__lists">
-          <button type="button" className="sidebar__new" onClick={() => setNewFactoryOpen(true)}>
-            <Icon name="plus" /> New factory <Kbd shortcut="mod+n" />
-          </button>
-          {pinned.length > 0 ? (
-            <section aria-labelledby="sb-pinned">
-              <h2 id="sb-pinned" className="sidebar__heading">Pinned</h2>
-              <ul>{pinned.map((f) => factoryLink(f.id, f.name))}</ul>
-            </section>
-          ) : null}
-          {recent.length > 0 ? (
-            <section aria-labelledby="sb-recent">
-              <h2 id="sb-recent" className="sidebar__heading">Recent</h2>
-              <ul>{recent.map((f) => factoryLink(f.id, f.name))}</ul>
-            </section>
-          ) : null}
-        </div>
+        <section className="sidebar__lists" aria-labelledby="sb-factories">
+          <div className="sidebar__heading-row">
+            <h2 id="sb-factories" className="sidebar__heading">Factories</h2>
+            <IconButton icon="plus" size="sm" label="New factory" shortcut="mod+n" onClick={() => setNewFactoryOpen(true)} />
+          </div>
+          {shortcuts.length > 0 ? (
+            <ul>
+              {shortcuts.map((f) => (
+                <li key={f.id}>
+                  <Link
+                    to={{ page: 'factory', id: f.id, tab: 'run' }}
+                    className={`sidebar__link sidebar__link--factory${activeFactoryId === f.id ? ' is-active' : ''}`}
+                    aria-current={activeFactoryId === f.id ? 'page' : undefined}
+                    title={f.name}
+                  >
+                    <span className="sidebar__link-label truncate">{f.name}</span>
+                    {runningFactoryIds.has(f.id) ? (
+                      <span className="sidebar__live" role="img" aria-label="Running" />
+                    ) : f.pinned ? (
+                      <Icon name="pin" size={12} className="sidebar__pin" aria-label="Pinned" />
+                    ) : null}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="sidebar__hint">Your factories appear here.</p>
+          )}
+        </section>
       ) : null}
+
+      <nav className="sidebar__footer" aria-label="App">
+        <ul className="sidebar__group">{navItem(FOOTER_PAGE)}</ul>
+      </nav>
     </aside>
   )
 }

@@ -240,6 +240,7 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
             isOpen={isOpen}
             onToggle={(step) => setToggled((t) => ({ ...t, [step.path]: !isOpen(step) }))}
             onSaveToMemory={setMemoryStep}
+            defaultModel={models.length === 1 ? models[0] : undefined}
           />
         ))}
       </ol>

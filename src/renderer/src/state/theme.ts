@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import type { Settings } from '@shared/domain'
 import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
+import { setThemeAnimated, trackThemeOrigin } from '@/lib/themeTransition'
 import { useCatalog } from './catalog'
 import { toast } from './toasts'
 
@@ -9,6 +10,9 @@ const THEME_KEY = 'ai-factory.theme'
 
 type ThemePreference = Settings['theme']
 type ResolvedTheme = 'dark' | 'light'
+
+/** The first apply after launch only confirms the cached theme; later switches are animated. */
+let applied = false
 
 const prefersLight = (): MediaQueryList => window.matchMedia('(prefers-color-scheme: light)')
 
@@ -30,7 +34,8 @@ export function applyCachedTheme(): void {
 }
 
 function apply(preference: ThemePreference, scale: number): void {
-  document.documentElement.dataset.theme = resolveTheme(preference)
+  setThemeAnimated(resolveTheme(preference), applied)
+  applied = true
   document.documentElement.style.setProperty('--ui-scale', String(scale))
   try {
     window.localStorage.setItem(THEME_KEY, preference)
@@ -42,9 +47,13 @@ function apply(preference: ThemePreference, scale: number): void {
 /** Keeps `<html>` in sync with the stored theme and UI scale (and the OS when set to follow it). */
 export function useApplyAppearance(): void {
   const settings = useCatalog((s) => s.settings.data)
-  const theme = settings?.theme ?? 'dark'
+  // Until settings load, the cached theme from `applyCachedTheme` stands: applying a default here would
+  // flash (and, now, animate) the wrong theme at launch for anyone on light.
+  const theme = settings?.theme
   const scale = settings?.uiScale ?? 1
+  useEffect(() => trackThemeOrigin(), [])
   useEffect(() => {
+    if (!theme) return
     apply(theme, scale)
     if (theme !== 'system') return
     const query = prefersLight()

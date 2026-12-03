@@ -1,7 +1,12 @@
 .run-tab {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
+  gap: var(--space-6);
+}
+/* The composer starts something new; the console below shows what already happened. A rule keeps them apart. */
+.run-tab > .run {
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--border);
 }
 .run-form {
   gap: 0.5rem;
@@ -56,8 +61,9 @@
 .run__stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 2rem;
+  gap: var(--space-2) var(--space-8);
   margin: 0;
+  font-variant-numeric: tabular-nums;
 }
 .run__stats > div {
   display: flex;
@@ -67,7 +73,7 @@
 .run__stats dt {
   font-size: var(--text-2xs);
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: var(--text-faint);
 }
@@ -102,7 +108,7 @@
   position: relative;
   display: flex;
   gap: 0.625rem;
-  padding-bottom: 0.625rem;
+  padding-bottom: var(--space-1);
 }
 .timeline__rail {
   position: absolute;
@@ -128,33 +134,44 @@
 .timeline__card {
   flex: 1;
   min-width: 0;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: var(--radius-lg);
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+/* A step only gets a surface when it has something to say: open, running, waiting on you, or failed. */
+.timeline__card:has(> .timeline__body),
+.timeline__card:has(> .timeline__group),
+.timeline__card:has(> .timeline__loop) {
+  background: var(--bg-elevated);
+  border-color: var(--border);
 }
 .timeline__item--running > .timeline__card {
-  border-color: color-mix(in srgb, var(--info) 55%, var(--border));
+  background: var(--bg-elevated);
+  border-color: color-mix(in srgb, var(--info) 45%, var(--border));
 }
 .timeline__item--awaiting-approval > .timeline__card {
-  border-color: color-mix(in srgb, var(--warning) 65%, var(--border));
-  box-shadow: 0 0 0 3px var(--warning-soft);
+  background: var(--bg-elevated);
+  border-color: var(--accent-line);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 .timeline__item--failed > .timeline__card {
-  border-color: color-mix(in srgb, var(--error) 55%, var(--border));
+  background: color-mix(in srgb, var(--error-soft), var(--bg-elevated) 50%);
+  border-color: color-mix(in srgb, var(--error) 40%, var(--border));
 }
 .timeline__item--pending > .timeline__card,
 .timeline__item--skipped > .timeline__card {
   background: transparent;
-  border-style: dashed;
+  border-color: transparent;
+  opacity: 0.75;
 }
 .timeline__header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem 0.5rem;
+  gap: 0.25rem 0.625rem;
   width: 100%;
   min-height: 2.25rem;
-  padding: 0.375rem 0.75rem;
+  padding: 0.375rem var(--space-3);
   text-align: left;
   background: transparent;
   border: 0;
@@ -168,7 +185,15 @@
   color: var(--text-muted);
 }
 .timeline__title {
+  font-size: var(--text-sm);
   font-weight: 600;
+}
+.timeline__kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: var(--text-xs);
+  color: var(--text-faint);
 }
 .timeline__status {
   font-size: var(--text-xs);
@@ -178,7 +203,7 @@
   color: var(--info);
 }
 .timeline__status--awaiting-approval {
-  color: var(--warning);
+  color: var(--accent);
   font-weight: 600;
 }
 .timeline__status--failed {
@@ -190,7 +215,9 @@
 .timeline__tail {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-3);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
   margin-left: auto;
   white-space: nowrap;
 }
@@ -209,6 +236,9 @@
   font-size: var(--text-xs);
   color: var(--text-muted);
 }
+.timeline__tail > svg {
+  color: var(--text-faint);
+}
 .timeline__body {
   display: flex;
   flex-direction: column;
@@ -221,13 +251,13 @@
 .timeline__iteration {
   margin-top: 0.375rem;
   padding-left: 0.875rem;
-  border-left: 2px solid color-mix(in srgb, var(--info) 40%, var(--border));
+  border-left: 1px solid var(--border-strong);
 }
 .timeline__iteration-title {
   margin: 0.125rem 0 0.5rem;
   font-size: var(--text-2xs);
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: var(--text-faint);
 }
@@ -298,10 +328,10 @@
 .approval {
   display: flex;
   flex-direction: column;
-  gap: 0.625rem;
-  padding: 0.75rem;
-  background: var(--warning-soft);
-  border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
   border-radius: var(--radius);
 }
 .approval__head {
@@ -311,7 +341,7 @@
   gap: 0.375rem 0.625rem;
 }
 .approval__head > svg {
-  color: var(--warning);
+  color: var(--accent);
 }
 .approval__prompt {
   max-height: 20rem;
@@ -615,7 +645,7 @@
   margin-bottom: 0.125rem;
   font-size: var(--text-2xs);
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: var(--text-faint);
 }

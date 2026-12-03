@@ -38,7 +38,7 @@ function Card({ run }: { run: RunSummary }) {
 
 function Column({ column }: { column: BoardColumn }) {
   return (
-    <section className={`board__column board__column--${column.id}`} aria-labelledby={`board-${column.id}`}>
+    <section className={`board__column board__column--${column.id}${column.total > 0 ? ' has-items' : ''}`} aria-labelledby={`board-${column.id}`}>
       <h2 id={`board-${column.id}`} className="board__title">
         {column.title} <span className="work__count">{column.total}</span>
       </h2>

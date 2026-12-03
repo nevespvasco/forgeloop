@@ -26,3 +26,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0016](0016-github-and-notion-integrations.md) | GitHub and Notion: opt-in, host-pinned, write only after confirmation | Accepted |
 | [0017](0017-run-start-guards-idempotency-and-daily-budget.md) | Run start guards: idempotency key and daily budget | Accepted |
 | [0018](0018-workflows-as-files-in-the-project.md) | Workflows as files in the project | Accepted |
+| [0019](0019-renderer-visual-system.md) | Renderer visual system: neutral surfaces, one signal colour, a fixed type scale | Accepted |

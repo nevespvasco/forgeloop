@@ -19,10 +19,10 @@ import { useFactoryDraft, type FactoryDraft } from './useFactoryDraft'
 import './factories.css'
 
 const TABS: readonly TabItem<FactoryTab>[] = [
-  { id: 'run', label: 'Run', icon: 'play' },
-  { id: 'design', label: 'Design', icon: 'edit' },
-  { id: 'context', label: 'Context', icon: 'folder' },
-  { id: 'schedule', label: 'Schedule', icon: 'clock' }
+  { id: 'run', label: 'Run' },
+  { id: 'design', label: 'Design' },
+  { id: 'context', label: 'Context' },
+  { id: 'schedule', label: 'Schedule' }
 ]
 
 function SaveIndicator({ draft }: { draft: FactoryDraft }) {
@@ -80,21 +80,24 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
   return (
     <div className="page page--fill workspace">
       <header className="workspace__header">
-        <Link to={{ page: 'factories' }} className="workspace__back" aria-label="Back to factories">
-          <Icon name="chevronLeft" size={16} /> Factories
-        </Link>
         <div className="workspace__title-row">
+          <nav className="workspace__crumbs" aria-label="Breadcrumb">
+            <Link to={{ page: 'factories' }} className="workspace__back">Factories</Link>
+            <span className="workspace__sep" aria-hidden="true">/</span>
+          </nav>
           <h1 className="workspace__title truncate">{factory.name}</h1>
           <SaveIndicator draft={draft} />
           <span className="spacer" />
           <IconButton
             icon="pin"
+            size="sm"
             label={factory.pinned ? 'Unpin factory' : 'Pin factory'}
             active={factory.pinned}
             onClick={() => draft.update((f) => ({ ...f, pinned: !f.pinned }))}
           />
           <Menu
             iconOnly
+            size="sm"
             align="end"
             label="Factory actions"
             items={[

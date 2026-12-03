@@ -27,7 +27,7 @@ type AnyStatus = RunStatus | StepRunStatus
 const STATUS_VIEW: Record<AnyStatus, { tone: Tone; icon: IconName | 'spinner' }> = {
   pending: { tone: 'neutral', icon: 'circle' },
   running: { tone: 'info', icon: 'spinner' },
-  'awaiting-approval': { tone: 'warning', icon: 'pause' },
+  'awaiting-approval': { tone: 'accent', icon: 'pause' },
   succeeded: { tone: 'success', icon: 'checkCircle' },
   failed: { tone: 'error', icon: 'errorCircle' },
   skipped: { tone: 'neutral', icon: 'skip' },

@@ -53,19 +53,17 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
   const settings = useCatalog((s) => s.settings.data)
   const updatedAt = factory?.updatedAt
   const infos = useAsync(() => api.scheduler.list(), [factory?.id, updatedAt])
-  const first = useRef(true)
-
   const built = useMemo(() => buildSchedule(form), [form])
   const valid = Object.keys(built.problems).length === 0 && !built.inputMissing
   // A disabled schedule can be saved with half-filled fields; an enabled one only when everything is valid.
   const savable = !form.enabled || valid
+  // What is stored, in the same normalised shape the form produces: opening the tab must not count as an edit.
+  const stored = useRef('')
+  stored.current = JSON.stringify(buildSchedule(toForm(factory?.schedule)).schedule)
 
   useEffect(() => {
-    if (first.current) {
-      first.current = false
-      return
-    }
-    if (savable) update((f) => ({ ...f, schedule: built.schedule }))
+    if (!savable || JSON.stringify(built.schedule) === stored.current) return
+    update((f) => ({ ...f, schedule: built.schedule }))
     // `update` is stable; the effect should fire when the form changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [built, savable])

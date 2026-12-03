@@ -1,5 +1,5 @@
 import type { StepRun } from '@shared/domain'
-import { Badge, StatusIcon, type Tone } from '@/components/Badge'
+import { Badge, StatusIcon } from '@/components/Badge'
 import { CostLabel } from '@/components/CostLabel'
 import { Icon, type IconName } from '@/components/Icon'
 import { formatDuration, formatUsage } from '@/lib/format'
@@ -22,12 +22,15 @@ interface Props {
   onSaveToMemory(step: StepRun): void
   /** A child shown side by side inside a parallel group. */
   branch?: boolean
+  /** The run's only `Provider · model`; rows that match it do not repeat it. */
+  defaultModel?: string
 }
 
 const KIND_ICON: Partial<Record<StepRun['kind'], IconName>> = { loop: 'loop', command: 'terminal', parallel: 'fork' }
-const KIND_TONE: Partial<Record<StepRun['kind'], Tone>> = { loop: 'info', command: 'accent', parallel: 'info' }
+/** Succeeded is the expected outcome: the green check says it, so the row does not spell it out as well. */
+const QUIET_STATUSES: ReadonlySet<StepRun['status']> = new Set(['succeeded'])
 
-export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggle, onSaveToMemory, branch }: Props) {
+export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggle, onSaveToMemory, branch, defaultModel }: Props) {
   const { stepRun: step } = node
   const isLoop = step.kind === 'loop'
   const isGroup = step.kind === 'parallel'
@@ -55,16 +58,21 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
           onClick={() => onToggle(step)}
         >
           <span className="timeline__title">{step.title}</span>
-          <Badge icon={KIND_ICON[step.kind]} tone={KIND_TONE[step.kind] ?? 'neutral'}>{KIND_META[step.kind].label}</Badge>
+          <span className="timeline__kind">
+            {KIND_ICON[step.kind] ? <Icon name={KIND_ICON[step.kind] ?? 'circle'} size={12} /> : null}
+            {KIND_META[step.kind].label}
+          </span>
           {retries > 0 ? (
             <Badge tone="warning" icon="refresh" title={`The reviewer rejected the output and asked for another attempt (${retryLabel(retries)})`}>{retryLabel(retries)}</Badge>
           ) : null}
           {exit ? (
             <span className={`exit-chip exit-chip--${exit.tone}`} title={step.exitCode === 0 ? 'The command succeeded' : 'The command did not succeed'}>{exit.text}</span>
           ) : null}
-          <span className={`timeline__status timeline__status--${step.status}`}>{STEP_STATUS_LABEL[step.status]}</span>
+          {QUIET_STATUSES.has(step.status) ? null : (
+            <span className={`timeline__status timeline__status--${step.status}`}>{STEP_STATUS_LABEL[step.status]}</span>
+          )}
           <span className="timeline__tail">
-            {model && !branch && step.status !== 'skipped' ? <span className="timeline__model truncate">{model}</span> : null}
+            {model && model !== defaultModel && !branch && step.status !== 'skipped' ? <span className="timeline__model truncate">{model}</span> : null}
             {step.usage ? <span className="timeline__usage faint">{formatUsage(step.usage)}</span> : null}
             {step.usage ? <CostLabel usage={step.usage} focusable={false} /> : null}
             {duration !== undefined && step.status !== 'skipped' ? <span className="timeline__duration mono">{formatDuration(duration)}</span> : null}
@@ -134,6 +142,7 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
                   isOpen={isOpen}
                   onToggle={onToggle}
                   onSaveToMemory={onSaveToMemory}
+                  defaultModel={defaultModel}
                 />
               ))}
             </ul>
@@ -157,6 +166,7 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
                       isOpen={isOpen}
                       onToggle={onToggle}
                       onSaveToMemory={onSaveToMemory}
+                      defaultModel={defaultModel}
                     />
                   ))}
                 </ol>
