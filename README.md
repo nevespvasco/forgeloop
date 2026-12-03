@@ -138,6 +138,9 @@ Everything here is **off until you switch it on** in *Settings → Integrations*
    only **Issues** and **Pull requests** read/write (plus **Checks** and **Actions** read for
    [pull request checks](#pull-request-checks-fixes-and-descriptions)), and paste it (it goes into your keychain and is never shown again).
    Or choose *GitHub CLI login* to reuse `gh` (nothing is stored). GitHub Enterprise: set the API URL to
+   A row of stage cards across the top of the run shows every step left to right: what finished, what is running
+   or waiting for you, how long each took and the model each uses (dashed when the step has not started yet).
+   Click a card to open that step's output below.
    `https://<host>/api/v3`; if your organisation uses SSO, authorise the token for it. Notion: create an *internal
    integration*, paste its token, and add it under **Connections** on the pages and the board database you want it to see.
    Press **Test connection**: it shows the account and warns about over-broad classic tokens.

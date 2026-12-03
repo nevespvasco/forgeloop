@@ -123,6 +123,11 @@ start ─► RunManager.launch
 * **Ordering**: `RunManager.record` serialises persistence per run, so event `seq` matches delivery order,
   even when parallel children emit concurrently. Persisted events have gap-free `seq`; ephemeral stream deltas
   are not persisted.
+* **Run view**: the renderer folds events into the run (`lib/runReducer.ts`) and draws it twice: a stage strip
+  (`lib/stages.ts`, one card per top-level step with status, time and model) above the step timeline
+  (`lib/timeline.ts`). A card for a step that has not started shows the model the resolver would pick now, marked
+  *expected*, from the run's frozen factory and app mapping, today's default provider and the run-level override
+  recovered from a step that already resolved through it. The engine still decides when the step starts.
 
 ### 5b. Command and parallel steps
 

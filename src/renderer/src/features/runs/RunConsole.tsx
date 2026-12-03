@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Run, StepRun } from '@shared/domain'
 import { api } from '@/api'
 import { Badge, StatusPill } from '@/components/Badge'
@@ -15,7 +15,9 @@ import { formatDateTime, formatDuration, formatUsage } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
 import { isActiveStatus, totalUsage } from '@/lib/runReducer'
 import { canResume, isBudgetExceeded, modelLabelsUsed, runDurationMs, triggerBadge } from '@/lib/runs'
+import { buildStages } from '@/lib/stages'
 import { buildTimeline, flattenTimeline } from '@/lib/timeline'
+import { useCatalog } from '@/state/catalog'
 import { openRun, useLiveRun } from '@/state/runs'
 import { toast } from '@/state/toasts'
 import { navigate } from '@/lib/router'
@@ -24,6 +26,7 @@ import { ArtifactsPanel } from './ArtifactsPanel'
 import { PushFixPanel } from './PushFixPanel'
 import { SaveMemoryDialog } from './SaveMemoryDialog'
 import { PublishScopeProvider, SendToMenu } from './publish'
+import { StageStrip } from './StageStrip'
 import { StepItem } from './StepItem'
 import './runs.css'
 
@@ -45,6 +48,12 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
 
   const timeline = useMemo(() => buildTimeline(run), [run])
   const flat = useMemo(() => flattenTimeline(timeline), [timeline])
+  const providers = useCatalog((s) => s.providers.data)
+  const defaultProviderId = useCatalog((s) => s.settings.data?.defaultProviderId)
+  const stages = useMemo(
+    () => buildStages(run, timeline, now, { providers, ...(defaultProviderId ? { defaultProviderId } : {}) }),
+    [run, timeline, now, providers, defaultProviderId]
+  )
   const lastSucceeded = run.status === 'succeeded' ? [...flat].reverse().find((s) => s.status === 'succeeded')?.path : undefined
   const awaiting = flat.filter((s) => s.status === 'awaiting-approval').length
   const usage = totalUsage(run)
@@ -57,22 +66,27 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
     else openRun(run.factoryId, runId)
   }
 
-  // Jump to a step (from a search hit): open it, reveal the task for `input`, and bring it into view once.
+  // Open a step in the timeline and bring it into view once (from a search hit or a stage card).
+  const reveal = useCallback((path: string): (() => void) => {
+    setToggled((t) => ({ ...t, [path]: true }))
+    const id = window.requestAnimationFrame(() => {
+      const el = [...document.querySelectorAll<HTMLElement>('[data-step-path]')].find((e) => e.dataset.stepPath === path)
+      el?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      el?.classList.add('is-flash')
+      window.setTimeout(() => el?.classList.remove('is-flash'), 1800)
+    })
+    return () => window.cancelAnimationFrame(id)
+  }, [])
+
+  // Jump to a step from a search hit; `input` reveals the task instead.
   useEffect(() => {
     if (!focusPath) return
     if (focusPath === 'input') {
       setShowInput(true)
       return
     }
-    setToggled((t) => ({ ...t, [focusPath]: true }))
-    const id = window.requestAnimationFrame(() => {
-      const el = [...document.querySelectorAll<HTMLElement>('[data-step-path]')].find((e) => e.dataset.stepPath === focusPath)
-      el?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-      el?.classList.add('is-flash')
-      window.setTimeout(() => el?.classList.remove('is-flash'), 1800)
-    })
-    return () => window.cancelAnimationFrame(id)
-  }, [focusPath])
+    return reveal(focusPath)
+  }, [focusPath, reveal])
 
   const isOpen = (step: StepRun): boolean =>
     toggled[step.path] ??
@@ -208,6 +222,8 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
           {showInput ? <pre className="run__input">{run.input || '(empty task)'}</pre> : null}
         </div>
       </header>
+
+      <StageStrip stages={stages} onSelect={(path) => void reveal(path)} />
 
       {run.error ? (
         <div className={`callout ${run.status === 'failed' ? 'callout--error' : 'callout--warning'}`} role="alert">

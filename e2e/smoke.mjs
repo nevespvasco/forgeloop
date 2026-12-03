@@ -95,8 +95,14 @@ try {
   await shot('03-run-finished')
   log('run finished and streamed output rendered')
 
-  // 4. Apply the proposed file through the UI.
-  await page.getByText('Generate', { exact: true }).first().click()
+  // 3b. The stage strip: one card per step, in order, finished, naming the model each used.
+  const stages = await page.locator('.stages .stage__card').evaluateAll((cards) => cards.map((c) => c.getAttribute('aria-label')))
+  if (stages.length !== 2 || !stages[0]?.startsWith('Generate, Generate: Succeeded') || !stages[1]?.startsWith('PR, ') || !stages.every((s) => s?.includes('· fake')))
+    throw new Error(`stage strip: ${JSON.stringify(stages)}`)
+  log('stage strip shows every step with its status and model')
+
+  // 4. Apply the proposed file through the UI (the stage card opens its step in the list).
+  await page.getByRole('button', { name: /^Generate, Generate: Succeeded/ }).click()
   await sleep(400)
   await shot('03b-expanded')
   const apply = page.getByRole('button', { name: /apply/i }).first()
