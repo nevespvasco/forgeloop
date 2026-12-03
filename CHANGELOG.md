@@ -5,6 +5,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-03
+
+### Added
+- **Settings → Providers lists the providers you have added.** The list (and the default-provider select) starts with the
+  Claude API and Claude CLI; **Add provider** offers the shipped ones you have not added yet (Codex CLI, Gemini CLI,
+  OpenAI API, a local model), then custom API and CLI entries. A shipped provider you remove goes back to that menu
+  ([ADR-0029](docs/adr/0029-recommended-models-across-provider-families.md)).
+- **Apply recommended picks the best-fitting model per step kind across all your ready providers** (the tier is read
+  from the model name, ties go to your default provider), instead of always choosing the Claude CLI. The Codex CLI,
+  Gemini CLI and OpenAI presets ship current model lists with one id per tier.
+- Long helper text on the Skills, Models, General, Providers, Integrations and factory screens is now one line plus an
+  accessible info tooltip.
+
 ### Changed
 - **Faster start and a smaller package.** The window no longer waits for the whole run history to be read: each run
   keeps a small `summary.json` (older runs are indexed once and backfilled), and recovery of interrupted runs runs while
@@ -21,6 +34,8 @@ All notable changes to this project are documented here. The format follows
   dictionaries. Adding an event to an older run no longer reads its whole audit trail.
 - `npm run bench:startup` and `npm run bench:streaming` measure launch time (with a seeded run history) and renderer
   load while a long answer streams.
+- The README now says that the AppImage needs FUSE 2 (`libfuse2`) on distributions that do not ship it, and how to run
+  it without.
 
 ## [0.4.0] - 2026-12-03
 
