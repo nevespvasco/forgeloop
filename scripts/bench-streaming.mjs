@@ -110,7 +110,7 @@ try {
   console.log(`fake model streams ${KB} KB x ${STEPS} steps per run, ${RUNS} runs\n`)
   const results = []
   for (let i = 0; i < RUNS; i++) results.push(await once())
-  const row = (label, pick, unit) => console.log(`  ${label.padEnd(26)} median ${median(results.map(pick)).toFixed(1)} ${unit}`)
+  const row = (label, pick, unit) => console.log(`  ${label.padEnd(26)} median ${median(results.map((r) => pick(r))).toFixed(1)} ${unit}`)
   row('run took', (r) => r.seconds, 's')
   row('long tasks (>50 ms)', (r) => r.longTasks, '')
   row('time in long tasks', (r) => r.longMs, 'ms')
