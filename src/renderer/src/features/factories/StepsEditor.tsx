@@ -26,6 +26,7 @@ import { useCatalog } from '@/state/catalog'
 import { SkillPicker } from '@/features/skills/SkillPicker'
 import { useSkillScope } from '@/features/skills/SkillScope'
 import { VariablesBar } from './VariablesBar'
+import { InfoTip } from '@/components/InfoTip'
 
 /** Set by the designer (e.g. from the Flow view) to open and focus one step wherever it is nested. */
 export interface StepFocus {
@@ -332,7 +333,8 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
             <div>
               <h4 className="step-card__section">Steps that run at the same time</h4>
               <p className="field__hint step-card__note">
-                Children start together and cannot read each other&apos;s output. The group finishes when all of them have, and passes their combined output on as the previous output.
+                Children start together and cannot read each other&apos;s output.{' '}
+                <InfoTip topic="parallel groups" text="The group finishes when all of them have, and passes their combined output on as the previous output." />
               </p>
               <StepList
                 nested="parallel"
@@ -572,7 +574,8 @@ function CommandFields({ step, projectPath, issue, onChange }: { step: Step; pro
         error={issue}
         hint={
           <>
-            Run with <code>sh -c</code> in <code>{projectPath ?? 'the project folder'}</code>. It is <strong>not templated</strong>: <code>{'{{…}}'}</code> is not replaced, so model output can never end up in a shell command.
+            Run with <code>sh -c</code> in <code>{projectPath ?? 'the project folder'}</code>. It is <strong>not templated</strong>.{' '}
+            <InfoTip topic="command steps" text="{{…}} is not replaced, so model output can never end up in a shell command." />
           </>
         }
       >

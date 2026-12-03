@@ -308,6 +308,16 @@ try {
   await api('factories.delete', limited.id)
   log('daily limits: today per provider, forecast warning on the Run tab, refusal at the limit')
 
+  // 6f4. Shipped providers are added, not always listed (ADR-0029): Codex is offered until added, and goes back when removed.
+  const codexBefore = (await api('providers.list')).find((p) => p.id === 'codex-cli')
+  if (codexBefore?.added !== false) throw new Error(`codex should start un-added: ${JSON.stringify(codexBefore?.added)}`)
+  await api('providers.save', { ...codexBefore, added: true, enabled: true })
+  if ((await api('providers.list')).find((p) => p.id === 'codex-cli')?.added !== true) throw new Error('codex was not added')
+  const codexAdded = (await api('providers.list')).find((p) => p.id === 'codex-cli')
+  await api('providers.save', { ...codexAdded, added: false, enabled: false })
+  if ((await api('providers.list')).find((p) => p.id === 'codex-cli')?.added !== false) throw new Error('codex was not removed from the list')
+  log('providers: a shipped provider is added from the menu, removed again')
+
   // 6g. The new UI surfaces render against the real bridge without console errors.
   await page.reload()
   await page.waitForLoadState('domcontentloaded')

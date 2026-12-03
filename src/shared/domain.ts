@@ -65,9 +65,17 @@ export const ProviderConfigSchema = z.object({
   /** New runs that would call this provider are refused once its tokens today reach this. Works without pricing. */
   dailyMaxTokens: z.number().int().positive().optional(),
   /** Shipped preset (can be edited but not deleted). */
-  builtin: z.boolean().default(false)
+  builtin: z.boolean().default(false),
+  /** Whether the provider is in the user's list. A shipped preset the user has not added yet is `false` and is offered in the Add menu. */
+  added: z.boolean().optional()
 })
 export type ProviderConfig = z.infer<typeof ProviderConfigSchema>
+
+/** In the user's list (every custom provider, and the shipped presets the user has added). */
+export const isProviderAdded = (provider: { added?: boolean }): boolean => provider.added !== false
+
+/** The providers shown in Settings → Providers and offered as the default provider. */
+export const listedProviders = <T extends { added?: boolean }>(providers: readonly T[]): T[] => providers.filter(isProviderAdded)
 
 /** Provider as shown in the UI: config plus secret presence. */
 export interface ProviderView extends ProviderConfig {

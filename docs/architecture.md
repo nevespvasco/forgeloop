@@ -187,8 +187,14 @@ run or factory provider that is gone or disabled fails the step. A new run freez
 `providerId`, `providerName`, `model` and `modelSource` (`{ provider, model, notes? }`).
 
 The **recommended preset** (`recommendedKindModels`) maps plan + review → most capable, generate + refine + test →
-balanced, document → fast, onto an enabled Claude provider (CLI aliases `opus`/`sonnet`/`haiku`, API full ids). The UI
-shows it in a confirmation and applies it only on confirm; kinds without a provider stay unset.
+balanced, document → fast. For each kind it scores every ready provider with `tierFit` (Claude CLI aliases, Claude API
+ids, any other provider by `modelTier(name)` over its model list, or its own default when it lists none) and takes the
+best, ties going to the app default provider, then a CLI, then an API ([ADR-0029](adr/0029-recommended-models-across-provider-families.md)).
+The UI shows it in a confirmation and applies it only on confirm; kinds with no ready provider stay unset.
+
+Shipped providers live in `src/shared/provider-presets.ts` (the renderer mock seeds from the same list). Each has
+`added`; `ProviderStore.list` merges them in, and the UI lists only `isProviderAdded` ones in Settings → Providers and
+the default-provider select, offering the rest in the Add provider menu.
 
 **Adding a provider kind:** add it to `ProviderKindSchema`, implement `ModelProvider`, add a case in
 `createProvider` (`src/core/providers/registry.ts`), and a settings form branch in the renderer.

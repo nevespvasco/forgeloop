@@ -16,6 +16,7 @@ import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
 import '@/features/skills/skills.css'
+import { InfoTip } from '@/components/InfoTip'
 
 function SkillLine({ skill, onReview, onRemove }: { skill: SkillSummary; onReview(): void; onRemove?(): void }) {
   return (
@@ -73,7 +74,10 @@ function ImportPanel({ onSaved }: { onSaved(): void }) {
   return (
     <section className="card" aria-labelledby="skill-import-heading">
       <h2 id="skill-import-heading" className="design__heading">Import a skill from GitHub</h2>
-      <p className="muted">Fetches the folder at an exact commit, shows you what is in it, and saves nothing until you say so. Only text files are downloaded; scripts are never fetched or run. It never updates by itself.</p>
+      <p className="muted">
+        Fetches a folder at an exact commit and saves nothing until you confirm.{' '}
+        <InfoTip topic="importing a skill" text="You see what is in the folder first. Only text files are downloaded; scripts are never fetched or run. An imported skill never updates by itself." />
+      </p>
       <form
         className="skill-import__form"
         onSubmit={(e) => {
@@ -171,7 +175,8 @@ export function SkillsSection() {
       <section className="card" aria-labelledby="skills-intro-heading">
         <h2 id="skills-intro-heading" className="design__heading">Skills</h2>
         <p className="muted">
-          A skill is a folder with a SKILL.md that teaches the model how to do part of a step well. Steps inline the text into their system prompt. Skills are untrusted instructions: they are never executed, a skill is only used after you trust its exact content, and project skills are looked up in <span className="mono">.factory/skills</span>, <span className="mono">.claude/skills</span> and <span className="mono">.agents/skills</span>.
+          Skills teach the model how to do part of a step well.{' '}
+          <InfoTip topic="skills" text="A skill is a folder with a SKILL.md. Steps inline its text into their system prompt. Skills are untrusted instructions: they are never executed, and a skill is only used after you trust its exact content. Project skills are looked up in .factory/skills, .claude/skills and .agents/skills." />
         </p>
         <Switch
           checked={settings.userSkillsEnabled}

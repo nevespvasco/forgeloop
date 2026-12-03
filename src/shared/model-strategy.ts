@@ -27,7 +27,7 @@ import {
 
 /** The fields of a provider the resolver and the preset look at. */
 export type ProviderLike = Pick<ProviderConfig, 'id' | 'name' | 'kind' | 'enabled' | 'defaultModel' | 'models'> &
-  Partial<Pick<ProviderConfig, 'command' | 'requiresKey'>> & { hasSecret?: boolean }
+  Partial<Pick<ProviderConfig, 'command' | 'requiresKey' | 'added'>> & { hasSecret?: boolean }
 
 export interface ModelResolutionInput {
   /** The step's kind and its own override (absent for calls that are not a step, such as the planner). */
@@ -185,64 +185,94 @@ const CLAUDE_API_IDS: Record<ModelTier, string> = {
 
 const commandName = (command: string | undefined): string => (command ?? '').split(/[\\/]/).pop()?.replace(/\.(exe|cmd)$/i, '') ?? ''
 
-/** The model a provider would use for a tier, or undefined when it has no known model for it. */
-export function tierModel(provider: ProviderLike, tier: ModelTier): string | undefined {
+const TIER_ORDER: readonly ModelTier[] = ['strong', 'balanced', 'fast']
+
+/**
+ * Which tier a model id belongs to, judged by its name alone: `mini`, `lite`, `haiku` and the like are fast; `opus`, `pro`,
+ * `ultra`, `max` and reasoning ids such as `o3` are strong; everything else (`sonnet`, `flash`, a plain `gpt-4.1`, a local
+ * model) is balanced. A name heuristic, not a catalogue: it never invents ids and keeps working as vendors rename models.
+ */
+export function modelTier(model: string): ModelTier {
+  const id = model.toLowerCase()
+  if (/(^|[^a-z])(mini|nano|lite|haiku|small|tiny|instant)([^a-z]|$)/.test(id)) return 'fast'
+  if (/(^|[^a-z])(opus|pro|ultra|large|max)([^a-z]|$)|(^|[^a-z0-9])o\d/.test(id)) return 'strong'
+  return 'balanced'
+}
+
+export interface TierFit {
+  /** Undefined = let the provider use its own default model. */
+  model?: string
+  /** 3 = a model of exactly this tier, or no known models (its own default is assumed to suit any tier); 2 or 1 = the closest other tier it has. */
+  score: number
+}
+
+/**
+ * How well a provider serves a tier, from its own models: the Claude CLI takes aliases, the Claude API its known ids, any other
+ * provider is judged by its model list (and default model). With no models at all it uses its own default model, which the
+ * vendor or the user chose for general work, so it fits every tier equally.
+ */
+export function tierFit(provider: ProviderLike, tier: ModelTier): TierFit {
   const family = CLAUDE_FAMILY[tier]
-  if (provider.kind === 'cli' && commandName(provider.command) === 'claude') return family // the CLI takes aliases
+  if (provider.kind === 'cli' && commandName(provider.command) === 'claude') return { model: family, score: 3 } // the CLI takes aliases
   if (provider.kind === 'anthropic-api') {
     const listed = provider.models.find((m) => m.toLowerCase().includes(`-${family}`) || m.toLowerCase().startsWith(family))
-    return listed ?? CLAUDE_API_IDS[tier]
+    return { model: listed ?? CLAUDE_API_IDS[tier], score: 3 }
   }
-  return undefined
+  const known = [...new Set([...provider.models, provider.defaultModel].filter((m) => m.trim() !== ''))]
+  if (known.length === 0) return { score: 3 }
+  const want = TIER_ORDER.indexOf(tier)
+  let best: { model: string; distance: number } | undefined
+  for (const model of known) {
+    const distance = Math.abs(TIER_ORDER.indexOf(modelTier(model)) - want)
+    if (!best || distance < best.distance) best = { model, distance }
+  }
+  return { model: best!.model, score: 3 - best!.distance }
 }
 
 export interface RecommendedPreset {
   mapping: KindModels
-  /** The provider the preset uses, when one fits. */
-  provider?: { id: string; name: string }
-  /** Kinds the preset wanted to set but could not, because no enabled provider has a model for that tier. */
+  /** The providers the preset uses, in the order the step kinds first use them. */
+  providers: { id: string; name: string }[]
+  /** Kinds the preset wanted to set but could not, because no ready provider is available. */
   unset: ModelStepKind[]
   /** One sentence for the confirmation dialog. */
   message: string
 }
 
-/** A provider the user could actually run: enabled and, for keyed APIs, with a key stored (when known). */
-const ready = (p: ProviderLike): boolean => p.enabled && !(p.kind !== 'cli' && p.requiresKey !== false && p.hasSecret === false)
+/** A provider the user could actually run: in the list, enabled and, for keyed APIs, with a key stored (when known). */
+const ready = (p: ProviderLike): boolean => p.added !== false && p.enabled && !(p.kind !== 'cli' && p.requiresKey !== false && p.hasSecret === false)
 
 /**
- * The recommended mapping, built only from providers the user has enabled. Prefers the app default provider, then a
- * CLI (a subscription), then an API. Never applied by itself: the UI shows it and the user confirms.
+ * The recommended mapping: for every step kind the ready provider with the best-fitting model for its tier. Ties go to the app
+ * default provider, then a CLI (a subscription), then an API, then list order. One ready provider therefore takes every kind.
+ * Only providers the user has added and enabled are considered. Never applied by itself: the UI shows it and the user confirms.
  */
 export function recommendedKindModels(providers: readonly ProviderLike[], preferredProviderId?: string): RecommendedPreset {
-  const candidates = providers.filter((p) => ready(p) && tierModel(p, 'strong') !== undefined)
-  const ordered = [...candidates].sort(
-    (a, b) => rank(a) - rank(b) || providers.indexOf(a) - providers.indexOf(b)
-  )
-  function rank(p: ProviderLike): number {
-    if (p.id === preferredProviderId) return 0
-    return p.kind === 'cli' ? 1 : 2
-  }
+  const candidates = providers.filter(ready)
+  const rank = (p: ProviderLike): number => (p.id === preferredProviderId ? 0 : p.kind === 'cli' ? 1 : 2)
 
   const mapping: KindModels = {}
   const unset: ModelStepKind[] = []
-  let used: ProviderLike | undefined
+  const used: ProviderLike[] = []
   for (const kind of MODEL_STEP_KINDS) {
     const tier = RECOMMENDED_TIERS[kind]
     if (!tier) continue
-    const provider = ordered.find((p) => tierModel(p, tier) !== undefined)
-    const model = provider ? tierModel(provider, tier) : undefined
-    if (!provider || !model) {
+    const best = candidates
+      .map((provider) => ({ provider, fit: tierFit(provider, tier) }))
+      .sort((a, b) => b.fit.score - a.fit.score || rank(a.provider) - rank(b.provider) || providers.indexOf(a.provider) - providers.indexOf(b.provider))[0]
+    if (!best) {
       unset.push(kind)
       continue
     }
-    used ??= provider
-    mapping[kind] = { providerId: provider.id, model }
+    if (!used.includes(best.provider)) used.push(best.provider)
+    mapping[kind] = { providerId: best.provider.id, ...(best.fit.model ? { model: best.fit.model } : {}) }
   }
 
-  const message = !used
-    ? 'The recommended strategy needs a Claude provider (the Claude CLI, or the Claude API with a key). Enable one in Settings → Providers; nothing was mapped.'
-    : unset.length
-      ? `Uses ${used.name}. No enabled provider has a model for ${unset.join(', ')}, so those keep the default.`
-      : `Uses ${used.name}. Custom steps keep the default.`
-  return { mapping, ...(used ? { provider: { id: used.id, name: used.name } } : {}), unset, message }
+  const names = used.map((p) => p.name).join(', ')
+  const message = used.length === 0
+    ? 'No provider is ready, so nothing was mapped. Turn one on or add one in Settings → Providers.'
+    : used.length === 1
+      ? `Uses ${names} for every step kind. Custom steps keep the default.`
+      : `Uses ${names}, the best fit for each step kind. Custom steps keep the default.`
+  return { mapping, providers: used.map((p) => ({ id: p.id, name: p.name })), unset, message }
 }

@@ -29,7 +29,7 @@ export function KindModelsEditor({ value, onChange, inheritLabel, labelledBy }: 
 
   const applyRecommended = async (): Promise<void> => {
     const preset = recommendedKindModels(providers, defaultProviderId)
-    if (!preset.provider) {
+    if (preset.providers.length === 0) {
       toast.error('No provider for the recommended strategy', preset.message)
       return
     }

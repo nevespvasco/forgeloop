@@ -89,6 +89,13 @@ export function isProviderUsable(provider: ProviderView): boolean {
   return !provider.requiresKey || provider.hasSecret
 }
 
+/** " (off)" / " (needs a key)" / " (no command)" for a listed provider that cannot run work yet; empty when it can. */
+export function providerStatusSuffix(provider: ProviderView): string {
+  if (isProviderUsable(provider)) return ''
+  if (!provider.enabled) return ' (off)'
+  return provider.kind === 'cli' ? ' (no command)' : ' (needs a key)'
+}
+
 export function providerLabel(providers: readonly ProviderView[], id: string | undefined): string {
   return providers.find((p) => p.id === id)?.name ?? id ?? 'Default'
 }

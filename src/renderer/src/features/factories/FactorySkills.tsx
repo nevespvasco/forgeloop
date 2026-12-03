@@ -2,6 +2,7 @@ import { Switch } from '@/components/Fields'
 import { SkillPicker } from '@/features/skills/SkillPicker'
 import { confirm } from '@/state/confirm'
 import type { FactoryDraft } from './useFactoryDraft'
+import { InfoTip } from '@/components/InfoTip'
 
 /** Default skills for the factory's model steps, and the per-factory opt-in to the user's own skills. */
 export function FactorySkills({ draft }: { draft: FactoryDraft }) {
@@ -27,7 +28,10 @@ export function FactorySkills({ draft }: { draft: FactoryDraft }) {
     <section className="card factory-settings" aria-labelledby="skills-heading">
       <h2 id="skills-heading" className="design__heading">Skills</h2>
       <div className="stack">
-        <p className="muted">Skills teach the model a method (a security audit, your repo's conventions). Pick defaults here; any step can choose its own. The text is added to the step's system prompt and counts toward its tokens.</p>
+        <p className="muted">
+          Skills teach the model a method, such as a security audit. Pick defaults here; any step can choose its own.{' '}
+          <InfoTip topic="skills" text="The skill text is added to the step's system prompt and counts toward its tokens." />
+        </p>
         <SkillPicker
           label="Default skills for model steps"
           value={factory.skills ?? []}

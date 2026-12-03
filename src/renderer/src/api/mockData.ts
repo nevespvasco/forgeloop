@@ -1,4 +1,5 @@
 import type { Factory, FactoryTemplate, MemoryEntry, ProviderView, Step, TreeNode } from '@shared/domain'
+import { PRESET_PROVIDERS } from '@shared/provider-presets'
 
 /** Seed content for the in-memory mock API used by `npm run dev:ui`. */
 
@@ -338,6 +339,7 @@ export function seedProviders(): ProviderView[] {
         '*': { inputPerMTok: 3, outputPerMTok: 15 }
       },
       builtin: true,
+      added: true,
       hasSecret: false
     },
     {
@@ -355,8 +357,11 @@ export function seedProviders(): ProviderView[] {
       promptVia: 'stdin',
       timeoutSec: 900,
       builtin: true,
+      added: true,
       hasSecret: false
-    }
+    },
+    // The other shipped presets, off until added from the Add provider menu (same as the real app).
+    ...PRESET_PROVIDERS.filter((p) => !['anthropic', 'claude-cli'].includes(p.id)).map((p) => ({ ...structuredClone(p), hasSecret: false }))
   ]
 }
 

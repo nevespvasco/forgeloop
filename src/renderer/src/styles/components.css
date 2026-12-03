@@ -48,6 +48,13 @@
   background: color-mix(in srgb, var(--bg-elevated), var(--text) 4%);
   border-color: color-mix(in srgb, var(--border-strong), var(--text) 12%);
 }
+/* The selected state of a "Set as ..." button: same box as the button it replaces, but nothing to act on. */
+.btn--current {
+  cursor: default;
+  box-shadow: none;
+  background: var(--bg-active);
+  color: var(--text-muted);
+}
 .btn--ghost {
   color: var(--text-muted);
 }
@@ -586,6 +593,32 @@
   flex-direction: column;
   gap: 0.3125rem;
   min-width: 0;
+}
+.field__head {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+/* The "i" next to a label or heading: quiet until you point at it, never the accent. */
+.info-tip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: var(--text-faint);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: help;
+}
+.info-tip:hover {
+  color: var(--text);
+}
+.switch-row__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
 }
 .field__label {
   font-size: var(--text-sm);

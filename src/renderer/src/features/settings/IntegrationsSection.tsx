@@ -15,6 +15,7 @@ import { confirm } from '@/state/confirm'
 import { INTEGRATION_LABEL, useIntegrations } from '@/state/integrations'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
+import { InfoTip } from '@/components/InfoTip'
 
 /** Text box that saves on blur or Enter, and only when the value is valid. Typing is never overwritten. */
 function CommitField({
@@ -234,12 +235,12 @@ export function IntegrationsSection() {
         <Icon name="shield" size={16} />
         <div className="callout__body">
           <div className="callout__title">Your data stays here unless you send it</div>
-          Everything is off by default. When on, Forgeloop talks only to the addresses below: to read items when you open the inbox or an item, and to write only after you confirm exactly what will be sent. Tokens are kept in your keychain and are never shown again.
+          Everything is off by default. Forgeloop talks only to the addresses below, and writes only after you confirm what will be sent. Tokens stay in your keychain.
         </div>
       </div>
 
-      <Card title="GitHub" icon="branch" enabled={github.enabled} onToggle={(enabled) => void setGithub({ enabled })} description="List your assigned issues, review requests and pull requests, start factories from them, and post a result back as a comment.">
-        <Field label="API address" hint="https://api.github.com, or https://your-host/api/v3 for GitHub Enterprise Server. Only https is accepted (http only for localhost).">
+      <Card title="GitHub" icon="branch" enabled={github.enabled} onToggle={(enabled) => void setGithub({ enabled })} description="Assigned issues, review requests and pull requests: start factories from them and post results back.">
+        <Field label="API address" hint="https://api.github.com, or your GitHub Enterprise Server API." info="For GitHub Enterprise Server use https://your-host/api/v3. Only https is accepted (http only for localhost).">
           {(id) => <CommitField id={id} mono value={github.apiUrl} validate={apiUrlProblem} onCommit={(apiUrl) => void setGithub({ apiUrl: apiUrl.trim().replace(/\/+$/, '') })} />}
         </Field>
         <div className="field">
@@ -251,13 +252,18 @@ export function IntegrationsSection() {
             onChange={(auth) => void setGithub({ auth })}
           />
           <p className="field__hint">
-            {github.auth === 'gh'
-              ? 'Asks the `gh` command for its token each time. Nothing is stored here, and a company SSO login you already did there keeps working.'
-              : 'Uses a personal access token you paste below.'}
+            {github.auth === 'gh' ? (
+              <>
+                Asks the `gh` command for its token each time; nothing is stored here.{' '}
+                <InfoTip topic="the GitHub CLI login" text="A company SSO login you already did in gh keeps working." />
+              </>
+            ) : (
+              'Uses a personal access token you paste below.'
+            )}
           </p>
         </div>
         {github.auth === 'token' ? <TokenField kind="github" status={statusOf('github')} /> : null}
-        <Field label="Only these owners" hint="Optional. Organisations or users, separated by commas. Empty shows everything your account can see.">
+        <Field label="Only these owners" hint="Optional, comma-separated. Empty shows everything you can see.">
           {(id) => <CommitField id={id} value={github.owners.join(', ')} placeholder="acme, platform-team" onCommit={(text) => void setGithub({ owners: parseOwners(text) })} />}
         </Field>
         <Connection kind="github" status={statusOf('github')} />
@@ -266,7 +272,8 @@ export function IntegrationsSection() {
             checked={github.ci?.watch ?? false}
             onChange={(watch) => void setGithub({ ci: { ...ci, watch, autoFix: watch ? ci.autoFix : false } })}
             label="Follow pull request checks"
-            description="Looks at GitHub every minute or so while the app is open, but only for pull requests you choose to follow. Nothing runs in the background when the app is closed."
+            description="Looks at GitHub about once a minute, only for pull requests you follow."
+            info="Only while the app is open: nothing runs in the background when it is closed."
           />
           {ci.watch ? (
             <>
@@ -274,10 +281,11 @@ export function IntegrationsSection() {
                 checked={ci.autoFix}
                 onChange={(autoFix) => void setGithub({ ci: { ...ci, autoFix } })}
                 label="Allow fixing failing checks"
-                description="A followed pull request whose checks fail can start one run per failing commit, with its failure logs as untrusted input. The run only proposes a change: you approve it, apply it, commit it and push it. It stops after a few attempts per pull request, and it counts against your daily budget. Each pull request must also opt in."
+                description="A followed pull request with failing checks can start a run that proposes a fix."
+                info="One run per failing commit, with its failure logs as untrusted input. The run only proposes a change: you approve, apply, commit and push it. It stops after a few attempts per pull request, counts against your daily budget, and each pull request must also opt in."
               />
               {ci.autoFix ? (
-                <Field label="Workflow that fixes failing checks" hint="Make one from the “Fix failing CI” template. If it has command steps they still ask for approval, as everywhere.">
+                <Field label="Workflow that fixes failing checks" hint="Make one from the “Fix failing CI” template." info="If it has command steps they still ask for approval, as everywhere.">
                   {(id) => (
                     <Select id={id} value={ci.factoryId ?? ''} onChange={(e) => void setGithub({ ci: { ...ci, factoryId: e.target.value || undefined } })}>
                       <option value="">Choose a workflow…</option>
@@ -297,8 +305,8 @@ export function IntegrationsSection() {
         </details>
       </Card>
 
-      <Card title="Notion" icon="file" enabled={notion.enabled} onToggle={(enabled) => void setNotion({ enabled })} description="Show a Notion task board in the inbox, read pages as input, and save results as new pages or append them.">
-        <Field label="API address" hint="Leave the default unless you run a compatible service. Only https is accepted (http only for localhost).">
+      <Card title="Notion" icon="file" enabled={notion.enabled} onToggle={(enabled) => void setNotion({ enabled })} description="A Notion task board in the inbox; read pages as input and save results as pages.">
+        <Field label="API address" hint="Leave the default unless you run a compatible service." info="Only https is accepted (http only for localhost).">
           {(id) => <CommitField id={id} mono value={notion.apiUrl} validate={apiUrlProblem} onCommit={(apiUrl) => void setNotion({ apiUrl: apiUrl.trim().replace(/\/+$/, '') })} />}
         </Field>
         <TokenField kind="notion" status={statusOf('notion')} />

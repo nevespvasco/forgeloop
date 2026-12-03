@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { listedProviders } from '@shared/domain'
 import { parseOptionalPositive } from '@/lib/budget'
 import { Field, NumberField, Segmented, Select, Switch } from '@/components/Fields'
 import { ErrorState } from '@/components/EmptyState'
@@ -8,8 +9,9 @@ import { navigate } from '@/lib/router'
 import { api } from '@/api'
 import { SpendMeters } from '@/components/SpendMeters'
 import { useRuns } from '@/state/runs'
-import { useCatalog } from '@/state/catalog'
+import { providerStatusSuffix, useCatalog } from '@/state/catalog'
 import { saveSettings } from '@/state/theme'
+import { InfoTip } from '@/components/InfoTip'
 
 function UiScale({ value }: { value: number }) {
   const [local, setLocal] = useState(value)
@@ -132,11 +134,14 @@ export function GeneralSection() {
 
       <section className="card" aria-labelledby="defaults-heading">
         <h2 id="defaults-heading" className="design__heading">Defaults and limits</h2>
-        <Field label="Default provider" hint="Used by factories that do not pick one.">
+        <Field label="Default provider" hint="Used by factories that do not pick one." info="Only providers in your Providers list can be chosen. Add more with Add provider in Settings → Providers.">
           {(id) => (
             <Select id={id} value={settings.defaultProviderId ?? ''} onChange={(e) => void saveSettings({ defaultProviderId: e.target.value || undefined })}>
               <option value="">None</option>
-              {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              {listedProviders(providers).map((p) => <option key={p.id} value={p.id}>{p.name}{providerStatusSuffix(p)}</option>)}
+              {settings.defaultProviderId && !listedProviders(providers).some((p) => p.id === settings.defaultProviderId) ? (
+                <option value={settings.defaultProviderId}>{settings.defaultProviderId} (removed)</option>
+              ) : null}
             </Select>
           )}
         </Field>
@@ -151,7 +156,8 @@ export function GeneralSection() {
       <section className="card" aria-labelledby="daily-heading">
         <h2 id="daily-heading" className="design__heading">Daily limits</h2>
         <p className="muted">
-          Counted from local midnight, all providers together. A run is refused when a limit it would use is already reached, and the Run tab warns when one more run of a factory is likely to pass one, judging by that factory's recent runs. Cost needs provider pricing; tokens are always counted.
+          Counted from local midnight, all providers together.{' '}
+          <InfoTip topic="daily limits" text="A run is refused when a limit it would use is already reached, and the Run tab warns when one more run of a factory is likely to pass one, judging by that factory's recent runs. Cost needs provider pricing; tokens are always counted." />
         </p>
         <div className="form-row">
           <Field label="Daily budget (USD)" hint="Estimated cost of all runs today. Empty means no limit.">
@@ -170,7 +176,8 @@ export function GeneralSection() {
           checked={settings.schedulerEnabled}
           onChange={(schedulerEnabled) => void saveSettings({ schedulerEnabled })}
           label="Run scheduled factories"
-          description="Master switch for every factory schedule. Scheduled runs only fire while Forgeloop is open, and command steps still need trusted commands or wait for your approval."
+          description="Master switch for every factory schedule."
+          info="Scheduled runs only fire while Forgeloop is open, and command steps still need trusted commands or wait for your approval."
         />
       </section>
     </div>

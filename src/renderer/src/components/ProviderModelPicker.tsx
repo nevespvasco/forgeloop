@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import type { ProviderView } from '@shared/domain'
+import { isProviderAdded, type ProviderView } from '@shared/domain'
 import { useCatalog } from '@/state/catalog'
 import { Combobox } from './Combobox'
 import { Select } from './Fields'
@@ -32,7 +32,7 @@ export function ProviderModelPicker({ value, onChange, inheritLabel, fallbackPro
   const effective: ProviderView | undefined = providers.find(
     (p) => p.id === (value.providerId ?? fallbackProviderId ?? settings?.defaultProviderId)
   )
-  const selectable = providers.filter((p) => p.enabled || p.id === value.providerId)
+  const selectable = providers.filter((p) => (p.enabled && isProviderAdded(p)) || p.id === value.providerId)
   const labelClass = hideLabels ? 'sr-only' : 'field__label'
   const label = (text: string): string => (labelPrefix ? `${labelPrefix} ${text.toLowerCase()}` : text)
 

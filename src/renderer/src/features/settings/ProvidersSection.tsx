@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { newId, type ProviderConfig, type ProviderView } from '@shared/domain'
+import { isProviderAdded, listedProviders, newId, type ProviderConfig, type ProviderView } from '@shared/domain'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { Badge } from '@/components/Badge'
 import { Icon } from '@/components/Icon'
-import { Menu } from '@/components/Menu'
+import { Menu, type MenuItem } from '@/components/Menu'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
@@ -10,10 +11,10 @@ import { isProviderUsable, useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
 import { ProviderEditor } from './ProviderEditor'
 
-const KIND_LABEL: Record<ProviderConfig['kind'], string> = {
-  'anthropic-api': 'Anthropic API',
-  'openai-compatible': 'OpenAI-compatible API',
-  cli: 'CLI tool'
+const CUSTOM_LABEL: Record<ProviderConfig['kind'], string> = {
+  'anthropic-api': 'Custom Anthropic-compatible API',
+  'openai-compatible': 'Custom OpenAI-compatible API',
+  cli: 'Custom CLI tool'
 }
 
 function blankProvider(kind: ProviderConfig['kind']): ProviderConfig {
@@ -45,6 +46,37 @@ export function ProvidersSection() {
 
   const upsertProvider = useCatalog((s) => s.upsertProvider)
 
+  const listed = listedProviders(providers)
+
+  /** Shipped presets not in the list yet come first, then the blank custom kinds: nothing here repeats a listed provider. */
+  const addItems: MenuItem[] = [
+    ...providers.filter((p) => !isProviderAdded(p)).map((preset): MenuItem => ({
+      id: preset.id,
+      label: preset.name,
+      icon: preset.kind === 'cli' ? 'terminal' : 'cloud',
+      onSelect: () => void addPreset(preset)
+    })),
+    ...(['anthropic-api', 'openai-compatible', 'cli'] as const).map((kind, index): MenuItem => ({
+      id: kind,
+      label: CUSTOM_LABEL[kind],
+      icon: kind === 'cli' ? 'terminal' : 'cloud',
+      separated: index === 0 && providers.some((p) => !isProviderAdded(p)),
+      onSelect: () => setCreated(blankProvider(kind))
+    }))
+  ]
+
+  const addPreset = async (preset: ProviderView): Promise<void> => {
+    const { hasSecret: _hasSecret, ...config } = preset
+    try {
+      const saved = await api.providers.save({ ...config, added: true, enabled: true })
+      upsertProvider(saved)
+      setCreated(null)
+      setSelectedId(saved.id)
+    } catch (error) {
+      toast.error('Could not add the provider', errorMessage(error))
+    }
+  }
+
   const setEnabled = async (provider: ProviderView): Promise<void> => {
     const { hasSecret: _hasSecret, ...config } = provider
     try {
@@ -60,7 +92,7 @@ export function ProvidersSection() {
   if (state !== 'ready' && providers.length === 0) return <SkeletonBlock rows={6} label="Loading providers" />
 
   const selected: (ProviderView | ProviderConfig) | undefined =
-    created ?? providers.find((p) => p.id === selectedId) ?? providers[0]
+    created ?? listed.find((p) => p.id === selectedId) ?? listed[0]
 
   return (
     <div className="providers">
@@ -72,12 +104,7 @@ export function ProvidersSection() {
             icon="plus"
             size="sm"
             align="end"
-            items={(['anthropic-api', 'openai-compatible', 'cli'] as const).map((kind) => ({
-              id: kind,
-              label: KIND_LABEL[kind],
-              icon: kind === 'cli' ? 'terminal' : 'cloud',
-              onSelect: () => setCreated(blankProvider(kind))
-            }))}
+            items={addItems}
           />
         </div>
         <ul>
@@ -92,7 +119,7 @@ export function ProvidersSection() {
               </span>
             </li>
           ) : null}
-          {providers.map((provider) => {
+          {listed.map((provider) => {
             const usable = isProviderUsable(provider)
             const active = !created && provider.id === selected?.id
             const status = usable
@@ -116,11 +143,9 @@ export function ProvidersSection() {
                   <Icon name={provider.kind === 'cli' ? 'terminal' : 'cloud'} size={16} />
                   <span className="provider-row__text">
                     <span className="provider-row__name truncate">{provider.name}</span>
-                    <span className={`provider-row__status${usable ? ' is-ready' : ''}`}>
-                      {status}
-                      {defaultId === provider.id ? ' · Default' : ''}
-                    </span>
+                    <span className={`provider-row__status${usable ? ' is-ready' : ''}`}>{status}</span>
                   </span>
+                  {defaultId === provider.id ? <Badge>Default</Badge> : null}
                 </button>
                 <button
                   type="button"
@@ -156,7 +181,7 @@ export function ProvidersSection() {
           />
         ) : (
           <EmptyState icon="sparkles" title="No providers" description="Add an API or CLI backend to run factories.">
-            <Menu label="Add provider" icon="plus" variant="primary" items={[{ id: 'cli', label: KIND_LABEL.cli, icon: 'terminal', onSelect: () => setCreated(blankProvider('cli')) }]} />
+            <Menu label="Add provider" icon="plus" variant="primary" items={addItems} />
           </EmptyState>
         )}
       </section>

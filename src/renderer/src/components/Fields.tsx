@@ -1,19 +1,30 @@
 import { useEffect, useId, useState, type ReactNode, type SelectHTMLAttributes } from 'react'
+import { InfoTip } from './InfoTip'
 
 interface FieldProps {
   label: string
+  /** One short line under the control. */
   hint?: ReactNode
+  /** The longer explanation, shown in a tooltip next to the label. */
+  info?: string
   error?: string
   /** Receives the generated id so the label is bound to the control. */
   children(id: string): ReactNode
   className?: string
 }
 
-export function Field({ label, hint, error, children, className }: FieldProps) {
+export function Field({ label, hint, info, error, children, className }: FieldProps) {
   const id = useId()
   return (
     <div className={`field${className ? ` ${className}` : ''}`}>
-      <label className="field__label" htmlFor={id}>{label}</label>
+      {info ? (
+        <div className="field__head">
+          <label className="field__label" htmlFor={id}>{label}</label>
+          <InfoTip text={info} topic={label} />
+        </div>
+      ) : (
+        <label className="field__label" htmlFor={id}>{label}</label>
+      )}
       {children(id)}
       {error ? <p className="field__error" role="alert">{error}</p> : hint ? <p className="field__hint">{hint}</p> : null}
     </div>
@@ -24,16 +35,22 @@ interface SwitchProps {
   checked: boolean
   onChange(checked: boolean): void
   label: string
+  /** One short line under the label. */
   description?: string
+  /** The longer explanation, shown in a tooltip next to the label. */
+  info?: string
   disabled?: boolean
 }
 
-export function Switch({ checked, onChange, label, description, disabled }: SwitchProps) {
+export function Switch({ checked, onChange, label, description, info, disabled }: SwitchProps) {
   const labelId = useId()
   return (
     <div className="switch-row">
       <div className="switch-row__text">
-        <span id={labelId} className="switch-row__label">{label}</span>
+        <span className="switch-row__title">
+          <span id={labelId} className="switch-row__label">{label}</span>
+          {info ? <InfoTip text={info} topic={label} /> : null}
+        </span>
         {description ? <span className="switch-row__description">{description}</span> : null}
       </div>
       <button

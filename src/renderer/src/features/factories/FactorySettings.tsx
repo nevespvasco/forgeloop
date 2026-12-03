@@ -11,6 +11,7 @@ import { countCommandSteps } from '@/lib/steps'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 import type { FactoryDraft } from './useFactoryDraft'
+import { InfoTip } from '@/components/InfoTip'
 
 /** Run limits and command trust for one factory. */
 export function FactorySettings({ draft }: { draft: FactoryDraft }) {
@@ -64,7 +65,10 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
       <div className="stack">
         <div className="factory-settings__block">
           <h3 className="factory-settings__title">Budget</h3>
-          <p className="muted">Stops a run (as failed, “Budget exceeded”) once it passes a limit. Both are optional; leave a box empty for no limit.</p>
+          <p className="muted">
+            Stops a run once it passes a limit. Both are optional.{' '}
+            <InfoTip topic="the budget" text="The run fails with “Budget exceeded”. Leave a box empty for no limit." />
+          </p>
           <div className="form-row">
             <Field label="Max cost (USD)" hint="Uses provider pricing from Settings. Steps without pricing are not counted.">
               {(id) => (
@@ -96,7 +100,8 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
               <Icon name="alert" size={16} />
               <div className="callout__body">
                 <div className="callout__title">Commands run without asking</div>
-                Every command step in this factory runs immediately with your permissions, including during scheduled runs. Only enable this for workflows you wrote or reviewed. Exporting never includes this setting, and importing always resets it.
+                Command steps run immediately with your permissions, including on a schedule. Only enable this for workflows you wrote or reviewed.{' '}
+                <InfoTip topic="trusted commands" text="Exporting never includes this setting, and importing always resets it." />
               </div>
             </div>
           ) : null}
@@ -105,8 +110,8 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
         <div className="factory-settings__block">
           <h3 className="factory-settings__title">Project file</h3>
           <p className="muted">
-            Save this workflow as <code>.factory/flows/{'<name>'}.flow.json</code> in the project folder, so it can be committed with the code and imported by teammates
-            (<em>New factory → Import from project folder</em>). Importing never trusts commands and always turns the schedule off.
+            Save this workflow as <code>.factory/flows/{'<name>'}.flow.json</code> so it can be committed and imported by teammates.{' '}
+            <InfoTip topic="the project file" text="Teammates import it with New factory → Import from project folder. Importing never trusts commands and always turns the schedule off." />
           </p>
           <div className="row">
             <Button icon="download" loading={saving} disabled={!projectPath} onClick={() => void saveIntoProject()}>Save into project</Button>

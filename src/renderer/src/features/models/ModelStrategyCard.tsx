@@ -3,6 +3,7 @@ import { Segmented } from '@/components/Fields'
 import { Link } from '@/components/Link'
 import { KindModelsEditor } from './KindModelsEditor'
 import { StepModelTable } from './StepModelTable'
+import { InfoTip } from '@/components/InfoTip'
 
 interface Props {
   factory: Factory
@@ -34,12 +35,15 @@ export function ModelStrategyCard({ factory, update }: Props) {
         />
       </div>
       {strategy === 'single' ? (
-        <p className="muted">Every step uses the default provider and model above, unless the step overrides it. Kind mappings (here and in Settings) are ignored.</p>
+        <p className="muted">
+          Every step uses the default provider and model above, unless it overrides them.{' '}
+          <InfoTip topic="the single model strategy" text="Kind mappings, here and in Settings, are ignored while the strategy is Single model." />
+        </p>
       ) : (
         <>
           <p className="muted">
-            Each kind of step can use its own provider and model. Rows left on <em>Settings / default</em> follow{' '}
-            <Link to={{ page: 'settings', section: 'models' }}>Settings → Models</Link>, then the default above. A step’s own override always wins.
+            Each kind of step can use its own provider and model. Unset rows follow <Link to={{ page: 'settings', section: 'models' }}>Settings → Models</Link>.{' '}
+            <InfoTip topic="the kind mapping" text="Rows left on Settings / default follow Settings → Models, then the default above. A step's own override always wins." />
           </p>
           <h3 id="factory-kind-models-heading" className="factory-settings__title">This factory’s mapping</h3>
           <KindModelsEditor

@@ -6,10 +6,10 @@ import {
   explainModelSource,
   recommendedKindModels,
   resolveStepModel,
-  tierModel,
+  modelTier,
+  tierFit,
   type ProviderLike
 } from '../src/shared/model-strategy'
-import { PRESET_PROVIDERS } from '../src/core/providers/presets'
 import { ProviderRegistry } from '../src/core/providers/registry'
 import type { SecretStore } from '../src/core/store/secrets'
 import { ProviderStore, RunStore, SettingsStore } from '../src/core/store/stores'
@@ -99,12 +99,32 @@ describe('cleanKindModels', () => {
   })
 })
 
-describe('recommendedKindModels', () => {
-  const presets = PRESET_PROVIDERS.map((p) => ({ ...p, hasSecret: false }))
+describe('modelTier', () => {
+  it('reads the tier from the model name', () => {
+    expect(modelTier('gpt-4.1-mini')).toBe('fast')
+    expect(modelTier('o4-mini')).toBe('fast')
+    expect(modelTier('gemini-3-flash-lite')).toBe('fast')
+    expect(modelTier('gemini-3-pro-preview')).toBe('strong')
+    expect(modelTier('o3')).toBe('strong')
+    expect(modelTier('claude-opus-5-5')).toBe('strong')
+    expect(modelTier('gpt-4.1')).toBe('balanced')
+    expect(modelTier('gemini-3-flash')).toBe('balanced')
+    expect(modelTier('qwen3:8b')).toBe('balanced')
+  })
+})
 
-  it('maps tiers onto the Claude CLI with aliases', () => {
-    const r = recommendedKindModels(presets)
-    expect(r.provider).toEqual({ id: 'claude-cli', name: 'Claude CLI' })
+describe('recommendedKindModels', () => {
+  const claudeCli = provider('claude-cli', { kind: 'cli', command: 'claude', defaultModel: '' })
+  const claudeApi = provider('anthropic', { kind: 'anthropic-api', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'], requiresKey: true, hasSecret: true })
+  const codex = provider('codex-cli', { kind: 'cli', command: 'codex', defaultModel: '' })
+  const gemini = provider('gemini-cli', { kind: 'cli', command: 'gemini', defaultModel: '', models: ['gemini-3-pro', 'gemini-3-flash', 'gemini-3-flash-lite'] })
+  const ollama = provider('ollama', { defaultModel: '', models: ['qwen3:8b'], requiresKey: false })
+  const KINDS = ['plan', 'generate', 'review', 'refine', 'test', 'document'] as const
+  const everyRoleOn = (r: ReturnType<typeof recommendedKindModels>, id: string): boolean => KINDS.every((k) => r.mapping[k]?.providerId === id)
+
+  it('maps the tiers onto the Claude CLI with aliases when it is the only provider', () => {
+    const r = recommendedKindModels([claudeCli])
+    expect(r.providers).toEqual([{ id: 'claude-cli', name: 'CLAUDE-CLI' }])
     expect(r.mapping).toEqual({
       plan: { providerId: 'claude-cli', model: 'opus' },
       review: { providerId: 'claude-cli', model: 'opus' },
@@ -117,27 +137,58 @@ describe('recommendedKindModels', () => {
     expect(r.unset).toEqual([])
   })
 
-  it('uses full ids on the API, preferring the app default provider when it fits', () => {
-    const withKey = presets.map((p) => (p.id === 'anthropic' ? { ...p, hasSecret: true } : p))
-    const r = recommendedKindModels(withKey, 'anthropic')
+  it('uses full ids on the Claude API, and skips it without a key', () => {
+    const r = recommendedKindModels([claudeApi])
     expect(r.mapping.plan).toEqual({ providerId: 'anthropic', model: 'claude-opus-5-5' })
     expect(r.mapping.generate).toEqual({ providerId: 'anthropic', model: 'claude-sonnet-5-5' })
     expect(r.mapping.document).toEqual({ providerId: 'anthropic', model: 'claude-haiku-5-5' })
-    expect(tierModel({ ...presets[0]!, models: [] }, 'strong')).toBe('claude-opus-5-5')
+    expect(tierFit({ ...claudeApi, models: [] }, 'strong').model).toBe('claude-opus-5-5')
+    expect(recommendedKindModels([{ ...claudeApi, hasSecret: false }]).mapping).toEqual({})
   })
 
-  it('skips an API provider without a key and leaves everything unset when no Claude provider is enabled', () => {
-    const noCli = presets.map((p) => (p.id === 'claude-cli' ? { ...p, enabled: false } : p))
-    const r = recommendedKindModels(noCli)
-    expect(r.mapping).toEqual({})
-    expect(r.provider).toBeUndefined()
-    expect(r.unset).toEqual(['plan', 'generate', 'review', 'refine', 'test', 'document'])
-    expect(r.message).toContain('needs a Claude provider')
+  it('gives every kind to a lone provider that is not Claude, using its own default model when it lists none', () => {
+    const r = recommendedKindModels([codex])
+    expect(everyRoleOn(r, 'codex-cli')).toBe(true)
+    expect(r.mapping.plan).toEqual({ providerId: 'codex-cli' })
+    expect(r.providers).toHaveLength(1)
+    expect(everyRoleOn(recommendedKindModels([ollama]), 'ollama')).toBe(true)
+    expect(recommendedKindModels([ollama]).mapping.document).toEqual({ providerId: 'ollama', model: 'qwen3:8b' })
+  })
+
+  it('picks the model of the right tier from a provider that lists several', () => {
+    const r = recommendedKindModels([gemini])
+    expect(r.mapping.plan).toEqual({ providerId: 'gemini-cli', model: 'gemini-3-pro' })
+    expect(r.mapping.generate).toEqual({ providerId: 'gemini-cli', model: 'gemini-3-flash' })
+    expect(r.mapping.document).toEqual({ providerId: 'gemini-cli', model: 'gemini-3-flash-lite' })
+  })
+
+  it('does not fall back to the Claude CLI when another ready provider is the default', () => {
+    const r = recommendedKindModels([claudeCli, codex], 'codex-cli')
+    expect(everyRoleOn(r, 'codex-cli')).toBe(true)
+    expect(everyRoleOn(recommendedKindModels([claudeCli, codex], 'claude-cli'), 'claude-cli')).toBe(true)
+  })
+
+  it('lets the default win ties and the best fit win the rest', () => {
+    const r = recommendedKindModels([claudeCli, ollama], 'ollama')
+    expect(r.mapping.generate).toEqual({ providerId: 'ollama', model: 'qwen3:8b' }) // balanced: both fit, the default wins
+    expect(r.mapping.plan?.providerId).toBe('claude-cli') // strong: only Claude has one
+    expect(r.mapping.document?.providerId).toBe('claude-cli')
+    expect(r.providers.map((p) => p.id)).toEqual(['claude-cli', 'ollama'])
+    expect(r.message).toContain('best fit')
+  })
+
+  it('ignores providers that are off, not added, or without a required key, and says so when none is left', () => {
+    const none = recommendedKindModels([{ ...claudeCli, enabled: false }, { ...codex, added: false }, { ...claudeApi, hasSecret: false }], 'codex-cli')
+    expect(none.mapping).toEqual({})
+    expect(none.providers).toEqual([])
+    expect(none.unset).toEqual([...KINDS])
+    expect(none.message).toContain('No provider is ready')
+    expect(everyRoleOn(recommendedKindModels([{ ...codex, enabled: false }, claudeCli], 'codex-cli'), 'claude-cli')).toBe(true)
   })
 
   it('recognises the claude command by path', () => {
-    expect(tierModel(provider('c', { kind: 'cli', command: '/usr/local/bin/claude' }), 'fast')).toBe('haiku')
-    expect(tierModel(provider('c', { kind: 'cli', command: 'codex' }), 'fast')).toBeUndefined()
+    expect(tierFit(provider('c', { kind: 'cli', command: '/usr/local/bin/claude' }), 'fast').model).toBe('haiku')
+    expect(tierFit(provider('c', { kind: 'cli', command: 'codex', defaultModel: '' }), 'fast')).toEqual({ score: 3 })
   })
 })
 

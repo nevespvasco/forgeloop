@@ -49,6 +49,14 @@ describe('recommended preset in the UI', () => {
     expect(text).toContain('Document: Claude CLI · haiku (fast and cheap)')
     expect(mergePreset({ custom: { model: 'x' }, plan: { model: 'old' } }, preset)).toMatchObject({ custom: { model: 'x' }, plan: { providerId: 'cli', model: 'opus' } })
   })
+
+  it('names every provider when the best fit differs per kind', () => {
+    const providers = [view('cli'), { ...view('local'), id: 'local', name: 'Local', kind: 'openai-compatible' as const, command: undefined, models: ['qwen3:8b'], defaultModel: '', requiresKey: false }]
+    const text = describePreset(recommendedKindModels(providers, 'local'), providers)
+    expect(text).toContain('Claude CLI, Local')
+    expect(text).toContain('Generate: Local · qwen3:8b (balanced)')
+    expect(text).toContain('Plan: Claude CLI · opus (most capable)')
+  })
 })
 
 describe('audit trail', () => {

@@ -130,10 +130,13 @@ Download the latest build from the [Releases](https://github.com/nevespvasco/for
 
 ## 🚀 Quick start
 
-1. Open **Settings → Providers** and pick one:
+1. Open **Settings → Providers**. The list holds the providers you have added (Claude API and Claude CLI to start);
+   **Add provider** offers the shipped ones you have not added yet (Codex CLI, Gemini CLI, OpenAI API, a local model),
+   then custom API and CLI entries. A shipped provider you remove goes back to that menu. **Settings → General →
+   Default provider** lists exactly the providers in this list.
    * **Claude API**: paste your Anthropic API key, press **Test connection**.
    * **Claude CLI**: install and log in to `claude` once in a terminal; nothing else to configure.
-   * **OpenAI / Local model**: enable it, set the base URL and model (no key needed for local servers).
+   * **OpenAI / Local model**: add it, set the base URL and model (no key needed for local servers).
 2. Go to **Templates** and choose *Implement a feature*. The new factory first asks for your **project folder**: pick
    it and you see exactly what the steps will receive as `{{files}}`. Without one, `{{files}}` steps and command steps
    fail, `{{diff}}` is empty and proposed files cannot be applied; choose **Skip for now** if the factory does not need
@@ -188,9 +191,11 @@ Each kind of step can use its own provider and model: for example a strong model
 write and fix code, and a fast cheap one for docs.
 
 * **Settings → Models** sets this for every factory. **Apply recommended…** fills it from the providers you have
-  enabled (with the Claude CLI: `opus` to plan and review, `sonnet` to generate, refine and test, `haiku` for docs; with
-  the Claude API the matching full model ids). It shows exactly what it will set and changes nothing until you confirm;
-  kinds it has no provider for stay on the default.
+  added and enabled, choosing for each kind the provider whose models fit it best (most capable to plan and review,
+  balanced to generate, refine and test, fast for docs; the tier is read from each model's name, with `opus` / `sonnet` /
+  `haiku` for the Claude CLI). With one ready provider it gets every kind; with several, ties go to your default
+  provider. A provider that lists no models uses its own default. It shows exactly what it will set and changes nothing
+  until you confirm.
 * **Design tab → Model strategy** picks *Single model* (every step uses the factory default) or *By step kind*, can map
   kinds for this factory only, and lists, for each step, the provider · model it will use and why.
 * Order, most specific first: the step's own override, the provider chosen when starting the run, the factory's kind
