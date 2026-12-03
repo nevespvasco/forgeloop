@@ -5,7 +5,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-03
+
 ### Added
+- **The Claude CLI can run commands, with an ask-first list.** Command access has three levels: edits only (still the
+  default), allowed commands, and everything. Set a default on the provider (Settings → Providers) and override it per
+  factory. Commands on the ask-first list (`git push`, `rm -rf`, `sudo`, `curl`, … editable) always pause the step for
+  **Allow** or **Deny**, and a denial is passed back to the model without stopping the run. Scheduled and CI runs still only
+  propose unless the factory opts in, and command access never travels in exports, flow files or imports
+  ([ADR-0034](docs/adr/0034-cli-command-access.md)).
+- **Importing skills from a link with several of them.** Paste a GitHub link to a repository or a folder: when it holds
+  more than one skill, Settings → Skills lists them (pinned to the same commit) and you preview and save the one you
+  want. Nothing is downloaded until you pick one.
 - **Command steps can run against a browser, an Android emulator or an iOS simulator (early).** A command step may name
   a `target`: Chromium, Firefox or WebKit, headless or headed, an Android Virtual Device, or an iOS simulator (macOS).
   Forgeloop prepares it only after you approve the step. A browser target tells the command which browser it asked for
@@ -16,6 +27,9 @@ All notable changes to this project are documented here. The format follows
   or simulator that was already running is used as it is; one is used by one step at a time, a loop reuses its device,
   and Forgeloop shuts down only what it started. There is no editor for targets yet: set one in a workflow file
   ([ADR-0035](docs/adr/0035-device-targets-for-command-steps.md)).
+
+### Changed
+- The website is rebuilt automatically after each release.
 
 ## [0.6.0] - 2026-12-03
 
