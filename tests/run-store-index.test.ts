@@ -75,3 +75,33 @@ describe('RunStore summary index', () => {
     expect(await store.list()).toEqual([])
   })
 })
+
+describe('RunStore sequence numbers after a restart', () => {
+  const finished = (output: string) => ({ type: 'step.finished', step: { path: 's', output } }) as never
+
+  it('continues a run whose last event is small, without needing the whole file', async () => {
+    const dir = await tempDir('aif-seq-')
+    const first = new RunStore(dir)
+    for (let i = 0; i < 5; i++) await first.append('r1', finished(`out ${i}`))
+    const second = new RunStore(dir)
+    const next = await second.append('r1', { type: 'run.finished', status: 'succeeded' } as never)
+    expect(next.seq).toBe(6)
+  })
+
+  it('finds the last line even when it is far longer than the first read', async () => {
+    const dir = await tempDir('aif-seq-')
+    const first = new RunStore(dir)
+    await first.append('r1', finished('small'))
+    await first.append('r1', finished('x'.repeat(100_000)))
+    const next = await new RunStore(dir).append('r1', { type: 'run.finished', status: 'succeeded' } as never)
+    expect(next.seq).toBe(3)
+  })
+
+  it('starts at 1 for a run with no events and tolerates a damaged last line', async () => {
+    const dir = await tempDir('aif-seq-')
+    expect((await new RunStore(dir).append('fresh', finished('a'))).seq).toBe(1)
+    await mkdir(join(dir, 'r2'), { recursive: true })
+    await writeFile(join(dir, 'r2', 'events.jsonl'), JSON.stringify({ type: 'run.started', seq: 1 }) + '\n{"type":"step.fini', 'utf8')
+    await expect(new RunStore(dir).append('r2', finished('b'))).rejects.toThrow() // the old behaviour: a corrupt trail is an error, not a silent reset
+  })
+})

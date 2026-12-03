@@ -20,6 +20,8 @@ npm run typecheck
 npm run dev          # Electron with hot reload
 npm run dev:ui       # renderer alone in a browser against an in-memory mock API (src/renderer/src/api/mock*.ts)
 npm run e2e          # builds, launches the real app in Electron, drives the real UI and engine (needs a display)
+npm run bench:startup    # launch time with a seeded run history (needs a display): run before and after a change
+npm run bench:streaming  # renderer CPU, long tasks and frames while a long answer streams (needs a display)
 npm run pack         # unpacked app, then E2E_EXECUTABLE=release/linux-unpacked/forgeloop node e2e/smoke.mjs
 npm run dist:linux   # AppImage + deb        npm run dist:mac   # dmg + zip (macOS only)
 ```

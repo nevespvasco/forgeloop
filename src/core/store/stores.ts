@@ -1,4 +1,4 @@
-import { appendFile, mkdir, readdir, readFile, rm } from 'node:fs/promises'
+import { appendFile, mkdir, open, readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   CustomTemplateSchema,
@@ -362,9 +362,51 @@ export class RunStore {
     return full
   }
 
+  /**
+   * The highest persisted `seq` of a run. Persisted events are gap-free and appended in order, so it is the last
+   * line's: read from the end of the file instead of parsing a whole audit trail (step outputs make it large) just to
+   * add one event to an older run. Anything unusual falls back to reading everything, as before.
+   */
   private async lastSeq(runId: string): Promise<number> {
+    const tail = await this.lastLine(join(this.runDir(runId), 'events.jsonl')).catch(() => undefined)
+    if (tail === null) return 0 // no events yet
+    if (tail !== undefined) {
+      try {
+        const seq = (JSON.parse(tail) as { seq?: unknown }).seq
+        if (typeof seq === 'number' && Number.isFinite(seq)) return seq
+      } catch {
+        // a damaged last line: let the full read decide
+      }
+    }
     const events = await this.events(runId)
     return events.reduce((max, e) => Math.max(max, e.seq), 0)
+  }
+
+  /** The last non-empty line of a text file, `null` for a missing or empty file, `undefined` if it could not be found. */
+  private async lastLine(file: string): Promise<string | null | undefined> {
+    let handle
+    try {
+      handle = await open(file, 'r')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw error
+    }
+    try {
+      const { size } = await handle.stat()
+      if (size === 0) return null
+      for (let want = 16 * 1024; ; want *= 4) {
+        const length = Math.min(want, size)
+        const buffer = Buffer.alloc(length)
+        await handle.read(buffer, 0, length, size - length)
+        const text = buffer.toString('utf8').replace(/\n+$/, '')
+        const start = text.lastIndexOf('\n')
+        if (start >= 0) return text.slice(start + 1) // a whole line is in view
+        if (length === size) return text === '' ? null : text // the file is one line
+        if (want > 256 * 1024 * 1024) return undefined
+      }
+    } finally {
+      await handle.close()
+    }
   }
 
   async events(runId: string): Promise<RunEvent[]> {

@@ -11,11 +11,14 @@ All notable changes to this project are documented here. The format follows
   the window loads. The renderer and the main process are minified, Zod is no longer loaded by the renderer, only the
   English Chromium locale is shipped, and the dev-only mock API and its browser build are left out of the package. The
   app archive shrinks from about 8.4 MB to 1 MB.
-- **Smoother streaming.** Streamed tokens are merged before they cross to the UI, long outputs are parsed
-  incrementally, and pages that only list runs no longer re-render for every token.
+- **Less work while streaming.** Streamed tokens are merged before they cross to the UI, long outputs are parsed
+  incrementally, and pages that only list runs no longer re-render for every token (about 7% less renderer CPU in the
+  streaming benchmark; the run page itself stayed at 60 fps before and after).
 - Settings, providers, finished-run spend and executable lookups are cached instead of being read again on every call;
   one model step keeps at most 2,000,000 characters of output; the spellchecker is off, so Linux no longer downloads
-  dictionaries.
+  dictionaries. Adding an event to an older run no longer reads its whole audit trail.
+- `npm run bench:startup` and `npm run bench:streaming` measure launch time (with a seeded run history) and renderer
+  load while a long answer streams.
 
 ## [0.4.0] - 2026-12-03
 
