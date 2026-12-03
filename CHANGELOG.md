@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
 ### Changed
 - **The app is now called Forgeloop** ([ADR-0026](docs/adr/0026-renaming-the-app-to-forgeloop.md)). Existing installs
   carry over on their own: on the first start, the data folder (`AI Factory`) is copied to `Forgeloop`. Factories, run
@@ -39,6 +41,16 @@ All notable changes to this project are documented here. The format follows
   deleted. A template keeps the steps, prompts and context settings, never the project folder, command trust, schedule,
   budget or pin, so a factory made from it always starts untrusted and unscheduled. Step provider and model choices are
   kept, and cleared when that provider no longer exists.
+- **Stage strip on the run view**: a card per top-level step above the step list, with status, duration, a short detail
+  (exit code, loop iteration, parallel width, skip reason) and the model it used. A step that has not started shows the
+  model that would be picked now, marked *expected*. Clicking a card opens that step in the list.
+- **Choose the project folder first** ([#46](https://github.com/nevespvasco/forgeloop/issues/46),
+  [ADR-0024](docs/adr/0024-project-folder-first.md)): a new factory asks for its project folder up front, and Run warns
+  when a step needs one that is not set.
+
+### Fixed
+- The template check no longer flags previous-round outputs used inside loops
+  ([#45](https://github.com/nevespvasco/forgeloop/issues/45)).
 
 ## [0.3.0] - 2026-12-03
 
