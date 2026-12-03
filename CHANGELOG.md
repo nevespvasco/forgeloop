@@ -25,6 +25,20 @@ All notable changes to this project are documented here. The format follows
   generate, refine and test and a fast one for docs, from the providers you have enabled, and applies it only after you
   confirm. The Design tab shows which provider · model every step will use and why; runs freeze the mapping and record
   the provider, model and reason per step.
+- **Daily limits per provider and in tokens, with a forecast** ([#50](https://github.com/nevespvasco/forgeloop/issues/50),
+  [ADR-0028](docs/adr/0028-daily-limits-per-provider-and-forecast.md)): cap a day (from local midnight) in USD and/or in
+  tokens, for all providers together (Settings → General → Daily limits) or for one provider (its editor). Tokens count
+  whether or not a provider is priced, so a CLI on a subscription can be held to a daily allowance. Settings show
+  today's use against each limit. A new run is refused when a limit it would use is already reached; a provider's limit
+  only blocks runs that call that provider, and a run in progress is never stopped. Before you press Run, the Run tab
+  estimates the next run from the factory's recent runs: it asks to confirm when a typical run would pass a limit, and
+  notes when only the costliest recent run would.
+- **Custom templates** ([#55](https://github.com/nevespvasco/forgeloop/pull/55),
+  [ADR-0027](docs/adr/0027-custom-templates-from-factories.md)): **Save as template…** in a factory's actions menu adds
+  it under **Your templates** on the Templates page, where its name, description and group can be edited or it can be
+  deleted. A template keeps the steps, prompts and context settings, never the project folder, command trust, schedule,
+  budget or pin, so a factory made from it always starts untrusted and unscheduled. Step provider and model choices are
+  kept, and cleared when that provider no longer exists.
 
 ## [0.3.0] - 2026-12-03
 
