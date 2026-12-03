@@ -1,4 +1,4 @@
-import { FactoryExportSchema, FactorySchema, SCHEMA_VERSION, WORKFLOW_FORMAT, newId, type Factory, type FactoryExport } from '@shared/domain'
+import { DEFAULT_ASK_COMMANDS, FactoryExportSchema, FactorySchema, SCHEMA_VERSION, WORKFLOW_FORMAT, newId, type Factory, type FactoryExport } from '@shared/domain'
 import { stripSecretDefaults } from '@shared/context-defaults'
 import { cleanKindModels } from '@shared/model-strategy'
 import { AppError } from './errors'
@@ -11,7 +11,10 @@ export function exportFactory(factory: Factory): string {
     ...(factory.workspace ? { workspace: { ...factory.workspace, worktreeRoot: undefined } } : {}),
     pinned: false,
     // Skill references (names) travel with the factory; skill content and the local opt-in to the user's own skills never do.
-    allowUserSkills: undefined
+    allowUserSkills: undefined,
+    // What a factory may run on this machine is the owner's local decision (ADR-0034), so it never travels.
+    commandAccess: undefined,
+    unattendedCommandAccess: undefined
   }
   const envelope: FactoryExport = {
     format: WORKFLOW_FORMAT,
@@ -91,6 +94,9 @@ function rekey(factory: Factory, options: ImportOptions): Factory {
     trustCommands: false,
     // Likewise the user's own skills are not made available by a file someone else wrote. Skill trust is a local, per-content decision.
     allowUserSkills: false,
+    // Nor does a file someone else wrote get to run commands: an import starts at "edits only", whatever the provider's default says (ADR-0034).
+    commandAccess: { level: 'edits', allowed: [], ask: [...DEFAULT_ASK_COMMANDS] },
+    unattendedCommandAccess: false,
     ...(factory.schedule ? { schedule: { ...factory.schedule, enabled: false } } : {})
   }
 }

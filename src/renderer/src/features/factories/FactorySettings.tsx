@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { Factory } from '@shared/domain'
+import { isClaudeCli, isProviderAdded, newCommandAccess, type CommandAccessLevel } from '@shared/domain-helpers'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
-import { Field, Switch } from '@/components/Fields'
+import { Field, Select, Switch } from '@/components/Fields'
+import { useCatalog } from '@/state/catalog'
+import { CommandAccessEditor } from './CommandAccessEditor'
 import { Icon } from '@/components/Icon'
 import { cleanBudget } from '@/lib/budget'
 import { LimitInput } from '@/components/LimitInput'
@@ -12,6 +15,8 @@ import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 import type { FactoryDraft } from './useFactoryDraft'
 import { InfoTip } from '@/components/InfoTip'
+
+const LEVEL_NAMES: Record<CommandAccessLevel, string> = { edits: 'Edits only', allowed: 'Allowed commands', all: 'Everything' }
 
 /** Run limits and command trust for one factory. */
 export function FactorySettings({ draft }: { draft: FactoryDraft }) {
@@ -40,6 +45,52 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
       const next = { maxCostUsd: f.budget?.maxCostUsd, maxTokens: f.budget?.maxTokens, ...patch }
       return withBudget(f, cleanBudget(next.maxCostUsd, next.maxTokens))
     })
+
+  const providers = useCatalog((s) => s.providers.data)
+  const claude = providers.find((p) => isProviderAdded(p) && isClaudeCli(p))
+  const claudeDefault = claude?.commandAccess
+  // Shown when the Claude CLI is in the user's list, or the factory already carries a setting that would otherwise be hidden.
+  const showAccess = claude !== undefined || factory.commandAccess !== undefined
+  const effectiveLevel: CommandAccessLevel = factory.commandAccess?.level ?? claudeDefault?.level ?? 'edits'
+  const wantsSuggestions = showAccess && factory.commandAccess?.level === 'allowed' && !!projectPath
+  const [suggestions, setSuggestions] = useState<string[]>([])
+  useEffect(() => {
+    if (!wantsSuggestions) return
+    let current = true
+    api.factories.suggestCommands(factory.id).then(
+      (found) => current && setSuggestions(found),
+      () => current && setSuggestions([])
+    )
+    return () => {
+      current = false
+    }
+  }, [wantsSuggestions, factory.id, projectPath])
+
+  const setAccessChoice = (choice: 'inherit' | CommandAccessLevel): void =>
+    update((f) => {
+      const { commandAccess: _access, unattendedCommandAccess: _unattended, ...rest } = f
+      if (choice === 'inherit') return rest
+      // Starting an override from what the provider says keeps the lists the user already tuned there.
+      const next = { ...(f.commandAccess ?? claudeDefault ?? newCommandAccess()), level: choice }
+      return { ...rest, commandAccess: next, ...(choice !== 'edits' && f.unattendedCommandAccess ? { unattendedCommandAccess: true } : {}) }
+    })
+
+  const setUnattended = async (on: boolean): Promise<void> => {
+    if (on) {
+      const ok = await confirm({
+        title: 'Give CI and scheduled runs the same access?',
+        message:
+          'Runs started by a followed pull request or a schedule would be able to edit files and run commands without anyone watching. CI runs read logs and pull request text that other people can write, so a crafted message could make the model run commands on this computer. Commands on the ask-first list still wait for you. Imported factories never inherit this setting.',
+        confirmLabel: 'Allow unattended runs',
+        danger: true
+      })
+      if (!ok) return
+    }
+    update((f) => {
+      const { unattendedCommandAccess: _old, ...rest } = f
+      return on ? { ...rest, unattendedCommandAccess: true } : rest
+    })
+  }
 
   const setTrust = async (on: boolean): Promise<void> => {
     if (on) {
@@ -106,6 +157,56 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
             </div>
           ) : null}
         </div>
+
+        {showAccess ? (
+          <div className="factory-settings__block">
+            <h3 className="factory-settings__title">What the Claude CLI may run</h3>
+            <p className="muted">
+              While it works on a model step, the Claude CLI can run shell commands such as your tests. Choose how far it may go in this factory.{' '}
+              <InfoTip
+                topic="command access"
+                text="Commands that start with an entry of the ask-first list pause the step and wait for your answer. A command you deny is refused and the model carries on without it. Exporting never includes this setting, and importing always resets it to Edits only."
+              />
+            </p>
+            <Field label="Command access" hint={factory.commandAccess ? 'This factory has its own setting.' : `Following the provider's default${claudeDefault ? ` (${LEVEL_NAMES[claudeDefault.level]})` : ' (Edits only)'}, set in Settings → Providers.`}>
+              {(id) => (
+                <Select id={id} value={factory.commandAccess?.level ?? 'inherit'} onChange={(e) => setAccessChoice(e.target.value as 'inherit' | CommandAccessLevel)}>
+                  <option value="inherit">Provider default</option>
+                  <option value="edits">Edits only</option>
+                  <option value="allowed">Allowed commands</option>
+                  <option value="all">Everything</option>
+                </Select>
+              )}
+            </Field>
+            {factory.commandAccess ? (
+              <CommandAccessEditor
+                value={factory.commandAccess}
+                suggestions={suggestions}
+                onChange={(commandAccess) => update((f) => ({ ...f, commandAccess }))}
+              />
+            ) : null}
+            {effectiveLevel !== 'edits' ? (
+              <>
+                <Switch
+                  checked={factory.unattendedCommandAccess === true}
+                  onChange={(on) => void setUnattended(on)}
+                  label="Also on CI and scheduled runs"
+                  description="Off by default. Runs started by a followed pull request or a schedule have nobody watching, so they only propose changes."
+                />
+                {factory.unattendedCommandAccess ? (
+                  <div className="callout callout--warning" role="note">
+                    <Icon name="alert" size={16} />
+                    <div className="callout__body">
+                      <div className="callout__title">Unattended runs can edit files and run commands</div>
+                      CI runs read logs and pull request text that other people can write, and the model can be talked into acting on it. Commands on the ask-first list
+                      still wait for you; everything else runs without anyone watching. Only turn this on for repositories where you trust everyone who can open a pull request.
+                    </div>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="factory-settings__block">
           <h3 className="factory-settings__title">Project file</h3>

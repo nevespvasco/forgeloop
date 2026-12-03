@@ -16,6 +16,7 @@ import {
 } from '@shared/domain'
 import { AppError } from './errors'
 import { artifactsFromOutput, writeArtifact } from './artifacts'
+import { suggestCommands } from './context/command-suggestions'
 import { buildProjectContext, searchProjectFiles, listTree } from './context/project-context'
 import { runDoctor } from './doctor'
 import { createCiService, type CiService } from './integrations/ci-service'
@@ -30,6 +31,7 @@ import { exportFactory, importFactory, scrubStepProviders } from './portability'
 import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flows'
 import { readProjectFile } from './project-files'
 import { clearExecutableCache } from './providers/executable'
+import type { BridgeLauncher } from './providers/approval-bridge/server'
 import { ProviderRegistry } from './providers/registry'
 import { searchRuns } from './run-search'
 import { createSkillService, type SkillServiceDeps } from './skills/service'
@@ -62,6 +64,11 @@ export interface Host {
   publish(event: RunEvent): void
   /** The user's home folder (where `~/.claude/skills` lives). Defaults to the OS home; tests pass a temp folder. */
   homeDir?: string
+  /**
+   * How to start the approval script a CLI provider with command access asks its questions through (ADR-0034).
+   * Without it, a command that would need the user's answer is refused, as it always was.
+   */
+  approvalBridge?: BridgeLauncher
 }
 
 /** The service layer behind `window.factory`. Pure Node; fully testable without Electron. */
@@ -94,7 +101,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
   const memory = new MemoryStore(data('memory.json'))
   const runs = new RunStore(data('runs'))
   const secrets = new FileSecretStore(data('secrets.json'), host.cipher)
-  const registry = new ProviderRegistry(providers, secrets, settings)
+  const registry = new ProviderRegistry(providers, secrets, settings, undefined, host.approvalBridge)
   const integrations = createIntegrationService({
     settings: () => settings.get(),
     secrets,
@@ -313,6 +320,9 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       },
       async exportToProject(id) {
         return writeProjectFlow(await requireFactory(id))
+      },
+      async suggestCommands(id) {
+        return suggestCommands((await requireFactory(id)).context.projectPath)
       },
       async listProjectFlows(projectPath) {
         return listProjectFlows(projectPath, new Set((await providers.list()).map((p) => p.id)))

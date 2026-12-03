@@ -12,7 +12,16 @@ import { CiSettingsSchema, type CheckRun } from './ci'
 export * from './ci'
 export * from './domain-helpers'
 export * from './context-defaults'
-import { LEGACY_WORKFLOW_FORMAT, MODEL_STEP_KINDS, TEMPLATE_CATEGORIES, WORKFLOW_FORMAT } from './domain-helpers'
+import {
+  COMMAND_ACCESS_LEVELS,
+  DEFAULT_ASK_COMMANDS,
+  LEGACY_WORKFLOW_FORMAT,
+  MAX_COMMAND_PATTERNS,
+  MODEL_STEP_KINDS,
+  TEMPLATE_CATEGORIES,
+  WORKFLOW_FORMAT,
+  isValidCommandPattern
+} from './domain-helpers'
 import { MAX_IGNORE_PATTERNS, MAX_IGNORE_PATTERN_CHARS } from './context-defaults'
 
 // Schemas are tiny and the renderer's strict CSP forbids eval, which Zod's JIT probes for.
@@ -30,6 +39,20 @@ export const PriceSchema = z.object({
   outputPerMTok: z.number().min(0)
 })
 export type Price = z.infer<typeof PriceSchema>
+
+/**
+ * What a CLI provider may run besides editing files (ADR-0034). Set as a default on the provider and overridden per
+ * factory. `ask` always wins: a command starting with one of its entries waits for the user, at every level.
+ */
+const CommandPatternSchema = z.string().refine(isValidCommandPattern, 'One command per line, with no parentheses, wildcards or line breaks.')
+export const CommandAccessSchema = z.object({
+  level: z.enum(COMMAND_ACCESS_LEVELS).default('edits'),
+  /** Command prefixes the tool may run without asking at the `allowed` level, e.g. `pnpm test`. */
+  allowed: z.array(CommandPatternSchema).max(MAX_COMMAND_PATTERNS).default([]),
+  /** Command prefixes that always wait for the user. An empty list asks about nothing. */
+  ask: z.array(CommandPatternSchema).max(MAX_COMMAND_PATTERNS).default(() => [...DEFAULT_ASK_COMMANDS])
+})
+export type CommandAccess = z.infer<typeof CommandAccessSchema>
 
 /**
  * A configured AI backend. Secrets (API keys) are NEVER part of this object; they live in the
@@ -59,6 +82,8 @@ export const ProviderConfigSchema = z.object({
    * that have a project folder. Empty or unset = the tool stays read-only and proposes files instead.
    */
   editArgs: z.array(z.string()).optional(),
+  /** The Claude CLI: the default command access for factories that do not set their own (ADR-0034). */
+  commandAccess: CommandAccessSchema.optional(),
   /** CLI providers: flag used to pass the model, e.g. `--model`. Omitted when no model chosen. */
   modelFlag: z.string().optional(),
   /** CLI providers: how the prompt is delivered. */
@@ -297,6 +322,10 @@ export const FactorySchema = z.object({
   budget: BudgetSchema.optional(),
   /** Command steps run without asking first. Never imported: a freshly imported factory always starts untrusted. */
   trustCommands: z.boolean().optional(),
+  /** This factory's command access for CLI providers; unset = the provider's default (ADR-0034). Never imported or exported. */
+  commandAccess: CommandAccessSchema.optional(),
+  /** CI-started and scheduled runs get the same command access as attended ones. Off unless the user turns it on; never imported or exported. */
+  unattendedCommandAccess: z.boolean().optional(),
   /** Runs while the app is open. Imports always start with the schedule disabled. */
   schedule: ScheduleSchema.optional(),
   /** Skills used by every model step that does not set its own `skills`. Names only. */
@@ -406,6 +435,14 @@ export interface Usage {
   costUsd?: number
 }
 
+/** One tool call a CLI provider asked permission for during a model step (`gate: 'command'`). The text is the tool's own, so untrusted. */
+export interface ApprovalCommand {
+  /** The tool the CLI wants to use, e.g. `Bash`. */
+  tool: string
+  /** What it wants to run: the shell command, or a short summary of the other input. Capped. */
+  text: string
+}
+
 export interface StepRun {
   /** Unique within a run: `stepId` or `loopId#2/stepId` (iteration number after #). */
   path: string
@@ -415,7 +452,9 @@ export interface StepRun {
   iteration?: number
   status: StepRunStatus
   /** Set while `status` is `awaiting-approval`. */
-  gate?: 'before' | 'after'
+  gate?: 'before' | 'after' | 'command'
+  /** Set while a `command` gate is open: what the CLI provider asked to run (ADR-0034). */
+  pendingCommand?: ApprovalCommand
   providerId?: string
   providerName?: string
   model?: string
@@ -440,6 +479,8 @@ export interface StepRun {
   skills?: UsedSkill[]
   /** Model steps: the CLI provider was allowed to edit the project folder directly (ADR-0031). */
   cliEdits?: boolean
+  /** Model steps: the CLI provider could also run commands: only the listed ones (`allowed`) or any (`all`), minus the ask-first list (ADR-0034). */
+  cliCommands?: 'allowed' | 'all'
   /** Pull-request steps: what was shown for approval, and the pull request once it exists. */
   pullRequest?: { plan: PullRequestPlan; result?: PullRequestResult }
 }
@@ -544,8 +585,8 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   | { type: 'step.started'; step: StepRun }
   | { type: 'step.delta'; path: string; text: string }
   | { type: 'step.finished'; step: StepRun }
-  | { type: 'approval.requested'; path: string; gate: 'before' | 'after'; step: StepRun }
-  | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean }
+  | { type: 'approval.requested'; path: string; gate: 'before' | 'after' | 'command'; step: StepRun }
+  | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean; command?: ApprovalCommand }
   | { type: 'memory.saved'; entryId: string; path: string }
   | { type: 'skill.used'; path: string; name: string; source: SkillSource; sha256: string; files: number; truncated: boolean; trusted: boolean }
   | { type: 'artifact.applied'; file: string; bytes: number }

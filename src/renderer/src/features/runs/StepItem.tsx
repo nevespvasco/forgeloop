@@ -4,11 +4,12 @@ import { Badge, StatusIcon } from '@/components/Badge'
 import { CostLabel } from '@/components/CostLabel'
 import { Icon, type IconName } from '@/components/Icon'
 import { formatDuration, formatUsage } from '@/lib/format'
-import type { ApprovalGate } from '@/lib/runReducer'
+import { inferGate, type ApprovalGate } from '@/lib/runReducer'
 import { exitLabel, retryLabel, STEP_STATUS_LABEL, stepDurationMs } from '@/lib/runs'
 import { KIND_META } from '@/lib/steps'
 import { summarizeGroup, type TimelineNode } from '@/lib/timeline'
 import { ApprovalPanel } from './ApprovalPanel'
+import { ToolRequestPanel } from './ToolRequestPanel'
 import { StepOutput } from './StepOutput'
 
 interface Props {
@@ -37,7 +38,7 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
   const isGroup = step.kind === 'parallel'
   const open = isOpen(step)
   const duration = stepDurationMs(step, now)
-  const gate = gates[step.path]
+  const gate = gates[step.path] ?? (step.status === 'awaiting-approval' ? inferGate(step) : undefined)
   const panelId = `step-panel-${step.path}`
   const model = [step.providerName ?? step.providerId, step.model].filter(Boolean).join(' · ')
   const hasContent = step.status !== 'pending' && step.status !== 'skipped'
@@ -102,12 +103,14 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
                 </div>
               </div>
             ) : null}
-            {step.status === 'awaiting-approval' ? (
+            {step.status === 'awaiting-approval' && gate === 'command' ? (
+              <ToolRequestPanel key={`${step.path}:ask`} runId={runId} step={step} projectPath={projectPath} />
+            ) : step.status === 'awaiting-approval' ? (
               <ApprovalPanel
                 key={step.path}
                 runId={runId}
                 step={step}
-                gate={gate ?? (step.output.trim() === '' ? 'before' : 'after')}
+                gate={gate ?? inferGate(step)}
                 projectPath={projectPath}
               />
             ) : !isLoop ? (

@@ -41,7 +41,7 @@ export interface RunManagerDeps {
 interface ActiveRun {
   run: Run
   controller: AbortController
-  pending: Map<string, { gate: 'before' | 'after'; resolve: (d: ApprovalDecision) => void }>
+  pending: Map<string, { gate: 'before' | 'after' | 'command'; resolve: (d: ApprovalDecision) => void }>
   chain: Promise<unknown>
   done: Promise<Run>
 }

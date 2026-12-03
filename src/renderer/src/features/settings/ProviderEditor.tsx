@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { ProviderConfig, ProviderTestResult, ProviderView } from '@shared/domain'
+import { isClaudeCli, newCommandAccess } from '@shared/domain-helpers'
 import { providerLimit, type SpendLine } from '@shared/spend'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
@@ -11,6 +12,7 @@ import { LimitInput } from '@/components/LimitInput'
 import { SpendMeters } from '@/components/SpendMeters'
 import { errorMessage } from '@/lib/errors'
 import { useAsync } from '@/lib/hooks'
+import { CommandAccessEditor } from '../factories/CommandAccessEditor'
 import { useRuns } from '@/state/runs'
 import { FALLBACK_MODEL, parsePriceRows, rowsFromPricing, type PriceRow } from '@/lib/pricing'
 import { useCatalog } from '@/state/catalog'
@@ -396,6 +398,16 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
                 />
               )}
             </Field>
+            {isClaudeCli(draft) ? (
+              <div className="field">
+                <span className="field__label">Command access</span>
+                <p className="field__hint">
+                  The default for factories that do not choose their own (a factory can change it under Safety and budget on its Design tab). Lets the tool run shell commands such as your tests, and pauses for your answer on the ask-first list.
+                  {draft.editArgs?.length ? '' : ' It needs the arguments that allow editing above: without them the tool stays read-only.'}
+                </p>
+                <CommandAccessEditor value={draft.commandAccess ?? newCommandAccess()} onChange={(commandAccess) => set({ commandAccess })} />
+              </div>
+            ) : null}
             <div className="form-row">
               <Field label="Model flag" hint="e.g. --model. Omitted when no model is chosen.">
                 {(id) => <input id={id} className="input input--mono" value={draft.modelFlag ?? ''} placeholder="--model" spellCheck={false} onChange={(e) => set({ modelFlag: e.target.value || undefined })} />}

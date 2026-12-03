@@ -11,6 +11,9 @@ files:
   - out/renderer/**
   - package.json
 asar: true
+# The approval script is run by the Claude CLI as a separate process, which cannot read inside the archive (ADR-0034).
+asarUnpack:
+  - out/main/approval-bridge.mjs
 # The UI is English-only, so the other Chromium locale packs (~7 MB) are dead weight.
 electronLanguages:
   - en-US

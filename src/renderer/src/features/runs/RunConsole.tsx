@@ -13,7 +13,7 @@ import { budgetProgress } from '@/lib/budget'
 import { errorMessage } from '@/lib/errors'
 import { formatDateTime, formatDuration, formatUsage } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
-import { isActiveStatus, totalUsage } from '@/lib/runReducer'
+import { isActiveStatus, totalUsage, type ApprovalGate } from '@/lib/runReducer'
 import { canResume, isBudgetExceeded, modelLabelsUsed, runDurationMs, triggerBadge } from '@/lib/runs'
 import { buildStages } from '@/lib/stages'
 import { buildTimeline, flattenTimeline } from '@/lib/timeline'
@@ -38,7 +38,7 @@ interface Props {
   focusPath?: string
 }
 
-function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<string, 'before' | 'after'>; origin: Props['origin']; focusPath?: string }) {
+function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<string, ApprovalGate>; origin: Props['origin']; focusPath?: string }) {
   const active = isActiveStatus(run.status)
   const now = useNow(active)
   const [toggled, setToggled] = useState<Record<string, boolean>>({})

@@ -74,7 +74,13 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   `core/project-files.ts` or `core/context/project-context.ts` (relative-path check, realpath-inside-root,
   no symlink following, size caps). Applying an artifact re-derives its content from the stored run and ignores
   what the UI sends back ([ADR-0009](docs/adr/0009-artifact-application-safety.md)). The one exception is a CLI provider's
-  own edits on an attended run with a project folder, never on `schedule`/`ci` runs ([ADR-0031](docs/adr/0031-cli-providers-may-edit-the-project.md)).
+  own edits on an attended run with a project folder, never on `schedule`/`ci` runs unless the factory opted in with
+  `unattendedCommandAccess` ([ADR-0031](docs/adr/0031-cli-providers-may-edit-the-project.md),
+  [ADR-0034](docs/adr/0034-cli-command-access.md)).
+* **Command access** (Claude CLI only; ADR-0034): `commandAccess` and `unattendedCommandAccess` are never exported, never in a
+  committed flow file, and reset on every import. The ask-first list wins at every level, so never use `bypassPermissions`.
+  The approval bridge fails closed: its socket lives in a `0700` folder, every question carries the token, and an
+  error or a missing answer is a denial. Entries go through `isValidCommandPattern` before they reach a permission rule.
 * **Context**: credential files (`.env*`, keys, `.npmrc`) are in the default ignore list and only the user's own UI may
   switch them off; imports, flow files and templates strip those switches (`stripSecretDefaults`) and the inspector alerts
   on included files that look like credentials ([ADR-0030](docs/adr/0030-context-ignore-defaults.md)).

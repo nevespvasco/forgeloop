@@ -1,5 +1,5 @@
 import type { FactoryApi } from '@shared/api'
-import { SCHEMA_VERSION, WORKFLOW_FORMAT, newId, priceFor } from '@shared/domain-helpers'
+import { DEFAULT_ASK_COMMANDS, SCHEMA_VERSION, WORKFLOW_FORMAT, newId, priceFor } from '@shared/domain-helpers'
 import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DoctorCheck, type Factory, type FactoryTemplate, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type KindModels, type ModelChoice, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
 import { contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { workItemKey } from '@shared/work'
@@ -197,9 +197,12 @@ export function createMockApi(): FactoryApi {
     const now = Date.now()
     const { projectPath: _dropped, ...context } = parsed.data.context
     // Like the real importer: a freshly imported factory never trusts commands and never runs on a schedule.
-    const { trustCommands: _trust, schedule, ...rest } = parsed.data
+    const { trustCommands: _trust, commandAccess: _access, unattendedCommandAccess: _unattended, schedule, ...rest } = parsed.data
     return store({
       ...rest,
+      // Nor does an import run commands: it starts at "edits only", whatever the provider's default says (ADR-0034).
+      commandAccess: { level: 'edits', allowed: [], ask: [...DEFAULT_ASK_COMMANDS] },
+      unattendedCommandAccess: false,
       ...(schedule ? { schedule: { ...schedule, enabled: false } } : {}),
       id: newId('factory'),
       context,
@@ -477,7 +480,7 @@ export function createMockApi(): FactoryApi {
       },
       importFromText: (json) => latency(importFactory(json)),
       exportToText: (id) => {
-        const { context, ...rest } = requireFactory(id)
+        const { context, commandAccess: _access, unattendedCommandAccess: _unattended, ...rest } = requireFactory(id)
         const { projectPath: _omitted, ...safeContext } = context
         return latency(
           JSON.stringify(
@@ -486,6 +489,10 @@ export function createMockApi(): FactoryApi {
             2
           )
         )
+      },
+      suggestCommands: (id) => {
+        requireFactory(id)
+        return latency(['pnpm test', 'pnpm run typecheck', 'pnpm run lint', 'pnpm exec vitest', 'git status', 'git diff', 'git log', 'ls', 'cat', 'grep'], 150)
       },
       exportToProject: (id) => {
         const factory = requireFactory(id)

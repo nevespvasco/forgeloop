@@ -299,6 +299,23 @@ try {
   if (imported.trustCommands || imported.schedule?.enabled) throw new Error('import kept trust or schedule')
   log('scheduler, doctor and safe import ok')
 
+  // 6f1. Command access (ADR-0034) crosses the bridge: stored as set, never exported, reset on import, suggestions come from the project.
+  const access = { level: 'allowed', allowed: ['pnpm test'], ask: ['git push'] }
+  const withAccess = await api('factories.save', { ...flaky, commandAccess: access, unattendedCommandAccess: true })
+  const readBack = await api('factories.get', withAccess.id)
+  if (JSON.stringify(readBack.commandAccess) !== JSON.stringify(access) || readBack.unattendedCommandAccess !== true) throw new Error(`command access not stored: ${JSON.stringify(readBack.commandAccess)}`)
+  const accessExport = await api('factories.exportToText', withAccess.id)
+  if (/commandAccess|unattendedCommandAccess/.test(accessExport)) throw new Error('export carried command access')
+  const accessImport = await api('factories.importFromText', JSON.stringify({ ...JSON.parse(accessExport), factory: { ...JSON.parse(accessExport).factory, commandAccess: { level: 'all', allowed: [], ask: [] }, unattendedCommandAccess: true } }))
+  if (accessImport.commandAccess?.level !== 'edits' || accessImport.unattendedCommandAccess !== false || !accessImport.commandAccess.ask.includes('git push')) throw new Error(`import kept command access: ${JSON.stringify(accessImport.commandAccess)}`)
+  const rejected = await api('factories.save', { ...withAccess, commandAccess: { level: 'all', allowed: ['Bash(*)'], ask: [] } }).then(() => false, () => true)
+  if (!rejected) throw new Error('a command entry with permission-rule syntax was accepted')
+  const suggested = await api('factories.suggestCommands', withAccess.id)
+  if (!Array.isArray(suggested) || !suggested.includes('git status') || suggested.some((c) => /[()*\n]/.test(c))) throw new Error(`suggestions: ${JSON.stringify(suggested)}`)
+  await api('factories.save', { ...flaky, commandAccess: undefined, unattendedCommandAccess: undefined })
+  await api('factories.delete', accessImport.id) // keeps the sidebar's recent list as the later steps expect
+  log('command access: stored, not exported, reset on import, suggestions ok')
+
   // 6f2. Custom templates cross the bridge: saved without trust or schedule, usable, editable, deletable.
   const trusted = await api('factories.save', { ...flaky, trustCommands: true })
   const tpl = await api('templates.saveFromFactory', trusted.id, { name: 'E2E template', category: 'quality' })

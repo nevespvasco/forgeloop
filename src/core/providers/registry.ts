@@ -5,19 +5,21 @@ import { AppError, errorMessage } from '../errors'
 import type { SecretStore } from '../store/secrets'
 import type { ProviderStore, SettingsStore } from '../store/stores'
 import { AnthropicProvider } from './anthropic'
+import type { BridgeLauncher } from './approval-bridge/server'
 import { CliProvider } from './cli'
+import { isClaudeCli } from './command-access'
 import { findExecutable } from './executable'
 import { OpenAICompatibleProvider } from './openai'
 import type { ModelProvider } from './types'
 
-export function createProvider(config: ProviderConfig, secret: string | undefined, fetchImpl: typeof fetch = fetch): ModelProvider {
+export function createProvider(config: ProviderConfig, secret: string | undefined, fetchImpl: typeof fetch = fetch, bridge?: BridgeLauncher): ModelProvider {
   switch (config.kind) {
     case 'anthropic-api':
       return new AnthropicProvider(config, secret, fetchImpl)
     case 'openai-compatible':
       return new OpenAICompatibleProvider(config, secret, fetchImpl)
     case 'cli':
-      return new CliProvider(config)
+      return new CliProvider(config, bridge)
   }
 }
 
@@ -30,7 +32,9 @@ export class ProviderRegistry {
     private readonly store: ProviderStore,
     private readonly secrets: SecretStore,
     private readonly settings: SettingsStore,
-    private readonly fetchImpl: typeof fetch = fetch
+    private readonly fetchImpl: typeof fetch = fetch,
+    /** How to start the approval script, when the host has one (ADR-0034). Without it questions to the user are refused. */
+    private readonly bridge?: BridgeLauncher
   ) {}
 
   async views(): Promise<ProviderView[]> {
@@ -81,14 +85,17 @@ export class ProviderRegistry {
     const secret = await this.secrets.get(config.id)
     // `auto` picked its provider only now, so the provider default model is known only now as well.
     const model = resolution.model ?? (config.defaultModel || undefined)
+    const canEditProject = config.kind === 'cli' && !!config.editArgs?.length
+    const supportsCommandAccess = canEditProject && isClaudeCli(config)
     return {
-      provider: createProvider(config, secret, this.fetchImpl),
+      provider: createProvider(config, secret, this.fetchImpl, this.bridge),
       providerId: config.id,
       providerName: config.name,
       model,
       source: resolution.source,
       ...(config.pricing ? { pricing: config.pricing } : {}),
-      ...(config.kind === 'cli' && config.editArgs?.length ? { canEditProject: true } : {})
+      ...(canEditProject ? { canEditProject: true } : {}),
+      ...(supportsCommandAccess ? { supportsCommandAccess: true, ...(config.commandAccess ? { commandAccess: config.commandAccess } : {}) } : {})
     }
   }
 

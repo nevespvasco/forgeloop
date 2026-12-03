@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Factory, Run, RunEvent, StepRun } from '@shared/domain'
-import { gatesFromEvents, isStaleEvent, pruneLive, reduceRunEvent, totalUsage, type LiveRun } from '../src/renderer/src/lib/runReducer'
+import { gatesFromEvents, inferGate, isStaleEvent, pruneLive, reduceRunEvent, totalUsage, type LiveRun } from '../src/renderer/src/lib/runReducer'
 import { buildTimeline } from '../src/renderer/src/lib/timeline'
 
 const factory: Factory = {
@@ -103,6 +103,26 @@ describe('reduceRunEvent', () => {
     expect(resumed?.run.stepRuns[0]?.status).toBe('running')
   })
 
+  it('a command request pauses the step, keeps the command, and resumes the step with it gone (ADR-0034)', () => {
+    const pendingCommand = { tool: 'Bash', text: 'git push origin main' }
+    const waiting = fold([
+      event({ type: 'run.started', run }),
+      event({ type: 'step.started', step: step({ path: 'plan', status: 'running', output: 'partial' }) }),
+      event({ type: 'approval.requested', path: 'plan', gate: 'command', step: step({ path: 'plan', output: 'partial', gate: 'command', pendingCommand }) })
+    ])
+    expect(waiting?.gates).toEqual({ plan: 'command' })
+    expect(waiting?.run.status).toBe('awaiting-approval')
+    expect(waiting?.run.stepRuns[0]).toMatchObject({ status: 'awaiting-approval', output: 'partial', pendingCommand })
+
+    const denied = reduceRunEvent(waiting, event({ type: 'approval.resolved', path: 'plan', action: 'reject', edited: false, reason: 'no', command: pendingCommand }))
+    expect(denied?.gates).toEqual({})
+    expect(denied?.run.status).toBe('running')
+    // A refusal tells the tool no and the step carries on: the output stays and nothing is retried.
+    expect(denied?.run.stepRuns[0]).toMatchObject({ status: 'running', output: 'partial' })
+    expect(denied?.run.stepRuns[0]?.pendingCommand).toBeUndefined()
+    expect(denied?.run.stepRuns[0]?.retries).toBeUndefined()
+  })
+
   it('"Reject & retry" re-runs the step: output is dropped, the retry counter rises and the gate closes', () => {
     const waiting = fold([
       event({ type: 'run.started', run }),
@@ -162,6 +182,23 @@ describe('gatesFromEvents', () => {
       event({ type: 'approval.requested', path: 'b', gate: 'after', step: step({ path: 'b' }) })
     ])
     expect(gates).toEqual({ b: 'after' })
+  })
+
+  it('knows a command request that is still open', () => {
+    const gates = gatesFromEvents([
+      event({ type: 'approval.requested', path: 'a', gate: 'command', step: step({ path: 'a', pendingCommand: { tool: 'Bash', text: 'ls' } }) }),
+      event({ type: 'approval.requested', path: 'b', gate: 'command', step: step({ path: 'b' }) }),
+      event({ type: 'approval.resolved', path: 'b', action: 'approve', edited: false, command: { tool: 'Bash', text: 'ls' } })
+    ])
+    expect(gates).toEqual({ a: 'command' })
+  })
+})
+
+describe('inferGate', () => {
+  it('reads a pending command request off the step when the audit trail is not there', () => {
+    expect(inferGate(step({ path: 'a', pendingCommand: { tool: 'Bash', text: 'ls' }, output: 'text so far' }))).toBe('command')
+    expect(inferGate(step({ path: 'a', output: '' }))).toBe('before')
+    expect(inferGate(step({ path: 'a', output: 'draft' }))).toBe('after')
   })
 })
 

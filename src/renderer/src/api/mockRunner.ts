@@ -24,6 +24,8 @@ type EventBody = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, 'seq' 
 
 const FENCE = '```'
 const CANCELLED = Symbol('cancelled')
+/** Runs that already showed the simulated command request (it asks once per run). */
+const askedToRun = new WeakSet<object>()
 /** The mock prompts are tiny; scale token counts so costs and budgets look like real runs. */
 const TOKEN_SCALE = 12
 const MAX_RETRIES = 5
@@ -731,6 +733,7 @@ export class MockRunEngine {
         this.emit(live, { type: 'skill.used', path, name: skill.name, source: skill.source, sha256: skill.sha256, files: 1, truncated: false, trusted: skill.trusted })
       for (;;) {
         await this.pause(live, 500)
+        await this.maybeAskToRunCommand(live, stepRun)
         const text = generateOutput(step, live.run.input, iteration, feedback)
         const fails =
           !context.overrides.prior && /\bfail(s|ed|ure)?\b/i.test(live.run.input) && step.kind === 'generate' && (stepRun.retries ?? 0) === 0
@@ -772,6 +775,37 @@ export class MockRunEngine {
       throw abort
     }
     this.checkBudget(live)
+  }
+
+  /**
+   * Stands in for a CLI provider asking whether it may run something (ADR-0034), so `dev:ui` can show the panel. It asks
+   * once per run, only when the factory's command access is above "edits" (and, for schedule and CI runs, opted in),
+   * and only for a command on the factory's ask-first list. A denial is told to the "model" and the step carries on.
+   */
+  private async maybeAskToRunCommand(live: LiveRun, stepRun: StepRun): Promise<void> {
+    const factory = live.run.factory
+    const access = factory.commandAccess
+    const unattended = live.run.trigger === 'schedule' || live.run.trigger === 'ci'
+    if (live.fast || askedToRun.has(live) || !access || access.level === 'edits') return
+    if (unattended && factory.unattendedCommandAccess !== true) return
+    const text = 'git push origin HEAD'
+    if (!access.ask.some((prefix) => text === prefix || text.startsWith(`${prefix} `))) return
+    askedToRun.add(live)
+    const command = { tool: 'Bash', text }
+    stepRun.status = 'awaiting-approval'
+    stepRun.gate = 'command'
+    stepRun.pendingCommand = command
+    live.run.status = 'awaiting-approval'
+    this.emit(live, { type: 'approval.requested', path: stepRun.path, gate: 'command', step: structuredClone(stepRun) })
+    const decision = await new Promise<ApprovalDecision | typeof CANCELLED>((resolve) => live.pending.set(stepRun.path, resolve))
+    live.pending.delete(stepRun.path)
+    if (decision === CANCELLED) throw new RunAbort('cancelled', 'Run cancelled')
+    const reason = decision.action === 'reject' ? decision.reason : undefined
+    this.emit(live, { type: 'approval.resolved', path: stepRun.path, action: decision.action, edited: false, command, ...(reason ? { reason } : {}) })
+    stepRun.status = 'running'
+    delete stepRun.gate
+    delete stepRun.pendingCommand
+    live.run.status = live.pending.size === 0 ? 'running' : 'awaiting-approval'
   }
 
   private async awaitGate(

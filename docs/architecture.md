@@ -284,7 +284,14 @@ Most OpenAI-style services need no code at all: add a custom *OpenAI-compatible*
   bytes or paths. Every apply is recorded in the audit trail. CLI providers are the exception on runs a person started
   in a factory with a project folder: their `editArgs` let the tool edit the folder itself, and the step records
   `cliEdits` ([ADR-0031](adr/0031-cli-providers-may-edit-the-project.md)). Scheduled and CI runs, and runs without a
-  folder, never get them: the CLI is told to propose fenced files instead.
+  folder, never get them (unless the factory opted in, below): the CLI is told to propose fenced files instead.
+* **Command access** ([ADR-0034](adr/0034-cli-command-access.md)): the Claude CLI may also run shell commands, at a level
+  (`edits`, `allowed`, `all`) set on the provider and overridden per factory, minus an ask-first list. `engine/run-access.ts`
+  decides what a step gets; `providers/command-access.ts` turns it into `--settings` permission rules. What the rules do not
+  settle is sent to the user through a private bridge: the CLI starts `out/main/approval-bridge.mjs` as an MCP server, which
+  forwards each question over a unix socket (`providers/approval-bridge/server.ts`, a `0700` folder, a token) to the engine's
+  `command` gate. Allow lets the call go ahead; Deny is told to the model and the step carries on. Schedule and CI runs get
+  this only when the factory sets `unattendedCommandAccess`.
 * **No folder**: building `{{files}}` and running a command fail the step, `{{diff}}` is empty and artifacts cannot be
   applied. The renderer surfaces this up front ([ADR-0024](adr/0024-project-folder-first.md)): a new factory without
   a folder opens a "choose the project folder" first step, the Context tab sits before Design, and the Run tab

@@ -123,6 +123,8 @@ export interface FactoryApi {
     exportToText(id: string): Promise<string>
     /** Writes the factory as `.factory/flows/<name>.flow.json` in its own project folder, so it can be committed with the code. */
     exportToProject(id: string): Promise<{ file: string; created: boolean }>
+    /** Commands worth allowing for this factory's project (its package scripts and test runner, plus read-only tools). Empty without a project folder. */
+    suggestCommands(id: string): Promise<string[]>
     /** Lists the workflow files committed in a project folder, each validated. */
     listProjectFlows(projectPath: string): Promise<ProjectFlow[]>
     /** Imports one of those files. Like every import it starts untrusted with its schedule off. */

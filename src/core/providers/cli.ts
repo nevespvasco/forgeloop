@@ -1,9 +1,14 @@
 import { spawn } from 'node:child_process'
 import { FILE_PROPOSAL_RULE } from '@shared/artifacts'
-import { estimateTokens, type ProviderConfig } from '@shared/domain'
+import { estimateTokens, type CommandAccess, type ProviderConfig } from '@shared/domain'
 import { AppError } from '../errors'
+import { startApprovalBridge, type ApprovalBridge, type BridgeLauncher } from './approval-bridge/server'
+import { commandAccessArgs, describeToolCall, isClaudeCli } from './command-access'
 import { childEnv, findExecutable } from './executable'
 import type { Chunk, GenerateRequest, ModelProvider } from './types'
+
+/** How long one MCP tool call (a question to the user) may stay open: a day, so a person who steps away can still answer. */
+const APPROVAL_TOOL_TIMEOUT_MS = '86400000'
 
 const STDERR_LIMIT = 8_000
 
@@ -15,13 +20,21 @@ export function canEditProject(config: ProviderConfig, request: { allowEdits?: b
   return config.kind === 'cli' && !!request.allowEdits && !!request.cwd && !!config.editArgs?.length
 }
 
+/** Whether this run gives the provider command access (ADR-0034): the Claude CLI, allowed to edit, at a level above `edits`. */
+export function activeCommandAccess(config: ProviderConfig, request: Pick<GenerateRequest, 'allowEdits' | 'cwd' | 'commandAccess'>): CommandAccess | undefined {
+  const access = request.commandAccess
+  if (!access || access.level === 'edits') return undefined
+  return canEditProject(config, request) && isClaudeCli(config) ? access : undefined
+}
+
 /**
  * Build argv from the provider config. Exported for tests and for the settings preview. `allowEdits` adds the
- * provider's `editArgs`: before a trailing `-` (read the prompt from stdin) when there is one, else after the static args.
+ * provider's `editArgs`, then `extraArgs` (command access): before a trailing `-` (read the prompt from stdin) when
+ * there is one, else after the static args.
  */
-export function buildCliArgs(config: ProviderConfig, model: string | undefined, prompt: string, allowEdits = false): string[] {
+export function buildCliArgs(config: ProviderConfig, model: string | undefined, prompt: string, allowEdits = false, extraArgs: readonly string[] = []): string[] {
   const args = [...config.args]
-  if (allowEdits && config.editArgs?.length) args.splice(args.at(-1) === '-' ? args.length - 1 : args.length, 0, ...config.editArgs)
+  if (allowEdits && config.editArgs?.length) args.splice(args.at(-1) === '-' ? args.length - 1 : args.length, 0, ...config.editArgs, ...extraArgs)
   let usedModel = false
   let usedPrompt = false
   const mapped = args.map((arg) => {
@@ -48,7 +61,11 @@ export class CliProvider implements ModelProvider {
   readonly id: string
   readonly name: string
 
-  constructor(private readonly config: ProviderConfig) {
+  /** `bridge` says how to start the approval script; without it a command that needs an answer is refused, as before. */
+  constructor(
+    private readonly config: ProviderConfig,
+    private readonly bridge?: BridgeLauncher
+  ) {
     this.id = config.id
     this.name = config.name
   }
@@ -68,15 +85,40 @@ export class CliProvider implements ModelProvider {
     // Inside a project, a CLI that may not edit is told so: left alone it tries, is refused, and reports that instead of an answer.
     const system = [request.system, request.cwd && !edits ? READ_ONLY_RULE : undefined].filter(Boolean).join('\n\n')
     const fullPrompt = system ? `${system}\n\n---\n\n${request.prompt}` : request.prompt
-    const args = buildCliArgs(this.config, model, fullPrompt, edits)
+    const access = activeCommandAccess(this.config, request)
 
-    const child = spawn(executable, args, {
-      cwd: request.cwd,
-      env: childEnv(),
-      stdio: ['pipe', 'pipe', 'pipe'],
-      // Own process group, so cancelling also stops anything the CLI spawned (shells, tools).
-      detached: true
-    })
+    // Questions the CLI cannot settle with its rules go to the user through a private socket (ADR-0034).
+    let waiting = 0
+    let pause: () => void = () => undefined
+    let resume: () => void = () => undefined
+    const onPermission = request.onPermission
+    const bridge =
+      access && onPermission && this.bridge
+        ? await startApprovalBridge(this.bridge, async (tool, input) => {
+            if (waiting++ === 0) pause()
+            try {
+              return await onPermission({ tool, text: describeToolCall(tool, input) })
+            } finally {
+              if (--waiting === 0) resume()
+            }
+          })
+        : undefined
+
+    const args = buildCliArgs(this.config, model, fullPrompt, edits, access ? commandAccessArgs(access, bridge) : [])
+    const child = (() => {
+      try {
+        return spawn(executable, args, {
+          cwd: request.cwd,
+          env: bridge ? { ...childEnv(), MCP_TOOL_TIMEOUT: APPROVAL_TOOL_TIMEOUT_MS } : childEnv(),
+          stdio: ['pipe', 'pipe', 'pipe'],
+          // Own process group, so cancelling also stops anything the CLI spawned (shells, tools).
+          detached: true
+        })
+      } catch (error) {
+        void bridge?.close()
+        throw error
+      }
+    })()
 
     let stderr = ''
     child.stderr.setEncoding('utf8')
@@ -109,13 +151,29 @@ export class CliProvider implements ModelProvider {
     }
     const onAbort = () => killTree()
     request.signal.addEventListener('abort', onAbort, { once: true })
-    const timer =
-      this.config.timeoutSec > 0
-        ? setTimeout(() => {
-            timedOut = true
-            killTree()
-          }, this.config.timeoutSec * 1000)
-        : undefined
+    // The time limit counts only the time the tool itself spends: it stops while a question waits for the user.
+    const limitMs = this.config.timeoutSec * 1000
+    let leftMs = limitMs
+    let armedAt = 0
+    let timer: NodeJS.Timeout | undefined
+    let finished = false
+    const arm = () => {
+      if (limitMs <= 0 || finished) return
+      armedAt = Date.now()
+      timer = setTimeout(() => {
+        timedOut = true
+        killTree()
+      }, Math.max(leftMs, 1))
+    }
+    const disarm = () => {
+      if (!timer) return
+      clearTimeout(timer)
+      timer = undefined
+      leftMs -= Date.now() - armedAt
+    }
+    pause = disarm
+    resume = arm
+    arm()
 
     child.stdin.on('error', () => undefined) // EPIPE when the CLI exits before reading
     if (this.config.promptVia === 'stdin') child.stdin.end(fullPrompt)
@@ -138,9 +196,11 @@ export class CliProvider implements ModelProvider {
       }
       yield { type: 'usage', usage: { inputTokens: estimateTokens(fullPrompt), outputTokens: Math.ceil(produced / 4) } }
     } finally {
-      if (timer) clearTimeout(timer)
+      finished = true
+      disarm()
       request.signal.removeEventListener('abort', onAbort)
       killTree()
+      await bridge?.close()
     }
   }
 }

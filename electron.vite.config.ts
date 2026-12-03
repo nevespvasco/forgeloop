@@ -15,7 +15,12 @@ export default defineConfig({
       outDir: 'out/main',
       // zod is bundled into main now (it is a devDependency), so minify the ~500 KB bundle.
       minify: true,
-      rollupOptions: { input: { index: resolve('src/main/index.ts') } }
+      rollupOptions: {
+        // `approval-bridge` is a second, self-contained entry: the Claude CLI runs it as a separate process (ADR-0034).
+        // It is `.mjs` so it stays an ES module once `asarUnpack` copies it out of the archive, away from package.json.
+        input: { index: resolve('src/main/index.ts'), 'approval-bridge': resolve('src/main/approval-bridge.ts') },
+        output: { entryFileNames: (chunk) => (chunk.name === 'approval-bridge' ? '[name].mjs' : '[name].js') }
+      }
     }
   },
   preload: {

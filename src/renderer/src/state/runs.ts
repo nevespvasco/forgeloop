@@ -98,7 +98,8 @@ function announce(event: RunEvent): void {
   const live = useRuns.getState().live[event.runId]
   const where = live?.run.factoryName ?? 'a run'
   if (event.type === 'approval.requested') {
-    toast.warning('Approval needed', `${event.step.title} in ${where} is waiting for you.`, {
+    const what = event.gate === 'command' ? `${event.step.title} in ${where} is asking to run a command.` : `${event.step.title} in ${where} is waiting for you.`
+    toast.warning('Approval needed', what, {
       label: 'Review',
       run: () => openRun(live?.run.factoryId, event.runId)
     })

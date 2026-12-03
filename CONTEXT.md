@@ -10,7 +10,8 @@ steps to the model that suits them (a subscription CLI, an API key, a local mode
 keep history. The product is not an autonomous agent: judgement stays with the human through gates, and every run is
 reproducible and auditable. Everything is local: no server, no account, no telemetry.
 
-Non-goals today: team/cloud sync, a visual flow editor (the Flow view is read-only), model tool-calling/MCP,
+Non-goals today: team/cloud sync, a visual flow editor (the Flow view is read-only), model tool-calling/MCP (Forgeloop is not
+an MCP client; the one internal MCP server only carries a CLI's permission question back to the user, [ADR-0034](docs/adr/0034-cli-command-access.md)),
 running steps in isolated git worktrees, Windows.
 
 ## Vocabulary

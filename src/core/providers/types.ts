@@ -1,4 +1,15 @@
-import type { Usage } from '@shared/domain'
+import type { CommandAccess, Usage } from '@shared/domain'
+
+/** A tool call a CLI provider wants permission for. Everything in it comes from the model, so it is untrusted. */
+export interface PermissionAsk {
+  /** The tool, e.g. `Bash`. */
+  tool: string
+  /** One readable line: the shell command for `Bash`, a short summary of the input for other tools. Capped. */
+  text: string
+}
+
+/** The user's answer. A refusal goes back to the tool as an ordinary denial; the step carries on. */
+export type PermissionAnswer = { allow: true } | { allow: false; reason?: string }
 
 export interface GenerateRequest {
   system?: string
@@ -12,6 +23,13 @@ export interface GenerateRequest {
    * Ignored by API providers and by CLI providers that have no `editArgs`.
    */
   allowEdits?: boolean
+  /**
+   * What the tool may run besides editing (ADR-0034), already resolved for this run. Used only together with
+   * `allowEdits`, and only by the Claude CLI; ignored by every other provider.
+   */
+  commandAccess?: CommandAccess
+  /** Asked for each tool call the CLI needs a person's answer for. Without it such calls are refused, as before. */
+  onPermission?: (ask: PermissionAsk) => Promise<PermissionAnswer>
   signal: AbortSignal
 }
 

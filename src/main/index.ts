@@ -46,6 +46,16 @@ const cipher: Cipher = {
   }
 }
 
+/**
+ * The script a CLI provider with command access asks its questions through (ADR-0034), bundled next to this file as
+ * `approval-bridge.mjs`. It is run by another process, which cannot read inside the asar archive, so a packaged app
+ * runs the copy `asarUnpack` put beside it.
+ */
+function approvalBridgeLauncher(): { execPath: string; script: string } {
+  const script = join(import.meta.dirname, 'approval-bridge.mjs').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1')
+  return { execPath: process.execPath, script }
+}
+
 function focusedWindow(): BrowserWindow | undefined {
   return BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined
 }
@@ -61,6 +71,7 @@ function createHost(): Host {
     appVersion: app.getVersion(),
     backgroundStartDelayMs: 2000,
     platform: process.platform,
+    approvalBridge: approvalBridgeLauncher(),
     async chooseSavePath(defaultName) {
       const win = focusedWindow()
       const options = { defaultPath: join(app.getPath('documents'), defaultName), filters: [{ name: 'JSON', extensions: ['json'] }] }

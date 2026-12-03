@@ -2,6 +2,13 @@ import type { RunEvent, StepRun } from '@shared/domain'
 import { explainModelSource } from '@shared/model-strategy'
 import { formatBytes, formatCost, formatUsage } from '../../lib/format'
 
+/** What a CLI provider asked to run (ADR-0034): `$ pnpm test` for the shell, `Tool: summary` for anything else. Capped for a one-line list. */
+function commandLine(command: { tool: string; text: string }): string {
+  const text = command.text.replace(/\s+/g, ' ').trim()
+  const short = text.length > 160 ? `${text.slice(0, 160)}…` : text
+  return command.tool === 'Bash' ? `$ ${short}` : `${command.tool}: ${short}`
+}
+
 export function describeEvent(event: RunEvent): string {
   switch (event.type) {
     case 'run.started':
@@ -13,9 +20,9 @@ export function describeEvent(event: RunEvent): string {
     case 'step.finished':
       return `${event.step.title} → ${event.step.status}${event.step.exitCode !== undefined ? ` · ${event.step.exitCode === null ? 'killed' : `exit ${event.step.exitCode}`}` : ''}${event.step.usage ? ` · ${formatUsage(event.step.usage)}${costSuffix(event.step.usage)}` : ''}${event.step.error ? ` · ${event.step.error}` : ''}`
     case 'approval.requested':
-      return `${event.gate} gate · ${event.step.title}${event.step.kind === 'command' && event.step.command ? ` · $ ${event.step.command}` : ''}`
+      return `${event.gate} gate · ${event.step.title}${event.step.kind === 'command' && event.step.command ? ` · $ ${event.step.command}` : ''}${event.step.pendingCommand ? ` · ${commandLine(event.step.pendingCommand)}` : ''}`
     case 'approval.resolved':
-      return `${event.retry ? 'rejected, retry requested' : event.action}${event.edited ? ' (output edited)' : ''} · ${event.path}${event.reason ? ` · feedback: “${event.reason}”` : ''}`
+      return `${event.command ? (event.action === 'approve' ? 'allowed' : 'denied') : event.retry ? 'rejected, retry requested' : event.action}${event.edited ? ' (output edited)' : ''} · ${event.path}${event.command ? ` · ${commandLine(event.command)}` : ''}${event.reason ? ` · ${event.command ? 'reason' : 'feedback'}: “${event.reason}”` : ''}`
     case 'memory.saved':
       return `entry ${event.entryId} · ${event.path}`
     case 'skill.used':

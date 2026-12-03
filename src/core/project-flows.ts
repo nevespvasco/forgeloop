@@ -24,7 +24,16 @@ export function flowFileFor(factory: Pick<Factory, 'id' | 'name'>): string {
 
 /** A file that is stable across saves, so committing it twice does not produce a diff. */
 export function stableFlowJson(factory: Factory): string {
-  const portable: Factory = { ...structuredClone(factory), context: { ...factory.context, projectPath: undefined }, pinned: false, createdAt: 0, updatedAt: 0 }
+  // Command access is a local decision (ADR-0034): a flow file that is committed and shared never carries it.
+  const portable: Factory = {
+    ...structuredClone(factory),
+    context: { ...factory.context, projectPath: undefined },
+    commandAccess: undefined,
+    unattendedCommandAccess: undefined,
+    pinned: false,
+    createdAt: 0,
+    updatedAt: 0
+  }
   return JSON.stringify({ format: WORKFLOW_FORMAT, schemaVersion: SCHEMA_VERSION, exportedAt: 0, factory: portable }, null, 2) + '\n'
 }
 

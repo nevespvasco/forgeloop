@@ -1,6 +1,7 @@
 import type { Run, RunEvent, RunStatus, StepRun, Usage } from '@shared/domain'
 
-export type ApprovalGate = 'before' | 'after'
+/** `command`: a CLI provider paused a model step to ask whether it may run something (ADR-0034). */
+export type ApprovalGate = 'before' | 'after' | 'command'
 
 /** A run plus UI-only state that the domain model does not carry. */
 /** Finished runs kept in the live store (the newest by last touch); active runs are always kept. */
@@ -93,7 +94,7 @@ export function reduceRunEvent(live: LiveRun | undefined, event: RunEvent): Live
         if (s.path !== event.path || s.status !== 'awaiting-approval') return s
         return retried
           ? { ...s, status: 'running' as const, output: '', error: undefined, gate: undefined, retries: (s.retries ?? 0) + 1 }
-          : { ...s, status: 'running' as const }
+          : { ...s, status: 'running' as const, pendingCommand: undefined }
       })
       const status: RunStatus = Object.keys(nextGates).length === 0 ? 'running' : 'awaiting-approval'
       return { run: { ...run, status, stepRuns }, gates: nextGates }
@@ -146,6 +147,7 @@ export function gatesFromEvents(events: readonly RunEvent[]): Record<string, App
 
 /** Fallback when the audit trail is unavailable: a step with no output yet is waiting before it runs. */
 export function inferGate(step: StepRun): ApprovalGate {
+  if (step.pendingCommand) return 'command'
   return step.output.trim() === '' ? 'before' : 'after'
 }
 

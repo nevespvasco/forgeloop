@@ -3,6 +3,8 @@ import {
   estimateTokens,
   newId,
   priceFor,
+  type ApprovalCommand,
+  type CommandAccess,
   type Condition,
   type Factory,
   type KindModels,
@@ -24,8 +26,9 @@ import { splitTitleAndBody } from '@shared/workspace-helpers'
 import type { ResolvedSkill, SkillSource } from '@shared/skills'
 import { AppError, errorMessage, isAbort } from '../errors'
 import type { CommandRequest, CommandResult } from '../exec'
-import type { ModelProvider } from '../providers/types'
+import type { ModelProvider, PermissionAnswer, PermissionAsk } from '../providers/types'
 import { buildSkillSection } from '../skills/render'
+import { resolveRunAccess } from './run-access'
 
 export interface ResolvedProvider {
   provider: ModelProvider
@@ -38,6 +41,10 @@ export interface ResolvedProvider {
   pricing?: Record<string, Price>
   /** A CLI provider that has `editArgs`: on an attended run with a project folder it edits files directly (ADR-0031). */
   canEditProject?: boolean
+  /** The provider can run commands as well (the Claude CLI that may edit): the factory's command access applies to it (ADR-0034). */
+  supportsCommandAccess?: boolean
+  /** That provider's own default command access, used by factories that do not set theirs. */
+  commandAccess?: CommandAccess
 }
 
 /** What the engine asks for when a model step starts. `providerId` / `model` are the step's own override. */
@@ -55,8 +62,8 @@ export type EngineEvent =
   | { type: 'step.started'; step: StepRun }
   | { type: 'step.delta'; path: string; text: string }
   | { type: 'step.finished'; step: StepRun }
-  | { type: 'approval.requested'; path: string; gate: 'before' | 'after'; step: StepRun }
-  | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean }
+  | { type: 'approval.requested'; path: string; gate: 'before' | 'after' | 'command'; step: StepRun }
+  | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean; command?: ApprovalCommand }
   | { type: 'memory.saved'; entryId: string; path: string }
   | { type: 'skill.used'; path: string; name: string; source: SkillSource; sha256: string; files: number; truncated: boolean; trusted: boolean }
   | { type: 'git.committed'; sha: string; files: string[]; message: string }
@@ -83,7 +90,7 @@ export interface EngineHost {
    * Resolves when a human decides. `signal` aborts just this wait (a parallel sibling failed);
    * the run-level cancellation must reject it too.
    */
-  requestApproval(path: string, gate: 'before' | 'after', signal?: AbortSignal): Promise<ApprovalDecision>
+  requestApproval(path: string, gate: 'before' | 'after' | 'command', signal?: AbortSignal): Promise<ApprovalDecision>
   /** Runs a shell command for a `command` step. The text is exactly what the user approved. */
   runCommand(command: string, options: CommandRequest): Promise<CommandResult>
   /**
@@ -266,15 +273,11 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     else run.stepRuns[index] = step
   }
 
-  /** Wait for a human. Several gates can be open at once (parallel steps), so the run is "awaiting" until the last one closes. */
-  const gate = async (
-    step: StepRun,
-    which: 'before' | 'after',
-    ctx: Ctx,
-    retriesSoFar = 0
-  ): Promise<{ retry: false; decision: Extract<ApprovalDecision, { action: 'approve' }> } | { retry: true; reason: string }> => {
+  /** Opens a gate and waits for the human's decision. Several gates can be open at once (parallel steps), so the run is "awaiting" until the last one closes. */
+  const awaitDecision = async (step: StepRun, which: 'before' | 'after' | 'command', ctx: Ctx, command?: ApprovalCommand): Promise<ApprovalDecision> => {
     step.status = 'awaiting-approval'
     step.gate = which
+    step.pendingCommand = command
     pendingGates++
     run.status = 'awaiting-approval'
     let decision: ApprovalDecision
@@ -293,10 +296,37 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
         if (onAbort) ctx.signal.removeEventListener('abort', onAbort)
       }
     } finally {
+      step.pendingCommand = undefined
       if (--pendingGates === 0) run.status = 'running'
     }
     step.status = 'running'
     step.gate = undefined
+    return decision
+  }
+
+  /**
+   * A CLI provider asked whether it may run something during a model step (ADR-0034). The step waits, the user answers,
+   * and the answer goes back to the tool: a refusal is told to the model and the step carries on, it does not stop the run.
+   */
+  const commandGate = async (step: StepRun, ask: PermissionAsk, ctx: Ctx): Promise<PermissionAnswer> => {
+    const command: ApprovalCommand = { tool: ask.tool, text: ask.text }
+    const decision = await awaitDecision(step, 'command', ctx, command)
+    if (decision.action === 'approve') {
+      await emit({ type: 'approval.resolved', path: step.path, action: 'approve', edited: false, command })
+      return { allow: true }
+    }
+    await emit({ type: 'approval.resolved', path: step.path, action: 'reject', edited: false, reason: decision.reason, command })
+    return { allow: false, ...(decision.reason ? { reason: decision.reason } : {}) }
+  }
+
+  /** Wait for a human at a step's before or after gate. A rejection ends the step (or retries it, for an after gate). */
+  const gate = async (
+    step: StepRun,
+    which: 'before' | 'after',
+    ctx: Ctx,
+    retriesSoFar = 0
+  ): Promise<{ retry: false; decision: Extract<ApprovalDecision, { action: 'approve' }> } | { retry: true; reason: string }> => {
+    const decision = await awaitDecision(step, which, ctx)
 
     if (decision.action === 'approve') {
       await emit({
@@ -533,10 +563,18 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     const maxOutput = options.maxOutputChars ?? MAX_STEP_OUTPUT_CHARS
     let attempt = 0
     let usage: Usage = ZERO
-    // Edits only where a person can see them happen: never on scheduled or CI-started runs (ADR-0031, ADR-0022).
+    // Edits and commands only where a person can see them happen: never on scheduled or CI-started runs, unless the
+    // factory opted in (ADR-0031, ADR-0022, ADR-0034).
     const projectPath = factory.context.projectPath
-    const allowEdits = !!projectPath && options.run.trigger !== 'schedule' && options.run.trigger !== 'ci'
+    const { allowEdits, commandAccess } = resolveRunAccess({
+      factory,
+      providerAccess: resolved.commandAccess,
+      supported: resolved.supportsCommandAccess === true,
+      trigger: options.run.trigger,
+      hasProject: !!projectPath
+    })
     if (allowEdits && resolved.canEditProject) stepRun.cliEdits = true
+    if (allowEdits && resolved.canEditProject && commandAccess) stepRun.cliCommands = commandAccess.level === 'all' ? 'all' : 'allowed'
     for (;;) {
       checkAbort(ctx)
       stepRun.output = ''
@@ -549,6 +587,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           model: resolved.model,
           cwd: projectPath,
           allowEdits,
+          ...(commandAccess ? { commandAccess, onPermission: (ask: PermissionAsk) => commandGate(stepRun, ask, ctx) } : {}),
           signal: ctx.signal
         })) {
           if (chunk.type === 'text') {

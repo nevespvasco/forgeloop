@@ -143,6 +143,11 @@ without FUSE but unpacks the app on every start (about one second slower to open
      yourself in a factory with a project folder it edits files directly (the run shows **Edits files**; review them in
      the Git panel). Scheduled and CI runs only propose files. Empty **Arguments that allow editing** in the provider's
      settings to keep it read-only.
+     By default it may not run shell commands (your tests, `pnpm`, `sed`). Under **Command access** in the provider's
+     settings choose **Allowed commands** (a list you edit, with suggestions from the project) or **Everything**; a factory
+     can override this under **Safety and budget** on its Design tab. Commands on the **Always ask first** list (`git push`, `rm -rf`, `sudo`, … edit it
+     freely) pause the step and wait for your Allow or Deny, at every level. Turn on **Also on CI and scheduled runs** in a
+     factory only if you trust everyone who can open a pull request: those runs read text other people write.
    * **OpenAI / Local model**: add it, set the base URL and model (no key needed for local servers).
 2. Go to **Templates** and choose *Implement a feature*. The new factory first asks for your **project folder**: pick
    it and you see exactly what the steps will receive as `{{files}}`. Without one, `{{files}}` steps and command steps

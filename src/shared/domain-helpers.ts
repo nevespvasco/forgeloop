@@ -50,3 +50,55 @@ export function newId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 8)
   return `${prefix}_${Date.now().toString(36)}${rand}`
 }
+
+/**
+ * Command access for a CLI provider (ADR-0034). `edits` is the long-standing behaviour: the tool may edit files and
+ * every shell command is refused. `allowed` also lets it run the commands in `allowed`. `all` lets it run anything.
+ * Commands that start with an entry of `ask` always wait for the user, at every level.
+ */
+export const COMMAND_ACCESS_LEVELS = ['edits', 'allowed', 'all'] as const
+export type CommandAccessLevel = (typeof COMMAND_ACCESS_LEVELS)[number]
+
+/** Command prefixes that wait for the user's answer unless they remove them. Shipped as a starting point, not a fence. */
+export const DEFAULT_ASK_COMMANDS: readonly string[] = [
+  'git push',
+  'git reset --hard',
+  'git clean',
+  'rm -rf',
+  'rm -r',
+  'sudo',
+  'curl',
+  'wget',
+  'gh',
+  'ssh',
+  'scp',
+  'npm publish',
+  'pnpm publish',
+  'yarn publish',
+  'chmod',
+  'chown'
+]
+
+/** A fresh command access: nothing allowed, the default ask-first list. A new array each time, so callers can edit it. */
+export function newCommandAccess(level: CommandAccessLevel = 'edits'): { level: CommandAccessLevel; allowed: string[]; ask: string[] } {
+  return { level, allowed: [], ask: [...DEFAULT_ASK_COMMANDS] }
+}
+
+export const MAX_COMMAND_PATTERNS = 100
+export const MAX_COMMAND_PATTERN_CHARS = 200
+
+/**
+ * Command access is only built for the Claude CLI: its permission flags were checked against `claude --help` and it can
+ * route a question to us. Other CLIs keep `editArgs` (ADR-0031).
+ */
+export function isClaudeCli(config: { id: string; kind: string; command?: string | undefined }): boolean {
+  if (config.kind !== 'cli') return false
+  if (config.id === 'claude-cli') return true
+  const name = (config.command ?? '').split(/[\\/]/).pop() ?? ''
+  return name.replace(/\.(exe|cmd)$/i, '') === 'claude'
+}
+
+/** A command prefix the user may list: one line, no glob or rule syntax, nothing that could widen a permission rule. */
+export function isValidCommandPattern(pattern: string): boolean {
+  return pattern.trim() === pattern && pattern.length > 0 && pattern.length <= MAX_COMMAND_PATTERN_CHARS && !/[\n\r\0()*]/.test(pattern)
+}

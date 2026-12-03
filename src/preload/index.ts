@@ -32,6 +32,7 @@ const api: FactoryApi = {
     importFromText: (json) => call('factories.importFromText', json),
     exportToText: (id) => call('factories.exportToText', id),
     exportToProject: (id) => call('factories.exportToProject', id),
+    suggestCommands: (id) => call('factories.suggestCommands', id),
     listProjectFlows: (projectPath) => call('factories.listProjectFlows', projectPath),
     importFromProject: (projectPath, file) => call('factories.importFromProject', projectPath, file)
   },
