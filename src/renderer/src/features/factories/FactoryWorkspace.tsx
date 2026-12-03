@@ -59,7 +59,7 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
   const runRequest = useUi((s) => s.runRequest)
   const folderSetupFor = useUi((s) => s.folderSetupFor)
   const setFolderSetupFor = useUi((s) => s.setFolderSetupFor)
-  useDocumentTitle(factory ? `${factory.name} · AI Factory` : 'Factory · AI Factory')
+  useDocumentTitle(factory ? `${factory.name} · Forgeloop` : 'Factory · Forgeloop')
 
   // Ctrl/Cmd+Enter from another tab jumps to Run; the Run tab then consumes the request.
   useEffect(() => {

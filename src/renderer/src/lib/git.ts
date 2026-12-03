@@ -3,7 +3,7 @@ import type { RunEvent } from '@shared/domain'
 /** Commit message prefilled from the run's task: its first non-empty line, kept short. */
 export function defaultCommitMessage(input: string, max = 72): string {
   const line = input.split('\n').map((l) => l.trim()).find(Boolean)
-  if (!line) return 'Apply AI Factory changes'
+  if (!line) return 'Apply Forgeloop changes'
   return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line
 }
 

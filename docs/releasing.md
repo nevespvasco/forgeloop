@@ -10,8 +10,8 @@ git push --follow-tags
 
 ## Linux
 
-`package.json` sets `desktopName` and `electron-builder.yml` sets `executableName: ai-factory` plus
-`StartupWMClass: ai-factory`, so the window groups under the launcher icon in GNOME, KDE and most docks.
+`package.json` sets `desktopName` and `electron-builder.yml` sets `executableName: forgeloop` plus
+`StartupWMClass: forgeloop`, so the window groups under the launcher icon in GNOME, KDE and most docks.
 The AppImage needs FUSE 2 on some distributions (`sudo apt install libfuse2`), or run it with
 `--appimage-extract-and-run`.
 

@@ -11,7 +11,8 @@ author's text: overwriting it, even once, is the kind of surprise that ends trus
 ## Decision
 
 * The generated text lives between two HTML comment markers that Markdown does not render:
-  `<!-- ai-factory:begin sha=<head commit> -->` … `<!-- ai-factory:end -->`. Only that region is ever replaced;
+  `<!-- ai-factory:begin sha=<head commit> -->` … `<!-- ai-factory:end -->` (written as `forgeloop:` since the rename,
+  with the old name still read: [ADR-0026](0026-renaming-the-app-to-forgeloop.md)). Only that region is ever replaced;
   everything else in the description is preserved byte for byte (`shared/pr-description.ts`, tested as a round trip).
   Without a region, one is appended at the end.
 * The begin marker records the commit the text was written for. The watch stores the same SHA locally. A description is

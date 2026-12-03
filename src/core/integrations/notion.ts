@@ -135,7 +135,7 @@ export class NotionClient {
     const { http } = await this.http()
     const id = dashedPageId(ref.pageId)
     const page = Page.safeParse(await http.json({ path: `/pages/${id}` }))
-    if (!page.success) throw new AppError('Notion returned a page in a shape AI Factory does not understand.', 'bad-request')
+    if (!page.success) throw new AppError('Notion returned a page in a shape Forgeloop does not understand.', 'bad-request')
     const url = safeUrl(page.data.url)
     if (!url) throw new AppError('Notion returned an invalid link for this page.', 'bad-request')
     const props = readProperties(page.data.properties)

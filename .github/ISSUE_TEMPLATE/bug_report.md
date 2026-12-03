@@ -15,7 +15,7 @@ labels: type:quality
 
 **Environment**
 
-- AI Factory version:
+- Forgeloop version:
 - OS and version:
 - Provider kind (Claude API / CLI / OpenAI-compatible / local):
 

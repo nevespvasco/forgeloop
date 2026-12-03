@@ -9,7 +9,7 @@ import './work.css'
 
 /** Where work comes from (GitHub, Notion) and where it stands (the runs board). */
 export function WorkPage({ tab = 'inbox' }: { tab?: WorkTab }) {
-  useDocumentTitle('Work · AI Factory')
+  useDocumentTitle('Work · Forgeloop')
   const awaiting = useAwaitingCount()
   const tabs: readonly TabItem<WorkTab>[] = [
     { id: 'inbox', label: 'Inbox' },

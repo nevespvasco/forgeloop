@@ -114,7 +114,7 @@ export class ApiHttp {
         response = await doFetch(url, {
           method,
           headers: {
-            'User-Agent': 'ai-factory',
+            'User-Agent': 'forgeloop',
             ...(request.json !== undefined ? { 'Content-Type': 'application/json' } : {}),
             ...auth,
             ...request.headers
@@ -134,7 +134,7 @@ export class ApiHttp {
         await response.body?.cancel().catch(() => undefined)
         const next = location ? new URL(location, url) : null
         if (!next || next.origin !== this.origin)
-          throw new AppError(`${this.options.service} redirected the request to another host, which AI Factory refuses.`, 'invalid')
+          throw new AppError(`${this.options.service} redirected the request to another host, which Forgeloop refuses.`, 'invalid')
         if (method !== 'GET' || hop >= MAX_REDIRECTS) throw new AppError(`${this.options.service} redirected the request; it was not followed.`, 'invalid')
         url = next
         continue

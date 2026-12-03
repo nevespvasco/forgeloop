@@ -102,7 +102,7 @@ function RunDetail({ runId, step, onDeleted }: { runId: string; step?: string; o
 }
 
 export function HistoryPage({ runId, step }: { runId?: string; step?: string }) {
-  useDocumentTitle('History · AI Factory')
+  useDocumentTitle('History · Forgeloop')
   const factories = useCatalog((s) => s.factories.data)
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<RunStatus | ''>('')

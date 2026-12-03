@@ -6,7 +6,7 @@ Decisions and their reasons are recorded in [docs/adr](docs/adr/README.md): chec
 
 ## What this is
 
-AI Factory is a Linux + macOS desktop app (Electron, React 19, TypeScript) that orchestrates multi-step AI
+Forgeloop is a Linux + macOS desktop app (Electron, React 19, TypeScript) that orchestrates multi-step AI
 workflows ("factories") for developers: model calls, shell commands, human approval gates, loops, git, history.
 It is local-first: no server, no account, no telemetry.
 
@@ -20,7 +20,7 @@ npm run typecheck
 npm run dev          # Electron with hot reload
 npm run dev:ui       # renderer alone in a browser against an in-memory mock API (src/renderer/src/api/mock*.ts)
 npm run e2e          # builds, launches the real app in Electron, drives the real UI and engine (needs a display)
-npm run pack         # unpacked app, then E2E_EXECUTABLE=release/linux-unpacked/ai-factory node e2e/smoke.mjs
+npm run pack         # unpacked app, then E2E_EXECUTABLE=release/linux-unpacked/forgeloop node e2e/smoke.mjs
 npm run dist:linux   # AppImage + deb        npm run dist:mac   # dmg + zip (macOS only)
 ```
 
@@ -117,5 +117,5 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
 * Resume reuses only a *prefix* of finished top-level steps; a loop that failed restarts from iteration 1.
 * Scheduled runs only fire while the app is open; missed slots are skipped.
 * On Linux without a keyring `safeStorage` falls back to a weak key; the UI must keep showing the warning.
-* Packaged-app e2e: `E2E_EXECUTABLE=release/linux-unpacked/ai-factory node e2e/smoke.mjs` (needs `--no-sandbox`,
+* Packaged-app e2e: `E2E_EXECUTABLE=release/linux-unpacked/forgeloop node e2e/smoke.mjs` (needs `--no-sandbox`,
   already passed by the script).

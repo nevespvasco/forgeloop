@@ -9,6 +9,7 @@ import { parsePriceRows, rowsFromPricing } from '../src/renderer/src/lib/pricing
 import { canResume, isBudgetExceeded, modelLabelsUsed, triggerBadge } from '../src/renderer/src/lib/runs'
 import { describeSchedule, formatMinutes, nextRunTime, validateSchedule } from '../src/renderer/src/lib/schedule'
 import { resolveSidebarCollapsed, parseSidebarPreference } from '../src/renderer/src/lib/sidebar'
+import { prefKey, readPref } from '../src/renderer/src/lib/storageKeys'
 import {
   changeLeafKind,
   conditionSources,
@@ -219,7 +220,7 @@ describe('git helpers', () => {
 
   it('prefills the commit message from the first line of the task', () => {
     expect(defaultCommitMessage('\n  Add rate limiting\nmore detail')).toBe('Add rate limiting')
-    expect(defaultCommitMessage('')).toBe('Apply AI Factory changes')
+    expect(defaultCommitMessage('')).toBe('Apply Forgeloop changes')
     expect(defaultCommitMessage('x'.repeat(100))).toHaveLength(72)
   })
 
@@ -379,5 +380,24 @@ describe('run helpers', () => {
     expect(groupStatus([{ status: 'succeeded' }, { status: 'pending' }])).toBe('running')
     expect(groupStatus([{ status: 'running' }, { status: 'failed' }])).toBe('failed')
     expect(summarizeGroup([{ status: 'succeeded' }, { status: 'running' }, { status: 'pending' }, { status: 'failed' }]).text).toBe('2 of 4 finished · 1 running · 1 failed')
+  })
+})
+
+describe('preference keys across the rename', () => {
+  const storage = (entries: Record<string, string>) => ({ getItem: (key: string) => entries[key] ?? null })
+
+  it('writes under the new prefix', () => {
+    expect(prefKey('theme')).toBe('forgeloop.theme')
+  })
+
+  it('reads the new key first and falls back to the one written before the rename', () => {
+    expect(readPref(storage({ 'ai-factory.theme': 'light' }), 'theme')).toBe('light')
+    expect(readPref(storage({ 'ai-factory.theme': 'light', 'forgeloop.theme': 'dark' }), 'theme')).toBe('dark')
+    expect(readPref(storage({}), 'theme')).toBeNull()
+    // The old sidebar keys still decide the preference until the user toggles it again.
+    const old = storage({ 'ai-factory.sidebar': 'expanded', 'ai-factory.sidebar-collapsed': '1' })
+    expect(parseSidebarPreference(readPref(old, 'sidebar'), readPref(old, 'sidebar-collapsed'))).toBe(
+      parseSidebarPreference('expanded', '1')
+    )
   })
 })

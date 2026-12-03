@@ -205,7 +205,7 @@ describe('app services (end to end, no Electron)', () => {
     const imported = await api.factories.importFromFile()
     expect(imported?.id).not.toBe(f.id)
     expect(imported?.steps).toHaveLength(f.steps.length)
-    await expect(api.factories.importFromText('{"nope":true}')).rejects.toThrow(/not an AI Factory/)
+    await expect(api.factories.importFromText('{"nope":true}')).rejects.toThrow(/not a Forgeloop workflow/)
     await expect(api.factories.importFromText('not json')).rejects.toThrow(/valid JSON/)
   })
 })
@@ -224,6 +224,26 @@ describe('portability', () => {
     expect(back.providerId).toBeUndefined()
     expect(back.steps[0]?.providerId).toBeUndefined()
     expect(back.pinned).toBe(false)
+  })
+
+  it('writes the current format tag and still imports files written under the old name', () => {
+    const f = FactorySchema.parse({
+      id: 'a', name: 'Legacy', createdAt: 1, updatedAt: 1, trustCommands: true,
+      schedule: { enabled: true, mode: 'interval', everyMinutes: 30 },
+      steps: [{ id: 's', title: 's', kind: 'command', command: 'echo hi' }]
+    })
+    const env = JSON.parse(exportFactory(f))
+    expect(env.format).toBe('forgeloop.workflow')
+
+    // A file exported by AI Factory 0.3.x: same envelope, old tag.
+    const legacy = importFactory(JSON.stringify({ ...env, format: 'ai-factory.workflow' }))
+    expect(legacy.name).toBe('Legacy')
+    expect(legacy.id).not.toBe('a')
+    // The old tag gets no special treatment: imports are untrusted either way.
+    expect(legacy.trustCommands).toBe(false)
+    expect(legacy.schedule?.enabled).toBe(false)
+
+    expect(() => importFactory(JSON.stringify({ ...env, format: 'someone-else.workflow' }))).toThrow(/not a Forgeloop workflow/)
   })
 
   it('rejects workflows from a newer schema', () => {

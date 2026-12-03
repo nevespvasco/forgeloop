@@ -77,7 +77,7 @@ export const PrStatusSchema = z.object({
   baseRef: z.string().max(250),
   ci: CiStateSchema,
   checks: z.array(CheckRunSchema).max(200),
-  /** The description holds an AI Factory section, and the commit it says it was written for (see `pr-description.ts`). */
+  /** The description holds a Forgeloop section, and the commit it says it was written for (see `pr-description.ts`). */
   hasAiSection: z.boolean().default(false),
   descriptionSha: HeadShaSchema.optional(),
   fetchedAt: z.number()

@@ -83,7 +83,7 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
           <div className="callout callout--info" role="note">
             <Icon name="info" size={16} />
             <div className="callout__body">
-              Runs only while AI Factory is open; command steps still need trusted commands or wait for approval.
+              Runs only while Forgeloop is open; command steps still need trusted commands or wait for approval.
             </div>
           </div>
 

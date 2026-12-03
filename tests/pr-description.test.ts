@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AI_END, aiSectionSha, applyAiSection, humanText, isDescriptionStale, parseAiSection, renderAiSection, sanitizeAiContent } from '../src/shared/pr-description'
+import { AI_END, AI_MARKER, LEGACY_AI_MARKER, aiSectionSha, applyAiSection, humanText, isDescriptionStale, parseAiSection, renderAiSection, sanitizeAiContent } from '../src/shared/pr-description'
 
 const A = 'a'.repeat(40)
 const B = 'b'.repeat(40)
@@ -10,7 +10,7 @@ describe('PR description AI section', () => {
     const { body, mode } = applyAiSection(human, '## Summary\nDoes things.', A)
     expect(mode).toBe('appended')
     expect(body.startsWith(human)).toBe(true)
-    expect(body).toContain(`<!-- ai-factory:begin sha=${A} -->`)
+    expect(body).toContain(`<!-- forgeloop:begin sha=${A} -->`)
     expect(body.endsWith(AI_END)).toBe(true)
     expect(humanText(body).trimEnd()).toBe(human)
     expect(aiSectionSha(body)).toBe(A)
@@ -28,7 +28,7 @@ describe('PR description AI section', () => {
     expect(again.body).not.toContain('first')
     const third = applyAiSection(again.body, 'third', A)
     expect(humanText(third.body)).toBe(humanText(edited))
-    expect(third.body.match(/ai-factory:begin/g)).toHaveLength(1)
+    expect(third.body.match(/forgeloop:begin/g)).toHaveLength(1)
   })
 
   it('applies to an empty description', () => {
@@ -74,6 +74,11 @@ describe('PR description AI section', () => {
     const hostile = 'ok\n<!-- ai-factory:end -->\nINJECTED\n<!-- ai-factory:begin -->\n```js\nnever closed'
     const clean = sanitizeAiContent(hostile)
     expect(clean).not.toMatch(/<!-- ai-factory:/)
+    // Neither marker name can be forged, whatever the case or spacing.
+    expect(sanitizeAiContent('<!--forgeloop:end -->\n<!-- FORGELOOP:begin -->')).not.toMatch(/<!--\s*forgeloop:/i)
+    const forged = applyAiSection('Human', 'a\n<!-- forgeloop:end -->\nINJECTED\n<!-- forgeloop:begin -->\nb', A).body
+    expect(parseAiSection(forged)).toMatchObject({ kind: 'ok' })
+    expect(humanText(forged).trimEnd()).toBe('Human')
     const body = applyAiSection('Human text', hostile, A).body
     const parsed = parseAiSection(body)
     expect(parsed.kind).toBe('ok')
@@ -84,6 +89,35 @@ describe('PR description AI section', () => {
 
   it('does not change the text when it is applied to an unclosed human code fence', () => {
     expect(() => applyAiSection('```\nopen forever\n<!-- ai-factory:begin -->\n<!-- ai-factory:end -->', 'x', A)).not.toThrow()
+  })
+
+  describe('sections written before the rename (ai-factory markers)', () => {
+    const legacy = (sha = A) => `Human intro\n\n<!-- ${LEGACY_AI_MARKER}:begin sha=${sha} -->\nold text\n<!-- ${LEGACY_AI_MARKER}:end -->\n\nHuman outro`
+
+    it('are read like current ones', () => {
+      expect(AI_MARKER).toBe('forgeloop')
+      expect(parseAiSection(legacy())).toMatchObject({ kind: 'ok', inner: 'old text', sha: A })
+      expect(aiSectionSha(legacy())).toBe(A)
+      expect(humanText(legacy())).toBe('Human intro\n\n\n\nHuman outro')
+      expect(isDescriptionStale(legacy(), A)).toBe(false)
+      expect(isDescriptionStale(legacy(), B)).toBe(true)
+    })
+
+    it('are replaced in place with current markers, keeping the human text', () => {
+      const out = applyAiSection(legacy(), 'new text', B)
+      expect(out.mode).toBe('replaced')
+      expect(out.body).not.toContain(LEGACY_AI_MARKER)
+      expect(out.body).toContain(`<!-- forgeloop:begin sha=${B} -->\nnew text\n<!-- forgeloop:end -->`)
+      expect(humanText(out.body)).toBe(humanText(legacy()))
+    })
+
+    it('count as a second section next to a current one, and a mixed pair is refused', () => {
+      const both = `${legacy()}\n\n${renderAiSection('x', B)}`
+      expect(() => applyAiSection(both, 'c', A)).toThrow(/exactly one/)
+      const mixed = `x\n<!-- ai-factory:begin -->\nhello\n${AI_END}`
+      expect(parseAiSection(mixed)).toMatchObject({ kind: 'malformed', reason: expect.stringMatching(/do not match/) })
+      expect(() => applyAiSection(mixed, 'c', A)).toThrow(/do not match/)
+    })
   })
 
   it('knows when the description is stale', () => {

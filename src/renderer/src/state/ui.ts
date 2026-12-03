@@ -1,13 +1,14 @@
 import { NARROW_BREAKPOINT, parseSidebarPreference, resolveSidebarCollapsed, type SidebarPreference } from '@/lib/sidebar'
+import { prefKey, readPref } from '@/lib/storageKeys'
 import { hotStore } from './hot'
 
-const SIDEBAR_KEY = 'ai-factory.sidebar'
+const SIDEBAR = 'sidebar'
 /** Written by earlier versions as '1' / '0' on every toggle. */
-const LEGACY_SIDEBAR_KEY = 'ai-factory.sidebar-collapsed'
+const LEGACY_SIDEBAR = 'sidebar-collapsed'
 
 function readPreference(): SidebarPreference | undefined {
   try {
-    return parseSidebarPreference(window.localStorage.getItem(SIDEBAR_KEY), window.localStorage.getItem(LEGACY_SIDEBAR_KEY))
+    return parseSidebarPreference(readPref(window.localStorage, SIDEBAR), readPref(window.localStorage, LEGACY_SIDEBAR))
   } catch {
     return undefined
   }
@@ -15,7 +16,7 @@ function readPreference(): SidebarPreference | undefined {
 
 function writePreference(preference: SidebarPreference): void {
   try {
-    window.localStorage.setItem(SIDEBAR_KEY, preference)
+    window.localStorage.setItem(prefKey(SIDEBAR), preference)
   } catch {
     /* preference is optional */
   }

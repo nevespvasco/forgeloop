@@ -1,4 +1,4 @@
-import { FactoryExportSchema, FactorySchema, SCHEMA_VERSION, newId, type Factory, type FactoryExport } from '@shared/domain'
+import { FactoryExportSchema, FactorySchema, SCHEMA_VERSION, WORKFLOW_FORMAT, newId, type Factory, type FactoryExport } from '@shared/domain'
 import { cleanKindModels } from '@shared/model-strategy'
 import { AppError } from './errors'
 
@@ -12,7 +12,7 @@ export function exportFactory(factory: Factory): string {
     allowUserSkills: undefined
   }
   const envelope: FactoryExport = {
-    format: 'ai-factory.workflow',
+    format: WORKFLOW_FORMAT,
     schemaVersion: SCHEMA_VERSION,
     exportedAt: Date.now(),
     factory: portable
@@ -37,11 +37,11 @@ export function importFactory(text: string, options: ImportOptions = {}): Factor
   if (!envelope.success) {
     const looksLikeFactory = FactorySchema.safeParse(raw)
     if (!looksLikeFactory.success)
-      throw new AppError('This file is not an AI Factory workflow export.', 'invalid', { cause: envelope.error })
+      throw new AppError('This file is not a Forgeloop workflow export.', 'invalid', { cause: envelope.error })
     return rekey(looksLikeFactory.data, options)
   }
   if (envelope.data.schemaVersion > SCHEMA_VERSION)
-    throw new AppError('This workflow was exported by a newer version of AI Factory. Please update the app.', 'invalid')
+    throw new AppError('This workflow was exported by a newer version of Forgeloop. Please update the app.', 'invalid')
   return rekey(envelope.data.factory, options)
 }
 

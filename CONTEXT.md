@@ -1,6 +1,6 @@
 # Context and glossary
 
-The shared vocabulary of AI Factory. Use these words in code, UI copy, issues and commits; if you need a new
+The shared vocabulary of Forgeloop. Use these words in code, UI copy, issues and commits; if you need a new
 concept, add it here. Types live in [`src/shared/domain.ts`](src/shared/domain.ts).
 
 ## Who and why
@@ -58,7 +58,7 @@ running steps in isolated git worktrees, Windows.
 | **Project workflow file** | `.factory/flows/<name>.flow.json`, a factory saved into its project; stable output, imported untrusted. |
 | **Watch** | A pull request the user follows. The app polls its checks while it is open; stored in `ci-watches.json` with the SHAs it already handled. |
 | **Fix run** | A run started for a failing commit of a watched pull request (trigger `ci`, `requestId = ci-fix:…:<sha>`). It only proposes; applying, committing and pushing are separate confirmed actions. |
-| **AI section** | The part of a pull request description between the `ai-factory:begin` / `ai-factory:end` markers. The only part the app ever edits. |
+| **AI section** | The part of a pull request description between the `forgeloop:begin` / `forgeloop:end` markers (`ai-factory:` in descriptions written before the rename). The only part the app ever edits. |
 | **Host** | The interface core uses for what only Electron can do (dialogs, keychain, reveal). |
 | **Bridge** | `window.factory`, the typed, contract-only API the renderer uses. |
 

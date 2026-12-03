@@ -1,6 +1,6 @@
 import { lstat, readdir, realpath } from 'node:fs/promises'
 import { join, sep } from 'node:path'
-import { FactoryExportSchema, SCHEMA_VERSION, type Factory } from '@shared/domain'
+import { FactoryExportSchema, SCHEMA_VERSION, WORKFLOW_FORMAT, type Factory } from '@shared/domain'
 import type { ProjectFlow } from '@shared/api'
 import { writeArtifact } from './artifacts'
 import { AppError } from './errors'
@@ -25,7 +25,7 @@ export function flowFileFor(factory: Pick<Factory, 'id' | 'name'>): string {
 /** A file that is stable across saves, so committing it twice does not produce a diff. */
 export function stableFlowJson(factory: Factory): string {
   const portable: Factory = { ...structuredClone(factory), context: { ...factory.context, projectPath: undefined }, pinned: false, createdAt: 0, updatedAt: 0 }
-  return JSON.stringify({ format: 'ai-factory.workflow', schemaVersion: SCHEMA_VERSION, exportedAt: 0, factory: portable }, null, 2) + '\n'
+  return JSON.stringify({ format: WORKFLOW_FORMAT, schemaVersion: SCHEMA_VERSION, exportedAt: 0, factory: portable }, null, 2) + '\n'
 }
 
 export async function writeProjectFlow(factory: Factory): Promise<{ file: string; created: boolean }> {
@@ -44,9 +44,9 @@ export function explainInvalidFlow(text: string): string {
     return `Not valid JSON: ${error instanceof Error ? error.message : 'unreadable'}`
   }
   const parsed = FactoryExportSchema.safeParse(raw)
-  if (parsed.success) return parsed.data.schemaVersion > SCHEMA_VERSION ? 'Made by a newer version of AI Factory.' : 'Not a valid workflow.'
+  if (parsed.success) return parsed.data.schemaVersion > SCHEMA_VERSION ? 'Made by a newer version of Forgeloop.' : 'Not a valid workflow.'
   const issue = parsed.error.issues[0]
-  return issue ? `${issue.path.length ? issue.path.join('.') : '(root)'}: ${issue.message}` : 'Not an AI Factory workflow.'
+  return issue ? `${issue.path.length ? issue.path.join('.') : '(root)'}: ${issue.message}` : 'Not a Forgeloop workflow.'
 }
 
 async function flowsDir(projectPath: string): Promise<string | null> {

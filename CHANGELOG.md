@@ -5,6 +5,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **The app is now called Forgeloop** ([ADR-0026](docs/adr/0026-renaming-the-app-to-forgeloop.md)). Existing installs
+  carry over on their own: on the first start, the data folder (`AI Factory`) is copied to `Forgeloop`. Factories, run
+  history, settings, window position and theme come along, and saved API keys and tokens keep decrypting. The old folder
+  is left untouched; delete it once you are happy. On macOS the system may ask once whether Forgeloop may use the
+  *AI Factory Safe Storage* keychain item: choose *Always Allow*.
+- Workflow exports and `.factory/flows/*.flow.json` are written as `"format": "forgeloop.workflow"`. Files with the old
+  `ai-factory.workflow` tag still import. Older versions cannot import the new tag.
+- The generated part of a pull request description is marked `<!-- forgeloop:begin/end -->`. Descriptions with the old
+  `ai-factory` markers are still recognised, and the next update rewrites them.
+- Packages are named `Forgeloop-<version>-…`, the Linux executable and desktop entry are `forgeloop`, and the app id is
+  `dev.forgeloop.app`. Remove the old AppImage, `.deb` (`ai-factory`) or `AI Factory.app` once the new one runs.
+
 ### Added
 - **Model strategy** ([#47](https://github.com/nevespvasco/ai-factory/issues/47), [ADR-0025](docs/adr/0025-model-strategy-per-step-kind.md)):
   a provider and model per step kind, app-wide (Settings → Models) and per factory (Design tab → Model strategy:

@@ -94,7 +94,7 @@ function EntryDialog({ draft, scopes, onClose, onSaved }: {
 }
 
 export function MemoryPage() {
-  useDocumentTitle('Memory · AI Factory')
+  useDocumentTitle('Memory · Forgeloop')
   const factories = useCatalog((s) => s.factories.data)
   const settings = useCatalog((s) => s.settings.data)
   const { data, error, loading, reload, setData } = useAsync(() => api.memory.list(), [])

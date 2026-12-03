@@ -1,5 +1,5 @@
 /**
- * Domain model for AI Factory.
+ * Domain model for Forgeloop.
  *
  * This module is browser-safe (no Node / Electron imports) and is the single source of truth for
  * every persisted or exchanged shape: factories (workflows), steps, providers, runs and memory.
@@ -250,9 +250,14 @@ export const FactorySchema = z.object({
 })
 export type Factory = z.infer<typeof FactorySchema>
 
+/** The `format` tag written into workflow exports and project flow files. */
+export const WORKFLOW_FORMAT = 'forgeloop.workflow'
+/** The tag written before the app was renamed (up to 0.3.x). Still imported, never written (ADR-0026). */
+export const LEGACY_WORKFLOW_FORMAT = 'ai-factory.workflow'
+
 /** Export / import envelope. Provider secrets and project paths are never exported. */
 export const FactoryExportSchema = z.object({
-  format: z.literal('ai-factory.workflow'),
+  format: z.enum([WORKFLOW_FORMAT, LEGACY_WORKFLOW_FORMAT]),
   schemaVersion: z.number().int().min(1),
   exportedAt: z.number(),
   factory: FactorySchema
@@ -603,7 +608,7 @@ export interface WorkOrigin {
 export type PublishTarget =
   /** A comment on a GitHub issue or pull request. */
   | { kind: 'github-comment'; repo: string; number: number }
-  /** The AI Factory section of a pull request's description (and nothing else in it). Goes through preview and digest like every target. */
+  /** The app's own section of a pull request's description (and nothing else in it). Goes through preview and digest like every target. */
   | { kind: 'github-pr-description'; repo: string; number: number }
   /** A new page in Notion under `parentPageId` (default: the one in settings). */
   | { kind: 'notion-page'; parentPageId?: string }

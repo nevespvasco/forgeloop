@@ -7,7 +7,7 @@ import type { Plugin } from 'vite'
  */
 export function relaxDevCsp(): Plugin {
   return {
-    name: 'ai-factory:relax-dev-csp',
+    name: 'forgeloop:relax-dev-csp',
     apply: 'serve',
     transformIndexHtml: (html) =>
       html.replace(

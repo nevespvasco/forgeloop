@@ -164,7 +164,7 @@ function TemplateCard({ template, onChanged }: { template: FactoryTemplate; onCh
 }
 
 export function TemplatesPage() {
-  useDocumentTitle('Templates · AI Factory')
+  useDocumentTitle('Templates · Forgeloop')
   const { data, error, loading, reload } = useAsync(() => api.templates.list(), [])
   const mine = (data ?? []).filter((t) => t.custom)
   const shipped = (data ?? []).filter((t) => !t.custom)

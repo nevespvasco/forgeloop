@@ -1,6 +1,6 @@
 # Architecture decision records
 
-Short records of decisions that shaped AI Factory, with the reasons, so they are not re-argued by accident.
+Short records of decisions that shaped Forgeloop, with the reasons, so they are not re-argued by accident.
 Format: Status · Context · Decision · Consequences · Alternatives considered. See [template.md](template.md).
 
 To change a decision, write a new ADR that supersedes the old one (set the old one's status to
@@ -33,4 +33,5 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0023](0023-the-ai-section-of-a-pull-request-description.md) | The AI section of a pull request description: marked, previewed, human text untouched | Accepted |
 | [0024](0024-project-folder-first.md) | The project folder is chosen first: a first step for new factories, Context before Design | Accepted |
 | [0025](0025-model-strategy-per-step-kind.md) | Model strategy: provider and model per step kind, one pure resolver, a recommended preset the user applies | Accepted |
+| [0026](0026-renaming-the-app-to-forgeloop.md) | Renaming the app to Forgeloop: write the new name, keep reading the old one, copy the data folder | Accepted |
 | [0027](0027-custom-templates-from-factories.md) | Custom templates: saved from a factory, never carrying trust, schedule, budget or project | Accepted |

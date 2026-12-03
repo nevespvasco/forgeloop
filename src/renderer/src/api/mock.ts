@@ -6,6 +6,7 @@ import {
   ProviderConfigSchema,
   SCHEMA_VERSION,
   SettingsSchema,
+  WORKFLOW_FORMAT,
   WorkItemRefSchema,
   formatUsd,
   newId,
@@ -213,7 +214,7 @@ export function createMockApi(): FactoryApi {
     }
     const envelope = FactoryExportSchema.safeParse(raw)
     const parsed = envelope.success ? { success: true as const, data: envelope.data.factory } : FactorySchema.safeParse(raw)
-    if (!parsed.success) throw new Error(`This is not a valid AI Factory workflow: ${parsed.error.issues[0]?.message ?? 'unknown format'}`)
+    if (!parsed.success) throw new Error(`This is not a valid Forgeloop workflow: ${parsed.error.issues[0]?.message ?? 'unknown format'}`)
     const now = Date.now()
     const { projectPath: _dropped, ...context } = parsed.data.context
     // Like the real importer: a freshly imported factory never trusts commands and never runs on a schedule.
@@ -264,7 +265,7 @@ export function createMockApi(): FactoryApi {
       backend === 'os-keychain'
         ? { id: 'secrets', label: 'Secret storage', status: 'ok', detail: 'API keys are encrypted with the OS keychain.' }
         : backend === 'basic-text'
-          ? { id: 'secrets', label: 'Secret storage', status: 'warn', detail: 'No keyring was found, so API keys are only lightly obfuscated on disk.', fix: 'Install and unlock gnome-keyring or kwallet, then restart AI Factory.' }
+          ? { id: 'secrets', label: 'Secret storage', status: 'warn', detail: 'No keyring was found, so API keys are only lightly obfuscated on disk.', fix: 'Install and unlock gnome-keyring or kwallet, then restart Forgeloop.' }
           : { id: 'secrets', label: 'Secret storage', status: 'fail', detail: 'Secure storage is unavailable, so API keys cannot be saved.', fix: 'Use a CLI provider (no key needed) or fix your OS keychain.' }
     ]
   }
@@ -343,11 +344,11 @@ export function createMockApi(): FactoryApi {
       requireIntegration('github')
       const current = `Adds a rate limiter to the public API.\n\nCloses #31.`
       const sha = '0123456789abcdef0123456789abcdef01234567'
-      const body = `${current}\n\n<!-- ai-factory:begin sha=${sha} -->\n${step.output.trim()}\n<!-- ai-factory:end -->`
+      const body = `${current}\n\n<!-- forgeloop:begin sha=${sha} -->\n${step.output.trim()}\n<!-- forgeloop:end -->`
       return {
         preview: {
           target,
-          destination: `${target.repo}#${target.number} · adds an AI Factory section of the description`,
+          destination: `${target.repo}#${target.number} · adds a Forgeloop section of the description`,
           title: `${target.repo}#${target.number} description`,
           body,
           bytes: new TextEncoder().encode(body).length,
@@ -375,7 +376,7 @@ export function createMockApi(): FactoryApi {
       }
       url = `https://www.notion.so/${newId('page').replace(/\W/g, '')}`
     }
-    const full = `${step.output.trim()}\n\n— Sent from AI Factory (run ${run.id})`
+    const full = `${step.output.trim()}\n\n— Sent from Forgeloop (run ${run.id})`
     const truncated = full.length > limit
     const body = truncated ? full.slice(0, limit) : full
     return {
@@ -415,7 +416,7 @@ export function createMockApi(): FactoryApi {
 
   const api: FactoryApi = {
     app: {
-      info: () => latency({ version: '0.1.0 (mock)', platform: 'linux', secretBackend: secretBackend(), dataDir: '/home/dev/.config/ai-factory' }),
+      info: () => latency({ version: '0.1.0 (mock)', platform: 'linux', secretBackend: secretBackend(), dataDir: '/home/dev/.config/Forgeloop' }),
       doctor: () => latency(doctor(), 450)
     },
 
@@ -470,7 +471,7 @@ export function createMockApi(): FactoryApi {
         const { projectPath: _omitted, ...safeContext } = context
         return latency(
           JSON.stringify(
-            { format: 'ai-factory.workflow', schemaVersion: SCHEMA_VERSION, exportedAt: Date.now(), factory: { ...rest, context: safeContext } },
+            { format: WORKFLOW_FORMAT, schemaVersion: SCHEMA_VERSION, exportedAt: Date.now(), factory: { ...rest, context: safeContext } },
             null,
             2
           )
@@ -512,7 +513,7 @@ export function createMockApi(): FactoryApi {
           createdAt: now,
           updatedAt: now
         })
-        return latency(importFactory(JSON.stringify({ format: 'ai-factory.workflow', schemaVersion: SCHEMA_VERSION, exportedAt: now, factory })), 200)
+        return latency(importFactory(JSON.stringify({ format: WORKFLOW_FORMAT, schemaVersion: SCHEMA_VERSION, exportedAt: now, factory })), 200)
       }
     },
 

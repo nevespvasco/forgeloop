@@ -124,7 +124,7 @@ export function GeneralSection() {
           checked={settings.schedulerEnabled}
           onChange={(schedulerEnabled) => void saveSettings({ schedulerEnabled })}
           label="Run scheduled factories"
-          description="Master switch for every factory schedule. Scheduled runs only fire while AI Factory is open, and command steps still need trusted commands or wait for your approval."
+          description="Master switch for every factory schedule. Scheduled runs only fire while Forgeloop is open, and command steps still need trusted commands or wait for your approval."
         />
       </section>
     </div>

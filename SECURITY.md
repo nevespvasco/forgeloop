@@ -8,7 +8,7 @@ You should get an acknowledgement within a few days.
 
 ## Threat model in short
 
-AI Factory runs on a developer's machine with that user's privileges. It treats **model output, imported factory
+Forgeloop runs on a developer's machine with that user's privileges. It treats **model output, imported factory
 files, project contents and everything coming from the renderer as untrusted**.
 
 | Risk | Mitigation |

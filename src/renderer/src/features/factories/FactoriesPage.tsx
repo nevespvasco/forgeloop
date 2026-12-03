@@ -54,7 +54,7 @@ function OnboardingCard() {
         <h2 id="onboarding-title">Finish setting up</h2>
         <p>
           Factories need a model to run, and none is ready yet. Add an API key for Claude or an OpenAI-compatible service, or point
-          AI Factory at a CLI tool such as <code>claude</code>. The setup checklist shows what is missing and how to fix it.
+          Forgeloop at a CLI tool such as <code>claude</code>. The setup checklist shows what is missing and how to fix it.
         </p>
       </div>
       <Button variant="primary" onClick={() => navigate({ page: 'settings', section: 'setup' })}>Open setup checklist</Button>
@@ -145,7 +145,7 @@ function FactoryCard({ factory, lastRun, schedule }: { factory: Factory; lastRun
 }
 
 export function FactoriesPage() {
-  useDocumentTitle('Factories · AI Factory')
+  useDocumentTitle('Factories · Forgeloop')
   const { data: factories, state, error } = useCatalog((s) => s.factories)
   const providers = useCatalog((s) => s.providers)
   const loadFactories = useCatalog((s) => s.loadFactories)

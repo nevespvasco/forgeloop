@@ -360,7 +360,7 @@ export class GithubClient {
 
     if (pullRaw !== undefined) {
       const pull = Pull.safeParse(pullRaw)
-      if (!pull.success) throw new AppError('GitHub returned a pull request in a shape AI Factory does not understand.', 'bad-request')
+      if (!pull.success) throw new AppError('GitHub returned a pull request in a shape Forgeloop does not understand.', 'bad-request')
       const p = pull.data
       const url = safeUrl(p.html_url)
       if (!url) throw new AppError('GitHub returned an invalid link for this pull request.', 'bad-request')
@@ -403,7 +403,7 @@ export class GithubClient {
     }
 
     const issue = Issue.safeParse(issueRaw)
-    if (!issue.success) throw new AppError('GitHub returned an issue in a shape AI Factory does not understand.', 'bad-request')
+    if (!issue.success) throw new AppError('GitHub returned an issue in a shape Forgeloop does not understand.', 'bad-request')
     const i = issue.data
     const url = safeUrl(i.html_url)
     if (!url) throw new AppError('GitHub returned an invalid link for this issue.', 'bad-request')
@@ -477,7 +477,7 @@ export class GithubClient {
       if (!prRes.ok) throw http.failure(prRes)
       const body = PullState.safeParse(safeJson(prRes.text))
       if (!body.success || !HeadShaSchema.safeParse(body.data.head.sha).success)
-        throw new AppError('GitHub returned a pull request in a shape AI Factory does not understand.', 'bad-request')
+        throw new AppError('GitHub returned a pull request in a shape Forgeloop does not understand.', 'bad-request')
       pull = body.data
     }
     const sha = pull?.head.sha ?? (cached as PrStatus).headSha
@@ -533,7 +533,7 @@ export class GithubClient {
     const { http } = await this.http()
     const parsed = PullState.safeParse(await http.json({ path: `${this.repoPath(ref.repo)}/pulls/${ref.number}` }))
     if (!parsed.success || !HeadShaSchema.safeParse(parsed.data.head.sha).success)
-      throw new AppError('GitHub returned a pull request in a shape AI Factory does not understand.', 'bad-request')
+      throw new AppError('GitHub returned a pull request in a shape Forgeloop does not understand.', 'bad-request')
     const p = parsed.data
     return { body: p.body ?? '', headSha: p.head.sha, state: p.merged ? 'merged' : p.state === 'closed' ? 'closed' : 'open' }
   }
@@ -569,7 +569,7 @@ export class GithubClient {
           const location = first.headers.get('location')
           const target = location ? new URL(location, apiOrigin) : null
           if (!target || !allowed(target, apiOrigin) || (target.protocol !== 'https:' && apiOrigin.protocol !== 'http:'))
-            throw new AppError('GitHub sent the log to a host AI Factory does not download from.', 'invalid')
+            throw new AppError('GitHub sent the log to a host Forgeloop does not download from.', 'invalid')
           const storage = new ApiHttp({ base: target.origin, service: 'GitHub', fetch: this.deps.fetch, headers: async () => ({}) })
           const blob = await storage.send({
             path: `${target.pathname}${target.search}`,

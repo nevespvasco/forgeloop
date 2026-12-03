@@ -286,9 +286,9 @@ describe('the pull request description', () => {
     const request = { runId, target: { kind: 'github-pr-description', repo: 'acme/api', number: 7 } } as const
     const preview = await h.api.integrations.previewPublish(request)
     expect(preview.body.startsWith('Fixes the flaky login.\n\nSee the ticket.')).toBe(true)
-    expect(preview.body).toContain(`<!-- ai-factory:begin sha=${sha('a')} -->`)
+    expect(preview.body).toContain(`<!-- forgeloop:begin sha=${sha('a')} -->`)
     expect(preview.body).toContain('## Summary\nRate limiting for login.')
-    expect(preview.destination).toMatch(/adds an AI Factory section/)
+    expect(preview.destination).toMatch(/adds a Forgeloop section/)
 
     const before = gh.requests().filter((r) => r.method === 'PATCH').length
     await expect(h.api.integrations.publish(request, 'not-the-digest')).rejects.toThrow(/changed since you previewed/)
@@ -302,8 +302,8 @@ describe('the pull request description', () => {
 
     // Second time: the section is replaced, the human text is untouched, no duplicate section appears.
     const again = await h.api.integrations.previewPublish(request)
-    expect(again.destination).toMatch(/replaces the AI Factory section/)
-    expect(again.body.match(/ai-factory:begin/g)).toHaveLength(1)
+    expect(again.destination).toMatch(/replaces the Forgeloop section/)
+    expect(again.body.match(/forgeloop:begin/g)).toHaveLength(1)
   })
 
   it('refuses to overwrite a description a person edited after the preview', async () => {
@@ -315,7 +315,7 @@ describe('the pull request description', () => {
     gh.state.body += '\n\nEdit made by a person in the meantime.'
     await expect(h.api.integrations.publish(request, preview.digest)).rejects.toThrow(/changed since you previewed/)
     expect(gh.state.body).toContain('Edit made by a person in the meantime.')
-    expect(gh.state.body).not.toContain('ai-factory')
+    expect(gh.state.body).not.toContain('forgeloop:')
   })
 
   it('marks the description out of date when new commits land, and says which commit the text describes', async () => {
@@ -335,6 +335,22 @@ describe('the pull request description', () => {
     const stale = await h.api.integrations.previewPublish(request)
     expect(stale.destination).toMatch(/written for aaaaaaa; the branch is now at bbbbbbb/)
     expect(stale.body).toContain(`sha=${sha('a')}`)
+  })
+
+  it('takes over a section written before the rename (ai-factory markers) on GitHub', async () => {
+    const old = `Fixes the flaky login.\n\n<!-- ai-factory:begin sha=${sha('a')} -->\nOld summary.\n<!-- ai-factory:end -->`
+    const { gh, h } = await setup({ ghBody: old })
+    expect((await h.api.integrations.refreshWatch(REF)).status).toMatchObject({ hasAiSection: true, descriptionSha: sha('a') })
+    const model = await fakeModel(() => 'New summary.')
+    const runId = await describeRun(h, model, '')
+    const request = { runId, target: { kind: 'github-pr-description', repo: 'acme/api', number: 7 } } as const
+    const preview = await h.api.integrations.previewPublish(request)
+    expect(preview.destination).toMatch(/replaces the Forgeloop section/)
+    await h.api.integrations.publish(request, preview.digest)
+    expect(gh.state.body.startsWith('Fixes the flaky login.\n\n<!-- forgeloop:begin')).toBe(true)
+    expect(gh.state.body).toContain('New summary.')
+    expect(gh.state.body).not.toContain('ai-factory')
+    expect(gh.state.body).not.toContain('Old summary.')
   })
 
   it('leaves a description with damaged markers alone and says why', async () => {

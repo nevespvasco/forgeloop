@@ -1,6 +1,6 @@
 # Architecture
 
-This document explains how AI Factory is built, why, and where to extend it.
+This document explains how Forgeloop is built, why, and where to extend it.
 
 ## 1. Stack and why
 
@@ -200,6 +200,9 @@ Most OpenAI-style services need no code at all: add a custom *OpenAI-compatible*
 * Encryption uses Electron `safeStorage`: macOS Keychain, Linux libsecret/kwallet. If Linux has no keyring,
   Electron falls back to a fixed key; the app detects that and Settings shows a clear warning.
 * Keys never cross to the renderer (it sees `hasSecret`), are never exported, and are never logged.
+* Electron names the keychain entry after `app.name` at startup. An install carried over from the app's old name
+  keeps its `AI Factory Safe Storage` entry (the main process holds the old name until `ready`), so its keys still
+  decrypt ([ADR-0026](adr/0026-renaming-the-app-to-forgeloop.md)).
 * CLI providers hold no secrets at all: they reuse the CLI's own login (e.g. a Claude subscription).
 
 ## 8. Project awareness and file safety
@@ -374,6 +377,12 @@ when a template is used (`scrubStepProviders`, shared with import).
 
 All writes are atomic (temp file + rename) and serialised per file. Records that fail validation are skipped
 rather than crashing the app.
+
+`<userData>` is `<appData>/Forgeloop` (`~/.config/Forgeloop`, `~/Library/Application Support/Forgeloop`), or the
+`--user-data-dir` given on the command line. On the first start after the rename, `core/store/user-data-migration.ts`
+copies `<appData>/AI Factory` into it (minus caches and lock files) and leaves the old folder alone. Workflow files,
+PR description markers and renderer preferences written under the old name are still read
+([ADR-0026](adr/0026-renaming-the-app-to-forgeloop.md)).
 
 ## 10. Why this fits a senior developer's day
 

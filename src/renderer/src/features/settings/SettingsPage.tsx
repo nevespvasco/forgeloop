@@ -13,7 +13,7 @@ import { SkillsSection } from './SkillsSection'
 import './settings.css'
 
 export function SettingsPage({ section = 'providers' }: { section?: SettingsSection }) {
-  useDocumentTitle('Settings · AI Factory')
+  useDocumentTitle('Settings · Forgeloop')
   const checks = useDoctor((s) => s.checks)
   const problems = summarizeChecks(checks).fail
   const sections: readonly TabItem<SettingsSection>[] = [

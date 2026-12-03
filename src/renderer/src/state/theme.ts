@@ -2,11 +2,12 @@ import { useEffect } from 'react'
 import type { Settings } from '@shared/domain'
 import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
+import { prefKey, readPref } from '@/lib/storageKeys'
 import { setThemeAnimated, trackThemeOrigin } from '@/lib/themeTransition'
 import { useCatalog } from './catalog'
 import { toast } from './toasts'
 
-const THEME_KEY = 'ai-factory.theme'
+const THEME = 'theme'
 
 type ThemePreference = Settings['theme']
 type ResolvedTheme = 'dark' | 'light'
@@ -24,7 +25,7 @@ export function resolveTheme(preference: ThemePreference): ResolvedTheme {
 /** Applies a cached preference before React mounts, avoiding a flash of the wrong theme. */
 export function applyCachedTheme(): void {
   try {
-    const cached = window.localStorage.getItem(THEME_KEY)
+    const cached = readPref(window.localStorage, THEME)
     if (cached === 'dark' || cached === 'light' || cached === 'system') {
       document.documentElement.dataset.theme = resolveTheme(cached)
     }
@@ -38,7 +39,7 @@ function apply(preference: ThemePreference, scale: number): void {
   applied = true
   document.documentElement.style.setProperty('--ui-scale', String(scale))
   try {
-    window.localStorage.setItem(THEME_KEY, preference)
+    window.localStorage.setItem(prefKey(THEME), preference)
   } catch {
     /* cache is optional */
   }

@@ -93,7 +93,7 @@ function TokenField({ kind, status }: { kind: IntegrationKind; status: Integrati
   const remove = async (): Promise<void> => {
     const ok = await confirm({
       title: `Remove the ${label} token?`,
-      message: `${label} stops working in AI Factory until you add a token again. The token itself stays valid in ${label}; revoke it there if you no longer need it.`,
+      message: `${label} stops working in Forgeloop until you add a token again. The token itself stays valid in ${label}; revoke it there if you no longer need it.`,
       confirmLabel: 'Remove token',
       danger: true
     })
@@ -234,7 +234,7 @@ export function IntegrationsSection() {
         <Icon name="shield" size={16} />
         <div className="callout__body">
           <div className="callout__title">Your data stays here unless you send it</div>
-          Everything is off by default. When on, AI Factory talks only to the addresses below: to read items when you open the inbox or an item, and to write only after you confirm exactly what will be sent. Tokens are kept in your keychain and are never shown again.
+          Everything is off by default. When on, Forgeloop talks only to the addresses below: to read items when you open the inbox or an item, and to write only after you confirm exactly what will be sent. Tokens are kept in your keychain and are never shown again.
         </div>
       </div>
 
@@ -245,7 +245,7 @@ export function IntegrationsSection() {
         <div className="field">
           <span className="field__label">Sign in with</span>
           <Segmented<GithubSettings['auth']>
-            label="How AI Factory signs in to GitHub"
+            label="How Forgeloop signs in to GitHub"
             value={github.auth}
             options={[{ value: 'token', label: 'A token' }, { value: 'gh', label: 'GitHub CLI login' }]}
             onChange={(auth) => void setGithub({ auth })}

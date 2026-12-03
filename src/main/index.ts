@@ -6,12 +6,23 @@ import type { RunEvent } from '@shared/domain'
 import { createAppServices, type AppServices, type Host } from '@core/app-services'
 import { errorMessage } from '@core/errors'
 import type { Cipher } from '@core/store/secrets'
+import { APP_NAME, keychainNameFor, migrateUserData } from '@core/store/user-data-migration'
 import { buildMenu } from './menu'
 import { loadWindowState, trackWindowState } from './window-state'
 
 const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
-const APP_NAME = 'AI Factory'
-app.setName(APP_NAME)
+
+// The user data folder is named after the app. An explicit --user-data-dir (tests, power users) is used as given;
+// otherwise the folder from the app's previous name is carried over on the first start (ADR-0026).
+if (!app.commandLine.hasSwitch('user-data-dir')) {
+  const migration = migrateUserData(app.getPath('appData'))
+  if (migration.status === 'migrated') console.info(`Carried your data over to ${migration.userDataDir}.`)
+  if (migration.status === 'failed') console.warn(`Could not copy your data to the new folder (${migration.error}); using ${migration.userDataDir} for now.`)
+  app.setPath('userData', migration.userDataDir)
+}
+// Electron names the keychain entry that encrypts saved secrets after app.name as it starts up, before 'ready'.
+// A carried-over install keeps its old entry so its keys still decrypt; the visible name is set back on 'ready'.
+app.setName(keychainNameFor(app.getPath('userData')))
 
 // A second launch focuses the existing window instead of opening a competing data directory.
 if (!app.requestSingleInstanceLock()) {
@@ -153,6 +164,7 @@ app.on('second-instance', () => {
 })
 
 app.whenReady().then(async () => {
+  app.setName(APP_NAME)
   hardenSession()
   const host = createHost()
   await mkdir(host.dataDir, { recursive: true })

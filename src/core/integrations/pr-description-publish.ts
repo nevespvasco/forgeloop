@@ -42,7 +42,7 @@ export async function buildDescriptionPreview(args: {
   const fromThisPr = run.origin?.ref.source === 'github' && run.origin.ref.repo.toLowerCase() === ref.repo.toLowerCase() && run.origin.ref.number === ref.number
   const describedAtSha = (fromThisPr ? run.origin?.headSha : undefined) ?? current.headSha
 
-  const footer = `\n\n<sub>Written by AI Factory · run ${run.id} · commit ${describedAtSha.slice(0, 7)}</sub>`
+  const footer = `\n\n<sub>Written by Forgeloop · run ${run.id} · commit ${describedAtSha.slice(0, 7)}</sub>`
   let content = args.output.trim() + footer
   let truncated = false
   const build = (text: string) => {
@@ -66,7 +66,7 @@ export async function buildDescriptionPreview(args: {
   const behind = describedAtSha !== current.headSha
   return {
     target: { kind: 'github-pr-description', repo: ref.repo, number: ref.number },
-    destination: `${ref.repo}#${ref.number} · ${existing.kind === 'ok' ? 'replaces the AI Factory section' : 'adds an AI Factory section'} of the description${
+    destination: `${ref.repo}#${ref.number} · ${existing.kind === 'ok' ? 'replaces the Forgeloop section' : 'adds a Forgeloop section'} of the description${
       behind ? ` (written for ${describedAtSha.slice(0, 7)}; the branch is now at ${current.headSha.slice(0, 7)}, so it will be marked out of date)` : ''
     }`,
     title: `${ref.repo}#${ref.number} description`,

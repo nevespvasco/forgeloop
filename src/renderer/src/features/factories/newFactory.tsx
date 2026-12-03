@@ -148,7 +148,7 @@ function ImportTextDialog() {
           rows={14}
           spellCheck={false}
           value={json}
-          placeholder={'{ "format": "ai-factory.workflow", … }'}
+          placeholder={'{ "format": "forgeloop.workflow", … }'}
           onChange={(e) => setJson(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && json.trim()) {
@@ -166,7 +166,7 @@ function ImportTextDialog() {
 const HINTS: Record<string, string> = {
   template: 'Pick a ready-made workflow from the gallery',
   blank: 'Start from a single custom step',
-  file: 'Open a workflow exported from AI Factory',
+  file: 'Open a workflow exported from Forgeloop (or AI Factory)',
   text: 'Paste the JSON of an exported workflow',
   project: 'Pick a project folder and choose from the workflows committed in .factory/flows'
 }

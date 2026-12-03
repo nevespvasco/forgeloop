@@ -35,7 +35,7 @@ import { ApiHttp, validateApiUrl } from './net'
 const SECRET_KEY: Record<IntegrationKind, string> = { github: 'integration:github', notion: 'integration:notion' }
 const ITEM_CACHE_MS = 2 * 60_000
 const GITHUB_COMMENT_LIMIT = 60_000
-const FOOTER = (runId: string) => `\n\n---\n_Sent from AI Factory · run ${runId}_`
+const FOOTER = (runId: string) => `\n\n---\n_Sent from Forgeloop · run ${runId}_`
 
 export interface IntegrationDeps {
   settings(): Promise<Settings>
@@ -297,7 +297,7 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
           url = await github.setPrBody({ repo: t.repo, number: t.number }, preview.body)
           if (describedAtSha) await deps.onDescriptionPublished?.({ repo: t.repo, number: t.number }, describedAtSha).catch(() => undefined)
         }
-        else if (t.kind === 'notion-page') url = await notion.createPage(t.parentPageId as string, preview.title ?? 'AI Factory', preview.body)
+        else if (t.kind === 'notion-page') url = await notion.createPage(t.parentPageId as string, preview.title ?? 'Forgeloop', preview.body)
         else url = await notion.appendToPage(t.pageId, preview.body)
         await deps.appendEvent(request.runId, { type: 'integration.published', destination: preview.destination, ...(url ? { url } : {}), bytes: preview.bytes, path })
         return { destination: preview.destination, bytes: preview.bytes, ...(url ? { url } : {}) } satisfies PublishResult

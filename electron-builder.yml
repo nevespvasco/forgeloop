@@ -1,6 +1,6 @@
-appId: dev.aifactory.app
-productName: AI Factory
-copyright: Copyright © AI Factory contributors
+appId: dev.forgeloop.app
+productName: Forgeloop
+copyright: Copyright © Forgeloop contributors
 directories:
   output: release
   buildResources: build
@@ -15,11 +15,11 @@ linux:
     - deb
   category: Development
   # Matches package.json "desktopName" so docks/task switchers group the window with its launcher.
-  executableName: ai-factory
+  executableName: forgeloop
   desktop:
     entry:
-      StartupWMClass: ai-factory
-  maintainer: AI Factory contributors
+      StartupWMClass: forgeloop
+  maintainer: Forgeloop contributors
   synopsis: Plan, delegate and review AI-assisted development work
   icon: build/icon.png
 mac:

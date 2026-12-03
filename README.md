@@ -30,8 +30,9 @@ backend suits the task: your Claude API key, your Claude CLI subscription, an Op
 model. Approval gates and review ↔ refine loops keep a human in charge of every step that matters.
 
 > [!NOTE]
-> Forgeloop was previously called **AI Factory**. Some identifiers (the data folder, release file names, the
-> `ai-factory.workflow` export format and the `<!-- ai-factory:… -->` description markers) still use the old name.
+> Forgeloop was previously called **AI Factory**. Upgrading keeps everything: on the first start your data folder is
+> copied over (the old one is left in place), saved keys keep working, and workflow files and pull request descriptions
+> written under the old name are still read. Details in [ADR-0026](docs/adr/0026-renaming-the-app-to-forgeloop.md).
 
 ## ✦ The loop
 
@@ -314,7 +315,8 @@ app is closed, and only pull requests you follow are polled.
   credentials). Logs are treated as hostile: capped, secrets scrubbed, passed as data, never put into a command. Command
   steps keep their usual approval. The project folder of the fix workflow must be on the pull request's branch.
 * **Keep the description current.** The AI-written part of a description lives between
-  `<!-- ai-factory:begin sha=… -->` and `<!-- ai-factory:end -->`. When new commits land the panel says the section is out
+  `<!-- forgeloop:begin sha=… -->` and `<!-- forgeloop:end -->` (sections with the older `ai-factory:` markers are
+  recognised and rewritten). When new commits land the panel says the section is out
   of date; **Draft a new one** runs the *Refresh the PR description* workflow, then **Send to… → Update the AI section**
   shows the whole resulting description first. Only the marked section is edited; what people wrote is never changed, and
   if someone edits the description after your preview, the update is refused.
