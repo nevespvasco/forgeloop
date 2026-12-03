@@ -33,6 +33,15 @@ notarized build, add these repository secrets; `electron-builder` picks them up 
 With `CSC_LINK` absent the workflow keeps producing unsigned artifacts. Hardened runtime is already enabled in
 `electron-builder.yml`. The first signed release should be tested on a clean Mac before it is published.
 
+## Website
+
+The website (separate repository `forgeloop-site`) reads the releases and `CHANGELOG.md` from this repository when it
+is built, and refreshes the latest release in the visitor's browser. After the packages are attached, the `website`
+job in `release.yml` asks Vercel to rebuild it by calling the deploy hook in the `VERCEL_DEPLOY_HOOK` repository secret
+([#81](https://github.com/nevespvasco/forgeloop/issues/81)). Without the secret the job does nothing. To set it up,
+create a deploy hook for `main` in the site's Vercel project (Settings → Git → Deploy Hooks) and store its URL as
+that secret.
+
 ## Auto-update
 
 Not implemented. Users update by downloading the new release. Adding `electron-updater` requires signed macOS

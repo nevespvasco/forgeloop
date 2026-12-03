@@ -67,3 +67,22 @@ jobs:
             release/*.deb
             release/*.dmg
             release/*.zip
+
+  # Rebuild the website so its changelog and "What's new" show this release (#81). It reads the release and
+  # CHANGELOG.md from this repository when it builds; this only asks for that build. The hook URL is a secret and
+  # the request carries no data. Without the secret the step does nothing.
+  website:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Trigger the website deploy hook
+        env:
+          VERCEL_DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$VERCEL_DEPLOY_HOOK" ]; then
+            echo "VERCEL_DEPLOY_HOOK is not set: skipping the website rebuild."
+            exit 0
+          fi
+          curl -fsS --retry 3 --max-time 30 -X POST "$VERCEL_DEPLOY_HOOK" -o /dev/null
+          echo "Website rebuild requested."
