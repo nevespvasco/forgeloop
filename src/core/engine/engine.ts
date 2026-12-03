@@ -5,6 +5,8 @@ import {
   priceFor,
   type Condition,
   type Factory,
+  type KindModels,
+  type ModelSourceInfo,
   type Price,
   type Run,
   type RunEvent,
@@ -27,8 +29,21 @@ export interface ResolvedProvider {
   providerId: string
   providerName: string
   model?: string
+  /** Which layer of the model strategy chose the provider and the model. */
+  source?: ModelSourceInfo
   /** USD per million tokens by model id (`*` = any model). Absent = unpriced, so no cost is computed. */
   pricing?: Record<string, Price>
+}
+
+/** What the engine asks for when a model step starts. `providerId` / `model` are the step's own override. */
+export interface ModelSelector {
+  providerId?: string
+  model?: string
+  kind?: Step['kind']
+  /** Run-level override. */
+  override?: { providerId?: string; model?: string }
+  /** The app-level mapping frozen on the run; `null` = the run has none. */
+  kindModels?: KindModels | null
 }
 
 export type EngineEvent =
@@ -42,7 +57,7 @@ export type EngineEvent =
 
 /** Everything the engine needs from the outside world. */
 export interface EngineHost {
-  resolveProvider(selector: { providerId?: string; model?: string }, factory: Factory): Promise<ResolvedProvider>
+  resolveProvider(selector: ModelSelector, factory: Factory): Promise<ResolvedProvider>
   /** The `{{files}}` block. Called lazily, at most once per run. */
   buildFiles(factory: Factory): Promise<string>
   /** The `{{diff}}` block (capped working-tree diff; empty when there is no repository). Lazy, at most once per run. */
@@ -398,7 +413,13 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       if (!isCommand) {
         try {
           resolved = await host.resolveProvider(
-            { providerId: step.providerId ?? options.override?.providerId, model: step.model ?? (step.providerId ? undefined : options.override?.model) },
+            {
+              providerId: step.providerId,
+              model: step.model,
+              kind: step.kind,
+              ...(options.override ? { override: options.override } : {}),
+              kindModels: run.kindModels ?? null
+            },
             factory
           )
         } catch (e) {
@@ -407,6 +428,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
         stepRun.providerId = resolved.providerId
         stepRun.providerName = resolved.providerName
         stepRun.model = resolved.model
+        if (resolved.source) stepRun.modelSource = resolved.source
       }
 
       await emit({ type: 'step.started', step: { ...stepRun } })
@@ -725,7 +747,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
 export function createRun(
   factory: Factory,
   input: string,
-  extra: { trigger?: RunTrigger; resumedFrom?: string; origin?: WorkOrigin; requestId?: string } = {}
+  extra: { trigger?: RunTrigger; resumedFrom?: string; origin?: WorkOrigin; requestId?: string; kindModels?: KindModels } = {}
 ): Run {
   return {
     id: newId('run'),
@@ -740,7 +762,8 @@ export function createRun(
     ...(extra.trigger ? { trigger: extra.trigger } : {}),
     ...(extra.resumedFrom ? { resumedFrom: extra.resumedFrom } : {}),
     ...(extra.origin ? { origin: extra.origin } : {}),
-    ...(extra.requestId ? { requestId: extra.requestId } : {})
+    ...(extra.requestId ? { requestId: extra.requestId } : {}),
+    ...(extra.kindModels && Object.keys(extra.kindModels).length ? { kindModels: structuredClone(extra.kindModels) } : {})
   }
 }
 

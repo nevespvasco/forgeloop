@@ -97,6 +97,26 @@ export const StepKindSchema = z.enum([
 ])
 export type StepKind = z.infer<typeof StepKindSchema>
 
+/** Step kinds that call a model, and so can be mapped to a provider and model by a model strategy. */
+export const MODEL_STEP_KINDS = ['plan', 'generate', 'review', 'refine', 'test', 'document', 'custom'] as const satisfies readonly StepKind[]
+export const ModelStepKindSchema = z.enum(MODEL_STEP_KINDS)
+export type ModelStepKind = z.infer<typeof ModelStepKindSchema>
+
+/** A provider and/or model picked for something. A model without a provider keeps the provider chosen further down. */
+export const ModelChoiceSchema = z.object({
+  providerId: z.string().min(1).max(200).optional(),
+  model: z.string().min(1).max(200).optional()
+})
+export type ModelChoice = z.infer<typeof ModelChoiceSchema>
+
+/** Model strategy: which provider / model each kind of model step uses. Kinds left out use the default. */
+export const KindModelsSchema = z.partialRecord(ModelStepKindSchema, ModelChoiceSchema)
+export type KindModels = z.infer<typeof KindModelsSchema>
+
+/** `single`: every step uses the factory (or app) default unless it overrides. `by-kind`: kind mappings apply. Unset = `by-kind`. */
+export const ModelStrategySchema = z.enum(['single', 'by-kind'])
+export type ModelStrategy = z.infer<typeof ModelStrategySchema>
+
 /** Human-in-the-loop gate: pause before running, or after producing output (to approve/edit it). */
 export const GateSchema = z.enum(['none', 'before', 'after'])
 export type Gate = z.infer<typeof GateSchema>
@@ -202,6 +222,10 @@ export const FactorySchema = z.object({
   /** Default provider for steps without an override. */
   providerId: z.string().optional(),
   model: z.string().optional(),
+  /** Whether step kinds pick their own provider / model (see `resolveStepModel`). Unset behaves as `by-kind`. */
+  modelStrategy: ModelStrategySchema.optional(),
+  /** This factory's provider / model per step kind; wins over the app's mapping in Settings. */
+  kindModels: KindModelsSchema.optional(),
   context: ContextConfigSchema.default({
     include: [],
     exclude: [],
@@ -270,6 +294,18 @@ export type StepRunStatus =
   | 'skipped'
   | 'cancelled'
 
+/** Where a step's provider / model came from. Most specific first. */
+export type ModelLayer = 'step' | 'run' | 'factory-kind' | 'app-kind' | 'factory' | 'app' | 'auto'
+
+export interface ModelSourceInfo {
+  /** The layer that picked the provider. */
+  provider: ModelLayer
+  /** The layer that picked the model, or `provider-default` when the provider's own default applies. */
+  model: ModelLayer | 'provider-default'
+  /** Kind mappings that were skipped (provider missing or disabled), in words. */
+  notes?: string[]
+}
+
 export interface Usage {
   inputTokens: number
   outputTokens: number
@@ -290,6 +326,8 @@ export interface StepRun {
   providerId?: string
   providerName?: string
   model?: string
+  /** Model steps: which layer chose the provider and the model (step override, kind mapping, default…). */
+  modelSource?: ModelSourceInfo
   /** The fully rendered prompt actually sent (audit trail). */
   prompt?: string
   output: string
@@ -331,6 +369,11 @@ export interface Run {
   origin?: WorkOrigin
   /** Caller-chosen idempotency key: starting twice with the same key returns the first run. */
   requestId?: string
+  /**
+   * The app-level model strategy (Settings) frozen when the run started, so a resume or re-run resolves models the same
+   * way. The factory's own mapping is in the frozen `factory`. Absent = no app mapping.
+   */
+  kindModels?: KindModels
 }
 
 export type RunSummary = Pick<
@@ -568,6 +611,8 @@ export const SettingsSchema = z.object({
   theme: z.enum(['dark', 'light', 'system']).default('dark'),
   /** Provider used when a factory has none. */
   defaultProviderId: z.string().optional(),
+  /** App-wide model strategy: provider / model per step kind. Applies to every factory whose strategy is not `single`. */
+  kindModels: KindModelsSchema.optional(),
   /** Max characters of memory injected into prompts. */
   memoryBudgetChars: z.number().int().min(0).max(100_000).default(8_000),
   /** Runs kept in history (oldest pruned). 0 = unlimited. */

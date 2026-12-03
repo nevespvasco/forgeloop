@@ -17,10 +17,13 @@ interface Props {
   /** Provider whose models are suggested while no provider is chosen. */
   fallbackProviderId?: string
   compact?: boolean
+  /** Prefix for the field labels ("Plan provider"); with `hideLabels` they are read by screen readers only. */
+  labelPrefix?: string
+  hideLabels?: boolean
 }
 
 /** Provider dropdown plus a model combobox seeded with the provider's suggested models. */
-export function ProviderModelPicker({ value, onChange, inheritLabel, fallbackProviderId, compact }: Props) {
+export function ProviderModelPicker({ value, onChange, inheritLabel, fallbackProviderId, compact, labelPrefix, hideLabels }: Props) {
   const providers = useCatalog((s) => s.providers.data)
   const settings = useCatalog((s) => s.settings.data)
   const providerId = useId()
@@ -30,11 +33,13 @@ export function ProviderModelPicker({ value, onChange, inheritLabel, fallbackPro
     (p) => p.id === (value.providerId ?? fallbackProviderId ?? settings?.defaultProviderId)
   )
   const selectable = providers.filter((p) => p.enabled || p.id === value.providerId)
+  const labelClass = hideLabels ? 'sr-only' : 'field__label'
+  const label = (text: string): string => (labelPrefix ? `${labelPrefix} ${text.toLowerCase()}` : text)
 
   return (
     <div className={`provider-picker${compact ? ' provider-picker--compact' : ''}`}>
       <div className="field">
-        <label className="field__label" htmlFor={providerId}>Provider</label>
+        <label className={labelClass} htmlFor={providerId}>{label('Provider')}</label>
         <Select
           id={providerId}
           value={value.providerId ?? ''}
@@ -50,7 +55,7 @@ export function ProviderModelPicker({ value, onChange, inheritLabel, fallbackPro
         </Select>
       </div>
       <div className="field">
-        <label className="field__label" htmlFor={modelId}>Model</label>
+        <label className={labelClass} htmlFor={modelId}>{label('Model')}</label>
         <Combobox
           id={modelId}
           value={value.model ?? ''}

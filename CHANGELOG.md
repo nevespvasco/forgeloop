@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Model strategy** ([#47](https://github.com/nevespvasco/ai-factory/issues/47), [ADR-0025](docs/adr/0025-model-strategy-per-step-kind.md)):
+  a provider and model per step kind, app-wide (Settings → Models) and per factory (Design tab → Model strategy:
+  *Single model* or *By step kind*). **Apply recommended…** suggests a strong model to plan and review, a balanced one to
+  generate, refine and test and a fast one for docs, from the providers you have enabled, and applies it only after you
+  confirm. The Design tab shows which provider · model every step will use and why; runs freeze the mapping and record
+  the provider, model and reason per step.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added

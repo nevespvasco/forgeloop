@@ -14,12 +14,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 let modelCalls = 0
 const systems = []
+const modelsAsked = []
 const model = createServer((req, res) => {
   modelCalls++
   let body = ''
   req.on('data', (c) => (body += c))
   req.on('end', () => {
-    const messages = JSON.parse(body).messages
+    const parsed = JSON.parse(body)
+    const messages = parsed.messages
+    modelsAsked.push(parsed.model)
     systems.push(messages.find((m) => m.role === 'system')?.content ?? '')
     const last = messages.at(-1).content
     const text = last.includes('Write a pull request') ? 'PR: adds greeting' : '```ts file=src/greet.ts\nexport const greet = () => "hi"\n```'
@@ -226,6 +229,40 @@ try {
   const imported = await api('factories.importFromText', exported)
   if (imported.trustCommands || imported.schedule?.enabled) throw new Error('import kept trust or schedule')
   log('scheduler, doctor and safe import ok')
+
+  // 6f2. Model strategy: Settings maps a step kind, the factory can override it or opt out, runs record what they used.
+  await api('settings.set', { kindModels: { plan: { providerId: 'ollama', model: 'e2e-strong' }, document: { providerId: 'missing-provider' } } })
+  const strategic = await saveFactory('E2E strategy', [{ ...llm('pl', 'Plan {{input}}'), kind: 'plan' }, llm('gen', 'Make code'), { ...llm('doc', 'Docs'), kind: 'document' }])
+  const askedBefore = modelsAsked.length
+  const stratRun = await finish((await api('runs.start', { factoryId: strategic.id, input: 's' })).runId)
+  const usedModels = stratRun.stepRuns.map((s) => `${s.path}:${s.providerId}/${s.model}/${s.modelSource?.provider}/${s.modelSource?.model}`)
+  if (stratRun.status !== 'succeeded' || usedModels.join(',') !== 'pl:ollama/e2e-strong/app-kind/app-kind,gen:ollama/fake/factory/provider-default,doc:ollama/fake/factory/provider-default')
+    throw new Error(`strategy run: ${stratRun.status} ${stratRun.error ?? ''} ${usedModels.join(',')}`)
+  if (modelsAsked[askedBefore] !== 'e2e-strong') throw new Error(`the model server was asked for ${modelsAsked[askedBefore]}`)
+  if (stratRun.kindModels?.plan?.model !== 'e2e-strong') throw new Error('the run did not freeze the app mapping')
+  if (!stratRun.stepRuns[2]?.modelSource?.notes?.[0]?.includes('no longer exists')) throw new Error('a stale mapping was not reported')
+  await api('factories.save', { ...(await api('factories.get', strategic.id)), kindModels: { generate: { model: 'e2e-balanced' } } })
+  const byFactory = await finish((await api('runs.start', { factoryId: strategic.id, input: 's' })).runId)
+  if (byFactory.stepRuns[1]?.model !== 'e2e-balanced' || byFactory.stepRuns[1]?.modelSource?.model !== 'factory-kind') throw new Error(`factory kind mapping: ${JSON.stringify(byFactory.stepRuns[1])}`)
+  await api('factories.save', { ...(await api('factories.get', strategic.id)), modelStrategy: 'single' })
+  const single = await finish((await api('runs.start', { factoryId: strategic.id, input: 's' })).runId)
+  if (single.stepRuns.some((s) => s.model !== 'fake')) throw new Error(`single strategy: ${single.stepRuns.map((s) => s.model).join(',')}`)
+  const runEvents = await api('runs.events', stratRun.id)
+  const startedPlan = runEvents.find((e) => e.type === 'step.started' && e.step.path === 'pl')
+  if (startedPlan?.step.modelSource?.provider !== 'app-kind') throw new Error('the audit trail misses the model source')
+  // The UI: Settings → Models lists the mapping, the Design tab says which model each step uses and why.
+  await page.reload() // the catalog read settings at start-up; the mapping above was set through the API
+  await page.waitForLoadState('domcontentloaded')
+  await page.evaluate(() => (location.hash = '#/settings/models'))
+  await page.getByText('Model per step kind').first().waitFor({ timeout: 5000 })
+  await shot('09b-models')
+  await api('factories.save', { ...(await api('factories.get', strategic.id)), modelStrategy: undefined })
+  await page.evaluate((id) => (location.hash = `#/factory/${id}/design`), strategic.id)
+  await page.getByText('What each step will use').first().waitFor({ timeout: 5000 })
+  await page.getByText('Ollama) · e2e-strong').first().waitFor({ timeout: 5000 })
+  await api('settings.set', { kindModels: undefined })
+  await api('factories.delete', strategic.id) // keeps the sidebar's recent list as the later steps expect
+  log('model strategy: Settings and factory kind mappings, single model, frozen on the run, shown in the UI')
 
   // 6g. The new UI surfaces render against the real bridge without console errors.
   await page.reload()

@@ -6,6 +6,7 @@ import { ProviderModelPicker } from '@/components/ProviderModelPicker'
 import { pluralize } from '@/lib/format'
 import { countCommandSteps, countLeafSteps } from '@/lib/steps'
 import { BreakdownDialog } from './BreakdownDialog'
+import { ModelStrategyCard } from '@/features/models/ModelStrategyCard'
 import { FactorySettings } from './FactorySettings'
 import { FactorySkills } from './FactorySkills'
 import { SkillScopeContext } from '@/features/skills/SkillScope'
@@ -86,6 +87,7 @@ export function DesignTab({ draft }: { draft: FactoryDraft }) {
           </div>
         </section>
 
+        <ModelStrategyCard factory={factory} update={update} />
         <FactorySettings draft={draft} />
         <FactorySkills draft={draft} />
 

@@ -118,6 +118,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     buildItem: (origin) => integrations.itemText(origin),
     resolveOrigin: async (ref) => (await integrations.resolveOrigin(ref)).origin,
     dailyBudgetUsd: async () => (await settings.get()).dailyBudgetUsd,
+    appKindModels: async () => (await settings.get()).kindModels,
     resolveSkills: (factory, names) => skills.resolveForRun(factory, names),
     runCommand,
     buildMemory: async (factory) =>

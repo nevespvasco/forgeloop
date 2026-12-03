@@ -1,5 +1,5 @@
 import type { ApprovalDecision, StartRunOptions } from '@shared/api'
-import type { Factory, Run, RunEvent, RunSummary, RunTrigger, StepRun, WorkOrigin } from '@shared/domain'
+import type { Factory, KindModels, Run, RunEvent, RunSummary, RunTrigger, StepRun, WorkOrigin } from '@shared/domain'
 import { AppError } from '../errors'
 import type { DistributiveOmit } from '../store/stores'
 import { RunStore } from '../store/stores'
@@ -14,6 +14,8 @@ export interface RunManagerDeps {
   buildItem: EngineHost['buildItem']
   /** Fetches the GitHub / Notion item a new run is about (validates the ref, checks the integration is on). */
   resolveOrigin(ref: NonNullable<StartRunOptions['origin']>): Promise<WorkOrigin>
+  /** The app-level model strategy (Settings → kind mappings), frozen on every new run. */
+  appKindModels?(): Promise<KindModels | undefined>
   /** The daily budget in USD, if one is set. */
   dailyBudgetUsd(): Promise<number | undefined>
   runCommand: EngineHost['runCommand']
@@ -84,7 +86,8 @@ export class RunManager {
     if (!options.input.trim()) throw new AppError('Describe the task before running.', 'invalid')
     await this.assertWithinDailyBudget()
     const origin = options.origin ? await this.deps.resolveOrigin(options.origin) : undefined
-    return this.launch(factory, options.input, { providerId: options.providerId, model: options.model }, { trigger, origin, requestId })
+    const kindModels = await this.deps.appKindModels?.()
+    return this.launch(factory, options.input, { providerId: options.providerId, model: options.model }, { trigger, origin, requestId, kindModels })
   }
 
   /** Refuses new runs once today's estimated spend (local midnight until now) has reached the daily budget. */
@@ -107,7 +110,7 @@ export class RunManager {
     const previous = await this.deps.runs.get(runId)
     if (!previous) throw new AppError('Run not found.', 'not-found')
     await this.assertWithinDailyBudget()
-    return this.launch(previous.factory, previous.input, {}, { trigger: 'rerun', origin: previous.origin })
+    return this.launch(previous.factory, previous.input, {}, { trigger: 'rerun', origin: previous.origin, kindModels: previous.kindModels })
   }
 
   /**
@@ -121,16 +124,22 @@ export class RunManager {
     if (this.active.has(runId) || (previous.status !== 'failed' && previous.status !== 'cancelled'))
       throw new AppError('Only a failed or cancelled run can be resumed.', 'invalid')
     await this.assertWithinDailyBudget()
-    return this.launch(previous.factory, previous.input, {}, { trigger: 'resume', resumedFrom: previous.id, seed: previous.stepRuns, origin: previous.origin })
+    return this.launch(previous.factory, previous.input, {}, { trigger: 'resume', resumedFrom: previous.id, seed: previous.stepRuns, origin: previous.origin, kindModels: previous.kindModels })
   }
 
   private async launch(
     factory: Factory,
     input: string,
     override: { providerId?: string; model?: string },
-    extra: { trigger: RunTrigger; resumedFrom?: string; seed?: StepRun[]; origin?: WorkOrigin; requestId?: string }
+    extra: { trigger: RunTrigger; resumedFrom?: string; seed?: StepRun[]; origin?: WorkOrigin; requestId?: string; kindModels?: KindModels }
   ): Promise<{ runId: string }> {
-    const run = createRun(factory, input, { trigger: extra.trigger, resumedFrom: extra.resumedFrom, origin: extra.origin, requestId: extra.requestId })
+    const run = createRun(factory, input, {
+      trigger: extra.trigger,
+      resumedFrom: extra.resumedFrom,
+      origin: extra.origin,
+      requestId: extra.requestId,
+      kindModels: extra.kindModels
+    })
     const active: ActiveRun = {
       run,
       controller: new AbortController(),

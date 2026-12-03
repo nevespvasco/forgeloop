@@ -1,4 +1,5 @@
-import type { RunEvent } from '@shared/domain'
+import type { RunEvent, StepRun } from '@shared/domain'
+import { explainModelSource } from '@shared/model-strategy'
 import { formatBytes, formatCost, formatUsage } from '../../lib/format'
 
 export function describeEvent(event: RunEvent): string {
@@ -6,7 +7,7 @@ export function describeEvent(event: RunEvent): string {
     case 'run.started':
       return `${event.run.factoryName} · ${event.run.factory.steps.length} top-level steps`
     case 'step.started':
-      return `${event.step.title} (${event.step.path})`
+      return `${event.step.title} (${event.step.path})${stepModel(event.step)}`
     case 'step.delta':
       return `${event.path} · +${event.text.length} chars`
     case 'step.finished':
@@ -30,6 +31,13 @@ export function describeEvent(event: RunEvent): string {
     case 'run.finished':
       return `${event.status}${event.error ? ` · ${event.error}` : ''} · ${formatUsage(event.usage)}${costSuffix(event.usage)}`
   }
+}
+
+/** ` · Claude CLI · opus (step override)` for model steps; empty for commands and groups. */
+function stepModel(step: StepRun): string {
+  const label = [step.providerName ?? step.providerId, step.model].filter(Boolean).join(' · ')
+  if (!label) return ''
+  return ` · ${label}${step.modelSource ? ` (${explainModelSource(step.modelSource)})` : ''}`
 }
 
 function costSuffix(usage: { costUsd?: number }): string {

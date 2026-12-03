@@ -173,7 +173,8 @@ export function createMockApi(): FactoryApi {
     itemText: (origin) => (origin ? detailFrom(seedFor(origin.ref)).text : ''),
     projectFiles: treeFiles,
     fileExists: (file) => appliedFiles.has(file) || treeFiles().includes(file),
-    providerDefaultModel: (id) => (id ? providers.get(id)?.defaultModel || undefined : undefined),
+    providers: () => [...providers.values()],
+    appKindModels: () => settings.kindModels,
     price: (id, model) => priceFor(id ? providers.get(id)?.pricing : undefined, model)
   })
 
@@ -600,7 +601,7 @@ export function createMockApi(): FactoryApi {
       rerun: (runId) => {
         const run = engine.get(runId)
         if (!run) return Promise.reject(new Error('Run not found'))
-        return latency({ runId: engine.start(run.factory, run.input, { trigger: 'rerun', ...(run.origin ? { origin: run.origin } : {}) }) }, 150)
+        return latency({ runId: engine.start(run.factory, run.input, { trigger: 'rerun', kindModels: run.kindModels ?? null, ...(run.origin ? { origin: run.origin } : {}) }) }, 150)
       },
       resume: (runId) => {
         try {

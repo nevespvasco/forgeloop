@@ -45,6 +45,7 @@ export function useStaticCommands(): PaletteItem[] {
       { id: 'import-file', title: 'Import workflow from file…', group: 'Actions', icon: 'upload', keywords: 'open json', run: () => void actions.fromFile() },
       { id: 'import-text', title: 'Import workflow from pasted JSON…', group: 'Actions', icon: 'braces', keywords: 'paste', run: actions.fromText },
       { id: 'open-settings', title: 'Open settings', group: 'Actions', icon: 'sliders', shortcut: 'mod+,', keywords: 'preferences providers', run: () => navigate({ page: 'settings' }) },
+      { id: 'open-models', title: 'Open model strategy settings', group: 'Actions', icon: 'sliders', keywords: 'models provider per step kind plan review recommended opus sonnet haiku', run: () => navigate({ page: 'settings', section: 'models' }) },
       { id: 'open-integrations', title: 'Open GitHub and Notion settings', group: 'Actions', icon: 'inbox', keywords: 'integrations github notion token connect', run: () => navigate({ page: 'settings', section: 'integrations' }) },
       { id: 'import-project', title: 'Import workflow from project folder…', group: 'Actions', icon: 'folder', keywords: '.factory flows committed repository', run: actions.fromProject },
       { id: 'open-setup', title: 'Open setup checklist', group: 'Actions', icon: 'clipboard', keywords: 'doctor check providers git keychain first run', run: () => navigate({ page: 'settings', section: 'setup' }) },

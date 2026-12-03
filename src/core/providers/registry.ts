@@ -1,5 +1,6 @@
 import type { Factory, ProviderConfig, ProviderTestResult, ProviderView } from '@shared/domain'
-import type { ResolvedProvider } from '../engine/engine'
+import { resolveStepModel } from '@shared/model-strategy'
+import type { ModelSelector, ResolvedProvider } from '../engine/engine'
 import { AppError, errorMessage } from '../errors'
 import type { SecretStore } from '../store/secrets'
 import type { ProviderStore, SettingsStore } from '../store/stores'
@@ -20,11 +21,8 @@ export function createProvider(config: ProviderConfig, secret: string | undefine
   }
 }
 
-/** Selection made at step or run level. A provider id given here also scopes `model`. */
-export interface ProviderSelector {
-  providerId?: string
-  model?: string
-}
+/** What the caller knows about a model call (see `ModelSelector`). */
+export type ProviderSelector = ModelSelector
 
 /** Looks up configured providers and resolves which one (and which model) a step should use. */
 export class ProviderRegistry {
@@ -52,35 +50,43 @@ export class ProviderRegistry {
     return !config.requiresKey || (await this.secrets.has(config.id))
   }
 
-  /** Order: selector provider > factory provider > settings default > first usable provider. */
+  /** Order: step > run override > factory kind mapping > app kind mapping > factory default > app default > first usable provider. */
   async resolve(selector: ProviderSelector, factory: Factory): Promise<ResolvedProvider> {
     const all = await this.store.list()
     const settings = await this.settings.get()
-    const explicit = selector.providerId
+    const resolution = resolveStepModel({
+      step: { kind: selector.kind, providerId: selector.providerId, model: selector.model },
+      override: selector.override,
+      factory,
+      // `null` = the run froze "no app mapping"; `undefined` = not a run, use what Settings says now.
+      appKindModels: selector.kindModels === null ? undefined : (selector.kindModels ?? settings.kindModels),
+      defaultProviderId: settings.defaultProviderId,
+      providers: all
+    })
+    const layer = resolution.source.provider
     let config: ProviderConfig | undefined
-    let fromFactory = false
-    if (explicit) {
-      config = all.find((p) => p.id === explicit)
-      if (!config) throw new AppError(`Provider "${explicit}" no longer exists. Pick another one for this step.`, 'config')
-    } else if (factory.providerId) {
-      config = all.find((p) => p.id === factory.providerId)
-      fromFactory = true
-      if (!config) throw new AppError(`This factory's provider "${factory.providerId}" no longer exists.`, 'config')
+    if (resolution.providerId) {
+      config = all.find((p) => p.id === resolution.providerId)
+      if (!config) {
+        if (layer === 'factory') throw new AppError(`This factory's provider "${resolution.providerId}" no longer exists.`, 'config')
+        throw new AppError(`Provider "${resolution.providerId}" no longer exists. Pick another one for this step.`, 'config')
+      }
     } else {
-      config = all.find((p) => p.id === settings.defaultProviderId && p.enabled)
-      if (!config) for (const candidate of all) if (await this.isUsable(candidate)) { config = candidate; break }
+      for (const candidate of all) if (await this.isUsable(candidate)) { config = candidate; break }
     }
     if (!config)
       throw new AppError('No AI provider is ready. Open Settings → Providers, add an API key or enable a CLI.', 'config')
     if (!config.enabled) throw new AppError(`Provider "${config.name}" is disabled. Enable it in Settings → Providers.`, 'config')
 
     const secret = await this.secrets.get(config.id)
-    const model = selector.model || (fromFactory ? factory.model : undefined) || config.defaultModel || undefined
+    // `auto` picked its provider only now, so the provider default model is known only now as well.
+    const model = resolution.model ?? (config.defaultModel || undefined)
     return {
       provider: createProvider(config, secret, this.fetchImpl),
       providerId: config.id,
       providerName: config.name,
       model,
+      source: resolution.source,
       ...(config.pricing ? { pricing: config.pricing } : {})
     }
   }

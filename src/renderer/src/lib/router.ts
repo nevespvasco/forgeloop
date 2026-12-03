@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from 'react'
 
 export type FactoryTab = 'run' | 'design' | 'context' | 'schedule'
-export type SettingsSection = 'providers' | 'integrations' | 'general' | 'skills' | 'setup' | 'about'
+export type SettingsSection = 'providers' | 'models' | 'integrations' | 'general' | 'skills' | 'setup' | 'about'
 export type WorkTab = 'inbox' | 'board'
 
 export type Route =
@@ -15,7 +15,7 @@ export type Route =
   | { page: 'settings'; section?: SettingsSection }
 
 const TABS: readonly FactoryTab[] = ['run', 'design', 'context', 'schedule']
-const SECTIONS: readonly SettingsSection[] = ['providers', 'integrations', 'general', 'skills', 'setup', 'about']
+const SECTIONS: readonly SettingsSection[] = ['providers', 'models', 'integrations', 'general', 'skills', 'setup', 'about']
 const WORK_TABS: readonly WorkTab[] = ['inbox', 'board']
 
 export function parseHash(hash: string): Route {

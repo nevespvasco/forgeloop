@@ -60,6 +60,7 @@ Download the latest build from the [Releases](../../releases) page:
 | --- | --- |
 | Factory | A saved workflow: provider defaults, project context settings and ordered steps. |
 | Step | One model call: prompt, optional system prompt, optional provider/model override, optional gate. |
+| Model strategy | Which provider and model each kind of step uses (plan, generate, review…), in Settings → Models and per factory. |
 | Gate | Pause **before** a step (approve the prompt) or **after** it (approve or edit the output). |
 | Loop | A group of steps repeated until a stop phrase appears or the iteration cap is hit (e.g. review ↔ refine). |
 | Parallel group | Child steps that run at the same time; their outputs are merged under headings. |
@@ -73,6 +74,23 @@ Download the latest build from the [Releases](../../releases) page:
 Prompt variables: `{{input}}` the task, `{{files}}` project context, `{{diff}}` uncommitted changes in the project,
 `{{item}}` the GitHub / Notion item the run was started from, `{{memory}}`, `{{previous}}` previous output, `{{iteration}}`, `{{steps.<id>.output}}`. After a reviewer rejects an
 output with **Reject & retry**, the step runs again with `{{feedback}}` and `{{rejected}}`.
+
+### Models per step kind
+
+Each kind of step can use its own provider and model: for example a strong model to plan and review, a balanced one to
+write and fix code, and a fast cheap one for docs.
+
+* **Settings → Models** sets this for every factory. **Apply recommended…** fills it from the providers you have
+  enabled (with the Claude CLI: `opus` to plan and review, `sonnet` to generate, refine and test, `haiku` for docs; with
+  the Claude API the matching full model ids). It shows exactly what it will set and changes nothing until you confirm;
+  kinds it has no provider for stay on the default.
+* **Design tab → Model strategy** picks *Single model* (every step uses the factory default) or *By step kind*, can map
+  kinds for this factory only, and lists, for each step, the provider · model it will use and why.
+* Order, most specific first: the step's own override, the provider chosen when starting the run, the factory's kind
+  mapping, the kind mapping in Settings, the factory default, the app default. A mapping whose provider was deleted or
+  disabled is skipped, and the run says so.
+* Every run keeps a copy of the mapping it used and records the provider, model and reason for each step (hover the
+  model on a step, or see the audit trail). Resume and re-run use the same models even if Settings changed since.
 
 ### Command steps and trust
 

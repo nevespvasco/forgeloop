@@ -1,4 +1,5 @@
 import { FactoryExportSchema, FactorySchema, SCHEMA_VERSION, newId, type Factory, type FactoryExport } from '@shared/domain'
+import { cleanKindModels } from '@shared/model-strategy'
 import { AppError } from './errors'
 
 /** Serialize a factory for sharing. Project paths are machine-specific and removed; secrets never live here. */
@@ -51,6 +52,12 @@ function rekey(factory: Factory, options: ImportOptions): Factory {
     ...(step.providerId && known && !known.has(step.providerId) ? { providerId: undefined, model: undefined } : {}),
     ...(step.steps ? { steps: step.steps.map(scrub) } : {})
   })
+  // A kind mapping that names a provider this machine does not have is dropped whole (its model belongs to that provider).
+  const kindModels = cleanKindModels(
+    factory.kindModels && known
+      ? Object.fromEntries(Object.entries(factory.kindModels).filter(([, choice]) => !choice?.providerId || known.has(choice.providerId)))
+      : factory.kindModels
+  )
   const now = Date.now()
   const providerUnknown = !!factory.providerId && !!known && !known.has(factory.providerId)
   return {
@@ -63,6 +70,7 @@ function rekey(factory: Factory, options: ImportOptions): Factory {
     model: providerUnknown ? undefined : factory.model,
     context: { ...factory.context, projectPath: undefined },
     steps: factory.steps.map(scrub),
+    kindModels,
     // An imported file is untrusted: its commands must ask first and it must never start running by itself.
     trustCommands: false,
     // Likewise the user's own skills are not made available by a file someone else wrote. Skill trust is a local, per-content decision.

@@ -18,6 +18,7 @@ describe('router', () => {
       { page: 'history', runId: 'r1', step: 'group/child id' },
       { page: 'settings' },
       { page: 'settings', section: 'setup' },
+      { page: 'settings', section: 'models' },
       { page: 'templates' },
       { page: 'memory' }
     ]

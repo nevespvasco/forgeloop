@@ -404,7 +404,7 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
                   <span className="field__label">Provider override</span>
                   <ProviderModelPicker
                     compact
-                    inheritLabel="Factory default"
+                    inheritLabel="Model strategy"
                     value={{ providerId: step.providerId, model: step.model }}
                     onChange={(choice) => onChange({ ...step, providerId: choice.providerId, model: choice.model })}
                   />

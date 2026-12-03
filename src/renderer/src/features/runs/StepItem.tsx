@@ -1,4 +1,5 @@
 import type { StepRun } from '@shared/domain'
+import { explainModelSource } from '@shared/model-strategy'
 import { Badge, StatusIcon } from '@/components/Badge'
 import { CostLabel } from '@/components/CostLabel'
 import { Icon, type IconName } from '@/components/Icon'
@@ -72,7 +73,7 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
             <span className={`timeline__status timeline__status--${step.status}`}>{STEP_STATUS_LABEL[step.status]}</span>
           )}
           <span className="timeline__tail">
-            {model && model !== defaultModel && !branch && step.status !== 'skipped' ? <span className="timeline__model truncate">{model}</span> : null}
+            {model && model !== defaultModel && !branch && step.status !== 'skipped' ? <span className="timeline__model truncate" title={step.modelSource ? `${model}, chosen by the ${explainModelSource(step.modelSource)}` : model}>{model}</span> : null}
             {step.usage ? <span className="timeline__usage faint">{formatUsage(step.usage)}</span> : null}
             {step.usage ? <CostLabel usage={step.usage} focusable={false} /> : null}
             {duration !== undefined && step.status !== 'skipped' ? <span className="timeline__duration mono">{formatDuration(duration)}</span> : null}

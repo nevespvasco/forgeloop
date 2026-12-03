@@ -63,15 +63,20 @@ describe('executeRun', () => {
     expect(none.status).toBe('failed')
   })
 
-  it('applies provider precedence: step override beats run override', async () => {
-    const seen: (string | undefined)[] = []
+  it('hands the step override, the step kind, the run override and the frozen app mapping to the resolver', async () => {
+    const seen: unknown[] = []
     const provider = scripted(() => 'x')
     const { h } = host(provider, {
-      resolveProvider: async (sel) => (seen.push(`${sel.providerId}/${sel.model}`), { provider, providerId: 'x', providerName: 'X' })
+      resolveProvider: async (sel) => (seen.push(sel), { provider, providerId: 'x', providerName: 'X', source: { provider: 'step', model: 'step' } })
     })
-    const r = run(factory([step({ id: 'a', prompt: 'a', providerId: 'p-step', model: 'm-step' }), step({ id: 'b', prompt: 'b' })]))
+    const r = run(factory([step({ id: 'a', kind: 'plan', prompt: 'a', providerId: 'p-step', model: 'm-step' }), step({ id: 'b', kind: 'generate', prompt: 'b' })]))
+    r.kindModels = { generate: { model: 'm-kind' } }
     await executeRun({ run: r, host: h, signal: new AbortController().signal, override: { providerId: 'p-run', model: 'm-run' } })
-    expect(seen).toEqual(['p-step/m-step', 'p-run/m-run'])
+    expect(seen).toEqual([
+      { providerId: 'p-step', model: 'm-step', kind: 'plan', override: { providerId: 'p-run', model: 'm-run' }, kindModels: { generate: { model: 'm-kind' } } },
+      { providerId: undefined, model: undefined, kind: 'generate', override: { providerId: 'p-run', model: 'm-run' }, kindModels: { generate: { model: 'm-kind' } } }
+    ])
+    expect(r.stepRuns[0]?.modelSource).toEqual({ provider: 'step', model: 'step' })
   })
 
   describe('approval gates', () => {

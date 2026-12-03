@@ -8,6 +8,7 @@ import {
   type Artifact,
   type Condition,
   type Factory,
+  type KindModels,
   type Price,
   type Run,
   type RunEvent,
@@ -20,6 +21,7 @@ import {
   type Usage,
   type WorkOrigin
 } from '@shared/domain'
+import { resolveStepModel, type ProviderLike } from '@shared/model-strategy'
 import { describeCondition } from '../lib/condition'
 import { modelLabel } from '../lib/runs'
 import { mockProposedIndex } from './mockData'
@@ -74,6 +76,8 @@ export interface StartOverrides {
   origin?: WorkOrigin
   /** Idempotency key chosen by the caller. */
   requestId?: string
+  /** Re-run / resume: the app mapping frozen on the earlier run (`null` = it had none). Unset = take the current Settings. */
+  kindModels?: KindModels | null
   /** Seeding: skip delays, auto-approve gates and use synthetic timestamps. */
   fast?: { startedAt: number }
 }
@@ -83,7 +87,10 @@ export interface EngineDeps {
   skills?(factory: Factory, names: readonly string[]): UsedSkill[]
   defaultProviderId(): string | undefined
   providerName(id: string | undefined): string | undefined
-  providerDefaultModel(id: string | undefined): string | undefined
+  /** Providers as the resolver sees them (the same pure `resolveStepModel` the real engine uses). */
+  providers(): ProviderLike[]
+  /** Settings → model strategy, frozen on each new run. */
+  appKindModels(): KindModels | undefined
   /** Price per million tokens for a provider/model, if the provider has pricing. */
   price(id: string | undefined, model: string | undefined): Price | undefined
   memoryText(factoryId: string): string
@@ -228,6 +235,8 @@ export class MockRunEngine {
       ...(overrides.origin ? { origin: overrides.origin } : {}),
       ...(overrides.requestId ? { requestId: overrides.requestId } : {})
     }
+    const kindModels = overrides.kindModels === undefined ? this.deps.appKindModels() : (overrides.kindModels ?? undefined)
+    if (kindModels && Object.keys(kindModels).length) run.kindModels = structuredClone(kindModels)
     const live: LiveRun = { run, events: [], seq: 0, cancelled: false, fast: fast !== undefined, clock, pending: new Map() }
     this.runs.set(run.id, live)
     this.emit(live, { type: 'run.started', run: structuredClone(run) })
@@ -244,6 +253,7 @@ export class MockRunEngine {
       trigger: 'resume',
       resumedFrom: runId,
       ...(source.run.origin ? { origin: source.run.origin } : {}),
+      kindModels: source.run.kindModels ?? null,
       prior: structuredClone(source.run.stepRuns.filter((s) => s.status === 'succeeded'))
     })
   }
@@ -491,8 +501,19 @@ export class MockRunEngine {
     extra: Partial<StepRun> = {}
   ): StepRun {
     const isModel = step.kind !== 'loop' && step.kind !== 'parallel' && step.kind !== 'command'
-    const providerId = step.providerId ?? context.overrides.providerId ?? live.run.factory.providerId ?? this.deps.defaultProviderId()
-    const model = step.model ?? context.overrides.model ?? live.run.factory.model ?? this.deps.providerDefaultModel(providerId)
+    const providers = this.deps.providers()
+    const resolution = resolveStepModel({
+      step,
+      override: { providerId: context.overrides.providerId, model: context.overrides.model },
+      factory: live.run.factory,
+      appKindModels: live.run.kindModels,
+      defaultProviderId: this.deps.defaultProviderId(),
+      providers
+    })
+    // `auto`: the mock's "first ready provider" is simply the first enabled one.
+    const fallback = resolution.providerId ? undefined : providers.find((p) => p.enabled)
+    const providerId = resolution.providerId ?? fallback?.id
+    const model = resolution.model ?? (fallback?.defaultModel || undefined)
     const stepRun: StepRun = {
       path,
       stepId: step.id,
@@ -502,6 +523,7 @@ export class MockRunEngine {
       status,
       ...(isModel && providerId ? { providerId, providerName: this.deps.providerName(providerId) } : {}),
       ...(isModel && model ? { model } : {}),
+      ...(isModel && providerId ? { modelSource: resolution.source } : {}),
       ...(isModel ? { prompt: this.renderStepPrompt(live, step, iteration, context, '', '') } : {}),
       ...(isModel ? this.skillsFor(live, step) : {}),
       ...(step.kind === 'command' ? { command: step.command ?? '' } : {}),

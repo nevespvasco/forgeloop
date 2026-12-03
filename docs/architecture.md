@@ -60,6 +60,8 @@ IPC details:
 * **RunEvent** — the append-only audit trail (`run.started`, `step.started`, `approval.requested`, …).
 * **MemoryEntry** — notes scoped to `global` or one factory.
 * **ProviderConfig** — a backend; secrets are stored elsewhere.
+* **Model strategy** — `kindModels` (step kind → provider/model) in Settings and per factory, plus the factory's
+  `modelStrategy` (`single` | `by-kind`). See section 6.
 
 ### Template variables
 
@@ -162,8 +164,26 @@ interface ModelProvider { generate(req): AsyncIterable<{type:'text'|'usage'}> }
 | `openai-compatible` | `fetch` + SSE | OpenAI, Ollama, LM Studio, vLLM, OpenRouter… key optional. |
 | `cli` | `spawn` | Claude CLI, Codex CLI, Gemini CLI or any script. Prompt via stdin or argv, `{model}`/`{prompt}` placeholders, own process group (cancel kills children), timeout, PATH augmented for GUI launches. |
 
-Resolution order for *which provider*: step override → run override → factory → settings default → first usable.
-Model: step → run (same level as the provider) → factory (when the provider came from the factory) → provider default.
+### Model strategy: which provider and model a step uses
+
+One pure function, `resolveStepModel` (`src/shared/model-strategy.ts`), decides it for the engine (through
+`ProviderRegistry.resolve`), the Design tab and the mock API ([ADR-0025](adr/0025-model-strategy-per-step-kind.md)):
+
+```
+step override > run override > factory kind mapping > app kind mapping > factory default > app default > first ready provider
+```
+
+The first layer that names a provider supplies it; the model is the first model named at or above that layer, else the
+provider's default (so a model-only kind mapping keeps the provider chosen below it). Kind mappings
+(`factory.kindModels`, `settings.kindModels`) apply only to model step kinds and only when the factory's
+`modelStrategy` is not `single`. A mapping whose provider is gone or disabled is skipped with a note; an explicit step,
+run or factory provider that is gone or disabled fails the step. A new run freezes the app mapping as
+`run.kindModels` (the factory's own is in the frozen factory); resume and re-run reuse it. Each `StepRun` records
+`providerId`, `providerName`, `model` and `modelSource` (`{ provider, model, notes? }`).
+
+The **recommended preset** (`recommendedKindModels`) maps plan + review → most capable, generate + refine + test →
+balanced, document → fast, onto an enabled Claude provider (CLI aliases `opus`/`sonnet`/`haiku`, API full ids). The UI
+shows it in a confirmation and applies it only on confirm; kinds without a provider stay unset.
 
 **Adding a provider kind:** add it to `ProviderKindSchema`, implement `ModelProvider`, add a case in
 `createProvider` (`src/core/providers/registry.ts`), and a settings form branch in the renderer.

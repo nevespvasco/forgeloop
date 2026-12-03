@@ -6,6 +6,7 @@ import { summarizeChecks, useDoctor } from '@/state/doctor'
 import { AboutSection } from './AboutSection'
 import { GeneralSection } from './GeneralSection'
 import { IntegrationsSection } from './IntegrationsSection'
+import { ModelsSection } from './ModelsSection'
 import { ProvidersSection } from './ProvidersSection'
 import { SetupSection } from './SetupSection'
 import { SkillsSection } from './SkillsSection'
@@ -17,6 +18,7 @@ export function SettingsPage({ section = 'providers' }: { section?: SettingsSect
   const problems = summarizeChecks(checks).fail
   const sections: readonly TabItem<SettingsSection>[] = [
     { id: 'providers', label: 'Providers' },
+    { id: 'models', label: 'Models' },
     { id: 'integrations', label: 'Integrations' },
     { id: 'general', label: 'General' },
     { id: 'skills', label: 'Skills' },
@@ -25,7 +27,7 @@ export function SettingsPage({ section = 'providers' }: { section?: SettingsSect
   ]
   return (
     <div className="page">
-      <PageHeader title="Settings" subtitle="AI backends, GitHub and Notion, appearance, setup and storage.">
+      <PageHeader title="Settings" subtitle="AI backends, which model each step kind uses, GitHub and Notion, appearance, setup and storage.">
         <div className="settings__tabs">
           <Tabs<SettingsSection>
             label="Settings sections"
@@ -38,6 +40,7 @@ export function SettingsPage({ section = 'providers' }: { section?: SettingsSect
       </PageHeader>
       <div className="page__inner" {...tabPanelProps('settings', section)}>
         {section === 'providers' ? <ProvidersSection /> : null}
+        {section === 'models' ? <ModelsSection /> : null}
         {section === 'integrations' ? <IntegrationsSection /> : null}
         {section === 'general' ? <GeneralSection /> : null}
         {section === 'skills' ? <SkillsSection /> : null}
