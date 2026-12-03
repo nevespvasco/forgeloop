@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { SKILL_SOURCE_LABEL, MAX_SKILL_BUDGET_CHARS, MIN_SKILL_BUDGET_CHARS, type SkillImportPreview, type SkillRef, type SkillSummary } from '@shared/skills'
+import { SKILL_SOURCE_LABEL, MAX_SKILL_BUDGET_CHARS, MIN_SKILL_BUDGET_CHARS } from '@shared/skills-helpers'
+import type { SkillImportPreview, SkillRef, SkillSummary } from '@shared/skills'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'

@@ -1,4 +1,4 @@
-import { formatUsd } from '@shared/domain'
+import { formatUsd } from '@shared/domain-helpers'
 import type { LimitWarning, RunEstimate, SpendForecast, SpendLine } from '@shared/spend'
 import { formatCount, pluralize } from './format'
 

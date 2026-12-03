@@ -12,7 +12,7 @@ import { boardColumns, overlayLive, type BoardColumn } from '@/lib/board'
 import { excerpt, formatRelative } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
-import { openRun, useRuns } from '@/state/runs'
+import { openRun, useLiveSummaries, useRuns } from '@/state/runs'
 
 function Card({ run }: { run: RunSummary }) {
   const what = run.origin ? `${workItemLabel(run.origin.ref)} · ${run.origin.title}` : excerpt(run.input, 110) || 'Empty task'
@@ -58,11 +58,11 @@ function Column({ column }: { column: BoardColumn }) {
 export function BoardTab() {
   const finished = useRuns((s) => s.finishedTick)
   const started = useRuns((s) => s.startedTick)
-  const live = useRuns((s) => s.live)
+  const live = useLiveSummaries()
   const { data, error, loading, reload } = useAsync(() => api.runs.list({ limit: 200 }), [finished, started])
 
   // A run that is waiting for approval changes status without finishing, so refresh the list when the live count changes.
-  const activeKey = Object.values(live).map((l) => `${l.run.id}:${l.run.status}`).join('|')
+  const activeKey = Object.values(live).map((l) => `${l.id}:${l.status}`).join('|')
   useEffect(() => {
     if (data) reload()
     // Only status changes matter; `data` and `reload` are deliberately not dependencies.

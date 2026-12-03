@@ -90,6 +90,8 @@ export interface ExecuteOptions {
   /** Retries for transient provider failures that happen before any output was produced. */
   maxRetries?: number
   retryDelayMs?: number
+  /** Characters of one model step's output to keep. Defaults to `MAX_STEP_OUTPUT_CHARS`. */
+  maxOutputChars?: number
   /**
    * Resume: step runs of an earlier run. A top-level step recorded there as succeeded (or skipped)
    * is copied into this run as-is and not executed again; execution continues at the first step
@@ -101,6 +103,10 @@ export interface ExecuteOptions {
 
 /** Reviewer "reject with feedback" re-runs of one step. */
 export const MAX_REJECT_RETRIES = 5
+
+/** A model step's output is kept (and sent to the UI) up to this many characters; a runaway stream cannot grow without bound. */
+export const MAX_STEP_OUTPUT_CHARS = 2_000_000
+const OUTPUT_TRUNCATED_NOTE = '\n\n[Output truncated: the model produced more than the limit kept for one step.]'
 
 const FEEDBACK_SUFFIX = '\n\nReviewer feedback on the previous attempt:\n{{feedback}}\n\nPrevious attempt:\n{{rejected}}'
 const DEFAULT_COMMAND_TIMEOUT_SEC = 300
@@ -212,8 +218,9 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   }
   const sleep = (ms: number, signal: AbortSignal) =>
     new Promise<void>((resolve) => {
-      const t = setTimeout(resolve, ms)
-      signal.addEventListener('abort', () => (clearTimeout(t), resolve()), { once: true })
+      const onAbort = (): void => (clearTimeout(t), resolve())
+      const t = setTimeout(() => (signal.removeEventListener('abort', onAbort), resolve()), ms)
+      signal.addEventListener('abort', onAbort, { once: true })
     })
   const cancelStop = (ctx: Ctx) =>
     new Stop('cancelled', ctx.group?.siblingStopped && !options.signal.aborted ? 'Cancelled: another step in the parallel group stopped' : 'Cancelled by user')
@@ -496,12 +503,14 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   /** One model call with transient-error retries; adds usage and cost to the step and the run. */
   const produceText = async (stepRun: StepRun, resolved: ResolvedProvider, system: string, ctx: Ctx): Promise<void> => {
     const maxRetries = options.maxRetries ?? 2
+    const maxOutput = options.maxOutputChars ?? MAX_STEP_OUTPUT_CHARS
     let attempt = 0
     let usage: Usage = ZERO
     for (;;) {
       checkAbort(ctx)
       stepRun.output = ''
       let reported = false
+      let truncated = false
       try {
         for await (const chunk of resolved.provider.generate({
           system: system || undefined,
@@ -511,8 +520,12 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           signal: ctx.signal
         })) {
           if (chunk.type === 'text') {
-            stepRun.output += chunk.text
-            await emit({ type: 'step.delta', path: stepRun.path, text: chunk.text })
+            if (truncated) continue
+            const room = maxOutput - stepRun.output.length
+            const text = chunk.text.length <= room ? chunk.text : chunk.text.slice(0, Math.max(room, 0)) + OUTPUT_TRUNCATED_NOTE
+            truncated = chunk.text.length > room
+            stepRun.output += text
+            await emit({ type: 'step.delta', path: stepRun.path, text })
           } else {
             reported = true
             usage = addUsage(usage, { inputTokens: chunk.usage.inputTokens, outputTokens: chunk.usage.outputTokens })

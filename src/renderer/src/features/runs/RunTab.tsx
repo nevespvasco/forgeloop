@@ -13,7 +13,7 @@ import { useAsync } from '@/lib/hooks'
 import { isActiveStatus } from '@/lib/runReducer'
 import { navigate } from '@/lib/router'
 import { isProviderUsable, useCatalog } from '@/state/catalog'
-import { useRuns } from '@/state/runs'
+import { useLiveSummaries, useRuns } from '@/state/runs'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 import { useUi } from '@/state/ui'
@@ -24,11 +24,10 @@ import { useRunDraft, useRunDrafts } from './runDraft'
 
 /** The run shown when the URL names none: the newest active run, else the newest run. */
 function useDefaultRunId(factoryId: string): string | undefined {
-  const live = useRuns((s) => s.live)
+  const live = useLiveSummaries()
   const finished = useRuns((s) => s.finishedTick)
   const { data } = useAsync(() => api.runs.list({ factoryId, limit: 1 }), [factoryId, finished])
   const mine = Object.values(live)
-    .map((l) => l.run)
     .filter((r) => r.factoryId === factoryId)
     .sort((a, b) => b.startedAt - a.startedAt)
   return mine.find((r) => isActiveStatus(r.status))?.id ?? mine[0]?.id ?? data?.[0]?.id

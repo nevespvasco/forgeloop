@@ -71,6 +71,60 @@ export function parseMarkdown(source: string): Block[] {
   return parseBlocks(source.replace(/\r\n?/g, '\n').split('\n'))
 }
 
+const PARTIAL_LIST_MARKER = /^(?:[-*+]|\d{1,9}[.)]?)$/
+const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})\s*$/
+
+/**
+ * Index of the last line at which the document can be cut so that the lines before it never change again as more
+ * text arrives, or -1. A cut sits after a blank line, outside a fenced block, before a line that starts flush left
+ * and is not a list item: nothing a list, quote, table or paragraph does can reach across such a line, so
+ * `parse(a + b)` equals `parse(a) + parse(b)` there. Anything less certain is simply not a boundary.
+ */
+function lastSafeBoundary(lines: readonly string[]): number {
+  let fence: string | undefined
+  let boundary = -1
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? ''
+    if (fence !== undefined) {
+      const closing = FENCE_CLOSE.exec(line)
+      if (closing && (closing[1] ?? '')[0] === fence[0] && (closing[1] ?? '').length >= fence.length) fence = undefined
+      continue
+    }
+    // The last line may still be growing: a lone `-` or `12` is a paragraph now but a list item one character later.
+    const mayBecomeListItem = i === lines.length - 1 && PARTIAL_LIST_MARKER.test(line)
+    if (i > 0 && line.trim() !== '' && (lines[i - 1] ?? '').trim() === '' && !/^\s/.test(line) && !LIST_ITEM.test(line) && !mayBecomeListItem) boundary = i
+    fence = FENCE.exec(line)?.[1]
+  }
+  return boundary
+}
+
+/**
+ * A parser for text that grows at the end (streamed model output). Blocks before the last safe boundary are
+ * parsed once and reused as the same objects, so each new chunk only re-parses the open tail instead of the whole
+ * document. Any input that does not extend the previous one starts over, so the result always equals
+ * `parseMarkdown(source)`.
+ */
+export function createIncrementalParser(): (source: string) => Block[] {
+  let stableText = ''
+  let stableBlocks: Block[] = []
+  return (source) => {
+    const text = source.replace(/\r\n?/g, '\n')
+    if (!text.startsWith(stableText)) {
+      stableText = ''
+      stableBlocks = []
+    }
+    const lines = text.slice(stableText.length).split('\n')
+    const cut = lastSafeBoundary(lines)
+    if (cut > 0) {
+      const head = lines.slice(0, cut)
+      stableBlocks = [...stableBlocks, ...parseBlocks(head)]
+      stableText += head.join('\n') + '\n'
+      return [...stableBlocks, ...parseBlocks(lines.slice(cut))]
+    }
+    return [...stableBlocks, ...parseBlocks(lines)]
+  }
+}
+
 function parseBlocks(lines: string[]): Block[] {
   const blocks: Block[] = []
   let i = 0

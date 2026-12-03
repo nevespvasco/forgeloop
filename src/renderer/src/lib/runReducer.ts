@@ -3,6 +3,21 @@ import type { Run, RunEvent, RunStatus, StepRun, Usage } from '@shared/domain'
 export type ApprovalGate = 'before' | 'after'
 
 /** A run plus UI-only state that the domain model does not carry. */
+/** Finished runs kept in the live store (the newest by last touch); active runs are always kept. */
+export const MAX_FINISHED_LIVE = 20
+
+/**
+ * Drops the least recently touched finished runs beyond `keep`, so a long session does not hold every viewed run's
+ * full step output. A dropped run is fetched again if it is opened. Returns `live` itself when nothing is dropped.
+ */
+export function pruneLive(live: Record<string, LiveRun>, touchedAt: ReadonlyMap<string, number>, keep = MAX_FINISHED_LIVE): Record<string, LiveRun> {
+  const finished = Object.values(live).filter((l) => l.run.status !== 'running' && l.run.status !== 'awaiting-approval')
+  if (finished.length <= keep) return live
+  const next = { ...live }
+  for (const { run } of finished.sort((a, b) => (touchedAt.get(b.run.id) ?? 0) - (touchedAt.get(a.run.id) ?? 0)).slice(keep)) delete next[run.id]
+  return next
+}
+
 export interface LiveRun {
   run: Run
   /** Open approval gates, keyed by `StepRun.path`. */

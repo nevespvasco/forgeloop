@@ -1,4 +1,5 @@
-import { CiWatchSchema, isSettledRed, isStaleDescription, prKey, summariseChecks, type CheckRun, type CiWatch, type CiWatchView, type PrRef, type PrStatus } from '@shared/ci'
+import { isSettledRed, isStaleDescription, prKey, summariseChecks } from '@shared/ci-helpers'
+import { CiWatchSchema, type CheckRun, type CiWatch, type CiWatchView, type PrRef, type PrStatus } from '@shared/ci'
 import type { FactoryApi } from '@shared/api'
 
 /**

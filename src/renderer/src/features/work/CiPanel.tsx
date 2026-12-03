@@ -50,7 +50,9 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
   }
   useEffect(() => {
     void load()
-    const id = window.setInterval(() => void load(), REFRESH_MS)
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void load()
+    }, REFRESH_MS)
     return () => window.clearInterval(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pr.repo, pr.number])

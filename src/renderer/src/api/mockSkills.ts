@@ -1,17 +1,6 @@
 import type { FactoryApi } from '@shared/api'
-import {
-  SKILL_NAME_PATTERN,
-  type ResolvedSkill,
-  type SkillImportPreview,
-  type SkillListing,
-  type SkillPreview,
-  type SkillProblem,
-  type SkillQuery,
-  type SkillRef,
-  type SkillSource,
-  type SkillSummary,
-  type UsedSkill
-} from '@shared/skills'
+import { SKILL_NAME_PATTERN } from '@shared/skills-helpers'
+import type { ResolvedSkill, SkillImportPreview, SkillListing, SkillPreview, SkillProblem, SkillQuery, SkillRef, SkillSource, SkillSummary, UsedSkill } from '@shared/skills'
 
 /**
  * In-memory skills for `npm run dev:ui`: a few project, user and imported skills, with trust by content hash,

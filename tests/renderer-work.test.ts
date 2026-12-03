@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Factory, IntegrationsSettings, RunEvent, RunSummary, WorkItem, WorkOrigin } from '@shared/domain'
+import type { Factory, IntegrationsSettings, Run, RunEvent, RunSummary, WorkItem, WorkOrigin } from '@shared/domain'
 import { IntegrationsSettingsSchema } from '@shared/domain'
-import { boardColumns, BOARD_LIMIT, columnOf, overlayLive } from '../src/renderer/src/lib/board'
+import { boardColumns, BOARD_LIMIT, columnOf, overlayLive, reuseSummary, summaryOfLive } from '../src/renderer/src/lib/board'
 import { publishChoices } from '../src/renderer/src/lib/publish'
 import { reduceRunEvent } from '../src/renderer/src/lib/runReducer'
 import { describeEvent, eventTone } from '../src/renderer/src/features/history/auditDetails'
@@ -140,18 +140,33 @@ describe('runs board', () => {
 
   it('lets live state win over the list and adds runs the list has not seen yet', () => {
     const live = {
-      a: {
-        gates: {},
-        run: { id: 'a', factoryId: 'f', factoryName: 'F', input: 'hi', status: 'awaiting-approval', startedAt: 5, stepRuns: [], usage: { inputTokens: 1, outputTokens: 1 } }
-      },
-      b: {
-        gates: {},
-        run: { id: 'b', factoryId: 'f', factoryName: 'F', input: 'new', status: 'running', startedAt: 9, stepRuns: [], usage: { inputTokens: 0, outputTokens: 0 } }
-      }
-    } as unknown as Parameters<typeof overlayLive>[1]
+      a: summaryOfLive({ id: 'a', factoryId: 'f', factoryName: 'F', input: 'hi', status: 'awaiting-approval', startedAt: 5, stepRuns: [], usage: { inputTokens: 1, outputTokens: 1 } } as unknown as Run),
+      b: summaryOfLive({ id: 'b', factoryId: 'f', factoryName: 'F', input: 'new', status: 'running', startedAt: 9, stepRuns: [], usage: { inputTokens: 0, outputTokens: 0 } } as unknown as Run)
+    }
     const merged = overlayLive([run('a', 'running', 5)], live)
     expect(merged.find((r) => r.id === 'a')?.status).toBe('awaiting-approval')
     expect(merged.map((r) => r.id).sort()).toEqual(['a', 'b'])
+  })
+})
+
+describe('reuseSummary', () => {
+  const base = { id: 'a', factoryId: 'f', factoryName: 'F', input: 'hi', status: 'running', startedAt: 5, stepRuns: [{ output: 'x' }], usage: { inputTokens: 1, outputTokens: 1 } }
+  const asRun = (patch: object = {}): Run => ({ ...base, ...patch }) as unknown as Run
+
+  it('returns the same object while only streamed step output changes', () => {
+    const r = asRun()
+    const prev = summaryOfLive(r)
+    // A delta rebuilds `stepRuns` with longer output but keeps the usage reference and the step count.
+    const streamed = { ...r, stepRuns: [{ output: 'x and a lot more text' }] } as unknown as Run
+    expect(reuseSummary(prev, streamed)).toBe(prev)
+  })
+
+  it('returns a new summary when status, usage or step count change', () => {
+    const r = asRun()
+    const prev = summaryOfLive(r)
+    expect(reuseSummary(prev, { ...r, status: 'succeeded' } as Run)).not.toBe(prev)
+    expect(reuseSummary(prev, { ...r, usage: { inputTokens: 2, outputTokens: 2 } } as Run)).not.toBe(prev)
+    expect(reuseSummary(prev, { ...r, stepRuns: [{}, {}] } as unknown as Run)).not.toBe(prev)
   })
 })
 

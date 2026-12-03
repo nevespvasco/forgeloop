@@ -17,7 +17,7 @@ import { navigate } from '@/lib/router'
 import { countLeafSteps } from '@/lib/steps'
 import { isProviderUsable, providerLabel, useCatalog } from '@/state/catalog'
 import { hasProviderFailure, useDoctor } from '@/state/doctor'
-import { useRuns } from '@/state/runs'
+import { useLiveSummaries, useRuns } from '@/state/runs'
 import { deleteFactory, duplicateFactory, exportFactory, togglePin } from './factoryActions'
 import { useSaveAsTemplate } from '@/features/templates/useSaveAsTemplate'
 import { newFactoryMenuItems, useNewFactoryActions } from './newFactory'
@@ -31,7 +31,7 @@ interface LastRun {
 function useLastRuns(): Map<string, LastRun> {
   const finished = useRuns((s) => s.finishedTick)
   const started = useRuns((s) => s.startedTick)
-  const live = useRuns((s) => s.live)
+  const live = useLiveSummaries()
   const { data } = useAsync(() => api.runs.list({ limit: 200 }), [finished, started])
   return useMemo(() => {
     const byFactory = new Map<string, LastRun>()
@@ -40,7 +40,7 @@ function useLastRuns(): Map<string, LastRun> {
       if (!current || run.startedAt > current.startedAt) byFactory.set(factoryId, run)
     }
     for (const summary of data ?? []) consider(summary.factoryId, { status: summary.status, startedAt: summary.startedAt })
-    for (const { run } of Object.values(live)) consider(run.factoryId, { status: run.status, startedAt: run.startedAt })
+    for (const run of Object.values(live)) consider(run.factoryId, { status: run.status, startedAt: run.startedAt })
     return byFactory
   }, [data, live])
 }

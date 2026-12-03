@@ -76,11 +76,13 @@ function ArtifactPreview({ artifact, projectPath }: { artifact: Artifact; projec
     [artifact.runId, artifact.path, artifact.file, projectPath, lookup]
   )
 
+  // A diff is quadratic in the worst case: compute it when the content or the current file changes, not on every render.
+  const plan = useMemo(() => planPreview(artifact.content, lookup ? data : undefined), [artifact.content, lookup, data])
+
   if (lookup && error) return <ErrorState compact title="Could not read the current file" message={error} onRetry={reload} />
   if (lookup && loading) return <SkeletonBlock rows={4} label="Loading current file" />
 
   // Without a project folder there is nothing to compare with; an artifact the engine flagged as new is shown as all additions.
-  const plan = planPreview(artifact.content, lookup ? data : undefined)
   const note = (tone: 'warning' | 'info', text: string) => (
     <p className="artifact__note"><Icon name={tone === 'warning' ? 'alert' : 'info'} size={13} /> {text}</p>
   )

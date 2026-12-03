@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Factory, FactoryTemplate, Step } from '@shared/domain'
-import { SKILL_SOURCE_LABEL, suggestSkills } from '@shared/skills'
+import { SKILL_SOURCE_LABEL, suggestSkills } from '@shared/skills-helpers'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { Menu } from '@/components/Menu'

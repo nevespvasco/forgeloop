@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Factory, Run, RunEvent, StepRun } from '@shared/domain'
-import { gatesFromEvents, isStaleEvent, reduceRunEvent, totalUsage, type LiveRun } from '../src/renderer/src/lib/runReducer'
+import { gatesFromEvents, isStaleEvent, pruneLive, reduceRunEvent, totalUsage, type LiveRun } from '../src/renderer/src/lib/runReducer'
 import { buildTimeline } from '../src/renderer/src/lib/timeline'
 
 const factory: Factory = {
@@ -208,5 +208,22 @@ describe('totalUsage', () => {
       event({ type: 'step.finished', step: step({ path: 'plan', usage: { inputTokens: 4, outputTokens: 6 } }) })
     ])
     expect(totalUsage(live!.run)).toEqual({ inputTokens: 4, outputTokens: 6 })
+  })
+})
+
+describe('pruneLive', () => {
+  const live = (id: string, status: Run['status']): [string, LiveRun] => [id, { run: { ...run, id, status }, gates: {} }]
+  const store = (entries: [string, Run['status']][]): Record<string, LiveRun> => Object.fromEntries(entries.map(([id, status]) => live(id, status)))
+
+  it('keeps everything while the finished runs fit', () => {
+    const l = store([['a', 'succeeded'], ['b', 'failed'], ['c', 'running']])
+    expect(pruneLive(l, new Map(), 2)).toBe(l)
+  })
+
+  it('drops the least recently touched finished runs and never an active one', () => {
+    const l = store([['old', 'succeeded'], ['mid', 'failed'], ['new', 'succeeded'], ['live', 'running'], ['gate', 'awaiting-approval']])
+    const touched = new Map([['old', 1], ['mid', 2], ['new', 3], ['live', 0], ['gate', 0]])
+    expect(Object.keys(pruneLive(l, touched, 2)).sort()).toEqual(['gate', 'live', 'mid', 'new'])
+    expect(Object.keys(pruneLive(l, touched, 1)).sort()).toEqual(['gate', 'live', 'new'])
   })
 })

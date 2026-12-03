@@ -1,5 +1,6 @@
 import { useId } from 'react'
-import { isProviderAdded, type ProviderView } from '@shared/domain'
+import { isProviderAdded } from '@shared/domain-helpers'
+import type { ProviderView } from '@shared/domain'
 import { useCatalog } from '@/state/catalog'
 import { Combobox } from './Combobox'
 import { Select } from './Fields'

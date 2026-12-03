@@ -10,7 +10,8 @@
  * provider (Settings → Providers). A run is refused at start only when a limit it would draw on is already reached;
  * a limit one more run is likely to pass is a warning the user can run through.
  */
-import { formatUsd, type Factory, type KindModels, type ModelChoice, type ProviderConfig, type Run, type Settings, type Step } from './domain'
+import { formatUsd } from './domain-helpers'
+import type { Factory, KindModels, ModelChoice, ProviderConfig, Run, Settings, Step, StepRun } from './domain'
 import { isModelStepKind, resolveStepModel, type ProviderLike } from './model-strategy'
 
 export interface DailyLimit {
@@ -126,7 +127,9 @@ function limitOf(maxCostUsd: number | undefined, maxTokens: number | undefined):
 
 export const hasLimit = (limit: DailyLimit): boolean => limit.maxCostUsd !== undefined || limit.maxTokens !== undefined
 
-type RunLike = Pick<Run, 'startedAt' | 'stepRuns'>
+/** What the maths reads from a run, so the core can keep a slim copy of a finished run instead of its step output. */
+export type SpendRun = Pick<Run, 'startedAt'> & { stepRuns: readonly Pick<StepRun, 'providerId' | 'usage' | 'startedAt'>[] }
+type RunLike = SpendRun
 
 const emptyTally = (): SpendTally => ({ costUsd: 0, tokens: 0, unpricedTokens: 0, runs: 0 })
 

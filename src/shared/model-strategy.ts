@@ -13,17 +13,8 @@
  * points at a provider that no longer exists or is disabled is skipped (with a note), so a stale Settings entry never
  * breaks every run; an explicit step or run override that does so still fails the step, as before.
  */
-import {
-  MODEL_STEP_KINDS,
-  type Factory,
-  type KindModels,
-  type ModelChoice,
-  type ModelLayer,
-  type ModelSourceInfo,
-  type ModelStepKind,
-  type ProviderConfig,
-  type StepKind
-} from './domain'
+import { MODEL_STEP_KINDS } from './domain-helpers'
+import type { Factory, KindModels, ModelChoice, ModelLayer, ModelSourceInfo, ModelStepKind, ProviderConfig, StepKind } from './domain'
 
 /** The fields of a provider the resolver and the preset look at. */
 export type ProviderLike = Pick<ProviderConfig, 'id' | 'name' | 'kind' | 'enabled' | 'defaultModel' | 'models'> &

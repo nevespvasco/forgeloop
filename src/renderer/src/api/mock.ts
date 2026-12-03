@@ -1,37 +1,6 @@
 import type { FactoryApi } from '@shared/api'
-import {
-  FactoryExportSchema,
-  FactorySchema,
-  IntegrationKindSchema,
-  ProviderConfigSchema,
-  SCHEMA_VERSION,
-  SettingsSchema,
-  WORKFLOW_FORMAT,
-  WorkItemRefSchema,
-  newId,
-  priceFor,
-  type AppInfo,
-  type DoctorCheck,
-  type Factory,
-  type FactoryTemplate,
-  type FileContent,
-  type GitStatus,
-  type IntegrationKind,
-  type IntegrationStatus,
-  type KindModels,
-  type ModelChoice,
-  type Run,
-  type MemoryEntry,
-  type ProviderView,
-  type PublishPreview,
-  type PublishRequest,
-  type RunEvent,
-  type ScheduleInfo,
-  type Settings,
-  type Step,
-  type WorkItemRef,
-  type WorkOrigin
-} from '@shared/domain'
+import { SCHEMA_VERSION, WORKFLOW_FORMAT, newId, priceFor } from '@shared/domain-helpers'
+import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type DoctorCheck, type Factory, type FactoryTemplate, type FileContent, type GitStatus, type IntegrationKind, type IntegrationStatus, type KindModels, type ModelChoice, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
 import { workItemKey } from '@shared/work'
 import { ESTIMATE_SAMPLE, checkDailyLimits, estimateNextRun, plannedProviders, spendReport, type SpendForecast, type SpendReport } from '@shared/spend'
 import { apiUrlProblem } from '../lib/work'

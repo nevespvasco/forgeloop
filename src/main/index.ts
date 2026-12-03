@@ -5,6 +5,7 @@ import { IPC } from '@shared/api'
 import type { RunEvent } from '@shared/domain'
 import { createAppServices, type AppServices, type Host } from '@core/app-services'
 import { errorMessage } from '@core/errors'
+import { createEventCoalescer } from '@core/engine/event-coalescer'
 import type { Cipher } from '@core/store/secrets'
 import { APP_NAME, keychainNameFor, migrateUserData } from '@core/store/user-data-migration'
 import { buildMenu } from './menu'
@@ -50,10 +51,15 @@ function focusedWindow(): BrowserWindow | undefined {
 }
 
 function createHost(): Host {
+  // Streamed tokens arrive many times a second; merge them into ~30 messages/s before they cross the bridge.
+  const events = createEventCoalescer((event) => {
+    for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(IPC.runEvent, event)
+  })
   return {
     dataDir: join(app.getPath('userData'), 'data'),
     cipher,
     appVersion: app.getVersion(),
+    backgroundStartDelayMs: 2000,
     platform: process.platform,
     async chooseSavePath(defaultName) {
       const win = focusedWindow()
@@ -83,9 +89,7 @@ function createHost(): Host {
       if (info.size > 5 * 1024 * 1024) throw new Error('That file is too large to be a workflow export.')
       return readFile(path, 'utf8')
     },
-    publish(event: RunEvent) {
-      for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(IPC.runEvent, event)
-    }
+    publish: (event: RunEvent) => events.publish(event)
   }
 }
 
@@ -96,10 +100,11 @@ function isTrustedSender(contents: WebContents, url: string | undefined): boolea
   return url.startsWith('file://') && contents === mainWindow?.webContents
 }
 
-function registerIpc(api: AppServices): void {
+function registerIpc(api: AppServices, ready: Promise<void>): void {
   ipcMain.handle(IPC.invoke, async (event, method: unknown, args: unknown) => {
     try {
       if (!isTrustedSender(event.sender, event.senderFrame?.url)) throw new Error('Untrusted sender.')
+      await ready // crash recovery has finished, so the UI never sees an interrupted run as still running
       if (typeof method !== 'string' || !Array.isArray(args)) throw new Error('Malformed request.')
       const [namespace, name] = method.split('.')
       const group = namespace && Object.hasOwn(api, namespace) ? (api as unknown as Record<string, unknown>)[namespace] : undefined
@@ -127,6 +132,9 @@ async function createWindow(): Promise<void> {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
+      // On Linux the spellchecker downloads dictionaries from the network; the app makes no calls beyond the
+      // model, GitHub and Notion hosts the user configured (AGENTS.md), and it costs memory and startup time.
+      spellcheck: false,
       webSecurity: true
     }
   })
@@ -169,10 +177,14 @@ app.whenReady().then(async () => {
   const host = createHost()
   await mkdir(host.dataDir, { recursive: true })
   services = createAppServices(host)
-  await services.init()
-  registerIpc(services)
+  // Start recovery and the window together: the renderer loads and paints while the run index is read, and
+  // every IPC call waits for `ready`, so first paint no longer depends on how much history there is.
+  const ready = services.init()
+  void ready.catch(() => undefined) // reported through the IPC handler and the await below, never as an unhandled rejection
+  registerIpc(services, ready)
   Menu.setApplicationMenu(buildMenu(APP_NAME, isDev, (command) => mainWindow?.webContents.send(IPC.menu, command)))
   await createWindow()
+  await ready
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) void createWindow()

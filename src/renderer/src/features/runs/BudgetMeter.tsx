@@ -1,4 +1,4 @@
-import { formatUsd } from '@shared/domain'
+import { formatUsd } from '@shared/domain-helpers'
 import { formatCount } from '@/lib/format'
 import type { BudgetProgress } from '@/lib/budget'
 

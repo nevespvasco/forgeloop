@@ -8,7 +8,7 @@ import { Icon } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { formatBytes, pluralize } from '@/lib/format'
 import { useAsync, useDebounced } from '@/lib/hooks'
-import { estimateTokens } from '@shared/domain'
+import { estimateTokens } from '@shared/domain-helpers'
 
 const DISPLAY_LIMIT = 200_000
 

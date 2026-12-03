@@ -7,4 +7,12 @@ import type { FactoryApi } from '@shared/api'
 const bridge = (window as { factory?: FactoryApi }).factory
 
 export const isMockApi = bridge === undefined
-export const api: FactoryApi = bridge ?? (await import('./mock')).createMockApi()
+
+async function resolveApi(): Promise<FactoryApi> {
+  if (bridge) return bridge
+  // `__MOCK_API__` is a build-time constant (false in the Electron build), so the mock chunk is tree-shaken out.
+  if (__MOCK_API__) return (await import('./mock')).createMockApi()
+  throw new Error('The preload bridge (window.factory) is missing.')
+}
+
+export const api: FactoryApi = await resolveApi()

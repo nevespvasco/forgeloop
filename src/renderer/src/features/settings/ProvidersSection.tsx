@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { isProviderAdded, listedProviders, newId, type ProviderConfig, type ProviderView } from '@shared/domain'
+import { isProviderAdded, listedProviders, newId } from '@shared/domain-helpers'
+import type { ProviderConfig, ProviderView } from '@shared/domain'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Badge } from '@/components/Badge'
 import { Icon } from '@/components/Icon'

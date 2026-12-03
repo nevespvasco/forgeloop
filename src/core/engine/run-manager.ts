@@ -51,7 +51,8 @@ export class RunManager {
     for (const summary of await this.deps.runs.list()) {
       if (summary.status !== 'running' && summary.status !== 'awaiting-approval') continue
       const run = await this.deps.runs.get(summary.id)
-      if (!run) continue
+      // The summary can be one save behind run.json after a crash: trust the full run before failing it.
+      if (!run || (run.status !== 'running' && run.status !== 'awaiting-approval')) continue
       run.status = 'failed'
       run.error = 'Interrupted: the app closed while this run was in progress.'
       run.finishedAt = Date.now()

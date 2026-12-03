@@ -7,7 +7,7 @@ import { Tooltip } from '@/components/Tooltip'
 import { PAGE_SHORTCUTS } from '@/features/palette/commands'
 import { useRoute, type Route } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
-import { useAwaitingCount, useRuns } from '@/state/runs'
+import { useAwaitingCount, useLiveSummaries } from '@/state/runs'
 import { useUi } from '@/state/ui'
 
 const RECENT_LIMIT = 5
@@ -26,7 +26,7 @@ export function Sidebar() {
   const setNewFactoryOpen = useUi((s) => s.setNewFactoryOpen)
   const factories = useCatalog((s) => s.factories.data)
   const awaiting = useAwaitingCount()
-  const live = useRuns((s) => s.live)
+  const live = useLiveSummaries()
 
   const pinned = factories.filter((f) => f.pinned)
   const recent = factories.filter((f) => !f.pinned).slice(0, RECENT_LIMIT)
@@ -34,8 +34,8 @@ export function Sidebar() {
   const activeFactoryId = route.page === 'factory' ? route.id : undefined
   const runningFactoryIds = new Set(
     Object.values(live)
-      .filter((l) => l.run.status === 'running' || l.run.status === 'awaiting-approval')
-      .map((l) => l.run.factoryId)
+      .filter((l) => l.status === 'running' || l.status === 'awaiting-approval')
+      .map((l) => l.factoryId)
   )
 
   const navItem = (page: NavPage) => {

@@ -7,7 +7,8 @@ import {
   spendReport,
   startOfLocalDay,
   type SpendForecast,
-  type SpendReport
+  type SpendReport,
+  type SpendRun
 } from '@shared/spend'
 import { AppError } from './errors'
 import type { RunStore } from './store/stores'
@@ -33,6 +34,7 @@ export interface SpendService {
 }
 
 const FINISHED = new Set<Run['status']>(['succeeded', 'failed', 'cancelled'])
+const MAX_CACHED_RUNS = 500
 
 const optionalString = (value: unknown, label: string): string | undefined => {
   if (value === undefined || value === null || value === '') return undefined
@@ -43,8 +45,33 @@ const optionalString = (value: unknown, label: string): string | undefined => {
 export function createSpendService(deps: SpendServiceDeps): SpendService {
   const now = (): number => deps.now?.() ?? Date.now()
 
-  const fullRuns = async (summaries: RunSummary[]): Promise<Run[]> =>
-    (await Promise.all(summaries.map((s) => deps.runs.get(s.id)))).filter((r): r is Run => r !== null)
+  // A finished run never changes its usage, so keep only what the spend maths reads (not the step output) and skip
+  // the disk next time. Every guard, forecast and Settings page used to re-read and re-parse each of today's runs.
+  const finishedRuns = new Map<string, SpendRun & Pick<Run, 'status'>>()
+
+  const slimRun = (run: Run): SpendRun & Pick<Run, 'status'> => ({
+    startedAt: run.startedAt,
+    status: run.status,
+    stepRuns: run.stepRuns.map((s) => ({ providerId: s.providerId, usage: s.usage, startedAt: s.startedAt }))
+  })
+
+  const fullRuns = async (summaries: RunSummary[]): Promise<(SpendRun & Pick<Run, 'status'>)[]> => {
+    const runs = await Promise.all(
+      summaries.map(async (s) => {
+        const known = finishedRuns.get(s.id)
+        if (known) return known
+        const run = await deps.runs.get(s.id)
+        if (!run) return null
+        const slim = slimRun(run)
+        if (FINISHED.has(run.status)) {
+          finishedRuns.set(s.id, slim)
+          if (finishedRuns.size > MAX_CACHED_RUNS) finishedRuns.delete(finishedRuns.keys().next().value as string)
+        }
+        return slim
+      })
+    )
+    return runs.filter((r): r is NonNullable<typeof r> => r !== null)
+  }
 
   const today = async (): Promise<SpendReport> => {
     const since = startOfLocalDay(now())

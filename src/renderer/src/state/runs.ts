@@ -1,14 +1,17 @@
 import { useEffect } from 'react'
-import type { RunEvent } from '@shared/domain'
+import { useShallow } from 'zustand/react/shallow'
+import type { RunEvent, RunSummary } from '@shared/domain'
 import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
 import {
   gatesFromEvents,
   inferGate,
   isStaleEvent,
+  pruneLive,
   reduceRunEvent,
   type LiveRun
 } from '@/lib/runReducer'
+import { reuseSummary } from '@/lib/board'
 import { navigate } from '@/lib/router'
 import { hotSingleton, hotStore } from './hot'
 import { toast } from './toasts'
@@ -31,17 +34,27 @@ interface RunsState {
  * single subscription forwards to `sync.handler`, which each evaluation of this module points at its own
  * (newest) `ingestRunEvent`.
  */
+/** When each run was last put or updated, so eviction drops the one nobody has looked at for longest. */
+const touchedAt = new Map<string, number>()
+let touchClock = 0
+const touch = (id: string): void => void touchedAt.set(id, ++touchClock)
+
 export const useRuns = hotStore<RunsState>(import.meta.hot, 'runs', (set) => ({
   live: {},
   finishedTick: 0,
   startedTick: 0,
-  put: (live) => set((s) => ({ live: { ...s.live, [live.run.id]: live } })),
+  put: (live) =>
+    set((s) => {
+      touch(live.run.id)
+      return { live: pruneLive({ ...s.live, [live.run.id]: live }, touchedAt) }
+    }),
   apply: (event) =>
     set((s) => {
       const previous = s.live[event.runId]
       const next = reduceRunEvent(previous, event)
       if (next === previous) return s
-      const patch: Partial<RunsState> = { live: { ...s.live, ...(next ? { [event.runId]: next } : {}) } }
+      if (next) touch(event.runId)
+      const patch: Partial<RunsState> = { live: pruneLive({ ...s.live, ...(next ? { [event.runId]: next } : {}) }, touchedAt) }
       if (event.type === 'run.finished') patch.finishedTick = s.finishedTick + 1
       if (event.type === 'run.started') patch.startedTick = s.startedTick + 1
       return patch
@@ -202,6 +215,28 @@ export function useLiveRun(runId: string | undefined): { live?: LiveRun; load?: 
     load: live ? undefined : (load ?? (runId ? { status: 'loading' } : undefined)),
     retry: () => runId && void ensureRun(runId)
   }
+}
+
+const summaryCache = new Map<string, RunSummary>()
+
+/**
+ * Live runs as list rows, without step output. The rows are reused while nothing a list shows has changed, so a
+ * component that selects this does not re-render for every streamed token (unlike selecting `s.live`).
+ */
+export function useLiveSummaries(): Record<string, RunSummary> {
+  return useRuns(
+    useShallow((s) => {
+      const out: Record<string, RunSummary> = {}
+      for (const [id, { run }] of Object.entries(s.live)) {
+        const summary = reuseSummary(summaryCache.get(id), run)
+        summaryCache.set(id, summary)
+        out[id] = summary
+      }
+      // Runs evicted from the store leave the cache too.
+      if (summaryCache.size > Object.keys(out).length) for (const id of summaryCache.keys()) if (!(id in out)) summaryCache.delete(id)
+      return out
+    })
+  )
 }
 
 export function useAwaitingCount(): number {

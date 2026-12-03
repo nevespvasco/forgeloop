@@ -27,6 +27,7 @@ import { breakdownGoal } from './planner'
 import { exportFactory, importFactory, scrubStepProviders } from './portability'
 import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flows'
 import { readProjectFile } from './project-files'
+import { clearExecutableCache } from './providers/executable'
 import { ProviderRegistry } from './providers/registry'
 import { searchRuns } from './run-search'
 import { createSkillService, type SkillServiceDeps } from './skills/service'
@@ -50,6 +51,11 @@ export interface Host {
   revealInFileManager(path: string): Promise<void>
   writeTextFile(path: string, text: string): Promise<void>
   readTextFile(path: string): Promise<string>
+  /**
+   * Wait this long after `init()` before the scheduler and the pull-request watcher start their first tick, so
+   * their reads and network calls do not compete with the first paint. Default 0 (immediately), which tests rely on.
+   */
+  backgroundStartDelayMs?: number
   /** Push a run event to the UI. */
   publish(event: RunEvent): void
   /** The user's home folder (where `~/.claude/skills` lives). Defaults to the OS home; tests pass a temp folder. */
@@ -214,13 +220,23 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     return { run, step }
   }
 
+  let startTimer: ReturnType<typeof setTimeout> | undefined
+
   return {
     async init() {
       await manager.recoverInterrupted()
-      scheduler.start()
-      ciService.start()
+      const startBackground = (): void => {
+        scheduler.start()
+        ciService.start()
+      }
+      const delay = host.backgroundStartDelayMs ?? 0
+      if (delay > 0) {
+        startTimer = setTimeout(startBackground, delay)
+        startTimer.unref()
+      } else startBackground()
     },
     shutdown() {
+      if (startTimer) clearTimeout(startTimer)
       scheduler.stop()
       ciService.stop()
       manager.cancelAll()
@@ -230,8 +246,9 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       async info(): Promise<AppInfo> {
         return { version: host.appVersion, platform: host.platform, secretBackend: await secrets.backend(), dataDir: host.dataDir }
       },
-      doctor: () =>
-        runDoctor({
+      doctor: () => {
+        clearExecutableCache() // the user is checking their setup: look at the disk, not at the last answer
+        return runDoctor({
           dataDir: host.dataDir,
           secretBackend: () => secrets.backend(),
           providers: () => providers.list(),
@@ -240,6 +257,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
           gitVersion,
           integrations: () => integrations.doctorChecks()
         })
+      }
     },
 
     factories: {

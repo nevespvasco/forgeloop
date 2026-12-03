@@ -10,11 +10,11 @@ import { MAX_SKILLS_PER_STEP, SkillNameSchema, DEFAULT_SKILL_BUDGET_CHARS, MAX_S
 import { CiSettingsSchema, type CheckRun } from './ci'
 
 export * from './ci'
+export * from './domain-helpers'
+import { LEGACY_WORKFLOW_FORMAT, MODEL_STEP_KINDS, TEMPLATE_CATEGORIES, WORKFLOW_FORMAT } from './domain-helpers'
 
 // Schemas are tiny and the renderer's strict CSP forbids eval, which Zod's JIT probes for.
 z.config({ jitless: true })
-
-export const SCHEMA_VERSION = 1
 
 /* -------------------------------------------------------------------------- */
 /* Providers                                                                  */
@@ -109,8 +109,6 @@ export const StepKindSchema = z.enum([
 ])
 export type StepKind = z.infer<typeof StepKindSchema>
 
-/** Step kinds that call a model, and so can be mapped to a provider and model by a model strategy. */
-export const MODEL_STEP_KINDS = ['plan', 'generate', 'review', 'refine', 'test', 'document', 'custom'] as const satisfies readonly StepKind[]
 export const ModelStepKindSchema = z.enum(MODEL_STEP_KINDS)
 export type ModelStepKind = z.infer<typeof ModelStepKindSchema>
 
@@ -262,11 +260,6 @@ export const FactorySchema = z.object({
 })
 export type Factory = z.infer<typeof FactorySchema>
 
-/** The `format` tag written into workflow exports and project flow files. */
-export const WORKFLOW_FORMAT = 'forgeloop.workflow'
-/** The tag written before the app was renamed (up to 0.3.x). Still imported, never written (ADR-0026). */
-export const LEGACY_WORKFLOW_FORMAT = 'ai-factory.workflow'
-
 /** Export / import envelope. Provider secrets and project paths are never exported. */
 export const FactoryExportSchema = z.object({
   format: z.enum([WORKFLOW_FORMAT, LEGACY_WORKFLOW_FORMAT]),
@@ -276,7 +269,6 @@ export const FactoryExportSchema = z.object({
 })
 export type FactoryExport = z.infer<typeof FactoryExportSchema>
 
-export const TEMPLATE_CATEGORIES = ['build', 'fix', 'quality', 'docs'] as const
 export type TemplateCategory = (typeof TEMPLATE_CATEGORIES)[number]
 
 /**
@@ -758,28 +750,3 @@ export interface AppInfo {
   dataDir: string
 }
 
-export function costOf(usage: Pick<Usage, 'inputTokens' | 'outputTokens'>, price: Price | undefined): number | undefined {
-  if (!price) return undefined
-  return (usage.inputTokens * price.inputPerMTok + usage.outputTokens * price.outputPerMTok) / 1_000_000
-}
-
-/** Price for a model: exact match first, then the provider's `*` fallback. */
-export function priceFor(pricing: Record<string, Price> | undefined, model: string | undefined): Price | undefined {
-  if (!pricing) return undefined
-  return (model && pricing[model]) || pricing['*'] || undefined
-}
-
-export function formatUsd(value: number): string {
-  if (value === 0) return '$0'
-  return value < 0.01 ? `<$0.01` : `$${value.toFixed(value < 1 ? 3 : 2)}`
-}
-
-/** Rough token estimate (≈4 chars per token). Good enough for budgeting and display. */
-export function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 4)
-}
-
-export function newId(prefix: string): string {
-  const rand = Math.random().toString(36).slice(2, 8)
-  return `${prefix}_${Date.now().toString(36)}${rand}`
-}

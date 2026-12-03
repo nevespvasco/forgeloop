@@ -13,6 +13,8 @@ export default defineConfig({
     resolve: { alias },
     build: {
       outDir: 'out/main',
+      // zod is bundled into main now (it is a devDependency), so minify the ~500 KB bundle.
+      minify: true,
       rollupOptions: { input: { index: resolve('src/main/index.ts') } }
     }
   },
@@ -31,8 +33,15 @@ export default defineConfig({
     root: resolve('src/renderer'),
     resolve: { alias: { ...alias, '@': resolve('src/renderer/src') } },
     plugins: [react(), relaxDevCsp()],
+    // The in-memory mock API is only for `npm run dev:ui`; Electron always has the preload bridge, so the
+    // mock (and its top-level await) is dead code and is dropped from this build.
+    define: { __MOCK_API__: 'false' },
     build: {
       outDir: resolve('out/renderer'),
+      // electron-vite defaults the renderer to minify:false, which ships a ~1.2 MB unminified entry.
+      minify: true,
+      cssMinify: true,
+      sourcemap: false,
       rollupOptions: { input: { index: resolve('src/renderer/index.html') } }
     }
   }

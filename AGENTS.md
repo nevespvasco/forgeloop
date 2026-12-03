@@ -40,6 +40,9 @@ tests/        vitest (renderer-*.test.ts cover pure renderer logic)      e2e/  E
 ```
 
 * `renderer → shared`; `main → core → shared`. `core` and `shared` must never import `electron` or the renderer.
+* The renderer must not load Zod. Import runtime values from `@shared/domain-helpers`, `@shared/ci-helpers` and
+  `@shared/skills-helpers` (and only `import type` from `domain`, `ci`, `skills`); a plain `import { x } from
+  '@shared/domain'` drags every schema into the bundle. New zod-free helpers go in the `*-helpers` modules.
 * Things only the host can do (dialogs, keychain, reveal-in-folder) enter core through the `Host` interface in
   `src/core/app-services.ts`.
 * Path aliases: `@shared/*`, `@core/*`, `@/*` (renderer). There is deliberately no `baseUrl`.

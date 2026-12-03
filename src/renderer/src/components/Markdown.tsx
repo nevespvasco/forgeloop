@@ -1,5 +1,5 @@
-import { memo, useMemo, type ReactNode } from 'react'
-import { parseMarkdown, type Block, type Inline } from '@/lib/markdown'
+import { memo, useMemo, useRef, type ReactNode } from 'react'
+import { createIncrementalParser, type Block, type Inline } from '@/lib/markdown'
 import { CopyButton } from './CopyButton'
 
 function renderInlines(inlines: readonly Inline[]): ReactNode[] {
@@ -75,8 +75,14 @@ function renderBlock(block: Block, key: number): ReactNode {
   }
 }
 
+/** A finished block keeps its object identity between frames, so memo skips it while the tail streams. */
+const BlockView = memo(function BlockView({ block }: { block: Block }) {
+  return <>{renderBlock(block, 0)}</>
+})
+
 /** Renders model output as React elements; never touches innerHTML. */
 export const Markdown = memo(function Markdown({ source }: { source: string }) {
-  const blocks = useMemo(() => parseMarkdown(source), [source])
-  return <div className="md">{blocks.map(renderBlock)}</div>
+  const parse = useRef<ReturnType<typeof createIncrementalParser>>(undefined)
+  const blocks = useMemo(() => (parse.current ??= createIncrementalParser())(source), [source])
+  return <div className="md">{blocks.map((block, i) => <BlockView key={i} block={block} />)}</div>
 })

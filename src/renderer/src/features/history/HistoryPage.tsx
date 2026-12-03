@@ -22,7 +22,7 @@ import { RUN_STATUS_LABEL, triggerBadge } from '@/lib/runs'
 import { RunConsole } from '@/features/runs/RunConsole'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
-import { useRuns } from '@/state/runs'
+import { useLiveSummaries, useRuns } from '@/state/runs'
 import { toast } from '@/state/toasts'
 import { AuditTrail } from './AuditTrail'
 import { useRunSearch } from './useRunSearch'
@@ -111,7 +111,7 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
   const search = useRunSearch(query)
   const finished = useRuns((s) => s.finishedTick)
   const started = useRuns((s) => s.startedTick)
-  const live = useRuns((s) => s.live)
+  const live = useLiveSummaries()
 
   const { data, error, loading, reload } = useAsync(
     // From two characters the full-text search takes over; a single character still filters the list by name.
@@ -122,7 +122,7 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
   const rows = useMemo<RunSummary[]>(
     () =>
       (data ?? []).map((row) => {
-        const current = live[row.id]?.run
+        const current = live[row.id]
         return current ? { ...row, status: current.status, finishedAt: current.finishedAt, usage: current.usage } : row
       }),
     [data, live]
@@ -131,7 +131,7 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
   const hits = useMemo(
     () =>
       search.state.status === 'ready'
-        ? search.state.hits.filter((h) => (!status || (live[h.run.id]?.run.status ?? h.run.status) === status) && (!factoryId || h.run.factoryId === factoryId))
+        ? search.state.hits.filter((h) => (!status || (live[h.run.id]?.status ?? h.run.status) === status) && (!factoryId || h.run.factoryId === factoryId))
         : [],
     [search.state, status, factoryId, live]
   )
@@ -186,7 +186,7 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
                   <p className="muted history__hits-count" role="status">{hits.length} {hits.length === 1 ? 'match' : 'matches'} for “{search.term}”</p>
                   <ul className="history__hit-list">
                     {hits.map((hit, index) => {
-                      const row = live[hit.run.id]?.run.status ?? hit.run.status
+                      const row = live[hit.run.id]?.status ?? hit.run.status
                       const selected = hit.run.id === runId && (step ?? 'input') === hit.where
                       return (
                         <li key={`${hit.run.id}:${hit.where}:${index}`} className={`hit${selected ? ' is-selected' : ''}`}>

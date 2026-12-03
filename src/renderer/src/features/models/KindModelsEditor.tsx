@@ -1,5 +1,5 @@
 import type { KindModels, ModelChoice, ModelStepKind } from '@shared/domain'
-import { MODEL_STEP_KINDS } from '@shared/domain'
+import { MODEL_STEP_KINDS } from '@shared/domain-helpers'
 import { cleanKindModels, recommendedKindModels, RECOMMENDED_TIERS, TIER_LABELS } from '@shared/model-strategy'
 import { Button } from '@/components/Button'
 import { ProviderModelPicker } from '@/components/ProviderModelPicker'

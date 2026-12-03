@@ -20,7 +20,10 @@ export function PushFixPanel({ run }: { run: Run }) {
   const [events, setEvents] = useState<RunEvent[]>([])
   const [busy, setBusy] = useState(false)
 
+  const eligible = pr !== undefined && projectPath !== undefined && projectPath !== ''
+
   useEffect(() => {
+    if (!eligible) return // nothing to push for this run: do not fetch its whole audit trail
     let cancelled = false
     void api.runs.events(run.id).then((e) => !cancelled && setEvents(e)).catch(() => undefined)
     const off = api.onRunEvent((event) => {
@@ -30,7 +33,7 @@ export function PushFixPanel({ run }: { run: Run }) {
       cancelled = true
       off()
     }
-  }, [run.id])
+  }, [run.id, eligible])
 
   if (!pr || !projectPath) return null
   const { committed, pushed } = needsPush(events)

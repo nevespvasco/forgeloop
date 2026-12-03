@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from 'react'
 import type { StepKind } from '@shared/domain'
-import { SKILL_SOURCE_LABEL, STEP_KIND_KEYWORDS, suggestSkills, type SkillRef, type SkillSummary } from '@shared/skills'
+import { SKILL_SOURCE_LABEL, STEP_KIND_KEYWORDS, suggestSkills } from '@shared/skills-helpers'
+import type { SkillRef, SkillSummary } from '@shared/skills'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'

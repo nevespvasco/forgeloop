@@ -1,4 +1,5 @@
-import { formatUsd, type Usage } from '@shared/domain'
+import { formatUsd } from '@shared/domain-helpers'
+import type { Usage } from '@shared/domain'
 
 export function formatDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return '–'

@@ -1,5 +1,5 @@
 import type { Factory, KindModels, ModelStepKind, ProviderView, Step } from '@shared/domain'
-import { MODEL_STEP_KINDS } from '@shared/domain'
+import { MODEL_STEP_KINDS } from '@shared/domain-helpers'
 import {
   explainModelSource,
   isModelStepKind,

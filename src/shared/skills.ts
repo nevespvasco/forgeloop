@@ -6,29 +6,16 @@
  * exact content (a sha256 over everything that would be inlined) has been trusted. See ADR-0020.
  */
 import { z } from 'zod'
+import { SKILL_NAME_PATTERN } from './skills-helpers'
+export * from './skills-helpers'
 
-/** Letters, digits, `.`, `_`, `-`; at most 64 characters. Names are also folder names, so no separators. */
-export const SKILL_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 export const SkillNameSchema = z.string().regex(SKILL_NAME_PATTERN, 'Skill names use letters, digits, ".", "_" and "-" (max 64).')
 
 /** Where a skill comes from. When two skills share a name the earlier source in `SKILL_SOURCES` wins. */
 export const SkillSourceSchema = z.enum(['project', 'user', 'imported'])
 export type SkillSource = z.infer<typeof SkillSourceSchema>
-export const SKILL_SOURCES: readonly SkillSource[] = ['project', 'user', 'imported']
 
-export const SKILL_SOURCE_LABEL: Record<SkillSource, string> = {
-  project: 'Project',
-  user: 'My skills',
-  imported: 'Imported'
-}
 
-/** Most skills one step (or factory) can name. */
-export const MAX_SKILLS_PER_STEP = 8
-
-/** Default and bounds for the characters of skill text inlined into one step's system prompt. */
-export const DEFAULT_SKILL_BUDGET_CHARS = 48_000
-export const MIN_SKILL_BUDGET_CHARS = 2_000
-export const MAX_SKILL_BUDGET_CHARS = 400_000
 
 export interface SkillRef {
   name: string
@@ -116,38 +103,3 @@ export interface ResolvedSkill extends UsedSkill {
 }
 
 /* ------------------------------ suggestions ------------------------------ */
-
-export const SECURITY_KEYWORDS = ['security', 'vulnerab', 'audit', 'threat', 'owasp', 'pentest', 'exploit']
-
-/** Words that make a skill's description relevant to a kind of step. Suggestions only: the user always chooses. */
-export const STEP_KIND_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
-  review: ['review', 'audit', 'quality', 'security', 'lint', 'critique'],
-  generate: ['implement', 'build', 'code', 'develop', 'feature', 'refactor'],
-  refine: ['implement', 'refactor', 'fix', 'code', 'review'],
-  plan: ['plan', 'design', 'architect', 'spec'],
-  test: ['test', 'coverage', 'tdd'],
-  document: ['document', 'docs', 'readme', 'writing'],
-  custom: []
-}
-
-export function skillMatchScore(skill: Pick<SkillSummary, 'name' | 'description'>, keywords: readonly string[]): number {
-  const haystack = `${skill.name} ${skill.description}`.toLowerCase()
-  let score = 0
-  for (const word of keywords) if (haystack.includes(word)) score += skill.name.toLowerCase().includes(word) ? 2 : 1
-  return score
-}
-
-/** Skills worth suggesting for a step kind, best first. Shadowed skills are never suggested. */
-export function suggestSkills<T extends Pick<SkillSummary, 'name' | 'description' | 'shadowedBy'>>(
-  skills: readonly T[],
-  keywords: readonly string[],
-  limit = 3
-): T[] {
-  return skills
-    .filter((s) => !s.shadowedBy)
-    .map((s) => ({ s, score: skillMatchScore(s, keywords) }))
-    .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score || a.s.name.localeCompare(b.s.name))
-    .slice(0, limit)
-    .map((x) => x.s)
-}

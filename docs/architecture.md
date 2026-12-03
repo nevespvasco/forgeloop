@@ -31,6 +31,32 @@ the few things only the host can do (dialogs, keychain, file reveal) come in thr
 [`src/core/app-services.ts`](../src/core/app-services.ts). That is what makes the end-to-end service tests
 in `tests/services.test.ts` possible without a display.
 
+**Zod stays out of the renderer.** `domain.ts`, `ci.ts` and `skills.ts` build their schemas when they are evaluated, so
+importing anything from them at runtime loads Zod and every schema. Their plain helpers (constants, `formatUsd`,
+`newId`, `summariseChecks`, `suggestSkills`…) therefore live in `domain-helpers.ts`, `ci-helpers.ts` and
+`skills-helpers.ts`, which the original modules re-export. Renderer code (and `shared` code the renderer uses) imports
+runtime values from the `*-helpers` modules and only `import type` from the schema modules; core and main can keep
+importing from `domain`. The in-memory mock API is the one exception, and it is compiled out of the Electron build
+(`__MOCK_API__`).
+
+### Startup and streaming costs
+
+* **Launch** does not depend on how much history there is. Each run folder holds a small `summary.json` next to
+  `run.json`; the run index is built from those (read 16 at a time, once, however many callers ask). A run written
+  before `summary.json` existed is read once and backfilled. `main` starts crash recovery and the window together and
+  every IPC call waits for recovery, so the UI never shows an interrupted run as still running. The scheduler and the
+  pull-request watcher start two seconds after that (`Host.backgroundStartDelayMs`).
+* **Streaming**: `step.delta` events are merged in `main` (`core/engine/event-coalescer.ts`, about 30 messages a second
+  per step) and again once per frame in the renderer. Pages that only list runs select `useLiveSummaries()`, which
+  hands out the same row objects until a status, usage or step count changes, so they do not re-render per token.
+  Streamed Markdown is parsed incrementally (`createIncrementalParser`): blocks before the last safe boundary are
+  parsed once and reused.
+* **Bounds**: a model step keeps at most `MAX_STEP_OUTPUT_CHARS` (2,000,000) characters; the renderer keeps the 20 most
+  recently touched finished runs (`pruneLive`) plus every active one.
+* **Caches in `main`**: `SettingsStore` and `ProviderStore` keep their parsed value until they write (they are the only
+  writers); the spend service keeps a slim copy of each finished run; `findExecutable` remembers an answer for ten
+  seconds (the setup check clears it).
+
 ## 3. The contract
 
 [`src/shared/api.ts`](../src/shared/api.ts) defines `FactoryApi`, the entire surface the UI can use.
@@ -393,6 +419,7 @@ forecast and confirms on `will-exceed`, and Settings → General and the provide
   skill-trust.json         which skill content hashes the user trusted
   ci-watches.json          pull requests being followed (no secrets)
   runs/<runId>/run.json    latest state incl. frozen factory
+  runs/<runId>/summary.json   the history-list row of the run (rebuilt from run.json when missing)
   runs/<runId>/events.jsonl   append-only audit trail
 ```
 

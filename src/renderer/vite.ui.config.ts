@@ -7,6 +7,7 @@ import { relaxDevCsp } from './vite.dev-csp'
 export default defineConfig({
   root: resolve(import.meta.dirname),
   plugins: [react(), relaxDevCsp()],
+  define: { __MOCK_API__: 'true' },
   resolve: {
     alias: {
       '@shared': resolve(import.meta.dirname, '../shared'),

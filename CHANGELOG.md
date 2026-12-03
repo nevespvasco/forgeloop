@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Faster start and a smaller package.** The window no longer waits for the whole run history to be read: each run
+  keeps a small `summary.json` (older runs are indexed once and backfilled), and recovery of interrupted runs runs while
+  the window loads. The renderer and the main process are minified, Zod is no longer loaded by the renderer, only the
+  English Chromium locale is shipped, and the dev-only mock API and its browser build are left out of the package. The
+  app archive shrinks from about 8.4 MB to 1 MB.
+- **Smoother streaming.** Streamed tokens are merged before they cross to the UI, long outputs are parsed
+  incrementally, and pages that only list runs no longer re-render for every token.
+- Settings, providers, finished-run spend and executable lookups are cached instead of being read again on every call;
+  one model step keeps at most 2,000,000 characters of output; the spellchecker is off, so Linux no longer downloads
+  dictionaries.
+
 ## [0.4.0] - 2026-12-03
 
 ### Changed

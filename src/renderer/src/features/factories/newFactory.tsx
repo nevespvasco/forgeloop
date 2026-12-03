@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
-import { newId, type Factory } from '@shared/domain'
+import { newId } from '@shared/domain-helpers'
+import type { Factory } from '@shared/domain'
 import type { ProjectFlow } from '@shared/api'
 import { api } from '@/api'
 import { Button } from '@/components/Button'

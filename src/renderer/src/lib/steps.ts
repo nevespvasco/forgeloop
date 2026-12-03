@@ -1,4 +1,5 @@
-import { newId, type Step, type StepKind } from '@shared/domain'
+import { newId } from '@shared/domain-helpers'
+import type { Step, StepKind } from '@shared/domain'
 import type { LintContext } from './templateLint'
 
 const FENCE = '```'

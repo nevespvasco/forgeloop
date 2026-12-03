@@ -1,5 +1,4 @@
-import type { RunSummary } from '@shared/domain'
-import type { LiveRun } from './runReducer'
+import type { Run, RunSummary } from '@shared/domain'
 
 export type BoardColumnId = 'needs-you' | 'running' | 'failed' | 'done'
 
@@ -37,31 +36,53 @@ export function columnOf(status: RunSummary['status']): BoardColumnId {
   }
 }
 
+/** The list-row shape of a live run: what every page that merely lists runs needs, without any step output. */
+export function summaryOfLive(run: Run): RunSummary {
+  return {
+    id: run.id,
+    factoryId: run.factoryId,
+    factoryName: run.factoryName,
+    status: run.status,
+    startedAt: run.startedAt,
+    finishedAt: run.finishedAt,
+    usage: run.usage,
+    input: run.input.slice(0, 280),
+    stepCount: run.stepRuns.length,
+    models: [],
+    ...(run.trigger ? { trigger: run.trigger } : {}),
+    ...(run.origin ? { origin: run.origin } : {})
+  }
+}
+
+/**
+ * Returns `previous` when the run still describes the same row. Streamed output changes `stepRuns` on every frame
+ * but never these fields, so lists that select summaries keep the same objects and do not re-render per token.
+ */
+export function reuseSummary(previous: RunSummary | undefined, run: Run): RunSummary {
+  if (
+    previous &&
+    previous.status === run.status &&
+    previous.finishedAt === run.finishedAt &&
+    previous.startedAt === run.startedAt &&
+    previous.usage === run.usage &&
+    previous.stepCount === run.stepRuns.length &&
+    previous.factoryName === run.factoryName &&
+    previous.trigger === run.trigger &&
+    previous.origin === run.origin
+  )
+    return previous
+  return summaryOfLive(run)
+}
+
 /** Prefer what the event stream knows over the (possibly older) list response. */
-export function overlayLive(rows: readonly RunSummary[], live: Readonly<Record<string, LiveRun>>): RunSummary[] {
+export function overlayLive(rows: readonly RunSummary[], live: Readonly<Record<string, RunSummary>>): RunSummary[] {
   const known = new Set(rows.map((r) => r.id))
   const merged = rows.map((row) => {
-    const current = live[row.id]?.run
+    const current = live[row.id]
     return current ? { ...row, status: current.status, finishedAt: current.finishedAt, usage: current.usage } : row
   })
   // A run that just started may not be in the list yet.
-  for (const { run } of Object.values(live)) {
-    if (known.has(run.id)) continue
-    merged.push({
-      id: run.id,
-      factoryId: run.factoryId,
-      factoryName: run.factoryName,
-      status: run.status,
-      startedAt: run.startedAt,
-      finishedAt: run.finishedAt,
-      usage: run.usage,
-      input: run.input.slice(0, 280),
-      stepCount: run.stepRuns.length,
-      models: [],
-      ...(run.trigger ? { trigger: run.trigger } : {}),
-      ...(run.origin ? { origin: run.origin } : {})
-    })
-  }
+  for (const run of Object.values(live)) if (!known.has(run.id)) merged.push(run)
   return merged
 }
 

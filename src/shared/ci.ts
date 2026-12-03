@@ -5,12 +5,11 @@
  * source of truth while the integration code keeps its own diff small.
  */
 import { z } from 'zod'
+import { CI_FIX_MAX_ATTEMPTS, REPO_PATTERN } from './ci-helpers'
+export * from './ci-helpers'
 
 // Same setting as `domain.ts` (the renderer's CSP forbids eval); repeated because imports run before the module body.
 z.config({ jitless: true })
-
-/** `owner/name`. No dots in the owner and no `.` or `..` as the name, so it can never form a path that escapes `/repos/…`. */
-export const REPO_PATTERN = /^[A-Za-z0-9_-]{1,100}\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/
 
 /** A pull request, by repository and number. Validated again in core: the renderer is not trusted. */
 export const PrRefSchema = z.object({
@@ -49,23 +48,6 @@ export type CheckRun = z.infer<typeof CheckRunSchema>
 export const CiStateSchema = z.enum(['success', 'failure', 'pending', 'none'])
 export type CiState = z.infer<typeof CiStateSchema>
 
-/** Conclusions a fix can address. `cancelled` and `action_required` need a person, not a patch. */
-const RED: ReadonlySet<string> = new Set(['failure', 'timed_out', 'startup_failure'])
-const SETTLED_OK: ReadonlySet<string> = new Set(['success', 'neutral', 'skipped'])
-
-export const isFailedCheck = (check: CheckRun): boolean => check.status === 'completed' && check.conclusion !== null && RED.has(check.conclusion)
-
-/**
- * Overall verdict for a set of checks. Any failed check makes it `failure` even while others still run (waiting would
- * only delay the fix). Otherwise anything unfinished, cancelled, stale or waiting for approval is `pending`.
- */
-export function summariseChecks(checks: readonly CheckRun[]): CiState {
-  if (checks.length === 0) return 'none'
-  if (checks.some(isFailedCheck)) return 'failure'
-  const allGreen = checks.every((c) => c.status === 'completed' && c.conclusion !== null && SETTLED_OK.has(c.conclusion))
-  return allGreen ? 'success' : 'pending'
-}
-
 export const PrStatusSchema = z.object({
   ref: PrRefSchema,
   state: z.enum(['open', 'closed', 'merged']),
@@ -84,17 +66,6 @@ export const PrStatusSchema = z.object({
 })
 export type PrStatus = z.infer<typeof PrStatusSchema>
 
-/**
- * Red, and nothing still running: every failing log is complete. Auto-fix waits for this, so one run sees all failures
- * of a commit; the UI shows `failure` earlier.
- */
-export const isSettledRed = (status: Pick<PrStatus, 'ci' | 'checks'>): boolean =>
-  status.ci === 'failure' && status.checks.every((c) => c.status === 'completed')
-
-/** True when the PR has an AI section written for an older commit than the head. */
-export const isStaleDescription = (status: Pick<PrStatus, 'hasAiSection' | 'descriptionSha' | 'headSha'>, storedSha?: string): boolean =>
-  status.hasAiSection && (status.descriptionSha ?? storedSha) !== status.headSha
-
 /** Settings → Integrations → GitHub → "Pull request checks". Every switch is off by default. */
 export const CiSettingsSchema = z.object({
   /** Follow the pull requests the user chose, polling GitHub while the app is open. */
@@ -105,8 +76,6 @@ export const CiSettingsSchema = z.object({
   factoryId: z.string().max(100).optional()
 })
 export type CiSettings = z.infer<typeof CiSettingsSchema>
-
-export const CI_FIX_MAX_ATTEMPTS = 5
 
 /** A pull request the user chose to follow. Persisted in `ci-watches.json`. */
 export const CiWatchSchema = z.object({
@@ -143,4 +112,3 @@ export interface CiWatchView {
   nextPollAt?: number
 }
 
-export const prKey = (ref: PrRef): string => `${ref.repo.toLowerCase()}#${ref.number}`

@@ -4,10 +4,16 @@ copyright: Copyright © Forgeloop contributors
 directories:
   output: release
   buildResources: build
+# Ship only what the packaged app loads: not out/renderer-ui, the browser-only dev:ui build.
 files:
-  - out/**
+  - out/main/**
+  - out/preload/**
+  - out/renderer/**
   - package.json
 asar: true
+# The UI is English-only, so the other Chromium locale packs (~7 MB) are dead weight.
+electronLanguages:
+  - en-US
 npmRebuild: false
 linux:
   target:

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { listedProviders } from '@shared/domain'
+import { listedProviders } from '@shared/domain-helpers'
 import { parseOptionalPositive } from '@/lib/budget'
 import { Field, NumberField, Segmented, Select, Switch } from '@/components/Fields'
 import { ErrorState } from '@/components/EmptyState'

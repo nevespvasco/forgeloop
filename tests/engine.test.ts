@@ -45,6 +45,20 @@ describe('executeRun', () => {
     expect(provider.requests).toHaveLength(3)
   })
 
+  it('keeps at most the output limit for one model step and says so', async () => {
+    const provider = scripted(() => 'abcdefghij'.repeat(10)) // 100 characters
+    const r = run(factory([step({ id: 'a', prompt: 'a' })]))
+    const deltas: string[] = []
+    const { h } = host(provider, { emit: (e: EngineEvent) => void (e.type === 'step.delta' && deltas.push(e.text)) })
+    await executeRun({ run: r, host: h, signal: new AbortController().signal, maxOutputChars: 40 })
+    expect(r.status).toBe('succeeded')
+    const output = r.stepRuns[0]!.output
+    expect(output.startsWith('abcdefghij'.repeat(4))).toBe(true)
+    expect(output).toContain('[Output truncated')
+    expect(output.length).toBeLessThan(40 + 120)
+    expect(deltas.join('')).toBe(output) // what the UI saw is what was stored
+  })
+
   it('does not retry non-retryable errors', async () => {
     const provider = scripted(() => new AppError('bad key', 'auth'))
     const r = run(factory([step({ id: 'a', prompt: 'a' })]))
