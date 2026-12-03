@@ -1,7 +1,7 @@
 // Streaming benchmark: a fake model streams a long Markdown answer through the real app while the run page is open;
 // the renderer records long tasks and frames. Run with `npm run bench:streaming` (needs a display).
 //
-//   node scripts/bench-streaming.mjs [--kb 300] [--steps 3] [--runs 3] [--burst 16]
+//   node scripts/bench-streaming.mjs [--kb 300] [--steps 3] [--runs 3] [--burst 16] [--profile]
 //
 // `--burst` is how many 24-character chunks the fake model sends every 2 ms (16 is about 190 KB/s: far faster than a
 // real model, so differences show up). Besides long tasks and frames it reports the renderer's CPU time from the
@@ -20,6 +20,7 @@ const KB = arg('kb', 300)
 const STEPS = arg('steps', 3)
 const RUNS = arg('runs', 3)
 const BURST = arg('burst', 16)
+const PROFILE = process.argv.includes('--profile') // print where the renderer's script time goes (first run only)
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]
 
 // Realistic model output: headings, paragraphs with inline markup, lists and code fences, split into small chunks.
@@ -73,6 +74,12 @@ async function once() {
 
     const cdp = await page.context().newCDPSession(page)
     await cdp.send('Performance.enable')
+    if (PROFILE) {
+      await cdp.send('Profiler.enable')
+      await cdp.send('Profiler.setSamplingInterval', { interval: 200 })
+      await cdp.send('Profiler.start')
+    }
+    const mainBefore = await app.evaluate(() => process.cpuUsage())
     const before = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]))
     await page.evaluate(() => {
       window.__bench = { long: [], frames: 0, start: performance.now() }
@@ -96,6 +103,9 @@ async function once() {
     if (finished.status !== 'succeeded' || used.length !== STEPS || used.some((st) => st.providerId !== 'ollama' || st.output.length < TEXT.length * 0.99)) {
       throw new Error(`the run did not stream from the fake model (status ${finished.status}, providers ${used.map((st) => st.providerId)}, output sizes ${used.map((st) => st.output.length)})`)
     }
+    const mainAfter = await app.evaluate(() => process.cpuUsage())
+    let profile = null
+    if (PROFILE) profile = (await cdp.send('Profiler.stop')).profile
     const after = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]))
     const cpu = (name) => (after[name] - before[name]) * 1000
     const m = await page.evaluate(() => ({ long: window.__bench.long, frames: window.__bench.frames, heap: performance.memory?.usedJSHeapSize ?? 0 }))
@@ -105,6 +115,8 @@ async function once() {
       longMs: m.long.reduce((a, b) => a + b, 0),
       worstMs: Math.max(0, ...m.long),
       fps: m.frames / seconds,
+      mainMs: (mainAfter.user - mainBefore.user + mainAfter.system - mainBefore.system) / 1000,
+      profile,
       taskMs: cpu('TaskDuration'),
       scriptMs: cpu('ScriptDuration'),
       layoutMs: cpu('LayoutDuration') + cpu('RecalcStyleDuration'),
@@ -114,6 +126,19 @@ async function once() {
     await app.close()
     await rm(userData, { recursive: true, force: true })
   }
+}
+
+/** Self time per function from a V8 CPU profile, biggest first. */
+function topFunctions(profile, limit = 14) {
+  const byId = new Map(profile.nodes.map((n) => [n.id, n]))
+  const self = new Map()
+  profile.samples.forEach((id, i) => {
+    const frame = byId.get(id).callFrame
+    const key = `${frame.functionName || '(anonymous)'}  ${frame.url.split('/').pop() || '(native)'}:${frame.lineNumber + 1}`
+    self.set(key, (self.get(key) ?? 0) + (profile.timeDeltas[i] ?? 0))
+  })
+  const total = [...self.values()].reduce((a, b) => a + b, 0)
+  return [...self.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([k, v]) => `    ${(v / 1000).toFixed(0).padStart(6)} ms  ${((100 * v) / total).toFixed(1).padStart(5)}%  ${k}`)
 }
 
 try {
@@ -126,9 +151,14 @@ try {
   row('time in long tasks', (r) => r.longMs, 'ms')
   row('worst single task', (r) => r.worstMs, 'ms')
   row('frames per second', (r) => r.fps, 'fps')
+  row('main process CPU', (r) => r.mainMs, 'ms')
   row('renderer CPU (all tasks)', (r) => r.taskMs, 'ms')
   row('  of which script', (r) => r.scriptMs, 'ms')
   row('  of which layout + style', (r) => r.layoutMs, 'ms')
+  if (PROFILE && results[0]?.profile) {
+    console.log('\n  where the renderer spends its script time (self time, first run):')
+    for (const line of topFunctions(results[0].profile)) console.log(line)
+  }
   row('renderer JS heap at end', (r) => r.heapMB, 'MB')
 } finally {
   model.close()
