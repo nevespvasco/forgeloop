@@ -3,11 +3,14 @@ on:
   push:
     tags: ['v*']
 
-permissions:
-  contents: write
+# Nothing is writable by default; each job asks for exactly what it needs.
+permissions: {}
 
 jobs:
   package:
+    # Attaches the packages to the GitHub release.
+    permissions:
+      contents: write
     strategy:
       # Let both platforms finish so one failure does not hide the other's result.
       fail-fast: false
