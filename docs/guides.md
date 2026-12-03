@@ -1,0 +1,364 @@
+# Forgeloop guides
+
+Short, task-focused guides. New here? Start with the [Quick start](../README.md#-quick-start) in the README.
+
+**Contents**
+
+* [Pick a model for each step](#pick-a-model-for-each-step)
+* [Command steps and trust](#command-steps-and-trust)
+* [Apply proposed files](#apply-proposed-files)
+* [Claude CLI: edits and commands](#claude-cli-edits-and-commands)
+* [Open a pull request from a factory](#open-a-pull-request-from-a-factory)
+* [Project context](#project-context)
+* [Templates](#templates)
+* [Skills](#skills)
+* [Costs and budgets](#costs-and-budgets)
+* [Schedules](#schedules)
+* [Workflows in the project](#workflows-in-the-project)
+* [GitHub and Notion](#github-and-notion)
+* [Pull request checks, fixes and descriptions](#pull-request-checks-fixes-and-descriptions)
+
+---
+
+## Pick a model for each step
+
+Use a strong model to plan and review, a balanced one to write code, and a fast one for docs.
+
+**Where to set it**
+
+| Place | What it does |
+| --- | --- |
+| **Settings → Models** | The mapping for every factory. |
+| **Settings → Models → Apply recommended…** | Fills the mapping from your enabled providers. Shows the result and changes nothing until you confirm. |
+| **Design tab → Model strategy** | *Single model* (all steps use the factory default) or *By step kind*. Shows which provider · model each step will use, and why. |
+
+**How "Apply recommended" chooses**
+
+* Most capable model → plan and review. Balanced → generate, refine, test. Fast → docs.
+* The tier comes from the model name (`opus` / `sonnet` / `haiku` for the Claude CLI).
+* One provider? It gets every kind. Several? Ties go to your default provider.
+
+**Which setting wins** (most specific first)
+
+1. The step's own override
+2. The provider you chose when starting the run
+3. The factory's kind mapping
+4. The kind mapping in Settings
+5. The factory default
+6. The app default
+
+A mapping whose provider was deleted or disabled is skipped, and the run says so.
+
+Every run records the provider, model and reason for each step (hover the model on a step, or open the audit trail).
+Resume and re-run use the same models, even if Settings changed since.
+
+---
+
+## Command steps and trust
+
+A command step runs **exactly the text you wrote**:
+
+* with `/bin/sh -c`, inside the project folder;
+* with a minimal environment (no API keys or other app secrets);
+* never templated, so model output cannot change it.
+
+The run **pauses and shows the command** for your approval, unless the factory has **Trust commands** on.
+Imported factories always start untrusted, with their schedule off.
+
+> [!WARNING]
+> Commands are not sandboxed beyond this. They can do anything your user can, so read them before approving.
+
+---
+
+## Apply proposed files
+
+1. Ask the model to fence each file with its path: ` ```ts file=src/x.ts `. Shipped templates already do this.
+2. The Run view shows **Apply to project**.
+3. Confirm each create or overwrite (you see a real diff first).
+
+What is written always comes from the stored run, never from what the screen sends back.
+
+The Claude CLI can also edit files itself: see [Claude CLI: edits and commands](#claude-cli-edits-and-commands).
+
+---
+
+## Claude CLI: edits and commands
+
+### Editing files
+
+On runs **you start yourself**, in a factory with a project folder, the Claude CLI edits files directly. The run shows
+**Edits files**; review the changes in the Git panel.
+
+* Scheduled and CI runs only **propose** files.
+* To keep it read-only, empty **Arguments that allow editing** in the provider's settings.
+
+### Running commands
+
+By default it **may not run shell commands** (your tests, `pnpm`, `sed`…).
+
+| Setting | Where | Options |
+| --- | --- | --- |
+| **Command access** | Provider settings | *None* (default), **Allowed commands** (a list you edit, with suggestions from the project) or **Everything** |
+| Factory override | Design tab → **Safety and budget** | Same options, for this factory only |
+| **Always ask first** | Provider settings | Commands that always pause for your Allow or Deny, at every level (`git push`, `rm -rf`, `sudo`…). Edit freely. |
+
+> [!WARNING]
+> **Also on CI and scheduled runs** lets those runs use command access too. Turn it on only if you trust everyone who
+> can open a pull request: those runs read text other people write.
+
+Details: [ADR-0034](adr/0034-cli-command-access.md).
+
+---
+
+## Open a pull request from a factory
+
+End a factory with a **Pull request** step (*Add step → Pull request*).
+
+### What happens
+
+1. The run reaches the step and works out what it would do.
+2. It **always asks you first**, even when the factory trusts commands. You see the repository, the branch, the files
+   to commit, the title and the description.
+3. **Approve:** it commits exactly those files, pushes the branch and opens the pull request (a draft by default).
+   **Reject:** nothing is written.
+
+* If a file changes between your approval and the commit, it stops.
+* If the branch already has an open pull request, it pushes to it instead of opening a second one.
+
+### Who writes the title and description
+
+| Option | How |
+| --- | --- |
+| **Templates** | You write the title. The description defaults to the previous step's output; `{{steps.<id>.output}}` works, so a command step can supply it. |
+| **A model** | The step's prompt writes it; the first line is the title. A **skill** on the step can bring its own format. |
+
+To pick one by situation, add the step twice with a **Condition** on each.
+
+### Where the run works
+
+Set it in *Context → Where a run works*:
+
+| Workspace | What it means |
+| --- | --- |
+| **Project folder** (default) | Works in your checkout as it is. |
+| **New branch** | Creates a branch in the project folder first. |
+| **New worktree** | Creates a branch in its own folder, so your checkout is never touched. |
+
+* The branch name comes from a pattern: `{factory}`, `{item}`, `{date}`, `{run}`.
+* If a skill or command step already makes its own branch or worktree, keep *Project folder* and give the pull request
+  step that branch (*Push this branch instead*).
+
+### What it needs
+
+* A project folder that is a git repository with a GitHub remote.
+* The [GitHub integration](#github-and-notion) switched on, with **Pull requests: write**.
+* Pushing uses your own git credentials and hooks.
+
+Limits: forks are not supported, and worktrees are not removed for you (delete the folder, then run
+`git worktree prune`).
+
+Details: [ADR-0033](adr/0033-opening-a-pull-request-from-a-run.md).
+
+---
+
+## Project context
+
+Each factory has a **project folder**, set on its **Context** tab (next to **Run**).
+
+**Without a folder:** `{{files}}` steps and command steps fail, `{{diff}}` is empty, and files cannot be applied.
+If a step needs the project, the Run tab offers **Choose folder…** before starting.
+
+**What the model never sees:** dependency and build folders, lockfiles, binaries and credential files such as `.env`.
+The list is in **Settings → Context**. A factory can switch single entries off on its Context tab.
+
+**On the Context tab you can:**
+
+* search the file list (name, path or glob) and refresh it;
+* see exactly what the steps receive as `{{files}}`;
+* in the Git panel, pull (fast-forward) the current branch from a remote branch you choose, such as `origin/develop`.
+
+---
+
+## Templates
+
+* **Use one:** go to **Templates** and pick one (feature, refactor, debugging, code review, tests, docs, PR
+  description, test-and-fix loop, parallel review…).
+* **Make one:** open a factory's actions menu → **Save as template…**. It appears under **Your templates**, where you
+  can rename, edit or delete it.
+
+| A template keeps | A template drops |
+| --- | --- |
+| Steps and prompts | Project folder |
+| Context settings | Command trust |
+| Provider/model per step (cleared if that provider is gone) | Schedule, budget and pin |
+
+So a factory made from a template always starts **untrusted and unscheduled**.
+
+---
+
+## Skills
+
+A **skill** is a folder with a `SKILL.md` (name and description in the frontmatter) plus optional reference documents.
+A model step can use skills: their text is added to its system prompt, e.g. so a code review follows a security-audit
+method.
+
+**Where skills come from**
+
+| Source | Notes |
+| --- | --- |
+| Your project | `.factory/skills`, plus `.claude/skills` and `.agents/skills` |
+| `~/.claude/skills` | **Off by default.** Allow in Settings → Skills or per factory. |
+| A GitHub link | Settings → Skills. Pinned to a commit, previewed first, never auto-updated. Needs the GitHub connection. |
+
+**Safety rules**
+
+* Skill text is treated as untrusted. Nothing in a skill folder is ever run (scripts are listed as "not loaded").
+* A skill runs without asking only after you **trust its exact content**. Otherwise the step pauses for approval.
+* Changing any file in the skill, or importing it again, asks again.
+* Each use is logged in the audit trail (`skill.used`, with the content hash).
+* Exports carry skill names, never content.
+* The text added per step is capped (Settings → Skills → budget).
+
+The Code review and Parallel review templates offer "Use a security skill if one is available". The app only suggests;
+you choose.
+
+---
+
+## Costs and budgets
+
+**1. Enter prices.** Hosted providers ship without prices (they change). Add yours in
+**Settings → Providers → Pricing**, in USD per million tokens (`*` as a fallback). Costs are estimates; unpriced steps
+are left out.
+
+**2. See usage.** The run view shows tokens (in/out) and cost per step and per run. History shows cost per run.
+
+**3. Set limits.**
+
+| Limit | Where | What happens |
+| --- | --- | --- |
+| Factory budget | Factory settings | The run fails once it passes the max cost or tokens. |
+| Daily limit, all providers | Settings → General → Daily limits | New runs are refused once reached. Also shows today's use. |
+| Daily limit, one provider | Settings → Providers → *provider* → Daily limits | Blocks only runs that call that provider. |
+
+* Days count from local midnight, in USD and/or tokens.
+* Token limits work even without prices, so they suit a CLI on a subscription.
+* Before you press Run, the Run tab estimates the run from recent ones and warns if it would pass a limit.
+* A run already in progress is never stopped by a daily limit.
+
+---
+
+## Schedules
+
+A factory can run **daily at a set time** or **every N minutes**.
+
+* Schedules only fire while Forgeloop is open. Runs missed while it was closed are skipped.
+* A scheduled run that reaches a command gate waits for you.
+
+---
+
+## Workflows in the project
+
+* **Save into project** (Design tab, needs a project folder) writes `.factory/flows/<name>.flow.json`. The output is
+  stable, so git diffs show only real changes.
+* **Import from project folder…** (import menu) lists those files, with any problems (line and path). Imports are
+  always untrusted with the schedule off.
+
+Details: [ADR-0018](adr/0018-workflows-as-files-in-the-project.md).
+
+---
+
+## GitHub and Notion
+
+Everything here is **off until you switch it on** in *Settings → Integrations*. While off, nothing is contacted.
+
+### 1. Connect
+
+**GitHub**, pick one:
+
+* A *fine-grained personal access token*, limited to your repositories, with **Issues** and **Pull requests**
+  read/write (add **Checks** and **Actions** read for PR checks). It goes into your keychain and is never shown again.
+* *GitHub CLI login* reuses `gh`. Nothing is stored.
+* GitHub Enterprise: set the API URL to `https://<host>/api/v3`. With SSO, authorise the token for your organisation.
+
+**Notion:** create an *internal integration*, paste its token, and add it under **Connections** on the pages and board
+database it should see.
+
+Press **Test connection**. It shows the account and warns about over-broad classic tokens.
+
+### 2. Pick something to work on
+
+*Work → Inbox* lists review requests, assigned issues, your open pull requests, mentions and the Notion board. You can
+also paste a GitHub or Notion link. The detail pane shows the description, comments, checks, diff and the exact
+`{{item}}` text.
+
+### 3. Run a factory on it
+
+Use the *Review a pull request* or *Work on an issue* templates, or any factory that uses `{{item}}`. Starting the same
+item twice by accident does not start two runs.
+
+### 4. Send the result back
+
+On a finished step choose **Send to…**:
+
+* a comment on the pull request or issue;
+* a new Notion page under the parent you configured;
+* text appended to a Notion page.
+
+You see the destination and exact text first. What is sent comes from the stored run, so nothing can change between
+preview and send. Each send is logged in the audit trail.
+
+> [!IMPORTANT]
+> Issues, pull requests and pages are written by other people. They reach the model as data, but still read what you
+> approve.
+
+Details: [ADR-0016](adr/0016-github-and-notion-integrations.md). Not built yet: [roadmap-gaps.md](roadmap-gaps.md).
+
+---
+
+## Pull request checks, fixes and descriptions
+
+### Follow checks
+
+1. Switch on *Follow pull request checks* in *Settings → Integrations → GitHub*.
+2. Open a pull request in *Work* and press **Follow checks**.
+
+While the app is open it checks about every minute (every five once checks settle). Only followed pull requests are
+polled, and nothing runs when the app is closed.
+
+### Fix failing checks (off by default)
+
+1. Turn on *Allow fixing failing checks*.
+2. Choose a workflow made from the *Fix failing CI* template. Its project folder must be on the PR's branch.
+3. Switch on *Propose a fix when checks fail* for the pull request.
+
+When checks fail, it starts **one run per failing commit** with the logs as input (a few attempts per PR, counted in
+your daily budget).
+
+* The run only **proposes**. It stops at an approval gate; you apply, commit and push yourself.
+* **Push the fix** asks first, never forces, and uses your own git credentials.
+* Logs are treated as hostile: capped, secrets scrubbed, passed as data, never put into a command.
+
+### Keep the description current
+
+The AI-written part of a description sits between `<!-- forgeloop:begin sha=… -->` and `<!-- forgeloop:end -->`
+(older `ai-factory:` markers are recognised and rewritten).
+
+1. When new commits land, the panel says the section is out of date.
+2. **Draft a new one** runs the *Refresh the PR description* workflow.
+3. **Send to… → Update the AI section** shows the whole new description first.
+
+Only the marked section changes. If someone edits the description after your preview, the update is refused.
+
+### Token permissions
+
+| Permission | Used for |
+| --- | --- |
+| **Checks: read** | Check runs and statuses |
+| **Actions: read** | Logs of failed jobs |
+| **Pull requests: write** | Comments, the description and the [Pull request step](#open-a-pull-request-from-a-factory) |
+
+Pushing needs none: it uses your own git credentials.
+
+Design and limits: [ADR-0021](adr/0021-pushing-a-fix-to-the-pull-request-branch.md),
+[ADR-0022](adr/0022-following-pull-request-checks-and-proposing-fixes.md),
+[ADR-0023](adr/0023-the-ai-section-of-a-pull-request-description.md).
