@@ -1,0 +1,31 @@
+name: SonarCloud
+# Static analysis of `main` (the baseline SonarCloud compares pull requests with) and of every pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    env:
+      # A repository secret that is not set still arrives as an empty but defined variable, and so does every secret in a
+      # pull request from a fork. Each step checks it, so the workflow passes without analysing instead of failing red.
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - name: Skip when there is no SONAR_TOKEN
+        if: ${{ env.SONAR_TOKEN == '' }}
+        run: echo "::notice::SONAR_TOKEN is not available, so SonarCloud analysis was skipped."
+      - uses: actions/checkout@v4
+        if: ${{ env.SONAR_TOKEN != '' }}
+        with:
+          # Full history: SonarCloud needs it to blame lines and to find the new code of a pull request.
+          fetch-depth: 0
+      # Pinned to a commit: this step receives the token. v8.5.1
+      - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16
+        if: ${{ env.SONAR_TOKEN != '' }}
