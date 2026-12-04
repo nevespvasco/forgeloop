@@ -11,7 +11,7 @@ import { errorMessage } from '@/lib/errors'
 import { pluralize } from '@/lib/format'
 import { defaultCommitMessage, pendingCommitFiles } from '@/lib/git'
 import { useAsync } from '@/lib/hooks'
-import { canProduceArtifacts } from '@/lib/runs'
+import { canProduceArtifacts, latestPerFile } from '@/lib/runs'
 import { flattenTimeline, buildTimeline } from '@/lib/timeline'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
@@ -22,7 +22,13 @@ interface Group {
   artifacts: Artifact[]
 }
 
-type Applied = Record<string, 'created' | 'updated'>
+type Applied = Record<string, 'created' | 'updated' | 'superseded'>
+
+/** What the run header needs to say about proposed files: how many files, and how many still wait to be applied. */
+export interface ArtifactsSummary {
+  files: number
+  pending: number
+}
 
 const keyOf = (a: Artifact): string => `${a.path}\u0000${a.file}`
 
@@ -193,7 +199,7 @@ function CommitPanel({ run, files, committed, onCommitted }: { run: Run; files: 
   )
 }
 
-export function ArtifactsPanel({ run }: { run: Run }) {
+export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summary: ArtifactsSummary): void }) {
   const groups = useArtifacts(run)
   const [applied, setApplied] = useState<Applied>({})
   const [previewing, setPreviewing] = useState<ReadonlySet<string>>(new Set())
@@ -215,8 +221,15 @@ export function ArtifactsPanel({ run }: { run: Run }) {
   }, [run.id])
 
   const all = groups.flatMap((g) => g.artifacts)
-  if (all.length === 0 && uncommitted.length === 0 && !committed) return null
   const pending = all.filter((a) => !applied[keyOf(a)])
+  // One version per file: a loop that proposes the same file every pass is one file to apply, not three.
+  const pendingLatest = latestPerFile(pending)
+  const filesCount = latestPerFile(all).length
+  const pendingCount = pendingLatest.length
+  useEffect(() => {
+    onSummary?.({ files: filesCount, pending: pendingCount })
+  }, [filesCount, pendingCount, onSummary])
+  if (all.length === 0 && uncommitted.length === 0 && !committed) return null
 
   const apply = async (items: Artifact[]): Promise<void> => {
     const overwrites = items.filter((a) => a.exists).length
@@ -225,7 +238,9 @@ export function ArtifactsPanel({ run }: { run: Run }) {
       message: `${items.map((a) => `${a.exists ? 'Overwrite' : 'Create'}  ${a.file}`).join('\n')}\n\nTarget folder:\n${projectPath ?? '(no project folder set)'}${
         overwrites > 0 ? `\n\n${pluralize(overwrites, 'existing file')} will be overwritten.` : ''
       }`,
-      confirmLabel: items.length === 1 ? 'Apply' : 'Apply all'
+      confirmLabel: items.length === 1 ? 'Apply' : 'Apply all',
+      // Replacing a file cannot be undone from here, so it is asked like any other destructive step.
+      danger: overwrites > 0
     })
     if (!ok) return
     setBusy(true)
@@ -233,7 +248,13 @@ export function ArtifactsPanel({ run }: { run: Run }) {
     for (const artifact of items) {
       try {
         const result = await api.runs.applyArtifact(run.id, artifact)
-        setApplied((a) => ({ ...a, [keyOf(artifact)]: result.created ? 'created' : 'updated' }))
+        setApplied((a) => {
+          const next: Applied = { ...a, [keyOf(artifact)]: result.created ? 'created' : 'updated' }
+          // Earlier versions of the same file are replaced by this one.
+          const at = all.indexOf(artifact)
+          for (const older of all.slice(0, Math.max(at, 0))) if (older.file === artifact.file && !next[keyOf(older)]) next[keyOf(older)] = 'superseded'
+          return next
+        })
         setUncommitted((files) => (files.includes(result.file) ? files : [...files, result.file]))
         setCommitted(undefined)
       } catch (error) {
@@ -255,21 +276,21 @@ export function ArtifactsPanel({ run }: { run: Run }) {
   }
 
   return (
-    <section className="artifacts" aria-labelledby="artifacts-heading">
+    <section className="artifacts" id="proposed-files" aria-labelledby="artifacts-heading">
       <div className="artifacts__head">
         <h3 id="artifacts-heading" className="artifacts__title"><Icon name="file" size={16} /> Proposed files</h3>
-        <Badge>{all.length}</Badge>
+        <Badge>{filesCount === all.length ? all.length : `${filesCount} files · ${all.length} versions`}</Badge>
         <span className="spacer" />
-        {!projectPath ? <span className="faint">Set a project folder in the Context tab to apply files.</span> : null}
+        {!projectPath ? <span className="faint">Choose a project folder (Context tab) to apply files.</span> : null}
         <Button
           variant="primary"
           size="sm"
           icon="download"
-          disabled={!projectPath || pending.length === 0}
+          disabled={!projectPath || pendingLatest.length === 0}
           loading={busy}
-          onClick={() => void apply(pending)}
+          onClick={() => void apply(pendingLatest)}
         >
-          Apply all{pending.length !== all.length ? ` (${pending.length})` : ''}
+          Apply all{pendingLatest.length !== filesCount ? ` (${pendingLatest.length})` : ''}
         </Button>
       </div>
       {groups.map(({ step, artifacts }) => (
@@ -291,7 +312,7 @@ export function ArtifactsPanel({ run }: { run: Run }) {
                     <Badge tone={artifact.exists ? 'warning' : 'success'}>{artifact.exists ? 'Overwrite' : 'New file'}</Badge>
                     <span className="faint">{artifact.language} · {pluralize(artifact.content.split('\n').length, 'line')}</span>
                     <span className="spacer" />
-                    {state ? <Badge tone="success" icon="check">{state === 'created' ? 'Created' : 'Updated'}</Badge> : null}
+                    {state === 'superseded' ? <Badge tone="neutral">Replaced by a later version</Badge> : state ? <Badge tone="success" icon="check">{state === 'created' ? 'Created' : 'Updated'}</Badge> : null}
                     <Button
                       size="sm"
                       variant="ghost"

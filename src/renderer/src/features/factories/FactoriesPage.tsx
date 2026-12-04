@@ -14,7 +14,7 @@ import { formatRelative, pluralize } from '@/lib/format'
 import { describeSchedule } from '@/lib/schedule'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
-import { countLeafSteps } from '@/lib/steps'
+import { countAllSteps } from '@/lib/steps'
 import { isProviderUsable, providerLabel, useCatalog } from '@/state/catalog'
 import { hasProviderFailure, useDoctor } from '@/state/doctor'
 import { useLiveSummaries, useRuns } from '@/state/runs'
@@ -53,11 +53,14 @@ function OnboardingCard() {
       <div className="onboarding__text">
         <h2 id="onboarding-title">Finish setting up</h2>
         <p>
-          Factories need a model to run, and none is ready yet. Add an API key for Claude or an OpenAI-compatible service, or point
-          Forgeloop at a CLI tool such as <code>claude</code>. The setup checklist shows what is missing and how to fix it.
+          Factories need an AI service to run, and none is ready yet. Paste an API key for Claude, or use the <code>claude</code> command
+          if it is installed on this computer. The setup checklist shows what is missing and how to fix it.
         </p>
       </div>
-      <Button variant="primary" onClick={() => navigate({ page: 'settings', section: 'setup' })}>Open setup checklist</Button>
+      <div className="onboarding__actions">
+        <Button variant="primary" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Add an API key</Button>
+        <Button onClick={() => navigate({ page: 'settings', section: 'setup' })}>Setup checklist</Button>
+      </div>
     </section>
   )
 }
@@ -72,7 +75,7 @@ function useSchedules(): Map<string, ScheduleInfo> {
 function FactoryCard({ factory, lastRun, schedule }: { factory: Factory; lastRun: LastRun | undefined; schedule: ScheduleInfo | undefined }) {
   const providers = useCatalog((s) => s.providers.data)
   const schedulerOn = useCatalog((s) => s.settings.data?.schedulerEnabled ?? true)
-  const stepCount = countLeafSteps(factory.steps)
+  const stepCount = countAllSteps(factory.steps)
   const saveTemplate = useSaveAsTemplate()
   return (
     <li className="card factory-card">
@@ -178,7 +181,7 @@ export function FactoriesPage() {
       <PageHeader
         title="Factories"
         subtitle="Multi-step AI workflows you run against a project folder."
-        actions={<Menu label="New factory" icon="plus" variant="primary" align="end" items={newFactoryMenuItems(actions)} />}
+        actions={<Menu label="New factory" icon="plus" variant={needsProvider ? 'secondary' : 'primary'} align="end" items={newFactoryMenuItems(actions)} />}
       />
       <div className="page__inner">
         {needsProvider ? <OnboardingCard /> : null}
@@ -189,7 +192,7 @@ export function FactoriesPage() {
           <SkeletonCards label="Loading factories" />
         ) : factories.length === 0 ? (
           <EmptyState icon="layers" title="No factories yet" description="Start from a template, or build your own from scratch.">
-            <Button variant="primary" icon="grid" onClick={actions.fromTemplate}>Browse templates</Button>
+            <Button variant={needsProvider ? 'secondary' : 'primary'} icon="grid" onClick={actions.fromTemplate}>Browse templates</Button>
             <Button icon="plus" onClick={() => void actions.blank()}>Blank factory</Button>
           </EmptyState>
         ) : (

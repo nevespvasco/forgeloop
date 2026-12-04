@@ -132,7 +132,11 @@ export function CommandPalette() {
           <Kbd shortcut="Escape" />
         </div>
         <ul ref={listRef} id={listId} role="listbox" aria-label="Results" className="palette__list">
-          {items.length === 0 ? <li className="palette__empty" role="presentation">No matches for “{query}”</li> : null}
+          {items.length === 0 ? (
+            <li className="palette__empty" role="presentation">
+              {query.trim() ? `No matches for “${query}”` : mode === 'run-factory' ? 'No factories yet. Create one first (Ctrl/⌘+N).' : 'Nothing to show yet.'}
+            </li>
+          ) : null}
           {items.map((item, i) => (
             <li key={item.id} role="presentation">
               {i === 0 || items[i - 1]?.group !== item.group ? <div className="palette__group" role="presentation">{item.group}</div> : null}

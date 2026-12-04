@@ -13,29 +13,52 @@ export function Bar({ label, ratio }: { label: string; ratio: number | undefined
   )
 }
 
-/** Progress toward the factory's budget while (or after) a run: one meter per configured limit. */
+type Level = 'ok' | 'warn' | 'over'
+
+/** Each limit gets its own colour: being close on tokens should not paint the cost bar amber. */
+function levelOf(ratio: number | undefined): Level {
+  if (ratio === undefined) return 'ok'
+  return ratio > 1 ? 'over' : ratio >= 0.8 ? 'warn' : 'ok'
+}
+
+function MeterRow({ name, used, limit, ratio, label }: { name: string; used: string; limit: string; ratio: number | undefined; label: string }) {
+  const level = levelOf(ratio)
+  const percent = ratio === undefined ? undefined : Math.round(ratio * 100)
+  return (
+    <div className={`budget-meter__row budget-meter__row--${level}`}>
+      <span className="budget-meter__name">{name}</span>
+      <Bar label={label} ratio={ratio} />
+      <span className="budget-meter__value">
+        <span className="budget-meter__used">{used}</span>
+        <span className="budget-meter__limit"> / {limit}</span>
+      </span>
+      <span className="budget-meter__pct">{percent === undefined ? '' : `${percent}%`}</span>
+    </div>
+  )
+}
+
+/** Progress toward the factory's budget while (or after) a run: one aligned row per configured limit. */
 export function BudgetMeter({ progress }: { progress: BudgetProgress }) {
   return (
-    <div className={`budget budget--${progress.level}`}>
+    <div className={`budget-meter budget-meter--${progress.level}`}>
       {progress.maxCostUsd !== undefined ? (
-        <div className="budget__row">
-          <span className="budget__label">
-            {progress.costUsd !== undefined ? `${formatUsd(progress.costUsd)} of ${formatUsd(progress.maxCostUsd)}` : `Limit ${formatUsd(progress.maxCostUsd)}`}
-          </span>
-          {progress.costRatio !== undefined ? (
-            <Bar label="Cost against budget" ratio={progress.costRatio} />
-          ) : (
-            <span className="faint">cost not tracked: no pricing for the providers used</span>
-          )}
-        </div>
+        progress.costRatio !== undefined && progress.costUsd !== undefined ? (
+          <MeterRow name="Cost" used={formatUsd(progress.costUsd)} limit={formatUsd(progress.maxCostUsd)} ratio={progress.costRatio} label="Cost against budget" />
+        ) : (
+          <div className="budget-meter__row">
+            <span className="budget-meter__name">Cost</span>
+            <span className="budget-meter__untracked">Not counted: the providers used have no prices (limit {formatUsd(progress.maxCostUsd)})</span>
+          </div>
+        )
       ) : null}
       {progress.maxTokens !== undefined ? (
-        <div className="budget__row">
-          <span className="budget__label">{formatCount(progress.tokens)} of {formatCount(progress.maxTokens)} tokens</span>
-          <Bar label="Tokens against budget" ratio={progress.tokenRatio} />
-        </div>
+        <MeterRow name="Tokens" used={formatCount(progress.tokens)} limit={formatCount(progress.maxTokens)} ratio={progress.tokenRatio} label="Tokens against budget" />
       ) : null}
-      {progress.level === 'over' ? <span className="budget__flag">Over budget</span> : progress.level === 'warn' ? <span className="budget__flag budget__flag--warn">Close to the limit</span> : null}
+      {progress.level !== 'ok' ? (
+        <span className={`budget-meter__flag budget-meter__flag--${progress.level}`} role="status">
+          {progress.level === 'over' ? 'Over budget' : 'Close to the limit'}
+        </span>
+      ) : null}
     </div>
   )
 }

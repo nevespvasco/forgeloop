@@ -32,7 +32,7 @@ export function buildMenu(appName: string, dev: boolean, send: (command: MenuCom
       label: 'File',
       submenu: [
         cmd('New Factory', 'new-factory', 'CommandOrControl+N'),
-        cmd('Import Workflow…', 'import-factory', 'CommandOrControl+Shift+I'),
+        cmd('Import Factory…', 'import-factory', 'CommandOrControl+Shift+I'),
         ...(mac ? [] : [{ type: 'separator' as const }, cmd('Settings…', 'open-settings', 'Control+,')]),
         { type: 'separator' },
         mac ? { role: 'close' } : { role: 'quit' }

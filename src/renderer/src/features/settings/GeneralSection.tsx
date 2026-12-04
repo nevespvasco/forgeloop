@@ -7,6 +7,7 @@ import { SkeletonBlock } from '@/components/Skeleton'
 import { useAsync, useDebounced } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
 import { api } from '@/api'
+import { Icon } from '@/components/Icon'
 import { SpendMeters } from '@/components/SpendMeters'
 import { useRuns } from '@/state/runs'
 import { providerStatusSuffix, useCatalog } from '@/state/catalog'
@@ -108,6 +109,8 @@ function TodaySpend() {
 export function GeneralSection() {
   const { data: settings, state, error } = useCatalog((s) => s.settings)
   const providers = useCatalog((s) => s.providers.data)
+  // Enabled providers that can run work but have no prices: a dollar limit cannot count what they cost.
+  const unpriced = listedProviders(providers).filter((p) => p.enabled && (!p.pricing || Object.keys(p.pricing).length === 0))
   const loadSettings = useCatalog((s) => s.loadSettings)
 
   if (state === 'error' && !settings) return <ErrorState title="Could not load settings" message={error ?? 'Unknown error'} onRetry={() => void loadSettings()} />
@@ -167,6 +170,16 @@ export function GeneralSection() {
             {(id) => <DailyLimitInput id={id} label="The daily token limit" integer value={settings.dailyMaxTokens} onSave={(dailyMaxTokens) => void saveSettings({ dailyMaxTokens })} />}
           </Field>
         </div>
+        {settings.dailyBudgetUsd !== undefined && unpriced.length > 0 ? (
+          <div className="callout callout--warning" role="note">
+            <Icon name="alert" size={16} />
+            <div className="callout__body">
+              <div className="callout__title">The dollar limit does not count everything yet</div>
+              {unpriced.map((p) => p.name).join(', ')} {unpriced.length === 1 ? 'has' : 'have'} no prices, so {unpriced.length === 1 ? 'its' : 'their'} runs are not counted against the budget.
+              Add prices on the provider (Settings → Providers → Pricing), or use a daily token limit instead, which always counts.
+            </div>
+          </div>
+        ) : null}
         <TodaySpend />
       </section>
 

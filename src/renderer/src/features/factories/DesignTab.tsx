@@ -88,10 +88,6 @@ export function DesignTab({ draft }: { draft: FactoryDraft }) {
           </div>
         </section>
 
-        <ModelStrategyCard factory={factory} update={update} />
-        <FactorySettings draft={draft} />
-        <FactorySkills draft={draft} />
-
         <section aria-labelledby="steps-heading">
           <div className="design__steps-head">
             <div>
@@ -136,6 +132,11 @@ export function DesignTab({ draft }: { draft: FactoryDraft }) {
             </StepFocusContext.Provider>
           )}
         </section>
+
+        <ModelStrategyCard factory={factory} update={update} />
+        <FactorySettings draft={draft} />
+        <FactorySkills draft={draft} />
+
       </div>
       <BreakdownDialog
         open={breakdownOpen}

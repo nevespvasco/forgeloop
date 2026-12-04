@@ -43,7 +43,11 @@
   width: 9.5rem;
 }
 .history__table th.history__col-meta {
-  width: 11rem;
+  width: 15rem;
+}
+.history__limit {
+  padding: var(--space-3);
+  text-align: center;
 }
 .history__table th {
   position: sticky;

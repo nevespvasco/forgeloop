@@ -90,6 +90,9 @@ function reidentify(steps: readonly Step[]): Step[] {
   return steps.map((s) => ({ ...clone(s), ...(s.steps ? { steps: reidentify(s.steps) } : {}) }))
 }
 
+/** `?fresh=1`: no factories, runs or memory, like a first launch, so empty states and onboarding can be looked at. */
+const freshStart = (): boolean => new URLSearchParams(window.location.search).get('fresh') === '1'
+
 const sourceMode = (name: 'github' | 'notion'): string | null => new URLSearchParams(window.location.search).get(name)
 
 /** Small stable hash so a preview can be matched to what is sent. */
@@ -103,11 +106,12 @@ const MOCK_FLOW_DIR = '.factory/flows'
 const BROKEN_FLOW = { file: `${MOCK_FLOW_DIR}/broken.flow.json`, error: 'factory.steps[1].kind: Invalid option: expected one of "plan" | "generate" | "review" | "refine" | "test" | "document" | "custom" | "loop" | "command" | "parallel" (line 14).' }
 
 export function createMockApi(): FactoryApi {
-  const factories = new Map(seedFactories().map((f) => [f.id, f]))
+  const fresh = freshStart()
+  const factories = new Map((fresh ? [] : seedFactories()).map((f) => [f.id, f]))
   /** Templates the user saved from a factory (the real app keeps one file each). */
   const customTemplates = new Map<string, FactoryTemplate>()
   const providers = new Map<string, ProviderView>(seedProviders().map((p) => [p.id, p]))
-  const memory = new Map<string, MemoryEntry>(seedMemory().map((m) => [m.id, m]))
+  const memory = new Map<string, MemoryEntry>((fresh ? [] : seedMemory()).map((m) => [m.id, m]))
   const githubOff = sourceMode('github') === 'off'
   const notionOff = sourceMode('notion') === 'off'
   let settings: Settings = SettingsSchema.parse({
@@ -168,9 +172,9 @@ export function createMockApi(): FactoryApi {
   const first = factories.get('fac_feature')
   const second = factories.get('fac_bug')
   const third = factories.get('fac_notes')
-  if (first) engine.start(first, 'Add rate limiting to the public API', { fast: { startedAt: Date.now() - 5 * 3_600_000 } })
-  if (second) engine.start(second, 'Orders endpoint fails with 500 when the cart is empty. This is a failure we see weekly.', { fast: { startedAt: Date.now() - 26 * 3_600_000 } })
-  if (third) engine.start(third, third.schedule?.input ?? 'Summarise merged pull requests', { trigger: 'schedule', fast: { startedAt: Date.now() - 15 * 3_600_000 } })
+  if (first && !fresh) engine.start(first, 'Add rate limiting to the public API', { fast: { startedAt: Date.now() - 5 * 3_600_000 } })
+  if (second && !fresh) engine.start(second, 'Orders endpoint fails with 500 when the cart is empty. This is a failure we see weekly.', { fast: { startedAt: Date.now() - 26 * 3_600_000 } })
+  if (third && !fresh) engine.start(third, third.schedule?.input ?? 'Summarise merged pull requests', { trigger: 'schedule', fast: { startedAt: Date.now() - 15 * 3_600_000 } })
 
   const requireFactory = (id: string): Factory => {
     const factory = factories.get(id)

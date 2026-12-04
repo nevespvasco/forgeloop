@@ -170,7 +170,7 @@ function ModelOutput({ step, onSaveToMemory }: Props) {
               {live ? <><Icon name="clock" size={13} /> Waiting for the first tokens…</> : 'No output.'}
             </p>
           ) : view === 'rendered' ? (
-            <Markdown source={output} />
+            <Markdown source={output} streaming={live} />
           ) : (
             <pre className="step-output__raw">{output}</pre>
           )}

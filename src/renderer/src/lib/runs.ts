@@ -1,4 +1,4 @@
-import type { Run, RunStatus, RunTrigger, StepRun, StepRunStatus } from '@shared/domain'
+import type { LoopEnd, Run, RunStatus, RunTrigger, StepRun, StepRunStatus } from '@shared/domain'
 
 export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
   running: 'Running',
@@ -90,4 +90,32 @@ export function exitLabel(exitCode: number | null | undefined): { text: string; 
   if (exitCode === undefined) return undefined
   if (exitCode === null) return { text: 'killed', tone: 'error' }
   return { text: `exit ${exitCode}`, tone: exitCode === 0 ? 'success' : 'warning' }
+}
+
+/**
+ * One entry per file, the last one proposed. A loop can propose the same file in every pass, and only the final
+ * version is what the user wants on disk, so "Apply all" uses this and the earlier versions stay available one by one.
+ * Order follows each file's last appearance.
+ */
+export function latestPerFile<T extends { file: string }>(items: readonly T[]): T[] {
+  const last = new Map<string, number>()
+  items.forEach((item, index) => last.set(item.file, index))
+  return items.filter((item, index) => last.get(item.file) === index)
+}
+
+/** A sentence about why a loop stopped repeating. A loop that hit its limit is a warning: nothing says it converged. */
+export function describeLoopEnd(end: LoopEnd): { tone: 'success' | 'warning' | 'neutral'; text: string } {
+  const passes = (n: number): string => `${n} ${n === 1 ? 'pass' : 'passes'}`
+  if (end.reason === 'stop-text') return { tone: 'success', text: `Stopped after pass ${end.iterations}: "${end.stopText}" appeared in the output.` }
+  if (end.reason === 'limit') {
+    return { tone: 'warning', text: `Reached the limit of ${passes(end.iterations)} without "${end.stopText}" appearing, so the loop may not have finished its job.` }
+  }
+  return { tone: 'neutral', text: end.iterations === 1 ? 'Ran 1 pass.' : `Ran all ${passes(end.iterations)}.` }
+}
+
+/** The short form for a loop's header, where the full sentence does not fit. Nothing for a loop that simply ran every pass. */
+export function loopEndBadge(end: LoopEnd): { tone: 'success' | 'warning'; text: string } | undefined {
+  if (end.reason === 'stop-text') return { tone: 'success', text: `Stopped at pass ${end.iterations}` }
+  if (end.reason === 'limit') return { tone: 'warning', text: 'Limit reached' }
+  return undefined
 }

@@ -150,6 +150,28 @@ describe('executeRun', () => {
       expect(provider.requests).toHaveLength(4)
     })
 
+    it('records that the stop text ended the loop, and in which pass', async () => {
+      const provider = scripted((req) => (req.prompt.startsWith('review') && req.prompt.endsWith('#2') ? 'All good. DONE' : 'meh'))
+      const r = run(factory([loop('done')]))
+      await executeRun({ run: r, host: host(provider).h, signal: new AbortController().signal })
+      expect(r.stepRuns.find((s) => s.path === 'loop')?.loopEnd).toEqual({ reason: 'stop-text', iterations: 2, stopText: 'done' })
+    })
+
+    it('records that the limit ended a loop whose stop text never appeared', async () => {
+      const provider = scripted(() => 'never')
+      const r = run(factory([loop('NEVER-MATCHES', 2)]))
+      await executeRun({ run: r, host: host(provider).h, signal: new AbortController().signal })
+      expect(r.status).toBe('succeeded')
+      expect(r.stepRuns.find((s) => s.path === 'loop')?.loopEnd).toEqual({ reason: 'limit', iterations: 2, stopText: 'NEVER-MATCHES' })
+    })
+
+    it('records a plain completion for a loop with no stop text', async () => {
+      const provider = scripted(() => 'x')
+      const r = run(factory([loop(undefined, 2)]))
+      await executeRun({ run: r, host: host(provider).h, signal: new AbortController().signal })
+      expect(r.stepRuns.find((s) => s.path === 'loop')?.loopEnd).toEqual({ reason: 'completed', iterations: 2 })
+    })
+
     it('feeds the previous iteration forward', async () => {
       const provider = scripted((req) => req.prompt)
       const r = run(factory([loop(undefined, 2)]), 'T')

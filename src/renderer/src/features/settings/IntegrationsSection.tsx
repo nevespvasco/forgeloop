@@ -9,6 +9,7 @@ import { Field, Segmented, Select, Switch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
+import { describeSecretBackend } from '@/lib/secretStorage'
 import { apiUrlProblem, parseOwners } from '@/lib/work'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
@@ -78,13 +79,15 @@ function TokenField({ kind, status }: { kind: IntegrationKind; status: Integrati
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState<'save' | 'remove'>()
   const label = INTEGRATION_LABEL[kind]
+  const backend = useCatalog((s) => s.appInfo?.secretBackend)
+  const real = backend === undefined || backend === 'os-keychain'
 
   const save = async (): Promise<void> => {
     setBusy('save')
     try {
       replace(await api.integrations.setSecret(kind, token))
       setToken('')
-      toast.success(`${label} token saved`, 'It is stored in your keychain. Use Test connection to check it.')
+      toast.success(`${label} token saved`, `${real ? 'It is stored in your keychain.' : describeSecretBackend(backend).where} Use Test connection to check it.`)
     } catch (error) {
       toast.error('Could not save the token', errorMessage(error))
     } finally {
@@ -113,7 +116,7 @@ function TokenField({ kind, status }: { kind: IntegrationKind; status: Integrati
   return (
     <Field
       label={`${label} token`}
-      hint={status?.hasSecret ? 'A token is stored in your keychain. Paste a new one to replace it.' : 'Paste a token. It is encrypted with your keychain and never shown again.'}
+      hint={status?.hasSecret ? `A token is stored${real ? ' in your keychain' : ' (weak protection: no OS keychain found)'}. Paste a new one to replace it.` : real ? 'Paste a token. It is encrypted with your keychain and never shown again.' : `Paste a token. ${describeSecretBackend(backend).where}`}
     >
       {(id) => (
         <div className="token-row">
@@ -207,6 +210,7 @@ export function IntegrationsSection() {
   const loadSettings = useCatalog((s) => s.loadSettings)
   const statuses = useIntegrations((s) => s.statuses)
   const loadStatuses = useIntegrations((s) => s.load)
+  const secretBackend = useCatalog((s) => s.appInfo?.secretBackend)
   const factories = useCatalog((s) => s.factories.data)
 
   useEffect(() => {
@@ -235,7 +239,7 @@ export function IntegrationsSection() {
         <Icon name="shield" size={16} />
         <div className="callout__body">
           <div className="callout__title">Your data stays here unless you send it</div>
-          Everything is off by default. Forgeloop talks only to the addresses below, and writes only after you confirm what will be sent. Tokens stay in your keychain.
+          Everything is off by default. Forgeloop talks only to the addresses below, and writes only after you confirm what will be sent. Tokens are never shown again{secretBackend === 'basic-text' ? ', but this computer has no OS keychain, so they are only lightly protected' : secretBackend === 'unavailable' ? ', and secure storage is unavailable so they cannot be saved' : ' and stay in your keychain'}.
         </div>
       </div>
 
@@ -285,10 +289,10 @@ export function IntegrationsSection() {
                 info="One run per failing commit, with its failure logs as untrusted input. The run only proposes a change: you approve, apply, commit and push it. It stops after a few attempts per pull request, counts against your daily budget, and each pull request must also opt in."
               />
               {ci.autoFix ? (
-                <Field label="Workflow that fixes failing checks" hint="Make one from the “Fix failing CI” template." info="If it has command steps they still ask for approval, as everywhere.">
+                <Field label="Factory that fixes failing checks" hint="Make one from the “Fix failing CI” template." info="If it has command steps they still ask for approval, as everywhere.">
                   {(id) => (
                     <Select id={id} value={ci.factoryId ?? ''} onChange={(e) => void setGithub({ ci: { ...ci, factoryId: e.target.value || undefined } })}>
-                      <option value="">Choose a workflow…</option>
+                      <option value="">Choose a factory…</option>
                       {factories.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
                     </Select>
                   )}

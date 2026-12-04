@@ -56,7 +56,7 @@
   z-index: 1;
   display: flex;
   gap: 2px;
-  opacity: 0;
+  opacity: 0.6;
   transition: opacity var(--dur) var(--ease);
 }
 .factory-card:hover .factory-card__actions,
@@ -149,6 +149,13 @@
   margin-top: 0.125rem;
   font-size: var(--text-sm);
   color: var(--text-muted);
+}
+.onboarding__actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
 }
 .onboarding code {
   font-size: 0.9em;

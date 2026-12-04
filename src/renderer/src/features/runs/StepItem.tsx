@@ -5,7 +5,7 @@ import { CostLabel } from '@/components/CostLabel'
 import { Icon, type IconName } from '@/components/Icon'
 import { formatDuration, formatUsage } from '@/lib/format'
 import { inferGate, type ApprovalGate } from '@/lib/runReducer'
-import { exitLabel, retryLabel, STEP_STATUS_LABEL, stepDurationMs } from '@/lib/runs'
+import { describeLoopEnd, exitLabel, loopEndBadge, retryLabel, STEP_STATUS_LABEL, stepDurationMs } from '@/lib/runs'
 import { KIND_META } from '@/lib/steps'
 import { summarizeGroup, type TimelineNode } from '@/lib/timeline'
 import { ApprovalPanel } from './ApprovalPanel'
@@ -65,13 +65,16 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
             {KIND_META[step.kind].label}
           </span>
           {retries > 0 ? (
-            <Badge tone="warning" icon="refresh" title={`The reviewer rejected the output and asked for another attempt (${retryLabel(retries)})`}>{retryLabel(retries)}</Badge>
+            <Badge tone="warning" icon="refresh" title={`You rejected the output and asked for another attempt (${retryLabel(retries)})`}>{retryLabel(retries)}</Badge>
+          ) : null}
+          {step.loopEnd && loopEndBadge(step.loopEnd) ? (
+            <Badge tone={loopEndBadge(step.loopEnd)?.tone} icon={step.loopEnd.reason === 'limit' ? 'alert' : 'check'} title={describeLoopEnd(step.loopEnd).text}>{loopEndBadge(step.loopEnd)?.text}</Badge>
           ) : null}
           {step.cliEdits ? (
-            <Badge tone="neutral" icon="edit" title="The command-line model was allowed to edit files in the project folder directly. Review the changes in Git.">Edits files</Badge>
+            <Badge tone="neutral" icon="edit" title="The command-line model was allowed to edit files in the project folder directly. Look at what changed with your Git tools (git status, git diff).">Edits files</Badge>
           ) : null}
           {exit ? (
-            <span className={`exit-chip exit-chip--${exit.tone}`} title={step.exitCode === 0 ? 'The command succeeded' : 'The command did not succeed'}>{exit.text}</span>
+            <span className={`exit-chip exit-chip--${exit.tone}`} title={step.exitCode === 0 ? 'The command succeeded' : 'The command failed, but this step is allowed to fail'}>{exit.text}</span>
           ) : null}
           {QUIET_STATUSES.has(step.status) ? null : (
             <span className={`timeline__status timeline__status--${step.status}`}>{STEP_STATUS_LABEL[step.status]}</span>
@@ -179,6 +182,12 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
                 </ol>
               </section>
             ))}
+            {node.stepRun.loopEnd ? (
+              <div className={`timeline__loop-result timeline__loop-result--${describeLoopEnd(node.stepRun.loopEnd).tone}`} role="note">
+                <Icon name={node.stepRun.loopEnd.reason === 'limit' ? 'alert' : node.stepRun.loopEnd.reason === 'stop-text' ? 'checkCircle' : 'loop'} size={14} />
+                <span>{describeLoopEnd(node.stepRun.loopEnd).text}</span>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>

@@ -15,6 +15,7 @@ import { formatBytes, formatCount, formatRelative } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
 import { prRefOf } from '@/lib/ci'
+import { stepsReadVariable } from '@/lib/steps'
 import { CiPanel } from './CiPanel'
 import { defaultFactoryId, defaultTask, runRequestId, tokenEstimateLabel } from '@/lib/work'
 import { useCatalog } from '@/state/catalog'
@@ -32,6 +33,7 @@ function RunOnItem({ detail }: { detail: WorkItemDetail }) {
   const factories = useCatalog((s) => s.factories.data)
   const { item } = detail
   const [factoryId, setFactoryId] = useState(() => defaultFactoryId(item.ref, factories) ?? '')
+  const readsItem = stepsReadVariable(factories.find((f) => f.id === factoryId)?.steps ?? [], 'item')
   const [task, setTask] = useState(() => defaultTask(item))
   const [busy, setBusy] = useState(false)
   // The same key is reused until a run really started, so a retry after a failed call cannot start two runs.
@@ -69,11 +71,18 @@ function RunOnItem({ detail }: { detail: WorkItemDetail }) {
         <Field label="Factory">
           {(id) => (
             <Select id={id} value={factoryId} onChange={(e) => setFactoryId(e.target.value)}>
-              {factories.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+              {factories.map((f) => <option key={f.id} value={f.id}>{f.name}{stepsReadVariable(f.steps, 'item') ? '' : ' (does not read the item)'}</option>)}
             </Select>
           )}
         </Field>
-        <Field label="Task" hint="The factory also receives the whole item through {{item}}.">
+        <Field
+          label="Task"
+          hint={
+            readsItem
+              ? 'The factory also receives the whole item (its text and comments).'
+              : 'This factory does not read the item: only the task line below is sent. Pick another factory, or add {{item}} to one of its prompts.'
+          }
+        >
           {(id) => (
             <input
               id={id}

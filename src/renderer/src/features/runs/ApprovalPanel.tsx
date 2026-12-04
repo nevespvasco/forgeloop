@@ -3,6 +3,7 @@ import type { StepRun } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { Icon } from '@/components/Icon'
+import { Markdown } from '@/components/Markdown'
 import { PullRequestPlanView } from './PullRequestPlanView'
 import { errorMessage } from '@/lib/errors'
 import type { ApprovalGate } from '@/lib/runReducer'
@@ -26,6 +27,7 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
   const [reason, setReason] = useState('')
   const [rejecting, setRejecting] = useState(false)
   const [busy, setBusy] = useState<Busy>()
+  const [editing, setEditing] = useState(false)
   const isCommand = step.kind === 'command' && gate === 'before'
   const isDevice = step.kind === 'device' && gate === 'before'
   // A pull request is shown as the plan core worked out. What is written is that plan, so there is no text to edit here.
@@ -47,33 +49,54 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
     }
   }
 
-  const approve = (): Promise<void> => send('approve', { action: 'approve', ...(changed ? { editedOutput: edited } : {}) })
+  const approve = async (): Promise<void> => {
+    // Feedback only reaches the model through "Try again"; approving with it typed would quietly throw it away.
+    if (gate === 'after' && !plan && reason.trim()) {
+      const ok = await confirm({
+        title: 'Approve without using your feedback?',
+        message: 'You wrote feedback, but it is only used when you choose "Try again with feedback". Approving ignores it.',
+        confirmLabel: 'Approve anyway'
+      })
+      if (!ok) return
+    }
+    await send('approve', { action: 'approve', ...(changed ? { editedOutput: edited } : {}) })
+  }
   const reject = (): Promise<void> => send('reject', { action: 'reject', ...(reason.trim() ? { reason: reason.trim() } : {}) })
   const retry = (): Promise<void> => send('retry', { action: 'reject', retry: true, ...(reason.trim() ? { reason: reason.trim() } : {}) })
 
   const stopRun = async (): Promise<void> => {
     const ok = await confirm({
       title: 'Stop the run?',
-      message: 'Rejecting cancels this run and records your reason in the audit trail. To give the step another attempt, use "Reject & retry" instead.',
-      confirmLabel: 'Reject and stop',
+      message: 'This stops the run and records your reason in the history. You can resume it later. To give the step another attempt, use "Try again with feedback" instead.',
+      confirmLabel: 'Stop run',
       danger: true
     })
     if (ok) await reject()
   }
 
   return (
-    <section className="approval" aria-label={isCommand ? 'Approve command' : isDevice ? 'Approve device step' : plan ? 'Approve pull request' : 'Approval required'}>
+    <section
+      className="approval"
+      data-approval-panel
+      onKeyDown={(e) => {
+        // Ctrl/Cmd+Enter approves what is on screen, except a command or device step, which only a click starts.
+        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !isCommand && !isDevice && busy === undefined && !rejecting) {
+          e.preventDefault()
+          void approve()
+        }
+      }}
+      aria-label={isCommand ? 'Approve command' : isDevice ? 'Approve device step' : plan ? 'Approve pull request' : 'Approval required'}>
       <div className="approval__head">
         <Icon name={isCommand ? 'terminal' : isDevice ? 'phone' : plan ? 'branch' : 'pause'} size={16} />
-        <strong>{isCommand ? 'This step runs a shell command' : isDevice ? 'This step starts a device and runs your project’s code on it' : plan ? 'This step opens a pull request' : gate === 'before' ? 'Step will run with this prompt' : 'Review and edit the output'}</strong>
+        <strong>{isCommand ? 'This step runs a shell command' : isDevice ? 'This step starts a device and runs your project’s code on it' : plan ? 'This step opens a pull request' : gate === 'before' ? 'Step will run with this prompt' : 'Review the output'}</strong>
         <span className="muted">
           {isCommand || isDevice
-            ? 'Nothing runs until you approve. Reject stops the run.'
+            ? 'Nothing runs until you approve. Stop run ends the run.'
             : plan
-              ? `Nothing is committed, pushed or opened until you approve. Reject stops the run${canRetry ? '; Reject & retry asks the model again with your feedback' : ''}.`
+              ? `Nothing is committed, pushed or opened until you approve. Stop run ends the run${canRetry ? '; Try again with feedback asks the model again' : ''}.`
             : gate === 'before'
-              ? 'Approve to call the model, or reject to stop the run.'
-              : 'Your edits replace the output passed to the next step.'}
+              ? 'Approve to call the model, or stop the run.'
+              : 'Read it, then approve it, edit it, or ask for another attempt. Your edits replace the output passed to the next step.'}
         </span>
       </div>
 
@@ -82,7 +105,7 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
           <Icon name="alert" size={16} />
           <div className="callout__body">
             <div className="callout__title">This step uses skills you have not trusted</div>
-            {untrustedSkills.map((k) => `${k.name} (${k.source}, sha256 ${k.sha256.slice(0, 12)})`).join(', ')}. Their text is added to the model's instructions. Approving uses them this once; review and trust the exact content in the step's skill picker (Design tab) or Settings → Skills to stop being asked. Nothing in a skill is run.
+            {untrustedSkills.map((k) => `${k.name} (${k.source}, fingerprint ${k.sha256.slice(0, 12)})`).join(', ')}. Their text is added to the model's instructions. Approving uses them this once; review and trust the exact content in the step's skill picker (Design tab) or Settings → Skills to stop being asked. Nothing in a skill is run.
           </div>
         </div>
       ) : null}
@@ -119,29 +142,36 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
           {plan ? (
             <PullRequestPlanView plan={plan} />
           ) : (
-            <textarea
-              className="input input--mono approval__edit"
-              aria-label="Step output"
-              rows={12}
-              value={edited}
-              onChange={(e) => setEdited(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                  e.preventDefault()
-                  void approve()
-                }
-              }}
-            />
+            <div className="approval__output">
+              <div className="approval__output-head">
+                <button type="button" className="link-button" onClick={() => setEditing((v) => !v)} aria-pressed={editing}>
+                  {editing ? 'Show formatted output' : 'Edit output'}
+                </button>
+              </div>
+              {editing ? (
+                <textarea
+                  className="input input--mono approval__edit"
+                  aria-label="Step output"
+                  rows={12}
+                  value={edited}
+                  onChange={(e) => setEdited(e.target.value)}
+                />
+              ) : (
+                <div className="approval__rendered" role="region" aria-label="Step output">
+                  <Markdown source={edited} />
+                </div>
+              )}
+            </div>
           )}
           {canRetry ? (
           <div className="field">
-            <label className="field__label" htmlFor={`feedback-${step.path}`}>Feedback for a retry</label>
+            <label className="field__label" htmlFor={`feedback-${step.path}`}>Feedback (used when you try again)</label>
             <textarea
               id={`feedback-${step.path}`}
               className="input approval__feedback"
               rows={3}
               value={reason}
-              placeholder="What should be different? The step re-runs with this as {{feedback}} and the rejected output as {{rejected}}."
+              placeholder="What should change? The model sees this together with its previous answer."
               onChange={(e) => setReason(e.target.value)}
             />
             <p className="field__hint">
@@ -156,7 +186,7 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
       {gate === 'before' && rejecting ? (
         <input
           className="input"
-          aria-label="Reason for rejecting (optional)"
+          aria-label="Reason for stopping (optional)"
           placeholder="Reason (optional)"
           value={reason}
           autoFocus
@@ -176,8 +206,8 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
         <span className="spacer" />
         {gate === 'after' ? (
           <>
-            <Button variant="danger" icon="x" loading={busy === 'reject'} disabled={busy !== undefined && busy !== 'reject'} onClick={() => void stopRun()} title="Stops the run">
-              Reject
+            <Button variant="danger" icon="x" loading={busy === 'reject'} disabled={busy !== undefined && busy !== 'reject'} onClick={() => void stopRun()} title="Stops the run; you can resume it later">
+              Stop run
             </Button>
             {canRetry ? (
             <Button
@@ -187,7 +217,7 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
               onClick={() => void retry()}
               title={retriesLeft <= 0 ? 'Retry limit reached' : 'Re-run this step with your feedback'}
             >
-              Reject &amp; retry
+              Try again with feedback
             </Button>
             ) : null}
             <Button variant="primary" icon="check" loading={busy === 'approve'} disabled={busy !== undefined && busy !== 'approve'} onClick={() => void approve()}>
@@ -197,11 +227,11 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
         ) : rejecting ? (
           <>
             <Button variant="ghost" onClick={() => setRejecting(false)} disabled={busy !== undefined}>Back</Button>
-            <Button variant="danger" icon="x" loading={busy === 'reject'} disabled={busy === 'approve'} onClick={() => void reject()}>Confirm reject</Button>
+            <Button variant="danger" icon="x" loading={busy === 'reject'} disabled={busy === 'approve'} onClick={() => void reject()}>Stop run</Button>
           </>
         ) : (
           <>
-            <Button variant="danger" icon="x" disabled={busy !== undefined} onClick={() => setRejecting(true)}>Reject…</Button>
+            <Button variant="danger" icon="x" disabled={busy !== undefined} onClick={() => setRejecting(true)}>Stop run…</Button>
             <Button
               variant="primary"
               className={isCommand ? 'approval__run-command' : undefined}

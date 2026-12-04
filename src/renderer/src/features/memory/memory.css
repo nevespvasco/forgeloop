@@ -64,3 +64,15 @@
 .memory-entry__meta {
   font-size: var(--text-xs);
 }
+
+.memory__readers {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-bottom: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.memory__readers--none {
+  color: var(--warning);
+}

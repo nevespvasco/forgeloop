@@ -49,7 +49,7 @@ export function SaveMemoryDialog({ run, step, onClose }: Props) {
       open={step !== null}
       onClose={onClose}
       title="Save to memory"
-      description="Memory entries are injected into later prompts through {{memory}}, within the memory budget."
+      description="Memory is read only by steps whose prompt asks for it (with {{memory}}), and only within the memory budget."
       initialFocus={titleRef}
       footer={
         <>

@@ -27,6 +27,7 @@ running steps in isolated git worktrees, Windows.
 | **Device action** | One thing a device step does on the device. On when its setting is present; a step with none only gets the device ready. Reported as a `device.action` event. |
 | **Device lease** | A ready device held by a step (`keep: 'step'`) or by the whole run (`keep: 'run'`). One holder per emulator or simulator; only devices Forgeloop started are shut down. |
 | **Loop** | A step containing body steps repeated up to `maxIterations`, stopping early when an output contains `stopWhen`. Does not nest. |
+| **Loop end** | `loopEnd` on a loop's step run: why it stopped repeating. `stop-text` (the stop text appeared, in `iterations` passes), `limit` (it did not, so the loop may not have converged) or `completed` (no stop text was set). Shown in the run view. |
 | **Parallel group** | A step whose child steps run concurrently; outputs are merged under `### title` headings. Does not nest. |
 | **Gate** | A human checkpoint on a step: `before` (approve before it runs) or `after` (approve or edit the output). Command steps get an implicit `before` gate unless the factory is trusted. |
 | **Reject & retry** | Rejecting an `after` gate with feedback re-runs the step with `{{feedback}}` and `{{rejected}}` (max 5). |

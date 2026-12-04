@@ -875,17 +875,29 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     await emit({ type: 'step.started', step: { ...loopRun } })
     const max = step.maxIterations ?? 3
     const body = step.steps ?? []
-    const stopText = step.stopWhen?.trim().toLowerCase()
+    const stopLabel = step.stopWhen?.trim()
+    const stopText = stopLabel?.toLowerCase()
+    let ran = 0
+    let stoppedOnText = false
     try {
       for (let i = 1; i <= max; i++) {
         const prefix = `${path}#${i}/`
         previous = await runSteps(body, prefix, ctx, previous, i)
+        ran = i
         const produced = body
           .map((s) => run.stepRuns.find((r) => r.path === `${prefix}${s.id}` && r.status === 'succeeded')?.output)
           .filter((o): o is string => o !== undefined)
         loopRun.output = produced[produced.length - 1] ?? ''
-        if (stopText && produced.some((o) => o.toLowerCase().includes(stopText))) break
+        if (stopText && produced.some((o) => o.toLowerCase().includes(stopText))) {
+          stoppedOnText = true
+          break
+        }
       }
+      loopRun.loopEnd = stoppedOnText
+        ? { reason: 'stop-text', iterations: ran, stopText: stopLabel }
+        : stopLabel
+          ? { reason: 'limit', iterations: ran, stopText: stopLabel }
+          : { reason: 'completed', iterations: ran }
       loopRun.status = 'succeeded'
     } catch (error) {
       loopRun.status = error instanceof Stop && error.status === 'cancelled' ? 'cancelled' : 'failed'

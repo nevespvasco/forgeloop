@@ -5,6 +5,7 @@ import { Field, NumberField, Switch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { errorMessage } from '@/lib/errors'
 import { formatBytes } from '@/lib/format'
+import { describeMissingFolder, stepsUsingFolder } from '@/lib/projectFolder'
 import { toast } from '@/state/toasts'
 import { ContextInspector } from './ContextInspector'
 import { DefaultIgnores } from './DefaultIgnores'
@@ -54,7 +55,7 @@ export function ContextTab({ draft }: { draft: FactoryDraft }) {
                 <code className="truncate" title={projectPath}>{projectPath}</code>
               </div>
             ) : (
-              <p className="muted">No folder selected. Without one, <code>{'{{files}}'}</code> is empty and artifacts cannot be applied.</p>
+              <p className="muted">No folder selected. Without one, {describeMissingFolder(stepsUsingFolder(factory.steps)) || 'steps that need your files cannot run'}.</p>
             )}
             <div className="row">
               <Button icon="folder" onClick={() => void pickDirectory()}>{projectPath ? 'Change folder…' : 'Choose folder…'}</Button>
@@ -72,9 +73,16 @@ export function ContextTab({ draft }: { draft: FactoryDraft }) {
           <WorkspaceSection draft={draft} />
 
           <section className="card" aria-labelledby="rules-heading">
-            <h2 id="rules-heading" className="design__heading">What goes into <code>{'{{files}}'}</code></h2>
-            <PatternList label="Include" patterns={context.include} placeholder="src/**/*.ts, README.md, docs" onChange={(include) => setContext({ include })} />
-            <PatternList label="Exclude" patterns={context.exclude} placeholder="**/*.test.ts, dist" onChange={(exclude) => setContext({ exclude })} />
+            <h2 id="rules-heading" className="design__heading">Files the model sees <span className="faint">(<code>{'{{files}}'}</code>)</span></h2>
+            <PatternList
+              multi
+              label="Include"
+              patterns={context.include}
+              placeholder="src/**/*.ts, README.md, docs"
+              emptyHint={<>Nothing included: the model sees only the folder tree, not what is inside your files. Click files on the right, or add patterns here (separate several with commas).</>}
+              onChange={(include) => setContext({ include })}
+            />
+            <PatternList multi label="Exclude" patterns={context.exclude} placeholder="**/*.test.ts, dist" onChange={(exclude) => setContext({ exclude })} />
             <DefaultIgnores disabled={context.disabledDefaults ?? []} onChange={(disabledDefaults) => setContext({ disabledDefaults })} />
             <Field label="Size limit (bytes)" hint={`Currently ${formatBytes(context.maxBytes)}. Larger limits cost more tokens.`}>
               {(id) => <NumberField id={id} min={1024} max={2_000_000} step={1024} value={context.maxBytes} onCommit={(maxBytes) => setContext({ maxBytes })} />}

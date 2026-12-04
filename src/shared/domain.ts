@@ -567,6 +567,14 @@ export interface ApprovalCommand {
   text: string
 }
 
+export interface LoopEnd {
+  reason: 'stop-text' | 'limit' | 'completed'
+  /** Passes that ran. */
+  iterations: number
+  /** The stop text the loop was set to wait for, when there was one. */
+  stopText?: string
+}
+
 export interface StepRun {
   /** Unique within a run: `stepId` or `loopId#2/stepId` (iteration number after #). */
   path: string
@@ -593,6 +601,8 @@ export interface StepRun {
   usage?: Usage
   /** Why a step was skipped (`when` was false, or it was disabled). */
   skipReason?: string
+  /** Loops: why it stopped repeating. `limit` means the stop text never appeared, so the loop may not have converged. */
+  loopEnd?: LoopEnd
   /** Command steps: the command that ran (audit trail). */
   command?: string
   /** Command steps: process exit code (null if killed). */

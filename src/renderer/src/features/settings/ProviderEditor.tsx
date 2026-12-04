@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { ProviderConfig, ProviderTestResult, ProviderView } from '@shared/domain'
 import { isClaudeCli, newCommandAccess } from '@shared/domain-helpers'
 import { providerLimit, type SpendLine } from '@shared/spend'
@@ -11,11 +11,14 @@ import { Icon } from '@/components/Icon'
 import { LimitInput } from '@/components/LimitInput'
 import { SpendMeters } from '@/components/SpendMeters'
 import { errorMessage } from '@/lib/errors'
+import { describeSecretBackend, keyStoredLabel } from '@/lib/secretStorage'
+import { testFailureHint } from '@/lib/providerStatus'
 import { useAsync } from '@/lib/hooks'
 import { CommandAccessEditor } from '../factories/CommandAccessEditor'
 import { useRuns } from '@/state/runs'
 import { FALLBACK_MODEL, parsePriceRows, rowsFromPricing, type PriceRow } from '@/lib/pricing'
 import { useCatalog } from '@/state/catalog'
+import { useDoctor } from '@/state/doctor'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
@@ -27,6 +30,8 @@ interface Props {
   onSaved(provider: ProviderView): void
   onCancelNew(): void
   onDeleted(): void
+  /** Lets the list ask before it throws away unsaved edits. */
+  onDirtyChange?(dirty: boolean): void
 }
 
 const lines = (text: string): string[] => text.split('\n').map((l) => l.trim()).filter(Boolean)
@@ -54,8 +59,8 @@ function PricingTable({ rows, onChange, errors, models }: { rows: PriceRow[]; on
           <thead>
             <tr>
               <th scope="col">Model</th>
-              <th scope="col">Input $/MTok</th>
-              <th scope="col">Output $/MTok</th>
+              <th scope="col">Input $ per million tokens</th>
+              <th scope="col">Output $ per million tokens</th>
               <th scope="col"><span className="sr-only">Remove</span></th>
             </tr>
           </thead>
@@ -123,33 +128,79 @@ function PricingTable({ rows, onChange, errors, models }: { rows: PriceRow[]; on
 
 function SecretSection({ provider }: { provider: ProviderView }) {
   const upsert = useCatalog((s) => s.upsertProvider)
+  const defaultId = useCatalog((s) => s.settings.data?.defaultProviderId)
+  const backendId = useCatalog((s) => s.appInfo?.secretBackend)
+  const recheck = useDoctor((s) => s.load)
+  const backend = describeSecretBackend(backendId)
   const [secret, setSecret] = useState('')
   const [visible, setVisible] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [check, setCheck] = useState<{ ok: boolean; message: string }>()
 
-  const run = async (task: () => Promise<ProviderView>, done: string): Promise<void> => {
+  const run = async (task: () => Promise<ProviderView>, done: string): Promise<ProviderView | undefined> => {
     setBusy(true)
     try {
-      upsert(await task())
+      const updated = await task()
+      upsert(updated)
       setSecret('')
       toast.success(done)
+      void recheck()
+      return updated
     } catch (error) {
       toast.error('Could not update the key', errorMessage(error))
+      return undefined
     } finally {
       setBusy(false)
     }
   }
 
+  /** Store the key, make this provider the default if there is none yet, and prove the key works right away. */
+  const saveKey = async (): Promise<void> => {
+    setCheck(undefined)
+    const updated = await run(() => api.providers.setSecret(provider.id, secret.trim()), 'Key stored')
+    if (!updated) return
+    if (!defaultId) await saveSettings({ defaultProviderId: provider.id })
+    setBusy(true)
+    try {
+      const result = await api.providers.test(provider.id, undefined)
+      setCheck({ ok: result.ok, message: result.ok ? 'The key works. Next: create a factory from a template.' : result.message })
+    } catch (error) {
+      setCheck({ ok: false, message: errorMessage(error) })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const removeKey = async (): Promise<void> => {
+    const ok = await confirm({
+      title: `Remove the key for “${provider.name}”?`,
+      message: 'The key is deleted from this computer and cannot be shown again. Runs that use this provider fail until you add a key again. Revoke the key with the provider if you no longer need it.',
+      confirmLabel: 'Remove key',
+      danger: true
+    })
+    if (!ok) return
+    setCheck(undefined)
+    await run(() => api.providers.clearSecret(provider.id), 'Key removed')
+  }
+
+  const unavailable = backendId === 'unavailable'
+
   return (
     <section className="provider-section" aria-labelledby="secret-heading">
       <div className="row">
         <h3 id="secret-heading" className="provider-section__title">API key</h3>
-        {provider.hasSecret ? <Badge tone="success" icon="lock">Key stored securely</Badge> : <Badge tone={provider.requiresKey ? 'warning' : 'neutral'} icon="key">{provider.requiresKey ? 'No key stored' : 'No key (not required)'}</Badge>}
+        {provider.hasSecret ? <Badge tone={backendId === 'basic-text' ? 'warning' : 'success'} icon="lock">{keyStoredLabel(backendId)}</Badge> : <Badge tone={provider.requiresKey ? 'warning' : 'neutral'} icon="key">{provider.requiresKey ? 'No key stored' : 'No key (not required)'}</Badge>}
       </div>
       <p className="muted">
-        Keys go straight to your OS keychain and are never shown again.{' '}
+        {backend.where}{' '}
         <InfoTip topic="API keys" text="A key is never written to settings files and never exported." />
       </p>
+      {backend.tone !== 'success' ? (
+        <div className={`callout callout--${backend.tone}`} role="alert">
+          <Icon name="alert" size={16} />
+          <div className="callout__body">{backend.text}</div>
+        </div>
+      ) : null}
       <div className="row">
         <input
           className="input input--mono"
@@ -158,10 +209,11 @@ function SecretSection({ provider }: { provider: ProviderView }) {
           placeholder={provider.hasSecret ? 'Paste a new key to replace the stored one' : 'Paste your API key'}
           autoComplete="off"
           spellCheck={false}
+          disabled={unavailable}
           value={secret}
           onChange={(e) => setSecret(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && secret.trim()) void run(() => api.providers.setSecret(provider.id, secret.trim()), 'Key stored')
+            if (e.key === 'Enter' && secret.trim() && !unavailable) void saveKey()
             else if (e.key === 'Escape' && secret) {
               e.stopPropagation()
               setSecret('')
@@ -169,18 +221,38 @@ function SecretSection({ provider }: { provider: ProviderView }) {
           }}
         />
         <IconButton icon={visible ? 'eyeOff' : 'eye'} label={visible ? 'Hide key' : 'Show key'} active={visible} onClick={() => setVisible((v) => !v)} />
-        <Button variant="primary" icon="lock" loading={busy} disabled={secret.trim() === ''} onClick={() => void run(() => api.providers.setSecret(provider.id, secret.trim()), 'Key stored')}>
-          Save key
+        <Button variant="primary" icon="lock" loading={busy} disabled={secret.trim() === '' || unavailable} onClick={() => void saveKey()}>
+          Save and test key
         </Button>
         {provider.hasSecret ? (
-          <Button variant="danger" disabled={busy} onClick={() => void run(() => api.providers.clearSecret(provider.id), 'Key removed')}>Remove</Button>
+          <Button variant="danger" disabled={busy} onClick={() => void removeKey()}>Remove</Button>
         ) : null}
       </div>
+      {check ? (
+        <div className={`callout ${check.ok ? 'callout--success' : 'callout--error'}`} role={check.ok ? 'status' : 'alert'}>
+          <Icon name={check.ok ? 'checkCircle' : 'errorCircle'} size={16} />
+          <div className="callout__body">
+            <div className="callout__title">{check.ok ? 'Key works' : 'The key did not work'}</div>
+            {check.message}
+          </div>
+        </div>
+      ) : null}
     </section>
   )
 }
 
-function TestSection({ config, ensureSaved }: { config: ProviderConfig; ensureSaved(): Promise<boolean> }) {
+/** Fields most people never touch. Opens by itself for a new provider or when a price needs fixing. */
+function Advanced({ title, forceOpen, initiallyOpen, children }: { title: string; forceOpen?: boolean; initiallyOpen?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(!!initiallyOpen)
+  return (
+    <details className="provider-advanced" open={open || forceOpen} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>{title}</summary>
+      <div className="stack">{children}</div>
+    </details>
+  )
+}
+
+function TestSection({ config, ensureSaved, unsaved }: { config: ProviderConfig; ensureSaved(): Promise<boolean>; unsaved?: boolean }) {
   const [model, setModel] = useState(config.defaultModel)
   const [testing, setTesting] = useState(false)
   const [result, setResult] = useState<ProviderTestResult>()
@@ -206,7 +278,7 @@ function TestSection({ config, ensureSaved }: { config: ProviderConfig; ensureSa
         <div className="provider-section__model">
           <Combobox value={model} onChange={setModel} options={config.models} placeholder="Model (optional)" aria-label="Model to test" />
         </div>
-        <Button icon="zap" loading={testing} onClick={() => void test()}>Test connection</Button>
+        <Button icon="zap" loading={testing} onClick={() => void test()}>{unsaved ? 'Save and test' : 'Test connection'}</Button>
       </div>
       {result ? (
         <div className={`callout ${result.ok ? 'callout--success' : 'callout--error'}`} role={result.ok ? 'status' : 'alert'}>
@@ -217,6 +289,7 @@ function TestSection({ config, ensureSaved }: { config: ProviderConfig; ensureSa
               {result.latencyMs !== undefined ? <span className="faint"> · {result.latencyMs} ms</span> : null}
             </div>
             <div>{result.message}</div>
+            {!result.ok && testFailureHint(result.message) ? <p className="check__fix"><Icon name="arrowRightSmall" size={13} /> <span><strong>Fix:</strong> {testFailureHint(result.message)}</span></p> : null}
             {result.sample ? <pre className="provider-section__sample">{result.sample}</pre> : null}
           </div>
         </div>
@@ -251,7 +324,7 @@ function DailyLimitsSection({ draft, isNew, onChange }: { draft: ProviderConfig;
   )
 }
 
-export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDeleted }: Props) {
+export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDeleted, onDirtyChange }: Props) {
   const upsert = useCatalog((s) => s.upsertProvider)
   const removeProvider = useCatalog((s) => s.removeProvider)
   const defaultId = useCatalog((s) => s.settings.data?.defaultProviderId)
@@ -270,6 +343,10 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
   const stored = isNew ? undefined : normalize(toConfig(provider))
   const dirty = isNew || JSON.stringify(stored) !== JSON.stringify(normalize(effective))
   const set = (patch: Partial<ProviderConfig>): void => setDraft((d) => ({ ...d, ...patch }))
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+    return () => onDirtyChange?.(false)
+  }, [dirty, onDirtyChange])
   const isCli = draft.kind === 'cli'
   const view = provider as ProviderView
 
@@ -346,6 +423,13 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
         ) : null}
       </header>
 
+      {!isNew && !isCli ? (
+        <>
+          <SecretSection provider={view} />
+          <TestSection key={`${draft.id}-${draft.defaultModel}`} config={draft} ensureSaved={async () => (dirty ? save() : true)} unsaved={dirty} />
+        </>
+      ) : null}
+
       <div className="stack">
         <Switch checked={draft.enabled} onChange={(enabled) => set({ enabled })} label="Enabled" description="Disabled providers are hidden from pickers." />
         <div className="form-row">
@@ -358,6 +442,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
             <Field label="Command" hint="Executable name on your PATH, or an absolute path.">
               {(id) => <input id={id} className="input input--mono" value={draft.command ?? ''} placeholder="claude" spellCheck={false} onChange={(e) => set({ command: e.target.value })} />}
             </Field>
+            <Advanced title="Command-line details" initiallyOpen={isNew}>
             <Field
               label="Arguments (one per line)"
               hint={<>Use <code>{'{model}'}</code> where the chosen model goes.</>}
@@ -398,6 +483,19 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
                 />
               )}
             </Field>
+              <div className="form-row">
+                <Field label="Model flag" hint="e.g. --model. Omitted when no model is chosen.">
+                  {(id) => <input id={id} className="input input--mono" value={draft.modelFlag ?? ''} placeholder="--model" spellCheck={false} onChange={(e) => set({ modelFlag: e.target.value || undefined })} />}
+                </Field>
+                <div className="field">
+                  <span className="field__label">Prompt delivery</span>
+                  <Segmented label="Prompt delivery" value={draft.promptVia} options={[{ value: 'stdin', label: 'Standard input' }, { value: 'arg', label: 'Last argument' }]} onChange={(promptVia) => set({ promptVia })} />
+                </div>
+                <Field label="Timeout (seconds)" hint="0 means no timeout.">
+                  {(id) => <NumberField id={id} min={0} max={86_400} step={30} value={draft.timeoutSec} onCommit={(timeoutSec) => set({ timeoutSec })} />}
+                </Field>
+              </div>
+            </Advanced>
             {isClaudeCli(draft) ? (
               <div className="field">
                 <span className="field__label">Command access</span>
@@ -408,27 +506,16 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
                 <CommandAccessEditor value={draft.commandAccess ?? newCommandAccess()} onChange={(commandAccess) => set({ commandAccess })} />
               </div>
             ) : null}
-            <div className="form-row">
-              <Field label="Model flag" hint="e.g. --model. Omitted when no model is chosen.">
-                {(id) => <input id={id} className="input input--mono" value={draft.modelFlag ?? ''} placeholder="--model" spellCheck={false} onChange={(e) => set({ modelFlag: e.target.value || undefined })} />}
-              </Field>
-              <div className="field">
-                <span className="field__label">Prompt delivery</span>
-                <Segmented label="Prompt delivery" value={draft.promptVia} options={[{ value: 'stdin', label: 'Standard input' }, { value: 'arg', label: 'Last argument' }]} onChange={(promptVia) => set({ promptVia })} />
-              </div>
-              <Field label="Timeout (seconds)" hint="0 means no timeout.">
-                {(id) => <NumberField id={id} min={0} max={86_400} step={30} value={draft.timeoutSec} onCommit={(timeoutSec) => set({ timeoutSec })} />}
-              </Field>
-            </div>
           </>
         ) : (
           <>
-            <Field label="Base URL">
-              {(id) => <input id={id} className="input input--mono" value={draft.baseUrl ?? ''} spellCheck={false} placeholder="https://api.example.com/v1" onChange={(e) => set({ baseUrl: e.target.value })} />}
+            <Advanced title="Connection and models" initiallyOpen={isNew}>
+            <Field label="Base URL" hint={draft.kind === 'anthropic-api' ? 'The address of the API, with no path (for example https://api.anthropic.com).' : 'Usually ends in /v1. A local server such as Ollama is http://localhost:11434/v1.'}>
+              {(id) => <input id={id} className="input input--mono" value={draft.baseUrl ?? ''} spellCheck={false} placeholder={draft.kind === 'anthropic-api' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'} onChange={(e) => set({ baseUrl: e.target.value })} />}
             </Field>
             <div className="form-row">
               <Field label="Default model">
-                {(id) => <Combobox id={id} value={draft.defaultModel} options={draft.models} placeholder="e.g. claude-sonnet-4-5" onChange={(defaultModel) => set({ defaultModel })} />}
+                {(id) => <Combobox id={id} value={draft.defaultModel} options={draft.models} placeholder={draft.kind === 'anthropic-api' ? 'e.g. claude-sonnet-5-5' : 'e.g. gpt-5'} onChange={(defaultModel) => set({ defaultModel })} />}
               </Field>
               <Field label="Suggested models (one per line)" hint="Shown in model pickers. Free text is always allowed.">
                 {(id) => (
@@ -447,12 +534,15 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
               </Field>
             </div>
             <Switch checked={draft.requiresKey} onChange={(requiresKey) => set({ requiresKey })} label="Requires an API key" description="Turn off for local servers such as Ollama." />
+            </Advanced>
           </>
         )}
 
-        <PricingTable rows={priceRows} onChange={setPriceRows} errors={priced.errors} models={[...new Set([draft.defaultModel, ...draft.models].filter(Boolean))]} />
+        <Advanced title="Pricing and daily limits" forceOpen={!priced.valid}>
+          <PricingTable rows={priceRows} onChange={setPriceRows} errors={priced.errors} models={[...new Set([draft.defaultModel, ...draft.models].filter(Boolean))]} />
 
-        <DailyLimitsSection draft={effective} isNew={isNew} onChange={set} />
+          <DailyLimitsSection draft={effective} isNew={isNew} onChange={set} />
+        </Advanced>
 
         {error ? <div className="callout callout--error" role="alert"><Icon name="errorCircle" size={16} /><div className="callout__body">{error}</div></div> : null}
 
@@ -466,10 +556,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
       </div>
 
       {!isNew ? (
-        <>
-          {!isCli ? <SecretSection provider={view} /> : null}
-          <TestSection key={`${draft.id}-${draft.defaultModel}`} config={draft} ensureSaved={async () => (dirty ? save() : true)} />
-        </>
+        isCli ? <TestSection key={`${draft.id}-${draft.defaultModel}`} config={draft} ensureSaved={async () => (dirty ? save() : true)} unsaved={dirty} /> : null
       ) : (
         <p className="faint">Add the provider first, then you can store a key and test the connection.</p>
       )}

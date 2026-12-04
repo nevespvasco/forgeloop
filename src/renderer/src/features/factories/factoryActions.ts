@@ -31,7 +31,7 @@ export async function duplicateFactory(id: string): Promise<Factory | null> {
 export async function exportFactory(id: string): Promise<void> {
   try {
     const path = await api.factories.exportToFile(id)
-    if (path) toast.success('Workflow exported', path)
+    if (path) toast.success('Factory exported', path)
   } catch (error) {
     toast.error('Export failed', errorMessage(error))
   }

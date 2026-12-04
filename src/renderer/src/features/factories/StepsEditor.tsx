@@ -5,11 +5,12 @@ import { Button, IconButton } from '@/components/Button'
 import { Field, NumberField, Segmented, Select, Switch } from '@/components/Fields'
 import { describeDeviceStep, describeTarget, deviceConfigIssues } from '@shared/domain-helpers'
 import { Icon, type IconName } from '@/components/Icon'
-import { Menu } from '@/components/Menu'
+import { Menu, type MenuItem } from '@/components/Menu'
 import { ProviderModelPicker } from '@/components/ProviderModelPicker'
 import { CONDITION_OPS, describeCondition, validateCondition } from '@/lib/condition'
 import { excerpt } from '@/lib/format'
 import {
+  adoptKindDefaults,
   changeLeafKind,
   conditionSources,
   containsStep,
@@ -20,10 +21,13 @@ import {
   KIND_META,
   LEAF_KINDS,
   lintContextFor,
+  lostByKindChange,
   moveItem
 } from '@/lib/steps'
 import { lintTemplate } from '@/lib/templateLint'
 import { useCatalog } from '@/state/catalog'
+import { confirm } from '@/state/confirm'
+import { toast } from '@/state/toasts'
 import { SkillPicker } from '@/features/skills/SkillPicker'
 import { useSkillScope } from '@/features/skills/SkillScope'
 import { CommandTarget } from './CommandTarget'
@@ -59,15 +63,15 @@ const KIND_ICON: Partial<Record<StepKind, IconName>> = { loop: 'loop', command: 
 const ADD_ORDER: StepKind[] = [...LEAF_KINDS.filter((k) => k !== 'command' && k !== 'device' && k !== 'pull-request'), 'command', 'device', 'pull-request', 'loop', 'parallel']
 
 const GATE_OPTIONS: { value: Gate; label: string }[] = [
-  { value: 'none', label: 'None' },
-  { value: 'before', label: 'Before' },
-  { value: 'after', label: 'After' }
+  { value: 'none', label: "Don't pause" },
+  { value: 'before', label: 'Check prompt first' },
+  { value: 'after', label: 'Check output after' }
 ]
 
 const GATE_HINT: Record<Gate, string> = {
   none: 'Runs without stopping.',
-  before: 'Pauses to show the rendered prompt; you approve or reject before the model is called.',
-  after: 'Pauses after the output so you can edit it before it flows to the next step.'
+  before: 'Pauses before the model is called, so you can read the exact prompt and approve it or stop the run.',
+  after: 'Pauses after the model answers, so you can read and edit the output before it goes to the next step.'
 }
 
 interface ListProps {
@@ -85,6 +89,9 @@ export function StepList({ steps, onChange, rootSteps, nested, projectPath }: Li
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
   const justAdded = useRef<string | undefined>(undefined)
   const focus = useContext(StepFocusContext)
+  // Undo runs later, so it reads the list and the change handler as they are then, not as they were when the step was removed.
+  const latest = useRef({ steps, onChange })
+  latest.current = { steps, onChange }
 
   const toggle = (id: string, open?: boolean): void =>
     setExpanded((current) => {
@@ -134,10 +141,13 @@ export function StepList({ steps, onChange, rootSteps, nested, projectPath }: Li
     })
   }
 
-  const addItems = ADD_ORDER.filter((k) => !(nested && isContainer({ kind: k }))).map((kind) => ({
+  // Three groups, divided by a line: ask a model, run something on this computer, structure other steps.
+  const addItems: MenuItem[] = ADD_ORDER.filter((k) => !(nested && isContainer({ kind: k }))).map((kind) => ({
     id: kind,
     label: KIND_META[kind].label,
+    description: KIND_META[kind].description,
     icon: KIND_ICON[kind] ?? ('plus' as const),
+    separated: kind === 'command' || kind === 'loop',
     onSelect: () => add(kind)
   }))
 
@@ -164,7 +174,17 @@ export function StepList({ steps, onChange, rootSteps, nested, projectPath }: Li
                 expanded={expanded.has(step.id)}
                 onToggle={() => toggle(step.id)}
                 onChange={(next) => onChange(steps.map((s) => (s.id === step.id ? next : s)))}
-                onRemove={() => onChange(steps.filter((s) => s.id !== step.id))}
+                onRemove={() => {
+                  onChange(steps.filter((s) => s.id !== step.id))
+                  const inside = step.steps?.length ? ` and its ${step.steps.length} inner steps` : ''
+                  toast.undoable('Step removed', `${step.title}${inside}`, () => {
+                    const { steps: current, onChange: change } = latest.current
+                    if (current.some((s) => s.id === step.id)) return
+                    const next = [...current]
+                    next.splice(Math.min(index, next.length), 0, step)
+                    change(next)
+                  })
+                }}
                 onDuplicate={() => {
                   const copy = duplicateStep(step)
                   const next = [...steps]
@@ -325,7 +345,7 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
                     <NumberField id={id} min={1} max={10} value={step.maxIterations ?? 3} onCommit={(maxIterations) => onChange({ ...step, maxIterations })} />
                   )}
                 </Field>
-                <Field label="Stop when output contains" hint="Case-insensitive. Leave empty to always run every iteration.">
+                <Field label="Stop when output contains" hint="Checked after each pass, in the output of any step in the loop, ignoring upper and lower case. Pick a distinctive word. Leave empty to always run every pass.">
                   {(id) => (
                     <input
                       id={id}
@@ -367,7 +387,22 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
             <>
               <Field label="Kind">
                 {(id) => (
-                  <Select id={id} value={step.kind} onChange={(e) => onChange(changeLeafKind(step, e.target.value as StepKind))}>
+                  <Select
+                    id={id}
+                    value={step.kind}
+                    onChange={(e) => {
+                      const kind = e.target.value as StepKind
+                      const lost = lostByKindChange(step, kind)
+                      const apply = (): void => onChange(adoptKindDefaults(step, changeLeafKind(step, kind)))
+                      if (lost.length === 0) return apply()
+                      void confirm({
+                        title: `Change this step to ${KIND_META[kind].label}?`,
+                        message: `This removes ${lost.join(' and ')}. Changing back does not bring them back.`,
+                        confirmLabel: 'Change kind',
+                        danger: true
+                      }).then((ok) => ok && apply())
+                    }}
+                  >
                     {LEAF_KINDS.map((k) => (
                       <option key={k} value={k}>{KIND_META[k].label} — {KIND_META[k].description}</option>
                     ))}

@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Button, IconButton } from '@/components/Button'
+import { splitPatterns } from '@/lib/patterns'
 
 interface Props {
   label: string
@@ -8,23 +9,32 @@ interface Props {
   onChange(patterns: string[]): void
   /** Extra content after a pattern, such as a badge. */
   decorate?(pattern: string): ReactNode
+  /** Replaces "None yet." when the list is empty and that means something (for example, nothing is sent to the model). */
+  emptyHint?: ReactNode
+  /** Commas and new lines separate several patterns in one go. Off for commands, which can contain commas. */
+  multi?: boolean
 }
 
 /** Editable list of path patterns (files, folders or simple globs). */
-export function PatternList({ label, patterns, placeholder, onChange, decorate }: Props) {
+export function PatternList({ label, patterns, placeholder, onChange, decorate, emptyHint, multi }: Props) {
   const [draft, setDraft] = useState('')
+  const [note, setNote] = useState<string>()
+  const labelId = useId()
 
+  /** Commas and new lines separate patterns, so a pasted list becomes one entry each. */
   const add = (): void => {
-    const value = draft.trim()
-    if (value && !patterns.includes(value)) onChange([...patterns, value])
+    const entered = multi ? splitPatterns(draft) : draft.trim() ? [draft.trim()] : []
+    const fresh = entered.filter((p) => !patterns.includes(p))
+    if (fresh.length > 0) onChange([...patterns, ...fresh])
+    setNote(entered.length > 0 && fresh.length === 0 ? (entered.length === 1 ? 'Already in the list.' : 'All of those are already in the list.') : undefined)
     setDraft('')
   }
 
   return (
     <div className="pattern-list">
-      <span className="field__label" id={`pl-${label}`}>{label}</span>
+      <span className="field__label" id={labelId}>{label}</span>
       {patterns.length > 0 ? (
-        <ul className="pattern-list__items" aria-labelledby={`pl-${label}`}>
+        <ul className="pattern-list__items" aria-labelledby={labelId}>
           {patterns.map((pattern) => (
             <li key={pattern} className="pattern-list__item">
               <code className="truncate">{pattern}</code>
@@ -34,7 +44,7 @@ export function PatternList({ label, patterns, placeholder, onChange, decorate }
           ))}
         </ul>
       ) : (
-        <p className="field__hint">None yet.</p>
+        <p className="field__hint">{emptyHint ?? 'None yet.'}</p>
       )}
       <div className="row">
         <input
@@ -43,7 +53,10 @@ export function PatternList({ label, patterns, placeholder, onChange, decorate }
           placeholder={placeholder}
           value={draft}
           spellCheck={false}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            setDraft(e.target.value)
+            setNote(undefined)
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault()
@@ -56,6 +69,7 @@ export function PatternList({ label, patterns, placeholder, onChange, decorate }
         />
         <Button size="sm" icon="plus" disabled={draft.trim() === ''} onClick={add}>Add</Button>
       </div>
+      {note ? <p className="field__hint" role="status">{note}</p> : null}
     </div>
   )
 }

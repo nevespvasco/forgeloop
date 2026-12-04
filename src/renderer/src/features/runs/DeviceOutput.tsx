@@ -24,6 +24,7 @@ function readiness(device: NonNullable<StepRun['device']>): string {
 /** One screenshot a device step saved, read from the run's folder. */
 function Screenshot({ runId, name }: { runId: string; name: string }) {
   const [src, setSrc] = useState<string | null | undefined>(undefined)
+  const [zoom, setZoom] = useState(false)
   useEffect(() => {
     let live = true
     api.runs
@@ -37,9 +38,10 @@ function Screenshot({ runId, name }: { runId: string; name: string }) {
   if (src === undefined) return <p className="device-run__shot device-run__shot--empty">Loading screenshot…</p>
   if (src === null) return <p className="device-run__shot device-run__shot--empty">This screenshot is no longer stored.</p>
   return (
-    <a className="device-run__shot" href={src} target="_blank" rel="noreferrer" title="Open at full size">
+    // A data: image cannot be opened in a new window (the app blocks it), so the click enlarges it in place.
+    <button type="button" className={`device-run__shot${zoom ? ' device-run__shot--zoom' : ''}`} aria-pressed={zoom} title={zoom ? 'Show smaller' : 'Show larger'} onClick={() => setZoom((z) => !z)}>
       <img src={src} alt={`Screenshot ${name}`} />
-    </a>
+    </button>
   )
 }
 

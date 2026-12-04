@@ -76,9 +76,6 @@ export function ToolRequestPanel({ runId, step, projectPath }: Props) {
         value={reason}
         disabled={busy !== undefined}
         onChange={(e) => setReason(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') void send('deny')
-        }}
       />
 
       <div className="approval__actions">

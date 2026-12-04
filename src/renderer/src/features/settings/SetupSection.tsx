@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import type { DoctorCheck } from '@shared/domain'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
@@ -15,6 +15,24 @@ const STATUS: Record<DoctorCheck['status'], { icon: IconName; label: string; cla
   fail: { icon: 'errorCircle', label: 'Problem', className: 'check--fail' }
 }
 
+/** Renders `backticked` words as code, so a command name does not show raw backticks. */
+function withCode(text: string): ReactNode[] {
+  return text.split(/`([^`]+)`/).map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part))
+}
+
+type CheckAction = { label: string; run(): void } | undefined
+
+/** One button per row that is not OK, so the fix is a click and not a sentence about where to click. */
+function actionFor(check: DoctorCheck): CheckAction {
+  if (check.status === 'ok') return undefined
+  if (check.id === 'providers' || check.id === 'default-provider') return { label: 'Open providers', run: () => navigate({ page: 'settings', section: 'providers' }) }
+  if (check.id.startsWith('cli:')) return { label: 'Open provider settings', run: () => navigate({ page: 'settings', section: 'providers' }) }
+  if (check.id === 'secrets') return { label: 'About secret storage', run: () => navigate({ page: 'settings', section: 'about' }) }
+  if (check.id === 'data-dir') return { label: 'Open About', run: () => navigate({ page: 'settings', section: 'about' }) }
+  if (/^(github|notion)/i.test(check.id)) return { label: 'Open integrations', run: () => navigate({ page: 'settings', section: 'integrations' }) }
+  return undefined
+}
+
 /** The setup checklist: what `app.doctor()` found, with the next step for anything that is not OK. */
 export function SetupSection() {
   const { checks, state, error, load } = useDoctor()
@@ -29,6 +47,7 @@ export function SetupSection() {
   if (checks.length === 0) return <SkeletonBlock rows={5} label="Checking your setup" />
 
   const { fail, warn } = summarizeChecks(checks)
+  const providersOk = checks.some((c) => c.id === 'providers' && c.status === 'ok')
   const checking = state === 'loading'
 
   return (
@@ -57,25 +76,23 @@ export function SetupSection() {
         ) : null}
         <ul className="setup__list" aria-label="Checks" aria-busy={checking}>
           {checks.map((check) => {
-            const view = STATUS[check.status]
+            // An optional CLI that is not installed is information, not a problem, once another provider can run work.
+            const optionalCli = check.id.startsWith('cli:') && check.status === 'warn' && providersOk
+            const view = optionalCli ? { ...STATUS.warn, label: 'Not installed' } : STATUS[check.status]
+            const action = actionFor(check)
             return (
               <li key={check.id} className={`check ${view.className}`}>
                 <span className="check__icon" role="img" aria-label={view.label}><Icon name={view.icon} size={18} /></span>
                 <div className="check__body">
                   <div className="check__title">
                     <strong>{check.label}</strong>
-                    {check.status !== 'ok' ? <Badge tone={check.status === 'fail' ? 'error' : 'warning'}>{view.label}</Badge> : null}
+                    {check.status !== 'ok' ? <Badge tone={check.status === 'fail' ? 'error' : optionalCli ? 'neutral' : 'warning'}>{view.label}</Badge> : null}
                   </div>
-                  <p className="check__detail">{check.detail}</p>
+                  <p className="check__detail">{withCode(check.detail)}</p>
                   {check.fix ? (
-                    <p className="check__fix"><Icon name="arrowRightSmall" size={13} /> <span><strong>Fix:</strong> {check.fix}</span></p>
+                    <p className="check__fix"><Icon name="arrowRightSmall" size={13} /> <span><strong>Fix:</strong> {withCode(check.fix)}</span></p>
                   ) : null}
-                  {check.id.includes('provider') && check.status !== 'ok' ? (
-                    <Button size="sm" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Open providers</Button>
-                  ) : null}
-                  {/^(github|notion)/i.test(check.id) && check.status !== 'ok' ? (
-                    <Button size="sm" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Open integrations</Button>
-                  ) : null}
+                  {action ? <Button size="sm" onClick={action.run}>{action.label}</Button> : null}
                 </div>
               </li>
             )

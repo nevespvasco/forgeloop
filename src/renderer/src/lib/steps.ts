@@ -146,6 +146,37 @@ export function changeLeafKind(step: Step, kind: StepKind): Step {
   return { ...rest, kind, prompt }
 }
 
+/**
+ * What switching `step` to `kind` would throw away, in words a person can read ("its command"). Empty when nothing
+ * the user typed is lost: an empty command, or a switch between two model kinds, costs nothing.
+ */
+export function lostByKindChange(step: Step, kind: StepKind): string[] {
+  if (kind === step.kind) return []
+  const lost: string[] = []
+  if (step.kind === 'command') {
+    if (kind !== 'command' && step.command?.trim()) lost.push('its command')
+    if (step.allowFailure || (step.timeoutSec !== undefined && step.timeoutSec !== DEFAULT_COMMAND_TIMEOUT_SEC)) lost.push('its "allow failure" and time limit')
+  }
+  if (step.device && kind !== 'device') lost.push('its device setup')
+  if (step.pullRequest && kind !== 'pull-request') lost.push('its pull request settings')
+  return lost
+}
+
+/**
+ * After `before` became `after` through a kind change: a title or prompt the user never touched (still the old kind's
+ * default) is replaced by the new kind's, so the change is visible and the step does what its badge says.
+ */
+export function adoptKindDefaults(before: Step, after: Step): Step {
+  if (before.kind === after.kind) return after
+  const oldMeta = KIND_META[before.kind]
+  const newMeta = KIND_META[after.kind]
+  return {
+    ...after,
+    title: before.title === oldMeta.label ? newMeta.label : after.title,
+    prompt: before.prompt === oldMeta.prompt && newMeta.prompt ? newMeta.prompt : after.prompt
+  }
+}
+
 /** The step without one optional setting (so a switched-off setting leaves no trace in the file). */
 export function withoutKey<K extends keyof Step>(step: Step, key: K): Step {
   const { [key]: _removed, ...rest } = step
@@ -193,6 +224,11 @@ export function countLeafSteps(steps: readonly Step[]): number {
     (total, step) => total + (isContainer(step) ? countLeafSteps(step.steps ?? []) : step.kind === 'command' || step.kind === 'device' ? 0 : 1),
     0
   )
+}
+
+/** Every step that does something, whatever its kind: a loop or group counts its children, not itself. */
+export function countAllSteps(steps: readonly Step[]): number {
+  return steps.reduce((total, step) => total + (isContainer(step) ? countAllSteps(step.steps ?? []) : 1), 0)
 }
 
 /** Number of command steps (they need a project folder). */
@@ -247,4 +283,10 @@ export function lintContextFor(steps: readonly Step[], stepId: string): LintCont
 /** True when a step (or any descendant) has this id. */
 export function containsStep(step: Step, id: string): boolean {
   return step.id === id || (step.steps ?? []).some((child) => containsStep(child, id))
+}
+
+/** Whether any step's prompt or system prompt mentions `{{name}}`. Memory and the work item only reach a model through such a mention. */
+export function stepsReadVariable(steps: readonly Step[], name: string): boolean {
+  const pattern = new RegExp(`\\{\\{\\s*${name}\\s*\\}\\}`)
+  return flattenSteps(steps).some(({ step }) => pattern.test(step.prompt) || pattern.test(step.system ?? ''))
 }

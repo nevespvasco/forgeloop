@@ -18,7 +18,7 @@ export const BOARD_LIMIT = 15
 const COLUMNS: readonly Pick<BoardColumn, 'id' | 'title' | 'empty'>[] = [
   { id: 'needs-you', title: 'Needs you', empty: 'Nothing is waiting for approval.' },
   { id: 'running', title: 'Running', empty: 'No run is in progress.' },
-  { id: 'failed', title: 'Failed', empty: 'No failed runs.' },
+  { id: 'failed', title: 'Failed or stopped', empty: 'No failed or stopped runs.' },
   { id: 'done', title: 'Done', empty: 'Finished runs appear here.' }
 ]
 
@@ -29,9 +29,9 @@ export function columnOf(status: RunSummary['status']): BoardColumnId {
     case 'running':
       return 'running'
     case 'failed':
+    case 'cancelled':
       return 'failed'
     case 'succeeded':
-    case 'cancelled':
       return 'done'
   }
 }

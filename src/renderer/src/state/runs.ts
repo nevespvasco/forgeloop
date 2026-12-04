@@ -105,7 +105,7 @@ function announce(event: RunEvent): void {
     })
   } else if (event.type === 'run.finished') {
     if (event.status === 'succeeded') toast.success('Run finished', where)
-    else if (event.status === 'failed') toast.error('Run failed', event.error ?? where)
+    else if (event.status === 'failed') toast.error(`Run failed: ${where}`, event.error, { label: 'Open run', run: () => openRun(live?.run.factoryId, event.runId) })
   }
 }
 

@@ -102,7 +102,7 @@ The AppImage needs FUSE 2, which recent Ubuntu releases do not ship. Pick one:
 
 More (Codex CLI, Gemini CLI, custom API or CLI) are under **Add provider**.
 
-**2. Create a factory:** *Templates → Implement a feature*
+**2. Create a factory:** *Templates → Plan, build and polish a feature*
 
 Pick your **project folder** when asked. You will see exactly which files the steps receive.
 No code needed? Choose **Skip for now**.

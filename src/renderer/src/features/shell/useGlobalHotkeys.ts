@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { isTypingTarget, matchShortcut } from '@/lib/hotkeys'
+import { isTypingTarget, matchShortcut, shortcutMayStartRun } from '@/lib/hotkeys'
 import { navigate, type Route } from '@/lib/router'
 import { useUi } from '@/state/ui'
 import { PAGE_SHORTCUTS } from '@/features/palette/commands'
@@ -39,7 +39,14 @@ export function useGlobalHotkeys(route: Route): void {
         ui.toggleSidebar()
       } else if (matchShortcut(event, 'mod+enter')) {
         // Text fields handle their own Ctrl+Enter (the task box starts a run, dialogs submit).
-        if (route.page === 'factory' && !isTypingTarget(event.target)) {
+        const target = event.target instanceof HTMLElement ? event.target : null
+        const mayRun = shortcutMayStartRun({
+          typing: isTypingTarget(event.target),
+          onControl: !!target?.closest('button, a, [role="button"], [role="switch"]'),
+          inApproval: !!target?.closest('[data-approval-panel]'),
+          runBusy: !!document.querySelector('[data-run-busy="true"]')
+        })
+        if (route.page === 'factory' && mayRun) {
           event.preventDefault()
           ui.requestRun(route.id)
         }

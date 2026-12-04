@@ -7,6 +7,8 @@ import { Kbd } from './Kbd'
 export interface MenuItem {
   id: string
   label: string
+  /** One short line under the label, for choices that are not self-explanatory. */
+  description?: string
   icon?: IconName
   shortcut?: string
   danger?: boolean
@@ -162,7 +164,14 @@ export function Menu({ items, label, icon, iconOnly, variant = iconOnly ? 'ghost
                     }}
                   >
                     {item.icon ? <Icon name={item.icon} /> : <span className="menu__icon-gap" />}
-                    <span className="menu__label">{item.label}</span>
+                    {item.description ? (
+                      <span className="menu__text">
+                        <span className="menu__label">{item.label}</span>
+                        <span className="menu__desc">{item.description}</span>
+                      </span>
+                    ) : (
+                      <span className="menu__label">{item.label}</span>
+                    )}
                     {item.shortcut ? <Kbd shortcut={item.shortcut} /> : null}
                   </button>
                 </div>

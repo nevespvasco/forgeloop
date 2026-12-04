@@ -38,8 +38,8 @@ function SaveIndicator({ draft }: { draft: FactoryDraft }) {
       {saveState === 'dirty' ? <>Unsaved changes</> : null}
       {saveState === 'error' ? (
         <>
-          <Icon name="alert" size={12} /> Save failed
-          <button type="button" className="link-button" onClick={() => void saveNow()} title={saveError}>Retry</button>
+          <Icon name="alert" size={12} /> Save failed{saveError ? `: ${saveError}` : ''}
+          <button type="button" className="link-button" onClick={() => void saveNow()}>Retry</button>
         </>
       ) : null}
     </span>
@@ -121,9 +121,9 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
             align="end"
             label="Factory actions"
             items={[
-              { id: 'duplicate', label: 'Duplicate', icon: 'copy', onSelect: () => void duplicateFactory(factory.id).then((copy) => copy && navigate({ page: 'factory', id: copy.id, tab: 'design' })) },
-              { id: 'template', label: 'Save as template…', icon: 'grid', onSelect: () => saveTemplate.start(factory) },
-              { id: 'export', label: 'Export to file…', icon: 'download', onSelect: () => void exportFactory(factory.id) },
+              { id: 'duplicate', label: 'Duplicate', icon: 'copy', onSelect: () => void draft.saveNow().then(() => duplicateFactory(factory.id)).then((copy) => copy && navigate({ page: 'factory', id: copy.id, tab: 'design' })) },
+              { id: 'template', label: 'Save as template…', icon: 'grid', onSelect: () => void draft.saveNow().then(() => saveTemplate.start(draft.factory ?? factory)) },
+              { id: 'export', label: 'Export to file…', icon: 'download', onSelect: () => void draft.saveNow().then(() => exportFactory(factory.id)) },
               { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteFactory(factory).then((gone) => gone && navigate({ page: 'factories' })) }
             ]}
           />

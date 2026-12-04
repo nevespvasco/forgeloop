@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { isProviderAdded, listedProviders, newId } from '@shared/domain-helpers'
 import type { ProviderConfig, ProviderView } from '@shared/domain'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
@@ -8,9 +8,18 @@ import { Menu, type MenuItem } from '@/components/Menu'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
-import { isProviderUsable, useCatalog } from '@/state/catalog'
+import { providerStatus } from '@/lib/providerStatus'
+import { useCatalog } from '@/state/catalog'
+import { confirm } from '@/state/confirm'
+import { useDoctor } from '@/state/doctor'
 import { toast } from '@/state/toasts'
 import { ProviderEditor } from './ProviderEditor'
+
+const CUSTOM_DESCRIPTION: Record<ProviderConfig['kind'], string> = {
+  'anthropic-api': 'A service that speaks the Anthropic API. Needs a key.',
+  'openai-compatible': 'Any service that speaks the OpenAI API (hosted or local). Needs the base URL.',
+  cli: 'Any command-line tool that reads a prompt and prints an answer.'
+}
 
 const CUSTOM_LABEL: Record<ProviderConfig['kind'], string> = {
   'anthropic-api': 'Custom Anthropic-compatible API',
@@ -34,7 +43,7 @@ function blankProvider(kind: ProviderConfig['kind']): ProviderConfig {
     builtin: false
   }
   if (kind === 'anthropic-api') return { ...base, baseUrl: 'https://api.anthropic.com' }
-  if (kind === 'openai-compatible') return { ...base, baseUrl: 'http://localhost:11434/v1', requiresKey: false }
+  if (kind === 'openai-compatible') return { ...base, baseUrl: '' }
   return { ...base, command: '', requiresKey: false }
 }
 
@@ -44,6 +53,28 @@ export function ProvidersSection() {
   const defaultId = useCatalog((s) => s.settings.data?.defaultProviderId)
   const [selectedId, setSelectedId] = useState<string>()
   const [created, setCreated] = useState<ProviderConfig | null>(null)
+  const [dirty, setDirty] = useState(false)
+  const checks = useDoctor((s) => s.checks)
+  const loadChecks = useDoctor((s) => s.load)
+  useEffect(() => {
+    void loadChecks()
+  }, [loadChecks])
+  const onDirtyChange = useCallback((value: boolean) => setDirty(value), [])
+
+  /** Runs `action` at once, or after the user agrees to drop edits that are not saved yet. */
+  const guard = async (action: () => void): Promise<void> => {
+    if (dirty) {
+      const ok = await confirm({
+        title: 'Discard unsaved changes?',
+        message: 'This provider has edits that are not saved. Switching away loses them.',
+        confirmLabel: 'Discard changes',
+        danger: true
+      })
+      if (!ok) return
+      setDirty(false)
+    }
+    action()
+  }
 
   const upsertProvider = useCatalog((s) => s.upsertProvider)
 
@@ -54,15 +85,17 @@ export function ProvidersSection() {
     ...providers.filter((p) => !isProviderAdded(p)).map((preset): MenuItem => ({
       id: preset.id,
       label: preset.name,
+      description: preset.description,
       icon: preset.kind === 'cli' ? 'terminal' : 'cloud',
-      onSelect: () => void addPreset(preset)
+      onSelect: () => void guard(() => void addPreset(preset))
     })),
     ...(['anthropic-api', 'openai-compatible', 'cli'] as const).map((kind, index): MenuItem => ({
       id: kind,
       label: CUSTOM_LABEL[kind],
+      description: CUSTOM_DESCRIPTION[kind],
       icon: kind === 'cli' ? 'terminal' : 'cloud',
       separated: index === 0 && providers.some((p) => !isProviderAdded(p)),
-      onSelect: () => setCreated(blankProvider(kind))
+      onSelect: () => void guard(() => setCreated(blankProvider(kind)))
     }))
   ]
 
@@ -121,15 +154,8 @@ export function ProvidersSection() {
             </li>
           ) : null}
           {listed.map((provider) => {
-            const usable = isProviderUsable(provider)
+            const { ready: usable, label: status } = providerStatus(provider, checks)
             const active = !created && provider.id === selected?.id
-            const status = usable
-              ? 'Ready'
-              : !provider.enabled
-                ? 'Disabled'
-                : provider.kind === 'cli'
-                  ? 'No command set'
-                  : 'No API key'
             return (
               <li key={provider.id} className={`provider-row${active ? ' is-active' : ''}`}>
                 <button
@@ -137,8 +163,11 @@ export function ProvidersSection() {
                   className="provider-row__select"
                   aria-current={active ? 'true' : undefined}
                   onClick={() => {
-                    setCreated(null)
-                    setSelectedId(provider.id)
+                    if (provider.id === selected?.id && !created) return
+                    void guard(() => {
+                      setCreated(null)
+                      setSelectedId(provider.id)
+                    })
                   }}
                 >
                   <Icon name={provider.kind === 'cli' ? 'terminal' : 'cloud'} size={16} />
@@ -154,7 +183,7 @@ export function ProvidersSection() {
                   className="switch"
                   aria-checked={provider.enabled}
                   aria-label={`Enable ${provider.name}`}
-                  onClick={() => void setEnabled(provider)}
+                  onClick={() => void (provider.id === selected?.id ? guard(() => void setEnabled(provider)) : setEnabled(provider))}
                 >
                   <span className="switch__thumb" />
                 </button>
@@ -170,6 +199,7 @@ export function ProvidersSection() {
             key={`${selected.id}:${selected.enabled}`}
             provider={selected}
             isNew={created !== null}
+            onDirtyChange={onDirtyChange}
             onSaved={(saved) => {
               setCreated(null)
               setSelectedId(saved.id)

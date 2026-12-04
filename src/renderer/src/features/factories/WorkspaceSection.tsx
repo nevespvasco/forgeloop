@@ -18,8 +18,8 @@ const MODES: { value: Mode; label: string }[] = [
 
 const DESCRIPTION: Record<Mode, string> = {
   folder: 'Steps work in the project folder as it is. Use this when a skill or a command step already makes its own branch or worktree.',
-  branch: 'Each run starts on a new branch in the project folder. Changes the run makes land on that branch.',
-  worktree: 'Each run gets a new branch in its own folder (a git worktree), so your checkout and its uncommitted work are never touched.'
+  branch: 'Each run switches your project folder to a new branch, and the changes it makes land there. Commit or stash your own uncommitted work first.',
+  worktree: 'Each run gets its own copy of the project on a new branch (a git “worktree”, a second checkout kept in a separate folder), so your own checkout and its uncommitted work are never touched.'
 }
 
 /** Where a run works: the project folder, a new branch, or a new worktree (ADR-0033). Made before the first step. */

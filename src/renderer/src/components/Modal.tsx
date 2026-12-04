@@ -21,6 +21,8 @@ export interface ModalProps {
   onClose(): void
   title: string
   description?: string
+  /** Id of body content that explains the dialog, for dialogs whose message is the body and not a subtitle. */
+  describedBy?: string
   size?: 'sm' | 'md' | 'lg' | 'xl'
   children: ReactNode
   footer?: ReactNode
@@ -30,7 +32,7 @@ export interface ModalProps {
   variant?: 'dialog' | 'palette'
 }
 
-export function Modal({ open, onClose, title, description, size = 'md', children, footer, initialFocus, variant = 'dialog' }: ModalProps) {
+export function Modal({ open, onClose, title, description, describedBy, size = 'md', children, footer, initialFocus, variant = 'dialog' }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
   const descId = useId()
@@ -102,7 +104,7 @@ export function Modal({ open, onClose, title, description, size = 'md', children
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        aria-describedby={description ? descId : undefined}
+        aria-describedby={description ? descId : describedBy}
         tabIndex={-1}
       >
         {variant === 'dialog' ? (

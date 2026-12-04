@@ -122,7 +122,14 @@ describe('runs board', () => {
     expect(columnOf('running')).toBe('running')
     expect(columnOf('failed')).toBe('failed')
     expect(columnOf('succeeded')).toBe('done')
-    expect(columnOf('cancelled')).toBe('done')
+    // A stopped run can be resumed, so it sits with the failed ones and is not mistaken for finished work.
+    expect(columnOf('cancelled')).toBe('failed')
+  })
+
+  it('titles the failed column so a stopped run does not look like a failure', () => {
+    const failed = boardColumns([run('c', 'cancelled', 1)]).find((c) => c.id === 'failed')
+    expect(failed?.title).toBe('Failed or stopped')
+    expect(failed?.runs.map((r) => r.id)).toEqual(['c'])
   })
 
   it('limits the finished columns but never the active ones', () => {

@@ -19,6 +19,32 @@ const ACTION_NAMES: Record<DeviceActionName, string> = {
   screenshot: 'Screenshot'
 }
 
+const EVENT_LABELS: Partial<Record<RunEvent['type'], string>> = {
+  'run.started': 'Run started',
+  'run.finished': 'Run finished',
+  'step.started': 'Step started',
+  'step.delta': 'Output received',
+  'step.finished': 'Step finished',
+  'approval.requested': 'Waiting for you',
+  'approval.resolved': 'You decided',
+  'memory.saved': 'Saved to memory',
+  'skill.used': 'Skill used',
+  'device.ready': 'Device ready',
+  'device.action': 'Device action',
+  'device.released': 'Device released',
+  'artifact.applied': 'File applied',
+  'git.committed': 'Committed',
+  'git.pushed': 'Pushed',
+  'workspace.created': 'Workspace created',
+  'pr.opened': 'Pull request opened',
+  'integration.published': 'Sent to GitHub or Notion'
+}
+
+/** The audit trail's name for an event, in words a person would use; the raw type stays available as a tooltip. */
+export function eventLabel(type: RunEvent['type']): string {
+  return EVENT_LABELS[type] ?? type
+}
+
 export function describeEvent(event: RunEvent): string {
   switch (event.type) {
     case 'run.started':

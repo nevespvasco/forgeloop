@@ -7,7 +7,7 @@ import { Segmented } from '@/components/Fields'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { formatClock } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
-import { describeEvent, eventTone } from './auditDetails'
+import { describeEvent, eventLabel, eventTone } from './auditDetails'
 
 type View = 'table' | 'json'
 
@@ -51,7 +51,7 @@ export function AuditTrail({ runId, refreshKey }: { runId: string; refreshKey: s
                       {formatClock(event.ts)}
                       <span className="faint"> +{((event.ts - start) / 1000).toFixed(1)}s</span>
                     </td>
-                    <td><Badge tone={eventTone(event)}>{event.type}</Badge></td>
+                    <td><Badge tone={eventTone(event)} title={event.type}>{eventLabel(event.type)}</Badge></td>
                     <td>
                       <button
                         type="button"

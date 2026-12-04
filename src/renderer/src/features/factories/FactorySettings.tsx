@@ -66,13 +66,12 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
     }
   }, [wantsSuggestions, factory.id, projectPath])
 
-  const setAccessChoice = (choice: 'inherit' | CommandAccessLevel): void =>
+  /** `own` starts from what the provider says, so the lists the user already tuned there are kept; the level is then chosen in the editor below. */
+  const setAccessChoice = (choice: 'inherit' | 'own'): void =>
     update((f) => {
       const { commandAccess: _access, unattendedCommandAccess: _unattended, ...rest } = f
       if (choice === 'inherit') return rest
-      // Starting an override from what the provider says keeps the lists the user already tuned there.
-      const next = { ...(f.commandAccess ?? claudeDefault ?? newCommandAccess()), level: choice }
-      return { ...rest, commandAccess: next, ...(choice !== 'edits' && f.unattendedCommandAccess ? { unattendedCommandAccess: true } : {}) }
+      return { ...rest, commandAccess: { ...(f.commandAccess ?? claudeDefault ?? newCommandAccess()) } }
     })
 
   const setUnattended = async (on: boolean): Promise<void> => {
@@ -151,7 +150,7 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
               <Icon name="alert" size={16} />
               <div className="callout__body">
                 <div className="callout__title">Commands run without asking</div>
-                Command steps run immediately with your permissions, including on a schedule. Only enable this for workflows you wrote or reviewed.{' '}
+                Command steps run immediately with your permissions, including on a schedule. Only enable this for factories you wrote or reviewed.{' '}
                 <InfoTip topic="trusted commands" text="Exporting never includes this setting, and importing always resets it." />
               </div>
             </div>
@@ -170,11 +169,9 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
             </p>
             <Field label="Command access" hint={factory.commandAccess ? 'This factory has its own setting.' : `Following the provider's default${claudeDefault ? ` (${LEVEL_NAMES[claudeDefault.level]})` : ' (Edits only)'}, set in Settings → Providers.`}>
               {(id) => (
-                <Select id={id} value={factory.commandAccess?.level ?? 'inherit'} onChange={(e) => setAccessChoice(e.target.value as 'inherit' | CommandAccessLevel)}>
-                  <option value="inherit">Provider default</option>
-                  <option value="edits">Edits only</option>
-                  <option value="allowed">Allowed commands</option>
-                  <option value="all">Everything</option>
+                <Select id={id} value={factory.commandAccess ? 'own' : 'inherit'} onChange={(e) => setAccessChoice(e.target.value as 'inherit' | 'own')}>
+                  <option value="inherit">Use the provider's default</option>
+                  <option value="own">Choose for this factory</option>
                 </Select>
               )}
             </Field>
@@ -211,7 +208,7 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
         <div className="factory-settings__block">
           <h3 className="factory-settings__title">Project file</h3>
           <p className="muted">
-            Save this workflow as <code>.factory/flows/{'<name>'}.flow.json</code> so it can be committed and imported by teammates.{' '}
+            Save this factory as <code>.factory/flows/{'<name>'}.flow.json</code> so it can be committed and imported by teammates.{' '}
             <InfoTip topic="the project file" text="Teammates import it with New factory → Import from project folder. Importing never trusts commands and always turns the schedule off." />
           </p>
           <div className="row">

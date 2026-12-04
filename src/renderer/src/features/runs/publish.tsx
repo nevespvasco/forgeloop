@@ -135,7 +135,7 @@ export function SendToMenu({ step, size = 'md', variant = 'ghost' }: { step?: St
   return (
     <>
       <Menu
-        label="Send to…"
+        label="Send output to…"
         icon="send"
         variant={variant}
         size={size}

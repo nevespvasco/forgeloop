@@ -4,6 +4,7 @@ import { DEFAULT_ASK_COMMANDS, MAX_COMMAND_PATTERNS, isValidCommandPattern, type
 import { Button } from '@/components/Button'
 import { Segmented } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
+import { confirm } from '@/state/confirm'
 import { PatternList } from './PatternList'
 
 const LEVELS: readonly { value: CommandAccessLevel; label: string }[] = [
@@ -27,6 +28,17 @@ interface Props {
   suggestions?: readonly string[]
 }
 
+/** Asked before anything gives the tool unlimited commands, the same way trusting commands asks. */
+export function confirmEverything(): Promise<boolean> {
+  return confirm({
+    title: 'Let the tool run any command?',
+    message:
+      'It could run any command with your permissions and read the environment the app was started with. Only commands on the ask-first list still wait for you, and that list is a safety net, not a wall. Only choose this for projects and factories you trust.',
+    confirmLabel: 'Allow any command',
+    danger: true
+  })
+}
+
 /**
  * Edits what a CLI provider may run (ADR-0034): the level, the commands it may run without asking, and the commands
  * that always wait for the user. Used for a provider's default and for a factory's own setting.
@@ -44,7 +56,7 @@ export function CommandAccessEditor({ value, onChange, suggestions = [] }: Props
   const refusal = (key: 'allowed' | 'ask') =>
     rejected === key ? (
       <p className="field__error" role="alert">
-        Not added. One command per line: parentheses, * and line breaks are not allowed, and an entry can be at most 200 characters.
+        Not added. Parentheses, * and line breaks are not allowed, and an entry can be at most 200 characters.
       </p>
     ) : null
 
@@ -52,7 +64,11 @@ export function CommandAccessEditor({ value, onChange, suggestions = [] }: Props
 
   return (
     <div className="stack">
-      <Segmented label="Command access" value={value.level} options={LEVELS} onChange={(level) => onChange({ ...value, level })} />
+      <Segmented label="Command access" value={value.level} options={LEVELS} onChange={async (level) => {
+          if (level === 'all' && value.level !== 'all' && !(await confirmEverything())) return
+          onChange({ ...value, level })
+        }}
+      />
       <p className="field__hint">{LEVEL_TEXT[value.level]}</p>
 
       {value.level === 'all' ? (
@@ -61,7 +77,7 @@ export function CommandAccessEditor({ value, onChange, suggestions = [] }: Props
           <div className="callout__body">
             <div className="callout__title">Commands run as you, with no limit beyond the ask-first list</div>
             The tool can run any command with your permissions and read the environment it was started with. The ask-first list is a safety net, not a wall: a
-            command can be wrapped (<code>sh -c "…"</code>) in a way a prefix does not catch. Only use this on projects and workflows you trust.
+            command can be wrapped (<code>sh -c "…"</code>) in a way a prefix does not catch. Only use this on projects and factories you trust.
           </div>
         </div>
       ) : null}

@@ -275,6 +275,7 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
                   ))}
                 </tbody>
               </table>
+              {rows.length >= 200 ? <p className="faint history__limit" role="note">Showing the latest 200 runs. Search or use the filters to find older ones.</p> : null}
             </div>
           )}
         </section>

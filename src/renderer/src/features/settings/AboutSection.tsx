@@ -3,29 +3,17 @@ import { Button } from '@/components/Button'
 import { Icon } from '@/components/Icon'
 import { Badge } from '@/components/Badge'
 import { errorMessage } from '@/lib/errors'
+import { describeSecretBackend } from '@/lib/secretStorage'
 import { useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
 
-const BACKEND = {
-  'os-keychain': { tone: 'success', label: 'OS keychain', text: 'API keys are encrypted by your operating system keychain.' },
-  'basic-text': {
-    tone: 'warning',
-    label: 'Weak protection',
-    text: 'No OS keychain was found, so API keys are stored with only basic obfuscation. Anyone with access to your user files could read them. Prefer CLI providers, or install a keyring service (for example gnome-keyring or KWallet) and restart.'
-  },
-  unavailable: {
-    tone: 'error',
-    label: 'Unavailable',
-    text: 'Secure storage is not available, so API keys cannot be saved. CLI providers still work. Install a keyring service and restart the app to store keys.'
-  }
-} as const
 
 export function AboutSection() {
   const info = useCatalog((s) => s.appInfo)
   if (!info) {
     return <p className="muted">App details are not available.</p>
   }
-  const backend = BACKEND[info.secretBackend]
+  const backend = describeSecretBackend(info.secretBackend)
   return (
     <div className="stack settings-general">
       <section className="card" aria-labelledby="about-heading">

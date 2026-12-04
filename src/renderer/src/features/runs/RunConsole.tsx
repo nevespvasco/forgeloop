@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useRunDrafts } from './runDraft'
 import type { Run, StepRun } from '@shared/domain'
 import { api } from '@/api'
 import { Badge, StatusPill } from '@/components/Badge'
@@ -19,10 +20,11 @@ import { buildStages } from '@/lib/stages'
 import { buildTimeline, flattenTimeline } from '@/lib/timeline'
 import { useCatalog } from '@/state/catalog'
 import { openRun, useLiveRun } from '@/state/runs'
+import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 import { navigate } from '@/lib/router'
 import { BudgetMeter } from './BudgetMeter'
-import { ArtifactsPanel } from './ArtifactsPanel'
+import { ArtifactsPanel, type ArtifactsSummary } from './ArtifactsPanel'
 import { PushFixPanel } from './PushFixPanel'
 import { SaveMemoryDialog } from './SaveMemoryDialog'
 import { PublishScopeProvider, SendToMenu } from './publish'
@@ -45,6 +47,8 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
   const [memoryStep, setMemoryStep] = useState<StepRun | null>(null)
   const [busy, setBusy] = useState<'cancel' | 'rerun' | 'resume' | 'export'>()
   const [showInput, setShowInput] = useState(false)
+  const [proposed, setProposed] = useState<ArtifactsSummary>({ files: 0, pending: 0 })
+  const currentFactory = useCatalog((s) => s.factories.data.find((f) => f.id === run.factoryId))
 
   const timeline = useMemo(() => buildTimeline(run), [run])
   const flat = useMemo(() => flattenTimeline(timeline), [timeline])
@@ -61,6 +65,9 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
   const trigger = triggerBadge(run.trigger)
   const budget = budgetProgress(run.factory.budget, usage)
   const budgetFailed = isBudgetExceeded(run)
+  // Re-run and Resume replay the factory as it was when this run started. Say so when it has been edited since.
+  const designChanged = !!currentFactory && JSON.stringify([currentFactory.steps, currentFactory.budget]) !== JSON.stringify([run.factory.steps, run.factory.budget])
+  const firstWaiting = flat.find((s) => s.status === 'awaiting-approval')?.path
   const openAt = (runId: string): void => {
     if (origin === 'history') navigate({ page: 'history', runId })
     else openRun(run.factoryId, runId)
@@ -105,7 +112,7 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
 
   return (
     <PublishScopeProvider runId={run.id} origin={run.origin} ready={!active && run.stepRuns.some((s) => s.status === 'succeeded' && s.output.trim() !== '')}>
-    <div className="run">
+    <div className="run" data-run-busy={active ? 'true' : undefined}>
       <header className="run__header">
         <div className="run__title-row">
           <h2 className="run__title truncate">{run.factoryName}</h2>
@@ -124,7 +131,19 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
               variant="danger"
               icon="stop"
               loading={busy === 'cancel'}
-              onClick={() => void guard('cancel', () => api.runs.cancel(run.id), 'Could not cancel')}
+              onClick={async () => {
+                // Stopping a run that has already cost money loses the step in flight, so ask first.
+                if ((usage.costUsd ?? 0) > 0 || runDurationMs(run, now) > 60_000) {
+                  const ok = await confirm({
+                    title: 'Cancel this run?',
+                    message: 'The step that is running now is stopped and its work is lost. Steps that already finished are kept, and you can resume the run later.',
+                    confirmLabel: 'Cancel run',
+                    danger: true
+                  })
+                  if (!ok) return
+                }
+                void guard('cancel', () => api.runs.cancel(run.id), 'Could not cancel')
+              }}
             >
               Cancel run
             </Button>
@@ -147,7 +166,7 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
                     )
                   }
                 >
-                  Resume from failed step
+                  {run.status === 'cancelled' ? 'Resume' : 'Resume from failed step'}{designChanged ? ' (this version)' : ''}
                 </Button>
               ) : null}
               <Button
@@ -165,8 +184,21 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
                   )
                 }
               >
-                Re-run
+                {designChanged ? 'Re-run this version' : 'Re-run'}
               </Button>
+              {designChanged ? (
+                <Button
+                  variant="primary"
+                  icon="play"
+                  onClick={() => {
+                    // Not a run yet: the task goes back into the Run tab so the edited design can be checked before it is paid for.
+                    useRunDrafts.getState().patch(run.factoryId, { input: run.input })
+                    navigate({ page: 'factory', id: run.factoryId, tab: 'run' })
+                  }}
+                >
+                  Run with current design
+                </Button>
+              ) : null}
               <SendToMenu variant="secondary" />
               <Button
                 icon="download"
@@ -189,7 +221,12 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
         </div>
         {!active && canResume(run) ? (
           <p className="run__hint">
-            <strong>Resume</strong> keeps the steps that already finished and continues from the first unfinished one. <strong>Re-run</strong> starts over from the first step with the same task.
+            <strong>Resume</strong> keeps the steps that already finished and continues from the first unfinished one (a loop that did not finish starts again from its first pass). <strong>Re-run</strong> starts over from the first step with the same task.
+          </p>
+        ) : null}
+        {!active && designChanged ? (
+          <p className="run__hint">
+            <Icon name="alert" size={13} /> This factory was edited after this run started. Resume and Re-run use the version this run had; <strong>Run with current design</strong> puts the task back in the Run tab for the edited one.
           </p>
         ) : null}
         {run.resumedFrom ? (
@@ -231,7 +268,7 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
           <div className="callout__body">
             <div className="callout__title">{budgetFailed ? 'Budget exceeded' : `Run ${run.status === 'cancelled' ? 'cancelled' : 'failed'}`}</div>
             {budgetFailed ? run.error.replace(/^budget exceeded:?\s*/i, '') : run.error}
-            {budgetFailed ? <p className="faint">The run stopped to keep spending under the factory budget. Raise it on the Design tab, then resume.</p> : null}
+            {budgetFailed ? <p className="faint">The run stopped to keep spending under the factory budget. Resume keeps this run's budget, so raising it on the Design tab only helps a new run: use Run with current design.</p> : null}
           </div>
         </div>
       ) : null}
@@ -242,6 +279,18 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
             <div className="callout__title">Waiting for you</div>
             {awaiting === 1 ? 'One step is' : `${awaiting} steps are`} paused at an approval gate. The run continues once you decide.
           </div>
+          {firstWaiting ? <Button size="sm" onClick={() => void reveal(firstWaiting)}>Go to it</Button> : null}
+        </div>
+      ) : null}
+
+      {!active && run.status === 'succeeded' && proposed.pending > 0 ? (
+        <div className="callout callout--info" role="status">
+          <Icon name="file" size={16} />
+          <div className="callout__body">
+            <div className="callout__title">Nothing has been changed in your project yet</div>
+            {proposed.pending === 1 ? 'One file was proposed' : `${proposed.pending} files were proposed`} and not applied. Review them, then apply what you want.
+          </div>
+          <Button size="sm" onClick={() => document.getElementById('proposed-files')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Review proposed files</Button>
         </div>
       ) : null}
 
@@ -262,7 +311,7 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
         ))}
       </ol>
 
-      <ArtifactsPanel run={run} />
+      <ArtifactsPanel run={run} onSummary={setProposed} />
       <PushFixPanel run={run} />
       <SaveMemoryDialog run={run} step={memoryStep} onClose={() => setMemoryStep(null)} />
     </div>

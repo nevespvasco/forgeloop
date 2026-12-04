@@ -18,7 +18,31 @@ All notable changes to this project are documented here. The format follows
 - **Command steps get a device picker too.** The command step editor can now choose a browser, emulator or simulator to
   run on; no more hand-editing the flow file.
 
+### Changed
+- **A usability pass, from a review of every screen** ([docs/usability-review-2026-12.md](docs/usability-review-2026-12.md)).
+  - *Getting started:* the API key is the first field on a provider, saving it tests it and makes the provider the default
+    when there is none, the Providers list tells "installed" from "ready", every Setup row has a button, and the first-launch
+    banner goes straight to the key. Wording about where keys are stored now follows the real storage (OS keychain, weak, or
+    unavailable), and removing a key asks first.
+  - *Building factories:* removing a step can be undone, changing a step's kind warns before it drops settings, the Add step
+    menu is grouped and described, Steps come right after the factory details, approval gates are called "Check prompt
+    first" and "Check output after", Include and Exclude accept comma-separated lists, an empty Include says what that
+    means, there is one command-access control and choosing Everything asks first, and step counts include commands.
+  - *Runs:* the approval panel shows the formatted output (with an Edit toggle) and plain buttons ("Stop run", "Try again
+    with feedback"), a loop says whether its stop text appeared or it hit its limit, "Apply all" applies one version per
+    file and an overwrite is asked as a destructive step, a succeeded run says nothing has been applied yet, Cancel asks
+    once a run has cost something, and Re-run and Resume say when they use the version the run started with.
+  - *Elsewhere:* the command palette finds every Settings section ("api key", "budget"…), cancelled runs sit with failed ones
+    on the board, the audit trail uses plain event names, Memory and the Work inbox say when a factory would not read the
+    note or item, and form hints are announced by screen readers.
+
 ### Fixed
+- Ctrl/Cmd+Enter no longer starts a second paid run when a run is already running or waiting, or when the key is pressed on
+  a button or inside an approval (where it approves).
+- A failed run's unfinished code block no longer shows a typing caret.
+- The device screenshot's "open at full size" did nothing; it now enlarges the image in place.
+- Error toasts stay until dismissed, and "Run failed" names the factory and offers to open the run.
+
 - Switching a command step to another kind no longer leaves its device target behind (the run would have failed with
   "has a device target, which only command steps can use").
 

@@ -13,7 +13,7 @@ import { navigate } from '@/lib/router'
 import { errorMessage } from '@/lib/errors'
 import { pluralize } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
-import { countLeafSteps } from '@/lib/steps'
+import { countAllSteps } from '@/lib/steps'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 import { CATEGORY_LABEL, CATEGORY_ORDER } from './categories'
@@ -153,7 +153,7 @@ function TemplateCard({ template, onChanged }: { template: FactoryTemplate; onCh
         </div>
       ) : null}
       <div className="template-card__footer">
-        <span className="faint">{pluralize(countLeafSteps(template.steps), 'step')}</span>
+        <span className="faint">{pluralize(countAllSteps(template.steps), 'step')}</span>
         <span className="spacer" />
         <Button size="sm" loading={busy} data-nav-item onClick={() => void use()} aria-label={`Use template ${template.name}`}>
           Use template

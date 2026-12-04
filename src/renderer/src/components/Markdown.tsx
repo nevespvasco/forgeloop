@@ -20,7 +20,7 @@ function renderInlines(inlines: readonly Inline[]): ReactNode[] {
   })
 }
 
-function renderBlock(block: Block, key: number): ReactNode {
+function renderBlock(block: Block, key: number, streaming = false): ReactNode {
   switch (block.type) {
     case 'heading': {
       const Tag = `h${Math.min(block.level + 1, 6)}` as 'h2' | 'h3' | 'h4' | 'h5' | 'h6'
@@ -37,7 +37,7 @@ function renderBlock(block: Block, key: number): ReactNode {
             <span className="md-code__spacer" />
             <CopyButton text={block.text} label="Copy code" />
           </figcaption>
-          <pre className="md-code__pre" tabIndex={0}><code>{block.text}{block.closed ? '' : '▍'}</code></pre>
+          <pre className="md-code__pre" tabIndex={0}><code>{block.text}{block.closed || !streaming ? '' : '▍'}</code></pre>
         </figure>
       )
     case 'list': {
@@ -47,14 +47,14 @@ function renderBlock(block: Block, key: number): ReactNode {
           {block.items.map((item, i) => (
             <li key={i}>
               {renderInlines(item.inlines)}
-              {item.children.map(renderBlock)}
+              {item.children.map((child, index) => renderBlock(child, index, streaming))}
             </li>
           ))}
         </Tag>
       )
     }
     case 'quote':
-      return <blockquote key={key} className="md-quote">{block.blocks.map(renderBlock)}</blockquote>
+      return <blockquote key={key} className="md-quote">{block.blocks.map((child, index) => renderBlock(child, index, streaming))}</blockquote>
     case 'hr':
       return <hr key={key} className="md-hr" />
     case 'table':
@@ -76,13 +76,14 @@ function renderBlock(block: Block, key: number): ReactNode {
 }
 
 /** A finished block keeps its object identity between frames, so memo skips it while the tail streams. */
-const BlockView = memo(function BlockView({ block }: { block: Block }) {
-  return <>{renderBlock(block, 0)}</>
+const BlockView = memo(function BlockView({ block, streaming }: { block: Block; streaming?: boolean }) {
+  return <>{renderBlock(block, 0, streaming)}</>
 })
 
 /** Renders model output as React elements; never touches innerHTML. */
-export const Markdown = memo(function Markdown({ source }: { source: string }) {
+/** `streaming` draws the caret on a code block that is still being written; a finished or failed output never shows one. */
+export const Markdown = memo(function Markdown({ source, streaming = false }: { source: string; streaming?: boolean }) {
   const parse = useRef<ReturnType<typeof createIncrementalParser>>(undefined)
   const blocks = useMemo(() => (parse.current ??= createIncrementalParser())(source), [source])
-  return <div className="md">{blocks.map((block, i) => <BlockView key={i} block={block} />)}</div>
+  return <div className="md">{blocks.map((block, i) => <BlockView key={i} block={block} streaming={streaming} />)}</div>
 })

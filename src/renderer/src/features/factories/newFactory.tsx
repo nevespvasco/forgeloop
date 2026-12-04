@@ -67,7 +67,7 @@ export function useNewFactoryActions(): NewFactoryActions {
       try {
         const imported = await api.factories.importFromFile()
         if (!imported) return
-        toast.success('Workflow imported', imported.name)
+        toast.success('Factory imported', imported.name)
         openFactory(imported)
       } catch (error) {
         toast.error('Import failed', errorMessage(error))
@@ -112,7 +112,7 @@ function ImportTextDialog() {
     setError(undefined)
     try {
       const imported = await api.factories.importFromText(json)
-      toast.success('Workflow imported', imported.name)
+      toast.success('Factory imported', imported.name)
       setJson('')
       close()
       openFactory(imported)
@@ -127,8 +127,8 @@ function ImportTextDialog() {
     <Modal
       open={open}
       onClose={close}
-      title="Import workflow"
-      description="Paste the JSON of an exported workflow. Provider keys and project paths are never part of an export."
+      title="Import factory"
+      description="Paste the JSON of an exported factory. Provider keys and project paths are never part of an export."
       size="lg"
       initialFocus={textRef}
       footer={
@@ -141,7 +141,7 @@ function ImportTextDialog() {
       }
     >
       <div className="field">
-        <label className="field__label" htmlFor="import-json">Workflow JSON</label>
+        <label className="field__label" htmlFor="import-json">Factory JSON</label>
         <textarea
           id="import-json"
           ref={textRef}
@@ -165,11 +165,11 @@ function ImportTextDialog() {
 }
 
 const HINTS: Record<string, string> = {
-  template: 'Pick a ready-made workflow from the gallery',
+  template: 'Pick a ready-made factory from the gallery',
   blank: 'Start from a single custom step',
-  file: 'Open a workflow exported from Forgeloop (or AI Factory)',
-  text: 'Paste the JSON of an exported workflow',
-  project: 'Pick a project folder and choose from the workflows committed in .factory/flows'
+  file: 'Open a factory exported from Forgeloop',
+  text: 'Paste the JSON of an exported factory',
+  project: 'Pick a project folder and choose from the factories committed in .factory/flows'
 }
 
 function NewFactoryDialog() {
@@ -227,7 +227,7 @@ function ProjectFlowsDialog() {
     setError(undefined)
     try {
       const imported = await api.factories.importFromProject(folder, flow.file)
-      toast.success('Workflow imported', `${imported.name}. Commands are not trusted and any schedule is off.`)
+      toast.success('Factory imported', `${imported.name}. Commands are not trusted and any schedule is off.`)
       close()
       openFactory(imported)
     } catch (e) {
@@ -242,7 +242,7 @@ function ProjectFlowsDialog() {
       open={open}
       onClose={close}
       title="Import from a project folder"
-      description="Looks for workflow files in .factory/flows. They start untrusted: commands ask for approval and schedules are off."
+      description="Looks for factory files in .factory/flows. They start untrusted: commands ask for approval and schedules are off."
       size="lg"
       footer={<Button onClick={close}>Close</Button>}
     >
@@ -252,12 +252,12 @@ function ProjectFlowsDialog() {
           {folder ? <code className="truncate" title={folder}>{folder}</code> : null}
         </div>
         {error ? <p className="field__error" role="alert">{error}</p> : null}
-        {folder && flows === undefined && !error ? <p className="muted" role="status">Looking for workflows…</p> : null}
+        {folder && flows === undefined && !error ? <p className="muted" role="status">Looking for factories…</p> : null}
         {flows && flows.length === 0 ? (
-          <EmptyState compact icon="folder" title="No workflows here" description="Nothing was found in .factory/flows. Use “Save into project” on a factory's Design tab to add one." />
+          <EmptyState compact icon="folder" title="No factories here" description="Nothing was found in .factory/flows. Use “Save into project” on a factory's Design tab to add one." />
         ) : null}
         {flows && flows.length > 0 ? (
-          <ul className="project-flows" aria-label="Workflow files">
+          <ul className="project-flows" aria-label="Factory files">
             {flows.map((flow) => (
               <li key={flow.file} className={`project-flow${flow.error ? ' project-flow--invalid' : ''}`}>
                 <Icon name={flow.error ? 'errorCircle' : 'file'} size={16} />

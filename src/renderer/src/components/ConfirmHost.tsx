@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { useConfirmState } from '@/state/confirm'
 import { Button } from './Button'
 import { Modal } from './Modal'
@@ -6,12 +7,14 @@ import { Modal } from './Modal'
 export function ConfirmHost() {
   const request = useConfirmState((s) => s.request)
   const close = useConfirmState((s) => s.close)
+  const messageId = useId()
   return (
     <Modal
       open={request !== null}
       onClose={() => close(false)}
       title={request?.title ?? ''}
       size="sm"
+      describedBy={messageId}
       footer={
         <>
           <Button onClick={() => close(false)} data-autofocus={request?.danger ? '' : undefined}>Cancel</Button>
@@ -21,7 +24,7 @@ export function ConfirmHost() {
         </>
       }
     >
-      <p className="confirm-message">{request?.message}</p>
+      <p id={messageId} className="confirm-message">{request?.message}</p>
     </Modal>
   )
 }

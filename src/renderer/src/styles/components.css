@@ -289,6 +289,19 @@
 .menu__label {
   flex: 1;
 }
+.menu__text {
+  display: flex;
+  flex: 1;
+  max-width: 20rem;
+  flex-direction: column;
+  gap: 0.0625rem;
+  padding: 0.125rem 0;
+}
+.menu__desc {
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+  white-space: normal;
+}
 .menu__icon-gap {
   width: 16px;
 }

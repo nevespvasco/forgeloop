@@ -28,3 +28,19 @@ export function matchShortcut(event: KeyboardEvent, shortcut: string): boolean {
   if (/^[a-z]$/.test(key) && parts.includes('shift') !== event.shiftKey) return false
   return true
 }
+
+export interface RunShortcutContext {
+  /** The key was pressed while typing in a text field (the field handles it itself). */
+  typing: boolean
+  /** Focus is on a button or link, which the user is about to press. */
+  onControl: boolean
+  /** Focus is inside an approval panel, where the same key means approve. */
+  inApproval: boolean
+  /** The run on screen is running or waiting for you, so a second run would be a duplicate. */
+  runBusy: boolean
+}
+
+/** Whether Ctrl/Cmd+Enter on the page (not in a text field) should start the open factory's run. */
+export function shortcutMayStartRun(context: RunShortcutContext): boolean {
+  return !context.typing && !context.onControl && !context.inApproval && !context.runBusy
+}

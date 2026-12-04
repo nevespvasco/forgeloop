@@ -15,6 +15,20 @@ interface FieldProps {
 
 export function Field({ label, hint, info, error, children, className }: FieldProps) {
   const id = useId()
+  const noteId = `${id}-note`
+  const hasNote = !!(error || hint)
+  // The control is rendered by the caller, so the link to its hint or error is made here, once it exists.
+  // The caller may have set its own aria-describedby (an input's own error): add to it, never replace it.
+  useEffect(() => {
+    const control = document.getElementById(id)
+    if (!control) return
+    const others = (control.getAttribute('aria-describedby') ?? '').split(/\s+/).filter((token) => token && token !== noteId)
+    const next = hasNote ? [...others, noteId] : others
+    if (next.length > 0) control.setAttribute('aria-describedby', next.join(' '))
+    else control.removeAttribute('aria-describedby')
+    if (error) control.setAttribute('aria-invalid', 'true')
+    else if (control.getAttribute('aria-invalid') === 'true' && !hasNote) control.removeAttribute('aria-invalid')
+  }, [id, noteId, hasNote, error])
   return (
     <div className={`field${className ? ` ${className}` : ''}`}>
       {info ? (
@@ -26,7 +40,7 @@ export function Field({ label, hint, info, error, children, className }: FieldPr
         <label className="field__label" htmlFor={id}>{label}</label>
       )}
       {children(id)}
-      {error ? <p className="field__error" role="alert">{error}</p> : hint ? <p className="field__hint">{hint}</p> : null}
+      {error ? <p id={noteId} className="field__error" role="alert">{error}</p> : hint ? <p id={noteId} className="field__hint">{hint}</p> : null}
     </div>
   )
 }
@@ -44,6 +58,7 @@ interface SwitchProps {
 
 export function Switch({ checked, onChange, label, description, info, disabled }: SwitchProps) {
   const labelId = useId()
+  const descriptionId = useId()
   return (
     <div className="switch-row">
       <div className="switch-row__text">
@@ -51,13 +66,14 @@ export function Switch({ checked, onChange, label, description, info, disabled }
           <span id={labelId} className="switch-row__label">{label}</span>
           {info ? <InfoTip text={info} topic={label} /> : null}
         </span>
-        {description ? <span className="switch-row__description">{description}</span> : null}
+        {description ? <span id={descriptionId} className="switch-row__description">{description}</span> : null}
       </div>
       <button
         type="button"
         role="switch"
         aria-checked={checked}
         aria-labelledby={labelId}
+        aria-describedby={description ? descriptionId : undefined}
         disabled={disabled}
         className="switch"
         onClick={() => onChange(!checked)}

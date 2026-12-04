@@ -456,13 +456,18 @@ export class MockRunEngine {
     const loopRun = this.begin(live, step, step.id, undefined, context, 'running')
     const max = step.maxIterations ?? 3
     let done = 0
+    let stoppedOnText = false
+    const stopLabel = step.stopWhen?.trim()
     try {
       for (let iteration = 1; iteration <= max; iteration++) {
         const before = live.run.stepRuns.length
         await this.runList(live, step.steps ?? [], { id: step.id, iteration }, context)
         done = iteration
         const produced = live.run.stepRuns.slice(before).map((s) => s.output.toLowerCase())
-        if (step.stopWhen && produced.some((o) => o.includes(step.stopWhen?.toLowerCase() ?? '\u0000'))) break
+        if (stopLabel && produced.some((o) => o.includes(stopLabel.toLowerCase()))) {
+          stoppedOnText = true
+          break
+        }
       }
     } catch (caught) {
       loopRun.output = `Stopped during iteration ${done + 1} of up to ${max}.`
@@ -470,6 +475,8 @@ export class MockRunEngine {
       throw caught
     }
     loopRun.output = `Ran ${done} of up to ${max} iteration${max === 1 ? '' : 's'}.`
+    // Same record the real engine writes, so the loop result shows in dev:ui too.
+    loopRun.loopEnd = stoppedOnText ? { reason: 'stop-text', iterations: done, stopText: stopLabel } : stopLabel ? { reason: 'limit', iterations: done, stopText: stopLabel } : { reason: 'completed', iterations: done }
     context.outputs.set(step.id, loopRun.output)
     this.finishStep(live, loopRun, 'succeeded')
   }

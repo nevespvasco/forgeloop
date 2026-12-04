@@ -14,6 +14,7 @@ import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
 import { formatDateTime, pluralize } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
+import { stepsReadVariable } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
@@ -113,6 +114,7 @@ export function MemoryPage() {
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt - a.createdAt)
   }, [data, scope, query])
 
+  const readers = useMemo(() => factories.filter((f) => stepsReadVariable(f.steps, 'memory')), [factories])
   const budget = settings?.memoryBudgetChars ?? 0
   const injected = useMemo(() => {
     const relevant = (data ?? []).filter((e) => scope === 'all' || e.scope === scope || (scope !== 'global' && e.scope === 'global'))
@@ -154,7 +156,7 @@ export function MemoryPage() {
     <div className="page">
       <PageHeader
         title="Memory"
-        subtitle="Notes that factories carry between runs, injected as {{memory}}."
+        subtitle="Notes your factories can read in every run. A step only reads them if its prompt asks for memory."
         actions={<Button variant="primary" icon="plus" onClick={() => setDraft(blank)}>New entry</Button>}
       />
       <div className="page__inner">
@@ -164,6 +166,12 @@ export function MemoryPage() {
           <SkeletonBlock rows={6} label="Loading memory" />
         ) : (
           <>
+            <p className={`memory__readers${readers.length === 0 ? ' memory__readers--none' : ''}`} role="note">
+              <Icon name={readers.length === 0 ? 'alert' : 'info'} size={14} />{' '}
+              {readers.length === 0
+                ? 'None of your factories reads memory yet, so these notes are not used. Add {{memory}} to a step\'s prompt (Design tab) to use them.'
+                : `Read by ${readers.map((f) => f.name).slice(0, 3).join(', ')}${readers.length > 3 ? ` and ${readers.length - 3} more` : ''}.`}
+            </p>
             <div className="toolbar">
               <div className="search">
                 <Icon name="search" />
