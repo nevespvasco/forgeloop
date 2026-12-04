@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-04
+
 ### Added
 - **Pick models by how hard a step is.** Each model step can have a tier (most capable, balanced, fast and cheap), and
   three rows in Settings → Models (or per factory) say which model each tier uses. Steps left on Auto use the tier their

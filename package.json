@@ -2,7 +2,7 @@
   "name": "forgeloop",
   "productName": "Forgeloop",
   "desktopName": "forgeloop.desktop",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "A keyboard-first desktop workbench for planning, delegating and reviewing AI-assisted development work.",
   "author": "Forgeloop contributors",
   "license": "MIT",
