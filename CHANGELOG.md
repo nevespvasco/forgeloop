@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-04
+
 ### Added
 - **A Device step for Android emulators and iOS simulators.** Add step → Device, choose Android or iOS, pick one of the
   emulators or simulators on this computer, and switch on what you want it to do: install an app, launch it, open a link or
