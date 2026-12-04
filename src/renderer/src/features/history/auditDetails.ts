@@ -37,6 +37,7 @@ const EVENT_LABELS: Partial<Record<RunEvent['type'], string>> = {
   'git.pushed': 'Pushed',
   'workspace.created': 'Workspace created',
   'pr.opened': 'Pull request opened',
+  'ci.watch.added': 'Following its checks',
   'integration.published': 'Sent to GitHub or Notion'
 }
 
@@ -79,6 +80,8 @@ export function describeEvent(event: RunEvent): string {
       return `${event.mode === 'worktree' ? 'worktree' : 'branch'} ${event.branch}${event.base ? ` from ${event.base}` : ''} · ${event.path}`
     case 'pr.opened':
       return `${event.repo}#${event.number} · ${event.head} → ${event.base}${event.draft ? ' · draft' : ''}${event.existing ? ' · already open, updated' : ''} · ${event.url}`
+    case 'ci.watch.added':
+      return `${event.repo}#${event.number}${event.autoFix ? ' · proposes a fix when checks fail' : ''}`
     case 'integration.published':
       return `${event.destination} · ${formatBytes(event.bytes)} · ${event.path}`
     case 'run.finished':
@@ -125,6 +128,7 @@ export function eventTone(event: RunEvent): 'neutral' | 'info' | 'success' | 'wa
     case 'git.pushed':
     case 'workspace.created':
     case 'pr.opened':
+    case 'ci.watch.added':
     case 'integration.published':
       return 'success'
     case 'run.finished':

@@ -109,7 +109,9 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   raises its approval gate (whatever `gate` or `trustCommands` say) and ignores text sent back with it. The plan
   (repository, branch, files, text) is built in `core/integrations/pull-request.ts` from the run, never from the UI;
   `open` re-checks the plan's fingerprint and writes nothing if the folder changed. Branch names from patterns are fixed
-  tokens, sanitised and validated by git, never template-rendered. `workspace.worktreeRoot` is machine-specific and never
+  tokens, sanitised and validated by git, never template-rendered. Following the new pull request's checks is the step's
+  `afterOpen` ([ADR-0039](docs/adr/0039-following-checks-is-chosen-per-factory.md)): it needs the app-wide `ci.watch`, fix
+  runs need `ci.autoFix` too, and imports, flow files and templates reset `afterOpen.autoFix` like `trustCommands`. `workspace.worktreeRoot` is machine-specific and never
   exported. Pushing stays `gitPush`; the pull request goes through `ApiHttp` with the existing token.
 * Do not add network calls other than the model endpoints the user configured and the GitHub / Notion hosts the user
   switched on, plus a fetch from one of the project's own https/ssh git remotes that the user asks for by pressing a button

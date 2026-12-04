@@ -4,7 +4,7 @@ import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { Icon } from '@/components/Icon'
-import { Switch } from '@/components/Fields'
+import { Field, Select, Switch } from '@/components/Fields'
 import { errorMessage } from '@/lib/errors'
 import { CI_BADGE, checkBadge, fixSummary, shortSha, sortChecks } from '@/lib/ci'
 import { navigate } from '@/lib/router'
@@ -36,6 +36,12 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
   const github = settings?.integrations.github
   const watchOn = github?.ci?.watch ?? false
   const autoFixOn = github?.ci?.autoFix ?? false
+  const factories = useCatalog((s) => s.factories.data)
+  const factoriesState = useCatalog((s) => s.factories.state)
+  const loadFactories = useCatalog((s) => s.loadFactories)
+  useEffect(() => {
+    if (factoriesState === 'idle') void loadFactories()
+  }, [factoriesState, loadFactories])
   const [view, setView] = useState<CiWatchView>()
   const [busy, setBusy] = useState<string>()
   const [error, setError] = useState<string>()
@@ -129,6 +135,19 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
                   : 'Automatic fixing is off in Settings → Integrations. Nothing starts by itself.'
               }
             />
+            <Field label="Fix with" hint="The factory that proposes the fix. Chosen for this pull request; nothing is inferred.">
+              {(id) => (
+                <Select
+                  id={id}
+                  // An old watch may have none and fall back to the app-wide choice kept from before (ADR-0039).
+                  value={watch.factoryId ?? github?.ci?.factoryId ?? ''}
+                  onChange={(e) => void run('factory', async () => setView(await api.integrations.updateWatch(pr, { factoryId: e.target.value })))}
+                >
+                  <option value="">Choose a factory…</option>
+                  {factories.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                </Select>
+              )}
+            </Field>
             {status.ci === 'failure' ? (
               <Button size="sm" icon="zap" disabled={!autoFixOn} loading={busy === 'fix'} onClick={() => void run('fix', async () => {
                 const result = await api.integrations.fixNow(pr)

@@ -27,6 +27,7 @@ import {
 } from '@/lib/steps'
 import { lintTemplate } from '@/lib/templateLint'
 import { tierOptionLabel } from '@/lib/modelStrategy'
+import { navigate } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
@@ -683,6 +684,43 @@ const PR_WRITERS: { value: 'template' | 'model'; label: string }[] = [
   { value: 'model', label: 'A model (with skills)' }
 ]
 
+/** "After opening" (ADR-0039): follow the new pull request's checks and say which factory proposes a fix when they fail. */
+function AfterOpenFields({ pr, set }: { pr: NonNullable<Step['pullRequest']>; set(patch: Partial<NonNullable<Step['pullRequest']>>): void }) {
+  const github = useCatalog((s) => s.settings.data?.integrations.github)
+  const factories = useCatalog((s) => s.factories.data)
+  const after = pr.afterOpen ?? { follow: false, autoFix: false }
+  const setAfter = (patch: Partial<typeof after>): void => set({ afterOpen: { ...after, ...patch } })
+  const watchOff = !(github?.ci?.watch ?? false)
+  const autoFixOff = !(github?.ci?.autoFix ?? false)
+  return (
+    <fieldset className="field-group">
+      <legend className="field-group__legend">After opening</legend>
+      <Switch checked={after.follow} onChange={(follow) => setAfter({ follow })} label="Follow its checks" description="Watches the pull request's checks while the app is open." />
+      <Switch
+        checked={after.follow && after.autoFix}
+        disabled={!after.follow}
+        onChange={(autoFix) => setAfter({ autoFix })}
+        label="Propose a fix when checks fail"
+        description="Starts a fix run that stops at its approval step. Nothing is applied or pushed without you."
+      />
+      <Field label="Fix with" hint="The factory that proposes the fix. Default: this factory.">
+        {(id) => (
+          <Select id={id} value={after.fixFactoryId ?? ''} disabled={!after.follow || !after.autoFix} onChange={(e) => setAfter({ fixFactoryId: e.target.value || undefined })}>
+            <option value="">This factory</option>
+            {factories.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+          </Select>
+        )}
+      </Field>
+      {after.follow && (watchOff || (after.autoFix && autoFixOff)) ? (
+        <p className="field__hint" role="status">
+          {watchOff ? 'Following checks is off for the whole app, so nothing will be followed.' : 'Automatic fixing is off for the whole app, so checks are followed but no fix starts.'}{' '}
+          <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Settings → Integrations</button>
+        </p>
+      ) : null}
+    </fieldset>
+  )
+}
+
 function PullRequestFields({ step, projectPath, titleIssues, bodyIssues, onChange }: { step: Step; projectPath?: string; titleIssues: ReturnType<typeof lintTemplate>; bodyIssues: ReturnType<typeof lintTemplate>; onChange(step: Step): void }) {
   const pr = step.pullRequest ?? { writer: 'template' as const, draft: true }
   const set = (patch: Partial<NonNullable<Step['pullRequest']>>): void => onChange({ ...step, pullRequest: { ...pr, ...patch } })
@@ -742,6 +780,7 @@ function PullRequestFields({ step, projectPath, titleIssues, bodyIssues, onChang
         </Field>
       </div>
       <Switch checked={pr.draft} onChange={(draft) => set({ draft })} label="Open as a draft" description="A draft cannot be merged until someone marks it ready for review." />
+      <AfterOpenFields pr={pr} set={set} />
     </>
   )
 }
@@ -761,12 +800,8 @@ function CommandFields({ step, projectPath, issue, onChange }: { step: Step; pro
       <Field
         label="Command"
         error={issue}
-        hint={
-          <>
-            Run with <code>sh -c</code> in <code>{projectPath ?? 'the project folder'}</code>. It is <strong>not templated</strong>.{' '}
-            <InfoTip topic="command steps" text="{{…}} is not replaced, so model output can never end up in a shell command." />
-          </>
-        }
+        hint={`Run with sh -c in ${projectPath ?? 'the project folder'}. It is not templated.`}
+        info="{{…}} is not replaced, so model output can never end up in a shell command."
       >
         {(id) => (
           <textarea

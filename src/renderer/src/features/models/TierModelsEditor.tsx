@@ -52,7 +52,6 @@ export function TierModelsEditor({ value, onChange, inheritLabel, labelledBy }: 
       <div className="kind-models__actions">
         <Button size="sm" icon="sparkles" onClick={() => void applyRecommended()}>Apply recommended…</Button>
         <Button size="sm" variant="ghost" disabled={mapped === 0} onClick={() => void clearAll()}>Clear all</Button>
-        <span className="faint" role="status">{mapped === 0 ? 'No tier is mapped yet.' : `${mapped} of ${MODEL_TIERS.length} tiers mapped.`}</span>
       </div>
       <ul className="kind-models__rows" aria-labelledby={labelledBy}>
         {MODEL_TIERS.map((tier) => (

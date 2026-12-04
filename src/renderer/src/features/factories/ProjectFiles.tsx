@@ -4,6 +4,7 @@ import { api } from '@/api'
 import { IconButton } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
+import { SearchInput } from '@/components/SearchInput'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { formatBytes, pluralize } from '@/lib/format'
 import { useAsync, useDebounced } from '@/lib/hooks'
@@ -30,24 +31,7 @@ export function ProjectFiles({ projectPath, context, revision, onRefresh, onTogg
   return (
     <div className="project-files">
       <div className="project-files__toolbar">
-        <div className="project-files__search">
-          <Icon name="search" size={14} />
-          <input
-            className="input"
-            type="search"
-            aria-label="Search project files"
-            placeholder="Search by name, path or glob (*.ts)"
-            value={query}
-            spellCheck={false}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' && query) {
-                e.stopPropagation()
-                setQuery('')
-              }
-            }}
-          />
-        </div>
+        <SearchInput className="project-files__search" aria-label="Search project files" placeholder="Search by name, path or glob (*.ts)" value={query} onChange={setQuery} spellCheck={false} />
         <IconButton icon="refresh" label="Refresh project files" size="sm" onClick={onRefresh} />
       </div>
       {text ? (

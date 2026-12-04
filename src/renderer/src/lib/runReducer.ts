@@ -133,6 +133,7 @@ export function reduceRunEvent(live: LiveRun | undefined, event: RunEvent): Live
     case 'git.pushed':
     case 'workspace.created':
     case 'pr.opened':
+    case 'ci.watch.added':
     case 'integration.published':
       return live
   }

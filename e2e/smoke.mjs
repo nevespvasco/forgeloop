@@ -781,7 +781,7 @@ try {
       workspace: { mode: 'worktree', branchPattern: 'e2e/{factory}-{run}', worktreeRoot: join(prRoot, 'trees') },
       steps: [
         { id: 'make', title: 'Make a change', kind: 'command', prompt: '', system: '', gate: 'none', remember: false, disabled: false, command: 'echo hello > feature.txt' },
-        { id: 'pr', title: 'Open pull request', kind: 'pull-request', prompt: '', system: '', gate: 'none', remember: false, disabled: false, pullRequest: { writer: 'template', title: 'Add {{input}}', body: 'Written by the e2e run.\n\n{{previous}}', draft: true } }
+        { id: 'pr', title: 'Open pull request', kind: 'pull-request', prompt: '', system: '', gate: 'none', remember: false, disabled: false, pullRequest: { writer: 'template', title: 'Add {{input}}', body: 'Written by the e2e run.\n\n{{previous}}', draft: true, afterOpen: { follow: true, autoFix: true } } }
       ]
     })
     const { runId: prRun } = await api('runs.start', { factoryId: prFactory.id, input: 'a greeting' })
@@ -808,7 +808,7 @@ try {
     const prStep = prDone.stepRuns.find((s) => s.stepId === 'pr')
     if (prStep.output !== 'https://github.com/acme/api/pull/77' || prStep.pullRequest?.result?.number !== 77) throw new Error(`pull request step: ${JSON.stringify(prStep)}`)
     const prEvents = await api('runs.events', prRun)
-    const wanted = ['workspace.created', 'approval.requested', 'approval.resolved', 'git.committed', 'git.pushed', 'pr.opened']
+    const wanted = ['workspace.created', 'approval.requested', 'approval.resolved', 'git.committed', 'git.pushed', 'pr.opened', 'ci.watch.added']
     const seen = prEvents.map((e) => e.type).filter((t) => wanted.includes(t))
     if (JSON.stringify(seen) !== JSON.stringify(wanted)) throw new Error(`events: ${seen}`)
     if (prPosts.length !== 1 || prPosts[0].head !== plan.head || prPosts[0].base !== 'main' || prPosts[0].title !== 'Add a greeting' || prPosts[0].draft !== true || !prPosts[0].body.includes('Written by the e2e run.'))
@@ -817,6 +817,10 @@ try {
     if (!pushed.includes('feature.txt')) throw new Error(`the branch on the remote: ${pushed}`)
     if (pg('rev-parse', '--abbrev-ref', 'HEAD') !== 'main' || pg('status', '--porcelain') !== '') throw new Error('the user checkout was touched')
     if (JSON.stringify([prDone, prEvents]).includes(PR_TOKEN)) throw new Error('the token reached the run')
+    // ADR-0039: the factory that opened the pull request decided to follow it, and to fix with itself.
+    const followed = (await api('integrations.ciWatches')).find((w) => w.watch.ref.repo === 'acme/api' && w.watch.ref.number === 77)
+    if (!followed || followed.watch.autoFix !== true || followed.watch.factoryId !== prFactory.id) throw new Error(`the watch the pull request step added: ${JSON.stringify(followed)}`)
+    await api('integrations.unwatchPr', { repo: 'acme/api', number: 77 })
     log('pull request step: approved in the UI, committed in the worktree, pushed, opened, checkout untouched')
     await shot('13-pull-request-opened')
   } finally {

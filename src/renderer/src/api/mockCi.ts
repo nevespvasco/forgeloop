@@ -18,7 +18,7 @@ export interface MockCiDeps {
   /** Throws a readable error when GitHub or "follow checks" is switched off. */
   requireWatching(): void
   /** Starts the fix run for a failing commit and returns its id (the mock engine plays it back). */
-  startFix(ref: PrRef, report: string): string
+  startFix(ref: PrRef, report: string, factoryId?: string): string
   /** The last description the user published for this pull request, to set the marker state. */
 }
 
@@ -97,7 +97,7 @@ export function createMockCi(deps: MockCiDeps) {
       if (!isSettledRed(status)) return wait({ skipped: 'The checks are not failing.' })
       if (watch.fixedShas.includes(status.headSha)) return wait({ skipped: 'This commit already has a fix run.' })
       if (watch.fixedShas.length >= watch.maxAttempts) return wait({ skipped: `Gave up after ${watch.maxAttempts} automatic fix attempts on this pull request. Raise the limit or fix it by hand.` })
-      const runId = deps.startFix(ref, report(status))
+      const runId = deps.startFix(ref, report(status), watch.factoryId)
       watches.set(prKey(ref), { ...watch, fixedShas: [...watch.fixedShas, status.headSha], lastFixRunId: runId, lastSkip: undefined })
       return wait({ runId }, 300)
     },

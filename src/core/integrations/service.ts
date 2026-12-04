@@ -28,7 +28,7 @@ import type { DistributiveOmit } from '../store/stores'
 import type { CiApi } from './ci-service'
 import { GithubClient, ghHostFor } from './github'
 import { buildDescriptionPreview } from './pr-description-publish'
-import { createPullRequestService, type PullRequestService } from './pull-request'
+import { createPullRequestService, type PullRequestDeps, type PullRequestService } from './pull-request'
 import { NotionClient } from './notion'
 import { NOTION_MAX_BLOCKS, markdownToNotionBlocks } from './notion-blocks'
 import { ApiHttp, validateApiUrl } from './net'
@@ -49,6 +49,8 @@ export interface IntegrationDeps {
   /** Tests only: accept local paths as git remotes when a run opens a pull request. */
   allowLocalRemote?: boolean
   /** A pull request description was written: the head commit it describes (the CI watch stores it to spot drift). */
+  /** A pull-request step asked to follow the checks of the pull request it opened (ADR-0039). */
+  followChecks?: PullRequestDeps['followChecks']
   onDescriptionPublished?(ref: { repo: string; number: number }, sha: string): Promise<void>
 }
 
@@ -318,6 +320,7 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
       await requireEnabled('github')
       if (!(await statusOf('github')).configured) throw new AppError('GitHub has no credential yet. Add a token in Settings → Integrations.', 'config')
     },
+    ...(deps.followChecks ? { followChecks: deps.followChecks } : {}),
     ...(deps.allowLocalRemote ? { allowLocalRemote: true } : {})
   })
 

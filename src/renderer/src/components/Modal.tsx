@@ -28,8 +28,8 @@ export interface ModalProps {
   footer?: ReactNode
   /** Element to focus on open; defaults to the first focusable control. */
   initialFocus?: RefObject<HTMLElement | null>
-  /** `palette` drops the header and pins the dialog near the top. */
-  variant?: 'dialog' | 'palette'
+  /** `palette` drops the header and pins the dialog near the top; `drawer` is a full-height panel on the right. */
+  variant?: 'dialog' | 'palette' | 'drawer'
 }
 
 export function Modal({ open, onClose, title, description, describedBy, size = 'md', children, footer, initialFocus, variant = 'dialog' }: ModalProps) {
@@ -107,7 +107,7 @@ export function Modal({ open, onClose, title, description, describedBy, size = '
         aria-describedby={description ? descId : describedBy}
         tabIndex={-1}
       >
-        {variant === 'dialog' ? (
+        {variant !== 'palette' ? (
           <header className="modal__header">
             <div>
               <h2 id={titleId} className="modal__title">{title}</h2>

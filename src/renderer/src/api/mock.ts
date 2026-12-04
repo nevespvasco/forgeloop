@@ -165,7 +165,14 @@ export function createMockApi(): FactoryApi {
     providers: () => [...providers.values()],
     appKindModels: () => settings.kindModels,
     appTierModels: () => settings.tierModels,
-    price: (id, model) => priceFor(id ? providers.get(id)?.pricing : undefined, model)
+    price: (id, model) => priceFor(id ? providers.get(id)?.pricing : undefined, model),
+    followChecks: async (ref, autoFix, factoryId) => {
+      const ci = settings.integrations.github.ci
+      if (!settings.integrations.github.enabled || !ci?.watch) return undefined
+      const fix = autoFix && ci.autoFix
+      await ciApi().watchPr(ref, { autoFix: fix, factoryId })
+      return { autoFix: fix, factoryId }
+    }
   })
 
   const listeners = new Set<(event: RunEvent) => void>()
@@ -420,13 +427,15 @@ export function createMockApi(): FactoryApi {
     return { report, estimate, providerIds, check: checkDailyLimits(report, { providerIds, estimate }) }
   }
 
+  const ciApi = (): typeof ci => ci
   const ci = createMockCi({
     requireWatching: () => {
       requireIntegration('github')
       if (!settings.integrations.github.ci?.watch) throw new Error('Following pull request checks is switched off. Turn it on in Settings → Integrations → GitHub.')
     },
-    startFix: (ref, report) => {
-      const factoryId = settings.integrations.github.ci?.factoryId
+    startFix: (ref, report, chosen) => {
+      // The watch's own choice wins; the old app-wide choice stays readable as a last fallback (ADR-0039).
+      const factoryId = chosen ?? settings.integrations.github.ci?.factoryId
       const factory = (factoryId ? factories.get(factoryId) : undefined) ?? [...factories.values()].find((f) => f.templateId === 'ci-fix')
       if (!factory) throw new Error('Choose the workflow that fixes failing checks (Settings → Integrations → GitHub) before using automatic fixing.')
       const origin = originFor({ source: 'github', repo: ref.repo, number: ref.number, kind: 'pr' })

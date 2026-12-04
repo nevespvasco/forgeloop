@@ -40,7 +40,7 @@ export function SettingsPage({ section = 'providers' }: { section?: SettingsSect
           />
         </div>
       </PageHeader>
-      <div className="page__inner" {...tabPanelProps('settings', section)}>
+      <div className="page__inner settings-page" {...tabPanelProps('settings', section)}>
         {section === 'providers' ? <ProvidersSection /> : null}
         {section === 'models' ? <ModelsSection /> : null}
         {section === 'integrations' ? <IntegrationsSection /> : null}

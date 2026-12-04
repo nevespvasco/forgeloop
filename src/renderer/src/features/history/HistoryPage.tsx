@@ -7,7 +7,7 @@ import { CostLabel } from '@/components/CostLabel'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Select } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
-import { Kbd } from '@/components/Kbd'
+import { SearchInput } from '@/components/SearchInput'
 import { Link } from '@/components/Link'
 import { PageHeader } from '@/components/PageHeader'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -142,25 +142,7 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
       <div className="history__layout">
         <section className="history__list" aria-label="Runs">
           <div className="toolbar">
-            <div className="search">
-              <Icon name="search" />
-              <input
-                className="input"
-                type="search"
-                data-search-input
-                aria-label="Search runs"
-                placeholder="Search tasks, prompts and output"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape' && query) {
-                    e.stopPropagation()
-                    setQuery('')
-                  }
-                }}
-              />
-              {query ? null : <span className="search__hint"><Kbd shortcut="/" /></span>}
-            </div>
+            <SearchInput aria-label="Search runs" placeholder="Search tasks, prompts and output" value={query} onChange={setQuery} hotkey data-search-input />
             <Select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value as RunStatus | '')}>
               <option value="">All statuses</option>
               {STATUSES.map((s) => <option key={s} value={s}>{RUN_STATUS_LABEL[s]}</option>)}

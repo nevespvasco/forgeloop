@@ -47,7 +47,6 @@ export function KindModelsEditor({ value, onChange, inheritLabel, labelledBy }: 
       <div className="kind-models__actions">
         <Button size="sm" icon="sparkles" onClick={() => void applyRecommended()}>Apply recommended…</Button>
         <Button size="sm" variant="ghost" disabled={mapped === 0} onClick={() => void clearAll()}>Clear all</Button>
-        <span className="faint" role="status">{mapped === 0 ? 'No kind is mapped yet.' : `${mapped} of ${MODEL_STEP_KINDS.length} kinds mapped.`}</span>
       </div>
       <ul className="kind-models__rows" aria-labelledby={labelledBy}>
         {MODEL_STEP_KINDS.map((kind) => {

@@ -6,7 +6,7 @@ import { Button, IconButton } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Field, Select, Switch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
-import { Kbd } from '@/components/Kbd'
+import { SearchInput } from '@/components/SearchInput'
 import { Link } from '@/components/Link'
 import { Modal } from '@/components/Modal'
 import { PageHeader } from '@/components/PageHeader'
@@ -173,25 +173,7 @@ export function MemoryPage() {
                 : `Read by ${readers.map((f) => f.name).slice(0, 3).join(', ')}${readers.length > 3 ? ` and ${readers.length - 3} more` : ''}.`}
             </p>
             <div className="toolbar">
-              <div className="search">
-                <Icon name="search" />
-                <input
-                  className="input"
-                  type="search"
-                  data-search-input
-                  aria-label="Search memory"
-                  placeholder="Search memory"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape' && query) {
-                      e.stopPropagation()
-                      setQuery('')
-                    }
-                  }}
-                />
-                {query ? null : <span className="search__hint"><Kbd shortcut="/" /></span>}
-              </div>
+              <SearchInput aria-label="Search memory" placeholder="Search memory" value={query} onChange={setQuery} hotkey data-search-input />
               <Select aria-label="Filter by scope" value={scope} onChange={(e) => setScope(e.target.value)}>
                 <option value="all">All scopes</option>
                 {scopes.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}

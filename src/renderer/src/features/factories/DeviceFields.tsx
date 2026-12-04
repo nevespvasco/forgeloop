@@ -80,12 +80,8 @@ export function DeviceFields({ step, projectPath, gateOptions, gateHint, onChang
 
       <Field
         label={config.platform === 'ios' ? 'Simulator' : 'Emulator'}
-        hint={
-          <>
-            Only emulators and simulators that already exist are listed. Forgeloop starts it if it is not running, and stops it afterwards only if it started it.{' '}
-            <InfoTip topic="device steps" text="Create devices in Android Studio (Device Manager) or Xcode (Window → Devices and Simulators). The step stores the name, so a teammate's computer picks its own copy." />
-          </>
-        }
+        hint="Only emulators and simulators that already exist are listed. Forgeloop starts it if it is not running, and stops it afterwards only if it started it."
+        info="Create devices in Android Studio (Device Manager) or Xcode (Window → Devices and Simulators). The step stores the name, so a teammate's computer picks its own copy."
         error={!target ? undefined : target.kind !== config.platform ? 'This device does not match the platform. Pick one again.' : undefined}
       >
         {(id) => (

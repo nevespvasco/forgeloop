@@ -205,7 +205,21 @@ export const PullRequestConfigSchema = z.object({
   /** An existing local branch to push as it is (nothing is committed). Default: commit the run's changes. */
   branch: z.string().max(200).optional(),
   /** Open it as a draft. */
-  draft: z.boolean().default(true)
+  draft: z.boolean().default(true),
+  /**
+   * What happens once it is open (ADR-0039). Following needs the app-wide "follow checks" switch too; fixing needs the
+   * app-wide auto-fix switch as well. `autoFix` is reset on import, like `trustCommands`.
+   */
+  afterOpen: z
+    .object({
+      /** Follow the pull request's checks once it is open. */
+      follow: z.boolean().default(false),
+      /** Start a fix run when its checks fail (the fix only proposes; pushing stays user-confirmed). */
+      autoFix: z.boolean().default(false),
+      /** The factory that fixes failing checks. Default: this factory. */
+      fixFactoryId: z.string().max(100).optional()
+    })
+    .optional()
 })
 export type PullRequestConfig = z.infer<typeof PullRequestConfigSchema>
 
@@ -686,6 +700,8 @@ export interface PullRequestOutcome {
   commit?: { sha: string; files: string[]; message: string }
   push: { remote: string; branch: string; repo: string; sha: string }
   result: PullRequestResult
+  /** Set when the pull request's checks are now followed (ADR-0039). */
+  followed?: { autoFix: boolean; factoryId?: string }
 }
 
 /** The folder a run works in (ADR-0033). The frozen factory's project path points at `path`. */
@@ -801,6 +817,7 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   | { type: 'workspace.created'; mode: 'branch' | 'worktree'; path: string; branch: string; base?: string }
   /** A pull-request step opened a pull request (or found the open one for its branch) after the user approved it. */
   | { type: 'pr.opened'; repo: string; number: number; url: string; head: string; base: string; draft: boolean; existing: boolean; path: string }
+  | { type: 'ci.watch.added'; repo: string; number: number; autoFix: boolean; factoryId?: string; path: string }
   /** A step's output was sent to GitHub or Notion after the user confirmed the preview. */
   | { type: 'integration.published'; destination: string; url?: string; bytes: number; path: string }
   | { type: 'run.finished'; status: RunStatus; error?: string; usage: Usage }

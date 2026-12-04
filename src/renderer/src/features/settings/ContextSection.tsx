@@ -1,6 +1,7 @@
 import { BUILTIN_CONTEXT_IGNORE, isSecretPattern, missingSecretPatterns } from '@shared/context-defaults'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
+import { Field, NumberField } from '@/components/Fields'
 import { ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -50,6 +51,13 @@ export function ContextSection() {
           <Button variant="ghost" disabled={!customised} onClick={() => void saveSettings({ contextIgnore: undefined })}>Reset to built-in defaults</Button>
           {customised ? null : <span className="faint">Using the built-in list, which picks up additions in new versions.</span>}
         </div>
+      </section>
+
+      <section className="card" aria-labelledby="memory-heading">
+        <h2 id="memory-heading" className="design__heading">Memory in prompts</h2>
+        <Field label="Memory budget (characters)" hint="Maximum amount of memory injected into a prompt through {{memory}}.">
+          {(id) => <NumberField id={id} min={0} max={100_000} step={500} value={settings.memoryBudgetChars} onCommit={(memoryBudgetChars) => void saveSettings({ memoryBudgetChars })} />}
+        </Field>
       </section>
     </div>
   )

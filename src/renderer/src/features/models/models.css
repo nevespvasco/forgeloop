@@ -153,27 +153,3 @@
 .tier-suggestion__why {
   font-size: var(--text-sm);
 }
-
-/* Advanced, closed by default: the kind mapping once tiers cover the usual case (ADR-0037). */
-.model-advanced {
-  border-top: 1px solid var(--border);
-  padding-top: var(--space-2);
-}
-.model-advanced__summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
-  cursor: pointer;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-.model-advanced__summary:hover {
-  color: var(--text);
-}
-.model-advanced__body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin-top: var(--space-3);
-}

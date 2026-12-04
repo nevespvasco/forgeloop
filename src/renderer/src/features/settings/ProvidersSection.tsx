@@ -8,11 +8,13 @@ import { Menu, type MenuItem } from '@/components/Menu'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
+import { orderProviders } from '@/lib/providerOrder'
 import { providerStatus } from '@/lib/providerStatus'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { useDoctor } from '@/state/doctor'
 import { toast } from '@/state/toasts'
+import { DailyLimitsCard } from './DailyLimitsCard'
 import { ProviderEditor } from './ProviderEditor'
 
 const CUSTOM_DESCRIPTION: Record<ProviderConfig['kind'], string> = {
@@ -78,7 +80,7 @@ export function ProvidersSection() {
 
   const upsertProvider = useCatalog((s) => s.upsertProvider)
 
-  const listed = listedProviders(providers)
+  const listed = orderProviders(listedProviders(providers))
 
   /** Shipped presets not in the list yet come first, then the blank custom kinds: nothing here repeats a listed provider. */
   const addItems: MenuItem[] = [
@@ -129,6 +131,7 @@ export function ProvidersSection() {
     created ?? listed.find((p) => p.id === selectedId) ?? listed[0]
 
   return (
+    <div className="stack">
     <div className="providers">
       <aside className="providers__list" aria-label="Providers">
         <div className="providers__list-head">
@@ -216,6 +219,8 @@ export function ProvidersSection() {
           </EmptyState>
         )}
       </section>
+    </div>
+    <DailyLimitsCard />
     </div>
   )
 }

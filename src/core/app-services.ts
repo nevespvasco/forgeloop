@@ -34,7 +34,7 @@ import { buildDiffBlock, gitBranches, gitCommit, gitCreateBranch, gitDiff, gitFe
 import { prepareWorkspace } from './workspace'
 import { buildMemoryBlock } from './memory'
 import { TierSuggestionRequestSchema, breakdownGoal, suggestStepTiers } from './planner'
-import { exportFactory, importFactory, scrubStepProviders } from './portability'
+import { exportFactory, importFactory, scrubStepProviders, stripAfterOpenAutoFix } from './portability'
 import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flows'
 import { readProjectFile } from './project-files'
 import { clearExecutableCache } from './providers/executable'
@@ -128,7 +128,15 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     ghPath: options.ghPath,
     allowLocalRemote: options.allowLocalRemote,
     // The CI service is created after the run manager (it starts runs), which itself needs `integrations`.
-    onDescriptionPublished: (ref, sha) => ci?.onDescriptionPublished(ref, sha) ?? Promise.resolve()
+    onDescriptionPublished: (ref, sha) => ci?.onDescriptionPublished(ref, sha) ?? Promise.resolve(),
+    // ADR-0039: the factory that opens a pull request decides whether it is followed; the app-wide switches still gate it.
+    followChecks: async ({ repo, number, autoFix, factoryId }) => {
+      const g = (await settings.get()).integrations.github
+      if (!ci || !g.enabled || !g.ci?.watch) return undefined
+      const fix = autoFix && (g.ci?.autoFix ?? false)
+      await ci.api.watchPr({ repo, number }, { autoFix: fix, factoryId })
+      return { autoFix: fix, factoryId }
+    }
   })
   let ci: CiService | undefined
 
@@ -252,7 +260,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       templateId: template.id,
       inputHint: template.inputHint,
       context: template.context,
-      steps: scrubStepProviders(structuredClone(template.steps), extra.known),
+      steps: stripAfterOpenAutoFix(scrubStepProviders(structuredClone(template.steps), extra.known)),
       skills: extra.skills,
       createdAt: now,
       updatedAt: now

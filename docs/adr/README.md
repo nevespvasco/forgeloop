@@ -46,3 +46,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0036](0036-device-steps-for-emulators-and-simulators.md) | Device steps for emulators and simulators: a step with optional actions, no shell | Accepted |
 | [0037](0037-step-difficulty-tiers-and-loop-escalation.md) | Step difficulty tiers, a three-row tier mapping, planner suggestions, and escalation inside loops | Accepted |
 | [0038](0038-the-app-updates-itself-from-github-releases.md) | The app updates itself from its GitHub releases, on by default, and installs only when the user can afford it | Accepted |
+| [0039](0039-following-checks-is-chosen-per-factory.md) | Following checks is chosen per factory: `afterOpen` on the pull-request step replaces the global fix-factory picker | Accepted |

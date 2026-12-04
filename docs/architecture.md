@@ -506,6 +506,12 @@ previewPublish(github-pr-description) ─ getPrBody ─ applyAiSection ─ diges
   such. The watch stores it too (`describedAtSha`).
 * **Storage.** `ci-watches.json` (array of `CiWatch`, invalid entries dropped on load). Settings: `integrations.github.ci`
   `{watch, autoFix, factoryId}`, all off by default and optional so older settings files stay valid.
+* **Per factory ([ADR-0039](adr/0039-following-checks-is-chosen-per-factory.md)).** A `pull-request` step may carry
+  `afterOpen {follow, autoFix, fixFactoryId}`. `PullRequestService.open` calls the `followChecks` dependency (wired in
+  `createAppServices` to the CI service's `watchPr`) once the pull request exists; it does nothing unless the app-wide
+  `ci.watch` is on, and `autoFix` is `afterOpen.autoFix && ci.autoFix`. The engine records a `ci.watch.added` event.
+  `stripAfterOpenAutoFix` (`core/portability.ts`) resets `autoFix` on import, flow files and templates. `ci.factoryId` is
+  only a read-only last fallback for watches without a factory.
 
 ### Custom templates
 

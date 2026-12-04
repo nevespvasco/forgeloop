@@ -65,11 +65,7 @@ export function WorkspaceSection({ draft }: { draft: FactoryDraft }) {
           ) : null}
           <Field
             label="Branch name"
-            hint={
-              <>
-                Fixed tokens only: <code>{'{factory}'}</code>, <code>{'{item}'}</code> (issue-12 or pr-7), <code>{'{date}'}</code>, <code>{'{run}'}</code>. For example: <code>{preview}</code>
-              </>
-            }
+            hint={`Fixed tokens only: {factory}, {item} (issue-12 or pr-7), {date}, {run}. For example: ${preview}`}
           >
             {(id) => (
               <input

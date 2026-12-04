@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { ProviderConfig, ProviderTestResult, ProviderView } from '@shared/domain'
 import { isClaudeCli, newCommandAccess } from '@shared/domain-helpers'
 import { providerLimit, type SpendLine } from '@shared/spend'
@@ -6,8 +6,13 @@ import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button, IconButton } from '@/components/Button'
 import { Combobox } from '@/components/Combobox'
+import { SecretInput } from '@/components/SecretInput'
+import { SectionHeading } from '@/components/SectionHeading'
+import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
+import { Tooltip } from '@/components/Tooltip'
 import { Field, NumberField, Segmented, Switch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
+import { InfoTip } from '@/components/InfoTip'
 import { LimitInput } from '@/components/LimitInput'
 import { SpendMeters } from '@/components/SpendMeters'
 import { errorMessage } from '@/lib/errors'
@@ -22,7 +27,6 @@ import { useDoctor } from '@/state/doctor'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
-import { InfoTip } from '@/components/InfoTip'
 
 interface Props {
   provider: ProviderView | ProviderConfig
@@ -33,6 +37,8 @@ interface Props {
   /** Lets the list ask before it throws away unsaved edits. */
   onDirtyChange?(dirty: boolean): void
 }
+
+type ProviderTab = 'connection' | 'models' | 'command' | 'access' | 'cost'
 
 const lines = (text: string): string[] => text.split('\n').map((l) => l.trim()).filter(Boolean)
 
@@ -48,19 +54,15 @@ function PricingTable({ rows, onChange, errors, models }: { rows: PriceRow[]; on
   const unpriced = models.filter((m) => !rows.some((r) => r.model.trim() === m))
   return (
     <section className="provider-section" aria-labelledby="pricing-heading">
-      <h3 id="pricing-heading" className="provider-section__title">Pricing</h3>
-      <p className="muted">
-        US dollars per <strong>million</strong> tokens, used to estimate run cost.{' '}
-        <InfoTip topic="pricing" text="Prices also enforce factory budgets. Use * as the model for a fallback price. With no rows, runs on this provider are unpriced and show no cost." />
-      </p>
+      <SectionHeading id="pricing-heading" className="provider-section__title" topic="pricing" tip="US dollars per million tokens, used to estimate run cost. Prices also enforce factory budgets. With no rows, runs on this provider are unpriced and show no cost.">Pricing</SectionHeading>
       {rows.length > 0 ? (
         <table className="pricing">
           <caption className="sr-only">Price per million tokens by model</caption>
           <thead>
             <tr>
               <th scope="col">Model</th>
-              <th scope="col">Input $ per million tokens</th>
-              <th scope="col">Output $ per million tokens</th>
+              <th scope="col">Input<span className="sr-only"> $ per million tokens</span></th>
+              <th scope="col">Output<span className="sr-only"> $ per million tokens</span></th>
               <th scope="col"><span className="sr-only">Remove</span></th>
             </tr>
           </thead>
@@ -70,16 +72,20 @@ function PricingTable({ rows, onChange, errors, models }: { rows: PriceRow[]; on
               return (
                 <tr key={index}>
                   <td>
-                    <input
-                      className="input input--mono"
-                      aria-label={`Model for row ${index + 1}`}
-                      aria-invalid={e?.model ? true : undefined}
-                      value={row.model}
-                      placeholder="model id or *"
-                      spellCheck={false}
-                      list="pricing-models"
-                      onChange={(ev) => patch(index, { model: ev.target.value })}
-                    />
+                    {row.model.trim() === FALLBACK_MODEL ? (
+                      <span className="pricing__model-all" aria-label={`Model for row ${index + 1}: all other models`}>All other models</span>
+                    ) : (
+                      <input
+                        className="input input--mono"
+                        aria-label={`Model for row ${index + 1}`}
+                        aria-invalid={e?.model ? true : undefined}
+                        value={row.model}
+                        placeholder="model id"
+                        spellCheck={false}
+                        list="pricing-models"
+                        onChange={(ev) => patch(index, { model: ev.target.value })}
+                      />
+                    )}
                     {e?.model ? <p className="field__error" role="alert">{e.model}</p> : null}
                   </td>
                   <td>
@@ -115,12 +121,16 @@ function PricingTable({ rows, onChange, errors, models }: { rows: PriceRow[]; on
           </tbody>
         </table>
       ) : (
-        <p className="faint">No prices set: cost is not estimated for this provider.</p>
+        <p className="faint">No prices — cost isn’t estimated.</p>
       )}
       <datalist id="pricing-models">{models.map((m) => <option key={m} value={m} />)}</datalist>
       <div className="row">
         <Button size="sm" icon="plus" onClick={() => onChange([...rows, { model: unpriced[0] ?? '', input: '', output: '' }])}>Add model</Button>
-        {!hasFallback ? <Button size="sm" variant="ghost" onClick={() => onChange([...rows, { model: FALLBACK_MODEL, input: '', output: '' }])}>Add fallback (*)</Button> : null}
+        {!hasFallback ? (
+          <Tooltip label="One price for any model that has no row of its own." side="top">
+            <Button size="sm" variant="ghost" onClick={() => onChange([...rows, { model: FALLBACK_MODEL, input: '', output: '' }])}>Add price for other models</Button>
+          </Tooltip>
+        ) : null}
       </div>
     </section>
   )
@@ -133,7 +143,6 @@ function SecretSection({ provider }: { provider: ProviderView }) {
   const recheck = useDoctor((s) => s.load)
   const backend = describeSecretBackend(backendId)
   const [secret, setSecret] = useState('')
-  const [visible, setVisible] = useState(false)
   const [busy, setBusy] = useState(false)
   const [check, setCheck] = useState<{ ok: boolean; message: string }>()
 
@@ -187,14 +196,15 @@ function SecretSection({ provider }: { provider: ProviderView }) {
 
   return (
     <section className="provider-section" aria-labelledby="secret-heading">
-      <div className="row">
-        <h3 id="secret-heading" className="provider-section__title">API key</h3>
-        {provider.hasSecret ? <Badge tone={backendId === 'basic-text' ? 'warning' : 'success'} icon="lock">{keyStoredLabel(backendId)}</Badge> : <Badge tone={provider.requiresKey ? 'warning' : 'neutral'} icon="key">{provider.requiresKey ? 'No key stored' : 'No key (not required)'}</Badge>}
-      </div>
-      <p className="muted">
-        {backend.where}{' '}
-        <InfoTip topic="API keys" text="A key is never written to settings files and never exported." />
-      </p>
+      <SectionHeading
+        id="secret-heading"
+        className="provider-section__title"
+        topic="API keys"
+        tip={`${backend.where} A key is never written to settings files and never exported.`}
+        aside={provider.hasSecret ? <Badge tone={backendId === 'basic-text' ? 'warning' : 'success'} icon="lock">{keyStoredLabel(backendId)}</Badge> : <Badge tone={provider.requiresKey ? 'warning' : 'neutral'} icon="key">{provider.requiresKey ? 'No key stored' : 'No key (not required)'}</Badge>}
+      >
+        API key
+      </SectionHeading>
       {backend.tone !== 'success' ? (
         <div className={`callout callout--${backend.tone}`} role="alert">
           <Icon name="alert" size={16} />
@@ -202,25 +212,22 @@ function SecretSection({ provider }: { provider: ProviderView }) {
         </div>
       ) : null}
       <div className="row">
-        <input
-          className="input input--mono"
-          type={visible ? 'text' : 'password'}
-          aria-label={provider.hasSecret ? 'Replace API key' : 'API key'}
-          placeholder={provider.hasSecret ? 'Paste a new key to replace the stored one' : 'Paste your API key'}
-          autoComplete="off"
-          spellCheck={false}
-          disabled={unavailable}
-          value={secret}
-          onChange={(e) => setSecret(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && secret.trim() && !unavailable) void saveKey()
-            else if (e.key === 'Escape' && secret) {
-              e.stopPropagation()
-              setSecret('')
-            }
-          }}
-        />
-        <IconButton icon={visible ? 'eyeOff' : 'eye'} label={visible ? 'Hide key' : 'Show key'} active={visible} onClick={() => setVisible((v) => !v)} />
+        <div className="provider-section__grow">
+          <SecretInput
+            aria-label={provider.hasSecret ? 'Replace API key' : 'API key'}
+            placeholder={provider.hasSecret ? 'Paste a new key to replace the stored one' : 'Paste your API key'}
+            disabled={unavailable}
+            value={secret}
+            onChange={(e) => setSecret(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && secret.trim() && !unavailable) void saveKey()
+              else if (e.key === 'Escape' && secret) {
+                e.stopPropagation()
+                setSecret('')
+              }
+            }}
+          />
+        </div>
         <Button variant="primary" icon="lock" loading={busy} disabled={secret.trim() === '' || unavailable} onClick={() => void saveKey()}>
           Save and test key
         </Button>
@@ -238,17 +245,6 @@ function SecretSection({ provider }: { provider: ProviderView }) {
         </div>
       ) : null}
     </section>
-  )
-}
-
-/** Fields most people never touch. Opens by itself for a new provider or when a price needs fixing. */
-function Advanced({ title, forceOpen, initiallyOpen, children }: { title: string; forceOpen?: boolean; initiallyOpen?: boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(!!initiallyOpen)
-  return (
-    <details className="provider-advanced" open={open || forceOpen} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
-      <summary>{title}</summary>
-      <div className="stack">{children}</div>
-    </details>
   )
 }
 
@@ -272,8 +268,7 @@ function TestSection({ config, ensureSaved, unsaved }: { config: ProviderConfig;
 
   return (
     <section className="provider-section" aria-labelledby="test-heading">
-      <h3 id="test-heading" className="provider-section__title">Test connection</h3>
-      <p className="muted">Sends a tiny prompt with the saved settings{config.kind === 'cli' ? ' after probing the command' : ''}.</p>
+      <SectionHeading id="test-heading" className="provider-section__title" topic="the connection test" tip={`Sends a tiny prompt with the saved settings${config.kind === 'cli' ? ' after probing the command' : ''}.`}>Test connection</SectionHeading>
       <div className="row">
         <div className="provider-section__model">
           <Combobox value={model} onChange={setModel} options={config.models} placeholder="Model (optional)" aria-label="Model to test" />
@@ -306,14 +301,15 @@ function DailyLimitsSection({ draft, isNew, onChange }: { draft: ProviderConfig;
   const line: SpendLine = { ...(used ?? { costUsd: 0, tokens: 0, unpricedTokens: 0, runs: 0 }), scope: 'provider', providerId: draft.id, name: draft.name, limit: providerLimit(draft) }
   return (
     <section className="provider-section" aria-labelledby="provider-daily-heading">
-      <h3 id="provider-daily-heading" className="provider-section__title">Daily limits</h3>
-      <p className="muted">
-        Counted from local midnight for this provider alone.{' '}
-        <InfoTip topic="this provider's daily limits" text="These come on top of the limits for all providers in Settings → General. A run that would call this provider is refused once one is reached. The token limit also works without prices, for example for a CLI on a subscription." />
-      </p>
+      <SectionHeading id="provider-daily-heading" className="provider-section__title" topic="this provider's daily limits" tip="Counted from local midnight for this provider alone. These come on top of the limits for all providers in Settings → General. A run that would call this provider is refused once one is reached. The token limit also works without prices, for example for a CLI on a subscription.">Daily limits</SectionHeading>
       <div className="form-row">
-        <Field label="Daily budget (USD)" hint={draft.pricing ? 'Estimated cost today. Empty means no limit.' : 'Needs prices above: without them nothing is counted.'}>
-          {(id) => <LimitInput id={id} label="The daily budget" prefix="$" value={draft.dailyBudgetUsd} placeholder="No limit" onCommit={(dailyBudgetUsd) => onChange({ dailyBudgetUsd })} />}
+        <Field label="Daily budget (USD)" hint="Estimated cost today. Empty means no limit.">
+          {(id) => (
+            <>
+              <LimitInput id={id} label="The daily budget" prefix="$" value={draft.dailyBudgetUsd} placeholder="No limit" onCommit={(dailyBudgetUsd) => onChange({ dailyBudgetUsd })} />
+              {draft.pricing ? null : <Badge tone="warning" icon="alert">Add prices first: nothing is counted without them</Badge>}
+            </>
+          )}
         </Field>
         <Field label="Daily tokens" hint="Input and output tokens today. Empty means no limit.">
           {(id) => <LimitInput id={id} label="The daily token limit" integer value={draft.dailyMaxTokens} placeholder="No limit" onCommit={(dailyMaxTokens) => onChange({ dailyMaxTokens })} />}
@@ -336,6 +332,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
   const [editArgsText, setEditArgsText] = useState((draft.editArgs ?? []).join('\n'))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string>()
+  const [tab, setTab] = useState<ProviderTab>(draft.kind === 'cli' ? 'command' : 'connection')
 
   // `draft.pricing` is whatever the (validated) table currently says; an empty table means "unpriced".
   const effective: ProviderConfig = { ...draft, pricing: priced.pricing }
@@ -349,6 +346,18 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
   }, [dirty, onDirtyChange])
   const isCli = draft.kind === 'cli'
   const view = provider as ProviderView
+  const priceProblems = priced.valid ? 0 : Math.max(1, Object.keys(priced.errors).length)
+  const tabs: readonly TabItem<ProviderTab>[] = isCli
+    ? [
+        { id: 'command', label: 'Command' },
+        ...(isClaudeCli(draft) ? [{ id: 'access' as const, label: 'Command access' }] : []),
+        { id: 'cost', label: 'Cost & limits', badge: priceProblems || undefined }
+      ]
+    : [
+        { id: 'connection', label: 'Connection' },
+        { id: 'models', label: 'Models' },
+        { id: 'cost', label: 'Cost & limits', badge: priceProblems || undefined }
+      ]
 
   const save = async (): Promise<boolean> => {
     if (!draft.name.trim()) {
@@ -357,6 +366,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
     }
     if (!priced.valid) {
       setError('Fix the highlighted prices in the pricing table first.')
+      setTab('cost')
       return false
     }
     setSaving(true)
@@ -423,143 +433,146 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
         ) : null}
       </header>
 
-      {!isNew && !isCli ? (
-        <>
-          <SecretSection provider={view} />
-          <TestSection key={`${draft.id}-${draft.defaultModel}`} config={draft} ensureSaved={async () => (dirty ? save() : true)} unsaved={dirty} />
-        </>
-      ) : null}
+      <Tabs<ProviderTab> label="Provider settings" idPrefix="provider" tabs={tabs} value={tab} onChange={setTab} />
 
-      <div className="stack">
-        <Switch checked={draft.enabled} onChange={(enabled) => set({ enabled })} label="Enabled" description="Disabled providers are hidden from pickers." />
-        <div className="form-row">
-          <Field label="Name">{(id) => <input id={id} className="input" value={draft.name} onChange={(e) => set({ name: e.target.value })} />}</Field>
-          <Field label="Description">{(id) => <input id={id} className="input" value={draft.description} onChange={(e) => set({ description: e.target.value })} />}</Field>
-        </div>
-
-        {isCli ? (
+      <div className="stack provider-tab" {...tabPanelProps('provider', tab)}>
+        {tab === 'connection' || tab === 'command' ? (
           <>
-            <Field label="Command" hint="Executable name on your PATH, or an absolute path.">
-              {(id) => <input id={id} className="input input--mono" value={draft.command ?? ''} placeholder="claude" spellCheck={false} onChange={(e) => set({ command: e.target.value })} />}
+            <Field label="Name">{(id) => <input id={id} className="input" value={draft.name} onChange={(e) => set({ name: e.target.value })} />}</Field>
+
+            {!isNew && !isCli ? <SecretSection provider={view} /> : null}
+
+            {isCli ? (
+              <>
+                <Field label="Command" hint="Executable name on your PATH, or an absolute path.">
+                  {(id) => <input id={id} className="input input--mono" value={draft.command ?? ''} placeholder="claude" spellCheck={false} onChange={(e) => set({ command: e.target.value })} />}
+                </Field>
+                <Field
+                  label="Arguments (one per line)"
+                  hint="Use {model} where the chosen model goes."
+                  info="Leave {model} out and use the model flag below instead if the tool prefers that."
+                >
+                  {(id) => (
+                    <textarea
+                      id={id}
+                      className="input input--mono"
+                      rows={4}
+                      spellCheck={false}
+                      value={argsText}
+                      placeholder={'-p\n--output-format\ntext'}
+                      onChange={(e) => {
+                        setArgsText(e.target.value)
+                        set({ args: lines(e.target.value) })
+                      }}
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="Arguments that allow editing (one per line)"
+                  hint="Added only to runs you start yourself in a factory with a project folder. Leave empty to keep the tool read-only: it then proposes files you apply."
+                  info="Without these a command-line tool that runs without a person at the keyboard is refused every file edit. Scheduled and CI-started runs never get them."
+                >
+                  {(id) => (
+                    <textarea
+                      id={id}
+                      className="input input--mono"
+                      rows={2}
+                      spellCheck={false}
+                      value={editArgsText}
+                      placeholder={'--permission-mode\nacceptEdits'}
+                      onChange={(e) => {
+                        setEditArgsText(e.target.value)
+                        set({ editArgs: lines(e.target.value) })
+                      }}
+                    />
+                  )}
+                </Field>
+                <div className="form-row">
+                  <Field label="Model flag" hint="e.g. --model. Omitted when no model is chosen.">
+                    {(id) => <input id={id} className="input input--mono" value={draft.modelFlag ?? ''} placeholder="--model" spellCheck={false} onChange={(e) => set({ modelFlag: e.target.value || undefined })} />}
+                  </Field>
+                  <div className="field">
+                    <div className="field__head">
+                      <span className="field__label">How the prompt is sent</span>
+                      <InfoTip topic="how the prompt is sent" text="Piped (stdin) sends the prompt into the tool's standard input; Last argument adds it at the end of the command line. Use what the tool's own docs say: most read standard input." />
+                    </div>
+                    <Segmented label="How the prompt is sent" value={draft.promptVia} options={[{ value: 'stdin', label: 'Piped (stdin)' }, { value: 'arg', label: 'Last argument' }]} onChange={(promptVia) => set({ promptVia })} />
+                  </div>
+                  <Field label="Timeout (seconds)" hint="0 means no timeout.">
+                    {(id) => <NumberField id={id} min={0} max={86_400} step={30} value={draft.timeoutSec} onCommit={(timeoutSec) => set({ timeoutSec })} />}
+                  </Field>
+                </div>
+              </>
+            ) : (
+              <>
+                <Field label="Base URL" hint={draft.kind === 'anthropic-api' ? 'The address of the API, with no path (for example https://api.anthropic.com).' : 'Usually ends in /v1. A local server such as Ollama is http://localhost:11434/v1.'}>
+                  {(id) => <input id={id} className="input input--mono" value={draft.baseUrl ?? ''} spellCheck={false} placeholder={draft.kind === 'anthropic-api' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'} onChange={(e) => set({ baseUrl: e.target.value })} />}
+                </Field>
+                <Switch checked={draft.requiresKey} onChange={(requiresKey) => set({ requiresKey })} label="Requires an API key" description="Turn off for local servers such as Ollama." />
+              </>
+            )}
+
+            {isNew ? (
+              <p className="faint">Add the provider first, then you can {isCli ? '' : 'store a key and '}test the connection.</p>
+            ) : (
+              <TestSection key={`${draft.id}-${draft.defaultModel}`} config={draft} ensureSaved={async () => (dirty ? save() : true)} unsaved={dirty} />
+            )}
+          </>
+        ) : null}
+
+        {tab === 'models' ? (
+          <>
+            <Field label="Default model">
+              {(id) => <Combobox id={id} value={draft.defaultModel} options={draft.models} placeholder={draft.kind === 'anthropic-api' ? 'e.g. claude-sonnet-5-5' : 'e.g. gpt-5'} onChange={(defaultModel) => set({ defaultModel })} />}
             </Field>
-            <Advanced title="Command-line details" initiallyOpen={isNew}>
-            <Field
-              label="Arguments (one per line)"
-              hint={<>Use <code>{'{model}'}</code> where the chosen model goes.</>}
-              info="Leave {model} out and use the model flag below instead if the tool prefers that."
-            >
+            <Field label="Suggested models (one per line)" hint="Shown in model pickers. Free text is always allowed.">
               {(id) => (
                 <textarea
                   id={id}
                   className="input input--mono"
                   rows={4}
                   spellCheck={false}
-                  value={argsText}
-                  placeholder={'-p\n--output-format\ntext'}
+                  value={modelsText}
                   onChange={(e) => {
-                    setArgsText(e.target.value)
-                    set({ args: lines(e.target.value) })
+                    setModelsText(e.target.value)
+                    set({ models: lines(e.target.value) })
                   }}
                 />
               )}
             </Field>
-            <Field
-              label="Arguments that allow editing (one per line)"
-              hint="Added only to runs you start yourself in a factory with a project folder. Leave empty to keep the tool read-only: it then proposes files you apply."
-              info="Without these a command-line tool that runs without a person at the keyboard is refused every file edit. Scheduled and CI-started runs never get them."
-            >
-              {(id) => (
-                <textarea
-                  id={id}
-                  className="input input--mono"
-                  rows={2}
-                  spellCheck={false}
-                  value={editArgsText}
-                  placeholder={'--permission-mode\nacceptEdits'}
-                  onChange={(e) => {
-                    setEditArgsText(e.target.value)
-                    set({ editArgs: lines(e.target.value) })
-                  }}
-                />
-              )}
-            </Field>
-              <div className="form-row">
-                <Field label="Model flag" hint="e.g. --model. Omitted when no model is chosen.">
-                  {(id) => <input id={id} className="input input--mono" value={draft.modelFlag ?? ''} placeholder="--model" spellCheck={false} onChange={(e) => set({ modelFlag: e.target.value || undefined })} />}
-                </Field>
-                <div className="field">
-                  <span className="field__label">Prompt delivery</span>
-                  <Segmented label="Prompt delivery" value={draft.promptVia} options={[{ value: 'stdin', label: 'Standard input' }, { value: 'arg', label: 'Last argument' }]} onChange={(promptVia) => set({ promptVia })} />
-                </div>
-                <Field label="Timeout (seconds)" hint="0 means no timeout.">
-                  {(id) => <NumberField id={id} min={0} max={86_400} step={30} value={draft.timeoutSec} onCommit={(timeoutSec) => set({ timeoutSec })} />}
-                </Field>
-              </div>
-            </Advanced>
-            {isClaudeCli(draft) ? (
-              <div className="field">
-                <span className="field__label">Command access</span>
-                <p className="field__hint">
-                  The default for factories that do not choose their own (a factory can change it under Safety and budget on its Design tab). Lets the tool run shell commands such as your tests, and pauses for your answer on the ask-first list.
-                  {draft.editArgs?.length ? '' : ' It needs the arguments that allow editing above: without them the tool stays read-only.'}
-                </p>
-                <CommandAccessEditor value={draft.commandAccess ?? newCommandAccess()} onChange={(commandAccess) => set({ commandAccess })} />
-              </div>
-            ) : null}
           </>
-        ) : (
-          <>
-            <Advanced title="Connection and models" initiallyOpen={isNew}>
-            <Field label="Base URL" hint={draft.kind === 'anthropic-api' ? 'The address of the API, with no path (for example https://api.anthropic.com).' : 'Usually ends in /v1. A local server such as Ollama is http://localhost:11434/v1.'}>
-              {(id) => <input id={id} className="input input--mono" value={draft.baseUrl ?? ''} spellCheck={false} placeholder={draft.kind === 'anthropic-api' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'} onChange={(e) => set({ baseUrl: e.target.value })} />}
-            </Field>
-            <div className="form-row">
-              <Field label="Default model">
-                {(id) => <Combobox id={id} value={draft.defaultModel} options={draft.models} placeholder={draft.kind === 'anthropic-api' ? 'e.g. claude-sonnet-5-5' : 'e.g. gpt-5'} onChange={(defaultModel) => set({ defaultModel })} />}
-              </Field>
-              <Field label="Suggested models (one per line)" hint="Shown in model pickers. Free text is always allowed.">
-                {(id) => (
-                  <textarea
-                    id={id}
-                    className="input input--mono"
-                    rows={3}
-                    spellCheck={false}
-                    value={modelsText}
-                    onChange={(e) => {
-                      setModelsText(e.target.value)
-                      set({ models: lines(e.target.value) })
-                    }}
-                  />
-                )}
-              </Field>
+        ) : null}
+
+        {tab === 'access' ? (
+          <div className="field">
+            <div className="field__head">
+              <span className="field__label">Command access</span>
+              <InfoTip
+                topic="command access"
+                text={`The default for factories that do not choose their own (a factory can change it under Safety and budget on its Design tab). Lets the tool run shell commands such as your tests, and pauses for your answer on the ask-first list.${draft.editArgs?.length ? '' : ' It needs the arguments that allow editing on the Command tab: without them the tool stays read-only.'}`}
+              />
             </div>
-            <Switch checked={draft.requiresKey} onChange={(requiresKey) => set({ requiresKey })} label="Requires an API key" description="Turn off for local servers such as Ollama." />
-            </Advanced>
+            <CommandAccessEditor value={draft.commandAccess ?? newCommandAccess()} onChange={(commandAccess) => set({ commandAccess })} />
+          </div>
+        ) : null}
+
+        {tab === 'cost' ? (
+          <>
+            <PricingTable rows={priceRows} onChange={setPriceRows} errors={priced.errors} models={[...new Set([draft.defaultModel, ...draft.models].filter(Boolean))]} />
+            <DailyLimitsSection draft={effective} isNew={isNew} onChange={set} />
           </>
-        )}
-
-        <Advanced title="Pricing and daily limits" forceOpen={!priced.valid}>
-          <PricingTable rows={priceRows} onChange={setPriceRows} errors={priced.errors} models={[...new Set([draft.defaultModel, ...draft.models].filter(Boolean))]} />
-
-          <DailyLimitsSection draft={effective} isNew={isNew} onChange={set} />
-        </Advanced>
-
-        {error ? <div className="callout callout--error" role="alert"><Icon name="errorCircle" size={16} /><div className="callout__body">{error}</div></div> : null}
-
-        <div className="provider-editor__actions">
-          {isNew ? <Button onClick={onCancelNew}>Cancel</Button> : null}
-          {!isNew ? <Button variant="danger" icon="trash" onClick={() => void remove()}>{draft.builtin ? 'Remove from list' : 'Delete'}</Button> : null}
-          <span className="spacer" />
-          {dirty && !isNew ? <span className="faint">Unsaved changes</span> : null}
-          <Button variant="primary" loading={saving} disabled={!dirty || !priced.valid} onClick={() => void save()}>{isNew ? 'Add provider' : 'Save changes'}</Button>
-        </div>
+        ) : null}
       </div>
 
-      {!isNew ? (
-        isCli ? <TestSection key={`${draft.id}-${draft.defaultModel}`} config={draft} ensureSaved={async () => (dirty ? save() : true)} unsaved={dirty} /> : null
-      ) : (
-        <p className="faint">Add the provider first, then you can store a key and test the connection.</p>
-      )}
+      {error ? <div className="callout callout--error" role="alert"><Icon name="errorCircle" size={16} /><div className="callout__body">{error}</div></div> : null}
+
+      <div className="provider-editor__actions">
+        {isNew ? <Button onClick={onCancelNew}>Cancel</Button> : null}
+        {!isNew ? <Button variant="danger" icon="trash" onClick={() => void remove()}>{draft.builtin ? 'Remove from list' : 'Delete'}</Button> : null}
+        <span className="spacer" />
+        {dirty && !isNew ? <span className="faint">Unsaved changes</span> : null}
+        <Button variant="primary" loading={saving} disabled={!dirty || !priced.valid} onClick={() => void save()}>{isNew ? 'Add provider' : 'Save changes'}</Button>
+      </div>
     </div>
   )
 }

@@ -5,7 +5,7 @@ import { Button, IconButton } from '@/components/Button'
 import { StatusPill } from '@/components/Badge'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
-import { Kbd } from '@/components/Kbd'
+import { SearchInput } from '@/components/SearchInput'
 import { Link } from '@/components/Link'
 import { Menu } from '@/components/Menu'
 import { PageHeader } from '@/components/PageHeader'
@@ -198,25 +198,7 @@ export function FactoriesPage() {
         ) : (
           <>
             <div className="toolbar">
-              <div className="search">
-                <Icon name="search" />
-                <input
-                  className="input"
-                  type="search"
-                  data-search-input
-                  aria-label="Search factories"
-                  placeholder="Search factories"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape' && query) {
-                      e.stopPropagation()
-                      setQuery('')
-                    }
-                  }}
-                />
-                {query ? null : <span className="search__hint"><Kbd shortcut="/" /></span>}
-              </div>
+              <SearchInput aria-label="Search factories" placeholder="Search factories" value={query} onChange={setQuery} hotkey data-search-input />
               <span className="muted" aria-live="polite">{pluralize(filtered.length, 'factory', 'factories')}</span>
             </div>
             {filtered.length === 0 ? (

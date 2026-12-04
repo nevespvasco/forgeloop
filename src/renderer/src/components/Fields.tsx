@@ -3,9 +3,9 @@ import { InfoTip } from './InfoTip'
 
 interface FieldProps {
   label: string
-  /** One short line under the control. */
-  hint?: ReactNode
-  /** The longer explanation, shown in a tooltip next to the label. */
+  /** Helper text, shown in a tooltip next to the label (and read by screen readers as the control's description). */
+  hint?: string
+  /** A longer explanation, shown in the same tooltip. */
   info?: string
   error?: string
   /** Receives the generated id so the label is bound to the control. */
@@ -17,6 +17,7 @@ export function Field({ label, hint, info, error, children, className }: FieldPr
   const id = useId()
   const noteId = `${id}-note`
   const hasNote = !!(error || hint)
+  const tip = [hint, info].filter(Boolean).join(' ')
   // The control is rendered by the caller, so the link to its hint or error is made here, once it exists.
   // The caller may have set its own aria-describedby (an input's own error): add to it, never replace it.
   useEffect(() => {
@@ -31,16 +32,16 @@ export function Field({ label, hint, info, error, children, className }: FieldPr
   }, [id, noteId, hasNote, error])
   return (
     <div className={`field${className ? ` ${className}` : ''}`}>
-      {info ? (
+      {tip ? (
         <div className="field__head">
           <label className="field__label" htmlFor={id}>{label}</label>
-          <InfoTip text={info} topic={label} />
+          <InfoTip text={tip} topic={label} />
         </div>
       ) : (
         <label className="field__label" htmlFor={id}>{label}</label>
       )}
       {children(id)}
-      {error ? <p id={noteId} className="field__error" role="alert">{error}</p> : hint ? <p id={noteId} className="field__hint">{hint}</p> : null}
+      {error ? <p id={noteId} className="field__error" role="alert">{error}</p> : hint ? <span id={noteId} className="sr-only">{hint}</span> : null}
     </div>
   )
 }
@@ -49,9 +50,9 @@ interface SwitchProps {
   checked: boolean
   onChange(checked: boolean): void
   label: string
-  /** One short line under the label. */
+  /** Helper text, shown in a tooltip next to the label. */
   description?: string
-  /** The longer explanation, shown in a tooltip next to the label. */
+  /** A longer explanation, shown in the same tooltip. */
   info?: string
   disabled?: boolean
 }
@@ -64,9 +65,9 @@ export function Switch({ checked, onChange, label, description, info, disabled }
       <div className="switch-row__text">
         <span className="switch-row__title">
           <span id={labelId} className="switch-row__label">{label}</span>
-          {info ? <InfoTip text={info} topic={label} /> : null}
+          {description || info ? <InfoTip text={[description, info].filter(Boolean).join(' ')} topic={label} /> : null}
         </span>
-        {description ? <span id={descriptionId} className="switch-row__description">{description}</span> : null}
+        {description ? <span id={descriptionId} className="sr-only">{description}</span> : null}
       </div>
       <button
         type="button"

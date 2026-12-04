@@ -3,10 +3,8 @@ import type { Factory, ModelStrategy } from '@shared/domain'
 import type { ModelTier } from '@shared/domain-helpers'
 import { Button } from '@/components/Button'
 import { Segmented } from '@/components/Fields'
-import { Link } from '@/components/Link'
 import { setStepTier } from '@/lib/modelStrategy'
-import { MODEL_STEP_KINDS } from '@shared/domain-helpers'
-import { AdvancedSection } from './AdvancedSection'
+import { SectionHeading } from '@/components/SectionHeading'
 import { KindModelsEditor } from './KindModelsEditor'
 import { StepModelTable } from './StepModelTable'
 import { SuggestTiersDialog } from './SuggestTiersDialog'
@@ -25,7 +23,6 @@ interface Props {
 export function ModelStrategyCard({ factory, update }: Props) {
   const [suggesting, setSuggesting] = useState(false)
   const strategy: ModelStrategy = factory.modelStrategy ?? 'by-kind'
-  const kindsMapped = MODEL_STEP_KINDS.filter((k) => factory.kindModels?.[k]?.providerId || factory.kindModels?.[k]?.model).length
   const setStrategy = (next: ModelStrategy): void =>
     update((f) => {
       const { modelStrategy: _old, ...rest } = f
@@ -90,24 +87,25 @@ export function ModelStrategyCard({ factory, update }: Props) {
               })
             }
           />
-          <AdvancedSection title="model per step kind" status={kindsMapped ? `${kindsMapped} mapped` : 'not used'} initiallyOpen={kindsMapped > 0}>
-            <h3 id="factory-kind-models-heading" className="factory-settings__title">This factory’s model per step kind</h3>
-            <p className="faint">
-              Only for steps left on Auto, and it wins over the tier their kind usually needs. Most factories do not need it: the
-              model per tier covers them. Unset rows follow <Link to={{ page: 'settings', section: 'models' }}>Settings → Models</Link>.
-            </p>
-            <KindModelsEditor
-              labelledBy="factory-kind-models-heading"
-              inheritLabel="Settings / default"
-              value={factory.kindModels}
-              onChange={(next) =>
-                update((f) => {
-                  const { kindModels: _old, ...rest } = f
-                  return next ? { ...rest, kindModels: next } : rest
-                })
-              }
-            />
-          </AdvancedSection>
+          <SectionHeading
+            id="factory-kind-models-heading"
+            className="factory-settings__title"
+            topic="this factory's model per step kind"
+            tip="Only for steps left on Auto, and it wins over the tier their kind usually needs. Most factories do not need it: the model per tier covers them. Unset rows follow Settings → Models."
+          >
+            This factory’s model per step kind
+          </SectionHeading>
+          <KindModelsEditor
+            labelledBy="factory-kind-models-heading"
+            inheritLabel="Settings / default"
+            value={factory.kindModels}
+            onChange={(next) =>
+              update((f) => {
+                const { kindModels: _old, ...rest } = f
+                return next ? { ...rest, kindModels: next } : rest
+              })
+            }
+          />
         </>
       )}
       <SuggestTiersDialog open={suggesting} factory={factory} onClose={() => setSuggesting(false)} onApply={(steps) => update((f) => ({ ...f, steps }))} />

@@ -63,6 +63,19 @@ export function scrubStepProviders<T extends { providerId?: string; model?: stri
   return steps.map(scrub)
 }
 
+/**
+ * A pull-request step that came from a file or a template never fixes failing checks by itself: `afterOpen.autoFix`
+ * is switched off and the user turns it on here (ADR-0039). Following and the factory choice are kept.
+ */
+export function stripAfterOpenAutoFix<T extends { pullRequest?: { afterOpen?: { autoFix?: boolean } }; steps?: T[] }>(steps: T[]): T[] {
+  const strip = (step: T): T => ({
+    ...step,
+    ...(step.pullRequest?.afterOpen ? { pullRequest: { ...step.pullRequest, afterOpen: { ...step.pullRequest.afterOpen, autoFix: false } } } : {}),
+    ...(step.steps ? { steps: step.steps.map(strip) } : {})
+  })
+  return steps.map(strip)
+}
+
 function rekey(factory: Factory, options: ImportOptions): Factory {
   const known = options.knownProviderIds
   // A kind or tier mapping that names a provider this machine does not have is dropped whole (its model belongs to that provider).
@@ -87,7 +100,7 @@ function rekey(factory: Factory, options: ImportOptions): Factory {
       ...(factory.context.disabledDefaults ? { disabledDefaults: stripSecretDefaults(factory.context.disabledDefaults) } : {})
     },
     ...(factory.workspace ? { workspace: { ...factory.workspace, worktreeRoot: undefined } } : {}),
-    steps: scrubStepProviders(factory.steps, known),
+    steps: stripAfterOpenAutoFix(scrubStepProviders(factory.steps, known)),
     kindModels,
     tierModels,
     // An imported file is untrusted: its commands must ask first and it must never start running by itself.

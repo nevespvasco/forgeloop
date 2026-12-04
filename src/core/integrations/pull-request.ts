@@ -17,6 +17,11 @@ export interface PullRequestDeps {
   github: Pick<GithubClient, 'defaultBranch' | 'findOpenPr' | 'createPullRequest'>
   /** Throws when GitHub is switched off or has no credential, with a message that says how to fix it. */
   requireEnabled(): Promise<void>
+  /**
+   * After a pull request is open (ADR-0039): follow its checks when the app-wide switches allow it. Resolves to what
+   * was set up, or undefined when nothing was (switch off, GitHub not watching). Never throws into the run.
+   */
+  followChecks?(input: { repo: string; number: number; autoFix: boolean; factoryId: string }): Promise<{ autoFix: boolean; factoryId: string } | undefined>
   /** Tests only: accept local paths as remotes. */
   allowLocalRemote?: boolean
 }
@@ -90,7 +95,7 @@ export function createPullRequestService(deps: PullRequestDeps) {
     }
   }
 
-  async function open({ run, plan, signal }: { run: Run; plan: PullRequestPlan; signal: AbortSignal }): Promise<PullRequestOutcome> {
+  async function open({ run, step, plan, signal }: { run: Run; step?: Step; plan: PullRequestPlan; signal: AbortSignal }): Promise<PullRequestOutcome> {
     await deps.requireEnabled()
     const projectPath = projectOf(run)
     if (!REPO_PATTERN.test(plan.repo)) throw new AppError('That is not a valid repository name.', 'invalid')
@@ -120,8 +125,17 @@ export function createPullRequestService(deps: PullRequestDeps) {
 
     const existing = await github.findOpenPr(plan.repo, plan.head)
     const made = existing ?? (await github.createPullRequest(plan.repo, { title: plan.title, head: plan.head, base: plan.base, body: plan.body, draft: plan.draft }))
+    // Following is a convenience: the pull request exists, so a failure here must not fail the step.
+    const after = step?.pullRequest?.afterOpen
+    let followed: PullRequestOutcome['followed']
+    if (after?.follow && deps.followChecks) {
+      followed = await deps
+        .followChecks({ repo: plan.repo, number: made.number, autoFix: after.autoFix === true, factoryId: after.fixFactoryId?.trim() || run.factory.id })
+        .catch(() => undefined)
+    }
     return {
       ...(commit ? { commit } : {}),
+      ...(followed ? { followed } : {}),
       push: { remote: pushed.remote, branch: pushed.branch, repo: plan.repo, sha: pushed.sha },
       result: { number: made.number, url: made.url, existing: !!existing }
     }

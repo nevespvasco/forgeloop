@@ -131,7 +131,7 @@ Stage cards across the top show each step: done, running or waiting for you. Cli
 | **Command step** | Runs a shell command in the project instead of calling a model. |
 | **Device target** | The browser, Android emulator or iOS simulator a command step runs against. Prepared after you approve. |
 | **Device step** | Starts an Android emulator or iOS simulator and, if you switch them on, installs and launches your app, opens a link, runs UI tests and takes a screenshot. Asks first. |
-| **Pull request step** | Commits the run's changes, pushes the branch and opens a pull request. Always asks first. |
+| **Pull request step** | Commits the run's changes, pushes the branch and opens a pull request. Always asks first. Can follow the new pull request's checks and propose a fix when they fail (chosen per factory). |
 | **Workspace** | Where a run works: the project folder, a new branch, or a new git worktree. |
 | **Condition** | Skip a step unless an earlier output contains (or matches) some text. |
 | **Model strategy** | Which model each step uses: by its difficulty tier when it has one, else by its kind (plan, generate, review…). |

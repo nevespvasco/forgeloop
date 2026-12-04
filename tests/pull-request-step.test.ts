@@ -4,7 +4,7 @@ import { mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FactorySchema, StepSchema, type Factory, type PullRequestConfig, type RunEvent, type Step, type WorkspaceConfig } from '../src/shared/domain'
-import { exportFactory, importFactory } from '../src/core/portability'
+import { exportFactory, importFactory, stripAfterOpenAutoFix } from '../src/core/portability'
 import { GH_TOKEN, connect, fakeGithub, fakeModel, harness, type FakeGithubOptions, type Harness } from './service-harness'
 import { tempDir } from './helpers'
 
@@ -42,6 +42,8 @@ const prStep = (config: Partial<PullRequestConfig> = {}, extra: Partial<Step> = 
   StepSchema.parse({ id: 'pr', title: 'Open pull request', kind: 'pull-request', prompt: '', pullRequest: { writer: 'template', draft: true, title: 'Add feature', body: 'Adds a file.\n\n{{previous}}', ...config }, ...extra })
 
 interface SetupOptions {
+  /** App-wide switches under Settings → Integrations → GitHub → Pull request checks. */
+  ci?: { watch: boolean; autoFix: boolean }
   gh?: FakeGithubOptions
   github?: boolean
   steps?: Step[]
@@ -73,6 +75,10 @@ async function setup(options: SetupOptions = {}) {
   const h = await harness({ allowLocalRemote: true })
   tracked.push(h)
   if (options.github !== false) await connect(h, { github: gh.url })
+  if (options.ci) {
+    const current = await h.api.settings.get()
+    await h.api.settings.set({ integrations: { ...current.integrations, github: { ...current.integrations.github, ci: options.ci } } })
+  }
   await h.api.providers.save({ ...(await h.api.providers.list()).find((p) => p.id === 'ollama')!, baseUrl: model.url, enabled: true, defaultModel: 'local' })
   const base = await h.api.factories.createFromTemplate('pr-description')
   const factory: Factory = await h.api.factories.save(
@@ -381,6 +387,66 @@ describe.skipIf(!hasGit)('a workspace made when the run starts', () => {
 
     await rm(failed.workspace!.path, { recursive: true, force: true })
     await expect(t.h.api.runs.resume(first)).rejects.toThrow(/no longer exists/)
+  })
+})
+
+describe.skipIf(!hasGit)('following checks after opening (ADR-0039)', () => {
+  const open = async (t: Awaited<ReturnType<typeof setup>>) => {
+    const runId = await t.start()
+    await t.approval(runId)
+    await t.h.api.runs.resolveApproval(runId, 'pr', { action: 'approve' })
+    expect((await finishedRun(t, runId)).status).toBe('succeeded')
+    return runId
+  }
+  const watches = async (t: Awaited<ReturnType<typeof setup>>) => (await t.h.api.integrations.ciWatches()).map((w) => w.watch)
+
+  it('follows the pull request it opened, fixing with the chosen factory only when both switches are on', async () => {
+    const t = await setup({ ci: { watch: true, autoFix: true }, steps: [command('make', 'echo hello > feature.txt'), prStep({ afterOpen: { follow: true, autoFix: true, fixFactoryId: 'fac_fixer' } })] })
+    const runId = await open(t)
+    expect(await watches(t)).toMatchObject([{ ref: { repo: 'acme/api', number: 77 }, autoFix: true, factoryId: 'fac_fixer' }])
+    expect(t.eventsOf(runId).find((e) => e.type === 'ci.watch.added')).toMatchObject({ repo: 'acme/api', number: 77, autoFix: true, factoryId: 'fac_fixer', path: 'pr' })
+  })
+
+  it('fixes with this factory when none is chosen, and proposes nothing when the app-wide auto-fix is off', async () => {
+    const t = await setup({ ci: { watch: true, autoFix: false }, steps: [command('make', 'echo hello > feature.txt'), prStep({ afterOpen: { follow: true, autoFix: true } })] })
+    await open(t)
+    expect(await watches(t)).toMatchObject([{ autoFix: false, factoryId: t.factory.id }])
+  })
+
+  it('follows without fixing when the step asks only to follow', async () => {
+    const t = await setup({ ci: { watch: true, autoFix: true }, steps: [command('make', 'echo hello > feature.txt'), prStep({ afterOpen: { follow: true, autoFix: false } })] })
+    await open(t)
+    expect(await watches(t)).toMatchObject([{ autoFix: false }])
+  })
+
+  it('adds nothing when following checks is switched off app-wide, and still opens the pull request', async () => {
+    const t = await setup({ ci: { watch: false, autoFix: true }, steps: [command('make', 'echo hello > feature.txt'), prStep({ afterOpen: { follow: true, autoFix: true } })] })
+    const runId = await open(t)
+    expect(await watches(t)).toEqual([])
+    expect(t.eventsOf(runId).some((e) => e.type === 'ci.watch.added')).toBe(false)
+    expect(t.eventsOf(runId).some((e) => e.type === 'pr.opened')).toBe(true)
+  })
+
+  it('adds nothing when the step does not ask to follow', async () => {
+    const t = await setup({ ci: { watch: true, autoFix: true } })
+    await open(t)
+    expect(await watches(t)).toEqual([])
+  })
+
+  it('parses a factory saved before afterOpen existed', () => {
+    const step = StepSchema.parse({ id: 'pr', title: 'PR', kind: 'pull-request', prompt: '', pullRequest: { writer: 'template', draft: true } })
+    expect(step.pullRequest?.afterOpen).toBeUndefined()
+  })
+
+  it('resets autoFix on import, in templates and in nested steps, but keeps following and the factory choice', () => {
+    const afterOpen = { follow: true, autoFix: true, fixFactoryId: 'fac_x' }
+    const group = StepSchema.parse({ id: 'g', title: 'g', kind: 'loop', prompt: '', steps: [prStep({ afterOpen })] })
+    const factory = FactorySchema.parse({ id: 'f', name: 'x', createdAt: 1, updatedAt: 1, steps: [prStep({ afterOpen }), group] })
+    const imported = importFactory(exportFactory(factory))
+    expect(imported.steps[0]!.pullRequest?.afterOpen).toEqual({ follow: true, autoFix: false, fixFactoryId: 'fac_x' })
+    expect(imported.steps[1]!.steps?.[0]?.pullRequest?.afterOpen?.autoFix).toBe(false)
+    expect(stripAfterOpenAutoFix(factory.steps)[0]!.pullRequest?.afterOpen?.autoFix).toBe(false)
+    expect(factory.steps[0]!.pullRequest?.afterOpen?.autoFix).toBe(true) // the original is not touched
   })
 })
 

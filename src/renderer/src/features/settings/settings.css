@@ -75,8 +75,8 @@
 .provider-editor {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
-  padding: 1.25rem;
+  gap: 1.5rem;
+  padding: 1.5rem;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -361,4 +361,168 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   margin: var(--space-3) 0;
+}
+
+/* Title row with its tooltip beside it. */
+.section-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+.section-heading__aside {
+  margin-left: auto;
+}
+.provider-tab {
+  gap: 1.5rem;
+}
+.provider-tab > .provider-section:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.provider-section__grow {
+  flex: 1;
+  min-width: 0;
+}
+.pricing__model-all {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+/* Settings breathes more than the rest of the app: roomier cards, stacks and rows. */
+.settings-page .stack {
+  gap: 1.25rem;
+}
+.settings-page .card {
+  gap: var(--space-4);
+  padding: var(--space-6);
+}
+.settings-page .form-row {
+  gap: 1.25rem;
+}
+.settings-page .providers {
+  gap: 1.5rem;
+}
+.settings-page .providers__list {
+  padding: 1rem;
+}
+.settings-page .providers__list ul {
+  gap: 0.375rem;
+}
+
+/* ---------- Integrations: card gallery ---------- */
+.integrations__privacy {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.integrations__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.integrations__search {
+  flex: 1;
+  min-width: 12rem;
+  max-width: 20rem;
+}
+.integration-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.integration-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  transition: border-color var(--dur) var(--ease);
+}
+.integration-card:hover:not(.is-planned) {
+  border-color: var(--border-strong);
+}
+.integration-card.is-planned {
+  opacity: 0.7;
+}
+.integration-card__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 1.25rem;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.integration-card__main:disabled {
+  cursor: default;
+}
+.integration-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: 0.25rem;
+}
+.integration-card__icon {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  color: var(--text-muted);
+  background: var(--bg-sunken);
+  border-radius: var(--radius);
+}
+.integration-card__name {
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.integration-card__desc {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.integration-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3.25rem;
+  padding: 0.75rem 1.25rem;
+  background: var(--bg-sunken);
+  border-top: 1px solid var(--border);
+}
+.permissions {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+.permissions th,
+.permissions td {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+}
+.permissions thead th {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text-faint);
+}
+.integration-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding-left: 1.25rem;
+  font-size: var(--text-sm);
 }

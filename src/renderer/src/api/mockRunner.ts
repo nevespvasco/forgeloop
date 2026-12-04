@@ -1,7 +1,7 @@
 import type { ApprovalDecision } from '@shared/api'
 import type { UsedSkill } from '@shared/skills'
 import { costOf, describeDeviceStep, describeDeviceTest, describeTarget, deviceActionsOf, deviceConfigIssues, estimateTokens, formatUsd, newId } from '@shared/domain-helpers'
-import type { Artifact, Condition, DeviceUse, Factory, KindModels, TierModels, Price, PullRequestPlan, Run, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, RunWorkspace, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
+import type { Artifact, Condition, DeviceUse, Factory, KindModels, TierModels, Price, PrRef, PullRequestPlan, Run, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, RunWorkspace, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
 import { resolveStepModel, type ProviderLike } from '@shared/model-strategy'
 import { branchNameFor, itemLabel, splitTitleAndBody } from '@shared/workspace-helpers'
 import { describeCondition } from '../lib/condition'
@@ -86,6 +86,8 @@ export interface EngineDeps {
   memoryText(factoryId: string): string
   /** The text `{{item}}` expands to for a run's origin ('' without one). */
   itemText(origin: WorkOrigin | undefined): string
+  /** After a pull request opens: follow its checks when the app-wide switches allow it (ADR-0039). */
+  followChecks(ref: PrRef, autoFix: boolean, factoryId: string): Promise<{ autoFix: boolean; factoryId: string } | undefined>
   projectFiles(): string[]
   fileExists(file: string): boolean
 }
@@ -764,6 +766,11 @@ export class MockRunEngine {
       this.emit(live, { type: 'git.pushed', remote: 'origin', branch: plan.head, repo: plan.repo, sha: sha.padEnd(40, '0') })
       this.emit(live, { type: 'pr.opened', repo: plan.repo, number, url, head: plan.head, base: plan.base, draft: plan.draft, existing: false, path })
       stepRun.pullRequest = { plan, result: { number, url, existing: false } }
+      const after = step.pullRequest?.afterOpen
+      if (after?.follow) {
+        const followed = await this.deps.followChecks({ repo: plan.repo, number }, after.autoFix === true, after.fixFactoryId?.trim() || live.run.factoryId).catch(() => undefined)
+        if (followed) this.emit(live, { type: 'ci.watch.added', repo: plan.repo, number, autoFix: followed.autoFix, factoryId: followed.factoryId, path })
+      }
       stepRun.output = url
       context.outputs.set(step.id, url)
       context.state.previous = url

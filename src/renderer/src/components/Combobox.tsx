@@ -1,4 +1,5 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { Icon } from './Icon'
 
 interface ComboboxProps {
   value: string
@@ -49,7 +50,7 @@ export function Combobox({ value, onChange, options, placeholder, id, disabled, 
 
   const expanded = open && visible.length > 0
   return (
-    <div className="combobox">
+    <div className="combobox input-group">
       <input
         ref={inputRef}
         id={id}
@@ -74,6 +75,38 @@ export function Combobox({ value, onChange, options, placeholder, id, disabled, 
         onKeyDown={onKeyDown}
         {...aria}
       />
+      {value && !disabled ? (
+        <button
+          type="button"
+          className="input-group__action input-group__action--clear"
+          aria-label="Clear"
+          tabIndex={-1}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            onChange('')
+            inputRef.current?.focus()
+          }}
+        >
+          <Icon name="x" size={14} />
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className="input-group__action input-group__chevron"
+        aria-label="Show suggestions"
+        tabIndex={-1}
+        disabled={disabled || options.length === 0}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          if (open) setOpen(false)
+          else {
+            setOpen(true)
+            inputRef.current?.focus()
+          }
+        }}
+      >
+        <Icon name="chevronDown" size={14} />
+      </button>
       {expanded ? (
         <ul id={listId} role="listbox" className="combobox__list">
           {visible.map((option, i) => (

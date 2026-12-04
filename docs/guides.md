@@ -455,9 +455,14 @@ polled, and nothing runs when the app is closed.
 
 ### Fix failing checks (off by default)
 
-1. Turn on *Allow fixing failing checks*.
-2. Choose a workflow made from the *Fix failing CI* template. Its project folder must be on the PR's branch.
-3. Switch on *Propose a fix when checks fail* for the pull request.
+1. Turn on *Allow fixing failing checks* in *Settings → Integrations → GitHub*.
+2. Choose the fixing factory per pull request: on the factory's pull-request step, *After opening* → *Follow its checks*,
+   *Propose a fix when checks fail* and *Fix with* (default: the same factory); or, for a pull request you followed by hand,
+   *Fix with* on its checks panel. Use a workflow made from the *Fix failing CI* template; its project folder must be on
+   the PR's branch.
+3. Switch on *Propose a fix when checks fail* (set by the step, or on the pull request's panel).
+
+An imported or template factory always starts with *Propose a fix* off, so a file someone else wrote cannot start runs.
 
 When checks fail, it starts **one run per failing commit** with the logs as input (a few attempts per PR, counted in
 your daily budget).

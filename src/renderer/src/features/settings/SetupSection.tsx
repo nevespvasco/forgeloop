@@ -2,12 +2,15 @@ import { useEffect, type ReactNode } from 'react'
 import type { DoctorCheck } from '@shared/domain'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
+import { Field, NumberField, Switch } from '@/components/Fields'
 import { ErrorState } from '@/components/EmptyState'
 import { Icon, type IconName } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { pluralize } from '@/lib/format'
 import { navigate } from '@/lib/router'
+import { useCatalog } from '@/state/catalog'
 import { summarizeChecks, useDoctor } from '@/state/doctor'
+import { saveSettings } from '@/state/theme'
 
 const STATUS: Record<DoctorCheck['status'], { icon: IconName; label: string; className: string }> = {
   ok: { icon: 'checkCircle', label: 'OK', className: 'check--ok' },
@@ -36,6 +39,7 @@ function actionFor(check: DoctorCheck): CheckAction {
 /** The setup checklist: what `app.doctor()` found, with the next step for anything that is not OK. */
 export function SetupSection() {
   const { checks, state, error, load } = useDoctor()
+  const settings = useCatalog((s) => s.settings.data)
 
   useEffect(() => {
     void load()
@@ -99,6 +103,28 @@ export function SetupSection() {
           })}
         </ul>
       </section>
+
+      {settings ? (
+        <>
+          <section className="card" aria-labelledby="scheduler-heading">
+            <h2 id="scheduler-heading" className="design__heading">Scheduled runs</h2>
+            <Switch
+              checked={settings.schedulerEnabled}
+              onChange={(schedulerEnabled) => void saveSettings({ schedulerEnabled })}
+              label="Run scheduled factories"
+              description="Master switch for every factory schedule. Turn it off to pause all of them at once."
+              info="Each factory sets its own schedule on its Schedule tab. Scheduled runs only fire while Forgeloop is open, and command steps still need trusted commands or wait for your approval."
+            />
+          </section>
+
+          <section className="card" aria-labelledby="history-heading">
+            <h2 id="history-heading" className="design__heading">History</h2>
+            <Field label="Runs kept in history" hint="Oldest runs are pruned beyond this. 0 keeps everything.">
+              {(id) => <NumberField id={id} min={0} max={100_000} step={50} value={settings.maxRunsKept} onCommit={(maxRunsKept) => void saveSettings({ maxRunsKept })} />}
+            </Field>
+          </section>
+        </>
+      ) : null}
     </div>
   )
 }

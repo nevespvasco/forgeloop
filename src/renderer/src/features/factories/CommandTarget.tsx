@@ -40,12 +40,8 @@ export function CommandTarget({ step, onChange }: { step: Step; onChange(step: S
       <Field
         label="Run on"
         error={state === 'error' ? `Could not list devices: ${error}` : undefined}
-        hint={
-          <>
-            Forgeloop gets the device ready after you approve, then runs the command with its details in the environment (<code>ANDROID_SERIAL</code>, <code>SIMULATOR_UDID</code>, <code>FORGELOOP_BROWSER</code>).{' '}
-            <InfoTip topic="device targets" text="The command text stays exactly what you wrote. To install, launch, test and screenshot without writing commands, use a Device step instead." />
-          </>
-        }
+        hint="Forgeloop gets the device ready after you approve, then runs the command with its details in the environment (ANDROID_SERIAL, SIMULATOR_UDID, FORGELOOP_BROWSER)."
+        info="The command text stays exactly what you wrote. To install, launch, test and screenshot without writing commands, use a Device step instead."
       >
         {(id) => (
           <div className="device-picker">

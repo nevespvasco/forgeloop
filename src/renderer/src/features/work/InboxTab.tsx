@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { SearchInput } from '@/components/SearchInput'
 import type { WorkItem, WorkItemRef, WorkSource } from '@shared/domain'
 import { parseWorkItemUrl, workItemKey } from '@shared/work'
 import { api } from '@/api'
@@ -118,30 +119,22 @@ export function InboxTab() {
     <div className={`work__layout${selected ? ' work__layout--detail' : ''}`}>
       <section className="work__list" aria-label="Work items" aria-busy={listing.loading}>
         <div className="toolbar">
-          <div className="search">
-            <Icon name="search" />
-            <input
-              className="input"
-              type="search"
-              data-search-input
-              aria-label="Filter work items, or paste a GitHub or Notion link to open it"
-              aria-invalid={looksLikeLink && !linkRef ? true : undefined}
-              aria-describedby={looksLikeLink ? 'work-link-hint' : undefined}
-              placeholder="Filter, or paste a link"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && linkRef) {
-                  e.preventDefault()
-                  openLink()
-                } else if (e.key === 'Escape' && text) {
-                  e.stopPropagation()
-                  setText('')
-                }
-              }}
-            />
-            {text ? null : <span className="search__hint"><Kbd shortcut="/" /></span>}
-          </div>
+          <SearchInput
+            aria-label="Filter work items, or paste a GitHub or Notion link to open it"
+            aria-invalid={looksLikeLink && !linkRef ? true : undefined}
+            aria-describedby={looksLikeLink ? 'work-link-hint' : undefined}
+            placeholder="Filter, or paste a link"
+            value={text}
+            onChange={setText}
+            hotkey
+            data-search-input
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && linkRef) {
+                e.preventDefault()
+                openLink()
+              }
+            }}
+          />
           {usable.length > 1 ? (
             <Segmented<SourceFilter>
               size="sm"

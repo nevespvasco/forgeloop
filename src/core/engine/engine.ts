@@ -87,6 +87,7 @@ export type EngineEvent =
   | { type: 'git.committed'; sha: string; files: string[]; message: string }
   | { type: 'git.pushed'; remote: string; branch: string; repo: string; sha: string }
   | { type: 'pr.opened'; repo: string; number: number; url: string; head: string; base: string; draft: boolean; existing: boolean; path: string }
+  | { type: 'ci.watch.added'; repo: string; number: number; autoFix: boolean; factoryId?: string; path: string }
 
 /** Everything the engine needs from the outside world. */
 export interface EngineHost {
@@ -117,7 +118,7 @@ export interface EngineHost {
    */
   pullRequests?: {
     prepare(input: { run: Run; step: Step; title: string; body: string }): Promise<PullRequestPlan>
-    open(input: { run: Run; plan: PullRequestPlan; signal: AbortSignal }): Promise<PullRequestOutcome>
+    open(input: { run: Run; step?: Step; plan: PullRequestPlan; signal: AbortSignal }): Promise<PullRequestOutcome>
   }
   /**
    * Prepares the device a command step's `target` names (ADR-0035). Optional so hosts without devices keep working;
@@ -574,7 +575,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
         }
         break
       }
-      if (isPr) await openPullRequest(stepRun, ctx)
+      if (isPr) await openPullRequest(step, stepRun, ctx)
 
       stepRun.status = 'succeeded'
       stepRun.finishedAt = Date.now()
@@ -713,12 +714,12 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   }
 
   /** After the approval: commit, push and open the pull request exactly as planned, recording each part. */
-  const openPullRequest = async (stepRun: StepRun, ctx: Ctx): Promise<void> => {
+  const openPullRequest = async (step: Step, stepRun: StepRun, ctx: Ctx): Promise<void> => {
     const plan = stepRun.pullRequest?.plan
     if (!plan) throw new Stop('failed', 'The pull request was approved without a plan.')
     let outcome: PullRequestOutcome
     try {
-      outcome = await (host.pullRequests as NonNullable<EngineHost['pullRequests']>).open({ run, plan, signal: ctx.signal })
+      outcome = await (host.pullRequests as NonNullable<EngineHost['pullRequests']>).open({ run, step, plan, signal: ctx.signal })
     } catch (error) {
       if (ctx.signal.aborted || isAbort(error)) throw cancelStop(ctx)
       throw new Stop('failed', errorMessage(error))
@@ -730,6 +731,11 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       type: 'pr.opened', repo: plan.repo, number: outcome.result.number, url: outcome.result.url,
       head: plan.head, base: plan.base, draft: plan.draft, existing: outcome.result.existing, path: stepRun.path
     })
+    if (outcome.followed)
+      await emit({
+        type: 'ci.watch.added', repo: plan.repo, number: outcome.result.number, autoFix: outcome.followed.autoFix,
+        ...(outcome.followed.factoryId ? { factoryId: outcome.followed.factoryId } : {}), path: stepRun.path
+      })
     stepRun.output = outcome.result.url
   }
 
