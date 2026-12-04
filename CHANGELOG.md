@@ -5,6 +5,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **A Device step for Android emulators and iOS simulators.** Add step → Device, choose Android or iOS, pick one of the
+  emulators or simulators on this computer, and switch on what you want it to do: install an app, launch it, open a link or
+  deep link, run the project's UI tests (Gradle connected tests or `xcodebuild test`) and take a screenshot (after a short,
+  adjustable wait, so it shows the app rather than its splash screen). Every action
+  is off until you switch it on, and a step with none just gets the device ready. No commands to write: each action is a
+  fixed program with its values as separate arguments, and the approval lists them in plain words. The step asks first
+  (unless the factory trusts commands), finds your app and project files before the device boots, and stops what it
+  started. Screenshots are kept with the run and shown in the run view. Forgeloop lists the emulators and simulators you
+  already have; it does not create them ([ADR-0036](docs/adr/0036-device-steps-for-emulators-and-simulators.md)).
+- **Command steps get a device picker too.** The command step editor can now choose a browser, emulator or simulator to
+  run on; no more hand-editing the flow file.
+
+### Fixed
+- Switching a command step to another kind no longer leaves its device target behind (the run would have failed with
+  "has a device target, which only command steps can use").
+
 ## [0.7.0] - 2026-12-03
 
 ### Added

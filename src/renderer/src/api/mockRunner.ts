@@ -1,6 +1,6 @@
 import type { ApprovalDecision } from '@shared/api'
 import type { UsedSkill } from '@shared/skills'
-import { costOf, describeTarget, estimateTokens, formatUsd, newId } from '@shared/domain-helpers'
+import { costOf, describeDeviceStep, describeDeviceTest, describeTarget, deviceActionsOf, deviceConfigIssues, estimateTokens, formatUsd, newId } from '@shared/domain-helpers'
 import type { Artifact, Condition, DeviceUse, Factory, KindModels, Price, PullRequestPlan, Run, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, RunWorkspace, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
 import { resolveStepModel, type ProviderLike } from '@shared/model-strategy'
 import { branchNameFor, itemLabel, splitTitleAndBody } from '@shared/workspace-helpers'
@@ -125,6 +125,7 @@ function generateOutput(step: Step, input: string, iteration: number | undefined
     case 'loop':
     case 'parallel':
     case 'command':
+    case 'device':
       return `${revised}Here is a draft based on your input:\n\n- ${topic}\n- Keep the tone friendly and concise.\n- Lead with what changes for the customer.\n\n*Edit freely before sharing.*`
   }
 }
@@ -435,6 +436,7 @@ export class MockRunEngine {
     if (step.kind === 'loop') await this.runLoop(live, step, context)
     else if (step.kind === 'parallel') await this.runParallel(live, step, path, context)
     else if (step.kind === 'command') await this.runCommand(live, step, path, iteration, context)
+    else if (step.kind === 'device') await this.runDevice(live, step, path, iteration, context)
     else if (step.kind === 'pull-request') await this.runPullRequest(live, step, path, iteration, context)
     else await this.runStep(live, step, path, iteration, context)
   }
@@ -511,7 +513,7 @@ export class MockRunEngine {
     status: StepRun['status'],
     extra: Partial<StepRun> = {}
   ): StepRun {
-    const isModel = step.kind !== 'loop' && step.kind !== 'parallel' && step.kind !== 'command' && (step.kind !== 'pull-request' || step.pullRequest?.writer === 'model')
+    const isModel = step.kind !== 'loop' && step.kind !== 'parallel' && step.kind !== 'command' && step.kind !== 'device' && (step.kind !== 'pull-request' || step.pullRequest?.writer === 'model')
     const providers = this.deps.providers()
     const resolution = resolveStepModel({
       step,
@@ -575,7 +577,7 @@ export class MockRunEngine {
     stepRun.status = status
     stepRun.finishedAt = live.clock()
     if (error) stepRun.error = error
-    const isModel = stepRun.kind !== 'loop' && stepRun.kind !== 'parallel' && stepRun.kind !== 'command' && (stepRun.kind !== 'pull-request' || stepRun.providerId !== undefined)
+    const isModel = stepRun.kind !== 'loop' && stepRun.kind !== 'parallel' && stepRun.kind !== 'command' && stepRun.kind !== 'device' && (stepRun.kind !== 'pull-request' || stepRun.providerId !== undefined)
     if (isModel && stepRun.prompt !== undefined && status === 'succeeded') {
       const inputTokens = tokens?.input ?? estimateTokens(stepRun.prompt) * TOKEN_SCALE
       const outputTokens = tokens?.output ?? estimateTokens(stepRun.output) * TOKEN_SCALE
@@ -627,6 +629,57 @@ export class MockRunEngine {
       stepRun.exitCode = result.code
       if (result.code !== 0 && !step.allowFailure) {
         throw new RunAbort('failed', `Command exited with code ${result.code}.`)
+      }
+      if (step.gate === 'after') await this.awaitGate(live, stepRun, 'after', step)
+      context.outputs.set(step.id, stepRun.output)
+      context.state.previous = stepRun.output
+      this.finishStep(live, stepRun, 'succeeded')
+    } catch (caught) {
+      const abort = caught instanceof RunAbort ? caught : new RunAbort('failed', caught instanceof Error ? caught.message : 'Unexpected error')
+      this.finishStep(live, stepRun, abort.status === 'cancelled' ? 'cancelled' : 'failed', abort.status === 'cancelled' ? undefined : abort.message)
+      throw abort
+    }
+  }
+
+  /** A device step: check it, ask first, get the pretend device ready, then each action the user switched on. */
+  private async runDevice(live: LiveRun, step: Step, path: string, iteration: number | undefined, context: ExecContext): Promise<void> {
+    const stepRun = this.begin(live, step, path, iteration, context, 'running')
+    const config = step.device
+    try {
+      const problem = !config
+        ? `Device step "${step.title}" has no settings.`
+        : !config.target
+          ? `Choose an emulator or simulator for "${step.title}".`
+          : Object.values(deviceConfigIssues(config))[0]
+      if (!config || !config.target || problem) throw new RunAbort('failed', problem ?? 'The device step is not set up.')
+      stepRun.prompt = describeDeviceStep(config).join('\n')
+      if (!live.run.factory.trustCommands || step.gate === 'before') await this.awaitGate(live, stepRun, 'before', step)
+      stepRun.deviceActions = []
+      stepRun.screenshots = []
+      const write = (text: string): void => {
+        stepRun.output += text
+        this.emit(live, { type: 'step.delta', path, text })
+      }
+      const device: DeviceUse = { kind: config.target.kind, id: `${config.target.kind}:mock`, label: describeTarget(config.target), bootedByForgeloop: true, reused: false, bootMs: 6200 }
+      await this.pause(live, 500)
+      stepRun.device = device
+      this.emit(live, { type: 'device.ready', path, device })
+      write(`device: ${device.label} (started in 6.2s)\n`)
+      for (const action of deviceActionsOf(config)) {
+        this.assertActive(live)
+        if (action === 'test') write(`▶ ${describeDeviceTest(config) ?? 'tests'}\n`)
+        await this.pause(live, action === 'test' ? 600 : action === 'screenshot' && config.screenshotDelaySec ? 300 + config.screenshotDelaySec * 100 : 300)
+        if (action === 'test') write('> Task :app:connectedDebugAndroidTest\nStarting 4 tests on ' + device.label + '\nFinished 4 tests, 4 passed\n')
+        const ms = action === 'install' ? 3400 : action === 'test' ? 18200 : 900
+        const result = { action, ok: true, ms, ...(action === 'uninstall' ? { detail: 'It was not installed.' } : {}) }
+        stepRun.deviceActions = [...(stepRun.deviceActions ?? []), result]
+        this.emit(live, { type: 'device.action', path, ...result })
+        write(`✓ ${action} (${(ms / 1000).toFixed(1)}s)\n`)
+        if (action === 'screenshot') stepRun.screenshots = [...(stepRun.screenshots ?? []), { name: `${path.replace(/[^\w-]+/g, '_')}-1.png`, bytes: 48213 }]
+        if (action === 'test') {
+          write('exit code: 0\n')
+          stepRun.exitCode = 0
+        }
       }
       if (step.gate === 'after') await this.awaitGate(live, stepRun, 'after', step)
       context.outputs.set(step.id, stepRun.output)

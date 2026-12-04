@@ -3,6 +3,7 @@ import type { Condition, Gate, Step, StepKind } from '@shared/domain'
 import { Badge, type Tone } from '@/components/Badge'
 import { Button, IconButton } from '@/components/Button'
 import { Field, NumberField, Segmented, Select, Switch } from '@/components/Fields'
+import { describeDeviceStep, describeTarget, deviceConfigIssues } from '@shared/domain-helpers'
 import { Icon, type IconName } from '@/components/Icon'
 import { Menu } from '@/components/Menu'
 import { ProviderModelPicker } from '@/components/ProviderModelPicker'
@@ -25,6 +26,8 @@ import { lintTemplate } from '@/lib/templateLint'
 import { useCatalog } from '@/state/catalog'
 import { SkillPicker } from '@/features/skills/SkillPicker'
 import { useSkillScope } from '@/features/skills/SkillScope'
+import { CommandTarget } from './CommandTarget'
+import { DeviceFields } from './DeviceFields'
 import { VariablesBar } from './VariablesBar'
 import { InfoTip } from '@/components/InfoTip'
 
@@ -46,13 +49,14 @@ const KIND_TONE: Record<StepKind, Tone> = {
   loop: 'info',
   command: 'accent',
   parallel: 'info',
-  'pull-request': 'success'
+  'pull-request': 'success',
+  device: 'accent'
 }
 
-const KIND_ICON: Partial<Record<StepKind, IconName>> = { loop: 'loop', command: 'terminal', parallel: 'fork', 'pull-request': 'branch' }
+const KIND_ICON: Partial<Record<StepKind, IconName>> = { loop: 'loop', command: 'terminal', parallel: 'fork', 'pull-request': 'branch', device: 'phone' }
 
 /** The order of the "Add step" menu: model steps, then commands, then the two containers. */
-const ADD_ORDER: StepKind[] = [...LEAF_KINDS.filter((k) => k !== 'command' && k !== 'pull-request'), 'command', 'pull-request', 'loop', 'parallel']
+const ADD_ORDER: StepKind[] = [...LEAF_KINDS.filter((k) => k !== 'command' && k !== 'device' && k !== 'pull-request'), 'command', 'device', 'pull-request', 'loop', 'parallel']
 
 const GATE_OPTIONS: { value: Gate; label: string }[] = [
   { value: 'none', label: 'None' },
@@ -202,6 +206,7 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
   const isContainerStep = isLoop || isGroup
   const isCommand = step.kind === 'command'
   const isPr = step.kind === 'pull-request'
+  const isDevice = step.kind === 'device'
   const modelWriter = isPr && step.pullRequest?.writer === 'model'
   const skillScope = useSkillScope()
   const promptRef = useRef<HTMLTextAreaElement>(null)
@@ -212,16 +217,17 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
   const bodyId = `step-body-${step.id}`
 
   const ctx = useMemo(() => lintContextFor(rootSteps, step.id), [rootSteps, step.id])
-  const templated = !isContainerStep && !isCommand && (!isPr || modelWriter)
+  const templated = !isContainerStep && !isCommand && !isDevice && (!isPr || modelWriter)
   const promptIssues = useMemo(() => (templated ? lintTemplate(step.prompt, ctx) : []), [templated, step.prompt, ctx])
   const systemIssues = useMemo(() => (templated && step.system ? lintTemplate(step.system, { ...ctx, field: 'system' }) : []), [templated, step.system, ctx])
   const conditionIssue = useMemo(() => conditionProblem(step, rootSteps), [step, rootSteps])
   const commandIssue = isCommand && (step.command ?? '').trim() === '' ? 'Enter the command to run.' : undefined
+  const deviceIssueCount = useMemo(() => (isDevice && step.device ? Object.keys(deviceConfigIssues(step.device)).length + (step.device.target ? 0 : 1) : 0), [isDevice, step.device])
   const prTemplates = isPr && !modelWriter
   const titleIssues = useMemo(() => (prTemplates && step.pullRequest?.title ? lintTemplate(step.pullRequest.title, ctx) : []), [prTemplates, step.pullRequest?.title, ctx])
   const bodyIssues = useMemo(() => (prTemplates && step.pullRequest?.body ? lintTemplate(step.pullRequest.body, ctx) : []), [prTemplates, step.pullRequest?.body, ctx])
   const issueCount =
-    promptIssues.length + systemIssues.length + titleIssues.length + bodyIssues.length + (conditionIssue ? 1 : 0) + (commandIssue ? 1 : 0) + ((isCommand || isPr) && !projectPath ? 1 : 0)
+    promptIssues.length + systemIssues.length + titleIssues.length + bodyIssues.length + (conditionIssue ? 1 : 0) + (commandIssue ? 1 : 0) + deviceIssueCount + ((isCommand || isPr) && !projectPath ? 1 : 0)
 
   const insert = (token: string): void => {
     const field = target === 'system' ? 'system' : 'prompt'
@@ -278,6 +284,7 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
           {issueCount > 0 ? <Badge tone="warning" icon="alert" title="Template warnings">{issueCount}</Badge> : null}
           {step.when ? <Badge tone="info" icon="diamond" title={describeCondition(step.when, (id) => rootStepTitle(rootSteps, id))}>Conditional</Badge> : null}
           {isPr ? <Badge tone="warning" icon="pause" title="A pull request is always shown to you before anything is written">Asks first</Badge> : null}
+          {isDevice && step.gate === 'none' ? <Badge tone="warning" icon="pause" title="It installs and runs your project’s code, so it asks before it runs unless this factory trusts commands">Asks first</Badge> : null}
           {!isPr && step.gate !== 'none' ? <Badge tone="warning" icon="pause">Gate {step.gate}</Badge> : null}
           {isCommand && step.allowFailure ? <Badge title="A non-zero exit code does not fail the run">Allows failure</Badge> : null}
           {providerName ? <Badge icon="sparkles">{providerName}{step.model ? ` · ${step.model}` : ''}</Badge> : null}
@@ -295,7 +302,9 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
       {!expanded ? (
         <p className="step-card__preview mono truncate">
           {isCommand
-            ? `$ ${excerpt(step.command ?? '', 140) || '(no command)'}`
+            ? `$ ${excerpt(step.command ?? '', 120) || '(no command)'}${step.target ? ` · on ${describeTarget(step.target)}` : ''}`
+            : isDevice
+              ? (step.device ? describeDeviceStep(step.device).join(' → ') : 'No device chosen')
             : isPr
               ? `${step.pullRequest?.writer === 'model' ? 'A model writes the title and description' : excerpt(step.pullRequest?.title ?? '', 100) || 'Title from the item or the factory name'} · ${step.pullRequest?.draft === false ? 'ready for review' : 'draft'}`
             : isLoop
@@ -367,10 +376,12 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
               </Field>
               {isCommand ? (
                 <CommandFields step={step} projectPath={projectPath} issue={commandIssue} onChange={onChange} />
+              ) : isDevice ? (
+                <DeviceFields step={step} projectPath={projectPath} gateOptions={GATE_OPTIONS} gateHint={GATE_HINT} onChange={onChange} />
               ) : isPr ? (
                 <PullRequestFields step={step} projectPath={projectPath} titleIssues={titleIssues} bodyIssues={bodyIssues} onChange={onChange} />
               ) : null}
-              {!isCommand && (!isPr || modelWriter) ? (
+              {!isCommand && !isDevice && (!isPr || modelWriter) ? (
               <>
               <Field label="Prompt">
                 {(id) => (
@@ -675,6 +686,7 @@ function CommandFields({ step, projectPath, issue, onChange }: { step: Step; pro
           />
         )}
       </Field>
+      <CommandTarget step={step} onChange={onChange} />
       <div className="form-row">
         <Field label="Timeout (seconds)" hint={`The process group is killed after this long. Default ${DEFAULT_COMMAND_TIMEOUT_SEC}.`}>
           {(id) => (

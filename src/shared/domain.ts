@@ -20,6 +20,7 @@ import {
   MODEL_STEP_KINDS,
   TEMPLATE_CATEGORIES,
   WORKFLOW_FORMAT,
+  DEVICE_ACTION_NAMES,
   isValidCommandPattern
 } from './domain-helpers'
 import { MAX_IGNORE_PATTERNS, MAX_IGNORE_PATTERN_CHARS } from './context-defaults'
@@ -139,7 +140,9 @@ export const StepKindSchema = z.enum([
   /** Runs its child `steps` concurrently. Does not nest. */
   'parallel',
   /** Commits the run's changes, pushes the branch and opens a GitHub pull request. Always waits for approval (ADR-0033). */
-  'pull-request'
+  'pull-request',
+  /** Prepares an Android emulator or iOS simulator and runs the optional actions the user switched on (ADR-0036). */
+  'device'
 ])
 export type StepKind = z.infer<typeof StepKindSchema>
 
@@ -231,6 +234,87 @@ export const DeviceTargetSchema = z.discriminatedUnion('kind', [BrowserTargetSch
 export type DeviceTarget = z.infer<typeof DeviceTargetSchema>
 export type DeviceKind = DeviceTarget['kind']
 
+/** The devices a Device step can prepare: emulators and simulators. (A browser needs no step: the test runner starts it.) */
+export const MobileTargetSchema = z.discriminatedUnion('kind', [AndroidTargetSchema, IosTargetSchema])
+export type MobileTarget = z.infer<typeof MobileTargetSchema>
+
+/**
+ * Free-text fields of a device step (an app id, a path, a link, a scheme) only have a length cap here, on purpose: a draft
+ * that is half typed must still save, like an empty command does. Nothing reads them before they are checked: `deviceConfigIssues`
+ * (domain-helpers) applies the strict patterns when the step runs, before its approval and before any device boots, and the
+ * drivers check them again before a tool sees them. The device itself is picked from a list, so its names are strict here.
+ */
+const Text = (max: number) => z.string().max(max)
+
+/**
+ * What a `device` step does (ADR-0036). The step prepares `target` and then runs whichever actions have their setting
+ * present, in a fixed order: uninstall, install, clear data, launch, open a link, run tests, take a screenshot.
+ * Nothing is required: a step with no actions just gets the device ready for the steps after it.
+ * No part of it becomes shell text: values go to tools as separate arguments.
+ */
+export const DeviceStepConfigSchema = z.object({
+  platform: z.enum(['android', 'ios']).default('android'),
+  /** The emulator or simulator, with how it boots. Unset until the user picks one; the step then fails with a clear message. */
+  target: MobileTargetSchema.optional(),
+  /** Package name (Android) or bundle id (iOS), used by launch, reinstall and clear data. */
+  appId: Text(200).optional(),
+  /** Install an `.apk` (Android) or `.app` (iOS) from the project folder. */
+  install: z
+    .object({
+      /** Path inside the project folder. Resolved again in core (realpath, no symbolic links) before use. */
+      path: Text(500),
+      /** Uninstall the app first, so the install starts from nothing. */
+      reinstall: z.boolean().default(false),
+      /** Start with no saved data (Android: `pm clear` after the install; iOS: an uninstall first). */
+      clearData: z.boolean().default(false)
+    })
+    .optional(),
+  /** Start the app (`appId`). `activity` picks one screen; unset opens the launcher activity. */
+  launch: z.object({ activity: Text(200).optional() }).optional(),
+  /** Open a web link or an app deep link on the device. */
+  openUrl: z.object({ url: Text(2000) }).optional(),
+  /** Run the project's UI tests on the device: Gradle connected tests (Android) or `xcodebuild test` (iOS). */
+  test: z
+    .object({
+      android: z
+        .object({
+          module: Text(200).default('app'),
+          task: Text(100).default('connectedDebugAndroidTest')
+        })
+        .optional(),
+      ios: z
+        .object({
+          /** The `.xcworkspace` or `.xcodeproj` inside the project folder. */
+          container: Text(500),
+          scheme: Text(100),
+          testPlan: Text(100).optional()
+        })
+        .optional()
+    })
+    .optional(),
+  /** Save a screenshot of the device when the other actions are done (also when a test fails). */
+  screenshot: z.boolean().default(false),
+  /** Seconds to wait before the screenshot, so a just-launched app is past its splash screen. Unset = none. */
+  screenshotDelaySec: z.number().int().min(0).max(120).optional()
+})
+export type DeviceStepConfig = z.infer<typeof DeviceStepConfigSchema>
+export type DeviceActionName = (typeof DEVICE_ACTION_NAMES)[number]
+
+/** What one action of a Device step did (audit trail; also shown in the run view). */
+export interface DeviceActionResult {
+  action: DeviceActionName
+  ok: boolean
+  ms: number
+  /** A short note: what failed, or what was skipped and why. */
+  detail?: string
+}
+
+/** A screenshot a Device step saved with its run. `name` is the file name inside the run's folder. */
+export interface ScreenshotRef {
+  name: string
+  bytes: number
+}
+
 const BaseStepSchema = z.object({
   id: z.string().min(1),
   title: z.string().min(1),
@@ -264,7 +348,9 @@ const BaseStepSchema = z.object({
    */
   skills: z.array(SkillNameSchema).max(MAX_SKILLS_PER_STEP).optional(),
   /** Pull-request steps only: how the pull request is written and what it is made from. */
-  pullRequest: PullRequestConfigSchema.optional()
+  pullRequest: PullRequestConfigSchema.optional(),
+  /** Device steps only: the emulator or simulator to prepare and what to do on it. */
+  device: DeviceStepConfigSchema.optional()
 })
 
 export interface Step extends z.infer<typeof BaseStepSchema> {
@@ -511,8 +597,12 @@ export interface StepRun {
   command?: string
   /** Command steps: process exit code (null if killed). */
   exitCode?: number | null
-  /** Command steps with a device target: the device the command ran on. */
+  /** Command and device steps: the device the step ran on. */
   device?: DeviceUse
+  /** Device steps: what each action did, in order. */
+  deviceActions?: DeviceActionResult[]
+  /** Device steps: the screenshots saved with the run. */
+  screenshots?: ScreenshotRef[]
   /** How many times a reviewer rejected the output and asked for a retry. */
   retries?: number
   /** Model steps: the skills inlined into this step's system prompt (name, source, content hash). */
@@ -594,6 +684,10 @@ export interface DeviceInfo {
   label: string
   state: 'ready' | 'stopped' | 'running'
   available: boolean
+  /** The name a step stores to pick this device: an AVD name, or an iOS simulator's name (portable between computers, unlike a UDID). */
+  name?: string
+  /** iOS simulators: the runtime that tells same-named simulators apart, like `iOS-18-2`. */
+  runtime?: string
   /** Why it is not available, in words the user can act on. */
   reason?: string
   /** Extra information that does not block anything. */
@@ -657,6 +751,8 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   | { type: 'skill.used'; path: string; name: string; source: SkillSource; sha256: string; files: number; truncated: boolean; trusted: boolean }
   /** A command step's device is ready (booted, or found already running). */
   | { type: 'device.ready'; path: string; device: DeviceUse }
+  /** A Device step finished one of its actions. */
+  | { type: 'device.action'; path: string; action: DeviceActionName; ok: boolean; ms: number; detail?: string }
   /** A device was released at the end of a step or run; `shutDown` is true when Forgeloop stopped it. */
   | { type: 'device.released'; id: string; label: string; shutDown: boolean }
   | { type: 'artifact.applied'; file: string; bytes: number }

@@ -19,10 +19,12 @@ running steps in isolated git worktrees, Windows.
 | Term | Meaning |
 | --- | --- |
 | **Factory** | A saved, reusable workflow: default provider/model, project context settings, an ordered list of steps, optional budget and schedule. Stored one file per factory. |
-| **Step** | One unit of work in a factory. Kinds: `plan`, `generate`, `review`, `refine`, `test`, `document`, `custom` (all model calls, differing only in default prompt and badge), `command` (shell), `loop`, `parallel`. |
+| **Step** | One unit of work in a factory. Kinds: `plan`, `generate`, `review`, `refine`, `test`, `document`, `custom` (all model calls, differing only in default prompt and badge), `command` (shell), `device` (emulator or simulator actions), `pull-request`, `loop`, `parallel`. |
 | **Model step** | A step whose output comes from a provider. Has a prompt template, optional system prompt, optional provider/model override. |
 | **Command step** | A step that runs a literal shell command in the project folder. Never templated. Output ends with `exit code: N`. |
 | **Device target** | Optional `target` on a command step: the browser, Android emulator or iOS simulator it runs against. Prepared only after approval; adds only allow-listed environment names, never changes the command. All three have a driver; iOS simulators need macOS. |
+| **Device step** | A step that prepares an Android emulator or iOS simulator and runs the optional actions switched on in it: install, launch, open a link, run UI tests, screenshot. Always in that order, never through a shell on this machine, asks first like a command. Settings: `device`. |
+| **Device action** | One thing a device step does on the device. On when its setting is present; a step with none only gets the device ready. Reported as a `device.action` event. |
 | **Device lease** | A ready device held by a step (`keep: 'step'`) or by the whole run (`keep: 'run'`). One holder per emulator or simulator; only devices Forgeloop started are shut down. |
 | **Loop** | A step containing body steps repeated up to `maxIterations`, stopping early when an output contains `stopWhen`. Does not nest. |
 | **Parallel group** | A step whose child steps run concurrently; outputs are merged under `### title` headings. Does not nest. |

@@ -64,6 +64,7 @@ const api: FactoryApi = {
     resume: (runId) => call('runs.resume', runId),
     search: (query, limit) => call('runs.search', query, limit),
     exportToFile: (runId) => call('runs.exportToFile', runId),
+    screenshot: (runId, name) => call('runs.screenshot', runId, name),
     artifacts: (runId, path) => call('runs.artifacts', runId, path),
     applyArtifact: (runId, artifact) => call('runs.applyArtifact', runId, artifact)
   },

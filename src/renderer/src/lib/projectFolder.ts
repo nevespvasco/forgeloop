@@ -1,8 +1,9 @@
 import type { Factory, Step } from '@shared/domain'
+import { deviceStepNeedsProject } from '@shared/domain-helpers'
 import { flattenSteps, isContainer } from './steps'
 
 /** Why a step is worse off, or fails, without a project folder. */
-export type FolderNeed = 'files' | 'diff' | 'artifacts' | 'command' | 'pull-request'
+export type FolderNeed = 'files' | 'diff' | 'artifacts' | 'command' | 'device' | 'pull-request'
 
 export interface FolderUse {
   stepId: string
@@ -20,6 +21,8 @@ export function stepFolderNeeds(step: Step): FolderNeed[] {
   if (step.disabled || isContainer(step)) return []
   if (step.kind === 'command') return ['command']
   if (step.kind === 'pull-request') return ['pull-request']
+  // A device step only needs the folder for the actions that use project files (install, tests).
+  if (step.kind === 'device') return step.device && deviceStepNeedsProject(step.device) ? ['device'] : []
   const text = `${step.system}\n${step.prompt}`
   const needs: FolderNeed[] = []
   if (FILES.test(text)) needs.push('files')
@@ -49,6 +52,7 @@ const CONSEQUENCE: Record<FolderNeed, string> = {
   diff: '{{diff}} is empty',
   artifacts: 'proposed files cannot be applied',
   command: 'command steps fail',
+  device: 'device steps that install an app or run tests fail',
   'pull-request': 'pull request steps fail'
 }
 
@@ -63,5 +67,5 @@ export function describeMissingFolder(uses: readonly FolderUse[]): string {
 
 /** True when the run cannot succeed without a folder (it stops at a {{files}} or command step), not just runs worse. */
 export function folderBlocksRun(uses: readonly FolderUse[]): boolean {
-  return uses.some((use) => use.needs.includes('files') || use.needs.includes('command') || use.needs.includes('pull-request'))
+  return uses.some((use) => use.needs.includes('files') || use.needs.includes('command') || use.needs.includes('device') || use.needs.includes('pull-request'))
 }

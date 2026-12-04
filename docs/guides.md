@@ -71,14 +71,72 @@ Imported factories always start untrusted, with their schedule off.
 
 ---
 
+## Run your app on an Android emulator or iOS simulator
+
+A **Device** step starts an emulator or simulator and does the usual things you would do on it: install your app, launch
+it, open a link, run your UI tests, take a screenshot. You switch on what you want; there are no commands to write.
+
+1. **Add step → Device.**
+2. Choose **Android** or **iOS**, then pick a device from the list. The list shows the emulators and simulators already on
+   this computer, and whether each is running. (Create them in Android Studio's Device Manager or in Xcode under
+   *Window → Devices and Simulators*; Forgeloop does not create them.)
+3. Under **What should it do?** switch on the actions you want. **Every one is off until you switch it on**, and a step
+   with none just gets the device ready for the steps after it.
+
+| Action | What you fill in | What it does |
+| --- | --- | --- |
+| **Install an app** | The `.apk` (Android) or `.app` folder (iOS), as a path inside the project. *Uninstall first* and *Start with no saved data* are optional. | `adb install -r -t` / `simctl install`. An earlier step (a command running `./gradlew assembleDebug`) can build the file first. |
+| **Launch the app** | The package name (Android) or bundle id (iOS). On Android a screen (activity) is optional. | Starts the app. |
+| **Open a link** | A web link or a deep link such as `myapp://home`. | Opens it on the device. |
+| **Run UI tests** | Android: the Gradle module (`app`) and task (`connectedDebugAndroidTest`). iOS: the `.xcworkspace` or `.xcodeproj`, the scheme and optionally a test plan. | `./gradlew :app:connectedDebugAndroidTest` or `xcodebuild test`, pointed at this device only. Turn on *Failing tests do not stop the run* for a test → fix loop. |
+| **Take a screenshot** | How long to wait first (3 seconds when you switch it on, 0 for right away). | Waits, so a just-launched app is past its splash screen, then saves a picture with the run, also when something failed. You see it in the run view. |
+
+The actions always run in this order: uninstall, install, clear data, launch, open the link, run tests, screenshot.
+If one fails, the rest are skipped, except the screenshot.
+
+**Show the emulator window** (Android) is off by default: it runs in the background and still takes screenshots.
+**Keep it for the rest of the run** (on by default) lets later steps and loops reuse the device instead of starting it
+again. A later Device step, or a command step, that picks the same emulator or simulator gets the one that is already up.
+Under **Advanced** you can change the start-up time limit and ask for a cold boot.
+
+### What you need
+
+* **Android:** Android Studio (or the SDK command-line tools with the emulator) and an Android Virtual Device. Set
+  `ANDROID_HOME` if the SDK is not in the default folder. Tests need a Gradle wrapper (`gradlew`) in the project's root folder.
+* **iOS:** a Mac with Xcode, an iOS simulator runtime and a simulator. Build the app into the project folder (for example
+  `xcodebuild … -derivedDataPath build`) so the `.app` can be installed.
+* A project folder is needed for installs and tests (Context tab). **Settings → Setup** shows what this computer has.
+
+The step stores the device's *name* (not an id), so a flow file saved into the project works on a teammate's computer, which
+picks its own emulator or simulator with that name.
+
+### Safety
+
+* A Device step **asks before it runs**, unless the factory trusts commands, because it installs and runs your project's
+  code. The approval lists what it will do in plain words. Imported factories never trust commands, so an imported Device
+  step always asks.
+* Nothing you type becomes shell text on this computer. Each action is a fixed program (`adb`, `xcrun`, Gradle) with your
+  values as separate arguments, and values are checked before the approval (nothing can start with `-`, links have no
+  spaces or quotes, files must be inside the project and end in `.apk`, `.app`, `.xcworkspace` or `.xcodeproj`).
+* The device is started **only after you approve**, and only after Forgeloop found the app and test files, so a missing build
+  does not cost a start. Forgeloop only stops devices it started.
+* The run records each action (`device.action`) and the screenshots stay in the run's folder; deleting the run deletes them.
+
+Details: [ADR-0036](adr/0036-device-steps-for-emulators-and-simulators.md).
+
+---
+
 ## Run tests on a browser or device
 
 A command step can name a **device target**: the device its command runs against. Forgeloop gets the device ready, runs
 your command, and cleans up afterwards. The command text stays exactly what you wrote and approved.
 
-> [!NOTE]
-> **Early feature.** **Browser**, **Android emulator** and **iOS simulator** targets work today. There is no editor for
-> targets yet: add one to a workflow file (see below).
+> [!TIP]
+> For Android and iOS, a [Device step](#run-your-app-on-an-android-emulator-or-ios-simulator) installs, launches, tests and
+> takes screenshots without any commands. Use a command step with a target for browsers or your own tooling.
+
+In the step editor, **Run on** lets you pick the browser, emulator or simulator. The workflow-file form below is the same
+data, for teams that edit flow files by hand.
 
 ### Targets
 
@@ -94,7 +152,7 @@ Every target also takes:
   boots it once. `step` releases it right after the step. Browsers are started fresh by your test runner every time.
 * `bootTimeoutSec`: how long the device may take to get ready (default 240). The command's own timeout starts after that.
 
-### Add a target to a step
+### Add a target in a workflow file
 
 1. Save the factory into the project (Design tab → **Save into project**). This writes `.factory/flows/<name>.flow.json`.
 2. Add a `target` to the command step:

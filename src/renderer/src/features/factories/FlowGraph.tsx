@@ -21,11 +21,13 @@ const KIND_CLASS: Record<StepKind, string> = {
   loop: 'info',
   command: 'command',
   parallel: 'info',
-  'pull-request': 'success'
+  'pull-request': 'success',
+  device: 'command'
 }
 
 const ICON_PATHS: Partial<Record<StepKind, string>> = {
   command: 'm7 9 3 3-3 3M13 15h4',
+  device: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
   'pull-request': 'M7 4v16M17 20V10a4 4 0 0 0-4-4h-3M13 3l-3 3 3 3',
   generate: 'M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8L11 3z',
   plan: 'M8 6h12M8 12h12M8 18h12M4 6v.01M4 12v.01M4 18v.01',

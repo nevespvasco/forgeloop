@@ -77,7 +77,8 @@ describe('device target schema', () => {
   it('describes targets for the UI and knows iOS needs macOS', () => {
     expect(describeTarget(parse({ kind: 'browser', browser: 'webkit', headless: false }))).toBe('WebKit (headed)')
     expect(describeTarget(android())).toBe('Android emulator Pixel_8 (headless)')
-    expect(describeTarget(parse({ kind: 'ios', device: 'iPhone 16', runtime: 'iOS-18-2' }))).toBe('iOS simulator iPhone 16 (iOS-18-2)')
+    expect(describeTarget(parse({ kind: 'ios', device: 'iPhone 16', runtime: 'iOS-18-2' }))).toBe('iOS simulator iPhone 16 (iOS 18.2)')
+    expect(describeTarget(parse({ kind: 'ios', device: 'iPhone 16', runtime: '17.5' }))).toBe('iOS simulator iPhone 16 (iOS 17.5)')
     expect(targetAvailableOn('ios', 'linux')).toBe(false)
     expect(targetAvailableOn('ios', 'darwin')).toBe(true)
     expect(targetAvailableOn('android', 'linux')).toBe(true)

@@ -241,6 +241,37 @@ the command text; a model step with a target fails the run.
   down only what it booted. Tools run through `execFile`/`spawn` (`core/devices/tools.ts`), never a shell.
   `devices.list()` reports each device with `available` and a `reason`.
 
+### 5e. Device steps
+
+A `device` step (`Step.device`, `DeviceStepConfigSchema`; [ADR-0036](adr/0036-device-steps-for-emulators-and-simulators.md)) prepares
+an Android emulator or iOS simulator and runs the optional actions switched on in it. An action is on when its setting is
+present, so a new step has none and only gets the device ready.
+
+* **Checks before the gate.** `checkDeviceStep` (`core/devices/device-step.ts`) fails a half-filled step in `runLeaf`, before
+  any approval: no device, a device of the other platform, or the first problem `deviceConfigIssues` (`shared/domain-helpers.ts`)
+  finds. The schema only caps the length of the free-text fields so a draft saves; `deviceConfigIssues` is where the strict
+  patterns live (`APP_ID_PATTERN`, `ACTIVITY_PATTERN`, `GRADLE_*`, `XCODE_NAME_PATTERN`, `DEVICE_URL_PATTERN`, project-relative
+  paths with the right extension), shared with the editor.
+* **Order.** Gate (a device step asks like a command unless `trustCommands`), then `resolveDevicePaths` (the app, the Gradle
+  wrapper, the Xcode project, through `resolveProjectPath` in `core/project-files.ts`: realpath inside the root, no symbolic
+  links), then `host.devices.acquire`, then `runDeviceActions`, then release in a `finally` (a no-op for `keep: 'run'`).
+  A device that does not start fails the step even with `allowFailure`.
+* **Actions.** `DeviceActions` (`core/devices/types.ts`) is handed out with the lease: the Android driver binds `adb -s <serial>`
+  and the iOS driver `xcrun simctl <verb> <udid>`, so one device is touched and every value is its own `execFile` argument.
+  The only text a shell parses is the one `adb shell` hands the phone; those values are validated again and wrapped by
+  `quoteForDeviceShell`. Fixed order: uninstall, install, clear data, launch, open link, tests, screenshot
+  (`deviceActionsOf`). The screenshot first waits `screenshotDelaySec` (cancellable). The first failure stops the rest except the screenshot; an uninstall that finds nothing is not a failure.
+* **Tests** run through the same `host.runCommand` with `argv` (`core/exec.ts`: the program and arguments are spawned
+  directly instead of `sh -c`), with the lease environment (`ANDROID_SERIAL`, `SIMULATOR_UDID`). `deviceTestArgv` builds
+  `./gradlew :<module>:<task>` or `xcrun xcodebuild test … -destination id=<udid>`; `describeDeviceTest` gives the text the
+  approval and the log show. `allowFailure` covers only the tests; `timeoutSec` defaults to 1 200 s for them.
+* **Record.** `device.ready`, then one `device.action` per action (`StepRun.deviceActions`), the output (one line per action,
+  the tests' output, `exit code: N`) and `StepRun.screenshots`. A screenshot is a PNG kept by `RunStore.saveScreenshot` in
+  `runs/<id>/screenshots/` (signature and 20 MB checked, atomic write) and read back by `runs.screenshot` as a `data:` URL.
+* **Editor.** `features/factories/DeviceFields.tsx` (the step) and `CommandTarget.tsx` (the command step's *Run on*) read
+  `devices.list()` through `state/devices.ts`. A target is stored by name (`DeviceInfo.name`, and `runtime` for iOS), built by
+  `lib/deviceStep.ts`. The run view's `DeviceOutput.tsx` shows the device, the actions and the screenshots.
+
 ## 6. Providers
 
 ```ts

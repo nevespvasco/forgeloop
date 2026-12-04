@@ -118,6 +118,13 @@ export function reduceRunEvent(live: LiveRun | undefined, event: RunEvent): Live
       return { run: { ...run, stepRuns: upsertStep(run.stepRuns, { ...existing, device: event.device }) }, gates }
     }
 
+    case 'device.action': {
+      const existing = run.stepRuns.find((s) => s.path === event.path)
+      if (!existing) return live
+      const { type: _type, seq: _seq, ts: _ts, runId: _runId, path: _path, ...result } = event
+      return { run: { ...run, stepRuns: upsertStep(run.stepRuns, { ...existing, deviceActions: [...(existing.deviceActions ?? []), result] }) }, gates }
+    }
+
     case 'device.released':
     case 'memory.saved':
     case 'skill.used':

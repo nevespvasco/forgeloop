@@ -6,8 +6,9 @@ import { describeTarget } from '@shared/domain-helpers'
 import { AppError } from '../errors'
 import { commandEnv } from '../exec'
 import { findExecutable } from '../providers/executable'
-import { isExecutable, runTool, tail } from './tools'
-import type { DeviceDriver, DriverContext, DriverLease } from './types'
+import { ACTIVITY_PATTERN, APP_ID_PATTERN, DEVICE_URL_PATTERN } from '@shared/domain-helpers'
+import { isExecutable, isPng, quoteForDeviceShell, runTool, runToolBuffer, tail } from './tools'
+import type { ActionOutcome, DeviceActions, DeviceDriver, DriverContext, DriverLease } from './types'
 
 type AndroidTarget = Extract<DeviceTarget, { kind: 'android' }>
 
@@ -151,6 +152,62 @@ export function createAndroidDriver(options: AndroidDriverOptions = {}): DeviceD
     }
   }
 
+  /** The Device step's actions on one emulator: every call is `adb -s <serial> …`, so no other device is ever touched. */
+  const actionsFor = (tools: AndroidTools, serial: string): DeviceActions => {
+    const adb = tools.adb as string
+    const run = (args: string[], signal: AbortSignal, timeoutMs: number) => runTool(adb, ['-s', serial, ...args], toolEnv(tools), signal, timeoutMs)
+    /** `adb` often exits 0 and says "Failure" or "Error:" in its output, so the words decide as much as the exit code. */
+    const judge = (result: { ok: boolean; stdout: string; stderr: string }, signal: AbortSignal, success?: RegExp): ActionOutcome => {
+      // The line that says what went wrong first ("Error: Activity not started, unable to resolve Intent"), not the
+      // "Starting: Intent { … }" that adb prints before it.
+      const all = `${result.stdout}\n${result.stderr}`
+      const problem = all.split('\n').map((l) => l.trim()).filter((l) => /\b(Failure|Error|Exception)\b/.test(l))
+      const said = problem.length > 0 ? problem.slice(0, 4).join('\n') : tail(all, 4)
+      if (signal.aborted) return { ok: false, detail: 'Cancelled' }
+      const failedWords = /\b(Failure|Exception)\b|\bError:/.test(result.stdout) || /\bFailure\b|\bError:/.test(result.stderr)
+      const ok = result.ok && !failedWords && (!success || success.test(result.stdout))
+      return ok ? { ok: true } : { ok: false, ...(said ? { detail: said } : {}) }
+    }
+    const checkApp = (appId: string) => {
+      if (!APP_ID_PATTERN.test(appId)) throw new AppError(`"${appId}" is not a valid app id.`, 'invalid')
+    }
+    return {
+      async uninstall(appId, signal) {
+        checkApp(appId)
+        return judge(await run(['uninstall', appId], signal, 60_000), signal, /Success/)
+      },
+      async install(file, signal) {
+        // `-r` replaces an installed copy and keeps its data; `-t` also allows test-only builds.
+        return judge(await run(['install', '-r', '-t', file], signal, 300_000), signal, /Success/)
+      },
+      async clearData(appId, signal) {
+        checkApp(appId)
+        return judge(await run(['shell', 'pm', 'clear', quoteForDeviceShell(appId)], signal, 30_000), signal, /Success/)
+      },
+      async launch(appId, activity, signal) {
+        checkApp(appId)
+        if (activity !== undefined) {
+          if (!ACTIVITY_PATTERN.test(activity)) throw new AppError(`"${activity}" is not a valid activity name.`, 'invalid')
+          // `Main` means `.Main` in the app's own package; a dotted name is taken as written.
+          const name = activity.includes('.') ? activity : `.${activity}`
+          return judge(await run(['shell', 'am', 'start', '-W', '-n', quoteForDeviceShell(`${appId}/${name}`)], signal, 60_000), signal)
+        }
+        const result = await run(['shell', 'monkey', '-p', quoteForDeviceShell(appId), '-c', 'android.intent.category.LAUNCHER', '1'], signal, 60_000)
+        if (/No activities found|monkey aborted/i.test(result.stdout + result.stderr)) return { ok: false, detail: `${appId} has no launcher activity. Name one to launch.` }
+        return judge(result, signal)
+      },
+      async openUrl(url, signal) {
+        if (!DEVICE_URL_PATTERN.test(url)) throw new AppError('That link is not valid.', 'invalid')
+        return judge(await run(['shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', quoteForDeviceShell(url)], signal, 30_000), signal)
+      },
+      async screenshot(signal) {
+        const shot = await runToolBuffer(adb, ['-s', serial, 'exec-out', 'screencap', '-p'], toolEnv(tools), signal, 30_000)
+        if (!shot.ok || !isPng(shot.stdout)) return { ok: false, detail: signal.aborted ? 'Cancelled' : (tail(shot.stderr, 3) || 'The emulator did not return a picture.') }
+        return { ok: true, png: shot.stdout }
+      }
+    }
+  }
+
   return {
     kind: 'android',
 
@@ -163,7 +220,7 @@ export function createAndroidDriver(options: AndroidDriverOptions = {}): DeviceD
       const avds = await listAvds(tools)
       if (avds.length === 0) return row('There are no Android Virtual Devices yet. Create one in Android Studio’s Device Manager.')
       const { byAvd } = await scan(tools)
-      return avds.map((avd) => ({ kind: 'android' as const, id: `android:${avd}`, label: avd, state: byAvd.has(avd) ? ('running' as const) : ('stopped' as const), available: true }))
+      return avds.map((avd) => ({ kind: 'android' as const, id: `android:${avd}`, label: avd, name: avd, state: byAvd.has(avd) ? ('running' as const) : ('stopped' as const), available: true }))
     },
 
     async acquire(target: DeviceTarget, context: DriverContext): Promise<DriverLease> {
@@ -255,6 +312,7 @@ export function createAndroidDriver(options: AndroidDriverOptions = {}): DeviceD
         device: { kind: 'android', id: `android:${avd}`, label: describeTarget(android), bootedByForgeloop: owned !== undefined },
         env: leaseEnv,
         pathDirs,
+        actions: actionsFor(tools, ownedSerial),
         release: async () => {
           if (!owned) return { shutDown: false } // it was running before Forgeloop came; leave it as it was
           await stop(tools, ownedSerial, owned, ownedExit)

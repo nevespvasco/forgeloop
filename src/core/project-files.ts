@@ -51,3 +51,25 @@ export async function readProjectFile(projectPath: string, file: string): Promis
     await handle.close()
   }
 }
+
+/**
+ * Resolve a project-relative path to the real path of an existing file or folder, for something a tool will be handed
+ * (the app to install, the Xcode project). Same confinement as `readProjectFile`: a plain relative path, the parent's
+ * `realpath` inside the project root, and a symbolic link at the path itself is refused.
+ */
+export async function resolveProjectPath(projectPath: string, file: string, kind: 'file' | 'directory'): Promise<string> {
+  if (!isSafeRelativePath(file)) throw new AppError(`Refusing unsafe path "${file}".`, 'invalid')
+  const root = await realpath(projectPath).catch(() => {
+    throw new AppError(`Project folder not found: ${projectPath}`, 'not-found')
+  })
+  const target = join(root, ...file.split('/'))
+  const parent = await realpath(dirname(target)).catch(() => null)
+  if (!parent) throw new AppError(`${file} does not exist in the project folder. Build it first (an earlier step can).`, 'not-found')
+  if (parent !== root && !parent.startsWith(root + sep)) throw new AppError('Refusing to use a path outside the project folder.', 'invalid')
+  const real = join(parent, basename(target))
+  const info = await lstat(real).catch(() => null)
+  if (!info) throw new AppError(`${file} does not exist in the project folder. Build it first (an earlier step can).`, 'not-found')
+  if (info.isSymbolicLink()) throw new AppError(`${file} is a symbolic link, which is not followed.`, 'invalid')
+  if (kind === 'file' ? !info.isFile() : !info.isDirectory()) throw new AppError(`${file} is not a ${kind === 'file' ? 'file' : 'folder'}.`, 'invalid')
+  return real
+}

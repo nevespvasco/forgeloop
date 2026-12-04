@@ -142,7 +142,7 @@ export function RunTab({ factory, runId, onProjectPath }: Props) {
     }
     const uses = missingFolderUses(factory)
     if (folderBlocksRun(uses)) {
-      const stop = uses.find((use) => use.needs.includes('files') || use.needs.includes('command') || use.needs.includes('pull-request'))
+      const stop = uses.find((use) => use.needs.includes('files') || use.needs.includes('command') || use.needs.includes('device') || use.needs.includes('pull-request'))
       const ok = await confirm({
         title: 'Run without a project folder?',
         message: `This factory has no project folder, so the run will stop when it reaches “${stop?.title ?? 'a step that needs it'}”. Choose a folder first, or run anyway.`,

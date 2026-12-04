@@ -70,6 +70,12 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
 * **Commands**: command steps run the literal text, never templated; they pause for approval unless the factory has
   `trustCommands`; imports always reset `trustCommands` and `schedule.enabled`; the child gets an allow-listed
   environment ([ADR-0010](docs/adr/0010-command-steps-approval-and-trust.md)).
+* **Device steps** ([ADR-0036](docs/adr/0036-device-steps-for-emulators-and-simulators.md)): no value a user or a file typed is ever shell
+  text on this machine. Actions are fixed programs with separate arguments (`DeviceActions` in `core/devices/android.ts` and
+  `ios.ts`; tests through `runCommand`'s `argv`); the only shell is `adb shell` on the phone, fed through `quoteForDeviceShell`.
+  Free-text fields are length-capped in the schema so a draft saves, and checked strictly by `deviceConfigIssues` before the
+  approval and again in the drivers, so keep both in step when you add an action. A device step asks like a command, and
+  project files are found with `resolveProjectPath` before anything boots.
 * **Files**: everything that touches the user's project goes through `core/artifacts.ts`,
   `core/project-files.ts` or `core/context/project-context.ts` (relative-path check, realpath-inside-root,
   no symlink following, size caps). Applying an artifact re-derives its content from the stored run and ignores

@@ -1266,3 +1266,62 @@
 .pull-summary code {
   overflow-wrap: anywhere;
 }
+
+/* Device step editor (ADR-0036) */
+.device-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.device-picker {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.device-picker .select {
+  flex: 1;
+  min-width: 0;
+}
+.device-advanced > summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  margin-bottom: var(--space-2);
+}
+.device-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.device-actions__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.device-action {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+}
+.device-action--on {
+  border-color: var(--border-strong);
+}
+.device-action__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+.device-summary {
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--border-strong);
+}
+.device-summary ol {
+  margin: var(--space-1) 0 0;
+  padding-left: 1.25rem;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}

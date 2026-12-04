@@ -1,6 +1,6 @@
 # ADR-0035: Device targets for command steps: structured, approved first, one holder per device
 
-* Status: Proposed
+* Status: Proposed (a dedicated device step, with built-in actions, was added later in [ADR-0036](0036-device-steps-for-emulators-and-simulators.md); this ADR still governs command-step targets and the lease)
 * Date: 2026-12-03
 
 ## Context

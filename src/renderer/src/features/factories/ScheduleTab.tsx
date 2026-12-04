@@ -7,7 +7,7 @@ import { Link } from '@/components/Link'
 import { formatDateTime, formatRelative } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { describeSchedule, MAX_INTERVAL_MINUTES, MIN_INTERVAL_MINUTES, validateSchedule } from '@/lib/schedule'
-import { countCommandSteps } from '@/lib/steps'
+import { countCommandSteps, countDeviceSteps } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import type { FactoryDraft } from './useFactoryDraft'
 
@@ -70,7 +70,7 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
 
   if (!factory) return null
   const info = infos.data?.find((i) => i.factoryId === factory.id)
-  const commands = countCommandSteps(factory.steps)
+  const commands = countCommandSteps(factory.steps) + countDeviceSteps(factory.steps)
   const set = (patch: Partial<Form>): void => setForm((f) => ({ ...f, ...patch }))
   const everyError = form.kind === 'interval' ? built.problems.everyMinutes : undefined
   const atError = form.kind === 'daily' ? built.problems.at : undefined
@@ -83,7 +83,7 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
           <div className="callout callout--info" role="note">
             <Icon name="info" size={16} />
             <div className="callout__body">
-              Runs only while Forgeloop is open; command steps still need trusted commands or wait for approval.
+              Runs only while Forgeloop is open; command and device steps still need trusted commands or wait for approval.
             </div>
           </div>
 
@@ -99,7 +99,7 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
             <div className="callout callout--warning" role="status">
               <Icon name="terminal" size={16} />
               <div className="callout__body">
-                This factory has {commands} command step{commands === 1 ? '' : 's'} and does not trust commands, so a scheduled run will pause at the first one until you approve it.
+                This factory has {commands} command or device step{commands === 1 ? '' : 's'} and does not trust commands, so a scheduled run will pause at the first one until you approve it.
               </div>
             </div>
           ) : null}

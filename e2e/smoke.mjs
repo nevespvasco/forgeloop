@@ -272,6 +272,28 @@ try {
   await api('factories.delete', onBrowser.id) // the sidebar lists only the most recent factories; later UI steps look for older ones
   log('command step ran on a browser target')
 
+  // 6c3. A device step (ADR-0036): half-filled or pointed at an emulator this machine does not have, it fails clearly and
+  // boots nothing; the screenshot bridge refuses names that are not plain PNG names. (Real emulators are not part of this test.)
+  const noDevice = await saveFactory('E2E device step', [{ ...llm('d', ''), title: 'On device', kind: 'device', device: { platform: 'android', screenshot: false } }], { trustCommands: true })
+  const { runId: noDeviceRun } = await api('runs.start', { factoryId: noDevice.id, input: 'x' })
+  const noDeviceDone = await finish(noDeviceRun)
+  if (noDeviceDone.status !== 'failed' || noDeviceDone.error !== 'Choose an emulator or simulator for "On device".') throw new Error(`device step without a device: ${noDeviceDone.status} ${noDeviceDone.error}`)
+  const missingAvd = await saveFactory(
+    'E2E device step missing',
+    [{ ...llm('d', ''), title: 'On device', kind: 'device', device: { platform: 'android', screenshot: false, target: { kind: 'android', avd: 'No_Such_AVD_For_E2E', headless: true, coldBoot: false, bootTimeoutSec: 30, keep: 'run' } } }],
+    { trustCommands: true }
+  )
+  const { runId: missingRun } = await api('runs.start', { factoryId: missingAvd.id, input: 'x' })
+  const missingDone = await finish(missingRun)
+  if (missingDone.status !== 'failed' || !String(missingDone.error).startsWith('Could not prepare Android emulator No_Such_AVD_For_E2E')) throw new Error(`device step with a missing AVD: ${missingDone.status} ${missingDone.error}`)
+  if (missingDone.stepRuns[0]?.device) throw new Error('a device that never started must not be recorded on the step')
+  if ((await api('runs.screenshot', missingRun, 'nothing-1.png')) !== null) throw new Error('a screenshot that was never taken must read as null')
+  const badName = await api('runs.screenshot', missingRun, '../run.json').then(() => 'accepted', (e) => String(e))
+  if (badName === 'accepted') throw new Error('runs.screenshot accepted a path')
+  await api('factories.delete', noDevice.id)
+  await api('factories.delete', missingAvd.id)
+  log('device step fails clearly without a device, and the screenshot bridge refuses paths')
+
   // 6d. A trusted factory runs the command unattended; a failing command fails the run, and resume reuses finished steps.
   const flaky = await saveFactory(
     'E2E resume',

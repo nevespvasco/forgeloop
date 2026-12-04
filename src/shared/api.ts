@@ -177,6 +177,8 @@ export interface FactoryApi {
     /** Full-text search over inputs, prompts and outputs of finished runs. */
     search(query: string, limit?: number): Promise<RunSearchHit[]>
     exportToFile(runId: string): Promise<string | null>
+    /** A screenshot a device step saved with the run, as a `data:image/png` URL; null when it is gone. `name` comes from `StepRun.screenshots`. */
+    screenshot(runId: string, name: string): Promise<string | null>
     /** Code blocks the model proposed for a file, extracted from a step's output. */
     artifacts(runId: string, path: string): Promise<Artifact[]>
     /** Writes one artifact into the project. Refuses paths that escape the project. */

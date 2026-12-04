@@ -1,5 +1,5 @@
 import { newId } from '@shared/domain-helpers'
-import type { Step, StepKind } from '@shared/domain'
+import type { DeviceStepConfig, Step, StepKind } from '@shared/domain'
 import type { LintContext } from './templateLint'
 
 const FENCE = '```'
@@ -71,6 +71,11 @@ export const KIND_META: Record<StepKind, KindMeta> = {
     // Only used when a model writes the pull request: the first line is the title, the rest the description.
     prompt:
       'Write the pull request for the change below. The first line is the title (under 70 characters, no markdown). Then a blank line and the description: what changed, why, and how it was checked.\n\n## Task\n{{input}}\n\n## Change\n{{previous}}\n\n## Diff\n{{diff}}'
+  },
+  device: {
+    label: 'Device',
+    description: 'Start an Android emulator or iOS simulator, then install, launch, test or take a screenshot (asks first)',
+    prompt: ''
   }
 }
 
@@ -79,7 +84,7 @@ export const CONTAINER_KINDS: readonly StepKind[] = ['loop', 'parallel']
 export const isContainer = (step: Pick<Step, 'kind'>): boolean => step.kind === 'loop' || step.kind === 'parallel'
 
 /** Kinds a leaf step can be switched between in the editor (containers keep their kind). */
-export const LEAF_KINDS: readonly StepKind[] = ['plan', 'generate', 'review', 'refine', 'test', 'document', 'custom', 'command', 'pull-request']
+export const LEAF_KINDS: readonly StepKind[] = ['plan', 'generate', 'review', 'refine', 'test', 'document', 'custom', 'command', 'device', 'pull-request']
 
 export const DEFAULT_COMMAND_TIMEOUT_SEC = 300
 
@@ -118,7 +123,13 @@ export function createStep(kind: StepKind): Step {
   }
   if (kind === 'command') return { ...base, title: 'Run command', command: '' }
   if (kind === 'pull-request') return { ...base, title: 'Open pull request', pullRequest: { writer: 'template', draft: true } }
+  if (kind === 'device') return { ...base, title: 'Run on device', device: newDeviceConfig() }
   return base
+}
+
+/** A device step with nothing chosen and no action on: every action is something the user switches on. */
+export function newDeviceConfig(platform: DeviceStepConfig['platform'] = 'android'): DeviceStepConfig {
+  return { platform, screenshot: false }
 }
 
 /**
@@ -127,11 +138,18 @@ export function createStep(kind: StepKind): Step {
  */
 export function changeLeafKind(step: Step, kind: StepKind): Step {
   if (kind === step.kind) return step
-  const { command: _command, allowFailure: _allow, timeoutSec: _timeout, pullRequest: _pullRequest, ...rest } = step
+  const { command: _command, allowFailure: _allow, timeoutSec: _timeout, pullRequest: _pullRequest, target: _target, device: _device, ...rest } = step
   if (kind === 'command') return { ...rest, kind, command: step.command ?? '' }
+  if (kind === 'device') return { ...rest, kind, device: step.device ?? newDeviceConfig() }
   if (kind === 'pull-request') return { ...rest, kind, pullRequest: step.pullRequest ?? { writer: 'template', draft: true } }
-  const prompt = step.kind === 'command' && rest.prompt.trim() === '' ? KIND_META[kind].prompt : rest.prompt
+  const prompt = (step.kind === 'command' || step.kind === 'device') && rest.prompt.trim() === '' ? KIND_META[kind].prompt : rest.prompt
   return { ...rest, kind, prompt }
+}
+
+/** The step without one optional setting (so a switched-off setting leaves no trace in the file). */
+export function withoutKey<K extends keyof Step>(step: Step, key: K): Step {
+  const { [key]: _removed, ...rest } = step
+  return rest as Step
 }
 
 /** Deep copy with fresh ids, so a duplicate never collides with the original in `steps.<id>.output`. */
@@ -172,7 +190,7 @@ export function flattenSteps(steps: readonly Step[]): FlatStep[] {
 /** Number of steps that call a model (containers and command steps do not). */
 export function countLeafSteps(steps: readonly Step[]): number {
   return steps.reduce(
-    (total, step) => total + (isContainer(step) ? countLeafSteps(step.steps ?? []) : step.kind === 'command' ? 0 : 1),
+    (total, step) => total + (isContainer(step) ? countLeafSteps(step.steps ?? []) : step.kind === 'command' || step.kind === 'device' ? 0 : 1),
     0
   )
 }
@@ -180,6 +198,11 @@ export function countLeafSteps(steps: readonly Step[]): number {
 /** Number of command steps (they need a project folder). */
 export function countCommandSteps(steps: readonly Step[]): number {
   return flattenSteps(steps).filter((f) => f.step.kind === 'command').length
+}
+
+/** Number of device steps. Like commands they run the project's code, so they ask first and need a folder for installs and tests. */
+export function countDeviceSteps(steps: readonly Step[]): number {
+  return flattenSteps(steps).filter((f) => f.step.kind === 'device').length
 }
 
 /** Steps that run before `stepId` whose output it may read. Siblings of a parallel group run at the same time, so they are excluded. */

@@ -6,10 +6,13 @@ import {
   type ApprovalCommand,
   type CommandAccess,
   type Condition,
+  type DeviceActionName,
+  type DeviceStepConfig,
   type DeviceTarget,
   type DeviceUse,
   type Factory,
   type KindModels,
+  type MobileTarget,
   type ModelSourceInfo,
   type Price,
   type PullRequestOutcome,
@@ -23,11 +26,12 @@ import {
   type WorkOrigin
 } from '@shared/domain'
 import type { ApprovalDecision } from '@shared/api'
-import { describeTarget } from '@shared/domain-helpers'
+import { deviceStepNeedsProject, describeDeviceStep, describeTarget } from '@shared/domain-helpers'
 import { renderTemplate } from '@shared/template'
 import { splitTitleAndBody } from '@shared/workspace-helpers'
 import type { ResolvedSkill, SkillSource } from '@shared/skills'
 import { AppError, errorMessage, isAbort } from '../errors'
+import { checkDeviceStep, resolveDevicePaths, runDeviceActions } from '../devices/device-step'
 import type { DeviceHandle } from '../devices/types'
 import type { CommandRequest, CommandResult } from '../exec'
 import type { ModelProvider, PermissionAnswer, PermissionAsk } from '../providers/types'
@@ -69,6 +73,7 @@ export type EngineEvent =
   | { type: 'approval.requested'; path: string; gate: 'before' | 'after' | 'command'; step: StepRun }
   | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean; command?: ApprovalCommand }
   | { type: 'device.ready'; path: string; device: DeviceUse }
+  | { type: 'device.action'; path: string; action: DeviceActionName; ok: boolean; ms: number; detail?: string }
   | { type: 'memory.saved'; entryId: string; path: string }
   | { type: 'skill.used'; path: string; name: string; source: SkillSource; sha256: string; files: number; truncated: boolean; trusted: boolean }
   | { type: 'git.committed'; sha: string; files: string[]; message: string }
@@ -111,6 +116,8 @@ export interface EngineHost {
    * a step that has a target then fails with a clear message. Called only after the step's approval.
    */
   devices?: { acquire(target: DeviceTarget, signal: AbortSignal): Promise<DeviceHandle> }
+  /** Keeps a screenshot a Device step took with the run (ADR-0036). Optional; without it the screenshot action reports that it cannot. */
+  screenshots?: { save(runId: string, name: string, png: Buffer): Promise<void> }
   emit(event: EngineEvent): void | Promise<void>
 }
 
@@ -143,6 +150,8 @@ const OUTPUT_TRUNCATED_NOTE = '\n\n[Output truncated: the model produced more th
 
 const FEEDBACK_SUFFIX = '\n\nReviewer feedback on the previous attempt:\n{{feedback}}\n\nPrevious attempt:\n{{rejected}}'
 const DEFAULT_COMMAND_TIMEOUT_SEC = 300
+/** UI tests on an emulator take far longer than a unit test: a device step's tests get this long unless the step says otherwise. */
+const DEFAULT_DEVICE_TEST_TIMEOUT_SEC = 1200
 
 class Stop extends Error {
   constructor(
@@ -408,8 +417,9 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     checkBudget()
     const isCommand = step.kind === 'command'
     const isPr = step.kind === 'pull-request'
+    const isDevice = step.kind === 'device'
     // A pull-request step either renders its text from templates or has a model write it (ADR-0033).
-    const usesModel = !isCommand && (!isPr || step.pullRequest?.writer === 'model')
+    const usesModel = !isCommand && !isDevice && (!isPr || step.pullRequest?.writer === 'model')
     const stepRun: StepRun = {
       path,
       stepId: step.id,
@@ -437,6 +447,16 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
         stepRun.prompt = command
       }
       if (isPr && !host.pullRequests) throw new Stop('failed', 'This build cannot open pull requests.')
+      if (isDevice) {
+        // Half-filled steps fail now, before any approval is asked and before anything boots.
+        const problem = checkDeviceStep(step.title, step.device)
+        if (problem) throw new Stop('failed', problem)
+        if (!host.devices) throw new Stop('failed', 'This build cannot run steps on an emulator or simulator.')
+        if (step.device && deviceStepNeedsProject(step.device) && !factory.context.projectPath) {
+          throw new Stop('failed', 'This device step installs an app or runs tests, so it needs a project folder. Choose one on the Context tab.')
+        }
+        stepRun.prompt = describeDeviceStep(step.device as DeviceStepConfig).join('\n')
+      }
 
       /** Render prompt + system for the current attempt (files/memory/diff are computed lazily and cached). */
       const render = async (): Promise<string> => {
@@ -506,7 +526,8 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
 
       // Shell commands always need a human yes, unless the factory is explicitly trusted.
       // A skill whose exact content is not trusted yet also waits for a human, like an untrusted command.
-      const gateBefore = step.gate === 'before' || (isCommand && factory.trustCommands !== true) || skills.some((k) => !k.trusted)
+      // A device step installs and runs the project's own code, so it asks like a command does.
+      const gateBefore = step.gate === 'before' || ((isCommand || isDevice) && factory.trustCommands !== true) || skills.some((k) => !k.trusted)
       if (gateBefore) await gate(stepRun, 'before', ctx)
       for (const skill of skills)
         await emit({ type: 'skill.used', path, name: skill.name, source: skill.source, sha256: skill.sha256, files: skill.fileCount, truncated: skill.truncated, trusted: skill.trusted })
@@ -522,6 +543,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
         }
 
         if (isCommand) await produceCommand(step, stepRun, command as string, ctx)
+        else if (isDevice) await produceDevice(step, stepRun, ctx)
         else if (isPr) await producePullRequest(step, stepRun, usesModel ? (resolved as ResolvedProvider) : undefined, system, previous, iteration, ctx)
         else await produceText(stepRun, resolved as ResolvedProvider, system, ctx)
 
@@ -761,6 +783,88 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     stepRun.exitCode = result.exitCode
     if (!step.allowFailure && (result.timedOut || result.exitCode !== 0))
       throw new Stop('failed', result.timedOut ? `Command timed out after ${timeoutSec}s` : `Command exited with code ${result.exitCode ?? 'none (terminated)'}`)
+  }
+
+  /**
+   * A device step: prepare the emulator or simulator, then run the actions the user switched on (ADR-0036). Like a command it
+   * runs only after the approval; the project files it needs are found before the device boots.
+   */
+  const produceDevice = async (step: Step, stepRun: StepRun, ctx: Ctx): Promise<void> => {
+    const config = step.device as DeviceStepConfig
+    const target = config.target as MobileTarget
+    const timeoutSec = step.timeoutSec ?? DEFAULT_DEVICE_TEST_TIMEOUT_SEC
+    stepRun.output = ''
+    stepRun.exitCode = undefined
+    stepRun.deviceActions = []
+    stepRun.screenshots = []
+
+    let deltas: Promise<void> = Promise.resolve()
+    const write = (text: string) => {
+      stepRun.output += text
+      deltas = deltas.then(() => emit({ type: 'step.delta', path: stepRun.path, text }))
+      deltas.catch(() => undefined) // surfaced when awaited below
+    }
+
+    let paths
+    try {
+      paths = await resolveDevicePaths(config, factory.context.projectPath)
+    } catch (error) {
+      throw new Stop('failed', errorMessage(error))
+    }
+
+    let device: DeviceHandle
+    try {
+      device = await (host.devices as NonNullable<EngineHost['devices']>).acquire(target, ctx.signal)
+    } catch (error) {
+      if (ctx.signal.aborted || isAbort(error)) throw cancelStop(ctx)
+      throw new Stop('failed', `Could not prepare ${describeTarget(target)}: ${errorMessage(error)}`)
+    }
+    stepRun.device = device.device
+    await emit({ type: 'device.ready', path: stepRun.path, device: device.device })
+    write(`device: ${device.device.label} (${device.device.reused ? 'already prepared by an earlier step' : device.device.bootedByForgeloop ? `started in ${(device.device.bootMs / 1000).toFixed(1)}s` : 'was already running'})\n`)
+
+    const cwd = factory.context.projectPath
+    let outcome
+    try {
+      outcome = await runDeviceActions({
+        config,
+        device,
+        paths,
+        signal: ctx.signal,
+        allowFailure: step.allowFailure === true,
+        testTimeoutSec: timeoutSec,
+        runTests: (display, argv, onData) =>
+          host.runCommand(display, { cwd: cwd as string, timeoutMs: timeoutSec * 1000, signal: ctx.signal, onData, argv, extraEnv: device.env, extraPath: device.pathDirs }),
+        saveScreenshot: async (png) => {
+          if (!host.screenshots) return undefined
+          const taken = (stepRun.screenshots ?? []).length + 1
+          const name = `${stepRun.path.replace(/[^\w-]+/g, '_').replace(/^_+/, '') || 'step'}-${taken}.png`
+          await host.screenshots.save(run.id, name, png)
+          const ref = { name, bytes: png.length }
+          stepRun.screenshots = [...(stepRun.screenshots ?? []), ref]
+          return ref
+        },
+        record: async (result) => {
+          stepRun.deviceActions = [...(stepRun.deviceActions ?? []), result]
+          await emit({ type: 'device.action', path: stepRun.path, ...result })
+        },
+        write
+      })
+    } catch (error) {
+      if (ctx.signal.aborted || isAbort(error)) throw cancelStop(ctx)
+      throw new Stop('failed', errorMessage(error))
+    } finally {
+      await device.release().catch(() => undefined)
+    }
+    await deltas
+    if (ctx.signal.aborted) throw cancelStop(ctx)
+
+    if (outcome.exitCode !== undefined) {
+      stepRun.exitCode = outcome.exitCode
+      write(`exit code: ${outcome.exitCode ?? 'none (terminated)'}\n`)
+      await deltas
+    }
+    if (outcome.failure) throw new Stop('failed', outcome.failure)
   }
 
   /** A loop: its body, in order, up to `maxIterations` times or until `stopWhen` appears. */

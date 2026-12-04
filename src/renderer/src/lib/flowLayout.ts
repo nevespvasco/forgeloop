@@ -1,4 +1,5 @@
 import type { Step, StepKind } from '@shared/domain'
+import { describeTarget } from '@shared/domain-helpers'
 import { describeCondition } from './condition'
 
 /**
@@ -109,7 +110,8 @@ const KIND_LABEL: Record<StepKind, string> = {
   loop: 'Loop',
   command: 'Command',
   parallel: 'Parallel',
-  'pull-request': 'Pull request'
+  'pull-request': 'Pull request',
+  device: 'Device'
 }
 
 interface Block {
@@ -148,7 +150,9 @@ export function layoutFlow(steps: readonly Step[]): FlowLayout {
         ? `$ ${truncateText((step.command ?? '').split('\n')[0] ?? '', 30) || '(no command)'}`
         : step.kind === 'pull-request'
           ? `Pull request · asks first${step.pullRequest?.writer === 'model' ? ' · model writes it' : ''}`
-          : `${KIND_LABEL[step.kind]}${step.gate !== 'none' ? ` · gate ${step.gate}` : ''}`
+          : step.kind === 'device'
+            ? `Device · ${step.device?.target ? truncateText(describeTarget(step.device.target), 24) : 'none chosen'}`
+            : `${KIND_LABEL[step.kind]}${step.gate !== 'none' ? ` · gate ${step.gate}` : ''}`
     return {
       id: `n:${step.id}`,
       stepId: step.id,

@@ -6,6 +6,7 @@ import { Markdown } from '@/components/Markdown'
 import { Segmented } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { exitLabel } from '@/lib/runs'
+import { DeviceOutput } from './DeviceOutput'
 import { PullRequestPlanView } from './PullRequestPlanView'
 import { SendToMenu } from './publish'
 
@@ -14,11 +15,13 @@ type Section = 'output' | 'prompt'
 
 interface Props {
   step: StepRun
+  /** Needed to show a device step's screenshots. */
+  runId?: string
   onSaveToMemory(step: StepRun): void
 }
 
 /** Terminal-style view of a command step: the command, its combined output and how it exited. */
-function TerminalOutput({ step }: { step: StepRun }) {
+export function TerminalOutput({ step, label = 'Terminal output' }: { step: StepRun; label?: string }) {
   const output = useDeferredValue(step.output)
   const live = step.status === 'running'
   const exit = exitLabel(step.exitCode)
@@ -32,7 +35,7 @@ function TerminalOutput({ step }: { step: StepRun }) {
   return (
     <div className="step-output">
       <div className="step-output__bar">
-        <span className="step-output__label"><Icon name="terminal" size={14} /> Terminal output</span>
+        <span className="step-output__label"><Icon name="terminal" size={14} /> {label}</span>
         {exit ? <span className={`exit-chip exit-chip--${exit.tone}`}>{exit.text}</span> : null}
         <span className="spacer" />
         <CopyButton text={() => step.output} label="Copy output" />
@@ -49,7 +52,9 @@ function TerminalOutput({ step }: { step: StepRun }) {
           pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
         }}
       >
-        <div className="terminal__command"><span className="terminal__prompt" aria-hidden="true">$</span> {step.command || '(no command)'}</div>
+        {step.kind === 'command' || step.command ? (
+          <div className="terminal__command"><span className="terminal__prompt" aria-hidden="true">$</span> {step.command || '(no command)'}</div>
+        ) : null}
         {output === '' ? (
           <p className="terminal__empty">{live ? 'Waiting for output…' : 'No output.'}</p>
         ) : (
@@ -85,8 +90,9 @@ function PullRequestOutput({ step }: { step: StepRun }) {
 }
 
 /** Output / prompt viewer for one step. Streams live while the step runs. */
-export function StepOutput({ step, onSaveToMemory }: Props) {
+export function StepOutput({ step, runId, onSaveToMemory }: Props) {
   if (step.kind === 'command') return <TerminalOutput step={step} />
+  if (step.kind === 'device') return <DeviceOutput {...(runId ? { runId } : {})} step={step} />
   // While the plan waits for approval the approval panel shows it; afterwards this is the record of it.
   if (step.kind === 'pull-request' && step.pullRequest && step.status !== 'running' && step.status !== 'awaiting-approval') return <PullRequestOutput step={step} />
   return <ModelOutput step={step} onSaveToMemory={onSaveToMemory} />

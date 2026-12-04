@@ -1,0 +1,81 @@
+import { useEffect, useState } from 'react'
+import type { DeviceActionName, StepRun } from '@shared/domain'
+import { api } from '@/api'
+import { Icon } from '@/components/Icon'
+import { TerminalOutput } from './StepOutput'
+
+const ACTION_LABEL: Record<DeviceActionName, string> = {
+  uninstall: 'Uninstall the app',
+  install: 'Install the app',
+  'clear-data': 'Clear the app’s data',
+  launch: 'Launch the app',
+  'open-url': 'Open the link',
+  test: 'Run the UI tests',
+  screenshot: 'Take a screenshot'
+}
+
+/** How the device came to be ready, in one phrase. */
+function readiness(device: NonNullable<StepRun['device']>): string {
+  if (device.reused) return 'already prepared by an earlier step'
+  if (device.bootedByForgeloop) return `started in ${(device.bootMs / 1000).toFixed(1)}s`
+  return 'was already running'
+}
+
+/** One screenshot a device step saved, read from the run's folder. */
+function Screenshot({ runId, name }: { runId: string; name: string }) {
+  const [src, setSrc] = useState<string | null | undefined>(undefined)
+  useEffect(() => {
+    let live = true
+    api.runs
+      .screenshot(runId, name)
+      .then((url) => live && setSrc(url))
+      .catch(() => live && setSrc(null))
+    return () => {
+      live = false
+    }
+  }, [runId, name])
+  if (src === undefined) return <p className="device-run__shot device-run__shot--empty">Loading screenshot…</p>
+  if (src === null) return <p className="device-run__shot device-run__shot--empty">This screenshot is no longer stored.</p>
+  return (
+    <a className="device-run__shot" href={src} target="_blank" rel="noreferrer" title="Open at full size">
+      <img src={src} alt={`Screenshot ${name}`} />
+    </a>
+  )
+}
+
+/** A device step in the run: which device, what each action did, the screenshots, and the log (test output included). */
+export function DeviceOutput({ runId, step }: { runId?: string; step: StepRun }) {
+  const actions = step.deviceActions ?? []
+  const shots = step.screenshots ?? []
+  return (
+    <div className="device-run">
+      {step.device ? (
+        <p className="device-run__device">
+          <Icon name="phone" size={16} />
+          <strong>{step.device.label}</strong>
+          <span className="muted">{readiness(step.device)}</span>
+        </p>
+      ) : null}
+      {actions.length > 0 ? (
+        <ul className="device-run__actions" aria-label="What the step did">
+          {actions.map((action, index) => (
+            <li key={`${action.action}-${index}`} className={action.ok ? 'device-run__action' : 'device-run__action device-run__action--failed'}>
+              <Icon name={action.ok ? 'checkCircle' : 'errorCircle'} size={16} />
+              <span className="device-run__action-name">{ACTION_LABEL[action.action]}</span>
+              <span className="faint">{(action.ms / 1000).toFixed(1)}s</span>
+              {action.detail ? <span className="device-run__action-detail">{action.detail.split('\n')[0]}</span> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {runId && shots.length > 0 ? (
+        <div className="device-run__shots">
+          {shots.map((shot) => (
+            <Screenshot key={shot.name} runId={runId} name={shot.name} />
+          ))}
+        </div>
+      ) : null}
+      <TerminalOutput step={step} label="Device log" />
+    </div>
+  )
+}

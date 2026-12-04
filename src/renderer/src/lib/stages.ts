@@ -131,7 +131,7 @@ function detailOf(node: TimelineNode, def: Step | undefined): string | undefined
     const finished = summary.total - (summary.counts.pending ?? 0) - (summary.counts.running ?? 0) - (summary.counts['awaiting-approval'] ?? 0)
     return `${finished} of ${summary.total} finished`
   }
-  if (step.kind === 'command' && step.exitCode !== undefined) return step.exitCode === null ? 'killed' : `exit ${step.exitCode}`
+  if ((step.kind === 'command' || step.kind === 'device') && step.exitCode !== undefined) return step.exitCode === null ? 'killed' : `exit ${step.exitCode}`
   if (step.retries) return `${step.retries} ${step.retries === 1 ? 'retry' : 'retries'}`
   return undefined
 }

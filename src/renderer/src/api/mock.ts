@@ -438,7 +438,11 @@ export function createMockApi(): FactoryApi {
         latency<DeviceInfo[]>([
           { kind: 'browser', id: 'browser:chromium', label: 'Chromium', state: 'ready', available: true },
           { kind: 'browser', id: 'browser:firefox', label: 'Firefox', state: 'ready', available: true, note: 'Not in the Playwright browser folder. The project\'s own runner may bring its own.' },
-          { kind: 'browser', id: 'browser:webkit', label: 'WebKit', state: 'ready', available: true }
+          { kind: 'browser', id: 'browser:webkit', label: 'WebKit', state: 'ready', available: true },
+          { kind: 'android', id: 'android:Pixel_8_API_35', label: 'Pixel_8_API_35', name: 'Pixel_8_API_35', state: 'stopped', available: true },
+          { kind: 'android', id: 'android:Pixel_Tablet_API_34', label: 'Pixel_Tablet_API_34', name: 'Pixel_Tablet_API_34', state: 'running', available: true },
+          { kind: 'ios', id: 'ios:2F7B1C0E-6D1A-4C55-9A57-0D2A7A6E1001', label: 'iPhone 16 (iOS 18.2)', name: 'iPhone 16', runtime: 'iOS-18-2', state: 'stopped', available: true },
+          { kind: 'ios', id: 'ios:2F7B1C0E-6D1A-4C55-9A57-0D2A7A6E1002', label: 'iPhone SE (3rd generation) (iOS 17.5)', name: 'iPhone SE (3rd generation)', runtime: 'iOS-17-5', state: 'running', available: true }
         ])
     },
 
@@ -684,6 +688,7 @@ export function createMockApi(): FactoryApi {
         downloadText(`run-${runId}.audit.json`, JSON.stringify({ run, events: engine.events(runId) }, null, 2))
         return latency(`~/Downloads/run-${runId}.audit.json`)
       },
+      screenshot: (_runId, name) => latency(MOCK_SCREENSHOT(name), 120),
       artifacts: (runId, path) => latency(engine.artifacts(runId, path), 120),
       applyArtifact: (runId, artifact) => {
         const run = engine.get(runId)
@@ -963,4 +968,10 @@ export function createMockApi(): FactoryApi {
     onMenuCommand: () => () => undefined
   }
   return api
+}
+
+/** A stand-in for a device screenshot: a phone-shaped picture, so the run view has something to show in `dev:ui`. */
+function MOCK_SCREENSHOT(name: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="270" height="560" viewBox="0 0 270 560"><rect width="270" height="560" rx="28" fill="#1d1c1a"/><rect x="12" y="12" width="246" height="536" rx="20" fill="#2b2a28"/><rect x="40" y="70" width="190" height="22" rx="6" fill="#5cc08f"/><rect x="40" y="110" width="140" height="12" rx="6" fill="#6b6762"/><rect x="40" y="136" width="170" height="12" rx="6" fill="#6b6762"/><text x="135" y="520" font-family="sans-serif" font-size="11" text-anchor="middle" fill="#8c8780">${name.replace(/[<>&"]/g, '')}</text></svg>`
+  return `data:image/svg+xml;base64,${btoa(svg)}`
 }

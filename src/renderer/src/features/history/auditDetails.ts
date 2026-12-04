@@ -1,4 +1,4 @@
-import type { RunEvent, StepRun } from '@shared/domain'
+import type { DeviceActionName, RunEvent, StepRun } from '@shared/domain'
 import { explainModelSource } from '@shared/model-strategy'
 import { formatBytes, formatCost, formatUsage } from '../../lib/format'
 
@@ -7,6 +7,16 @@ function commandLine(command: { tool: string; text: string }): string {
   const text = command.text.replace(/\s+/g, ' ').trim()
   const short = text.length > 160 ? `${text.slice(0, 160)}…` : text
   return command.tool === 'Bash' ? `$ ${short}` : `${command.tool}: ${short}`
+}
+
+const ACTION_NAMES: Record<DeviceActionName, string> = {
+  uninstall: 'Uninstall',
+  install: 'Install',
+  'clear-data': 'Clear data',
+  launch: 'Launch',
+  'open-url': 'Open link',
+  test: 'Run tests',
+  screenshot: 'Screenshot'
 }
 
 export function describeEvent(event: RunEvent): string {
@@ -29,6 +39,8 @@ export function describeEvent(event: RunEvent): string {
       return `${event.name} (${event.source}) · sha256 ${event.sha256.slice(0, 12)} · ${event.files} ${event.files === 1 ? 'file' : 'files'}${event.truncated ? ' · truncated to budget' : ''}${event.trusted ? '' : ' · approved at the gate (not yet trusted)'} · ${event.path}`
     case 'device.ready':
       return `${event.device.label}${event.device.reused ? ' · already ready' : event.device.bootedByForgeloop ? ` · booted in ${Math.round(event.device.bootMs / 1000)}s` : ''} · ${event.path}`
+    case 'device.action':
+      return `${ACTION_NAMES[event.action]} · ${event.ok ? 'ok' : 'failed'} · ${(event.ms / 1000).toFixed(1)}s${event.detail ? ` · ${event.detail.split('\n')[0]}` : ''} · ${event.path}`
     case 'device.released':
       return `${event.label}${event.shutDown ? ' · shut down' : ' · left running'}`
     case 'artifact.applied':
@@ -79,6 +91,8 @@ export function eventTone(event: RunEvent): 'neutral' | 'info' | 'success' | 'wa
       return 'neutral'
     case 'device.ready':
       return 'info'
+    case 'device.action':
+      return event.ok ? 'success' : 'warning'
     case 'skill.used':
       return event.trusted ? 'accent' : 'warning'
     case 'git.committed':

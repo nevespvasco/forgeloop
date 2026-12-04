@@ -27,6 +27,7 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
   const [rejecting, setRejecting] = useState(false)
   const [busy, setBusy] = useState<Busy>()
   const isCommand = step.kind === 'command' && gate === 'before'
+  const isDevice = step.kind === 'device' && gate === 'before'
   // A pull request is shown as the plan core worked out. What is written is that plan, so there is no text to edit here.
   const plan = step.kind === 'pull-request' && gate === 'after' ? step.pullRequest?.plan : undefined
   // Only a pull request a model wrote can be asked again; templates would give the same text.
@@ -61,12 +62,12 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
   }
 
   return (
-    <section className="approval" aria-label={isCommand ? 'Approve command' : plan ? 'Approve pull request' : 'Approval required'}>
+    <section className="approval" aria-label={isCommand ? 'Approve command' : isDevice ? 'Approve device step' : plan ? 'Approve pull request' : 'Approval required'}>
       <div className="approval__head">
-        <Icon name={isCommand ? 'terminal' : plan ? 'branch' : 'pause'} size={16} />
-        <strong>{isCommand ? 'This step runs a shell command' : plan ? 'This step opens a pull request' : gate === 'before' ? 'Step will run with this prompt' : 'Review and edit the output'}</strong>
+        <Icon name={isCommand ? 'terminal' : isDevice ? 'phone' : plan ? 'branch' : 'pause'} size={16} />
+        <strong>{isCommand ? 'This step runs a shell command' : isDevice ? 'This step starts a device and runs your project’s code on it' : plan ? 'This step opens a pull request' : gate === 'before' ? 'Step will run with this prompt' : 'Review and edit the output'}</strong>
         <span className="muted">
-          {isCommand
+          {isCommand || isDevice
             ? 'Nothing runs until you approve. Reject stops the run.'
             : plan
               ? `Nothing is committed, pushed or opened until you approve. Reject stops the run${canRetry ? '; Reject & retry asks the model again with your feedback' : ''}.`
@@ -86,7 +87,18 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
         </div>
       ) : null}
 
-      {isCommand ? (
+      {isDevice ? (
+        <div className="approval__device">
+          <ol aria-label="What this step will do">
+            {(step.prompt ?? '').split('\n').filter(Boolean).map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ol>
+          <p className="faint">
+            Run from <code>{projectPath ?? 'no project folder'}</code>. Nothing here is templated and nothing goes through a shell: each value is passed to <code>adb</code>, <code>xcrun</code> or Gradle as its own argument.
+          </p>
+        </div>
+      ) : isCommand ? (
         <dl className="approval__command">
           <div>
             <dt>Command</dt>

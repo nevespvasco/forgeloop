@@ -4,7 +4,7 @@ import { Field, Segmented } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { ProviderModelPicker } from '@/components/ProviderModelPicker'
 import { pluralize } from '@/lib/format'
-import { countCommandSteps, countLeafSteps } from '@/lib/steps'
+import { countCommandSteps, countDeviceSteps, countLeafSteps } from '@/lib/steps'
 import { BreakdownDialog } from './BreakdownDialog'
 import { ModelStrategyCard } from '@/features/models/ModelStrategyCard'
 import { FactorySettings } from './FactorySettings'
@@ -32,7 +32,8 @@ export function DesignTab({ draft }: { draft: FactoryDraft }) {
   const summary = useMemo(() => {
     if (!steps) return ''
     const commands = countCommandSteps(steps)
-    return `${pluralize(countLeafSteps(steps), 'model call')}${commands > 0 ? `, ${pluralize(commands, 'command')}` : ''} per run.`
+    const devices = countDeviceSteps(steps)
+    return `${pluralize(countLeafSteps(steps), 'model call')}${commands > 0 ? `, ${pluralize(commands, 'command')}` : ''}${devices > 0 ? `, ${pluralize(devices, 'device step')}` : ''} per run.`
   }, [steps])
 
   if (!factory) return null

@@ -28,7 +28,7 @@ interface Props {
   defaultModel?: string
 }
 
-const KIND_ICON: Partial<Record<StepRun['kind'], IconName>> = { loop: 'loop', command: 'terminal', parallel: 'fork' }
+const KIND_ICON: Partial<Record<StepRun['kind'], IconName>> = { loop: 'loop', command: 'terminal', parallel: 'fork', device: 'phone' }
 /** Succeeded is the expected outcome: the green check says it, so the row does not spell it out as well. */
 const QUIET_STATUSES: ReadonlySet<StepRun['status']> = new Set(['succeeded'])
 
@@ -42,7 +42,7 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
   const panelId = `step-panel-${step.path}`
   const model = [step.providerName ?? step.providerId, step.model].filter(Boolean).join(' · ')
   const hasContent = step.status !== 'pending' && step.status !== 'skipped'
-  const exit = step.kind === 'command' ? exitLabel(step.exitCode) : undefined
+  const exit = step.kind === 'command' || step.kind === 'device' ? exitLabel(step.exitCode) : undefined
   const retries = step.retries ?? 0
   const summary = isGroup ? summarizeGroup(node.children.map((c) => c.stepRun)) : undefined
 
@@ -114,7 +114,7 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
                 projectPath={projectPath}
               />
             ) : !isLoop ? (
-              <StepOutput step={step} onSaveToMemory={onSaveToMemory} />
+              <StepOutput step={step} runId={runId} onSaveToMemory={onSaveToMemory} />
             ) : null}
           </div>
         ) : null}

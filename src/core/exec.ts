@@ -20,6 +20,11 @@ export interface CommandRequest {
   extraPath?: string[]
   /** Device target: a program the shell is started through (e.g. `xvfb-run -a`). The command stays one argv element. */
   wrap?: { file: string; args: string[] }
+  /**
+   * Device steps: run this program with these arguments instead of `sh -c <command>`. `command` is then only the text
+   * shown to the user. Nothing is parsed by a shell, so a value in `args` can never become shell syntax.
+   */
+  argv?: { file: string; args: string[] }
 }
 
 export interface CommandResult {
@@ -102,7 +107,10 @@ export async function runCommand(command: string, request: CommandRequest): Prom
   const env = deviceCommandEnv(request)
   const wrap = request.wrap
   if (wrap && (!isAbsolute(wrap.file) || wrap.file.includes('\0') || wrap.args.some((a) => a.includes('\0')))) throw new AppError('The device wrapper is not valid.', 'invalid')
-  const [file, args] = wrap ? [wrap.file, [...wrap.args, '/bin/sh', '-c', command]] : ['/bin/sh', ['-c', command]]
+  const argv = request.argv
+  if (argv && (!argv.file || argv.file.startsWith('-') || [argv.file, ...argv.args].some((a) => a.includes('\0')))) throw new AppError('The program to run is not valid.', 'invalid')
+  const program: [string, string[]] = argv ? [argv.file, argv.args] : ['/bin/sh', ['-c', command]]
+  const [file, args] = wrap ? [wrap.file, [...wrap.args, ...[program[0], ...program[1]]]] : program
   const child = spawn(file, args, {
     cwd,
     env,

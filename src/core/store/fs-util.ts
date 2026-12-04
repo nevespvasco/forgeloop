@@ -4,14 +4,14 @@ import { dirname } from 'node:path'
 /** Per-file write chain so concurrent saves never interleave. */
 const chains = new Map<string, Promise<unknown>>()
 
-export async function atomicWrite(file: string, data: string): Promise<void> {
+export async function atomicWrite(file: string, data: string | Uint8Array): Promise<void> {
   const previous = chains.get(file) ?? Promise.resolve()
   const next = previous
     .catch(() => undefined)
     .then(async () => {
       await mkdir(dirname(file), { recursive: true })
       const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`
-      await writeFile(tmp, data, { encoding: 'utf8', mode: 0o600 })
+      await writeFile(tmp, data, typeof data === 'string' ? { encoding: 'utf8', mode: 0o600 } : { mode: 0o600 })
       try {
         await rename(tmp, file)
       } catch (error) {

@@ -1097,3 +1097,68 @@
 .pr-output__result > svg {
   color: var(--success);
 }
+
+/* Device step in the run view (ADR-0036) */
+.device-run {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.device-run__device {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+.device-run__actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.device-run__action {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+.device-run__action > svg {
+  color: var(--success, currentColor);
+}
+.device-run__action--failed > svg {
+  color: var(--error, currentColor);
+}
+.device-run__action-detail {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+.device-run__shots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.device-run__shot {
+  display: block;
+  max-width: 14rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.device-run__shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.device-run__shot--empty {
+  padding: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.approval__device ol {
+  margin: 0 0 var(--space-2);
+  padding-left: 1.25rem;
+  font-size: var(--text-sm);
+}

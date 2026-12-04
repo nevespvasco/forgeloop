@@ -5,7 +5,8 @@
  * parses with those schemas, can import them without loading Zod. `domain.ts` re-exports everything here, so core
  * and main keep importing from one place. Types come from `domain.ts` with `import type`, which is erased.
  */
-import type { DeviceTarget, Price, StepKind, Usage } from './domain'
+import { isSafeRelativePath } from './paths'
+import type { DeviceStepConfig, DeviceTarget, Price, StepKind, Usage } from './domain'
 
 export const SCHEMA_VERSION = 1
 
@@ -111,11 +112,146 @@ export function describeTarget(target: DeviceTarget): string {
     case 'android':
       return `Android emulator ${target.avd}${target.headless ? ' (headless)' : ''}`
     case 'ios':
-      return `iOS simulator ${target.device}${target.runtime ? ` (${target.runtime})` : ''}`
+      return `iOS simulator ${target.device}${target.runtime ? ` (${runtimeLabel(target.runtime)})` : ''}`
   }
+}
+
+/** `iOS-18-2`, `18.2` and `iOS 18.2` all read as `iOS 18.2`, the way Xcode writes it. Anything else is shown as written. */
+function runtimeLabel(runtime: string): string {
+  const digits = /^(?:iOS[-\s]?)?(\d+(?:[.-]\d+)*)$/i.exec(runtime)?.[1]
+  return digits ? `iOS ${digits.replace(/-/g, '.')}` : runtime
 }
 
 /** Whether a kind of target can run on this operating system (iOS simulators need macOS). */
 export function targetAvailableOn(kind: DeviceTarget['kind'], platform: string): boolean {
   return kind === 'ios' ? platform === 'darwin' : platform === 'linux' || platform === 'darwin'
+}
+
+/* -------------------------------------------------------------------------- */
+/* Device steps (ADR-0036)                                                    */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Patterns for the values a Device step passes to `adb`, `xcrun` and Gradle. Strict on purpose: none can start with `-`
+ * (so none can be read as an option) and none holds a space or shell character that matters (the Android ones go
+ * through a device-side shell). Checked again in core before any process sees a value.
+ */
+export const APP_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/
+export const ACTIVITY_PATTERN = /^\.?[A-Za-z_][A-Za-z0-9_.]{0,199}$/
+/** A Gradle project path without its leading colon: `app` or `feature:login`. */
+export const GRADLE_MODULE_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}){0,5}$/
+export const GRADLE_TASK_PATTERN = /^[A-Za-z][A-Za-z0-9]{0,99}$/
+/** An Xcode scheme or test plan name (they may hold spaces). */
+export const XCODE_NAME_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9 ._()-]{0,99}$/
+/** `https://…`, `myapp://…`, `geo:…`: a scheme, then anything without whitespace, NUL or a single quote. */
+export const DEVICE_URL_PATTERN = /^[A-Za-z][A-Za-z0-9+.-]{0,30}:[^\s\0']{1,2000}$/
+
+/** What a Device step can do once the device is ready, in the fixed order it does them. */
+export const DEVICE_ACTION_NAMES = ['uninstall', 'install', 'clear-data', 'launch', 'open-url', 'test', 'screenshot'] as const
+
+/** The actions this step has switched on, in execution order. An action is on when its setting is present. */
+export function deviceActionsOf(config: DeviceStepConfig): (typeof DEVICE_ACTION_NAMES)[number][] {
+  const out: (typeof DEVICE_ACTION_NAMES)[number][] = []
+  const install = config.install
+  // iOS has no "clear data": an uninstall before the install does the same, so both settings mean one uninstall there.
+  if (install && (install.reinstall || (install.clearData && config.platform === 'ios'))) out.push('uninstall')
+  if (install) out.push('install')
+  // Android clears after the install (the app exists by then), so the launch starts from a clean slate.
+  if (install?.clearData && config.platform === 'android') out.push('clear-data')
+  if (config.launch) out.push('launch')
+  if (config.openUrl) out.push('open-url')
+  if (config.platform === 'android' ? config.test?.android : config.test?.ios) out.push('test')
+  if (config.screenshot) out.push('screenshot')
+  return out
+}
+
+/** Install and tests work on files in the project, so they need a project folder. */
+export function deviceStepNeedsProject(config: DeviceStepConfig): boolean {
+  return Boolean(config.install || (config.platform === 'android' ? config.test?.android : config.test?.ios))
+}
+
+/** Launching, reinstalling and clearing data all need to know which app. */
+export function deviceStepNeedsAppId(config: DeviceStepConfig): boolean {
+  return Boolean(config.launch || config.install?.reinstall || config.install?.clearData)
+}
+
+/** The test command a Device step runs, as text for the approval and the run (the real run passes the parts as an argument list). */
+export function describeDeviceTest(config: DeviceStepConfig): string | undefined {
+  if (config.platform === 'android') {
+    const test = config.test?.android
+    return test ? `./gradlew :${test.module.replace(/^:/, '')}:${test.task}` : undefined
+  }
+  const test = config.test?.ios
+  if (!test) return undefined
+  const kind = /\.xcworkspace$/i.test(test.container) ? '-workspace' : '-project'
+  return `xcodebuild test ${kind} ${test.container} -scheme ${test.scheme}${test.testPlan ? ` -testPlan ${test.testPlan}` : ''} -destination <simulator>`
+}
+
+/** One plain-language line per thing the step will do, for the approval panel and the step card. */
+export function describeDeviceStep(config: DeviceStepConfig): string[] {
+  const lines = [config.target ? `Start ${describeTarget(config.target)} (or use it if it is already running)` : 'No emulator or simulator chosen yet']
+  for (const action of deviceActionsOf(config)) {
+    switch (action) {
+      case 'clear-data':
+        lines.push(`Clear the data of ${config.appId ?? 'the app'}`)
+        break
+      case 'uninstall':
+        lines.push(`Uninstall ${config.appId ?? 'the app'} first`)
+        break
+      case 'install':
+        lines.push(`Install ${config.install?.path ?? 'the app'}`)
+        break
+      case 'launch':
+        lines.push(`Launch ${config.appId ?? 'the app'}${config.launch?.activity ? ` (${config.launch.activity})` : ''}`)
+        break
+      case 'open-url':
+        lines.push(`Open ${config.openUrl?.url ?? 'a link'}`)
+        break
+      case 'test':
+        lines.push(`Run the tests: ${describeDeviceTest(config) ?? ''}`)
+        break
+      case 'screenshot':
+        lines.push(config.screenshotDelaySec ? `Wait ${config.screenshotDelaySec} second${config.screenshotDelaySec === 1 ? '' : 's'}, then take a screenshot` : 'Take a screenshot')
+        break
+    }
+  }
+  return lines
+}
+
+/**
+ * What is wrong with the values typed into a Device step, one message per field (`appId`, `installPath`, `activity`, `url`,
+ * `module`, `task`, `container`, `scheme`, `testPlan`). The same patterns the schema and core use, so the editor flags a
+ * value before a run would refuse it. An empty field in an action that is switched on counts as a problem; one that is off is not looked at.
+ */
+export function deviceConfigIssues(config: DeviceStepConfig): Record<string, string> {
+  const issues: Record<string, string> = {}
+  if (config.appId !== undefined && !APP_ID_PATTERN.test(config.appId)) issues.appId = 'Use letters, digits, dots, dashes and underscores, like com.example.app.'
+  else if (!config.appId && deviceStepNeedsAppId(config)) issues.appId = config.platform === 'ios' ? 'Enter the bundle id of the app.' : 'Enter the package name of the app.'
+  if (config.install) {
+    const path = config.install.path
+    const want = config.platform === 'android' ? /\.apk$/i : /\.app$/i
+    if (!path.trim()) issues.installPath = 'Enter the path of the app inside the project folder.'
+    else if (!isSafeRelativePath(path)) issues.installPath = 'Use a path inside the project folder, like app/build/outputs/apk/debug/app-debug.apk.'
+    else if (!want.test(path)) issues.installPath = config.platform === 'android' ? 'This needs an .apk file.' : 'This needs a built .app folder.'
+  }
+  const activity = config.launch?.activity
+  if (activity !== undefined && activity !== '' && !ACTIVITY_PATTERN.test(activity)) issues.activity = 'Use the activity class name, like .MainActivity.'
+  if (config.openUrl) {
+    if (!config.openUrl.url.trim()) issues.url = 'Enter a link, like https://example.com or myapp://home.'
+    else if (!DEVICE_URL_PATTERN.test(config.openUrl.url)) issues.url = 'A link starts with a scheme (https:, myapp:) and has no spaces or quotes.'
+  }
+  const android = config.test?.android
+  if (config.platform === 'android' && android) {
+    if (!GRADLE_MODULE_PATTERN.test(android.module)) issues.module = 'Use the Gradle module name, like app or feature:login.'
+    if (!GRADLE_TASK_PATTERN.test(android.task)) issues.task = 'Use a Gradle task name, like connectedDebugAndroidTest.'
+  }
+  const ios = config.test?.ios
+  if (config.platform === 'ios' && ios) {
+    if (!ios.container.trim()) issues.container = 'Enter the .xcworkspace or .xcodeproj inside the project folder.'
+    else if (!isSafeRelativePath(ios.container) || !/\.(xcworkspace|xcodeproj)$/i.test(ios.container)) issues.container = 'Use a path inside the project folder that ends in .xcworkspace or .xcodeproj.'
+    if (!ios.scheme.trim()) issues.scheme = 'Enter the Xcode scheme to test.'
+    else if (!XCODE_NAME_PATTERN.test(ios.scheme)) issues.scheme = 'That scheme name has characters Forgeloop will not pass on.'
+    if (ios.testPlan && !XCODE_NAME_PATTERN.test(ios.testPlan)) issues.testPlan = 'That test plan name has characters Forgeloop will not pass on.'
+  }
+  return issues
 }

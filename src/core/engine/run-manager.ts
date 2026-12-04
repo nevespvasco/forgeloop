@@ -186,6 +186,7 @@ export class RunManager {
       ...(this.deps.devices ? { devices: { acquire: (target, signal) => (this.deps.devices as DeviceProvider).acquire(target, { runId: run.id, signal }) } } : {}),
       buildMemory: (f) => this.deps.buildMemory(f),
       ...(this.deps.pullRequests ? { pullRequests: this.deps.pullRequests } : {}),
+      screenshots: { save: (runId, name, png) => this.deps.runs.saveScreenshot(runId, name, png) },
       ...(this.deps.resolveSkills ? { resolveSkills: (f, names) => (this.deps.resolveSkills as NonNullable<EngineHost['resolveSkills']>)(f, names) } : {}),
       remember: (f, step: StepRun, text) => this.deps.remember(f, step, text),
       requestApproval: (path, gate, signal) =>

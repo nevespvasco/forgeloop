@@ -125,8 +125,8 @@ describe('Android driver: listing', () => {
     const sdk = await fakeSdk(['Pixel_8', 'Tablet_API_35'])
     await sdk.alreadyRunning(5554, 'Tablet_API_35')
     expect(await sdk.driver().list()).toEqual([
-      { kind: 'android', id: 'android:Pixel_8', label: 'Pixel_8', state: 'stopped', available: true },
-      { kind: 'android', id: 'android:Tablet_API_35', label: 'Tablet_API_35', state: 'running', available: true }
+      { kind: 'android', id: 'android:Pixel_8', label: 'Pixel_8', name: 'Pixel_8', state: 'stopped', available: true },
+      { kind: 'android', id: 'android:Tablet_API_35', label: 'Tablet_API_35', name: 'Tablet_API_35', state: 'running', available: true }
     ])
   })
 

@@ -10,7 +10,7 @@ import { Icon } from '@/components/Icon'
 import { cleanBudget } from '@/lib/budget'
 import { LimitInput } from '@/components/LimitInput'
 import { errorMessage } from '@/lib/errors'
-import { countCommandSteps } from '@/lib/steps'
+import { countCommandSteps, countDeviceSteps } from '@/lib/steps'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 import type { FactoryDraft } from './useFactoryDraft'
@@ -22,7 +22,7 @@ const LEVEL_NAMES: Record<CommandAccessLevel, string> = { edits: 'Edits only', a
 export function FactorySettings({ draft }: { draft: FactoryDraft }) {
   const { factory, update } = draft
   if (!factory) return null
-  const commands = countCommandSteps(factory.steps)
+  const commands = countCommandSteps(factory.steps) + countDeviceSteps(factory.steps)
   const budget = factory.budget
   const projectPath = factory.context.projectPath
   const [saving, setSaving] = useState(false)
@@ -142,8 +142,8 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
             label="Trust commands (run without asking)"
             description={
               commands > 0
-                ? `Off by default. This factory has ${commands} command step${commands === 1 ? '' : 's'}; each one asks for approval before it runs.`
-                : 'Off by default. Applies to command steps; this factory has none yet.'
+                ? `Off by default. This factory has ${commands} command or device step${commands === 1 ? '' : 's'}; each one asks for approval before it runs.`
+                : 'Off by default. Applies to command and device steps; this factory has none yet.'
             }
           />
           {factory.trustCommands ? (

@@ -1,12 +1,14 @@
 import { existsSync, readdirSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DeviceInfo, DeviceTarget, DoctorCheck } from '@shared/domain'
+import { APP_ID_PATTERN, DEVICE_URL_PATTERN } from '@shared/domain-helpers'
 import { AppError } from '../errors'
 import { commandEnv } from '../exec'
 import { findExecutable } from '../providers/executable'
-import { runTool, tail } from './tools'
-import type { DeviceDriver, DriverContext, DriverLease } from './types'
+import { isPng, runTool, tail } from './tools'
+import type { ActionOutcome, DeviceActions, DeviceDriver, DriverContext, DriverLease } from './types'
 
 type IosTarget = Extract<DeviceTarget, { kind: 'ios' }>
 
@@ -132,6 +134,54 @@ export function createIosDriver(options: IosDriverOptions = {}): DeviceDriver {
 
   const shutdown = (xcrun: string, udid: string) => runTool(xcrun, ['simctl', 'shutdown', udid], toolEnv())
 
+  /** The Device step's actions on one simulator: every call is `xcrun simctl <verb> <udid> …`, so no other simulator is touched. */
+  const actionsFor = (xcrun: string, udid: string): DeviceActions => {
+    const simctl = (args: string[], signal: AbortSignal, timeoutMs: number) => runTool(xcrun, ['simctl', ...args], toolEnv(), signal, timeoutMs)
+    const judge = (result: { ok: boolean; stdout: string; stderr: string }, signal: AbortSignal): ActionOutcome => {
+      if (signal.aborted) return { ok: false, detail: 'Cancelled' }
+      if (result.ok) return { ok: true }
+      const said = tail(`${result.stderr}\n${result.stdout}`, 4)
+      return { ok: false, ...(said ? { detail: said } : {}) }
+    }
+    const checkApp = (appId: string) => {
+      if (!APP_ID_PATTERN.test(appId)) throw new AppError(`"${appId}" is not a valid bundle id.`, 'invalid')
+    }
+    return {
+      async uninstall(appId, signal) {
+        checkApp(appId)
+        return judge(await simctl(['uninstall', udid, appId], signal, 60_000), signal)
+      },
+      async install(file, signal) {
+        return judge(await simctl(['install', udid, file], signal, 300_000), signal)
+      },
+      // A simulator has no "clear data" of its own; the step uninstalls before the install instead.
+      async clearData() {
+        return { ok: true, detail: 'Not needed: iOS clears an app’s data when it is uninstalled.' }
+      },
+      async launch(appId, _activity, signal) {
+        checkApp(appId)
+        return judge(await simctl(['launch', udid, appId], signal, 60_000), signal)
+      },
+      async openUrl(url, signal) {
+        if (!DEVICE_URL_PATTERN.test(url)) throw new AppError('That link is not valid.', 'invalid')
+        return judge(await simctl(['openurl', udid, url], signal, 30_000), signal)
+      },
+      async screenshot(signal) {
+        const dir = await mkdtemp(join(tmpdir(), 'forgeloop-shot-'))
+        const file = join(dir, 'screen.png')
+        try {
+          const result = await simctl(['io', udid, 'screenshot', '--type=png', file], signal, 30_000)
+          if (!result.ok) return judge(result, signal)
+          const png = await readFile(file).catch(() => undefined)
+          if (!png || !isPng(png)) return { ok: false, detail: 'The simulator did not return a picture.' }
+          return { ok: true, png }
+        } finally {
+          await rm(dir, { recursive: true, force: true })
+        }
+      }
+    }
+  }
+
   return {
     kind: 'ios',
 
@@ -149,6 +199,8 @@ export function createIosDriver(options: IosDriverOptions = {}): DeviceDriver {
           kind: 'ios' as const,
           id: `ios:${s.udid}`,
           label: `${s.name} (${s.runtimeLabel})`,
+          name: s.name,
+          runtime: s.runtime,
           state: s.state === 'Booted' ? ('running' as const) : ('stopped' as const),
           available: s.available,
           ...(!s.available ? { reason: s.availabilityError ?? 'Xcode says this simulator is not available.' } : {})
@@ -206,6 +258,7 @@ export function createIosDriver(options: IosDriverOptions = {}): DeviceDriver {
         device: { kind: 'ios', id: `ios:${sim.udid}`, label: `iOS simulator ${sim.name} (${sim.runtimeLabel})`, bootedByForgeloop: owned },
         env: leaseEnv,
         pathDirs: [],
+        actions: actionsFor(xcrun, sim.udid),
         release: async () => {
           if (!owned) return { shutDown: false } // it was booted before Forgeloop came; leave it as it was
           await shutdown(xcrun, sim.udid)

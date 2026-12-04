@@ -92,6 +92,7 @@ export class DeviceManager implements DeviceProvider {
       env: { ...held.lease.env },
       pathDirs: [...held.lease.pathDirs],
       ...(held.lease.wrap ? { wrap: { file: held.lease.wrap.file, args: [...held.lease.wrap.args] } } : {}),
+      ...(held.lease.actions ? { actions: held.lease.actions } : {}),
       release: async () => {
         if (!scoped) await this.dispose(held)
       }

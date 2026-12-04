@@ -19,7 +19,11 @@ import {
 import { z } from 'zod'
 import { AppError } from '../errors'
 import { PRESET_PROVIDERS } from '../providers/presets'
+import { isPng } from '../devices/tools'
 import { atomicWrite, readJson, writeJson } from './fs-util'
+
+/** The largest screenshot kept with a run. A phone screen is a few hundred KB; this only stops a runaway tool. */
+export const MAX_SCREENSHOT_BYTES = 20 * 1024 * 1024
 
 /* ------------------------------ factories -------------------------------- */
 
@@ -326,6 +330,27 @@ export class RunStore {
     const summary = RunStore.summarize(run)
     await writeJson(join(dir, 'summary.json'), summary)
     ;(await this.loadIndex()).set(run.id, summary)
+  }
+
+  private screenshotFile(id: string, name: string): string {
+    if (!/^\w[\w.-]{0,150}\.png$/.test(name)) throw new AppError('Invalid screenshot name.', 'invalid')
+    return join(this.runDir(id), 'screenshots', name)
+  }
+
+  /** Keeps a screenshot a Device step took, inside the run's own folder (so deleting or pruning the run removes it). */
+  async saveScreenshot(id: string, name: string, png: Uint8Array): Promise<void> {
+    if (!isPng(png)) throw new AppError('That is not a PNG picture.', 'invalid')
+    if (png.length > MAX_SCREENSHOT_BYTES) throw new AppError('The screenshot is too large to keep.', 'invalid')
+    await atomicWrite(this.screenshotFile(id, name), png)
+  }
+
+  /** A stored screenshot, or null when there is none (never taken, or the run was pruned). */
+  async readScreenshot(id: string, name: string): Promise<Buffer | null> {
+    const data = await readFile(this.screenshotFile(id, name)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null
+      throw error
+    })
+    return data && isPng(data) ? data : null
   }
 
   async get(id: string): Promise<Run | null> {

@@ -429,6 +429,10 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       rerun: (runId) => manager.rerun(runId),
       resume: (runId) => manager.resume(runId),
       search: (query, limit) => searchRuns(runs, query, limit),
+      async screenshot(runId, name) {
+        const png = await runs.readScreenshot(runId, name)
+        return png ? `data:image/png;base64,${png.toString('base64')}` : null
+      },
       async exportToFile(runId) {
         const run = await runs.get(runId)
         if (!run) throw new AppError('Run not found.', 'not-found')
