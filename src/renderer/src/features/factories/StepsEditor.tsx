@@ -3,7 +3,8 @@ import type { Condition, Gate, Step, StepKind } from '@shared/domain'
 import { Badge, type Tone } from '@/components/Badge'
 import { Button, IconButton } from '@/components/Button'
 import { Field, NumberField, Segmented, Select, Switch } from '@/components/Fields'
-import { describeDeviceStep, describeTarget, deviceConfigIssues } from '@shared/domain-helpers'
+import { describeDeviceStep, describeTarget, deviceConfigIssues, MODEL_TIERS, type ModelTier } from '@shared/domain-helpers'
+import { isModelStepKind, RECOMMENDED_TIERS } from '@shared/model-strategy'
 import { Icon, type IconName } from '@/components/Icon'
 import { Menu, type MenuItem } from '@/components/Menu'
 import { ProviderModelPicker } from '@/components/ProviderModelPicker'
@@ -25,6 +26,7 @@ import {
   moveItem
 } from '@/lib/steps'
 import { lintTemplate } from '@/lib/templateLint'
+import { tierOptionLabel } from '@/lib/modelStrategy'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
@@ -307,6 +309,10 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
           {isDevice && step.gate === 'none' ? <Badge tone="warning" icon="pause" title="It installs and runs your project’s code, so it asks before it runs unless this factory trusts commands">Asks first</Badge> : null}
           {!isPr && step.gate !== 'none' ? <Badge tone="warning" icon="pause">Gate {step.gate}</Badge> : null}
           {isCommand && step.allowFailure ? <Badge title="A non-zero exit code does not fail the run">Allows failure</Badge> : null}
+          {step.tier && !isContainerStep && !isCommand && !isDevice ? <Badge title={step.tierReason ?? 'Difficulty tier: picks the model through the tier mapping'}>{tierOptionLabel(step.tier)}</Badge> : null}
+          {isLoop && step.escalateAfter !== undefined && step.escalateAfter < (step.maxIterations ?? 3) ? (
+            <Badge icon="arrowUp" title={`From pass ${step.escalateAfter + 1}, the steps in this loop use the Most capable tier`}>Escalates</Badge>
+          ) : null}
           {providerName ? <Badge icon="sparkles">{providerName}{step.model ? ` · ${step.model}` : ''}</Badge> : null}
           {step.remember ? <Badge icon="bookmark">Remember</Badge> : null}
           {step.disabled ? <Badge>Disabled</Badge> : null}
@@ -342,7 +348,39 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
               <div className="form-row">
                 <Field label="Max iterations" hint="1 to 10 passes over the body.">
                   {(id) => (
-                    <NumberField id={id} min={1} max={10} value={step.maxIterations ?? 3} onCommit={(maxIterations) => onChange({ ...step, maxIterations })} />
+                    <NumberField
+                      id={id}
+                      min={1}
+                      max={10}
+                      value={step.maxIterations ?? 3}
+                      onCommit={(maxIterations) => {
+                        // An escalation point at or past the last pass would never fire: drop it rather than keep a dead setting.
+                        const keep = step.escalateAfter !== undefined && step.escalateAfter < maxIterations
+                        const { escalateAfter: _old, ...rest } = step
+                        onChange({ ...rest, maxIterations, ...(keep ? { escalateAfter: step.escalateAfter } : {}) })
+                      }}
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="Escalate later passes"
+                  hint="When the first passes do not settle it, the remaining ones use the Most capable tier (Settings → Models, or this factory's model per tier)."
+                >
+                  {(id) => (
+                    <Select
+                      id={id}
+                      value={step.escalateAfter === undefined ? '' : String(step.escalateAfter)}
+                      disabled={(step.maxIterations ?? 3) < 2}
+                      onChange={(e) => {
+                        const { escalateAfter: _old, ...rest } = step
+                        onChange(e.target.value ? { ...rest, escalateAfter: Number(e.target.value) } : rest)
+                      }}
+                    >
+                      <option value="">Never</option>
+                      {Array.from({ length: Math.max(0, (step.maxIterations ?? 3) - 1) }, (_, i) => i + 1).map((after) => (
+                        <option key={after} value={after}>From pass {after + 1}</option>
+                      ))}
+                    </Select>
                   )}
                 </Field>
                 <Field label="Stop when output contains" hint="Checked after each pass, in the output of any step in the loop, ignoring upper and lower case. Pick a distinctive word. Leave empty to always run every pass.">
@@ -461,6 +499,28 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
               )}
               <VariablesBar steps={rootSteps} stepId={step.id} inLoop={ctx.inLoop} field={target} retryable={step.gate === 'after'} onInsert={insert} />
               <div className="form-row">
+                <Field
+                  label="Difficulty"
+                  hint={step.tierReason ?? 'Picks the model through the tier mapping (Design tab → Model strategy, or Settings → Models).'}
+                >
+                  {(id) => (
+                    <Select
+                      id={id}
+                      value={step.tier ?? ''}
+                      onChange={(e) => {
+                        const { tier: _tier, tierReason: _reason, ...rest } = step
+                        onChange(e.target.value ? { ...rest, tier: e.target.value as ModelTier } : rest)
+                      }}
+                    >
+                      <option value="">
+                        Auto{isModelStepKind(step.kind) && RECOMMENDED_TIERS[step.kind] ? ` (${tierOptionLabel(RECOMMENDED_TIERS[step.kind] as ModelTier).toLowerCase()}, from the kind)` : ' (kind mapping)'}
+                      </option>
+                      {MODEL_TIERS.map((tier) => (
+                        <option key={tier} value={tier}>{tierOptionLabel(tier)}</option>
+                      ))}
+                    </Select>
+                  )}
+                </Field>
                 <div className="field">
                   <span className="field__label">Provider override</span>
                   <ProviderModelPicker

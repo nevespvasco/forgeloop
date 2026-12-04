@@ -1,7 +1,7 @@
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { BreakdownRequest, FactoryApi, RunListFilter } from '@shared/api'
+import type { BreakdownRequest, FactoryApi, RunListFilter, TierSuggestionRequest } from '@shared/api'
 import {
   FactorySchema,
   IntegrationsSettingsSchema,
@@ -32,7 +32,7 @@ import { runCommand } from './exec'
 import { buildDiffBlock, gitBranches, gitCommit, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
 import { prepareWorkspace } from './workspace'
 import { buildMemoryBlock } from './memory'
-import { breakdownGoal } from './planner'
+import { TierSuggestionRequestSchema, breakdownGoal, suggestStepTiers } from './planner'
 import { exportFactory, importFactory, scrubStepProviders } from './portability'
 import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flows'
 import { readProjectFile } from './project-files'
@@ -163,8 +163,9 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     buildDiff: (factory) => buildDiffBlock(factory.context.projectPath),
     buildItem: (origin) => integrations.itemText(origin),
     resolveOrigin: async (ref) => (await integrations.resolveOrigin(ref)).origin,
-    assertDailyLimits: (factory, override, kindModels) => spend.assertCanStart(factory, override, kindModels),
+    assertDailyLimits: (factory, override, kindModels, tierModels) => spend.assertCanStart(factory, override, kindModels, tierModels),
     appKindModels: async () => (await settings.get()).kindModels,
+    appTierModels: async () => (await settings.get()).tierModels,
     resolveSkills: (factory, names) => skills.resolveForRun(factory, names),
     pullRequests: integrations.pullRequests,
     prepareWorkspace: (input) => prepareWorkspace(input),
@@ -475,6 +476,19 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         const timer = setTimeout(() => controller.abort(), 120_000)
         try {
           return await breakdownGoal(resolved.provider, request.goal, resolved.model, overview, controller.signal)
+        } finally {
+          clearTimeout(timer)
+        }
+      },
+      async suggestTiers(input: TierSuggestionRequest) {
+        const parsed = TierSuggestionRequestSchema.safeParse(input)
+        if (!parsed.success) throw new AppError('Those steps cannot be rated: the request is not valid.', 'invalid')
+        const request = parsed.data
+        const resolved = await registry.resolve({ providerId: request.providerId, model: request.model }, blankFactory('planner'))
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 120_000)
+        try {
+          return await suggestStepTiers(resolved.provider, request, resolved.model, controller.signal)
         } finally {
           clearTimeout(timer)
         }

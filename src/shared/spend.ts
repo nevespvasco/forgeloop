@@ -11,8 +11,8 @@
  * a limit one more run is likely to pass is a warning the user can run through.
  */
 import { formatUsd } from './domain-helpers'
-import type { Factory, KindModels, ModelChoice, ProviderConfig, Run, Settings, Step, StepRun } from './domain'
-import { isModelStepKind, resolveStepModel, type ProviderLike } from './model-strategy'
+import type { Factory, KindModels, ModelChoice, ProviderConfig, Run, Settings, Step, StepRun, TierModels } from './domain'
+import { isModelStepKind, loopEscalates, resolveStepModel, type ProviderLike } from './model-strategy'
 
 export interface DailyLimit {
   maxCostUsd?: number
@@ -323,22 +323,31 @@ export function formatLimitValue(measure: 'cost' | 'tokens', value: number): str
  * (core, with access to keys and executables) can tell.
  */
 export function plannedProviders(input: {
-  factory: Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy' | 'kindModels'>
+  factory: Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy' | 'kindModels'> & Partial<Pick<Factory, 'tierModels'>>
   override?: ModelChoice
   appKindModels?: KindModels
+  appTierModels?: TierModels
   defaultProviderId?: string
   providers: readonly ProviderLike[]
 }): { providerIds: string[]; auto: boolean } {
   const ids = new Set<string>()
   let auto = false
-  const visit = (steps: readonly Step[]): void => {
+  const resolve = (step: Step, escalate: boolean): void => {
+    const resolution = resolveStepModel({
+      step, ...(escalate ? { escalate } : {}), override: input.override, factory: input.factory,
+      appKindModels: input.appKindModels, appTierModels: input.appTierModels, defaultProviderId: input.defaultProviderId, providers: input.providers
+    })
+    if (resolution.providerId) ids.add(resolution.providerId)
+    else auto = true
+  }
+  const visit = (steps: readonly Step[], escalates = false): void => {
     for (const step of steps) {
       if (step.disabled) continue
-      if (step.steps?.length) visit(step.steps)
+      // A loop that can escalate calls its body both ways: the first passes as written, the later ones as `strong` (ADR-0037).
+      if (step.steps?.length) visit(step.steps, escalates || (step.kind === 'loop' && loopEscalates(step)))
       if (!isModelStepKind(step.kind)) continue
-      const resolution = resolveStepModel({ step, override: input.override, factory: input.factory, appKindModels: input.appKindModels, defaultProviderId: input.defaultProviderId, providers: input.providers })
-      if (resolution.providerId) ids.add(resolution.providerId)
-      else auto = true
+      resolve(step, false)
+      if (escalates) resolve(step, true)
     }
   }
   visit(input.factory.steps)

@@ -68,7 +68,10 @@ const api: FactoryApi = {
     artifacts: (runId, path) => call('runs.artifacts', runId, path),
     applyArtifact: (runId, artifact) => call('runs.applyArtifact', runId, artifact)
   },
-  planner: { breakdown: (request) => call('planner.breakdown', request) },
+  planner: {
+    breakdown: (request) => call('planner.breakdown', request),
+    suggestTiers: (request) => call('planner.suggestTiers', request)
+  },
   memory: {
     list: (scope) => call('memory.list', scope),
     save: (entry) => call('memory.save', entry),

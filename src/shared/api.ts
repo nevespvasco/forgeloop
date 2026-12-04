@@ -18,6 +18,8 @@ import type {
   GitBranches,
   GitPullResult,
   GitStatus,
+  ModelTier,
+  StepKind,
   FactoryTemplate,
   CiWatchView,
   IntegrationKind,
@@ -98,6 +100,22 @@ export interface BreakdownRequest {
   providerId?: string
   model?: string
   projectPath?: string
+}
+
+/** Steps to rate for difficulty (ADR-0037). Raw text only: prompts are sent as written, never rendered. */
+export interface TierSuggestionRequest {
+  steps: { id: string; title: string; kind: StepKind; prompt: string }[]
+  /** What the factory is for, to judge the steps against. */
+  description?: string
+  providerId?: string
+  model?: string
+}
+
+/** A suggested tier for one of the steps that was asked about. */
+export interface TierSuggestion {
+  id: string
+  tier: ModelTier
+  why: string
 }
 
 export interface FactoryApi {
@@ -188,6 +206,8 @@ export interface FactoryApi {
   planner: {
     /** Ask a model to break a goal into steps. Returns un-saved steps with fresh ids. */
     breakdown(request: BreakdownRequest): Promise<Step[]>
+    /** Ask a model how hard each step is. Suggestions only: nothing is saved (ADR-0037). */
+    suggestTiers(request: TierSuggestionRequest): Promise<TierSuggestion[]>
   }
 
   memory: {

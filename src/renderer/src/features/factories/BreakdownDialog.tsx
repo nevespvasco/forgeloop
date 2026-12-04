@@ -8,6 +8,7 @@ import { Modal } from '@/components/Modal'
 import { ProviderModelPicker, type ProviderChoice } from '@/components/ProviderModelPicker'
 import { errorMessage } from '@/lib/errors'
 import { excerpt, pluralize } from '@/lib/format'
+import { tierOptionLabel } from '@/lib/modelStrategy'
 import { KIND_META } from '@/lib/steps'
 import { confirm } from '@/state/confirm'
 
@@ -115,8 +116,10 @@ export function BreakdownDialog({ open, factory, onClose, onApply }: Props) {
                     <span className="row">
                       <strong>{step.title}</strong>
                       <Badge tone={step.kind === 'loop' ? 'info' : 'neutral'}>{KIND_META[step.kind].label}</Badge>
+                      {step.tier ? <Badge tone="info" title="Suggested difficulty: picks the model through the tier mapping">{tierOptionLabel(step.tier)}</Badge> : null}
                       {step.steps ? <span className="faint">{pluralize(step.steps.length, 'inner step')}</span> : null}
                     </span>
+                    {step.tierReason ? <span className="muted">{step.tierReason}</span> : null}
                     <span className="proposal__prompt mono">{excerpt(step.prompt || step.steps?.map((s) => s.title).join(' → ') || '', 220)}</span>
                   </span>
                 </label>

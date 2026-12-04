@@ -19,6 +19,14 @@ export const listedProviders = <T extends { added?: boolean }>(providers: readon
 /** Step kinds that call a model, and so can be mapped to a provider and model by a model strategy. */
 export const MODEL_STEP_KINDS = ['plan', 'generate', 'review', 'refine', 'test', 'document', 'custom'] as const satisfies readonly StepKind[]
 
+/** How hard a model step is, most capable first (ADR-0037). The tier mapping turns a tier into a provider and model. */
+export const MODEL_TIERS = ['strong', 'balanced', 'fast'] as const
+export type ModelTier = (typeof MODEL_TIERS)[number]
+/** Longest `Step.tierReason`: one or two sentences, shown as plain text. */
+export const MAX_TIER_REASON_CHARS = 300
+/** Highest `escalateAfter` on a loop (a loop runs at most 10 passes). */
+export const MAX_ESCALATE_AFTER = 9
+
 /** The `format` tag written into workflow exports and project flow files. */
 export const WORKFLOW_FORMAT = 'forgeloop.workflow'
 /** The tag written before the app was renamed (up to 0.3.x). Still imported, never written (ADR-0026). */

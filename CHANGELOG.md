@@ -5,6 +5,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Pick models by how hard a step is.** Each model step can have a tier (most capable, balanced, fast and cheap), and
+  three rows in Settings → Models (or per factory) say which model each tier uses. Steps left on Auto use the tier their
+  kind usually needs, so filling those three rows gives every step a sensible model. The Design tab shows and edits the
+  tier next to the model each step will use ([ADR-0037](docs/adr/0037-step-difficulty-tiers-and-loop-escalation.md)).
+- **The AI suggests tiers.** Break down a goal with AI now proposes a tier and a reason per step, and "Suggest tiers…"
+  rates the steps you already have. Prompts are sent as written, never with project files or memory, and nothing
+  changes until you pick which suggestions to keep. A step that follows a detailed plan is usually rated balanced.
+- **Loops can escalate.** "Escalate later passes" switches a loop's later passes to the most capable tier, so you pay for
+  the strong model only when the first passes did not settle it.
+
+### Changed
+- The model per step kind moved into a collapsed Advanced section (open when you already use it); the model strategy
+  choice "By step kind" is now called "Per step".
+
 ## [0.8.0] - 2026-12-04
 
 ### Added

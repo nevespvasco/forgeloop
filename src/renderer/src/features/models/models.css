@@ -125,3 +125,55 @@
 .model-strategy .factory-settings__title {
   margin: var(--space-2) 0 0;
 }
+
+/* Tier column and loop escalation (ADR-0037). */
+.step-models__tier {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 9rem;
+  max-width: 14rem;
+}
+.step-models__tier .select {
+  font-size: var(--text-xs);
+}
+.step-models__escalation {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  color: var(--text-muted);
+}
+.model-strategy__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.tier-suggestion__why {
+  font-size: var(--text-sm);
+}
+
+/* Advanced, closed by default: the kind mapping once tiers cover the usual case (ADR-0037). */
+.model-advanced {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-2);
+}
+.model-advanced__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.model-advanced__summary:hover {
+  color: var(--text);
+}
+.model-advanced__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}

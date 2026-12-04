@@ -1,16 +1,25 @@
 import { useMemo } from 'react'
 import type { Factory } from '@shared/domain'
+import { MODEL_TIERS, type ModelTier } from '@shared/domain-helpers'
+import { Select } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
-import { stepModelPlan } from '@/lib/modelStrategy'
+import { stepModelPlan, tierOptionLabel } from '@/lib/modelStrategy'
 import { KIND_META } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import './models.css'
 
-type FactoryModels = Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy' | 'kindModels'>
+type FactoryModels = Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy' | 'kindModels'> & Partial<Pick<Factory, 'tierModels'>>
+
+interface Props {
+  factory: FactoryModels
+  labelledBy: string
+  /** Set to make the tier column editable (Design tab). */
+  onTierChange?(stepId: string, tier: ModelTier | undefined): void
+}
 
 /** Which provider and model each model step of a factory will use, and why. */
-export function StepModelTable({ factory, labelledBy }: { factory: FactoryModels; labelledBy: string }) {
+export function StepModelTable({ factory, labelledBy, onTierChange }: Props) {
   const providers = useCatalog((s) => s.providers)
   const settings = useCatalog((s) => s.settings)
   const rows = useMemo(
@@ -18,6 +27,7 @@ export function StepModelTable({ factory, labelledBy }: { factory: FactoryModels
       stepModelPlan({
         factory,
         appKindModels: settings.data?.kindModels,
+        appTierModels: settings.data?.tierModels,
         defaultProviderId: settings.data?.defaultProviderId,
         providers: providers.data
       }),
@@ -34,29 +44,70 @@ export function StepModelTable({ factory, labelledBy }: { factory: FactoryModels
       <thead>
         <tr>
           <th scope="col">Step</th>
+          <th scope="col">Tier</th>
           <th scope="col">Uses</th>
           <th scope="col">Why</th>
         </tr>
       </thead>
       <tbody>
-        {rows.map((row) => (
-          <tr key={`${row.parent ?? ''}/${row.id}`}>
-            <th scope="row" className="step-models__step">
-              <span className="truncate">{row.parent ? `${row.parent} › ` : ''}{row.title}</span>
-              <span className="faint step-models__kind">{KIND_META[row.kind].label}</span>
-            </th>
-            <td className="mono step-models__uses">{row.label}</td>
-            <td className="step-models__why">
-              <span className="muted">{row.reason}</span>
-              {row.problem ? (
-                <span className="step-models__problem" role="note"><Icon name="alert" size={12} /> {row.problem}</span>
-              ) : null}
-              {row.notes.map((note) => (
-                <span key={note} className="step-models__note faint" role="note">{note}</span>
-              ))}
-            </td>
-          </tr>
-        ))}
+        {rows.map((row) => {
+          const auto = row.kindTier ? `Auto (${KIND_META[row.kind].label}: ${tierOptionLabel(row.kindTier).toLowerCase()})` : 'Auto (kind mapping)'
+          return (
+            <tr key={`${row.parent ?? ''}/${row.id}`}>
+              <th scope="row" className="step-models__step">
+                <span className="truncate">{row.parent ? `${row.parent} › ` : ''}{row.title}</span>
+                <span className="faint step-models__kind">{KIND_META[row.kind].label}</span>
+              </th>
+              <td>
+                <div className="step-models__tier">
+                {onTierChange ? (
+                  <Select
+                    aria-label={`Tier for ${row.title}`}
+                    value={row.tier ?? ''}
+                    onChange={(e) => onTierChange(row.id, (e.target.value || undefined) as ModelTier | undefined)}
+                  >
+                    <option value="">{auto}</option>
+                    {MODEL_TIERS.map((tier) => (
+                      <option key={tier} value={tier}>{tierOptionLabel(tier)}</option>
+                    ))}
+                  </Select>
+                ) : (
+                  <span className={row.tier ? '' : 'faint'}>{row.tier ? tierOptionLabel(row.tier) : 'Auto'}</span>
+                )}
+                {row.tierReason ? <span className="faint step-models__note">{row.tierReason}</span> : null}
+                </div>
+              </td>
+              <td className="mono step-models__uses">
+                {row.label}
+                {row.escalation ? (
+                  <span className="step-models__escalation">
+                    <Icon name="loop" size={12} /> From pass {row.escalation.after + 1}: {row.escalation.label}
+                  </span>
+                ) : null}
+              </td>
+              <td className="step-models__why">
+                <span className="muted">{row.reason}</span>
+                {row.problem ? (
+                  <span className="step-models__problem" role="note"><Icon name="alert" size={12} /> {row.problem}</span>
+                ) : null}
+                {row.notes.map((note) => (
+                  <span key={note} className="step-models__note faint" role="note">{note}</span>
+                ))}
+                {row.escalation ? (
+                  <>
+                    <span className="muted step-models__note">Later passes: {row.escalation.reason}</span>
+                    {row.escalation.problem ? (
+                      <span className="step-models__problem" role="note"><Icon name="alert" size={12} /> {row.escalation.problem}</span>
+                    ) : null}
+                    {row.escalation.notes.filter((n) => !row.notes.includes(n)).map((note) => (
+                      <span key={`esc-${note}`} className="step-models__note faint" role="note">{note}</span>
+                    ))}
+                  </>
+                ) : null}
+              </td>
+            </tr>
+          )
+        })}
       </tbody>
     </table>
   )

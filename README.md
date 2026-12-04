@@ -129,7 +129,9 @@ Stage cards across the top show each step: done, running or waiting for you. Cli
 | **Pull request step** | Commits the run's changes, pushes the branch and opens a pull request. Always asks first. |
 | **Workspace** | Where a run works: the project folder, a new branch, or a new git worktree. |
 | **Condition** | Skip a step unless an earlier output contains (or matches) some text. |
-| **Model strategy** | Which model each kind of step uses (plan, generate, review…). |
+| **Model strategy** | Which model each step uses: by its difficulty tier when it has one, else by its kind (plan, generate, review…). |
+| **Tier** | How hard a step is: most capable, balanced, or fast and cheap. The planner suggests one per step; three rows in Settings → Models turn tiers into models. |
+| **Escalation** | A loop can switch its later passes to the most capable tier when the first passes did not settle it. |
 | **Run** | One execution, saved with prompts, outputs, cost and audit log. |
 | **Memory** | Notes shared across steps and runs. |
 | **Work item** | A GitHub issue or PR, or a Notion page, that a run starts from. |

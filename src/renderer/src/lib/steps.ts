@@ -139,8 +139,10 @@ export function newDeviceConfig(platform: DeviceStepConfig['platform'] = 'androi
 export function changeLeafKind(step: Step, kind: StepKind): Step {
   if (kind === step.kind) return step
   const { command: _command, allowFailure: _allow, timeoutSec: _timeout, pullRequest: _pullRequest, target: _target, device: _device, ...rest } = step
-  if (kind === 'command') return { ...rest, kind, command: step.command ?? '' }
-  if (kind === 'device') return { ...rest, kind, device: step.device ?? newDeviceConfig() }
+  // A tier only means something for a step that calls a model (ADR-0037).
+  const { tier: _tier, tierReason: _reason, ...noTier } = rest
+  if (kind === 'command') return { ...noTier, kind, command: step.command ?? '' }
+  if (kind === 'device') return { ...noTier, kind, device: step.device ?? newDeviceConfig() }
   if (kind === 'pull-request') return { ...rest, kind, pullRequest: step.pullRequest ?? { writer: 'template', draft: true } }
   const prompt = (step.kind === 'command' || step.kind === 'device') && rest.prompt.trim() === '' ? KIND_META[kind].prompt : rest.prompt
   return { ...rest, kind, prompt }

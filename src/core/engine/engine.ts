@@ -12,6 +12,8 @@ import {
   type DeviceUse,
   type Factory,
   type KindModels,
+  type ModelTier,
+  type TierModels,
   type MobileTarget,
   type ModelSourceInfo,
   type Price,
@@ -64,6 +66,12 @@ export interface ModelSelector {
   override?: { providerId?: string; model?: string }
   /** The app-level mapping frozen on the run; `null` = the run has none. */
   kindModels?: KindModels | null
+  /** The step's difficulty tier (ADR-0037). */
+  tier?: ModelTier
+  /** The step runs in a loop pass that escalates to the `strong` tier. */
+  escalate?: boolean
+  /** The app-level tier mapping frozen on the run; `null` = the run has none. */
+  tierModels?: TierModels | null
 }
 
 export type EngineEvent =
@@ -227,6 +235,8 @@ const mentionsText = (text: string, name: string): boolean => new RegExp(`\\{\\{
 interface Ctx {
   signal: AbortSignal
   group?: { siblingStopped: boolean }
+  /** Inside a loop pass past the loop's `escalateAfter`: model steps resolve as `strong` (ADR-0037). */
+  escalate?: boolean
 }
 
 /**
@@ -508,8 +518,11 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
               providerId: step.providerId,
               model: step.model,
               kind: step.kind,
+              ...(step.tier ? { tier: step.tier } : {}),
+              ...(ctx.escalate ? { escalate: true } : {}),
               ...(options.override ? { override: options.override } : {}),
-              kindModels: run.kindModels ?? null
+              kindModels: run.kindModels ?? null,
+              tierModels: run.tierModels ?? null
             },
             factory
           )
@@ -882,7 +895,9 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     try {
       for (let i = 1; i <= max; i++) {
         const prefix = `${path}#${i}/`
-        previous = await runSteps(body, prefix, ctx, previous, i)
+        // Later passes mean the earlier ones did not settle it: from `escalateAfter + 1` on, ask for the strong tier.
+        const passCtx = step.escalateAfter !== undefined && i > step.escalateAfter ? { ...ctx, escalate: true } : ctx
+        previous = await runSteps(body, prefix, passCtx, previous, i)
         ran = i
         const produced = body
           .map((s) => run.stepRuns.find((r) => r.path === `${prefix}${s.id}` && r.status === 'succeeded')?.output)
@@ -922,7 +937,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
 
     const controller = new AbortController()
     const group = { siblingStopped: false }
-    const childCtx: Ctx = { signal: controller.signal, group }
+    const childCtx: Ctx = { signal: controller.signal, group, ...(ctx.escalate ? { escalate: true } : {}) }
     const onParentAbort = () => controller.abort()
     if (ctx.signal.aborted) controller.abort()
     else ctx.signal.addEventListener('abort', onParentAbort, { once: true })
@@ -1048,7 +1063,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
 export function createRun(
   factory: Factory,
   input: string,
-  extra: { trigger?: RunTrigger; resumedFrom?: string; origin?: WorkOrigin; requestId?: string; kindModels?: KindModels } = {}
+  extra: { trigger?: RunTrigger; resumedFrom?: string; origin?: WorkOrigin; requestId?: string; kindModels?: KindModels; tierModels?: TierModels } = {}
 ): Run {
   return {
     id: newId('run'),
@@ -1064,7 +1079,8 @@ export function createRun(
     ...(extra.resumedFrom ? { resumedFrom: extra.resumedFrom } : {}),
     ...(extra.origin ? { origin: extra.origin } : {}),
     ...(extra.requestId ? { requestId: extra.requestId } : {}),
-    ...(extra.kindModels && Object.keys(extra.kindModels).length ? { kindModels: structuredClone(extra.kindModels) } : {})
+    ...(extra.kindModels && Object.keys(extra.kindModels).length ? { kindModels: structuredClone(extra.kindModels) } : {}),
+    ...(extra.tierModels && Object.keys(extra.tierModels).length ? { tierModels: structuredClone(extra.tierModels) } : {})
   }
 }
 

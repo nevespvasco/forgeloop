@@ -25,9 +25,14 @@ const model = createServer((req, res) => {
     const parsed = JSON.parse(body)
     const messages = parsed.messages
     modelsAsked.push(parsed.model)
-    systems.push(messages.find((m) => m.role === 'system')?.content ?? '')
+    const system = messages.find((m) => m.role === 'system')?.content ?? ''
+    systems.push(system)
     const last = messages.at(-1).content
-    const text = last.includes('Write a pull request') ? 'PR: adds greeting' : '```ts file=src/greet.ts\nexport const greet = () => "hi"\n```'
+    // "Suggest tiers" (ADR-0037): rate every step id it was given as fast, plus one id it was never asked about.
+    const rated = system.startsWith('You rate how hard')
+      ? JSON.stringify([...[...last.matchAll(/^id: (\S+)$/gm)].map((m) => ({ id: m[1], tier: 'fast', why: 'e2e rating' })), { id: 'not-asked', tier: 'strong' }])
+      : undefined
+    const text = rated ?? (last.includes('Write a pull request') ? 'PR: adds greeting' : '```ts file=src/greet.ts\nexport const greet = () => "hi"\n```')
     res.writeHead(200)
     res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text.slice(0, 10) } }] })}\n\n`)
     setTimeout(() => {
@@ -403,6 +408,32 @@ try {
   await api('settings.set', { kindModels: undefined })
   await api('factories.delete', strategic.id) // keeps the sidebar's recent list as the later steps expect
   log('model strategy: Settings and factory kind mappings, single model, frozen on the run, shown in the UI')
+
+  // 6f2b. Tiers (ADR-0037): a step's tier picks the model through the tier mapping, a loop escalates its later passes to
+  // the strong tier, the run freezes the app tier mapping, and a model can rate steps through the bridge.
+  await api('settings.set', { tierModels: { strong: { providerId: 'ollama', model: 'e2e-strong-tier' } } })
+  const tiered = await saveFactory('E2E tiers', [
+    { ...llm('pl', 'Plan {{input}}'), kind: 'plan', tier: 'strong', tierReason: 'others follow it' },
+    { ...llm('lp', ''), kind: 'loop', maxIterations: 2, escalateAfter: 1, steps: [{ ...llm('fix', 'Fix {{previous}}'), kind: 'refine' }] }
+  ])
+  const tierRun = await finish((await api('runs.start', { factoryId: tiered.id, input: 't' })).runId)
+  const tierUsed = tierRun.stepRuns
+    .filter((s) => s.kind !== 'loop')
+    .map((s) => `${s.path}:${s.model}/${s.modelSource?.provider}/${s.modelSource?.tier ?? '-'}/${s.modelSource?.escalated ? 'esc' : '-'}`)
+  if (tierRun.status !== 'succeeded' || tierUsed.join(',') !== 'pl:e2e-strong-tier/app-tier/strong/-,lp#1/fix:fake/factory/-/-,lp#2/fix:e2e-strong-tier/app-tier/strong/esc')
+    throw new Error(`tier run: ${tierRun.status} ${tierRun.error ?? ''} ${tierUsed.join(',')}`)
+  if (tierRun.tierModels?.strong?.model !== 'e2e-strong-tier') throw new Error('the run did not freeze the app tier mapping')
+  const ratings = await api('planner.suggestTiers', {
+    steps: [{ id: 'pl', title: 'Plan', kind: 'plan', prompt: 'Plan {{input}}' }, { id: 'cmd', title: 'Test', kind: 'command', prompt: '' }],
+    providerId: 'ollama'
+  })
+  if (JSON.stringify(ratings) !== JSON.stringify([{ id: 'pl', tier: 'fast', why: 'e2e rating' }])) throw new Error(`suggestTiers: ${JSON.stringify(ratings)}`)
+  let refused = false
+  await api('planner.suggestTiers', { steps: [{ id: 'x', title: 'x', kind: 'not-a-kind', prompt: '' }] }).catch(() => (refused = true))
+  if (!refused) throw new Error('suggestTiers accepted a malformed request')
+  await api('settings.set', { tierModels: undefined })
+  await api('factories.delete', tiered.id) // keeps the sidebar's recent list as the later steps expect
+  log('tiers: step tier and loop escalation picked through the tier mapping, frozen on the run, steps rated over the bridge')
 
   // 6f3. Daily limits (ADR-0028): today's use per provider, a forecast from the factory's history, the Run tab warning,
   // and the refusal once a provider's limit is used up. Token limits, so it holds whether or not the provider is priced.

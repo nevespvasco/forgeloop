@@ -87,8 +87,8 @@ describe('executeRun', () => {
     r.kindModels = { generate: { model: 'm-kind' } }
     await executeRun({ run: r, host: h, signal: new AbortController().signal, override: { providerId: 'p-run', model: 'm-run' } })
     expect(seen).toEqual([
-      { providerId: 'p-step', model: 'm-step', kind: 'plan', override: { providerId: 'p-run', model: 'm-run' }, kindModels: { generate: { model: 'm-kind' } } },
-      { providerId: undefined, model: undefined, kind: 'generate', override: { providerId: 'p-run', model: 'm-run' }, kindModels: { generate: { model: 'm-kind' } } }
+      { providerId: 'p-step', model: 'm-step', kind: 'plan', override: { providerId: 'p-run', model: 'm-run' }, kindModels: { generate: { model: 'm-kind' } }, tierModels: null },
+      { providerId: undefined, model: undefined, kind: 'generate', override: { providerId: 'p-run', model: 'm-run' }, kindModels: { generate: { model: 'm-kind' } }, tierModels: null }
     ])
     expect(r.stepRuns[0]?.modelSource).toEqual({ provider: 'step', model: 'step' })
   })

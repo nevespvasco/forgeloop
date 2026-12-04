@@ -44,3 +44,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0034](0034-cli-command-access.md) | The Claude CLI may run commands: levels, an ask-first list, and a private approval bridge | Accepted |
 | [0035](0035-device-targets-for-command-steps.md) | Device targets for command steps: structured, approved first, one holder per device | Proposed |
 | [0036](0036-device-steps-for-emulators-and-simulators.md) | Device steps for emulators and simulators: a step with optional actions, no shell | Accepted |
+| [0037](0037-step-difficulty-tiers-and-loop-escalation.md) | Step difficulty tiers, a three-row tier mapping, planner suggestions, and escalation inside loops | Accepted |

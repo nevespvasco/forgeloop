@@ -1,6 +1,6 @@
 import { DEFAULT_ASK_COMMANDS, FactoryExportSchema, FactorySchema, SCHEMA_VERSION, WORKFLOW_FORMAT, newId, type Factory, type FactoryExport } from '@shared/domain'
 import { stripSecretDefaults } from '@shared/context-defaults'
-import { cleanKindModels } from '@shared/model-strategy'
+import { cleanKindModels, cleanTierModels } from '@shared/model-strategy'
 import { AppError } from './errors'
 
 /** Serialize a factory for sharing. Project paths are machine-specific and removed; secrets never live here. */
@@ -65,12 +65,11 @@ export function scrubStepProviders<T extends { providerId?: string; model?: stri
 
 function rekey(factory: Factory, options: ImportOptions): Factory {
   const known = options.knownProviderIds
-  // A kind mapping that names a provider this machine does not have is dropped whole (its model belongs to that provider).
-  const kindModels = cleanKindModels(
-    factory.kindModels && known
-      ? Object.fromEntries(Object.entries(factory.kindModels).filter(([, choice]) => !choice?.providerId || known.has(choice.providerId)))
-      : factory.kindModels
-  )
+  // A kind or tier mapping that names a provider this machine does not have is dropped whole (its model belongs to that provider).
+  const knownOnly = <M extends Partial<Record<string, { providerId?: string }>>>(mapping: M | undefined): M | undefined =>
+    mapping && known ? (Object.fromEntries(Object.entries(mapping).filter(([, choice]) => !choice?.providerId || known.has(choice.providerId))) as M) : mapping
+  const kindModels = cleanKindModels(knownOnly(factory.kindModels))
+  const tierModels = cleanTierModels(knownOnly(factory.tierModels))
   const now = Date.now()
   const providerUnknown = !!factory.providerId && !!known && !known.has(factory.providerId)
   return {
@@ -90,6 +89,7 @@ function rekey(factory: Factory, options: ImportOptions): Factory {
     ...(factory.workspace ? { workspace: { ...factory.workspace, worktreeRoot: undefined } } : {}),
     steps: scrubStepProviders(factory.steps, known),
     kindModels,
+    tierModels,
     // An imported file is untrusted: its commands must ask first and it must never start running by itself.
     trustCommands: false,
     // Likewise the user's own skills are not made available by a file someone else wrote. Skill trust is a local, per-content decision.

@@ -17,11 +17,15 @@ import {
   DEFAULT_ASK_COMMANDS,
   LEGACY_WORKFLOW_FORMAT,
   MAX_COMMAND_PATTERNS,
+  MAX_ESCALATE_AFTER,
+  MAX_TIER_REASON_CHARS,
   MODEL_STEP_KINDS,
+  MODEL_TIERS,
   TEMPLATE_CATEGORIES,
   WORKFLOW_FORMAT,
   DEVICE_ACTION_NAMES,
-  isValidCommandPattern
+  isValidCommandPattern,
+  type ModelTier
 } from './domain-helpers'
 import { MAX_IGNORE_PATTERNS, MAX_IGNORE_PATTERN_CHARS } from './context-defaults'
 
@@ -159,6 +163,13 @@ export type ModelChoice = z.infer<typeof ModelChoiceSchema>
 /** Model strategy: which provider / model each kind of model step uses. Kinds left out use the default. */
 export const KindModelsSchema = z.partialRecord(ModelStepKindSchema, ModelChoiceSchema)
 export type KindModels = z.infer<typeof KindModelsSchema>
+
+/** How hard a model step is (ADR-0037). */
+export const ModelTierSchema = z.enum(MODEL_TIERS)
+
+/** Provider / model per difficulty tier. Applies to steps that carry a `tier`, above the kind mappings. */
+export const TierModelsSchema = z.partialRecord(ModelTierSchema, ModelChoiceSchema)
+export type TierModels = z.infer<typeof TierModelsSchema>
 
 /** `single`: every step uses the factory (or app) default unless it overrides. `by-kind`: kind mappings apply. Unset = `by-kind`. */
 export const ModelStrategySchema = z.enum(['single', 'by-kind'])
@@ -327,6 +338,10 @@ const BaseStepSchema = z.object({
   providerId: z.string().optional(),
   /** Overrides the provider's default model. */
   model: z.string().optional(),
+  /** Model steps: how hard this step is. Picks the model through the tier mapping, above the kind mapping (ADR-0037). */
+  tier: ModelTierSchema.optional(),
+  /** Why the step has that tier, in words. Often written by a model, so shown as plain text only. */
+  tierReason: z.string().max(MAX_TIER_REASON_CHARS).optional(),
   gate: GateSchema.default('none'),
   /** Append (a truncated copy of) the output to the factory's memory when the step succeeds. */
   remember: z.boolean().default(false),
@@ -358,6 +373,8 @@ export interface Step extends z.infer<typeof BaseStepSchema> {
   maxIterations?: number
   /** Loop steps only: stop early when any body output contains this text (case-insensitive). */
   stopWhen?: string
+  /** Loop steps only: from pass `escalateAfter + 1` on, the body's model steps use the `strong` tier (ADR-0037). */
+  escalateAfter?: number
   /** Loop steps: the body, run in order every iteration. Parallel steps: the children, run concurrently. Neither nests. */
   steps?: Step[]
 }
@@ -366,6 +383,7 @@ export const StepSchema: z.ZodType<Step, z.input<typeof BaseStepSchema> & Record
   BaseStepSchema.extend({
     maxIterations: z.number().int().min(1).max(10).optional(),
     stopWhen: z.string().optional(),
+    escalateAfter: z.number().int().min(1).max(MAX_ESCALATE_AFTER).optional(),
     steps: z.lazy(() => z.array(StepSchema)).optional()
   }) as never
 
@@ -434,6 +452,8 @@ export const FactorySchema = z.object({
   modelStrategy: ModelStrategySchema.optional(),
   /** This factory's provider / model per step kind; wins over the app's mapping in Settings. */
   kindModels: KindModelsSchema.optional(),
+  /** This factory's provider / model per difficulty tier; wins over the app's tier mapping (ADR-0037). */
+  tierModels: TierModelsSchema.optional(),
   context: ContextConfigSchema.default({
     include: [],
     exclude: [],
@@ -541,14 +561,20 @@ export type StepRunStatus =
   | 'cancelled'
 
 /** Where a step's provider / model came from. Most specific first. */
-export type ModelLayer = 'step' | 'run' | 'factory-kind' | 'app-kind' | 'factory' | 'app' | 'auto'
+export type ModelLayer = 'step' | 'run' | 'factory-tier' | 'app-tier' | 'factory-kind' | 'app-kind' | 'factory' | 'app' | 'auto'
 
 export interface ModelSourceInfo {
   /** The layer that picked the provider. */
   provider: ModelLayer
   /** The layer that picked the model, or `provider-default` when the provider's own default applies. */
   model: ModelLayer | 'provider-default'
-  /** Kind mappings that were skipped (provider missing or disabled), in words. */
+  /** The difficulty tier the step resolved with, when it had one (its own, or `strong` from escalation). */
+  tier?: ModelTier
+  /** The tier came from a loop escalating, not from the step. */
+  escalated?: boolean
+  /** The step had no tier: the tier its kind usually needs was used, because no kind mapping covered it. */
+  tierFromKind?: boolean
+  /** Mappings that were skipped (provider missing or disabled) or did not apply, in words. */
   notes?: string[]
 }
 
@@ -733,6 +759,8 @@ export interface Run {
    * way. The factory's own mapping is in the frozen `factory`. Absent = no app mapping.
    */
   kindModels?: KindModels
+  /** The app-level tier mapping (Settings) frozen when the run started, like `kindModels`. Absent = none. */
+  tierModels?: TierModels
 }
 
 export type RunSummary = Pick<
@@ -982,6 +1010,8 @@ export const SettingsSchema = z.object({
   defaultProviderId: z.string().optional(),
   /** App-wide model strategy: provider / model per step kind. Applies to every factory whose strategy is not `single`. */
   kindModels: KindModelsSchema.optional(),
+  /** App-wide provider / model per difficulty tier, for steps that carry a tier (ADR-0037). */
+  tierModels: TierModelsSchema.optional(),
   /** Max characters of memory injected into prompts. */
   memoryBudgetChars: z.number().int().min(0).max(100_000).default(8_000),
   /** Runs kept in history (oldest pruned). 0 = unlimited. */

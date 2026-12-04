@@ -1,6 +1,6 @@
 import type { FactoryApi } from '@shared/api'
 import { DEFAULT_ASK_COMMANDS, SCHEMA_VERSION, WORKFLOW_FORMAT, newId, priceFor } from '@shared/domain-helpers'
-import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type KindModels, type ModelChoice, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
+import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type KindModels, type ModelChoice, type ModelTier, type TierModels, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
 import { contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { workItemKey } from '@shared/work'
 import { ESTIMATE_SAMPLE, checkDailyLimits, estimateNextRun, plannedProviders, spendReport, type SpendForecast, type SpendReport } from '@shared/spend'
@@ -162,6 +162,7 @@ export function createMockApi(): FactoryApi {
     fileExists: (file) => appliedFiles.has(file) || treeFiles().includes(file),
     providers: () => [...providers.values()],
     appKindModels: () => settings.kindModels,
+    appTierModels: () => settings.tierModels,
     price: (id, model) => priceFor(id ? providers.get(id)?.pricing : undefined, model)
   })
 
@@ -394,15 +395,15 @@ export function createMockApi(): FactoryApi {
   /* Daily limits: the same pure functions core uses (`@shared/spend`), over the mock's own runs. */
   const fullRuns = (summaries: { id: string }[]): Run[] => summaries.map((r) => engine.get(r.id)).filter((r): r is Run => r !== null)
   const mockToday = (): SpendReport => spendReport({ runs: fullRuns(engine.summaries()), providers: [...providers.values()], settings })
-  const mockProviderIds = (factory: Factory, override: ModelChoice, kindModels: KindModels | undefined): string[] => {
+  const mockProviderIds = (factory: Factory, override: ModelChoice, kindModels: KindModels | undefined, tierModels: TierModels | undefined): string[] => {
     const all = [...providers.values()]
-    const planned = plannedProviders({ factory, override, appKindModels: kindModels, defaultProviderId: settings.defaultProviderId, providers: all })
+    const planned = plannedProviders({ factory, override, appKindModels: kindModels, appTierModels: tierModels, defaultProviderId: settings.defaultProviderId, providers: all })
     // `auto`: the mock's "first ready provider" is the first enabled one, as in the mock engine.
     const first = planned.auto ? all.find((p) => p.enabled)?.id : undefined
     return first ? [...new Set([...planned.providerIds, first])] : planned.providerIds
   }
-  const assertDailyLimits = (factory: Factory, override: ModelChoice, kindModels: KindModels | undefined): void => {
-    const { blocking } = checkDailyLimits(mockToday(), { providerIds: mockProviderIds(factory, override, kindModels) })
+  const assertDailyLimits = (factory: Factory, override: ModelChoice, kindModels: KindModels | undefined, tierModels: TierModels | undefined): void => {
+    const { blocking } = checkDailyLimits(mockToday(), { providerIds: mockProviderIds(factory, override, kindModels, tierModels) })
     if (blocking.length > 0) throw new Error(blocking.map((b) => b.message).join(' '))
   }
   const mockForecast = (factoryId: string, override: ModelChoice): SpendForecast => {
@@ -413,7 +414,7 @@ export function createMockApi(): FactoryApi {
     const succeeded = mine.filter((r) => r.status === 'succeeded')
     const estimate = estimateNextRun(fullRuns((succeeded.length > 0 ? succeeded : mine).slice(0, ESTIMATE_SAMPLE)), [...providers.values()])
     const report = mockToday()
-    const providerIds = mockProviderIds(factory, override, settings.kindModels)
+    const providerIds = mockProviderIds(factory, override, settings.kindModels, settings.tierModels)
     return { report, estimate, providerIds, check: checkDailyLimits(report, { providerIds, estimate }) }
   }
 
@@ -631,7 +632,7 @@ export function createMockApi(): FactoryApi {
         if (requestId !== undefined && !/^[\w.:#/@-]{1,100}$/.test(requestId)) throw new Error('The request id may only contain letters, digits and . _ : # / @ - (max 100 characters).')
         const earlier = requestId ? engine.summaries().find((r) => r.requestId === requestId) : undefined
         if (earlier) return latency({ runId: earlier.id }, 60)
-        assertDailyLimits(factory, { providerId, model }, settings.kindModels)
+        assertDailyLimits(factory, { providerId, model }, settings.kindModels, settings.tierModels)
         let resolved: WorkOrigin | undefined
         if (origin) {
           const ref = WorkItemRefSchema.parse(origin)
@@ -668,18 +669,18 @@ export function createMockApi(): FactoryApi {
         const run = engine.get(runId)
         if (!run) return Promise.reject(new Error('Run not found'))
         try {
-          assertDailyLimits(run.factory, {}, run.kindModels)
+          assertDailyLimits(run.factory, {}, run.kindModels, run.tierModels)
         } catch (error) {
           return Promise.reject(error)
         }
         // The old run's branch or worktree is not reused: start again from the folder the user chose.
         const factory = run.workspace ? { ...run.factory, context: { ...run.factory.context, projectPath: run.workspace.sourcePath } } : run.factory
-        return latency({ runId: engine.start(factory, run.input, { trigger: 'rerun', kindModels: run.kindModels ?? null, ...(run.origin ? { origin: run.origin } : {}) }) }, 150)
+        return latency({ runId: engine.start(factory, run.input, { trigger: 'rerun', kindModels: run.kindModels ?? null, tierModels: run.tierModels ?? null, ...(run.origin ? { origin: run.origin } : {}) }) }, 150)
       },
       resume: (runId) => {
         try {
           const run = engine.get(runId)
-          if (run) assertDailyLimits(run.factory, {}, run.kindModels)
+          if (run) assertDailyLimits(run.factory, {}, run.kindModels, run.tierModels)
           return latency({ runId: engine.resume(runId) }, 150)
         } catch (error) {
           return Promise.reject(error)
@@ -715,8 +716,8 @@ export function createMockApi(): FactoryApi {
       breakdown: ({ goal }) => {
         const topic = goal.trim().split('\n')[0]?.slice(0, 60) ?? 'the goal'
         const steps: Step[] = [
-          { id: newId('step'), title: 'Plan the approach', kind: 'plan', prompt: `Plan how to achieve: ${topic}\n\n{{input}}\n\n{{files}}`, system: '', gate: 'none', remember: false, disabled: false },
-          { id: newId('step'), title: 'Implement', kind: 'generate', prompt: 'Implement the plan.\n\n{{previous}}', system: '', gate: 'after', remember: false, disabled: false },
+          { id: newId('step'), title: 'Plan the approach', kind: 'plan', prompt: `Plan how to achieve: ${topic}\n\n{{input}}\n\n{{files}}`, system: '', gate: 'none', remember: false, disabled: false, tier: 'strong', tierReason: 'Later steps follow this plan, so it needs the deepest reasoning.' },
+          { id: newId('step'), title: 'Implement', kind: 'generate', prompt: 'Implement the plan.\n\n{{previous}}', system: '', gate: 'after', remember: false, disabled: false, tier: 'balanced', tierReason: 'Follows the detailed plan from the previous step.' },
           {
             id: newId('step'),
             title: 'Review and refine',
@@ -729,13 +730,34 @@ export function createMockApi(): FactoryApi {
             maxIterations: 3,
             stopWhen: 'LGTM',
             steps: [
-              { id: newId('step'), title: 'Review', kind: 'review', prompt: 'Review for bugs. Reply LGTM when clean.\n\n{{previous}}', system: '', gate: 'none', remember: false, disabled: false },
-              { id: newId('step'), title: 'Refine', kind: 'refine', prompt: 'Apply the feedback.\n\n{{previous}}', system: '', gate: 'none', remember: false, disabled: false }
+              { id: newId('step'), title: 'Review', kind: 'review', prompt: 'Review for bugs. Reply LGTM when clean.\n\n{{previous}}', system: '', gate: 'none', remember: false, disabled: false, tier: 'strong', tierReason: 'Has to catch subtle bugs the implementation missed.' },
+              { id: newId('step'), title: 'Refine', kind: 'refine', prompt: 'Apply the feedback.\n\n{{previous}}', system: '', gate: 'none', remember: false, disabled: false, tier: 'balanced', tierReason: 'Applies concrete review feedback.' }
             ]
           },
-          { id: newId('step'), title: 'Write tests', kind: 'test', prompt: 'Write tests for the change.\n\n{{steps.generate.output}}', system: '', gate: 'none', remember: false, disabled: false }
+          { id: newId('step'), title: 'Write tests', kind: 'test', prompt: 'Write tests for the change.\n\n{{steps.generate.output}}', system: '', gate: 'none', remember: false, disabled: false, tier: 'balanced', tierReason: 'Tests for code that is already written.' }
         ]
         return latency(steps, 1100)
+      },
+      suggestTiers: ({ steps }) => {
+        // A stand-in for the model: the kind's usual tier, made cheaper for mechanical prompts and after a strong plan.
+        const modelKinds = new Set<string>(['plan', 'generate', 'review', 'refine', 'test', 'document', 'custom'])
+        let afterPlan = false
+        const out = steps.filter((s) => modelKinds.has(s.kind)).map((s) => {
+          const mechanical = /\b(rename|format|changelog|summar|commit message)/i.test(`${s.title} ${s.prompt}`)
+          const rate = (): [ModelTier, string] => {
+            if (mechanical) return ['fast', 'Mechanical work a fast model handles well.']
+            if (s.kind === 'plan') return ['strong', 'Later steps follow this plan, so it needs the deepest reasoning.']
+            if (s.kind === 'review') return ['strong', 'Has to catch subtle bugs.']
+            if (s.kind === 'document') return ['fast', 'Writing docs from finished work.']
+            if (s.kind === 'generate' && afterPlan) return ['balanced', 'Follows the plan made by the earlier step.']
+            if (s.kind === 'generate') return ['strong', 'Writes the code without a plan to follow.']
+            return ['balanced', 'Carries out clear instructions.']
+          }
+          const [tier, why] = rate()
+          if (s.kind === 'plan') afterPlan = true
+          return { id: s.id, tier, why }
+        })
+        return latency(out, 900)
       }
     },
 

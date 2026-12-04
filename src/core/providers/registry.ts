@@ -54,16 +54,18 @@ export class ProviderRegistry {
     return !config.requiresKey || (await this.secrets.has(config.id))
   }
 
-  /** Order: step > run override > factory kind mapping > app kind mapping > factory default > app default > first usable provider. */
+  /** Order: step > run override > factory / app tier mapping > factory / app kind mapping > factory default > app default > first usable provider. */
   async resolve(selector: ProviderSelector, factory: Factory): Promise<ResolvedProvider> {
     const all = await this.store.list()
     const settings = await this.settings.get()
     const resolution = resolveStepModel({
-      step: { kind: selector.kind, providerId: selector.providerId, model: selector.model },
+      step: { kind: selector.kind, providerId: selector.providerId, model: selector.model, ...(selector.tier ? { tier: selector.tier } : {}) },
+      ...(selector.escalate ? { escalate: true } : {}),
       override: selector.override,
       factory,
       // `null` = the run froze "no app mapping"; `undefined` = not a run, use what Settings says now.
       appKindModels: selector.kindModels === null ? undefined : (selector.kindModels ?? settings.kindModels),
+      appTierModels: selector.tierModels === null ? undefined : (selector.tierModels ?? settings.tierModels),
       defaultProviderId: settings.defaultProviderId,
       providers: all
     })
