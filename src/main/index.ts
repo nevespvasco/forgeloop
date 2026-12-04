@@ -9,6 +9,7 @@ import { createEventCoalescer } from '@core/engine/event-coalescer'
 import type { Cipher } from '@core/store/secrets'
 import { APP_NAME, keychainNameFor, migrateUserData } from '@core/store/user-data-migration'
 import { buildMenu } from './menu'
+import { createHostUpdater } from './updater'
 import { loadWindowState, trackWindowState } from './window-state'
 
 const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
@@ -72,6 +73,10 @@ function createHost(): Host {
     backgroundStartDelayMs: 2000,
     platform: process.platform,
     approvalBridge: approvalBridgeLauncher(),
+    updater: createHostUpdater(),
+    publishUpdateStatus(status) {
+      for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(IPC.update, status)
+    },
     async chooseSavePath(defaultName) {
       const win = focusedWindow()
       const options = { defaultPath: join(app.getPath('documents'), defaultName), filters: [{ name: 'JSON', extensions: ['json'] }] }

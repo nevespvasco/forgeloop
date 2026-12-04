@@ -63,7 +63,7 @@ const modelUrl = `http://127.0.0.1:${model.address().port}/v1`
 
 async function once() {
   const userData = await mkdtemp(join(tmpdir(), 'forgeloop-bench-'))
-  const app = await electron.launch({ ...(EXECUTABLE ? { executablePath: EXECUTABLE } : {}), args: [...(EXECUTABLE ? [] : ['.']), `--user-data-dir=${userData}`, ...SANDBOX_ARGS], cwd: process.cwd() })
+  const app = await electron.launch({ ...(EXECUTABLE ? { executablePath: EXECUTABLE } : {}), args: [...(EXECUTABLE ? [] : ['.']), `--user-data-dir=${userData}`, ...SANDBOX_ARGS], cwd: process.cwd(), env: { ...process.env, FORGELOOP_DISABLE_UPDATES: '1' } })
   try {
     const page = await app.firstWindow()
     await page.waitForSelector('#root .app', { timeout: 60_000 })

@@ -18,6 +18,14 @@ asarUnpack:
 electronLanguages:
   - en-US
 npmRebuild: false
+# Where the installed app looks for new versions (ADR-0038). electron-builder bakes this into the package as
+# app-update.yml and writes latest-linux.yml / latest-mac.yml next to the packages; the release workflow attaches them.
+# Builds run with --publish never: the workflow uploads, electron-builder never does.
+publish:
+  provider: github
+  owner: nevespvasco
+  repo: forgeloop
+  releaseType: release
 linux:
   target:
     - AppImage

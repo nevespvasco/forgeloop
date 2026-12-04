@@ -13,8 +13,8 @@ This document explains how Forgeloop is built, why, and where to extend it.
 | Tests | **Vitest** | Core is plain Node, so ~all logic is tested without launching Electron. |
 | Packaging | **electron-builder** | AppImage + deb on Linux, dmg + zip (arm64/x64) on macOS. |
 
-No telemetry. The only network traffic is the model calls the user configures and, if switched on, GitHub and Notion
-(section 8b).
+No telemetry. The only network traffic is the model calls the user configures, if switched on GitHub and Notion
+(section 8b), and the app's own update check (section 8d).
 
 ## 2. Layers
 
@@ -538,6 +538,18 @@ forecast and confirms on `will-exceed`, and Settings → General and the provide
 `core/project-flows.ts` reads and writes
 `.factory/flows/*.flow.json` through the confined file helpers
 ([ADR-0018](adr/0018-workflows-as-files-in-the-project.md)).
+
+### 8d. Updating the app
+
+`core/updates.ts` decides when to look for a new release and what the UI is told; `main/updater.ts` wraps
+electron-updater behind `HostUpdater` ([ADR-0038](adr/0038-the-app-updates-itself-from-github-releases.md)). With
+`settings.checkForUpdates` on (the default) it checks 15 s after launch and every 24 h while the app is open; "Check now"
+always works. A newer version downloads in the background and is verified against the sha512 in the release's
+`latest-*.yml`. The state (`idle` → `checking` → `up-to-date` | `downloading` → `ready` | `manual` | `error`) is pushed to
+the renderer on the `factory:update` channel and shown in Settings → About and, once ready, in the sidebar.
+`updates.install()` quits and installs, and is refused while a run is in progress. The AppImage and the macOS app also
+install a staged update when they quit; a .deb waits for the button because `dpkg` needs the user's password.
+Development builds, unpacked folders and `FORGELOOP_DISABLE_UPDATES=1` report `unsupported` and never check.
 
 ## 9. Storage layout
 

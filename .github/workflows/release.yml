@@ -70,6 +70,11 @@ jobs:
             release/*.deb
             release/*.dmg
             release/*.zip
+            release/*.blockmap
+            release/latest-linux.yml
+            release/latest-mac.yml
+          # The installed app updates itself from these files (ADR-0038): latest-*.yml lists each package and its
+          # sha512, the blockmaps let it download only what changed. Each platform's job uploads its own.
 
   # Rebuild the website so its changelog and "What's new" show this release (#81). It reads the release and
   # CHANGELOG.md from this repository when it builds; this only asks for that build. The hook URL is a secret and

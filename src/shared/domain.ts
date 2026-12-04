@@ -1019,6 +1019,8 @@ export const SettingsSchema = z.object({
   uiScale: z.number().min(0.8).max(1.5).default(1),
   /** Master switch for scheduled runs (they only fire while the app is open). */
   schedulerEnabled: z.boolean().default(true),
+  /** Look for a new Forgeloop release at launch and once a day while the app is open (ADR-0038). "Check now" works either way. */
+  checkForUpdates: z.boolean().default(true),
   /** New runs are refused once today's estimated cost (local midnight to midnight) reaches this. Needs provider pricing. */
   dailyBudgetUsd: z.number().positive().optional(),
   /** New runs are refused once today's tokens, all providers together, reach this. Works without pricing. */
@@ -1149,5 +1151,33 @@ export interface AppInfo {
   /** How provider secrets are protected on this machine. */
   secretBackend: 'os-keychain' | 'basic-text' | 'unavailable'
   dataDir: string
+}
+
+/**
+ * Whether this copy of the app can replace itself with a new release (ADR-0038): `in-place` for the AppImage, the .deb
+ * package and the macOS app; `unsupported` for a development build, an unpacked folder or a platform without releases.
+ */
+export type UpdateMode = 'in-place' | 'unsupported'
+
+/** Where the app's own update stands. Pushed to the UI whenever it changes; never persisted. */
+export type UpdateState =
+  | { kind: 'idle' }
+  | { kind: 'checking' }
+  | { kind: 'up-to-date' }
+  | { kind: 'downloading'; version: string; percent?: number }
+  /** Downloaded and verified: restarting the app installs it (it is also installed when the app next quits). */
+  | { kind: 'ready'; version: string }
+  /** Found but it could not be installed in place (an unsigned macOS app, a failed download): download it by hand. */
+  | { kind: 'manual'; version: string; reason: string }
+  | { kind: 'error'; message: string }
+
+export interface UpdateStatus {
+  mode: UpdateMode
+  currentVersion: string
+  state: UpdateState
+  /** When the last check finished (ISO), if one has. */
+  checkedAt?: string
+  /** The page that lists every release, or this version's page once one is known. */
+  releaseUrl: string
 }
 

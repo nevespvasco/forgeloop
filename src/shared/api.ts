@@ -43,6 +43,7 @@ import type {
   TreeNode,
   TreeScope,
   TreeSearchResult,
+  UpdateStatus,
   WorkItemDetail,
   WorkItemRef,
   WorkListing,
@@ -331,10 +332,21 @@ export interface FactoryApi {
     set(patch: Partial<Settings>): Promise<Settings>
   }
 
+  /** The app's own updates (ADR-0038). */
+  updates: {
+    status(): Promise<UpdateStatus>
+    /** Look for a new release now, whatever the automatic-check setting says. Starts the download when one is found. */
+    check(): Promise<UpdateStatus>
+    /** Quit and install a downloaded update. Refused while runs are in progress. */
+    install(): Promise<void>
+  }
+
   /** Subscribe to push events for all runs. Returns an unsubscribe function. */
   onRunEvent(listener: (event: RunEvent) => void): () => void
   /** Native menu commands (e.g. "File → New Factory"). Returns an unsubscribe function. */
   onMenuCommand(listener: (command: MenuCommand) => void): () => void
+  /** Push channel: the update status whenever it changes. */
+  onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
 }
 
 export type MenuCommand =
@@ -354,5 +366,6 @@ declare global {
 export const IPC = {
   invoke: 'factory:invoke',
   runEvent: 'factory:run-event',
-  menu: 'factory:menu'
+  menu: 'factory:menu',
+  update: 'factory:update'
 } as const

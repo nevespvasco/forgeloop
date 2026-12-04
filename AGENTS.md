@@ -113,8 +113,11 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   exported. Pushing stays `gitPush`; the pull request goes through `ApiHttp` with the existing token.
 * Do not add network calls other than the model endpoints the user configured and the GitHub / Notion hosts the user
   switched on, plus a fetch from one of the project's own https/ssh git remotes that the user asks for by pressing a button
-  ([ADR-0032](docs/adr/0032-pulling-from-a-git-remote.md)). No telemetry. Background polling exists only for pull requests the user follows, only while the app is open
-  ([ADR-0022](docs/adr/0022-following-pull-request-checks-and-proposing-fixes.md)); never poll for anything else or write
+  ([ADR-0032](docs/adr/0032-pulling-from-a-git-remote.md)), plus the app's own update check against its GitHub releases
+  (on by default, one switch, never mid-run; [ADR-0038](docs/adr/0038-the-app-updates-itself-from-github-releases.md)).
+  No telemetry. Background polling exists only for pull requests the user follows
+  ([ADR-0022](docs/adr/0022-following-pull-request-checks-and-proposing-fixes.md)) and the daily update check, only while
+  the app is open; never poll for anything else or write
   to GitHub without a previewed, confirmed step.
 * **CI logs are hostile**: they go through `core/integrations/ci-logs.ts` (scrub, cap, fence) and become run input, never a
   command. A fix run only proposes; pushing goes through `gitPush` and is always user-confirmed ([ADR-0021](docs/adr/0021-pushing-a-fix-to-the-pull-request-branch.md)).

@@ -16,6 +16,12 @@ All notable changes to this project are documented here. The format follows
 - **Loops can escalate.** "Escalate later passes" switches a loop's later passes to the most capable tier, so you pay for
   the strong model only when the first passes did not settle it.
 
+- **Forgeloop updates itself.** It looks for a new release at launch and once a day, downloads it in the background
+  (checked against the release's sha512) and offers "Restart to update" in the sidebar and in Settings → About. The
+  AppImage and macOS app also update when you next quit; the .deb asks for your password. It never restarts during a run,
+  and the check can be switched off in Settings → About. Installs older than this version need one last manual update
+  ([ADR-0038](docs/adr/0038-the-app-updates-itself-from-github-releases.md)).
+
 ### Changed
 - The model per step kind moved into a collapsed Advanced section (open when you already use it); the model strategy
   choice "By step kind" is now called "Per step".

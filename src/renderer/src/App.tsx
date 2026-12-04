@@ -19,6 +19,7 @@ import { WorkPage } from '@/features/work/WorkPage'
 import { useRoute, type Route } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { startRunSync, useAwaitingCount } from '@/state/runs'
+import { startUpdateSync } from '@/state/updates'
 import { useApplyAppearance } from '@/state/theme'
 import { useUi, watchWindowWidth } from '@/state/ui'
 import type { MenuCommand } from '@shared/api'
@@ -75,7 +76,12 @@ export function App() {
     void catalog.loadFactories()
     void catalog.loadProviders()
     void catalog.loadAppInfo()
-    return startRunSync()
+    const stopRuns = startRunSync()
+    const stopUpdates = startUpdateSync()
+    return () => {
+      stopRuns()
+      stopUpdates()
+    }
   }, [])
 
   useEffect(() => watchWindowWidth(), [])

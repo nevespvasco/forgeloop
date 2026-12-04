@@ -2,10 +2,72 @@ import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { Icon } from '@/components/Icon'
 import { Badge } from '@/components/Badge'
+import { Switch } from '@/components/Fields'
 import { errorMessage } from '@/lib/errors'
+import { formatRelative } from '@/lib/format'
 import { describeSecretBackend } from '@/lib/secretStorage'
+import { describeUpdate } from '@/lib/updates'
 import { useCatalog } from '@/state/catalog'
+import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
+import { checkForUpdates, installUpdate, useUpdates } from '@/state/updates'
+
+function UpdatesCard() {
+  const status = useUpdates((s) => s.status)
+  const settings = useCatalog((s) => s.settings.data)
+  if (!status) {
+    return (
+      <section className="card" aria-labelledby="updates-heading" aria-busy="true">
+        <h2 id="updates-heading" className="design__heading">Updates</h2>
+        <p className="muted">Loading update status…</p>
+      </section>
+    )
+  }
+  const view = describeUpdate(status)
+  const openReleases = () => void window.open(status.releaseUrl, '_blank', 'noopener,noreferrer')
+  return (
+    <section className="card" aria-labelledby="updates-heading">
+      <h2 id="updates-heading" className="design__heading">Updates</h2>
+      <div className={`callout callout--${view.tone === 'neutral' ? 'info' : view.tone}`} role="status" aria-live="polite">
+        <Icon name={view.tone === 'error' || view.tone === 'warning' ? 'alert' : view.tone === 'success' ? 'check' : 'download'} size={16} />
+        <div className="callout__body">
+          {view.text}
+          {status.checkedAt && status.mode === 'in-place' ? (
+            <div className="muted">Last checked {formatRelative(Date.parse(status.checkedAt))}.</div>
+          ) : null}
+        </div>
+      </div>
+      <div className="row updates__actions">
+        {view.action === 'install' ? (
+          <Button variant="primary" icon="refresh" onClick={() => void installUpdate()}>Restart to update</Button>
+        ) : null}
+        {view.action === 'download' ? (
+          <Button icon="external" onClick={openReleases}>Open the release page</Button>
+        ) : null}
+        {status.mode === 'in-place' ? (
+          <Button
+            variant={view.action === 'check' ? 'secondary' : 'ghost'}
+            icon="refresh"
+            loading={view.busy}
+            disabled={view.busy || view.action === 'install'}
+            onClick={() => void checkForUpdates()}
+          >
+            Check now
+          </Button>
+        ) : null}
+      </div>
+      {settings && status.mode === 'in-place' ? (
+        <Switch
+          checked={settings.checkForUpdates}
+          onChange={(checkForUpdates) => void saveSettings({ checkForUpdates })}
+          label="Check for updates automatically"
+          description="At launch and once a day while Forgeloop is open. New versions download in the background."
+          info="Forgeloop asks GitHub for the project's latest release, downloads it and checks its sha512 before installing. GitHub sees the request as it would a browser visit; nothing from your work, settings or accounts is sent."
+        />
+      ) : null}
+    </section>
+  )
+}
 
 
 export function AboutSection() {
@@ -37,6 +99,7 @@ export function AboutSection() {
           <div className="callout__body">{backend.text}</div>
         </div>
       </section>
+      <UpdatesCard />
     </div>
   )
 }

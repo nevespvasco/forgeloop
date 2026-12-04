@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC, type FactoryApi, type MenuCommand } from '@shared/api'
-import type { RunEvent } from '@shared/domain'
+import type { RunEvent, UpdateStatus } from '@shared/domain'
 
 type Envelope = { ok: true; value: unknown } | { ok: false; message: string }
 
@@ -130,8 +130,14 @@ const api: FactoryApi = {
     get: () => call('settings.get'),
     set: (patch) => call('settings.set', patch)
   },
+  updates: {
+    status: () => call('updates.status'),
+    check: () => call('updates.check'),
+    install: () => call('updates.install')
+  },
   onRunEvent: (listener) => subscribe<RunEvent>(IPC.runEvent, listener),
-  onMenuCommand: (listener) => subscribe<MenuCommand>(IPC.menu, listener)
+  onMenuCommand: (listener) => subscribe<MenuCommand>(IPC.menu, listener),
+  onUpdateStatus: (listener) => subscribe<UpdateStatus>(IPC.update, listener)
 }
 
 contextBridge.exposeInMainWorld('factory', api)

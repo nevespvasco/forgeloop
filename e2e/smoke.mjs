@@ -65,7 +65,8 @@ const app = await electron.launch({
   ...(packaged ? { executablePath: packaged } : {}),
   args: [...(packaged ? [] : ['.']), `--user-data-dir=${userData}`, '--no-sandbox'],
   cwd: process.cwd(),
-  env: { ...process.env, GIT_SSH_COMMAND: fakeSsh }
+  // No test reaches the release feed (ADR-0038): the packaged app would otherwise check GitHub after launch.
+  env: { ...process.env, GIT_SSH_COMMAND: fakeSsh, FORGELOOP_DISABLE_UPDATES: '1' }
 })
 const page = await app.firstWindow()
 const errors = []
@@ -80,6 +81,10 @@ try {
   const info = await page.evaluate(() => window.factory.app.info())
   log(`app ${info.version} on ${info.platform}, secrets: ${info.secretBackend}`)
   if (!info.dataDir.startsWith(userData)) throw new Error('not using the isolated data dir')
+  const update = await page.evaluate(() => window.factory.updates.status())
+  if (update.mode !== 'unsupported' || update.currentVersion !== info.version || update.state.kind !== 'idle') throw new Error(`unexpected update status: ${JSON.stringify(update)}`)
+  if ((await page.evaluate(() => window.factory.updates.check())).state.kind !== 'idle') throw new Error('a disabled updater checked anyway')
+  log('updates: switched off for tests, no check made')
   await shot('01-home')
 
   // 2. Configure the local provider through the real API, then use the real UI.

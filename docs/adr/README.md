@@ -45,3 +45,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0035](0035-device-targets-for-command-steps.md) | Device targets for command steps: structured, approved first, one holder per device | Proposed |
 | [0036](0036-device-steps-for-emulators-and-simulators.md) | Device steps for emulators and simulators: a step with optional actions, no shell | Accepted |
 | [0037](0037-step-difficulty-tiers-and-loop-escalation.md) | Step difficulty tiers, a three-row tier mapping, planner suggestions, and escalation inside loops | Accepted |
+| [0038](0038-the-app-updates-itself-from-github-releases.md) | The app updates itself from its GitHub releases, on by default, and installs only when the user can afford it | Accepted |

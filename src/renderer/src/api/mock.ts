@@ -11,6 +11,7 @@ import { createMockCi } from './mockCi'
 import { MockRunEngine } from './mockRunner'
 import { detailFrom, MOCK_NOTION_DATABASE_ID, MOCK_NOTION_PARENT_ID, seedWork, syntheticSeed } from './mockWork'
 import { createMockSkills } from './mockSkills'
+import { createMockUpdates, mockUpdateScenario } from './mockUpdates'
 
 /**
  * Complete in-memory implementation of `FactoryApi`. Everything resets on reload. Behaviours worth knowing:
@@ -27,6 +28,7 @@ import { createMockSkills } from './mockSkills'
  *  - a token starting with `ghp_` is treated as a classic token (and gets the broad-scope warning on "Test connection")
  *  - daily limits (cost and tokens, all providers and per provider) count today's mock runs with the same code core uses;
  *    set one low in Settings → General or on a provider to see the Run tab warning, then the refusal
+ *  - `?update=none|error|manual|unsupported` changes what "Check for updates" finds (default: a new version that downloads)
  *  - "Save into project" and "Import from project folder" use an in-memory `.factory/flows` folder with one valid and one broken file
  */
 
@@ -431,6 +433,11 @@ export function createMockApi(): FactoryApi {
       return engine.start(factory, report, { trigger: 'ci', origin, requestId: `ci-fix:${ref.repo.toLowerCase()}#${ref.number}:${Date.now().toString(16)}` })
     }
   })
+
+  const selfUpdate = createMockUpdates(
+    mockUpdateScenario(window.location.search),
+    () => engine.summaries().filter((r) => r.status === 'running' || r.status === 'awaiting-approval').length
+  )
 
   const api: FactoryApi = {
     app: {
@@ -991,7 +998,9 @@ export function createMockApi(): FactoryApi {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    onMenuCommand: () => () => undefined
+    onMenuCommand: () => () => undefined,
+    updates: selfUpdate.updates,
+    onUpdateStatus: selfUpdate.onUpdateStatus
   }
   return api
 }

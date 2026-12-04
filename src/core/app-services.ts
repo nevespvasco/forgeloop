@@ -12,7 +12,8 @@ import {
   type FactoryTemplate,
   type ProviderConfig,
   type Run,
-  type RunEvent
+  type RunEvent,
+  type UpdateStatus
 } from '@shared/domain'
 import { AppError } from './errors'
 import { artifactsFromOutput, writeArtifact } from './artifacts'
@@ -47,6 +48,7 @@ import { FileSecretStore, type Cipher } from './store/secrets'
 import { FactoryStore, MemoryStore, ProviderStore, RunStore, SettingsStore, TemplateStore } from './store/stores'
 import { TEMPLATES } from './templates'
 import { customTemplateFromFactory, viewCustomTemplate } from './templates/custom'
+import { createUpdateService, type HostUpdater, type UpdateTiming } from './updates'
 
 /** Things only the host application (Electron) can do. Everything else lives in core. */
 export interface Host {
@@ -75,10 +77,14 @@ export interface Host {
    * Without it, a command that would need the user's answer is refused, as it always was.
    */
   approvalBridge?: BridgeLauncher
+  /** Electron's self-updater (ADR-0038). Without it the app reports that this copy cannot update itself. */
+  updater?: HostUpdater
+  /** Push the app's update status to the UI. */
+  publishUpdateStatus?(status: UpdateStatus): void
 }
 
 /** The service layer behind `window.factory`. Pure Node; fully testable without Electron. */
-export type AppServices = Omit<FactoryApi, 'onRunEvent' | 'onMenuCommand'> & {
+export type AppServices = Omit<FactoryApi, 'onRunEvent' | 'onMenuCommand' | 'onUpdateStatus'> & {
   /** Run once at startup. */
   init(): Promise<void>
   shutdown(): void
@@ -98,6 +104,8 @@ export interface ServiceOptions {
   deviceDrivers?: DeviceDriver[]
   /** Poll timing for the pull request watcher (tests run it on fake time). */
   ciTiming?: NonNullable<Parameters<typeof createCiService>[0]['timing']>
+  /** Timing of the automatic update check (tests run it on fake time). */
+  updateTiming?: UpdateTiming
 }
 
 export function createAppServices(host: Host, options: ServiceOptions = {}): AppServices {
@@ -202,6 +210,15 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
   })
   const ciService = ci
 
+  const updates = createUpdateService({
+    currentVersion: host.appVersion,
+    updater: host.updater,
+    settings: () => settings.get(),
+    activeRuns: () => manager.listActive().length,
+    publish: (status) => host.publishUpdateStatus?.(status),
+    timing: options.updateTiming
+  })
+
   const scheduler = new Scheduler({
     listFactories: () => factories.list(),
     start: (options, trigger) => manager.start(options, trigger),
@@ -257,6 +274,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       const startBackground = (): void => {
         scheduler.start()
         ciService.start()
+        updates.start()
       }
       const delay = host.backgroundStartDelayMs ?? 0
       if (delay > 0) {
@@ -268,6 +286,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       if (startTimer) clearTimeout(startTimer)
       scheduler.stop()
       ciService.stop()
+      updates.stop()
       manager.cancelAll()
       void devices.releaseAll() // best effort: devices Forgeloop booted should not outlive the app
     },
@@ -556,6 +575,12 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       previewImport: (url) => skills.previewImport(url),
       commitImport: (token) => skills.commitImport(token),
       removeImported: (name) => skills.removeImported(name)
+    },
+
+    updates: {
+      status: async () => updates.status(),
+      check: () => updates.check(),
+      install: () => updates.install()
     },
 
     settings: {

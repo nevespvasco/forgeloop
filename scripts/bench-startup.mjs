@@ -50,7 +50,7 @@ async function seed(userData) {
 
 async function launch(userData) {
   const t0 = performance.now()
-  const app = await electron.launch({ ...(EXECUTABLE ? { executablePath: EXECUTABLE } : {}), args: [...(EXECUTABLE ? [] : ['.']), `--user-data-dir=${userData}`, ...SANDBOX_ARGS, ...EXTRA_ARGS], cwd: process.cwd() })
+  const app = await electron.launch({ ...(EXECUTABLE ? { executablePath: EXECUTABLE } : {}), args: [...(EXECUTABLE ? [] : ['.']), `--user-data-dir=${userData}`, ...SANDBOX_ARGS, ...EXTRA_ARGS], cwd: process.cwd(), env: { ...process.env, FORGELOOP_DISABLE_UPDATES: '1' } })
   try {
     const page = await app.firstWindow()
     await page.waitForSelector('#root .app', { timeout: 60_000 })

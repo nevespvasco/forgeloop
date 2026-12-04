@@ -6,9 +6,11 @@ import { Link } from '@/components/Link'
 import { Tooltip } from '@/components/Tooltip'
 import { PAGE_SHORTCUTS } from '@/features/palette/commands'
 import { useRoute, type Route } from '@/lib/router'
+import { readyVersion } from '@/lib/updates'
 import { useCatalog } from '@/state/catalog'
 import { useAwaitingCount, useLiveSummaries } from '@/state/runs'
 import { useUi } from '@/state/ui'
+import { installUpdate, useUpdates } from '@/state/updates'
 
 const RECENT_LIMIT = 5
 
@@ -27,6 +29,7 @@ export function Sidebar() {
   const factories = useCatalog((s) => s.factories.data)
   const awaiting = useAwaitingCount()
   const live = useLiveSummaries()
+  const updateVersion = useUpdates((s) => readyVersion(s.status))
 
   const pinned = factories.filter((f) => f.pinned)
   const recent = factories.filter((f) => !f.pinned).slice(0, RECENT_LIMIT)
@@ -129,6 +132,19 @@ export function Sidebar() {
       ) : null}
 
       <nav className="sidebar__footer" aria-label="App">
+        {updateVersion ? (
+          <Tooltip label={`Restart to install Forgeloop ${updateVersion}`} side="right">
+            <button
+              type="button"
+              className="sidebar__update"
+              onClick={() => void installUpdate()}
+              aria-label={`Restart to install Forgeloop ${updateVersion}`}
+            >
+              <Icon name="download" size={14} />
+              <span className="sidebar__link-label">Restart to update</span>
+            </button>
+          </Tooltip>
+        ) : null}
         <ul className="sidebar__group">{navItem(FOOTER_PAGE)}</ul>
       </nav>
     </aside>

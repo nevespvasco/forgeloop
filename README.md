@@ -79,6 +79,11 @@ Get the latest build from [**Releases**](https://github.com/nevespvasco/forgeloo
 | 🐧 Linux | `.deb` | Install with your package manager |
 | 🍎 macOS | `.dmg` (arm64 or x64) | If unsigned: right-click → **Open** the first time |
 
+**Updates install themselves.** Forgeloop checks for a new release at launch and once a day, downloads it in the
+background and offers **Restart to update** (the AppImage and the macOS app also update the next time you quit; the
+`.deb` asks for your password). It never restarts in the middle of a run. Turn the check off, or check now, in
+*Settings → About*. An unsigned macOS build cannot replace itself, so it links you to the download instead.
+
 <details>
 <summary>AppImage says <code>error loading libfuse.so.2</code>?</summary>
 
@@ -192,7 +197,8 @@ Stage cards across the top show each step: done, running or waiting for you. Cli
 
 * Everything is stored **on your machine** (*Settings → About* shows where).
 * **No telemetry, no account.**
-* The app only talks to the model endpoints you set up and, if you switch them on, GitHub and Notion.
+* The app only talks to the model endpoints you set up, GitHub and Notion if you switch them on, and GitHub's release
+  page for this project to look for updates (switch that off in *Settings → About*).
 * It writes to GitHub or Notion **only after you confirm a preview**.
 
 ## 🧪 Develop
