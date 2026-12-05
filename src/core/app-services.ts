@@ -423,7 +423,8 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         await secrets.delete(id)
         return registry.view(id)
       },
-      test: (id, model) => registry.test(id, model)
+      test: (id, model) => registry.test(id, model),
+      listModels: (id) => registry.listModels(id)
     },
 
     runs: {

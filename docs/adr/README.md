@@ -47,3 +47,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0037](0037-step-difficulty-tiers-and-loop-escalation.md) | Step difficulty tiers, a three-row tier mapping, planner suggestions, and escalation inside loops | Accepted |
 | [0038](0038-the-app-updates-itself-from-github-releases.md) | The app updates itself from its GitHub releases, on by default, and installs only when the user can afford it | Accepted |
 | [0039](0039-following-checks-is-chosen-per-factory.md) | Following checks is chosen per factory: `afterOpen` on the pull-request step replaces the global fix-factory picker | Accepted |
+| [0040](0040-model-discovery-from-the-configured-endpoint.md) | Model discovery from the configured endpoint, with the saved list as the fallback | Accepted |

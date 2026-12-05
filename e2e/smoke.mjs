@@ -2,7 +2,7 @@
 // model server and drives the real UI. Run with `npm run e2e` (needs a display or xvfb-run).
 import { createServer } from 'node:http'
 import { existsSync } from 'node:fs'
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { execFileSync } from 'node:child_process'
@@ -18,6 +18,11 @@ let modelCalls = 0
 const systems = []
 const modelsAsked = []
 const model = createServer((req, res) => {
+  // Model discovery (ADR-0040): a listing request is not a model call.
+  if (req.method === 'GET' && req.url === '/v1/models') {
+    res.setHeader('content-type', 'application/json')
+    return res.end(JSON.stringify({ data: [{ id: 'fake' }, { id: 'fake-large' }] }))
+  }
   modelCalls++
   let body = ''
   req.on('data', (c) => (body += c))
@@ -44,7 +49,8 @@ const model = createServer((req, res) => {
 await new Promise((r) => model.listen(0, '127.0.0.1', r))
 const modelUrl = `http://127.0.0.1:${model.address().port}/v1`
 
-const userData = await mkdtemp(join(tmpdir(), 'aif-e2e-'))
+// realpath: on macOS tmpdir() is under the /var symlink, while the app reports the resolved /private/var path.
+const userData = await realpath(await mkdtemp(join(tmpdir(), 'aif-e2e-')))
 const project = await mkdtemp(join(tmpdir(), 'aif-e2e-proj-'))
 await mkdir(join(project, 'src'))
 await writeFile(join(project, 'src/index.ts'), 'export const x = 1\n')
@@ -96,6 +102,9 @@ try {
   const test = await page.evaluate(() => window.factory.providers.test('ollama'))
   if (!test.ok) throw new Error(`provider test failed: ${test.message}`)
   log(`provider test ok (${test.latencyMs}ms)`)
+  const listed = await page.evaluate(() => window.factory.providers.listModels('ollama'))
+  if (!listed.ok || listed.source !== 'remote' || listed.models.join() !== 'fake,fake-large') throw new Error(`model discovery failed: ${JSON.stringify(listed)}`)
+  log('model discovery: the local server was asked, no key needed')
 
   const factory = await page.evaluate(() => window.factory.factories.createFromTemplate('pr-description', 'E2E factory'))
   const f2 = { ...factory, providerId: 'ollama', context: { ...factory.context, projectPath: project, include: ['src'] },

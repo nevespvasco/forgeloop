@@ -1,4 +1,4 @@
-import type { Factory, ProviderConfig, ProviderTestResult, ProviderView } from '@shared/domain'
+import type { Factory, ModelListResult, ProviderConfig, ProviderTestResult, ProviderView } from '@shared/domain'
 import { resolveStepModel } from '@shared/model-strategy'
 import type { ModelSelector, ResolvedProvider } from '../engine/engine'
 import { AppError, errorMessage } from '../errors'
@@ -128,6 +128,31 @@ export class ProviderRegistry {
     } catch (error) {
       const message = controller.signal.aborted ? 'Timed out after 45 seconds.' : errorMessage(error)
       return { ok: false, message, latencyMs: Date.now() - started }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /**
+   * The models a provider offers, asked of its own endpoint (ADR-0040). Falls back to the list saved with the
+   * provider, with a readable reason, when there is nothing to ask or the endpoint does not answer.
+   */
+  async listModels(id: string): Promise<ModelListResult> {
+    const config = await this.store.get(id)
+    if (!config) return { ok: false, models: [], source: 'stored', message: 'Provider not found.' }
+    const stored = [...config.models]
+    if (config.kind === 'cli') return { ok: true, models: stored, source: 'stored' }
+    if (config.requiresKey && !(await this.secrets.has(id)))
+      return { ok: false, models: stored, source: 'stored', message: 'Add an API key to detect models.' }
+    const provider = createProvider(config, await this.secrets.get(id), this.fetchImpl)
+    if (!provider.listModels) return { ok: true, models: stored, source: 'stored' }
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 10_000)
+    try {
+      return { ok: true, models: await provider.listModels(controller.signal), source: 'remote' }
+    } catch (error) {
+      const message = controller.signal.aborted ? 'Timed out after 10 seconds.' : errorMessage(error)
+      return { ok: false, models: stored, source: 'stored', message }
     } finally {
       clearTimeout(timer)
     }
