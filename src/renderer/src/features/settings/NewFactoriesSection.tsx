@@ -19,7 +19,7 @@ import { toast } from '@/state/toasts'
 type StrategyChoice = '' | ModelStrategy
 
 /**
- * What a new factory starts with. The same choices can be remembered from a factory's own Setup page ("Use for new
+ * What a new factory starts with. The same choices can be remembered from a factory's own tabs ("Use as default for new
  * factories"); this is where they are all in one place. Safety switches (trusting commands, command access, auto-fix) are
  * not here on purpose: a new factory always starts with them off (ADR-0042).
  */
@@ -59,7 +59,7 @@ export function NewFactoriesSection() {
         <h2 id="newf-intro" className="design__heading">New factories</h2>
         <p className="muted">
           What a new factory starts with, so you stop setting the same things every time. A template keeps what it brings (its steps and context);
-          these fill in what it leaves open. You can also remember a choice from a factory's own Setup page with “Use for new factories”.
+          these fill in what it leaves open. You can also remember a choice from a factory's own tabs with “Use as default for new factories”.
         </p>
         <p className="muted">Trusting commands, command access and automatic fixes always start off: choose those on each factory.</p>
       </section>

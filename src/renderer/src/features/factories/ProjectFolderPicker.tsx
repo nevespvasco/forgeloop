@@ -15,14 +15,14 @@ interface Props {
   onChange(path: string | undefined): void
   /** Shown while no folder is chosen. */
   emptyHint?: string
-  /** Reveal in the file manager and Clear, for a folder that is already set. Off in the first-run wizard. */
+  /** Reveal in the file manager and Clear, for a folder that is already set. Off on the Basics tab. */
   manage?: boolean
   autoFocusBrowse?: boolean
 }
 
 /**
  * The one way to choose a factory's project folder: the folders used lately first (one click), then Browse.
- * Used by the new-factory wizard and by the Setup page, so both behave the same.
+ * Used by the Basics and Project tabs, so both behave the same.
  */
 export function ProjectFolderPicker({ value, onChange, emptyHint, manage = true, autoFocusBrowse }: Props) {
   const recents = useCatalog((s) => s.settings.data?.recentProjects)

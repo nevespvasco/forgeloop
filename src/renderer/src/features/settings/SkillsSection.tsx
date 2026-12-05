@@ -215,7 +215,7 @@ export function SkillsSection() {
           checked={settings.userSkillsEnabled}
           onChange={(on) => void setUserSkills(on)}
           label="Use my own skills (~/.claude/skills)"
-          description="Off by default. A single factory can also opt in on its Setup page."
+          description="Off by default. A single factory can also opt in on its Skills tab."
         />
         <Field label="Skill budget per step (characters)" hint="Most skill text inlined into one step. Longer skills are cut, never the other way round.">
           {(id) => (

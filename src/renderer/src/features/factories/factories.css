@@ -246,7 +246,7 @@
   text-underline-offset: 2px;
 }
 
-/* ---------- Setup page ---------- */
+/* ---------- Factory tabs ---------- */
 .run-tab {
   width: 100%;
   max-width: 62rem;
@@ -254,71 +254,43 @@
   padding: var(--space-5) var(--space-8) var(--space-10);
 }
 
-.setup {
-  display: grid;
-  grid-template-columns: 11rem minmax(0, 1fr);
-  gap: 2rem;
+.setup-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
   width: 100%;
   max-width: var(--content-width);
   margin: 0 auto;
   padding: var(--space-5) var(--space-8) var(--space-10);
-  align-items: start;
 }
-.setup__nav {
-  position: sticky;
-  top: var(--space-5);
+.flow-footer {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
 }
-.setup__nav ol {
+.flow-note {
+  align-items: center;
+}
+.task-preview {
   display: flex;
   flex-direction: column;
-  gap: 0.125rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  gap: 0.25rem;
 }
-.setup__nav-item {
-  width: 100%;
-  padding: 0.375rem 0.625rem;
+.task-preview__label {
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+.task-preview__box {
+  min-height: 3.25rem;
+  padding: 0.5rem 0.75rem;
+  color: var(--text-faint);
+  background: var(--bg-sunken, var(--bg));
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md, 6px);
   font-size: var(--text-sm);
-  text-align: left;
-  color: var(--text-muted);
-  background: transparent;
-  border: 0;
-  border-left: 2px solid var(--border);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease), background var(--dur) var(--ease);
-}
-.setup__nav-item:hover {
-  color: var(--text);
-  background: var(--bg-hover);
-}
-.setup__nav-item.is-active {
-  color: var(--text);
-  font-weight: 600;
-  border-left-color: var(--text);
-}
-.setup__body {
-  display: flex;
-  flex-direction: column;
-  gap: 2.5rem;
-  min-width: 0;
-}
-.setup__part {
-  display: flex;
-  flex-direction: column;
-  gap: 0.875rem;
-  scroll-margin-top: var(--space-5);
-}
-.setup__head {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.125rem;
-  text-align: left;
-}
-.setup__title {
-  font-size: var(--text-lg);
-  font-weight: 600;
 }
 .setup-project {
   display: grid;
@@ -732,26 +704,9 @@
 }
 
 @media (max-width: 62rem) {
-  .setup,
+  .setup-tab,
   .run-tab {
     padding-inline: var(--space-5);
-  }
-  .setup {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .setup__nav {
-    position: static;
-  }
-  .setup__nav ol {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-  .setup__nav-item {
-    border-left: 0;
-    border-bottom: 2px solid var(--border);
-  }
-  .setup__nav-item.is-active {
-    border-bottom-color: var(--text);
   }
   .setup-project {
     grid-template-columns: minmax(0, 1fr);
@@ -1453,54 +1408,6 @@
   flex: none;
 }
 
-/* ---------- New-factory wizard ---------- */
-.wizard {
-  display: flex;
-  flex-direction: column;
-  gap: 1.25rem;
-  min-height: 24rem;
-}
-.wizard__steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  margin: 0;
-  padding: 0 0 0.75rem;
-  list-style: none;
-  border-bottom: 1px solid var(--border);
-}
-.wizard__step-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.25rem 0;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-  background: transparent;
-  border: 0;
-}
-.wizard__step.is-current .wizard__step-button {
-  color: var(--text);
-  font-weight: 600;
-}
-.wizard__num {
-  display: inline-grid;
-  place-items: center;
-  width: 1.25rem;
-  height: 1.25rem;
-  font-size: var(--text-xs);
-  border: 1px solid var(--border-strong);
-  border-radius: 50%;
-}
-.wizard__step.is-current .wizard__num {
-  color: var(--text);
-  border-color: var(--text);
-}
-.wizard__step.is-done .wizard__num {
-  color: var(--success);
-  border-color: var(--success);
-}
-
 /* ---------- "Use for new factories" ---------- */
 .card__head {
   display: flex;
@@ -1512,10 +1419,10 @@
 .card__head--end {
   justify-content: flex-end;
 }
-.default-flag {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
+.default-action {
+  flex: none;
+}
+.default-action[aria-pressed='true'] {
+  color: var(--success);
+  border-color: var(--success);
 }

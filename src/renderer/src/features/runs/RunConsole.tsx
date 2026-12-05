@@ -268,7 +268,7 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
           <div className="callout__body">
             <div className="callout__title">{budgetFailed ? 'Budget exceeded' : `Run ${run.status === 'cancelled' ? 'cancelled' : 'failed'}`}</div>
             {budgetFailed ? run.error.replace(/^budget exceeded:?\s*/i, '') : run.error}
-            {budgetFailed ? <p className="faint">The run stopped to keep spending under the factory budget. Resume keeps this run's budget, so raising it on the Setup page only helps a new run: use Run with current design.</p> : null}
+            {budgetFailed ? <p className="faint">The run stopped to keep spending under the factory budget. Resume keeps this run's budget, so raising it on the Safety and budget tab only helps a new run: use Run with current design.</p> : null}
           </div>
         </div>
       ) : null}

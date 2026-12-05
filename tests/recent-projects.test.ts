@@ -3,6 +3,7 @@ import { SettingsSchema } from '../src/shared/domain'
 import { describeProjectPath, MAX_RECENT_PROJECTS, recentProjectChoices, removeRecentProject, touchRecentProject } from '../src/shared/recent-projects-helpers'
 import { exportFactory } from '../src/core/portability'
 import { parseHash, routePath } from '../src/renderer/src/lib/router'
+import { doneTabs, neighbours } from '../src/renderer/src/lib/factoryFlow'
 import { harness } from './service-harness'
 
 describe('recent project helpers', () => {
@@ -67,16 +68,40 @@ describe('recent project folders in core', () => {
   })
 })
 
-describe('setup routes', () => {
-  it('keeps links to the retired Design and Context tabs working', () => {
-    expect(parseHash('#/factory/f1/design')).toEqual({ page: 'factory', id: 'f1', tab: 'setup' })
-    expect(parseHash('#/factory/f1/context')).toEqual({ page: 'factory', id: 'f1', tab: 'setup' })
+describe('factory tabs', () => {
+  it('keeps links to the retired Design, Context and Setup tabs working', () => {
+    expect(parseHash('#/factory/f1/design')).toEqual({ page: 'factory', id: 'f1', tab: 'steps' })
+    expect(parseHash('#/factory/f1/context')).toEqual({ page: 'factory', id: 'f1', tab: 'project' })
+    expect(parseHash('#/factory/f1/setup')).toEqual({ page: 'factory', id: 'f1', tab: 'basics' })
+    expect(parseHash('#/factory/f1/setup/safety')).toEqual({ page: 'factory', id: 'f1', tab: 'safety' })
+    expect(parseHash('#/factory/f1/setup/nope')).toEqual({ page: 'factory', id: 'f1', tab: 'basics' })
   })
 
-  it('round-trips a section of the Setup page and ignores an unknown one', () => {
-    const route = { page: 'factory', id: 'f1', tab: 'setup', section: 'safety' } as const
-    expect(routePath(route)).toBe('/factory/f1/setup/safety')
-    expect(parseHash(`#${routePath(route)}`)).toEqual(route)
-    expect(parseHash('#/factory/f1/setup/nope')).toEqual({ page: 'factory', id: 'f1', tab: 'setup' })
+  it('round-trips every tab, and a run on the Run tab', () => {
+    for (const tab of ['basics', 'project', 'task', 'steps', 'skills', 'safety', 'run', 'schedule'] as const) {
+      const route = { page: 'factory', id: 'f1', tab } as const
+      expect(parseHash(`#${routePath(route)}`)).toEqual(route)
+    }
+    const run = { page: 'factory', id: 'f1', tab: 'run', runId: 'r1' } as const
+    expect(routePath(run)).toBe('/factory/f1/run/r1')
+    expect(parseHash(`#${routePath(run)}`)).toEqual(run)
+  })
+})
+
+describe('the setup flow', () => {
+  it('suggests the next and previous tab, ending at Run', () => {
+    expect(neighbours('basics')).toEqual({ next: 'project' })
+    expect(neighbours('steps')).toEqual({ previous: 'task', next: 'skills' })
+    expect(neighbours('safety')).toEqual({ previous: 'skills', next: 'run' })
+    expect(neighbours('run')).toEqual({ previous: 'safety' })
+    expect(neighbours('schedule')).toEqual({})
+  })
+
+  it('marks Basics and Steps done only when they are, and never marks the optional tabs', () => {
+    const base = { name: 'Untitled factory', steps: [], context: { include: [], exclude: [], maxBytes: 60_000, includeTree: true } }
+    expect([...doneTabs(base)]).toEqual([])
+    const ready = { ...base, name: 'Reviews', steps: [{}] as never, context: { ...base.context, projectPath: '/work/api' } }
+    expect([...doneTabs(ready)].sort()).toEqual(['basics', 'steps'])
+    expect([...doneTabs({ ...ready, name: 'Untitled factory' })]).toEqual(['steps'])
   })
 })

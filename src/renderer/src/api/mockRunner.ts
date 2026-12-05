@@ -238,8 +238,8 @@ export class MockRunEngine {
     else if (factory.workspace && factory.workspace.mode !== 'folder') {
       const config = { ...factory.workspace, mode: factory.workspace.mode }
       const sourcePath = factory.context.projectPath
-      if (!sourcePath) throw new Error('This factory works on its own branch, so it needs a project folder. Choose one in Setup → Project.')
-      if (config.mode === 'worktree' && !config.worktreeRoot?.trim()) throw new Error('This factory works in a worktree, so it needs a folder for it. Choose one in Setup → Project.')
+      if (!sourcePath) throw new Error('This factory works on its own branch, so it needs a project folder. Choose one on the Project tab.')
+      if (config.mode === 'worktree' && !config.worktreeRoot?.trim()) throw new Error('This factory works in a worktree, so it needs a folder for it. Choose one on the Project tab.')
       const branch = branchNameFor(config.branchPattern, { factory: factory.name, run: run.id, item: itemLabel(overrides.origin) })
       createdWorkspace = {
         mode: config.mode,

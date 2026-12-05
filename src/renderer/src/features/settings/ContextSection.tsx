@@ -9,7 +9,7 @@ import { PatternList } from '@/features/factories/PatternList'
 import { useCatalog } from '@/state/catalog'
 import { saveSettings } from '@/state/theme'
 
-/** The app-wide ignore list for the factory context. A factory can switch single entries off on its own Setup page. */
+/** The app-wide ignore list for the factory context. A factory can switch single entries off on its own Project tab. */
 export function ContextSection() {
   const { data: settings, state, error } = useCatalog((s) => s.settings)
   const loadSettings = useCatalog((s) => s.loadSettings)
@@ -26,7 +26,7 @@ export function ContextSection() {
       <section className="card" aria-labelledby="ignore-heading">
         <h2 id="ignore-heading" className="design__heading">Files ignored by default</h2>
         <p className="muted">
-          Files and folders that never go into <code>{'{{files}}'}</code> or the file tree, in every factory. A factory can switch single entries off on its Setup page, and add its own excludes there.
+          Files and folders that never go into <code>{'{{files}}'}</code> or the file tree, in every factory. A factory can switch single entries off on its Project tab, and add its own excludes there.
         </p>
         {exposed.length > 0 ? (
           <div className="callout callout--warning" role="status">

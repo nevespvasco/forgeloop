@@ -9,7 +9,7 @@ export interface TemplateVariable {
 export const BASE_VARIABLES: readonly TemplateVariable[] = [
   { name: 'input', description: 'The task text entered when the factory is run' },
   { name: 'memory', description: 'Saved memory entries (global and for this factory)' },
-  { name: 'files', description: 'The project context block (see Setup → Project)' },
+  { name: 'files', description: 'The project context block (see the Project tab)' },
   { name: 'previous', description: 'Output of the previous step; in loops, of the previous body step or iteration' },
   { name: 'iteration', description: 'Current loop iteration, starting at 1', loopOnly: true },
   { name: 'item', description: 'The GitHub issue, pull request or Notion page this run was started from: title, description, comments and, for pull requests, the diff. Empty when the run did not start from one' },
