@@ -27,3 +27,9 @@ set again every time.
 
 Starting a factory takes fewer steps. Changing a default never changes existing factories. A new defaultable field must
 be added to `FactoryDefaultsSchema`, `sectionValue` and the Settings tab together.
+
+## Amendment (2026-12-05): inside a project
+
+A factory made in a saved project ([ADR-0043](0043-projects-inherited-by-factories.md)) does not take the file limits or
+the workspace from these defaults: the project decides them. Provider, model, strategy, budget and skills still apply.
+

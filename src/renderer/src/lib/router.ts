@@ -1,8 +1,9 @@
 import { useMemo, useSyncExternalStore } from 'react'
 
-/** The setup tabs come first, in the order a factory is set up; Run and Schedule follow (ADR-0041). */
-export type SetupTab = 'basics' | 'project' | 'task' | 'steps' | 'skills' | 'safety'
-export type FactoryTab = SetupTab | 'run' | 'schedule'
+/** The tabs, in the order a factory is walked through. Task is also where it runs (ADR-0041, ADR-0046). */
+export type SetupTab = 'task' | 'steps' | 'model' | 'skills'
+/** `safety` and `schedule` are not tabs: they open the factory settings drawer over the Task tab. */
+export type FactoryTab = SetupTab | 'safety' | 'schedule'
 export type SettingsSection = 'providers' | 'models' | 'integrations' | 'general' | 'new-factories' | 'context' | 'skills' | 'setup' | 'about'
 export type WorkTab = 'inbox' | 'board'
 
@@ -12,14 +13,17 @@ export type Route =
   | { page: 'factory'; id: string; tab: FactoryTab; runId?: string }
   /** `step` is a `StepRun.path` (or `input`) to scroll to and open, e.g. from a search hit. */
   | { page: 'history'; runId?: string; step?: string }
-  | { page: 'templates' }
+  /** `id` is the template being edited. */
+  | { page: 'templates'; id?: string }
+  /** `id` is the project being edited. */
+  | { page: 'projects'; id?: string }
   | { page: 'memory' }
   | { page: 'settings'; section?: SettingsSection }
 
-export const SETUP_TABS: readonly SetupTab[] = ['basics', 'project', 'task', 'steps', 'skills', 'safety']
-export const FACTORY_TABS: readonly FactoryTab[] = [...SETUP_TABS, 'run', 'schedule']
+export const SETUP_TABS: readonly SetupTab[] = ['task', 'steps', 'model', 'skills']
+export const FACTORY_TABS: readonly FactoryTab[] = [...SETUP_TABS, 'safety', 'schedule']
 /** Links from the Design and Context tabs, and from the one Setup page that followed them, keep working. */
-const RETIRED_TABS: Readonly<Record<string, FactoryTab>> = { design: 'steps', context: 'project', setup: 'basics' }
+const RETIRED_TABS: Readonly<Record<string, FactoryTab>> = { design: 'steps', context: 'task', project: 'task', setup: 'task', basics: 'task', run: 'task' }
 const SECTIONS: readonly SettingsSection[] = ['providers', 'models', 'integrations', 'general', 'new-factories', 'context', 'skills', 'setup', 'about']
 const WORK_TABS: readonly WorkTab[] = ['inbox', 'board']
 
@@ -29,8 +33,9 @@ export function parseHash(hash: string): Route {
     case 'factory': {
       if (!a) return { page: 'factories' }
       // The Setup page had sections (`/setup/safety`): the section is now the tab.
-      const tab = (b === 'setup' ? SETUP_TABS.find((x) => x === c) : undefined) ?? FACTORY_TABS.find((t) => t === b) ?? (b ? RETIRED_TABS[b] : undefined) ?? 'run'
-      return { page: 'factory', id: a, tab, ...(tab === 'run' && c ? { runId: c } : {}) }
+      const tab = (b === 'setup' ? FACTORY_TABS.find((x) => x === c) : undefined) ?? FACTORY_TABS.find((t) => t === b) ?? (b ? RETIRED_TABS[b] : undefined) ?? 'task'
+      // A run is shown on the Task tab: `/task/<runId>`, or the retired `/run/<runId>`.
+      return { page: 'factory', id: a, tab, ...((b === 'task' || b === 'run') && c ? { runId: c } : {}) }
     }
     case 'history':
       return { page: 'history', ...(a ? { runId: a } : {}), ...(a && b ? { step: b } : {}) }
@@ -42,7 +47,9 @@ export function parseHash(hash: string): Route {
       const section = SECTIONS.find((x) => x === a)
       return { page, ...(section ? { section } : {}) }
     }
+    case 'projects':
     case 'templates':
+      return { page, ...(a ? { id: a } : {}) }
     case 'memory':
       return { page }
     default:
@@ -59,6 +66,9 @@ export function routePath(route: Route): string {
       return `/history${route.runId ? `/${enc(route.runId)}${route.step ? `/${enc(route.step)}` : ''}` : ''}`
     case 'work':
       return `/work${route.tab ? `/${route.tab}` : ''}`
+    case 'projects':
+    case 'templates':
+      return `/${route.page}${route.id ? `/${enc(route.id)}` : ''}`
     case 'settings':
       return `/settings${route.section ? `/${route.section}` : ''}`
     default:

@@ -48,3 +48,16 @@ async function describeLeftovers(dir: string): Promise<string> {
     return '(could not list)'
   }
 }
+
+const testProjects = new WeakMap<object, string>()
+
+/** A saved project in a fresh temp folder, made once per services object: every factory belongs to one (ADR-0046). */
+export async function testProject(api: { projects: { createFromFolder(path: string): Promise<{ id: string }> } }, folder?: string): Promise<string> {
+  // A given folder is the project for that folder (the one that already has it, if any).
+  if (folder) return (await api.projects.createFromFolder(folder)).id
+  const known = testProjects.get(api.projects)
+  if (known) return known
+  const id = (await api.projects.createFromFolder(await tempDir('aif-prj-'))).id
+  testProjects.set(api.projects, id)
+  return id
+}

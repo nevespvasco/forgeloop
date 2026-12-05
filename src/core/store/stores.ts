@@ -4,12 +4,14 @@ import {
   CustomTemplateSchema,
   FactorySchema,
   MemoryEntrySchema,
+  ProjectSchema,
   ProviderConfigSchema,
   SettingsSchema,
   newId,
   type CustomTemplate,
   type Factory,
   type MemoryEntry,
+  type Project,
   type ProviderConfig,
   type Run,
   type RunEvent,
@@ -95,6 +97,46 @@ export class TemplateStore {
 
   async save(template: CustomTemplate): Promise<CustomTemplate> {
     const parsed = CustomTemplateSchema.parse(template)
+    await writeJson(this.file(parsed.id), parsed)
+    return parsed
+  }
+
+  async delete(id: string): Promise<void> {
+    await rm(this.file(id), { force: true })
+  }
+}
+
+/* ------------------------------- projects -------------------------------- */
+
+/** The user's saved projects, one file each (ADR-0043). A file that no longer parses is skipped, never fatal. */
+export class ProjectStore {
+  constructor(private readonly dir: string) {}
+
+  private file(id: string): string {
+    if (!/^[\w-]+$/.test(id)) throw new AppError('Invalid project id.', 'invalid')
+    return join(this.dir, `${id}.json`)
+  }
+
+  async list(): Promise<Project[]> {
+    await mkdir(this.dir, { recursive: true })
+    const result: Project[] = []
+    for (const name of await readdir(this.dir)) {
+      if (!name.endsWith('.json')) continue
+      const parsed = ProjectSchema.safeParse(await readJson(join(this.dir, name)).catch(() => undefined))
+      if (parsed.success) result.push(parsed.data)
+    }
+    return result.sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  async get(id: string): Promise<Project | null> {
+    const raw = await readJson(this.file(id))
+    if (raw === undefined) return null
+    const parsed = ProjectSchema.safeParse(raw)
+    return parsed.success ? parsed.data : null
+  }
+
+  async save(project: Project): Promise<Project> {
+    const parsed = ProjectSchema.parse(project)
     await writeJson(this.file(parsed.id), parsed)
     return parsed
   }
@@ -286,7 +328,9 @@ export class RunStore {
       models,
       ...(run.trigger ? { trigger: run.trigger } : {}),
       ...(run.origin ? { origin: run.origin } : {}),
-      ...(run.requestId ? { requestId: run.requestId } : {})
+      ...(run.requestId ? { requestId: run.requestId } : {}),
+      ...(run.factory?.projectId ? { projectId: run.factory.projectId } : {}),
+      ...(run.archivedAt ? { archivedAt: run.archivedAt } : {})
     }
   }
 
@@ -440,6 +484,20 @@ export class RunStore {
       .split('\n')
       .filter(Boolean)
       .map((line) => JSON.parse(line) as RunEvent)
+  }
+
+  /**
+   * Archives (`at` set) or restores (`at` undefined) a finished run. The flag lives in `run.json`, so a later `save` keeps it,
+   * and in the summary the list reads. Returns false when the run does not exist.
+   */
+  async setArchived(id: string, at: number | undefined): Promise<boolean> {
+    const run = await this.get(id)
+    if (!run) return false
+    const next: Run = { ...run }
+    if (at === undefined) delete next.archivedAt
+    else next.archivedAt = at
+    await this.save(next)
+    return true
   }
 
   async delete(id: string): Promise<void> {

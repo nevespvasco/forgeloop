@@ -6,8 +6,6 @@ import { Field, Segmented } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { errorMessage } from '@/lib/errors'
 import { toast } from '@/state/toasts'
-import { SaveAsDefault } from './SaveAsDefault'
-import type { FactoryDraft } from './useFactoryDraft'
 
 type Mode = WorkspaceConfig['mode']
 
@@ -91,26 +89,5 @@ export function WorkspaceFields({ value, onChange, projectPath, factoryName }: {
         </div>
       ) : null}
     </>
-  )
-}
-
-/** Where a run works: the project folder, a new branch, or a new worktree (ADR-0033). Made before the first step. */
-export function WorkspaceSection({ draft }: { draft: FactoryDraft }) {
-  const { factory, update } = draft
-  if (!factory) return null
-  const set = (next: WorkspaceConfig): void =>
-    update((f) => {
-      if (next.mode === 'folder') return { ...f, workspace: undefined }
-      return { ...f, workspace: { mode: next.mode, ...(next.branchPattern ? { branchPattern: next.branchPattern } : {}), ...(next.mode === 'worktree' && next.worktreeRoot ? { worktreeRoot: next.worktreeRoot } : {}) } }
-    })
-
-  return (
-    <section className="card" aria-labelledby="workspace-heading">
-      <div className="card__head">
-        <h2 id="workspace-heading" className="design__heading">Where a run works</h2>
-        <SaveAsDefault factory={factory} section="workspace" />
-      </div>
-      <WorkspaceFields value={factory.workspace ?? { mode: 'folder' }} onChange={set} projectPath={factory.context.projectPath} factoryName={factory.name} />
-    </section>
   )
 }

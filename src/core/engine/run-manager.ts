@@ -100,6 +100,7 @@ export class RunManager {
   private async startNew(options: StartRunOptions, trigger: RunTrigger, requestId: string | undefined): Promise<{ runId: string }> {
     const factory = await this.deps.getFactory(options.factoryId)
     if (!factory) throw new AppError('Factory not found.', 'not-found')
+    if (factory.archivedAt) throw new AppError('Restore this factory before running it.', 'invalid')
     if (!options.input.trim()) throw new AppError('Describe the task before running.', 'invalid')
     const override = { providerId: options.providerId, model: options.model }
     const kindModels = await this.deps.appKindModels?.()

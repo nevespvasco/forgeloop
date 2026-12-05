@@ -94,6 +94,15 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   text (append it after rendering), never load a skill whose content hash is not trusted without a gate, never read the
   user's own skills unless allowed, and keep imports pinned to a commit and untrusted
   ([ADR-0020](docs/adr/0020-skills-untrusted-instructions.md)).
+* **Projects and proposed setups** ([ADR-0043](docs/adr/0043-projects-inherited-by-factories.md),
+  [ADR-0046](docs/adr/0046-every-factory-belongs-to-a-project.md)): every factory belongs to one project, chosen when it is
+  created and never changed (`factories.save` refuses none and refuses a move; copying goes through `duplicate`). The project
+  owns the folder, the files the model sees and where a run works; a factory stores none of them and `projectOverrides` is
+  ignored. A project holds an absolute path, so it is never exported and an export or import carries neither `projectId` nor
+  `projectOverrides`. Read factories through `resolveFactory` and store them through `toStoredFactory`; never write a
+  factory's change into its project. Deleting or archiving ([ADR-0044](docs/adr/0044-archiving-and-cleaning-up.md)) never touches a run that is
+  active, never deletes templates or the project folder, and `archivedAt` is never exported (imports clear it). `planner.proposeSetup` sends the task as data and only skill *names*, filters the answer to skills that
+  exist, and only suggests: the UI applies what the user ticked.
 * **Git**: `execFile` only (never a shell), `--` before paths, validated ref names, hardened flags
   ([ADR-0014](docs/adr/0014-git-via-execfile-hardened.md)).
 * **Electron**: contextIsolation, sandbox, strict CSP (no `eval`, hence Zod `jitless`), navigation and

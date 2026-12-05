@@ -3,7 +3,7 @@ import { SettingsSchema } from '../src/shared/domain'
 import { describeProjectPath, MAX_RECENT_PROJECTS, recentProjectChoices, removeRecentProject, touchRecentProject } from '../src/shared/recent-projects-helpers'
 import { exportFactory } from '../src/core/portability'
 import { parseHash, routePath } from '../src/renderer/src/lib/router'
-import { doneTabs, neighbours } from '../src/renderer/src/lib/factoryFlow'
+import { doneTabs, neighbours, readiness } from '../src/renderer/src/lib/factoryFlow'
 import { harness } from './service-harness'
 
 describe('recent project helpers', () => {
@@ -42,18 +42,17 @@ describe('recent project helpers', () => {
 })
 
 describe('recent project folders in core', () => {
-  it('remembers a folder when a factory is saved with it, once, and never exports it', async () => {
+  it('remembers a folder when a project is made from it, once, and never exports it', async () => {
     const h = await harness()
-    const base = await h.api.factories.createFromTemplate('pr-description')
     expect((await h.api.settings.get()).recentProjects).toBeUndefined()
 
-    const withFolder = { ...base, context: { ...base.context, projectPath: '/work/api' } }
-    await h.api.factories.save(withFolder)
-    await h.api.factories.save({ ...withFolder, name: 'Renamed' }) // same folder: not a new use
-    await h.api.factories.save({ ...withFolder, context: { ...withFolder.context, projectPath: '/work/web' } })
+    const api = await h.api.projects.createFromFolder('/work/api')
+    await h.api.projects.createFromFolder('/work/api') // same folder: not a new use
+    await h.api.projects.createFromFolder('/work/web')
     expect((await h.api.settings.get()).recentProjects?.map((e) => e.path)).toEqual(['/work/web', '/work/api'])
 
-    expect(JSON.stringify(exportFactory(withFolder))).not.toContain('/work/api')
+    const made = await h.api.factories.createFromTemplate('pr-description', undefined, api.id)
+    expect(JSON.stringify(exportFactory(made))).not.toContain('/work/api')
   })
 
   it('opens the folder dialog where the user worked last', async () => {
@@ -61,8 +60,7 @@ describe('recent project folders in core', () => {
     const seen: (string | undefined)[] = []
     h.host.chooseDirectory = async (startIn) => (seen.push(startIn), '/picked')
     await h.api.project.pickDirectory()
-    const base = await h.api.factories.createFromTemplate('pr-description')
-    await h.api.factories.save({ ...base, context: { ...base.context, projectPath: '/work/api' } })
+    await h.api.projects.createFromFolder('/work/api')
     await h.api.project.pickDirectory()
     expect(seen).toEqual([undefined, '/work/api'])
   })
@@ -71,37 +69,50 @@ describe('recent project folders in core', () => {
 describe('factory tabs', () => {
   it('keeps links to the retired Design, Context and Setup tabs working', () => {
     expect(parseHash('#/factory/f1/design')).toEqual({ page: 'factory', id: 'f1', tab: 'steps' })
-    expect(parseHash('#/factory/f1/context')).toEqual({ page: 'factory', id: 'f1', tab: 'project' })
-    expect(parseHash('#/factory/f1/setup')).toEqual({ page: 'factory', id: 'f1', tab: 'basics' })
+    expect(parseHash('#/factory/f1/context')).toEqual({ page: 'factory', id: 'f1', tab: 'task' })
+    expect(parseHash('#/factory/f1/basics')).toEqual({ page: 'factory', id: 'f1', tab: 'task' })
+    expect(parseHash('#/factory/f1/setup')).toEqual({ page: 'factory', id: 'f1', tab: 'task' })
     expect(parseHash('#/factory/f1/setup/safety')).toEqual({ page: 'factory', id: 'f1', tab: 'safety' })
-    expect(parseHash('#/factory/f1/setup/nope')).toEqual({ page: 'factory', id: 'f1', tab: 'basics' })
+    expect(parseHash('#/factory/f1/setup/nope')).toEqual({ page: 'factory', id: 'f1', tab: 'task' })
   })
 
-  it('round-trips every tab, and a run on the Run tab', () => {
-    for (const tab of ['basics', 'project', 'task', 'steps', 'skills', 'safety', 'run', 'schedule'] as const) {
+  it('round-trips every tab, and a run on the Task tab', () => {
+    for (const tab of ['task', 'steps', 'model', 'skills', 'safety', 'schedule'] as const) {
       const route = { page: 'factory', id: 'f1', tab } as const
       expect(parseHash(`#${routePath(route)}`)).toEqual(route)
     }
-    const run = { page: 'factory', id: 'f1', tab: 'run', runId: 'r1' } as const
-    expect(routePath(run)).toBe('/factory/f1/run/r1')
+    const run = { page: 'factory', id: 'f1', tab: 'task', runId: 'r1' } as const
+    expect(routePath(run)).toBe('/factory/f1/task/r1')
+    // The retired Run tab links keep working.
+    expect(parseHash('#/factory/f1/run/r1')).toEqual(run)
+    expect(parseHash('#/factory/f1/run')).toEqual({ page: 'factory', id: 'f1', tab: 'task' })
     expect(parseHash(`#${routePath(run)}`)).toEqual(run)
   })
 })
 
 describe('the setup flow', () => {
-  it('suggests the next and previous tab, ending at Run', () => {
-    expect(neighbours('basics')).toEqual({ next: 'project' })
-    expect(neighbours('steps')).toEqual({ previous: 'task', next: 'skills' })
-    expect(neighbours('safety')).toEqual({ previous: 'skills', next: 'run' })
-    expect(neighbours('run')).toEqual({ previous: 'safety' })
+  it('suggests the next and previous tab, ending at Skills', () => {
+    expect(neighbours('task')).toEqual({ next: 'steps' })
+    expect(neighbours('steps')).toEqual({ previous: 'task', next: 'model' })
+    expect(neighbours('model')).toEqual({ previous: 'steps', next: 'skills' })
+    expect(neighbours('skills')).toEqual({ previous: 'model' })
+    // The settings drawer is not a step of the flow.
+    expect(neighbours('safety')).toEqual({})
     expect(neighbours('schedule')).toEqual({})
   })
 
-  it('marks Basics and Steps done only when they are, and never marks the optional tabs', () => {
-    const base = { name: 'Untitled factory', steps: [], context: { include: [], exclude: [], maxBytes: 60_000, includeTree: true } }
+  it('marks Task and Steps done only when they are, and never marks the optional tabs', () => {
+    const base = { steps: [] }
     expect([...doneTabs(base)]).toEqual([])
-    const ready = { ...base, name: 'Reviews', steps: [{}] as never, context: { ...base.context, projectPath: '/work/api' } }
-    expect([...doneTabs(ready)].sort()).toEqual(['basics', 'steps'])
-    expect([...doneTabs({ ...ready, name: 'Untitled factory' })]).toEqual(['steps'])
+    const ready = { ...base, steps: [{}] as never, task: 'Review the open pull requests' }
+    expect([...doneTabs(ready)].sort()).toEqual(['steps', 'task'])
+    expect([...doneTabs({ ...ready, task: '  ' })].sort()).toEqual(['steps'])
+  })
+
+  it('says what a factory still needs before it can run', () => {
+    const step = { id: 's', kind: 'custom', title: 't' }
+    expect(readiness({ task: '', steps: [] }, false)).toEqual({ ready: false, missing: ['Write the task', 'Add a step', 'Set up a provider'] })
+    expect(readiness({ task: 'x', steps: [{ ...step, disabled: true }] as never }, true).missing).toEqual(['Add a step'])
+    expect(readiness({ task: ' do it ', steps: [step] as never }, true)).toEqual({ ready: true, missing: [] })
   })
 })

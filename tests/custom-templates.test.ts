@@ -4,10 +4,14 @@ import { describe, expect, it } from 'vitest'
 import { TEMPLATES } from '../src/core/templates'
 import { customTemplateFromFactory } from '../src/core/templates/custom'
 import { harness } from './service-harness'
+import { testProject } from './helpers'
 
 /** A factory with everything a template must NOT carry over set to something loud. */
 async function loudFactory(h: Awaited<ReturnType<typeof harness>>) {
-  const base = await h.api.factories.createFromTemplate('test-fix', 'Mine')
+  const projectId = await testProject(h.api, '/home/someone/secret-project')
+  const project = (await h.api.projects.get(projectId))!
+  await h.api.projects.save({ ...project, context: { ...project.context, include: ['src'] } })
+  const base = await h.api.factories.createFromTemplate('test-fix', 'Mine', projectId)
   return h.api.factories.save({
     ...base,
     description: 'my description',
@@ -15,8 +19,7 @@ async function loudFactory(h: Awaited<ReturnType<typeof harness>>) {
     trustCommands: true,
     allowUserSkills: true,
     budget: { maxCostUsd: 3 },
-    schedule: { enabled: true, kind: 'daily', at: '09:00', input: 'nightly' },
-    context: { ...base.context, projectPath: '/home/someone/secret-project', include: ['src'] }
+    schedule: { enabled: true, kind: 'daily', at: '09:00', input: 'nightly' }
   })
 }
 
@@ -48,23 +51,23 @@ describe('custom templates', () => {
     const h = await harness()
     const factory = await loudFactory(h)
     const saved = await h.api.templates.saveFromFactory(factory.id)
-    const made = await h.api.factories.createFromTemplate(saved.id, 'Copy of mine')
+    const made = await h.api.factories.createFromTemplate(saved.id, 'Copy of mine', await testProject(h.api))
     expect(made.id).not.toBe(factory.id)
     expect(made).toMatchObject({ name: 'Copy of mine', templateId: saved.id, pinned: false })
     expect(made.trustCommands).toBeFalsy()
     expect(made.schedule).toBeUndefined()
     expect(made.budget).toBeUndefined()
-    expect(made.context.projectPath).toBeUndefined()
+    expect(made.context.projectPath).not.toBe('/home/someone/secret-project')
     expect(made.steps.map((s) => s.title)).toEqual(factory.steps.map((s) => s.title))
   })
 
   it('drops step providers that no longer exist when the template is used', async () => {
     const h = await harness()
-    const base = await h.api.factories.createFromTemplate('feature')
+    const base = await h.api.factories.createFromTemplate('feature', undefined, await testProject(h.api))
     const first = base.steps[0]!
     const factory = await h.api.factories.save({ ...base, steps: [{ ...first, providerId: 'gone', model: 'x' }, ...base.steps.slice(1)] })
     const saved = await h.api.templates.saveFromFactory(factory.id)
-    const made = await h.api.factories.createFromTemplate(saved.id)
+    const made = await h.api.factories.createFromTemplate(saved.id, undefined, await testProject(h.api))
     expect(made.steps[0]?.providerId).toBeUndefined()
     expect(made.steps[0]?.model).toBeUndefined()
   })
@@ -80,7 +83,7 @@ describe('custom templates', () => {
 
     await h.api.templates.delete(saved.id)
     expect((await h.api.templates.list()).some((t) => t.id === saved.id)).toBe(false)
-    await expect(h.api.factories.createFromTemplate(saved.id)).rejects.toThrow(/not found/i)
+    await expect(h.api.factories.createFromTemplate(saved.id, undefined, await testProject(h.api))).rejects.toThrow(/not found/i)
     // The factory it came from, and ones made from it earlier, are untouched.
     expect(await h.api.factories.get(factory.id)).not.toBeNull()
   })
@@ -88,7 +91,7 @@ describe('custom templates', () => {
   it('rejects ids that could leave the templates folder and skips unreadable files', async () => {
     const h = await harness()
     await expect(h.api.templates.update('../factories/x', { name: 'x' })).rejects.toThrow(/invalid/i)
-    await expect(h.api.factories.createFromTemplate('../../x')).rejects.toThrow()
+    await expect(h.api.factories.createFromTemplate('../../x', undefined, await testProject(h.api))).rejects.toThrow()
     await h.api.templates.list()
     await writeFile(join(h.dataDir, 'templates', 'broken.json'), '{ not json')
     expect((await h.api.templates.list()).length).toBe(TEMPLATES.length)

@@ -1,16 +1,19 @@
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
-import type { BreakdownRequest, FactoryApi, RunListFilter, TierSuggestionRequest } from '@shared/api'
+import { basename, isAbsolute, join } from 'node:path'
+import type { BreakdownRequest, BulkRunResult, FactoryApi, ProposeSetupRequest, RunListFilter, TierSuggestionRequest } from '@shared/api'
 import { applyFactoryDefaults } from '@shared/factory-defaults-helpers'
 import { touchRecentProject } from '@shared/recent-projects-helpers'
+import { resolveFactory, toStoredFactory } from '@shared/project-helpers'
 import {
   FactorySchema,
+  ProjectSchema,
   IntegrationsSettingsSchema,
   newId,
   type AppInfo,
   CustomTemplatePatchSchema,
   type Factory,
+  type Project,
   type FactoryTemplate,
   type ProviderConfig,
   type Run,
@@ -35,7 +38,7 @@ import { runCommand } from './exec'
 import { buildDiffBlock, gitBranches, gitCommit, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
 import { prepareWorkspace } from './workspace'
 import { buildMemoryBlock } from './memory'
-import { TierSuggestionRequestSchema, breakdownGoal, suggestStepTiers } from './planner'
+import { ProposeSetupRequestSchema, TierSuggestionRequestSchema, breakdownGoal, proposeSetupFromTask, suggestStepTiers } from './planner'
 import { exportFactory, importFactory, scrubStepProviders, stripAfterOpenAutoFix } from './portability'
 import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flows'
 import { readProjectFile } from './project-files'
@@ -47,7 +50,7 @@ import { createSkillService, type SkillServiceDeps } from './skills/service'
 import { Scheduler } from './scheduler'
 import { createSpendService } from './spend'
 import { FileSecretStore, type Cipher } from './store/secrets'
-import { FactoryStore, MemoryStore, ProviderStore, RunStore, SettingsStore, TemplateStore } from './store/stores'
+import { FactoryStore, MemoryStore, ProjectStore, ProviderStore, RunStore, SettingsStore, TemplateStore } from './store/stores'
 import { TEMPLATES } from './templates'
 import { customTemplateFromFactory, viewCustomTemplate } from './templates/custom'
 import { createUpdateService, type HostUpdater, type UpdateTiming } from './updates'
@@ -115,7 +118,56 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
   const data = (...p: string[]) => join(host.dataDir, ...p)
   const factories = new FactoryStore(data('factories'))
   const templates = new TemplateStore(data('templates'))
+  const projects = new ProjectStore(data('projects'))
   const providers = new ProviderStore(data('providers.json'))
+
+  // A factory in a saved project inherits the project's folder and settings live (ADR-0043). Everything that runs, schedules
+  // or shows a factory goes through these two, so only `factories.save` and `duplicate` ever see the stored form.
+  const effective = async (factory: Factory): Promise<Factory> =>
+    factory.projectId ? resolveFactory(factory, await projects.get(factory.projectId)) : factory
+  // ADR-0046: every factory belongs to a project. A factory saved before that, with its own folder, is attached once to the
+  // project for that folder (created from the factory's own settings when there is none). One without a folder stays
+  // unassigned until the user chooses a project for it.
+  /** The project for the folder a factory carries (created from the factory's own settings when there is none), or null without one. */
+  const projectForOwnFolder = async (f: Factory): Promise<Project | null> => {
+    const folder = f.context.projectPath
+    if (!folder || !isAbsolute(folder)) return null
+    const existing = (await projects.list()).find((p) => p.path === folder)
+    if (existing) return existing
+    const now = Date.now()
+    const { projectPath: _folder, ...own } = f.context
+    return projects.save(
+      ProjectSchema.parse({
+        id: newId('prj'),
+        name: basename(folder) || folder,
+        path: folder,
+        context: own,
+        ...(f.workspace ? { workspace: f.workspace } : {}),
+        createdAt: now,
+        updatedAt: now
+      })
+    )
+  }
+  let migration: Promise<void> | undefined
+  const migrateStandalone = (): Promise<void> => (migration ??= (async () => {
+    for (const f of await factories.list()) {
+      if (f.projectId) continue
+      const project = await projectForOwnFolder(f)
+      if (project) await factories.save(toStoredFactory({ ...f, projectId: project.id }))
+    }
+  })())
+  const getFactory = async (id: string): Promise<Factory | null> => {
+    await migrateStandalone()
+    const stored = await factories.get(id)
+    return stored ? effective(stored) : null
+  }
+  const listFactories = async (): Promise<Factory[]> => {
+    await migrateStandalone()
+    const stored = await factories.list()
+    if (!stored.some((f) => f.projectId)) return stored
+    const byId = new Map((await projects.list()).map((p) => [p.id, p]))
+    return stored.map((f) => (f.projectId ? resolveFactory(f, byId.get(f.projectId)) : f))
+  }
   const settings = new SettingsStore(data('settings.json'))
   const memory = new MemoryStore(data('memory.json'))
   const runs = new RunStore(data('runs'))
@@ -156,7 +208,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     runs,
     providers: () => providers.list(),
     settings: () => settings.get(),
-    getFactory: (id) => factories.get(id),
+    getFactory: (id) => getFactory(id),
     firstUsableProvider: async () => {
       for (const candidate of await providers.list()) if (await registry.isUsable(candidate)) return candidate.id
       return undefined
@@ -172,7 +224,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
 
   const manager = new RunManager({
     runs,
-    getFactory: (id) => factories.get(id),
+    getFactory: (id) => getFactory(id),
     resolveProvider: (selector, factory) => registry.resolve(selector, factory),
     buildFiles: async (factory) => {
       const projectPath = factory.context.projectPath
@@ -231,7 +283,8 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
   })
 
   const scheduler = new Scheduler({
-    listFactories: () => factories.list(),
+    // An archived factory never fires (ADR-0044).
+    listFactories: async () => (await listFactories()).filter((f) => !f.archivedAt),
     start: (options, trigger) => manager.start(options, trigger),
     isRunActive: (runId) => manager.isActive(runId),
     getSettings: () => settings.get(),
@@ -241,10 +294,61 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     }
   })
 
+  // Archiving and cleaning up (ADR-0044). A run that is still active is never touched.
+  const bulkRuns = async (ids: string[], act: (id: string) => Promise<boolean>): Promise<BulkRunResult> => {
+    let done = 0
+    let skipped = 0
+    for (const id of new Set(ids)) {
+      if (manager.isActive(id) || !(await act(id).catch(() => false))) skipped += 1
+      else done += 1
+    }
+    return { done, skipped }
+  }
+  const archiveOrDeleteRuns = async (ids: string[], mode: 'delete' | 'archive'): Promise<void> => {
+    await bulkRuns(ids, mode === 'delete' ? async (id) => (await runs.delete(id), true) : (id) => runs.setArchived(id, Date.now()))
+  }
+  const setFactoryArchived = async (factory: Factory, archived: boolean): Promise<Factory> => {
+    const next: Factory = { ...factory, updatedAt: Date.now() }
+    if (archived) next.archivedAt = Date.now()
+    else delete next.archivedAt
+    return factories.save(next)
+  }
+  const assertNoActiveRuns = (match: (r: { factoryId: string; projectId?: string }) => boolean, what: string): void => {
+    if (manager.listActive().some(match)) throw new AppError(`Cancel the running runs of ${what} first.`, 'invalid')
+  }
+  const removeFactory = async (id: string, mode: 'delete' | 'archive'): Promise<void> => {
+    assertNoActiveRuns((r) => r.factoryId === id, 'this factory')
+    await archiveOrDeleteRuns((await runs.list()).filter((r) => r.factoryId === id).map((r) => r.id), mode)
+    await factories.delete(id)
+    await memory.deleteScope(id)
+  }
+
   const requireFactory = async (id: string): Promise<Factory> => {
-    const factory = await factories.get(id)
+    const factory = await getFactory(id)
     if (!factory) throw new AppError('Factory not found.', 'not-found')
     return factory
+  }
+
+  /** A factory placed in a project: the project decides the folder and the files, whatever the template chose (ADR-0046). */
+  const inProject = (factory: Factory, projectId: string): Factory => ({ ...factory, projectId })
+
+  const requireProject = async (projectId: string | undefined): Promise<Project> => {
+    const project = projectId ? await projects.get(projectId) : null
+    if (!project) throw new AppError('Choose a project for this factory.', 'invalid')
+    return project
+  }
+
+  /** The project that has this folder, or a new one named after it (or `name`). */
+  const projectForFolder = async (path: string, name?: string): Promise<Project> => {
+    if (!isAbsolute(path)) throw new AppError('A project needs the full path of its folder.', 'invalid')
+    const existing = (await projects.list()).find((p) => p.path === path)
+    if (existing) return existing
+    const now = Date.now()
+    const saved = await projects.save(
+      ProjectSchema.parse({ id: newId('prj'), name: name?.trim() || basename(path) || path, path, createdAt: now, updatedAt: now })
+    )
+    await settings.set({ recentProjects: touchRecentProject((await settings.get()).recentProjects, path, now) })
+    return saved
   }
 
   const blankFactory = (name: string): Factory =>
@@ -256,6 +360,12 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     extra: { skills?: Factory['skills']; known?: ReadonlySet<string> } = {}
   ): Factory => {
     const now = Date.now()
+    // A provider chosen for a kind or tier may have been removed since the template was saved.
+    const keepKnown = <T extends Record<string, { providerId?: string | undefined; model?: string | undefined } | undefined>>(map: T | undefined): T | undefined => {
+      if (!map) return undefined
+      const entries = Object.entries(map).filter(([, choice]) => !choice?.providerId || !extra.known || extra.known.has(choice.providerId))
+      return entries.length > 0 ? (Object.fromEntries(entries) as T) : undefined
+    }
     return FactorySchema.parse({
       id: newId('fac'),
       name: name ?? template.name,
@@ -265,6 +375,9 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       context: template.context,
       steps: stripAfterOpenAutoFix(scrubStepProviders(structuredClone(template.steps), extra.known)),
       skills: extra.skills,
+      modelStrategy: template.modelStrategy,
+      kindModels: keepKnown(template.kindModels),
+      tierModels: keepKnown(template.tierModels),
       createdAt: now,
       updatedAt: now
     })
@@ -326,36 +439,54 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     },
 
     factories: {
-      list: () => factories.list(),
-      get: (id) => factories.get(id),
+      list: () => listFactories(),
+      get: (id) => getFactory(id),
       async save(factory) {
+        await migrateStandalone()
         const existing = await factories.get(factory.id)
-        const saved = await factories.save({ ...factory, createdAt: existing?.createdAt ?? factory.createdAt, updatedAt: Date.now() })
-        const folder = saved.context.projectPath
-        if (folder && folder !== existing?.context.projectPath) {
-          await settings.set({ recentProjects: touchRecentProject((await settings.get()).recentProjects, folder, Date.now()) })
-        }
-        return saved
+        // A factory belongs to a project from its first save, and never moves (ADR-0046): moving is a copy. One that only
+        // carries a folder (an old file, a script) joins the project for that folder.
+        const project = factory.projectId ? await requireProject(factory.projectId) : ((await projectForOwnFolder(factory)) ?? (await requireProject(undefined)))
+        if (existing?.projectId && existing.projectId !== project.id) throw new AppError('A factory stays in its project. Copy it to use it in another one.', 'invalid')
+        const stored = await factories.save(toStoredFactory({ ...factory, projectId: project.id, createdAt: existing?.createdAt ?? factory.createdAt, updatedAt: Date.now() }))
+        return effective(stored)
       },
-      async delete(id) {
-        await factories.delete(id)
-        await memory.deleteScope(id)
+      async delete(id, options) {
+        await removeFactory(id, options?.runs ?? 'archive')
       },
-      async duplicate(id) {
-        const source = await requireFactory(id)
+      async archive(id, archived) {
+        const stored = await factories.get(id)
+        if (!stored) throw new AppError('Factory not found.', 'not-found')
+        return effective(await setFactoryArchived(stored, archived))
+      },
+      async duplicate(id, projectId) {
+        const source = await factories.get(id)
+        if (!source) throw new AppError('Factory not found.', 'not-found')
+        // Omitted means the same project; a copy into another project is the only way a factory changes project (ADR-0046).
+        const target = await requireProject(projectId ?? source.projectId)
         const now = Date.now()
-        return factories.save({ ...structuredClone(source), id: newId('fac'), name: `${source.name} (copy)`, pinned: false, createdAt: now, updatedAt: now })
+        const base: Factory = { ...structuredClone(source), id: newId('fac'), name: `${source.name} (copy)`, pinned: false, createdAt: now, updatedAt: now }
+        delete base.archivedAt
+        return effective(await factories.save(toStoredFactory(inProject(base, target.id))))
       },
-      async createFromTemplate(templateId, name) {
+      async createFromTemplate(templateId, name, projectId) {
+        await migrateStandalone()
         // What the user chose to start new factories with fills what the template leaves open (ADR-0042).
-        const defaults = (await settings.get()).factoryDefaults
-        const shipped = TEMPLATES.find((t) => t.id === templateId)
-        if (shipped) return factories.save(applyFactoryDefaults(fromTemplate(shipped, name), defaults))
-        const mine = await templates.get(templateId)
+        const all = (await settings.get()).factoryDefaults
+        const project = await requireProject(projectId)
+        // The project decides the files and where a run works, so the app-wide defaults for those do not apply in it.
+        const defaults = all ? { ...all, context: undefined, workspace: undefined } : all
+        const create = async (factory: Factory): Promise<Factory> =>
+          effective(await factories.save(toStoredFactory(inProject(applyFactoryDefaults(factory, defaults), project.id))))
+        // A shipped template the user edited is replaced by their copy (ADR-0045).
+        const replacement = (await templates.list()).find((t) => t.replaces === templateId)
+        const shipped = replacement ? undefined : TEMPLATES.find((t) => t.id === templateId)
+        if (shipped) return create(fromTemplate(shipped, name))
+        const mine = replacement ?? (await templates.get(templateId))
         if (!mine) throw new AppError('Template not found.', 'not-found')
         // A provider chosen on a step may have been removed since the template was saved.
         const known = new Set((await providers.list()).map((p) => p.id))
-        return factories.save(applyFactoryDefaults(fromTemplate(viewCustomTemplate(mine), name, { skills: mine.skills, known }), defaults))
+        return create(fromTemplate(viewCustomTemplate(mine), name, { skills: mine.skills, known }))
       },
       async exportToFile(id) {
         const factory = await requireFactory(id)
@@ -367,16 +498,18 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       async exportToText(id) {
         return exportFactory(await requireFactory(id))
       },
-      async importFromFile() {
+      async importFromFile(projectId) {
+        const project = await requireProject(projectId)
         const source = await host.chooseOpenFile()
         if (!source) return null
         const text = await host.readTextFile(source)
         const known = new Set((await providers.list()).map((p) => p.id))
-        return factories.save(importFactory(text, { knownProviderIds: known }))
+        return effective(await factories.save(toStoredFactory(inProject(importFactory(text, { knownProviderIds: known }), project.id))))
       },
-      async importFromText(json) {
+      async importFromText(json, projectId) {
+        const project = await requireProject(projectId)
         const known = new Set((await providers.list()).map((p) => p.id))
-        return factories.save(importFactory(json, { knownProviderIds: known }))
+        return effective(await factories.save(toStoredFactory(inProject(importFactory(json, { knownProviderIds: known }), project.id))))
       },
       async exportToProject(id) {
         return writeProjectFlow(await requireFactory(id))
@@ -391,12 +524,55 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         const text = await readFlowText(projectPath, file)
         const known = new Set((await providers.list()).map((p) => p.id))
         const imported = importFactory(text, { knownProviderIds: known })
-        return factories.save({ ...imported, context: { ...imported.context, projectPath } })
+        const project = await projectForFolder(projectPath)
+        return effective(await factories.save(toStoredFactory(inProject(imported, project.id))))
+      }
+    },
+
+    projects: {
+      list: () => projects.list(),
+      get: (id) => projects.get(id),
+      async save(project) {
+        if (!isAbsolute(project.path)) throw new AppError('A project needs the full path of its folder.', 'invalid')
+        const existing = await projects.get(project.id)
+        const saved = await projects.save({ ...project, createdAt: existing?.createdAt ?? project.createdAt, updatedAt: Date.now() })
+        if (saved.path !== existing?.path) {
+          await settings.set({ recentProjects: touchRecentProject((await settings.get()).recentProjects, saved.path, Date.now()) })
+        }
+        return saved
+      },
+      async delete(id, options) {
+        // The project and every factory in it go; their runs are deleted or kept in History, archived (ADR-0044).
+        const mode = options?.runs ?? 'archive'
+        assertNoActiveRuns((r) => r.projectId === id, 'this project')
+        const inside = (await factories.list()).filter((f) => f.projectId === id)
+        for (const factory of inside) await removeFactory(factory.id, mode)
+        await archiveOrDeleteRuns((await runs.list()).filter((r) => r.projectId === id).map((r) => r.id), mode)
+        await projects.delete(id)
+      },
+      async archive(id, archived) {
+        const project = await projects.get(id)
+        if (!project) throw new AppError('Project not found.', 'not-found')
+        for (const factory of await factories.list()) {
+          if (factory.projectId === id) await setFactoryArchived(factory, archived)
+        }
+        const next = { ...project, updatedAt: Date.now() }
+        if (archived) next.archivedAt = Date.now()
+        else delete next.archivedAt
+        return projects.save(next)
+      },
+      createFromFolder: (path, name) => projectForFolder(path, name),
+      async factoriesUsing(id) {
+        return (await listFactories()).filter((f) => f.projectId === id)
       }
     },
 
     templates: {
-      list: async () => [...TEMPLATES, ...(await templates.list()).map(viewCustomTemplate)],
+      async list() {
+        const mine = await templates.list()
+        const replaced = new Set(mine.map((t) => t.replaces).filter((id): id is string => !!id))
+        return [...TEMPLATES.filter((t) => !replaced.has(t.id)), ...mine.map(viewCustomTemplate)]
+      },
       async saveFromFactory(factoryId, details) {
         const patch = CustomTemplatePatchSchema.safeParse(details ?? {})
         if (!patch.success) throw new AppError('Those template details are not valid.', 'invalid', { cause: patch.error })
@@ -410,7 +586,24 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         if (!existing) throw new AppError('Template not found. Only templates you saved can be edited.', 'not-found')
         return viewCustomTemplate(await templates.save({ ...existing, ...patch.data, updatedAt: Date.now() }))
       },
-      delete: (id) => templates.delete(id)
+      delete: (id) => templates.delete(id),
+      async saveFromShape(shape, target, details) {
+        const patch = CustomTemplatePatchSchema.safeParse(details ?? {})
+        if (!patch.success) throw new AppError('Those template details are not valid.', 'invalid', { cause: patch.error })
+        // Built from the same function as "Save as template", so what the UI sends can never smuggle in a folder or a switch.
+        const built = customTemplateFromFactory(shape, patch.data)
+        if (target.mode === 'copy') return viewCustomTemplate(await templates.save(built))
+        const mine = await templates.list()
+        const existing = mine.find((t) => t.id === target.id)
+        if (existing) return viewCustomTemplate(await templates.save({ ...built, id: existing.id, createdAt: existing.createdAt, ...(existing.replaces ? { replaces: existing.replaces } : {}) }))
+        if (!TEMPLATES.some((t) => t.id === target.id)) throw new AppError('Template not found.', 'not-found')
+        // A shipped template: your edited copy takes its place in the gallery; an earlier copy is updated, not duplicated.
+        const earlier = mine.find((t) => t.replaces === target.id)
+        return viewCustomTemplate(await templates.save({ ...built, id: earlier?.id ?? built.id, createdAt: earlier?.createdAt ?? built.createdAt, replaces: target.id }))
+      },
+      async restoreShipped(shippedId) {
+        for (const t of await templates.list()) if (t.replaces === shippedId) await templates.delete(t.id)
+      }
     },
 
     providers: {
@@ -448,8 +641,11 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       async list(filter?: RunListFilter) {
         const all = await runs.list()
         const q = filter?.query?.trim().toLowerCase()
+        const archived = filter?.archived ?? 'hide'
         const filtered = all.filter(
           (r) =>
+            (archived === 'include' || (archived === 'only') === !!r.archivedAt) &&
+            (!filter?.projectId || r.projectId === filter.projectId) &&
             (!filter?.factoryId || r.factoryId === filter.factoryId) &&
             (!filter?.status || r.status === filter.status) &&
             (!q || r.input.toLowerCase().includes(q) || r.factoryName.toLowerCase().includes(q))
@@ -462,6 +658,12 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         if (manager.isActive(runId)) throw new AppError('Cancel the run before deleting it.', 'invalid')
         await runs.delete(runId)
       },
+      archive: (runIds, archived) => bulkRuns(runIds, (id) => runs.setArchived(id, archived ? Date.now() : undefined)),
+      deleteMany: (runIds) =>
+        bulkRuns(runIds, async (id) => {
+          await runs.delete(id)
+          return true
+        }),
       async active() {
         return manager.listActive()
       },
@@ -514,6 +716,27 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         const timer = setTimeout(() => controller.abort(), 120_000)
         try {
           return await breakdownGoal(resolved.provider, request.goal, resolved.model, overview, controller.signal)
+        } finally {
+          clearTimeout(timer)
+        }
+      },
+      async proposeSetup(input: ProposeSetupRequest) {
+        const parsed = ProposeSetupRequestSchema.safeParse(input)
+        if (!parsed.success) throw new AppError('Write the task first: it has to be text of a reasonable length.', 'invalid')
+        const request = parsed.data
+        const resolved = await registry.resolve({ providerId: request.providerId, model: request.model }, blankFactory('planner'))
+        let overview = ''
+        if (request.projectPath) {
+          overview = (
+            await buildProjectContext(request.projectPath, { include: [], exclude: [], maxBytes: 8000, includeTree: true }, (await settings.get()).contextIgnore)
+          ).text
+        }
+        // Only the names of skills that could be used are offered to the model: never their text, never the user's own unless allowed.
+        const listing = await skills.list({ projectPath: request.projectPath, allowUserSkills: false }).catch(() => undefined)
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 120_000)
+        try {
+          return await proposeSetupFromTask(resolved.provider, request.task, resolved.model, overview, listing?.skills.map((s) => s.name) ?? [], controller.signal)
         } finally {
           clearTimeout(timer)
         }

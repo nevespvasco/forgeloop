@@ -7,7 +7,7 @@ import type { PrRef } from '../src/shared/ci'
 import { ciFixRequestId } from '../src/core/integrations/ci-fix'
 import { GH_TOKEN, connect, fakeModel, harness, type Harness } from './service-harness'
 import { failing, fakeCiGithub, passing, sha } from './fake-github-ci'
-import { tempDir } from './helpers'
+import { tempDir, testProject } from './helpers'
 
 const REF: PrRef = { repo: 'acme/api', number: 7 }
 const PR = { source: 'github', repo: 'acme/api', number: 7, kind: 'pr' } as const
@@ -37,7 +37,7 @@ async function setup(options: { autoFix?: boolean; watchAutoFix?: boolean; maxAt
   await connect(h, { github: gh.url })
   const ollama = (await h.api.providers.list()).find((p) => p.id === 'ollama')!
   await h.api.providers.save({ ...ollama, baseUrl: model.url, enabled: true, defaultModel: 'local' })
-  const fixFactory = await h.api.factories.save({ ...(await h.api.factories.createFromTemplate('ci-fix', 'CI fixer')), providerId: 'ollama' })
+  const fixFactory = await h.api.factories.save({ ...(await h.api.factories.createFromTemplate('ci-fix', 'CI fixer', await testProject(h.api))), providerId: 'ollama' })
   const settings = await h.api.settings.get()
   await h.api.settings.set({
     integrations: { ...settings.integrations, github: { ...settings.integrations.github, ci: { watch: true, autoFix: options.autoFix ?? false, factoryId: fixFactory.id } } }
@@ -142,10 +142,10 @@ describe('fixing failing checks', () => {
     await connect(h, { github: gh.url })
     const ollama = (await h.api.providers.list()).find((p) => p.id === 'ollama')!
     await h.api.providers.save({ ...ollama, baseUrl: model.url, enabled: true, defaultModel: 'local', pricing: { '*': { inputPerMTok: 5000, outputPerMTok: 5000 } } })
-    const factory = await h.api.factories.save({ ...(await h.api.factories.createFromTemplate('pr-description', 'Spend')), providerId: 'ollama' })
+    const factory = await h.api.factories.save({ ...(await h.api.factories.createFromTemplate('pr-description', 'Spend', await testProject(h.api))), providerId: 'ollama' })
     const spent = await h.api.runs.start({ factoryId: factory.id, input: 'spend money' })
     await h.finished(spent.runId)
-    const fixer = await h.api.factories.save({ ...(await h.api.factories.createFromTemplate('ci-fix', 'CI fixer')), providerId: 'ollama' })
+    const fixer = await h.api.factories.save({ ...(await h.api.factories.createFromTemplate('ci-fix', 'CI fixer', await testProject(h.api))), providerId: 'ollama' })
     const s = await h.api.settings.get()
     await h.api.settings.set({ dailyBudgetUsd: 0.001, integrations: { ...s.integrations, github: { ...s.integrations.github, ci: { watch: true, autoFix: true, factoryId: fixer.id } } } })
     await h.api.integrations.watchPr(REF, { autoFix: true })
@@ -177,7 +177,7 @@ describe('fixing failing checks', () => {
     await connect(h, { github: gh.url })
     const ollama = (await h.api.providers.list()).find((p) => p.id === 'ollama')!
     await h.api.providers.save({ ...ollama, baseUrl: model.url, enabled: true, defaultModel: 'local' })
-    const fixer = await h.api.factories.save({ ...(await h.api.factories.createFromTemplate('ci-fix', 'CI fixer')), providerId: 'ollama' })
+    const fixer = await h.api.factories.save({ ...(await h.api.factories.createFromTemplate('ci-fix', 'CI fixer', await testProject(h.api))), providerId: 'ollama' })
     const s = await h.api.settings.get()
     await h.api.settings.set({ integrations: { ...s.integrations, github: { ...s.integrations.github, ci: { watch: true, autoFix: true, factoryId: fixer.id } } } })
     await h.api.integrations.watchPr(REF, { autoFix: true })
@@ -198,7 +198,7 @@ describe('fixing failing checks', () => {
     await connect(h, { github: gh.url })
     const ollama = (await h.api.providers.list()).find((p) => p.id === 'ollama')!
     await h.api.providers.save({ ...ollama, baseUrl: model.url, enabled: true, defaultModel: 'local' })
-    const fixer = await h.api.factories.save({ ...(await h.api.factories.createFromTemplate('ci-fix', 'CI fixer')), providerId: 'ollama' })
+    const fixer = await h.api.factories.save({ ...(await h.api.factories.createFromTemplate('ci-fix', 'CI fixer', await testProject(h.api))), providerId: 'ollama' })
     const s = await h.api.settings.get()
     await h.api.settings.set({ integrations: { ...s.integrations, github: { ...s.integrations.github, ci: { watch: true, autoFix: true, factoryId: fixer.id } } } })
     await h.api.integrations.watchPr(REF, { autoFix: true })
@@ -214,7 +214,7 @@ describe('fixing failing checks', () => {
     await connect(h, { github: gh.url })
     const ollama = (await h.api.providers.list()).find((p) => p.id === 'ollama')!
     await h.api.providers.save({ ...ollama, baseUrl: model.url, enabled: true, defaultModel: 'local' })
-    const fixer = await h.api.factories.save({ ...(await h.api.factories.createFromTemplate('ci-fix', 'CI fixer')), providerId: 'ollama' })
+    const fixer = await h.api.factories.save({ ...(await h.api.factories.createFromTemplate('ci-fix', 'CI fixer', await testProject(h.api))), providerId: 'ollama' })
     const s = await h.api.settings.get()
     await h.api.settings.set({ integrations: { ...s.integrations, github: { ...s.integrations.github, ci: { watch: true, autoFix: true, factoryId: fixer.id } } } })
     await h.api.integrations.watchPr(REF, { autoFix: true })
@@ -244,7 +244,7 @@ describe('pushing the fix', () => {
     await writeFile(join(work, 'a.txt'), '2\n')
     git(work, 'commit', '-q', '-am', 'fix')
 
-    const factory = await h.api.factories.save({ ...fixFactory, context: { ...fixFactory.context, projectPath: work } })
+    const factory = await h.api.factories.duplicate(fixFactory.id, await testProject(h.api, work))
     const { runId } = await h.api.runs.start({ factoryId: factory.id, input: 'fix it', origin: PR })
     const pushed = await h.api.integrations.pushFix(runId)
     expect(pushed).toMatchObject({ remote: 'origin', branch: 'fix/ci', repo: 'acme/api', sha: git(work, 'rev-parse', 'HEAD') })
@@ -260,7 +260,7 @@ describe('pushing the fix', () => {
     const plain = await h.api.runs.start({ factoryId: fixFactory.id, input: 'x' })
     await expect(h.api.integrations.pushFix(plain.runId)).rejects.toThrow(/started from a pull request/)
     const fromPr = await h.api.runs.start({ factoryId: fixFactory.id, input: 'x', origin: PR })
-    await expect(h.api.integrations.pushFix(fromPr.runId)).rejects.toThrow(/no project folder/)
+    await expect(h.api.integrations.pushFix(fromPr.runId)).rejects.toThrow(/not a git repository|no project folder/)
     await expect(h.api.integrations.pushFix('run_nope')).rejects.toThrow(/not found/)
     await h.api.runs.cancel(plain.runId).catch(() => undefined)
     await h.api.runs.cancel(fromPr.runId).catch(() => undefined)
@@ -271,7 +271,7 @@ describe('the pull request description', () => {
   async function describeRun(h: Harness, model: { url: string }, output: string, watch = true) {
     const ollama = (await h.api.providers.list()).find((p) => p.id === 'ollama')!
     await h.api.providers.save({ ...ollama, baseUrl: model.url, enabled: true, defaultModel: 'local' })
-    const factory = await h.api.factories.save({ ...(await h.api.factories.createFromTemplate('pr-description-sync', 'Describer')), providerId: 'ollama' })
+    const factory = await h.api.factories.save({ ...(await h.api.factories.createFromTemplate('pr-description-sync', 'Describer', await testProject(h.api))), providerId: 'ollama' })
     void output
     void watch
     const { runId } = await h.api.runs.start({ factoryId: factory.id, input: 'focus on risks', origin: PR })

@@ -18,6 +18,7 @@ import type {
   GitBranches,
   GitPullResult,
   GitStatus,
+  ModelStrategy,
   ModelTier,
   StepKind,
   FactoryTemplate,
@@ -25,6 +26,7 @@ import type {
   IntegrationKind,
   IntegrationStatus,
   MemoryEntry,
+  Project,
   ProviderConfig,
   ModelListResult,
   ProviderTestResult,
@@ -95,6 +97,21 @@ export interface RunListFilter {
   status?: Run['status']
   query?: string
   limit?: number
+  /** Runs of factories that belonged to this project when they started. */
+  projectId?: string
+  /** Archived runs: `hide` (default), `only`, or `include` (ADR-0044). */
+  archived?: 'hide' | 'only' | 'include'
+}
+
+/** What to do with a deleted factory's or project's runs: delete them too, or keep them in History, archived. */
+export interface DeleteOptions {
+  runs: 'delete' | 'archive'
+}
+
+/** The outcome of a bulk run action. Runs that are still active are skipped, never touched. */
+export interface BulkRunResult {
+  done: number
+  skipped: number
 }
 
 export interface BreakdownRequest {
@@ -102,6 +119,26 @@ export interface BreakdownRequest {
   providerId?: string
   model?: string
   projectPath?: string
+}
+
+/** A task to set a factory up for (ADR-0043). The task is the user's own text. */
+export interface ProposeSetupRequest {
+  task: string
+  providerId?: string
+  model?: string
+  projectPath?: string
+}
+
+/** What a model suggests for a task. Suggestions only: nothing is saved, and nothing is applied without the user's choice. */
+export interface SetupProposal {
+  /** Only when the model gave a usable one; the UI offers it only while the factory still has no name of its own. */
+  name?: string
+  description?: string
+  modelStrategy: ModelStrategy
+  /** Un-saved steps with fresh ids; model steps may carry a suggested tier. */
+  steps: Step[]
+  /** Names of skills that exist and fit the task. Never skill content. */
+  skills: string[]
 }
 
 /** Steps to rate for difficulty (ADR-0037). Raw text only: prompts are sent as written, never rendered. */
@@ -137,15 +174,20 @@ export interface FactoryApi {
     get(id: string): Promise<Factory | null>
     /** Creates or updates; returns the stored factory (timestamps refreshed). */
     save(factory: Factory): Promise<Factory>
-    delete(id: string): Promise<void>
-    duplicate(id: string): Promise<Factory>
-    createFromTemplate(templateId: string, name?: string): Promise<Factory>
+    /** Deletes the factory and its memory. Its runs are kept in History, archived, unless `runs: 'delete'` (ADR-0044). */
+    delete(id: string, options?: DeleteOptions): Promise<void>
+    /** Archives or restores a factory. An archived one is hidden, not scheduled and cannot start a run. */
+    archive(id: string, archived: boolean): Promise<Factory>
+    /** A copy; with `projectId` the copy goes into that other project, otherwise it stays in its own (ADR-0046). */
+    duplicate(id: string, projectId?: string): Promise<Factory>
+    /** The new factory belongs to that saved project and uses its folder and settings (ADR-0046). */
+    createFromTemplate(templateId: string, name: string | undefined, projectId: string): Promise<Factory>
     /** Opens a native save dialog and writes the export. Returns the path, or null if cancelled. */
     exportToFile(id: string): Promise<string | null>
-    /** Opens a native open dialog. Returns the imported factory, or null if cancelled. */
-    importFromFile(): Promise<Factory | null>
-    /** Imports from pasted JSON text. */
-    importFromText(json: string): Promise<Factory>
+    /** Opens a native open dialog. Returns the factory imported into `projectId`, or null if cancelled. */
+    importFromFile(projectId: string): Promise<Factory | null>
+    /** Imports from pasted JSON text into `projectId`. */
+    importFromText(json: string, projectId: string): Promise<Factory>
     exportToText(id: string): Promise<string>
     /** Writes the factory as `.factory/flows/<name>.flow.json` in its own project folder, so it can be committed with the code. */
     exportToProject(id: string): Promise<{ file: string; created: boolean }>
@@ -153,8 +195,24 @@ export interface FactoryApi {
     suggestCommands(id: string): Promise<string[]>
     /** Lists the workflow files committed in a project folder, each validated. */
     listProjectFlows(projectPath: string): Promise<ProjectFlow[]>
-    /** Imports one of those files. Like every import it starts untrusted with its schedule off. */
+    /** Imports one of those files into the project for that folder (created when there is none). Like every import it starts untrusted with its schedule off. */
     importFromProject(projectPath: string, file: string): Promise<Factory>
+  }
+
+  /** Saved projects: a folder with the settings that belong to it. Factories inherit them live (ADR-0043). */
+  projects: {
+    list(): Promise<Project[]>
+    get(id: string): Promise<Project | null>
+    /** Creates or updates; returns the stored project (timestamps refreshed). Factories using it see the change. */
+    save(project: Project): Promise<Project>
+    /** Deletes the project and every factory in it. Their runs are deleted, or kept in History archived (ADR-0044). */
+    delete(id: string, options?: DeleteOptions): Promise<void>
+    /** Archives or restores the project together with its factories. */
+    archive(id: string, archived: boolean): Promise<Project>
+    /** A new project for a folder, named after it (or `name`), or the one that already has that folder. */
+    createFromFolder(path: string, name?: string): Promise<Project>
+    /** The factories that belong to a project. */
+    factoriesUsing(id: string): Promise<Factory[]>
   }
 
   templates: {
@@ -166,6 +224,14 @@ export interface FactoryApi {
     update(id: string, patch: CustomTemplatePatch): Promise<FactoryTemplate>
     /** Deletes one of your templates. Factories already created from it are untouched. */
     delete(id: string): Promise<void>
+    /**
+     * Saves an edited template shape (a factory-shaped draft: steps, model choices, context settings, skills). `update`
+     * overwrites one of your templates, or, for a shipped one, makes your copy that replaces it in the gallery; `copy`
+     * makes a new template. The project folder, task, trust, schedule and budget are never kept (ADR-0045).
+     */
+    saveFromShape(shape: Factory, target: { mode: 'update'; id: string } | { mode: 'copy' }, details?: CustomTemplatePatch): Promise<FactoryTemplate>
+    /** Deletes your edited copy of a shipped template, so the shipped one shows again. */
+    restoreShipped(shippedId: string): Promise<void>
   }
 
   providers: {
@@ -190,6 +256,10 @@ export interface FactoryApi {
     /** Full audit trail (without streaming deltas). */
     events(runId: string): Promise<RunEvent[]>
     delete(runId: string): Promise<void>
+    /** Archives or restores runs; they stay in History. Active runs are skipped. */
+    archive(runIds: string[], archived: boolean): Promise<BulkRunResult>
+    /** Deletes runs. Active runs are skipped. */
+    deleteMany(runIds: string[]): Promise<BulkRunResult>
     /** Runs currently in flight (running or awaiting approval) — used to restore UI state. */
     active(): Promise<RunSummary[]>
     /** Copies the run (input, factory snapshot) into a new run. */
@@ -212,6 +282,8 @@ export interface FactoryApi {
     breakdown(request: BreakdownRequest): Promise<Step[]>
     /** Ask a model how hard each step is. Suggestions only: nothing is saved (ADR-0037). */
     suggestTiers(request: TierSuggestionRequest): Promise<TierSuggestion[]>
+    /** Ask a model for a name, model strategy, steps and skills that suit a task. Suggestions only (ADR-0043). */
+    proposeSetup(request: ProposeSetupRequest): Promise<SetupProposal>
   }
 
   memory: {

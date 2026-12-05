@@ -67,7 +67,7 @@ export function DeviceFields({ step, projectPath, gateOptions, gateHint, onChang
           <Icon name="alert" size={16} />
           <div className="callout__body">
             <div className="callout__title">This step needs a project folder</div>
-            Installing an app and running tests use files in the project folder. Choose one on the Project tab.
+            Installing an app and running tests use files in the project folder. Set it on the project.
           </div>
         </div>
       ) : null}

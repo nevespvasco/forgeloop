@@ -32,6 +32,18 @@ export const WORKFLOW_FORMAT = 'forgeloop.workflow'
 /** The tag written before the app was renamed (up to 0.3.x). Still imported, never written (ADR-0026). */
 export const LEGACY_WORKFLOW_FORMAT = 'ai-factory.workflow'
 
+/** The factory fields a saved project provides and a factory may keep for itself (ADR-0043). */
+export const PROJECT_FIELDS = [
+  'context.include',
+  'context.exclude',
+  'context.disabledDefaults',
+  'context.maxBytes',
+  'context.includeTree',
+  'workspace.mode',
+  'workspace.branchPattern',
+  'workspace.worktreeRoot'
+] as const
+
 export const TEMPLATE_CATEGORIES = ['build', 'fix', 'quality', 'docs'] as const
 
 export function costOf(usage: Pick<Usage, 'inputTokens' | 'outputTokens'>, price: Price | undefined): number | undefined {

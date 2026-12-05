@@ -733,7 +733,7 @@ function PullRequestFields({ step, projectPath, titleIssues, bodyIssues, onChang
           <Icon name="alert" size={16} />
           <div className="callout__body">
             <div className="callout__title">This step needs a project folder</div>
-            It commits and pushes from the project folder. Choose one on the Project tab, otherwise this step cannot run.
+            It commits and pushes from the project folder. Set it on the project, otherwise this step cannot run.
           </div>
         </div>
       ) : null}
@@ -793,7 +793,7 @@ function CommandFields({ step, projectPath, issue, onChange }: { step: Step; pro
           <Icon name="alert" size={16} />
           <div className="callout__body">
             <div className="callout__title">This step needs a project folder</div>
-            Commands run in the project folder. Choose one on the Project tab, otherwise this step cannot run.
+            Commands run in the project folder. Set it on the project, otherwise this step cannot run.
           </div>
         </div>
       ) : null}
