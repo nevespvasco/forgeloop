@@ -20,6 +20,7 @@ export function MissingProjectNotice({ draft }: { draft: FactoryDraft }) {
         <h3 id="basics-project-heading" className="design__heading">Choose a project</h3>
         <p className="muted">This factory has no project yet. Every factory belongs to one, and the choice is final.</p>
         <ChooseProjectStep
+          autoFocusFilter={false}
           onPick={(picked) => {
             update((f) => ({ ...f, projectId: picked.id }))
             // Saved right away: a run started next reads the stored factory, not this draft.
