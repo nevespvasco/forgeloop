@@ -2,6 +2,7 @@ import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { BreakdownRequest, FactoryApi, RunListFilter, TierSuggestionRequest } from '@shared/api'
+import { applyFactoryDefaults } from '@shared/factory-defaults-helpers'
 import { touchRecentProject } from '@shared/recent-projects-helpers'
 import {
   FactorySchema,
@@ -346,13 +347,15 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         return factories.save({ ...structuredClone(source), id: newId('fac'), name: `${source.name} (copy)`, pinned: false, createdAt: now, updatedAt: now })
       },
       async createFromTemplate(templateId, name) {
+        // What the user chose to start new factories with fills what the template leaves open (ADR-0042).
+        const defaults = (await settings.get()).factoryDefaults
         const shipped = TEMPLATES.find((t) => t.id === templateId)
-        if (shipped) return factories.save(fromTemplate(shipped, name))
+        if (shipped) return factories.save(applyFactoryDefaults(fromTemplate(shipped, name), defaults))
         const mine = await templates.get(templateId)
         if (!mine) throw new AppError('Template not found.', 'not-found')
         // A provider chosen on a step may have been removed since the template was saved.
         const known = new Set((await providers.list()).map((p) => p.id))
-        return factories.save(fromTemplate(viewCustomTemplate(mine), name, { skills: mine.skills, known }))
+        return factories.save(applyFactoryDefaults(fromTemplate(viewCustomTemplate(mine), name, { skills: mine.skills, known }), defaults))
       },
       async exportToFile(id) {
         const factory = await requireFactory(id)

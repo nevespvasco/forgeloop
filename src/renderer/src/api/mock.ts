@@ -3,6 +3,7 @@ import { DEFAULT_ASK_COMMANDS, SCHEMA_VERSION, WORKFLOW_FORMAT, newId, priceFor 
 import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type KindModels, type ModelChoice, type ModelTier, type TierModels, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
 import { contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { workItemKey } from '@shared/work'
+import { applyFactoryDefaults } from '@shared/factory-defaults-helpers'
 import { touchRecentProject } from '@shared/recent-projects-helpers'
 import { ESTIMATE_SAMPLE, checkDailyLimits, estimateNextRun, plannedProviders, spendReport, type SpendForecast, type SpendReport } from '@shared/spend'
 import { apiUrlProblem } from '../lib/work'
@@ -499,7 +500,7 @@ export function createMockApi(): FactoryApi {
         if (!template) return Promise.reject(new Error('Template not found'))
         const now = Date.now()
         return latency(
-          store({
+          store(applyFactoryDefaults({
             id: newId('factory'),
             name: name ?? template.name,
             description: template.description,
@@ -510,7 +511,7 @@ export function createMockApi(): FactoryApi {
             createdAt: now,
             updatedAt: now,
             pinned: false
-          })
+          }, settings.factoryDefaults))
         )
       },
       exportToFile: async (id) => {

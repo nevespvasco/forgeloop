@@ -1,6 +1,7 @@
 import { Switch } from '@/components/Fields'
 import { SkillPicker } from '@/features/skills/SkillPicker'
 import { confirm } from '@/state/confirm'
+import { SaveAsDefault } from './SaveAsDefault'
 import type { FactoryDraft } from './useFactoryDraft'
 import { InfoTip } from '@/components/InfoTip'
 
@@ -26,7 +27,10 @@ export function FactorySkills({ draft }: { draft: FactoryDraft }) {
 
   return (
     <section className="card factory-settings" aria-labelledby="skills-heading">
-      <h2 id="skills-heading" className="design__heading">Skills</h2>
+      <div className="card__head">
+        <h2 id="skills-heading" className="design__heading">Skills</h2>
+        <SaveAsDefault factory={factory} section="skills" />
+      </div>
       <div className="stack">
         <p className="muted">
           Skills teach the model a method, such as a security audit. Pick defaults here; any step can choose its own.{' '}

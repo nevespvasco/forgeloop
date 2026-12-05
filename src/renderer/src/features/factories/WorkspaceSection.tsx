@@ -6,6 +6,7 @@ import { Field, Segmented } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { errorMessage } from '@/lib/errors'
 import { toast } from '@/state/toasts'
+import { SaveAsDefault } from './SaveAsDefault'
 import type { FactoryDraft } from './useFactoryDraft'
 
 type Mode = WorkspaceConfig['mode']
@@ -22,36 +23,26 @@ const DESCRIPTION: Record<Mode, string> = {
   worktree: 'Each run gets its own copy of the project on a new branch (a git “worktree”, a second checkout kept in a separate folder), so your own checkout and its uncommitted work are never touched.'
 }
 
-/** Where a run works: the project folder, a new branch, or a new worktree (ADR-0033). Made before the first step. */
-export function WorkspaceSection({ draft }: { draft: FactoryDraft }) {
-  const { factory, update } = draft
-  if (!factory) return null
-  const workspace: WorkspaceConfig = factory.workspace ?? { mode: 'folder' }
-  const projectPath = factory.context.projectPath
-
-  const set = (next: WorkspaceConfig): void =>
-    update((f) => {
-      if (next.mode === 'folder') return { ...f, workspace: undefined }
-      return { ...f, workspace: { mode: next.mode, ...(next.branchPattern ? { branchPattern: next.branchPattern } : {}), ...(next.mode === 'worktree' && next.worktreeRoot ? { worktreeRoot: next.worktreeRoot } : {}) } }
-    })
+/** The choices of "where a run works", without a frame: used by the factory card below and by Settings → New factories. */
+export function WorkspaceFields({ value, onChange, projectPath, factoryName }: { value: WorkspaceConfig; onChange(next: WorkspaceConfig): void; projectPath?: string; factoryName: string }) {
+  const workspace = value
 
   const pickRoot = async (): Promise<void> => {
     try {
       const picked = await api.project.pickDirectory()
-      if (picked) set({ ...workspace, worktreeRoot: picked })
+      if (picked) onChange({ ...workspace, worktreeRoot: picked })
     } catch (error) {
       toast.error('Could not open the folder picker', errorMessage(error))
     }
   }
 
-  const preview = branchNameFor(workspace.branchPattern, { factory: factory.name, run: 'run_a1b2c3', item: 'issue-12' })
+  const preview = branchNameFor(workspace.branchPattern, { factory: factoryName, run: 'run_a1b2c3', item: 'issue-12' })
+  const set = onChange
 
   return (
-    <section className="card" aria-labelledby="workspace-heading">
-      <h2 id="workspace-heading" className="design__heading">Where a run works</h2>
+    <>
       <Segmented label="Where a run works" value={workspace.mode} options={MODES} onChange={(mode) => set({ ...workspace, mode })} />
       <p className="field__hint">{DESCRIPTION[workspace.mode]}</p>
-
       {workspace.mode !== 'folder' ? (
         <>
           {!projectPath ? (
@@ -99,6 +90,27 @@ export function WorkspaceSection({ draft }: { draft: FactoryDraft }) {
           <p className="field__hint">This folder is not exported with the factory: it belongs to this computer.</p>
         </div>
       ) : null}
+    </>
+  )
+}
+
+/** Where a run works: the project folder, a new branch, or a new worktree (ADR-0033). Made before the first step. */
+export function WorkspaceSection({ draft }: { draft: FactoryDraft }) {
+  const { factory, update } = draft
+  if (!factory) return null
+  const set = (next: WorkspaceConfig): void =>
+    update((f) => {
+      if (next.mode === 'folder') return { ...f, workspace: undefined }
+      return { ...f, workspace: { mode: next.mode, ...(next.branchPattern ? { branchPattern: next.branchPattern } : {}), ...(next.mode === 'worktree' && next.worktreeRoot ? { worktreeRoot: next.worktreeRoot } : {}) } }
+    })
+
+  return (
+    <section className="card" aria-labelledby="workspace-heading">
+      <div className="card__head">
+        <h2 id="workspace-heading" className="design__heading">Where a run works</h2>
+        <SaveAsDefault factory={factory} section="workspace" />
+      </div>
+      <WorkspaceFields value={factory.workspace ?? { mode: 'folder' }} onChange={set} projectPath={factory.context.projectPath} factoryName={factory.name} />
     </section>
   )
 }

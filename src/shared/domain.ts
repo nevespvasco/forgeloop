@@ -1039,6 +1039,28 @@ export const RecentProjectSchema = z.object({
 })
 export type RecentProject = z.infer<typeof RecentProjectSchema>
 
+/**
+ * What a new factory starts with, chosen by the user (ADR-0042). Only choices: the safety switches (`trustCommands`,
+ * command access, `afterOpen.autoFix`, `allowUserSkills`) are deliberately not here, so a new factory never starts
+ * trusted. Unknown keys in a hand-edited settings file are dropped by the parse.
+ */
+export const FactoryDefaultsSchema = z.object({
+  providerId: z.string().max(200).optional(),
+  model: z.string().max(200).optional(),
+  modelStrategy: ModelStrategySchema.optional(),
+  workspace: WorkspaceConfigSchema.optional(),
+  budget: BudgetSchema.optional(),
+  skills: z.array(SkillNameSchema).max(MAX_SKILLS_PER_STEP).optional(),
+  context: z
+    .object({
+      exclude: IgnorePatternsSchema.optional(),
+      maxBytes: z.number().int().min(1024).max(2_000_000).optional(),
+      includeTree: z.boolean().optional()
+    })
+    .optional()
+})
+export type FactoryDefaults = z.infer<typeof FactoryDefaultsSchema>
+
 export const SettingsSchema = z.object({
   theme: z.enum(['dark', 'light', 'system']).default('dark'),
   /** Provider used when a factory has none. */
@@ -1071,7 +1093,9 @@ export const SettingsSchema = z.object({
   /** Max characters of skill text inlined into one step's system prompt. */
   skillBudgetChars: z.number().int().min(MIN_SKILL_BUDGET_CHARS).max(MAX_SKILL_BUDGET_CHARS).default(DEFAULT_SKILL_BUDGET_CHARS),
   /** Project folders used lately, most recent first, at most 12. Machine-specific: never exported, never in templates or flow files. */
-  recentProjects: z.array(RecentProjectSchema).max(12).optional()
+  recentProjects: z.array(RecentProjectSchema).max(12).optional(),
+  /** What a new factory starts with (provider, model, where a run works, budget, skills, context). Machine-specific: never exported. */
+  factoryDefaults: FactoryDefaultsSchema.optional()
 })
 export type Settings = z.infer<typeof SettingsSchema>
 

@@ -376,7 +376,7 @@ Most OpenAI-style services need no code at all: add a custom *OpenAI-compatible*
 * **No folder**: building `{{files}}` and running a command fail the step, `{{diff}}` is empty and artifacts cannot be
   applied. The renderer surfaces this up front ([ADR-0024](adr/0024-project-folder-first.md)): a new factory without
   a folder opens the setup wizard on the basics (name, description, folder with recent folders first, where a run
-  works), the Setup page starts with the project ([ADR-0041](adr/0041-setup-page-wizard-and-recent-projects.md)), and the Run tab
+  works), the Setup page starts with the project ([ADR-0041](adr/0041-setup-page-wizard-and-recent-projects.md)), new factories start from the choices remembered in `Settings.factoryDefaults` ([ADR-0042](adr/0042-defaults-for-new-factories.md)), and the Run tab
   shows a notice (and asks before a run that would stop) using the pure checks in `renderer/src/lib/projectFolder.ts`.
 
 ### Git

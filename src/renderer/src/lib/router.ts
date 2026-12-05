@@ -3,7 +3,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 export type FactoryTab = 'run' | 'setup' | 'schedule'
 /** The parts of a factory's Setup page, in the order the page and the new-factory wizard show them. */
 export type SetupSection = 'basics' | 'project' | 'task' | 'steps' | 'skills' | 'safety'
-export type SettingsSection = 'providers' | 'models' | 'integrations' | 'general' | 'context' | 'skills' | 'setup' | 'about'
+export type SettingsSection = 'providers' | 'models' | 'integrations' | 'general' | 'new-factories' | 'context' | 'skills' | 'setup' | 'about'
 export type WorkTab = 'inbox' | 'board'
 
 export type Route =
@@ -20,7 +20,7 @@ const TABS: readonly FactoryTab[] = ['run', 'setup', 'schedule']
 export const SETUP_SECTIONS: readonly SetupSection[] = ['basics', 'project', 'task', 'steps', 'skills', 'safety']
 /** Links from before Design and Context became one Setup page keep working. */
 const RETIRED_TABS: Readonly<Record<string, FactoryTab>> = { design: 'setup', context: 'setup' }
-const SECTIONS: readonly SettingsSection[] = ['providers', 'models', 'integrations', 'general', 'context', 'skills', 'setup', 'about']
+const SECTIONS: readonly SettingsSection[] = ['providers', 'models', 'integrations', 'general', 'new-factories', 'context', 'skills', 'setup', 'about']
 const WORK_TABS: readonly WorkTab[] = ['inbox', 'board']
 
 export function parseHash(hash: string): Route {
