@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { newId } from '@shared/domain-helpers'
+import { applyFactoryDefaults } from '@shared/factory-defaults-helpers'
 import type { Factory } from '@shared/domain'
 import type { ProjectFlow } from '@shared/api'
 import { api } from '@/api'
@@ -53,7 +54,7 @@ export function useNewFactoryActions(): NewFactoryActions {
     blank: async () => {
       setNewFactoryOpen(false)
       try {
-        openFactory(await api.factories.save(blankFactory()))
+        openFactory(await api.factories.save(applyFactoryDefaults(blankFactory(), useCatalog.getState().settings.data?.factoryDefaults)))
       } catch (error) {
         toast.error('Could not create factory', errorMessage(error))
       }

@@ -13,6 +13,7 @@ import { errorMessage } from '@/lib/errors'
 import { countCommandSteps, countDeviceSteps } from '@/lib/steps'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
+import { SaveAsDefault } from './SaveAsDefault'
 import type { FactoryDraft } from './useFactoryDraft'
 import { InfoTip } from '@/components/InfoTip'
 
@@ -114,7 +115,10 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
 
       <div className="stack">
         <div className="factory-settings__block">
-          <h3 className="factory-settings__title">Budget</h3>
+          <div className="card__head">
+            <h3 className="factory-settings__title">Budget</h3>
+            <SaveAsDefault factory={factory} section="budget" />
+          </div>
           <p className="muted">
             Stops a run once it passes a limit. Both are optional.{' '}
             <InfoTip topic="the budget" text="The run fails with “Budget exceeded”. Leave a box empty for no limit." />

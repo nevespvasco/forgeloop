@@ -49,3 +49,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0039](0039-following-checks-is-chosen-per-factory.md) | Following checks is chosen per factory: `afterOpen` on the pull-request step replaces the global fix-factory picker | Accepted |
 | [0040](0040-model-discovery-from-the-configured-endpoint.md) | Model discovery from the configured endpoint, with the saved list as the fallback | Accepted |
 | [0041](0041-setup-page-wizard-and-recent-projects.md) | One Setup page, a new-factory wizard, and recent project folders | Accepted |
+| [0042](0042-defaults-for-new-factories.md) | Defaults for new factories, saved from a factory or Settings, never including safety switches | Accepted |

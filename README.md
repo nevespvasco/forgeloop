@@ -66,7 +66,7 @@ flowchart LR
 | 📬 **GitHub & Notion** *(opt-in)* | Work inbox, start runs from issues or PRs, follow CI, send results back after a preview. |
 | 🧠 **Any model per step** | Strong model to plan, fast model for docs. Claude, Codex, Gemini, OpenAI, Ollama, LM Studio… Local servers are detected: their installed models appear in every model picker, no key needed. |
 | 📜 **Full history** | Prompts, outputs, cost and an audit log for every run. Search, re-run, export. |
-| 🧩 **Templates** | Feature, refactor, debug, review, tests, docs, PR description… or save your own. |
+| 🧩 **Templates** | Feature, refactor, debug, review, tests, docs, PR description… or save your own. Remember where a run works, the model, a budget and more as the start of every new factory (Settings → New factories). |
 | 🔐 **Private** | Keys in the OS keychain, never in the UI. Exports have no secrets or local paths. |
 
 ## ⬇ Install

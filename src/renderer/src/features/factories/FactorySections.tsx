@@ -16,6 +16,7 @@ import { GitPanel } from './GitPanel'
 import { PatternList } from './PatternList'
 import { ProjectFiles } from './ProjectFiles'
 import { ProjectFolderPicker } from './ProjectFolderPicker'
+import { SaveAsDefault } from './SaveAsDefault'
 import { StepFocusContext, StepList, type StepFocus } from './StepsEditor'
 import { WorkspaceSection } from './WorkspaceSection'
 import type { FactoryDraft } from './useFactoryDraft'
@@ -120,6 +121,9 @@ export function TaskSectionBody({ draft }: { draft: FactoryDraft }) {
     <>
       <section className="card design__meta" aria-label="Task and default model">
         <TaskFields draft={draft} />
+        <div className="card__head card__head--end">
+          <SaveAsDefault factory={draft.factory} section="model" />
+        </div>
       </section>
       <ModelStrategyCard factory={draft.factory} update={draft.update} />
     </>
@@ -236,7 +240,10 @@ export function ProjectSectionBody({ draft }: { draft: FactoryDraft }) {
         <WorkspaceSection draft={draft} />
 
         <section className="card" aria-labelledby="rules-heading">
-          <h3 id="rules-heading" className="design__heading">Files the model sees <span className="faint">(<code>{'{{files}}'}</code>)</span></h3>
+          <div className="card__head">
+            <h3 id="rules-heading" className="design__heading">Files the model sees <span className="faint">(<code>{'{{files}}'}</code>)</span></h3>
+            <SaveAsDefault factory={factory} section="files" />
+          </div>
           <PatternList
             multi
             label="Include"
