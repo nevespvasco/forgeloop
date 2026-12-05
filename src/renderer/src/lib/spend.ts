@@ -62,7 +62,7 @@ export interface ForecastNotice {
   lines: string[]
 }
 
-/** What the Run tab says before a run starts; undefined when no daily limit is in the way. */
+/** What the Task tab says before a run starts; undefined when no daily limit is in the way. */
 export function forecastNotice(forecast: SpendForecast): ForecastNotice | undefined {
   const { blocking, warnings } = forecast.check
   if (blocking.length > 0) return { tone: 'blocked', title: 'A daily limit is used up: this run will be refused.', lines: blocking.map((w) => w.message) }

@@ -38,7 +38,7 @@ export async function resolveDevicePaths(config: DeviceStepConfig, projectPath: 
   const paths: DevicePaths = {}
   const wantsTests = config.platform === 'android' ? config.test?.android : config.test?.ios
   if (!config.install && !wantsTests) return paths
-  if (!projectPath) throw new AppError('This device step installs an app or runs tests, so it needs a project folder. Choose one on the Context tab.', 'config')
+  if (!projectPath) throw new AppError('This device step installs an app or runs tests, so it needs a project folder. Choose one in Setup → Project.', 'config')
   const within = async <T>(what: string, work: Promise<T>): Promise<T> =>
     work.catch((error: unknown) => {
       throw new AppError(`${what}: ${error instanceof Error ? error.message : String(error)}`, 'not-found')

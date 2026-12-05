@@ -3,6 +3,7 @@ import type { Factory, ProviderConfig, Run, StepRun } from '../src/shared/domain
 import { checkDailyLimits, estimateNextRun, plannedProviders, spendReport, tallyRun, type SpendReport } from '../src/shared/spend'
 import type { ProviderLike } from '../src/shared/model-strategy'
 import { fakeModel, harness, type Harness } from './service-harness'
+import { testProject } from './helpers'
 
 const NOW = new Date(2026, 11, 3, 15, 0, 0).getTime()
 const TODAY = new Date(2026, 11, 3, 9, 0, 0).getTime()
@@ -152,7 +153,7 @@ async function setup(answer = () => 'answer '.repeat(50)) {
   await h.api.providers.save({ ...ollama, baseUrl: model.url, enabled: true, defaultModel: 'local', pricing: { '*': { inputPerMTok: 5000, outputPerMTok: 5000 } } })
   await h.api.providers.save({ ...ollama, id: 'second', name: 'Second', builtin: false, baseUrl: model.url, enabled: true, defaultModel: 'local', pricing: undefined })
   const make = async (name: string, providerId: string): Promise<Factory> => {
-    const created = await h.api.factories.createFromTemplate('pr-description', name)
+    const created = await h.api.factories.createFromTemplate('pr-description', name, await testProject(h.api))
     return h.api.factories.save({ ...created, providerId, steps: [{ ...created.steps[0]!, id: 'review', title: 'Review', kind: 'generate', prompt: 'do {{input}}' }] })
   }
   return { h, priced: await make('Priced', 'ollama'), unpriced: await make('Unpriced', 'second') }

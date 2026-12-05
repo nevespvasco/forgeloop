@@ -84,7 +84,7 @@ export function deviceCommandEnv(request: Pick<CommandRequest, 'extraEnv' | 'ext
 
 /** Resolve `cwd` to a real directory or fail with a message the user can act on. */
 export async function resolveCommandCwd(cwd: string | undefined): Promise<string> {
-  if (!cwd) throw new AppError('This command step needs a project folder. Choose one on the Context tab.', 'config')
+  if (!cwd) throw new AppError('This command step needs a project folder. Choose one in Setup → Project.', 'config')
   try {
     const real = await realpath(cwd)
     if (!(await lstat(real)).isDirectory()) throw new Error('not a directory')

@@ -17,14 +17,17 @@ const REFRESH_MS = 15_000
 async function startDescriptionRun(pr: PrRef): Promise<void> {
   const factories = await api.factories.list()
   const existing = factories.find((f) => f.templateId === 'pr-description-sync')
-  const factory = existing ?? (await api.factories.createFromTemplate('pr-description-sync'))
+  // A new one goes into the first project (every factory belongs to one, ADR-0046); the user can copy it to another.
+  const project = existing ? undefined : (await api.projects.list()).find((p) => p.archivedAt === undefined)
+  if (!existing && !project) throw new Error('Add a project first: every factory belongs to one.')
+  const factory = existing ?? (await api.factories.createFromTemplate('pr-description-sync', undefined, project?.id ?? ''))
   const { runId } = await api.runs.start({
     factoryId: factory.id,
     input: 'Describe the pull request as it is now.',
     origin: { source: 'github', repo: pr.repo, number: pr.number, kind: 'pr' },
     requestId: `description:${pr.repo}#${pr.number}:${Date.now().toString(36)}`
   })
-  navigate({ page: 'factory', id: factory.id, tab: 'run', runId })
+  navigate({ page: 'factory', id: factory.id, tab: 'task', runId })
 }
 
 /**
@@ -156,7 +159,7 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
                 await load()
               })}>Fix now</Button>
             ) : null}
-            {watch.lastFixRunId ? <span className="faint">Last fix run: <button type="button" className="link-button" onClick={() => void api.runs.get(watch.lastFixRunId as string).then((r) => r && navigate({ page: 'factory', id: r.factoryId, tab: 'run', runId: r.id }))}>open</button></span> : null}
+            {watch.lastFixRunId ? <span className="faint">Last fix run: <button type="button" className="link-button" onClick={() => void api.runs.get(watch.lastFixRunId as string).then((r) => r && navigate({ page: 'factory', id: r.factoryId, tab: 'task', runId: r.id }))}>open</button></span> : null}
           </div>
 
           {view?.descriptionStale ? (

@@ -1,6 +1,7 @@
 import type { ProviderConfig } from '@shared/domain'
 import { AppError } from '../errors'
 import { httpError, networkError } from './http'
+import { fetchModelIds } from './model-list'
 import { parseSse } from './sse'
 import type { Chunk, GenerateRequest, ModelProvider } from './types'
 
@@ -19,6 +20,18 @@ export class AnthropicProvider implements ModelProvider {
   ) {
     this.id = config.id
     this.name = config.name
+  }
+
+  async listModels(signal: AbortSignal): Promise<string[]> {
+    if (!this.apiKey) throw new AppError(`${this.name} has no API key. Add one in Settings → Providers.`, 'config')
+    const base = (this.config.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '')
+    return fetchModelIds(
+      this.fetchImpl,
+      `${base}/v1/models?limit=100`,
+      { 'x-api-key': this.apiKey, 'anthropic-version': '2023-06-01' },
+      this.name,
+      signal
+    )
   }
 
   async *generate(request: GenerateRequest): AsyncGenerator<Chunk> {

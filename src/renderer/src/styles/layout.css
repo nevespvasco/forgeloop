@@ -170,10 +170,6 @@
   box-shadow: 0 0 0 3px var(--info-soft);
   animation: pulse 1.6s ease-in-out infinite;
 }
-.sidebar__pin {
-  flex: none;
-  color: var(--text-faint);
-}
 @keyframes pulse {
   50% {
     opacity: 0.35;
@@ -443,3 +439,150 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* The sidebar's project tree (ADR-0044): projects fold open onto their factories. */
+.sidebar__lists {
+  overflow-y: auto;
+}
+.sidebar .ptree,
+.sidebar .ptree__children,
+.sidebar .ptree__pinned {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sidebar .ptree__pinned {
+  margin-bottom: var(--space-2);
+}
+.sidebar .ptree__children {
+  margin-left: 0.875rem;
+  padding-left: var(--space-1);
+  border-left: 1px solid var(--border);
+}
+.ptree__project,
+.ptree__item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: var(--radius);
+}
+.ptree__toggle {
+  display: grid;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  place-items: center;
+  flex: none;
+  width: 1.25rem;
+  height: 1.75rem;
+  color: var(--text-faint);
+  border-radius: var(--radius);
+}
+.ptree__toggle:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+.ptree__toggle:focus-visible,
+.ptree__name:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.ptree__name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  height: 1.75rem;
+  padding: 0 var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text);
+  border-radius: var(--radius);
+}
+.ptree__name > svg {
+  flex: none;
+  color: var(--text-faint);
+}
+/* Like the factory rows: the whole project row, buttons included, carries the highlight. */
+.ptree__project:hover {
+  background: var(--bg-hover);
+}
+.ptree__project.is-active {
+  background: var(--bg-active);
+}
+.ptree__project .ptree__name,
+.ptree__project .ptree__name:hover {
+  background: transparent;
+}
+.ptree__name--plain {
+  color: var(--text-muted);
+}
+/* Row actions appear on hover or keyboard focus, and stay while a menu is open. */
+.ptree__actions {
+  display: flex;
+  flex: none;
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
+}
+.ptree__project:hover .ptree__actions,
+.ptree__item:hover .ptree__actions,
+.ptree__actions:focus-within,
+.ptree__actions:has([aria-expanded='true']) {
+  opacity: 1;
+}
+.ptree__head-actions {
+  display: flex;
+}
+.ptree__empty {
+  list-style: none;
+}
+.ptree__archived {
+  align-self: flex-start;
+  margin-top: var(--space-2);
+  color: var(--text-faint);
+}
+.archived-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.archived-list__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.archived-list__name {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The whole row, dots included, carries the highlight: the open factory, the selected ones and the hovered one. */
+.ptree__item:hover {
+  background: var(--bg-hover);
+}
+.ptree__item.is-selected,
+.ptree__item:has(.sidebar__link.is-active) {
+  background: var(--bg-active);
+}
+.ptree__item .sidebar__link,
+.ptree__item .sidebar__link:hover,
+.ptree__item .sidebar__link.is-active {
+  background: transparent;
+}
+.ptree__item.is-selected .sidebar__link {
+  color: var(--text);
+}
+/* Selecting is a quiet highlight: no accent ring on the row or its link. */
+.ptree__item .sidebar__link:focus-visible {
+  outline: none;
+}
+

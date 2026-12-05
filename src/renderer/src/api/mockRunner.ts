@@ -238,8 +238,8 @@ export class MockRunEngine {
     else if (factory.workspace && factory.workspace.mode !== 'folder') {
       const config = { ...factory.workspace, mode: factory.workspace.mode }
       const sourcePath = factory.context.projectPath
-      if (!sourcePath) throw new Error('This factory works on its own branch, so it needs a project folder. Choose one on the Context tab.')
-      if (config.mode === 'worktree' && !config.worktreeRoot?.trim()) throw new Error('This factory works in a worktree, so it needs a folder for it. Choose one on the Context tab.')
+      if (!sourcePath) throw new Error('This factory works on its own branch, so it needs a project folder. Set it on the project.')
+      if (config.mode === 'worktree' && !config.worktreeRoot?.trim()) throw new Error('This factory works in a worktree, so it needs a folder for it. Set it on the project.')
       const branch = branchNameFor(config.branchPattern, { factory: factory.name, run: run.id, item: itemLabel(overrides.origin) })
       createdWorkspace = {
         mode: config.mode,
@@ -306,6 +306,20 @@ export class MockRunEngine {
     if (!this.runs.delete(runId)) throw new Error('Run not found')
   }
 
+  isActive(runId: string): boolean {
+    const status = this.runs.get(runId)?.run.status
+    return status === 'running' || status === 'awaiting-approval'
+  }
+
+  /** Archives (`at` set) or restores (`at` undefined) a run; false when it does not exist. */
+  setArchived(runId: string, at: number | undefined): boolean {
+    const live = this.runs.get(runId)
+    if (!live) return false
+    if (at === undefined) delete live.run.archivedAt
+    else live.run.archivedAt = at
+    return true
+  }
+
   summaries(): RunSummary[] {
     return [...this.runs.values()].map(({ run }) => this.summary(run)).sort((a, b) => b.startedAt - a.startedAt)
   }
@@ -325,7 +339,9 @@ export class MockRunEngine {
       models: [...new Set(run.stepRuns.map(modelLabel).filter((l): l is string => !!l))],
       ...(run.trigger ? { trigger: run.trigger } : {}),
       ...(run.origin ? { origin: run.origin } : {}),
-      ...(run.requestId ? { requestId: run.requestId } : {})
+      ...(run.requestId ? { requestId: run.requestId } : {}),
+      ...(run.factory.projectId ? { projectId: run.factory.projectId } : {}),
+      ...(run.archivedAt ? { archivedAt: run.archivedAt } : {})
     }
   }
 

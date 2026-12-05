@@ -4,6 +4,7 @@ import { useDocumentTitle } from '@/lib/hooks'
 import { navigate, type SettingsSection } from '@/lib/router'
 import { summarizeChecks, useDoctor } from '@/state/doctor'
 import { AboutSection } from './AboutSection'
+import { NewFactoriesSection } from './NewFactoriesSection'
 import { ContextSection } from './ContextSection'
 import { GeneralSection } from './GeneralSection'
 import { IntegrationsSection } from './IntegrationsSection'
@@ -22,6 +23,7 @@ export function SettingsPage({ section = 'providers' }: { section?: SettingsSect
     { id: 'models', label: 'Models' },
     { id: 'integrations', label: 'Integrations' },
     { id: 'general', label: 'General' },
+    { id: 'new-factories', label: 'New factories' },
     { id: 'context', label: 'Context' },
     { id: 'skills', label: 'Skills' },
     { id: 'setup', label: 'Setup', badge: problems || undefined },
@@ -45,6 +47,7 @@ export function SettingsPage({ section = 'providers' }: { section?: SettingsSect
         {section === 'models' ? <ModelsSection /> : null}
         {section === 'integrations' ? <IntegrationsSection /> : null}
         {section === 'general' ? <GeneralSection /> : null}
+        {section === 'new-factories' ? <NewFactoriesSection /> : null}
         {section === 'context' ? <ContextSection /> : null}
         {section === 'skills' ? <SkillsSection /> : null}
         {section === 'setup' ? <SetupSection /> : null}

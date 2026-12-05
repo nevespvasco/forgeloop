@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Factory } from '@shared/domain'
+import { applySetupChange } from '@/lib/factoryFlow'
+import { ProposeSetupDialog, type SetupChange } from '@/features/factories/ProposeSetupDialog'
+import type { FactoryDraft } from '@/features/factories/useFactoryDraft'
 import type { SpendForecast } from '@shared/spend'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
@@ -17,7 +20,6 @@ import { useLiveSummaries, useRuns } from '@/state/runs'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 import { useUi } from '@/state/ui'
-import { pickProjectFolder } from '@/features/factories/factoryActions'
 import { describeMissingFolder, folderBlocksRun, missingFolderUses } from '@/lib/projectFolder'
 import { RunConsole } from './RunConsole'
 import { useRunDraft, useRunDrafts } from './runDraft'
@@ -36,41 +38,27 @@ function useDefaultRunId(factoryId: string): string | undefined {
 interface Props {
   factory: Factory
   runId: string | undefined
-  /** Stores a project folder chosen from the "no folder" notice. */
-  onProjectPath(path: string): void
+  /** The task and the rest of the factory are edited through the draft, so the box here is the factory's task. */
+  draft: FactoryDraft
 }
 
 /** Shown above the Run button when steps read the project but the factory has no folder, so the run never starts blind. */
-function MissingFolderNotice({ factory, onProjectPath }: { factory: Factory; onProjectPath(path: string): void }) {
+function MissingFolderNotice({ factory }: { factory: Factory }) {
   const uses = useMemo(() => missingFolderUses(factory), [factory])
-  const [picking, setPicking] = useState(false)
   if (uses.length === 0) return null
   const blocks = folderBlocksRun(uses)
   const titles = uses.map((use) => use.title).join(', ')
-
-  const choose = async (): Promise<void> => {
-    setPicking(true)
-    try {
-      const picked = await pickProjectFolder()
-      if (picked) onProjectPath(picked)
-    } finally {
-      setPicking(false)
-    }
-  }
 
   return (
     <div className={`callout ${blocks ? 'callout--warning' : 'callout--info'} run-form__folder`} role="status" data-missing-folder>
       <Icon name={blocks ? 'alert' : 'folder'} size={16} />
       <div className="callout__body">
         <p>
-          <strong>No project folder.</strong> {describeMissingFolder(uses)}{' '}
+          <strong>No project folder.</strong> The project's folder is missing or the factory has no project. {describeMissingFolder(uses)}{' '}
           <span className="muted">({uses.length === 1 ? 'step' : 'steps'}: {titles})</span>
         </p>
         <div className="row">
-          <Button size="sm" icon="folder" loading={picking} onClick={() => void choose()}>Choose folder…</Button>
-          <button type="button" className="link-button" onClick={() => navigate({ page: 'factory', id: factory.id, tab: 'context' })}>
-            Open the Context tab
-          </button>
+          <Button size="sm" icon="folder" onClick={() => navigate({ page: 'projects', ...(factory.projectId ? { id: factory.projectId } : {}) })}>Open the project</Button>
         </div>
       </div>
     </div>
@@ -113,7 +101,10 @@ function SpendForecastNotice({ forecast }: { forecast: SpendForecast | undefined
   )
 }
 
-export function RunTab({ factory, runId, onProjectPath }: Props) {
+export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
+  const onTaskChange = (task: string): void => factoryDraft.update((f) => ({ ...f, task }))
+  const [proposing, setProposing] = useState(false)
+  const hasTask = (factory.task ?? '').trim() !== ''
   const draft = useRunDraft(factory.id)
   const patch = useRunDrafts((s) => s.patch)
   const providers = useCatalog((s) => s.providers.data)
@@ -135,7 +126,7 @@ export function RunTab({ factory, runId, onProjectPath }: Props) {
   const unusable = effective !== undefined && !isProviderUsable(effective)
 
   const start = async (): Promise<void> => {
-    if (draft.input.trim() === '') {
+    if ((factory.task ?? '').trim() === '') {
       inputRef.current?.focus()
       toast.info('Write a task first', 'Describe what this run should do.')
       return
@@ -167,11 +158,11 @@ export function RunTab({ factory, runId, onProjectPath }: Props) {
     try {
       const { runId: id } = await api.runs.start({
         factoryId: factory.id,
-        input: draft.input,
+        input: factory.task ?? '',
         providerId: draft.choice.providerId,
         model: draft.choice.model
       })
-      navigate({ page: 'factory', id: factory.id, tab: 'run', runId: id })
+      navigate({ page: 'factory', id: factory.id, tab: 'task', runId: id })
     } catch (error) {
       toast.error('Could not start the run', errorMessage(error))
     } finally {
@@ -194,10 +185,10 @@ export function RunTab({ factory, runId, onProjectPath }: Props) {
   }, [runId])
 
   return (
-    <div className="tab-scroll">
+    <>
       <div className="run-tab">
         <section className="card run-form" aria-label="New run">
-          <MissingFolderNotice factory={factory} onProjectPath={onProjectPath} />
+          <MissingFolderNotice factory={factory} />
           <SpendForecastNotice forecast={forecast.data} />
           <label className="field__label" htmlFor="run-task">Task</label>
           <textarea
@@ -207,8 +198,8 @@ export function RunTab({ factory, runId, onProjectPath }: Props) {
             className="input run-form__input"
             rows={5}
             placeholder={factory.inputHint || 'Describe the task…'}
-            value={draft.input}
-            onChange={(e) => patch(factory.id, { input: e.target.value })}
+            value={factory.task ?? ''}
+            onChange={(e) => onTaskChange(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                 e.preventDefault()
@@ -216,6 +207,17 @@ export function RunTab({ factory, runId, onProjectPath }: Props) {
               }
             }}
           />
+          <details className="run-form__options">
+            <summary>Placeholder text for this box</summary>
+            <input
+              className="input"
+              aria-label="Task box placeholder"
+              value={factory.inputHint}
+              placeholder="Describe the task…"
+              onChange={(e) => factoryDraft.update((f) => ({ ...f, inputHint: e.target.value }))}
+            />
+            <p className="field__hint">The grey example text in the task box. It does not reach the model.</p>
+          </details>
           <div className="run-form__footer">
             <details className="run-form__options">
               <summary>Provider for this run</summary>
@@ -227,6 +229,7 @@ export function RunTab({ factory, runId, onProjectPath }: Props) {
                 onChange={(choice) => patch(factory.id, { choice })}
               />
             </details>
+            <Button variant="secondary" icon="sparkles" disabled={!hasTask} onClick={() => setProposing(true)}>Propose setup from task</Button>
             <Button variant="primary" icon="play" loading={starting} onClick={() => void start()} shortcut="mod+enter">
               Run
             </Button>
@@ -249,6 +252,7 @@ export function RunTab({ factory, runId, onProjectPath }: Props) {
           <EmptyState icon="play" title="No runs yet" description="Write a task above and press Run. Output streams in here, step by step." />
         )}
       </div>
-    </div>
+      <ProposeSetupDialog open={proposing} factory={factory} onClose={() => setProposing(false)} onApply={(change: SetupChange) => factoryDraft.update((f) => applySetupChange(f, change))} />
+    </>
   )
 }

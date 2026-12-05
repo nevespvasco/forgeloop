@@ -20,7 +20,9 @@ import { hasProviderFailure, useDoctor } from '@/state/doctor'
 import { useLiveSummaries, useRuns } from '@/state/runs'
 import { deleteFactory, duplicateFactory, exportFactory, togglePin } from './factoryActions'
 import { useSaveAsTemplate } from '@/features/templates/useSaveAsTemplate'
-import { newFactoryMenuItems, useNewFactoryActions } from './newFactory'
+import { useNewFactoryActions } from './newFactory'
+import { useUi } from '@/state/ui'
+import { useTree } from '@/state/tree'
 import './factories.css'
 
 interface LastRun {
@@ -83,7 +85,7 @@ function FactoryCard({ factory, lastRun, schedule }: { factory: Factory; lastRun
       <div className="factory-card__head">
         <h3 className="factory-card__title">
           <Link
-            to={{ page: 'factory', id: factory.id, tab: 'run' }}
+            to={{ page: 'factory', id: factory.id, tab: 'task' }}
             className="factory-card__link"
             data-nav-item
           >
@@ -105,8 +107,9 @@ function FactoryCard({ factory, lastRun, schedule }: { factory: Factory; lastRun
             align="end"
             label={`Actions for ${factory.name}`}
             items={[
-              { id: 'design', label: 'Edit steps', icon: 'edit', onSelect: () => navigate({ page: 'factory', id: factory.id, tab: 'design' }) },
+              { id: 'design', label: 'Edit steps', icon: 'edit', onSelect: () => navigate({ page: 'factory', id: factory.id, tab: 'steps' }) },
               { id: 'duplicate', label: 'Duplicate', icon: 'copy', onSelect: () => void duplicateFactory(factory.id) },
+              { id: 'copy', label: 'Copy to project…', icon: 'folder', onSelect: () => useTree.getState().setCopying(factory.id) },
               { id: 'template', label: 'Save as template…', icon: 'grid', onSelect: () => saveTemplate.start(factory) },
               { id: 'export', label: 'Export to file…', icon: 'download', onSelect: () => void exportFactory(factory.id) },
               { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteFactory(factory) }
@@ -149,10 +152,13 @@ function FactoryCard({ factory, lastRun, schedule }: { factory: Factory; lastRun
 
 export function FactoriesPage() {
   useDocumentTitle('Factories · Forgeloop')
-  const { data: factories, state, error } = useCatalog((s) => s.factories)
+  const { data: all, state, error } = useCatalog((s) => s.factories)
+  // Archived factories are reached from Archived in the sidebar (ADR-0044).
+  const factories = useMemo(() => all.filter((f) => f.archivedAt === undefined), [all])
   const providers = useCatalog((s) => s.providers)
   const loadFactories = useCatalog((s) => s.loadFactories)
   const actions = useNewFactoryActions()
+  const setNewFactoryOpen = useUi((s) => s.setNewFactoryOpen)
   const lastRuns = useLastRuns()
   const schedules = useSchedules()
   const [query, setQuery] = useState('')
@@ -181,7 +187,7 @@ export function FactoriesPage() {
       <PageHeader
         title="Factories"
         subtitle="Multi-step AI workflows you run against a project folder."
-        actions={<Menu label="New factory" icon="plus" variant={needsProvider ? 'secondary' : 'primary'} align="end" items={newFactoryMenuItems(actions)} />}
+        actions={<Button icon="plus" variant={needsProvider ? 'secondary' : 'primary'} onClick={() => setNewFactoryOpen(true)}>New factory</Button>}
       />
       <div className="page__inner">
         {needsProvider ? <OnboardingCard /> : null}
@@ -193,7 +199,7 @@ export function FactoriesPage() {
         ) : factories.length === 0 ? (
           <EmptyState icon="layers" title="No factories yet" description="Start from a template, or build your own from scratch.">
             <Button variant={needsProvider ? 'secondary' : 'primary'} icon="grid" onClick={actions.fromTemplate}>Browse templates</Button>
-            <Button icon="plus" onClick={() => void actions.blank()}>Blank factory</Button>
+            <Button icon="plus" onClick={() => setNewFactoryOpen(true)}>New factory</Button>
           </EmptyState>
         ) : (
           <>

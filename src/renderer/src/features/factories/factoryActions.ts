@@ -1,7 +1,7 @@
 import type { Factory } from '@shared/domain'
 import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
-import { confirm } from '@/state/confirm'
+import { confirmWithChoice } from '@/state/confirm'
 import { useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
 
@@ -37,23 +37,63 @@ export async function exportFactory(id: string): Promise<void> {
   }
 }
 
-/** Asks first; resolves true when the factory was deleted. */
+const runsLabel = (n: number): string => `${n.toLocaleString()} ${n === 1 ? 'run' : 'runs'}`
+
+/** How many runs (archived ones too) a factory has, so the dialog can say what goes with it. */
+export async function countFactoryRuns(factoryId: string): Promise<number> {
+  return (await api.runs.list({ factoryId, archived: 'include', limit: 100_000 }).catch(() => [])).length
+}
+
+/**
+ * Asks first; resolves true when the factory was deleted. The box "also delete its runs" is ticked: untick it and the runs
+ * stay in History, archived (ADR-0044).
+ */
 export async function deleteFactory(factory: Factory): Promise<boolean> {
-  const ok = await confirm({
+  const runs = await countFactoryRuns(factory.id)
+  const { ok, checked } = await confirmWithChoice({
     title: `Delete “${factory.name}”?`,
-    message: 'The factory and its steps are removed. Past runs stay in History.',
+    message:
+      runs === 0
+        ? 'The factory and its steps are removed. It has no runs.'
+        : 'The factory and its steps are removed. Leave the box ticked to remove its runs too, or untick it to keep them in History, archived.',
     confirmLabel: 'Delete factory',
-    danger: true
+    danger: true,
+    ...(runs > 0 ? { checkbox: { label: `Also delete its ${runsLabel(runs)}`, checked: true } } : {})
   })
   if (!ok) return false
   try {
-    await api.factories.delete(factory.id)
+    await api.factories.delete(factory.id, { runs: checked ? 'delete' : 'archive' })
     useCatalog.getState().removeFactory(factory.id)
-    toast.success('Factory deleted', factory.name)
+    toast.success('Factory deleted', runs > 0 ? (checked ? `${runsLabel(runs)} deleted` : `${runsLabel(runs)} kept in History, archived`) : factory.name)
     return true
   } catch (error) {
     toast.error('Could not delete', errorMessage(error))
     return false
+  }
+}
+
+/** Hides a factory from the sidebar and stops its schedule, or brings it back. Its runs stay where they are. */
+export async function archiveFactory(factory: Factory, archived: boolean): Promise<boolean> {
+  try {
+    useCatalog.getState().upsertFactory(await api.factories.archive(factory.id, archived))
+    toast.success(archived ? 'Factory archived' : 'Factory restored', archived ? 'Restore it from Archived in the sidebar.' : factory.name)
+    return true
+  } catch (error) {
+    toast.error(archived ? 'Could not archive' : 'Could not restore', errorMessage(error))
+    return false
+  }
+}
+
+/** A copy of a factory in another project (an empty id takes the copy out of any project). */
+export async function copyFactoryToProject(factory: Factory, projectId: string): Promise<Factory | null> {
+  try {
+    const copy = await api.factories.duplicate(factory.id, projectId)
+    useCatalog.getState().upsertFactory(copy)
+    toast.success('Factory copied', copy.projectId ? `${copy.name} now follows its project.` : copy.name)
+    return copy
+  } catch (error) {
+    toast.error('Could not copy', errorMessage(error))
+    return null
   }
 }
 
@@ -65,4 +105,73 @@ export async function pickProjectFolder(): Promise<string | null> {
     toast.error('Could not open the folder picker', errorMessage(error))
     return null
   }
+}
+
+/** Archives several factories at once. One toast reports the ones that could not be archived. Resolves the ids that were. */
+/**
+ * Asked when Delete is pressed on selected factories: archive them (they can be restored) or delete them (the next dialog
+ * says what goes with them). Resolves the ids that were archived or deleted.
+ */
+export async function removeFactories(factories: readonly Factory[]): Promise<string[]> {
+  if (factories.length === 0) return []
+  const many = factories.length === 1 ? `“${factories[0]?.name}”` : `${factories.length} factories`
+  const { ok, alternate } = await confirmWithChoice({
+    title: `Delete or archive ${many}?`,
+    message: 'Archive hides them from the sidebar and keeps everything, so you can restore them. Delete removes them for good.',
+    confirmLabel: 'Delete…',
+    alternateLabel: 'Archive',
+    danger: true
+  })
+  if (alternate) return archiveFactories(factories)
+  return ok ? deleteFactories(factories) : []
+}
+
+export async function archiveFactories(factories: readonly Factory[]): Promise<string[]> {
+  const done: string[] = []
+  const failed: string[] = []
+  for (const f of factories) {
+    try {
+      useCatalog.getState().upsertFactory(await api.factories.archive(f.id, true))
+      done.push(f.id)
+    } catch {
+      failed.push(f.name)
+    }
+  }
+  if (done.length > 0) toast.success(`${done.length} ${done.length === 1 ? 'factory' : 'factories'} archived`, 'Restore them from Archived in the sidebar.')
+  if (failed.length > 0) toast.error('Could not archive some factories', failed.join(', '))
+  return done
+}
+
+/**
+ * Deletes several factories after one confirmation that sums their runs. The box "also delete their runs" is ticked: untick
+ * it and the runs stay in History, archived. A factory with a run in progress is refused by the core and reported, not skipped silently.
+ */
+export async function deleteFactories(factories: readonly Factory[]): Promise<string[]> {
+  const counts = await Promise.all(factories.map((f) => countFactoryRuns(f.id)))
+  const runs = counts.reduce((a, b) => a + b, 0)
+  const { ok, checked } = await confirmWithChoice({
+    title: `Delete ${factories.length} ${factories.length === 1 ? 'factory' : 'factories'}?`,
+    message:
+      runs === 0
+        ? 'The factories and their steps are removed. They have no runs.'
+        : 'The factories and their steps are removed. Leave the box ticked to remove their runs too, or untick it to keep them in History, archived.',
+    confirmLabel: 'Delete factories',
+    danger: true,
+    ...(runs > 0 ? { checkbox: { label: `Also delete their ${runsLabel(runs)}`, checked: true } } : {})
+  })
+  if (!ok) return []
+  const done: string[] = []
+  const failed: string[] = []
+  for (const f of factories) {
+    try {
+      await api.factories.delete(f.id, { runs: checked ? 'delete' : 'archive' })
+      useCatalog.getState().removeFactory(f.id)
+      done.push(f.id)
+    } catch {
+      failed.push(f.name)
+    }
+  }
+  if (done.length > 0) toast.success(`${done.length} ${done.length === 1 ? 'factory' : 'factories'} deleted`, runs > 0 ? (checked ? 'Their runs were deleted too' : 'Their runs are kept in History, archived') : undefined)
+  if (failed.length > 0) toast.error('Could not delete some factories', `${failed.join(', ')}. One may have a run in progress.`)
+  return done
 }

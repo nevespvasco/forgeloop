@@ -49,7 +49,7 @@ function DailyLimitInput({ id, value, label, integer, prefix, onSave }: { id: st
   )
 }
 
-/** Today's use, all providers together and per provider, against their daily limits. Refreshes when a run finishes. */
+/** Today's use of all providers together against the limits, refreshed when a run finishes. */
 function TodaySpend() {
   const finished = useRuns((s) => s.finishedTick)
   const settings = useCatalog((s) => s.settings.data)
@@ -58,18 +58,18 @@ function TodaySpend() {
   if (error && !data) return <ErrorState title="Could not read today's usage" message={error} onRetry={reload} />
   if (!data) return loading ? <SkeletonBlock rows={2} label="Loading today's usage" /> : null
   return (
-    <div className="today-spend" aria-live="polite">
-      <h3 className="today-spend__title">Today</h3>
-      <div className="today-spend__row">
-        <span className="today-spend__name">{data.all.name}</span>
-        <SpendMeters line={data.all} />
-      </div>
+    <div className="overview__today" aria-live="polite">
+      <h3 className="overview__label">Today</h3>
+      <SpendMeters line={data.all} />
     </div>
   )
 }
 
-/** The limits for every provider together. A single provider's limits live on that provider's Cost & limits tab. */
-export function DailyLimitsCard() {
+/**
+ * The top of Settings → Providers: what all providers together used today, and the limits that apply to them, editable
+ * in place. A single provider's own limits live on that provider's Cost & limits tab.
+ */
+export function ProvidersOverview() {
   const settings = useCatalog((s) => s.settings.data)
   const providers = useCatalog((s) => s.providers.data)
   // Enabled providers that can run work but have no prices: a dollar limit cannot count what they cost.
@@ -77,15 +77,21 @@ export function DailyLimitsCard() {
   if (!settings) return null
 
   return (
-    <section className="card" aria-labelledby="daily-heading">
-      <SectionHeading as="h2" id="daily-heading" className="design__heading" topic="daily limits" tip="Counted from local midnight, all providers together. Limits for one provider are set on that provider. A run is refused when a limit it would use is already reached, and the Run tab warns when one more run of a factory is likely to pass one, judging by that factory's recent runs. Cost needs provider pricing; tokens are always counted.">Daily limits for all providers</SectionHeading>
-      <div className="form-row">
-        <Field label="Daily budget (USD)" hint="Estimated cost of all runs today. Empty means no limit.">
-          {(id) => <DailyLimitInput id={id} label="The daily budget" prefix="$" value={settings.dailyBudgetUsd} onSave={(dailyBudgetUsd) => void saveSettings({ dailyBudgetUsd })} />}
-        </Field>
-        <Field label="Daily tokens" hint="Input and output tokens of all runs today, priced or not. Empty means no limit.">
-          {(id) => <DailyLimitInput id={id} label="The daily token limit" integer value={settings.dailyMaxTokens} onSave={(dailyMaxTokens) => void saveSettings({ dailyMaxTokens })} />}
-        </Field>
+    <section className="card overview" aria-labelledby="overview-heading">
+      <SectionHeading as="h2" id="overview-heading" className="design__heading" topic="daily limits" tip="Counted from local midnight, all providers together. Limits for one provider are set on that provider. A run is refused when a limit it would use is already reached, and the Task tab warns when one more run of a factory is likely to pass one, judging by that factory's recent runs. Cost needs provider pricing; tokens are always counted.">Usage and daily limits</SectionHeading>
+      <div className="overview__grid">
+        <TodaySpend />
+        <div className="overview__limits">
+          <h3 className="overview__label">Limits for all providers</h3>
+          <div className="form-row">
+            <Field label="Daily budget (USD)" hint="Estimated cost of all runs today. Empty means no limit.">
+              {(id) => <DailyLimitInput id={id} label="The daily budget" prefix="$" value={settings.dailyBudgetUsd} onSave={(dailyBudgetUsd) => void saveSettings({ dailyBudgetUsd })} />}
+            </Field>
+            <Field label="Daily tokens" hint="Input and output tokens of all runs today. Empty means no limit.">
+              {(id) => <DailyLimitInput id={id} label="The daily token limit" integer value={settings.dailyMaxTokens} onSave={(dailyMaxTokens) => void saveSettings({ dailyMaxTokens })} />}
+            </Field>
+          </div>
+        </div>
       </div>
       {settings.dailyBudgetUsd !== undefined && unpriced.length > 0 ? (
         <div className="callout callout--warning" role="note">
@@ -97,7 +103,6 @@ export function DailyLimitsCard() {
           </div>
         </div>
       ) : null}
-      <TodaySpend />
     </section>
   )
 }

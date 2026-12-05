@@ -38,9 +38,14 @@ interface UiState {
   newFactoryOpen: boolean
   importTextOpen: boolean
   projectFlowsOpen: boolean
-  /** A factory just created without a project folder: its workspace opens the "choose a folder" first step. */
-  folderSetupFor: string | null
-  /** Set by Ctrl/Cmd+Enter; the Run tab consumes it. */
+  taskFirstOpen: boolean
+  /** The project the factory being created goes into (ADR-0046); empty until the first step of "New factory" chose one. */
+  newFactoryProjectId: string
+  /** The name and description asked before "Start from a task" (read by its dialog). */
+  newFactoryIdentity: { name: string; description: string }
+  /** A factory just created or imported: its first tab shows the short "follow the tabs" note until dismissed. */
+  guideFor: string | null
+  /** Set by Ctrl/Cmd+Enter; the Task tab consumes it. */
   runRequest: { factoryId: string; nonce: number } | null
   toggleSidebar(): void
   /** Reported by the window-width listener in the shell. */
@@ -51,7 +56,10 @@ interface UiState {
   setNewFactoryOpen(open: boolean): void
   setImportTextOpen(open: boolean): void
   setProjectFlowsOpen(open: boolean): void
-  setFolderSetupFor(factoryId: string | null): void
+  setTaskFirstOpen(open: boolean): void
+  setNewFactoryProjectId(id: string): void
+  setNewFactoryIdentity(identity: { name: string; description: string }): void
+  setGuideFor(factoryId: string | null): void
   requestRun(factoryId: string): void
   clearRunRequest(): void
 }
@@ -69,7 +77,10 @@ export const useUi = hotStore<UiState>(import.meta.hot, 'ui', (set) => ({
   newFactoryOpen: false,
   importTextOpen: false,
   projectFlowsOpen: false,
-  folderSetupFor: null,
+  taskFirstOpen: false,
+  newFactoryProjectId: '',
+  newFactoryIdentity: { name: '', description: '' },
+  guideFor: null,
   runRequest: null,
   toggleSidebar: () =>
     set((s) => {
@@ -83,10 +94,14 @@ export const useUi = hotStore<UiState>(import.meta.hot, 'ui', (set) => ({
   openPalette: (mode = 'all') => set({ paletteOpen: true, paletteMode: mode }),
   closePalette: () => set({ paletteOpen: false }),
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
-  setFolderSetupFor: (folderSetupFor) => set({ folderSetupFor }),
-  setNewFactoryOpen: (newFactoryOpen) => set({ newFactoryOpen }),
+  setGuideFor: (guideFor) => set({ guideFor }),
+  // Opening the dialog starts over at the project step; closing it keeps the choice for the dialogs it leads to.
+  setNewFactoryOpen: (newFactoryOpen) => set(newFactoryOpen ? { newFactoryOpen, newFactoryProjectId: '' } : { newFactoryOpen }),
   setImportTextOpen: (importTextOpen) => set({ importTextOpen }),
   setProjectFlowsOpen: (projectFlowsOpen) => set({ projectFlowsOpen }),
+  setTaskFirstOpen: (taskFirstOpen) => set({ taskFirstOpen }),
+  setNewFactoryProjectId: (newFactoryProjectId) => set({ newFactoryProjectId }),
+  setNewFactoryIdentity: (newFactoryIdentity) => set({ newFactoryIdentity }),
   requestRun: (factoryId) => set({ runRequest: { factoryId, nonce: Date.now() } }),
   clearRunRequest: () => set({ runRequest: null })
 }))

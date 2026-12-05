@@ -110,7 +110,7 @@ function announce(event: RunEvent): void {
 }
 
 export function openRun(factoryId: string | undefined, runId: string): void {
-  navigate(factoryId ? { page: 'factory', id: factoryId, tab: 'run', runId } : { page: 'history', runId })
+  navigate(factoryId ? { page: 'factory', id: factoryId, tab: 'task', runId } : { page: 'history', runId })
 }
 
 async function hydrate(runId: string, buffered: RunEvent[] = []): Promise<void> {

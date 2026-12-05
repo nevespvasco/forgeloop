@@ -281,7 +281,7 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
         <h3 id="artifacts-heading" className="artifacts__title"><Icon name="file" size={16} /> Proposed files</h3>
         <Badge>{filesCount === all.length ? all.length : `${filesCount} files · ${all.length} versions`}</Badge>
         <span className="spacer" />
-        {!projectPath ? <span className="faint">Choose a project folder (Context tab) to apply files.</span> : null}
+        {!projectPath ? <span className="faint">Set a folder on the project to apply files.</span> : null}
         <Button
           variant="primary"
           size="sm"

@@ -64,9 +64,9 @@ flowchart LR
 | 💰 **Budgets** | Tokens and cost per step and run, per-run caps and daily limits. |
 | 🌿 **Git-aware** | Branch status, real diffs, commit applied files, pull from a remote, open a pull request from a run. |
 | 📬 **GitHub & Notion** *(opt-in)* | Work inbox, start runs from issues or PRs, follow CI, send results back after a preview. |
-| 🧠 **Any model per step** | Strong model to plan, fast model for docs. Claude, Codex, Gemini, OpenAI, Ollama, LM Studio… |
+| 🧠 **Any model per step** | Strong model to plan, fast model for docs. Claude, Codex, Gemini, OpenAI, Ollama, LM Studio… Local servers are detected: their installed models appear in every model picker, no key needed. |
 | 📜 **Full history** | Prompts, outputs, cost and an audit log for every run. Search, re-run, export. |
-| 🧩 **Templates** | Feature, refactor, debug, review, tests, docs, PR description… or save your own. |
+| 🧩 **Templates** | Feature, refactor, debug, review, tests, docs, PR description… or save your own. Remember where a run works, the model, a budget and more as the start of every new factory (Settings → New factories). |
 | 🔐 **Private** | Keys in the OS keychain, never in the UI. Exports have no secrets or local paths. |
 
 ## ⬇ Install
@@ -107,14 +107,29 @@ The AppImage needs FUSE 2, which recent Ubuntu releases do not ship. Pick one:
 
 More (Codex CLI, Gemini CLI, custom API or CLI) are under **Add provider**.
 
-**2. Create a factory:** *Templates → Plan, build and polish a feature*
+**2. Add a project:** *Projects → Add project…*
 
-Pick your **project folder** when asked. You will see exactly which files the steps receive.
-No code needed? Choose **Skip for now**.
+Pick a folder you work in and choose what the model should see and where a run works. Set it up once; every factory in the
+project uses it, and can still change anything for itself without changing the project.
 
-**3. Run it:** *Run tab*
+**3. Create a factory:** two ways
 
-Describe the task and press <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd>.
+* **You have a task but not a setup:** *New factory → Start from a task*. Choose the project, write the **task**; a model
+  proposes a name, how to pick models, steps and skills. Review it, change anything or nothing, and the factory is created
+  on **Run** with your task filled in.
+* **You want to set it up yourself:** *New factory → Set it up yourself* and follow the tabs, ending with the task. Or pick
+  a **template** (any of them can be edited first, then updated or saved as a copy) and write only the task.
+
+The sidebar shows your **projects with the factories inside them** (pinned ones first). Every factory belongs to
+one project: **New factory** first asks which one (or a new folder), and the choice is final. The **+** on a project makes a
+factory there directly, blank or from a template; any template works in any project, and a factory's **⋯ → Copy to
+project…** puts a copy in another one. The folder, the files the model sees and where a run works are set on the project
+page, with its git, files and context inspector.
+
+**4. Run it:** the **Run** button in the factory header (or <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd>)
+
+It lights up once there is a task, a step and a usable provider, and says what is missing until then. Limits, command trust
+and the schedule are behind the gear next to it.
 Stage cards across the top show each step: done, running or waiting for you. Click a card to see its output.
 
 👉 Next: read the [**Guides**](docs/guides.md) for models per step, commands, budgets, skills, GitHub and more.
@@ -123,7 +138,8 @@ Stage cards across the top show each step: done, running or waiting for you. Cli
 
 | Concept | What it is |
 | --- | --- |
-| **Factory** | A saved workflow: settings, project context and ordered steps. |
+| **Project** | A folder you work in, with the files the model sees and where a run works. Every factory belongs to one project and uses these; they are set on the project, not on the factory. |
+| **Factory** | A saved workflow: the task, settings, project context and ordered steps. |
 | **Step** | One model call (prompt, optional model override, optional gate). |
 | **Gate** | A pause for you: **before** a step (approve the prompt) or **after** (approve or edit the output). |
 | **Loop** | Steps repeated until a stop phrase appears or a max count is hit (e.g. review ↔ refine). |
@@ -172,6 +188,7 @@ Stage cards across the top show each step: done, running or waiting for you. Cli
 | [Open a pull request](docs/guides.md#open-a-pull-request-from-a-factory) | Commit, push and open a PR at the end of a run |
 | [Project context](docs/guides.md#project-context) | Control which files the model sees |
 | [Templates](docs/guides.md#templates) | Start fast and save your own |
+| [Archive and clean up](docs/guides.md#archive-and-clean-up) | Delete or archive factories, projects and old runs |
 | [Skills](docs/guides.md#skills) | Add expert instructions to a step |
 | [Costs and budgets](docs/guides.md#costs-and-budgets) | Track spend and set limits |
 | [Schedules](docs/guides.md#schedules) | Run a factory on a timer |

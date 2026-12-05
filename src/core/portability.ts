@@ -8,8 +8,13 @@ export function exportFactory(factory: Factory): string {
   const portable: Factory = {
     ...structuredClone(factory),
     context: { ...factory.context, projectPath: undefined },
+    // The saved project and the fields kept from it live on this machine only; the factory carries the values it had (ADR-0043).
+    projectId: undefined,
+    projectOverrides: undefined,
     ...(factory.workspace ? { workspace: { ...factory.workspace, worktreeRoot: undefined } } : {}),
     pinned: false,
+    // Archiving is this machine's own tidy-up, so a shared factory is never archived (ADR-0044).
+    archivedAt: undefined,
     // Skill references (names) travel with the factory; skill content and the local opt-in to the user's own skills never do.
     allowUserSkills: undefined,
     // What a factory may run on this machine is the owner's local decision (ADR-0034), so it never travels.
@@ -91,6 +96,9 @@ function rekey(factory: Factory, options: ImportOptions): Factory {
     createdAt: now,
     updatedAt: now,
     pinned: false,
+    archivedAt: undefined,
+    projectId: undefined,
+    projectOverrides: undefined,
     providerId: providerUnknown ? undefined : factory.providerId,
     model: providerUnknown ? undefined : factory.model,
     // A file someone else wrote must not let credential files into the prompt; the user can switch those on here.
