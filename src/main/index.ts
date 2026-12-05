@@ -89,9 +89,11 @@ function createHost(): Host {
       const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
       return result.canceled ? null : (result.filePaths[0] ?? null)
     },
-    async chooseDirectory() {
+    async chooseDirectory(startIn) {
       const win = focusedWindow()
-      const options = { properties: ['openDirectory' as const, 'createDirectory' as const] }
+      // Open where the user worked last, if that folder is still there.
+      const defaultPath = startIn && (await stat(startIn).catch(() => null))?.isDirectory() ? startIn : undefined
+      const options = { properties: ['openDirectory' as const, 'createDirectory' as const], ...(defaultPath ? { defaultPath } : {}) }
       const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
       return result.canceled ? null : (result.filePaths[0] ?? null)
     },

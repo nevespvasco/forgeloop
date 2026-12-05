@@ -2,6 +2,7 @@ import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { BreakdownRequest, FactoryApi, RunListFilter, TierSuggestionRequest } from '@shared/api'
+import { touchRecentProject } from '@shared/recent-projects-helpers'
 import {
   FactorySchema,
   IntegrationsSettingsSchema,
@@ -59,7 +60,8 @@ export interface Host {
   /** Show a save dialog; returns the chosen path or null. */
   chooseSavePath(defaultName: string): Promise<string | null>
   chooseOpenFile(): Promise<string | null>
-  chooseDirectory(): Promise<string | null>
+  /** `startIn` is where the dialog opens (the folder used last), when there is one. */
+  chooseDirectory(startIn?: string): Promise<string | null>
   revealInFileManager(path: string): Promise<void>
   writeTextFile(path: string, text: string): Promise<void>
   readTextFile(path: string): Promise<string>
@@ -173,7 +175,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     resolveProvider: (selector, factory) => registry.resolve(selector, factory),
     buildFiles: async (factory) => {
       const projectPath = factory.context.projectPath
-      if (!projectPath) throw new AppError('This factory uses {{files}} but has no project folder. Choose one on the Context tab.', 'config')
+      if (!projectPath) throw new AppError('This factory uses {{files}} but has no project folder. Choose one in Setup → Project.', 'config')
       return (await buildProjectContext(projectPath, factory.context, (await settings.get()).contextIgnore)).text
     },
     buildDiff: (factory) => buildDiffBlock(factory.context.projectPath),
@@ -327,7 +329,12 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       get: (id) => factories.get(id),
       async save(factory) {
         const existing = await factories.get(factory.id)
-        return factories.save({ ...factory, createdAt: existing?.createdAt ?? factory.createdAt, updatedAt: Date.now() })
+        const saved = await factories.save({ ...factory, createdAt: existing?.createdAt ?? factory.createdAt, updatedAt: Date.now() })
+        const folder = saved.context.projectPath
+        if (folder && folder !== existing?.context.projectPath) {
+          await settings.set({ recentProjects: touchRecentProject((await settings.get()).recentProjects, folder, Date.now()) })
+        }
+        return saved
       },
       async delete(id) {
         await factories.delete(id)
@@ -530,7 +537,10 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     },
 
     project: {
-      pickDirectory: () => host.chooseDirectory(),
+      async pickDirectory() {
+        const recent = [...((await settings.get()).recentProjects ?? [])].sort((a, b) => b.lastUsedAt - a.lastUsedAt)[0]
+        return host.chooseDirectory(recent?.path)
+      },
       async tree(projectPath, depth, scope) {
         return listTree(projectPath, depth, scope ?? {}, (await settings.get()).contextIgnore)
       },

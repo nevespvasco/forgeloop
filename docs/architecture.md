@@ -291,7 +291,7 @@ merged with the models saved on the provider, so a local server needs no typing 
 ### Model strategy: which provider and model a step uses
 
 One pure function, `resolveStepModel` (`src/shared/model-strategy.ts`), decides it for the engine (through
-`ProviderRegistry.resolve`), the Design tab and the mock API ([ADR-0025](adr/0025-model-strategy-per-step-kind.md)):
+`ProviderRegistry.resolve`), the Setup page and the mock API ([ADR-0025](adr/0025-model-strategy-per-step-kind.md)):
 
 ```
 step override > run override > factory tier mapping > app tier mapping > factory kind mapping > app kind mapping
@@ -350,7 +350,7 @@ Most OpenAI-style services need no code at all: add a custom *OpenAI-compatible*
   each read. The skipped names are an editable ignore list: the app-wide one in Settings → Context, minus the entries a
   factory switched off, plus the factory's own `exclude` ([ADR-0030](adr/0030-context-ignore-defaults.md)). The inspector
   alerts when an included file looks like it holds credentials.
-* **`project.tree` and `project.search`** list and find files for the Context tab under the same ignore rules as the
+* **`project.tree` and `project.search`** list and find files for the Setup page under the same ignore rules as the
   context (the factory's `exclude` and `disabledDefaults` travel as a `TreeScope`, re-validated in core because IPC does
   not validate arguments). The tree keeps ignored entries, marked with `ignoredBy` and never opened; the search walks the
   whole folder (same entry cap as the context walk), matches a plain query on the path and a `*`/`?` query as a glob, and
@@ -375,7 +375,8 @@ Most OpenAI-style services need no code at all: add a custom *OpenAI-compatible*
   this only when the factory sets `unattendedCommandAccess`.
 * **No folder**: building `{{files}}` and running a command fail the step, `{{diff}}` is empty and artifacts cannot be
   applied. The renderer surfaces this up front ([ADR-0024](adr/0024-project-folder-first.md)): a new factory without
-  a folder opens a "choose the project folder" first step, the Context tab sits before Design, and the Run tab
+  a folder opens the setup wizard on the basics (name, description, folder with recent folders first, where a run
+  works), the Setup page starts with the project ([ADR-0041](adr/0041-setup-page-wizard-and-recent-projects.md)), and the Run tab
   shows a notice (and asks before a run that would stop) using the pure checks in `renderer/src/lib/projectFolder.ts`.
 
 ### Git

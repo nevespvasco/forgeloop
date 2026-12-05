@@ -169,7 +169,7 @@ export function MemoryPage() {
             <p className={`memory__readers${readers.length === 0 ? ' memory__readers--none' : ''}`} role="note">
               <Icon name={readers.length === 0 ? 'alert' : 'info'} size={14} />{' '}
               {readers.length === 0
-                ? 'None of your factories reads memory yet, so these notes are not used. Add {{memory}} to a step\'s prompt (Design tab) to use them.'
+                ? 'None of your factories reads memory yet, so these notes are not used. Add {{memory}} to a step\'s prompt (Setup → Steps) to use them.'
                 : `Read by ${readers.map((f) => f.name).slice(0, 3).join(', ')}${readers.length > 3 ? ` and ${readers.length - 3} more` : ''}.`}
             </p>
             <div className="toolbar">

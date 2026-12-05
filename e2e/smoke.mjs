@@ -110,12 +110,24 @@ try {
   const f2 = { ...factory, providerId: 'ollama', context: { ...factory.context, projectPath: project, include: ['src'] },
     steps: [{ ...factory.steps[0], id: 'gen', kind: 'generate', title: 'Generate', prompt: 'Make code for {{input}}\n{{files}}' }, { ...factory.steps[0], id: 'pr', title: 'PR', prompt: 'Write a pull request for {{steps.gen.output}}' }] }
   await page.evaluate((f) => window.factory.factories.save(f), f2)
+  // Recent folders (ADR-0041): saving a factory with a folder remembers it, and the settings file keeps it off exports.
+  const recents = (await page.evaluate(() => window.factory.settings.get())).recentProjects ?? []
+  if (recents[0]?.path !== project) throw new Error(`recent project folders: ${JSON.stringify(recents)}`)
+  log('recent project folders: the folder of a saved factory is remembered')
 
   await page.reload()
   await page.waitForLoadState('domcontentloaded')
   await page.getByText('E2E factory').first().click()
   await sleep(300)
   await shot('02-factory')
+  // One Setup page (ADR-0041): the retired Design and Context tabs are gone, and every part of the factory is on it.
+  await page.getByRole('tab', { name: 'Setup' }).click()
+  for (const name of ['Basics', 'Project', 'Task', 'Steps', 'Skills', 'Safety and budget']) await page.getByRole('button', { name, exact: true }).first().waitFor({ timeout: 5000 })
+  if ((await page.getByRole('tab', { name: /^(Design|Context)$/ }).count()) !== 0) throw new Error('the old Design and Context tabs are still there')
+  await page.getByText('Where a run works').first().waitFor({ timeout: 5000 })
+  log('setup page: basics, project, task, steps, skills and safety on one page')
+  await page.getByRole('tab', { name: 'Run', exact: true }).click()
+  await page.getByText('Where a run works').first().waitFor({ state: 'detached', timeout: 5000 })
 
   // 3. Run from the UI.
   await page.getByRole('tab', { name: /run/i }).first().click().catch(() => {})
@@ -409,14 +421,14 @@ try {
   const runEvents = await api('runs.events', stratRun.id)
   const startedPlan = runEvents.find((e) => e.type === 'step.started' && e.step.path === 'pl')
   if (startedPlan?.step.modelSource?.provider !== 'app-kind') throw new Error('the audit trail misses the model source')
-  // The UI: Settings → Models lists the mapping, the Design tab says which model each step uses and why.
+  // The UI: Settings → Models lists the mapping, the Setup page says which model each step uses and why.
   await page.reload() // the catalog read settings at start-up; the mapping above was set through the API
   await page.waitForLoadState('domcontentloaded')
   await page.evaluate(() => (location.hash = '#/settings/models'))
   await page.getByText('Model per step kind').first().waitFor({ timeout: 5000 })
   await shot('09b-models')
   await api('factories.save', { ...(await api('factories.get', strategic.id)), modelStrategy: undefined })
-  await page.evaluate((id) => (location.hash = `#/factory/${id}/design`), strategic.id)
+  await page.evaluate((id) => (location.hash = `#/factory/${id}/setup`), strategic.id)
   await page.getByText('What each step will use').first().waitFor({ timeout: 5000 })
   await page.getByText('Ollama) · e2e-strong').first().waitFor({ timeout: 5000 })
   await api('settings.set', { kindModels: undefined })

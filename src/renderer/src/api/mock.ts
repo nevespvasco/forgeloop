@@ -3,6 +3,7 @@ import { DEFAULT_ASK_COMMANDS, SCHEMA_VERSION, WORKFLOW_FORMAT, newId, priceFor 
 import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type KindModels, type ModelChoice, type ModelTier, type TierModels, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
 import { contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { workItemKey } from '@shared/work'
+import { touchRecentProject } from '@shared/recent-projects-helpers'
 import { ESTIMATE_SAMPLE, checkDailyLimits, estimateNextRun, plannedProviders, spendReport, type SpendForecast, type SpendReport } from '@shared/spend'
 import { apiUrlProblem } from '../lib/work'
 import { nextRunTime } from '../lib/schedule'
@@ -118,6 +119,11 @@ export function createMockApi(): FactoryApi {
   const notionOff = sourceMode('notion') === 'off'
   let settings: Settings = SettingsSchema.parse({
     defaultProviderId: 'anthropic',
+    ...(fresh ? {} : { recentProjects: [
+      { path: MOCK_PROJECT_PATH, lastUsedAt: Date.now() - 3_600_000 },
+      { path: '/home/dev/projects/billing-service', lastUsedAt: Date.now() - 2 * 86_400_000 },
+      { path: '/home/dev/work/marketing-site', lastUsedAt: Date.now() - 9 * 86_400_000 }
+    ] }),
     integrations: {
       github: { enabled: !githubOff },
       notion: { enabled: !notionOff, databaseId: MOCK_NOTION_DATABASE_ID, parentPageId: MOCK_NOTION_PARENT_ID }
@@ -472,6 +478,10 @@ export function createMockApi(): FactoryApi {
       get: (id) => latency(factories.has(id) ? clone(requireFactory(id)) : null),
       save: (factory) => {
         if (!factory.name.trim()) return Promise.reject(new Error('A factory needs a name.'))
+        const folder = factory.context.projectPath
+        if (folder && folder !== factories.get(factory.id)?.context.projectPath) {
+          settings = { ...settings, recentProjects: touchRecentProject(settings.recentProjects, folder, Date.now()) }
+        }
         return latency(store(factory), 120)
       },
       delete: (id) => {
@@ -530,7 +540,7 @@ export function createMockApi(): FactoryApi {
       },
       exportToProject: (id) => {
         const factory = requireFactory(id)
-        if (!factory.context.projectPath) return Promise.reject(new Error('This factory has no project folder yet. Choose one on the Context tab.'))
+        if (!factory.context.projectPath) return Promise.reject(new Error('This factory has no project folder yet. Choose one in Setup → Project.'))
         const file = `${MOCK_FLOW_DIR}/${factory.name.replace(/\W+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'factory'}.flow.json`
         const created = !projectFlows.has(file)
         return api.factories.exportToText(id).then((json) => {

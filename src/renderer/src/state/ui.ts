@@ -38,8 +38,8 @@ interface UiState {
   newFactoryOpen: boolean
   importTextOpen: boolean
   projectFlowsOpen: boolean
-  /** A factory just created without a project folder: its workspace opens the "choose a folder" first step. */
-  folderSetupFor: string | null
+  /** A factory just created without a project folder: its workspace opens the new-factory wizard. */
+  setupWizardFor: string | null
   /** Set by Ctrl/Cmd+Enter; the Run tab consumes it. */
   runRequest: { factoryId: string; nonce: number } | null
   toggleSidebar(): void
@@ -51,7 +51,7 @@ interface UiState {
   setNewFactoryOpen(open: boolean): void
   setImportTextOpen(open: boolean): void
   setProjectFlowsOpen(open: boolean): void
-  setFolderSetupFor(factoryId: string | null): void
+  setSetupWizardFor(factoryId: string | null): void
   requestRun(factoryId: string): void
   clearRunRequest(): void
 }
@@ -69,7 +69,7 @@ export const useUi = hotStore<UiState>(import.meta.hot, 'ui', (set) => ({
   newFactoryOpen: false,
   importTextOpen: false,
   projectFlowsOpen: false,
-  folderSetupFor: null,
+  setupWizardFor: null,
   runRequest: null,
   toggleSidebar: () =>
     set((s) => {
@@ -83,7 +83,7 @@ export const useUi = hotStore<UiState>(import.meta.hot, 'ui', (set) => ({
   openPalette: (mode = 'all') => set({ paletteOpen: true, paletteMode: mode }),
   closePalette: () => set({ paletteOpen: false }),
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
-  setFolderSetupFor: (folderSetupFor) => set({ folderSetupFor }),
+  setSetupWizardFor: (setupWizardFor) => set({ setupWizardFor }),
   setNewFactoryOpen: (newFactoryOpen) => set({ newFactoryOpen }),
   setImportTextOpen: (importTextOpen) => set({ importTextOpen }),
   setProjectFlowsOpen: (projectFlowsOpen) => set({ projectFlowsOpen }),

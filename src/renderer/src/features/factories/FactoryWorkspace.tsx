@@ -9,23 +9,21 @@ import { SkeletonBlock } from '@/components/Skeleton'
 import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
 import { RunTab } from '@/features/runs/RunTab'
 import { useDocumentTitle } from '@/lib/hooks'
-import { navigate, type FactoryTab } from '@/lib/router'
+import { navigate, type FactoryTab, type SetupSection } from '@/lib/router'
 import { useUi } from '@/state/ui'
-import { ContextTab } from './ContextTab'
 import { ScheduleTab } from './ScheduleTab'
-import { DesignTab } from './DesignTab'
-import { ProjectFolderDialog } from './ProjectFolderDialog'
+import { SetupTab } from './SetupTab'
+import { FactoryWizard } from './FactoryWizard'
 import { deleteFactory, duplicateFactory, exportFactory } from './factoryActions'
 import { useSaveAsTemplate } from '@/features/templates/useSaveAsTemplate'
 import { useFactoryDraft, type FactoryDraft } from './useFactoryDraft'
 import './factories.css'
 
-// Context comes before Design: the project folder decides what {{files}}, {{diff}}, commands and applied files can do,
-// so it is set up first (ADR-0024).
+// Setup is one page: the project folder decides what {{files}}, {{diff}}, commands and applied files can do, so the
+// page starts with it (ADR-0024) and goes on in the order a factory is set up (ADR-0041).
 const TABS: readonly TabItem<FactoryTab>[] = [
   { id: 'run', label: 'Run' },
-  { id: 'context', label: 'Context' },
-  { id: 'design', label: 'Design' },
+  { id: 'setup', label: 'Setup' },
   { id: 'schedule', label: 'Schedule' }
 ]
 
@@ -50,15 +48,16 @@ interface Props {
   id: string
   tab: FactoryTab
   runId?: string
+  section?: SetupSection
 }
 
-export function FactoryWorkspace({ id, tab, runId }: Props) {
+export function FactoryWorkspace({ id, tab, runId, section }: Props) {
   const draft = useFactoryDraft(id)
   const { factory, load } = draft
   const saveTemplate = useSaveAsTemplate()
   const runRequest = useUi((s) => s.runRequest)
-  const folderSetupFor = useUi((s) => s.folderSetupFor)
-  const setFolderSetupFor = useUi((s) => s.setFolderSetupFor)
+  const setupWizardFor = useUi((s) => s.setupWizardFor)
+  const setSetupWizardFor = useUi((s) => s.setSetupWizardFor)
   useDocumentTitle(factory ? `${factory.name} · Forgeloop` : 'Factory · Forgeloop')
 
   // Ctrl/Cmd+Enter from another tab jumps to Run; the Run tab then consumes the request.
@@ -92,12 +91,7 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
 
   return (
     <div className="page page--fill workspace">
-      <ProjectFolderDialog
-        open={folderSetupFor === id}
-        factory={factory}
-        onProjectPath={setProjectPath}
-        onClose={() => setFolderSetupFor(null)}
-      />
+      <FactoryWizard open={setupWizardFor === id} draft={draft} onClose={() => setSetupWizardFor(null)} />
       <header className="workspace__header">
         <div className="workspace__title-row">
           <nav className="workspace__crumbs" aria-label="Breadcrumb">
@@ -121,7 +115,7 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
             align="end"
             label="Factory actions"
             items={[
-              { id: 'duplicate', label: 'Duplicate', icon: 'copy', onSelect: () => void draft.saveNow().then(() => duplicateFactory(factory.id)).then((copy) => copy && navigate({ page: 'factory', id: copy.id, tab: 'design' })) },
+              { id: 'duplicate', label: 'Duplicate', icon: 'copy', onSelect: () => void draft.saveNow().then(() => duplicateFactory(factory.id)).then((copy) => copy && navigate({ page: 'factory', id: copy.id, tab: 'setup' })) },
               { id: 'template', label: 'Save as template…', icon: 'grid', onSelect: () => void draft.saveNow().then(() => saveTemplate.start(draft.factory ?? factory)) },
               { id: 'export', label: 'Export to file…', icon: 'download', onSelect: () => void draft.saveNow().then(() => exportFactory(factory.id)) },
               { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteFactory(factory).then((gone) => gone && navigate({ page: 'factories' })) }
@@ -138,8 +132,7 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
       </header>
       <div className="workspace__panel" {...tabPanelProps('workspace', tab)}>
         {tab === 'run' ? <RunTab factory={factory} runId={runId} onProjectPath={setProjectPath} /> : null}
-        {tab === 'design' ? <DesignTab draft={draft} /> : null}
-        {tab === 'context' ? <ContextTab draft={draft} /> : null}
+        {tab === 'setup' ? <SetupTab draft={draft} section={section} /> : null}
         {tab === 'schedule' ? <ScheduleTab draft={draft} /> : null}
       </div>
     </div>
