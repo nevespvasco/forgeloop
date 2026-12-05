@@ -155,7 +155,7 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
           <Field
             label="Task"
             error={built.inputMissing ? 'Enter the task each scheduled run should work on.' : undefined}
-            hint="Used as the task text for every scheduled run, exactly as if you had typed it on the Run tab."
+            hint="Used as the task text for every scheduled run, exactly as if you had typed it on the Task tab."
           >
             {(id) => (
               <textarea
@@ -202,7 +202,7 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
                 <dd>
                   {info?.lastRunAt ? (
                     <>
-                      {info.lastRunId ? <Link to={{ page: 'factory', id: factory.id, tab: 'run', runId: info.lastRunId }}>{formatDateTime(info.lastRunAt)}</Link> : formatDateTime(info.lastRunAt)}{' '}
+                      {info.lastRunId ? <Link to={{ page: 'factory', id: factory.id, tab: 'task', runId: info.lastRunId }}>{formatDateTime(info.lastRunAt)}</Link> : formatDateTime(info.lastRunAt)}{' '}
                       <span className="faint">({formatRelative(info.lastRunAt)})</span>
                     </>
                   ) : (

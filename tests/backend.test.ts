@@ -9,7 +9,7 @@ import { createAppServices, type AppServices, type Host } from '../src/core/app-
 import { exportFactory, importFactory } from '../src/core/portability'
 import { PRESET_PROVIDERS } from '../src/core/providers/presets'
 import { TEMPLATES } from '../src/core/templates'
-import { tempDir } from './helpers'
+import { tempDir, testProject } from './helpers'
 
 const servers: Server[] = []
 afterEach(() => servers.splice(0).forEach((s) => s.close()))
@@ -71,7 +71,7 @@ async function setup() {
   ) => {
     const model = await fakeModel(answer)
     await api.providers.save({ ...(await api.providers.list()).find((p) => p.id === 'ollama')!, baseUrl: model.url, enabled: true, defaultModel: 'local' })
-    const base = await api.factories.createFromTemplate('pr-description')
+    const base = await api.factories.createFromTemplate('pr-description', undefined, await testProject(api, extra.context?.projectPath))
     const factory = await api.factories.save({ ...base, providerId: 'ollama', steps, ...extra })
     return { model, factory }
   }
@@ -337,15 +337,15 @@ describe('{{diff}}', () => {
     expect(model.prompts[0]).toContain('[diff truncated at 30 KB]')
   })
 
-  it('is empty without a project, outside a repository, or when git fails', async () => {
+  it('is empty outside a repository, or when git fails', async () => {
     const { api, finished, withModel } = await setup()
     const plain = await tempDir('aif-plain-')
     const a = await withModel(() => 'ok', [mk({ id: 's', prompt: '[{{diff}}]' })])
     await finished((await api.runs.start({ factoryId: a.factory.id, input: 'x' })).runId)
     expect(a.model.prompts[0]).toBe('[]')
-    const b = await api.factories.save({ ...a.factory, context: { projectPath: plain, include: [], exclude: [], maxBytes: 60_000, includeTree: true } })
-    await finished((await api.runs.start({ factoryId: b.id, input: 'x' })).runId)
-    expect(a.model.prompts[1]).toBe('[]')
+    const b = await withModel(() => 'ok', [mk({ id: 's', prompt: '[{{diff}}]' })], { context: { projectPath: plain, include: [], exclude: [], maxBytes: 60_000, includeTree: true } })
+    await finished((await api.runs.start({ factoryId: b.factory.id, input: 'x' })).runId)
+    expect(b.model.prompts[0]).toBe('[]')
   })
 })
 
@@ -403,9 +403,9 @@ describe('git, files, search, scheduler and doctor through the services', () => 
 
   it('lists schedules and starts the scheduler with the services', async () => {
     const { api } = await setup()
-    const f = await api.factories.createFromTemplate('pr-description')
+    const f = await api.factories.createFromTemplate('pr-description', undefined, await testProject(api))
     await api.factories.save({ ...f, schedule: { enabled: true, kind: 'interval', everyMinutes: 15, input: 'nightly' } })
-    const other = await api.factories.createFromTemplate('debug')
+    const other = await api.factories.createFromTemplate('debug', undefined, await testProject(api))
     await api.factories.save({ ...other, schedule: { enabled: false, kind: 'daily', at: '03:00', input: '' } })
     const list = await api.scheduler.list()
     expect(list.map((i) => i.factoryName).sort()).toEqual(['Debug an issue', 'PR description'])
@@ -463,7 +463,7 @@ describe('imports are untrusted', () => {
 
   it('applies through the import API as well', async () => {
     const { api } = await setup()
-    const imported = await api.factories.importFromText(exportFactory(trusting()))
+    const imported = await api.factories.importFromText(exportFactory(trusting()), await testProject(api))
     expect(imported.trustCommands).toBe(false)
     expect(imported.schedule?.enabled).toBe(false)
     expect((await api.factories.get(imported.id))?.trustCommands).toBe(false)
@@ -520,9 +520,9 @@ describe('templates', () => {
 
   it('creates factories from the new templates with the command steps untrusted', async () => {
     const { api } = await setup()
-    const created = await api.factories.createFromTemplate('test-fix')
+    const created = await api.factories.createFromTemplate('test-fix', undefined, await testProject(api))
     expect(created.trustCommands).toBeUndefined()
     expect(walk(created.steps).filter((s) => s.kind === 'command')).toHaveLength(2)
-    expect((await api.factories.createFromTemplate('parallel-review')).steps[0]?.steps).toHaveLength(3)
+    expect((await api.factories.createFromTemplate('parallel-review', undefined, await testProject(api))).steps[0]?.steps).toHaveLength(3)
   })
 })

@@ -6,6 +6,8 @@ export interface TabItem<Id extends string> {
   label: string
   icon?: IconName
   badge?: number
+  /** A quiet mark of progress next to the label. Never blocks anything. */
+  done?: boolean
 }
 
 interface TabsProps<Id extends string> {
@@ -51,6 +53,7 @@ export function Tabs<Id extends string>({ label, tabs, value, onChange, idPrefix
           id={`${idPrefix}-tab-${tab.id}`}
           aria-selected={tab.id === value}
           aria-controls={`${idPrefix}-panel-${tab.id}`}
+          aria-description={tab.done ? 'Done' : undefined}
           tabIndex={tab.id === value ? 0 : -1}
           className="tabs__tab"
           onClick={() => onChange(tab.id)}
@@ -58,6 +61,7 @@ export function Tabs<Id extends string>({ label, tabs, value, onChange, idPrefix
           {tab.icon ? <Icon name={tab.icon} /> : null}
           {tab.label}
           {tab.badge ? <span className="tabs__badge">{tab.badge}</span> : null}
+          {tab.done ? <span className="tabs__done" title="Done" aria-hidden="true"><Icon name="check" size={12} /></span> : null}
         </button>
       ))}
     </div>

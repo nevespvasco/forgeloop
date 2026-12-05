@@ -18,13 +18,14 @@ export interface PaletteItem {
   run(): void
 }
 
-type TopLevelRoute = Extract<Route, { page: 'factories' | 'work' | 'history' | 'templates' | 'memory' | 'settings' }>
+type TopLevelRoute = Extract<Route, { page: 'factories' | 'work' | 'history' | 'projects' | 'templates' | 'memory' | 'settings' }>
 
 export const PAGE_SHORTCUTS: { route: TopLevelRoute; label: string; icon: IconName; key: string }[] = [
   { route: { page: 'factories' }, label: 'Factories', icon: 'layers', key: 'mod+1' },
   // Work is listed second in the sidebar but takes the new key, so the keys people already know do not move.
   { route: { page: 'work' }, label: 'Work', icon: 'inbox', key: 'mod+6' },
   { route: { page: 'history' }, label: 'History', icon: 'history', key: 'mod+2' },
+  { route: { page: 'projects' }, label: 'Projects', icon: 'folder', key: 'mod+7' },
   { route: { page: 'templates' }, label: 'Templates', icon: 'grid', key: 'mod+3' },
   { route: { page: 'memory' }, label: 'Memory', icon: 'database', key: 'mod+4' },
   { route: { page: 'settings' }, label: 'Settings', icon: 'sliders', key: 'mod+5' }

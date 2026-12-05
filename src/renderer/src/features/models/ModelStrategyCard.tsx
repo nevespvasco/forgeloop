@@ -17,7 +17,7 @@ interface Props {
 }
 
 /**
- * Design tab: single model or per step, what each step will use (with its difficulty tier, editable right there), the
+ * Task tab: single model or per step, what each step will use (with its difficulty tier, editable right there), the
  * factory's own tier and kind mappings, and a way to have a model rate the steps (ADR-0025, ADR-0037).
  */
 export function ModelStrategyCard({ factory, update }: Props) {

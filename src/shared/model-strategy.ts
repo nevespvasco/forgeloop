@@ -1,7 +1,7 @@
 /**
  * Model strategy: which provider and model a step uses.
  *
- * Pure and browser-safe. The engine (through the provider registry) and the Design tab both call `resolveStepModel`,
+ * Pure and browser-safe. The engine (through the provider registry) and the Setup page both call `resolveStepModel`,
  * so what the UI says a step will use is exactly what a run does. Decision record: docs/adr/0025.
  *
  * Resolution order, most specific first (the first layer that names a provider wins the provider; the model is the first

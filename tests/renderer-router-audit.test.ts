@@ -10,7 +10,7 @@ describe('router', () => {
     const routes: Route[] = [
       { page: 'factories' },
       { page: 'factory', id: 'f1', tab: 'schedule' },
-      { page: 'factory', id: 'f1', tab: 'run', runId: 'r1' },
+      { page: 'factory', id: 'f1', tab: 'task', runId: 'r1' },
       { page: 'history' },
       { page: 'history', runId: 'r1' },
       { page: 'history', runId: 'r1', step: 'input' },
@@ -20,13 +20,16 @@ describe('router', () => {
       { page: 'settings', section: 'setup' },
       { page: 'settings', section: 'models' },
       { page: 'templates' },
+      { page: 'templates', id: 'tpl_1' },
+      { page: 'projects' },
+      { page: 'projects', id: 'prj_1' },
       { page: 'memory' }
     ]
     for (const route of routes) expect(roundTrip(route)).toEqual(route)
   })
 
   it('ignores unknown tabs and settings sections', () => {
-    expect(parseHash('#/factory/f1/nope')).toEqual({ page: 'factory', id: 'f1', tab: 'run' })
+    expect(parseHash('#/factory/f1/nope')).toEqual({ page: 'factory', id: 'f1', tab: 'task' })
     expect(parseHash('#/settings/nope')).toEqual({ page: 'settings' })
     expect(parseHash('#/history/r1/')).toEqual({ page: 'history', runId: 'r1' })
   })

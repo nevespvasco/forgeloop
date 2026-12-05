@@ -285,10 +285,13 @@ interface ModelProvider { generate(req): AsyncIterable<{type:'text'|'usage'}> }
 | `openai-compatible` | `fetch` + SSE | OpenAI, Ollama, LM Studio, vLLM, OpenRouter… key optional. |
 | `cli` | `spawn` | Claude CLI, Codex CLI, Gemini CLI or any script. Prompt via stdin or argv, `{model}`/`{prompt}` placeholders, own process group (cancel kills children), timeout, PATH augmented for GUI launches. |
 
+Model pickers show what the provider's own endpoint reports (`ProviderRegistry.listModels`, `GET {baseUrl}/models`),
+merged with the models saved on the provider, so a local server needs no typing ([ADR-0040](adr/0040-model-discovery-from-the-configured-endpoint.md)).
+
 ### Model strategy: which provider and model a step uses
 
 One pure function, `resolveStepModel` (`src/shared/model-strategy.ts`), decides it for the engine (through
-`ProviderRegistry.resolve`), the Design tab and the mock API ([ADR-0025](adr/0025-model-strategy-per-step-kind.md)):
+`ProviderRegistry.resolve`), the Task tab and the mock API ([ADR-0025](adr/0025-model-strategy-per-step-kind.md)):
 
 ```
 step override > run override > factory tier mapping > app tier mapping > factory kind mapping > app kind mapping
@@ -347,7 +350,7 @@ Most OpenAI-style services need no code at all: add a custom *OpenAI-compatible*
   each read. The skipped names are an editable ignore list: the app-wide one in Settings → Context, minus the entries a
   factory switched off, plus the factory's own `exclude` ([ADR-0030](adr/0030-context-ignore-defaults.md)). The inspector
   alerts when an included file looks like it holds credentials.
-* **`project.tree` and `project.search`** list and find files for the Context tab under the same ignore rules as the
+* **`project.tree` and `project.search`** list and find files for the project page under the same ignore rules as the
   context (the factory's `exclude` and `disabledDefaults` travel as a `TreeScope`, re-validated in core because IPC does
   not validate arguments). The tree keeps ignored entries, marked with `ignoredBy` and never opened; the search walks the
   whole folder (same entry cap as the context walk), matches a plain query on the path and a `*`/`?` query as a glob, and
@@ -371,8 +374,9 @@ Most OpenAI-style services need no code at all: add a custom *OpenAI-compatible*
   `command` gate. Allow lets the call go ahead; Deny is told to the model and the step carries on. Schedule and CI runs get
   this only when the factory sets `unattendedCommandAccess`.
 * **No folder**: building `{{files}}` and running a command fail the step, `{{diff}}` is empty and artifacts cannot be
-  applied. The renderer surfaces this up front ([ADR-0024](adr/0024-project-folder-first.md)): a new factory without
-  a folder opens a "choose the project folder" first step, the Context tab sits before Design, and the Run tab
+  applied. The renderer surfaces this up front ([ADR-0024](adr/0024-project-folder-first.md)): a new factory opens on the
+  Task tab, the first of the factory's tabs (name and description are asked when the factory is created, and the project is settled then too; neither is edited later)
+  ([ADR-0041](adr/0041-setup-page-wizard-and-recent-projects.md)), new factories start from the choices remembered in `Settings.factoryDefaults` ([ADR-0042](adr/0042-defaults-for-new-factories.md)), and the Task tab
   shows a notice (and asks before a run that would stop) using the pure checks in `renderer/src/lib/projectFolder.ts`.
 
 ### Git
@@ -523,6 +527,10 @@ opt-in are never stored, so using a template yields a factory that is untrusted 
 user's (`custom: true`); only those can be edited or deleted. Step provider choices that no longer exist are cleared
 when a template is used (`scrubStepProviders`, shared with import).
 
+Templates are editable ([ADR-0045](adr/0045-editable-templates-and-the-two-creation-flows.md)): `templates.saveFromShape`
+updates a template of yours or saves a copy, always through `customTemplateFromFactory`; updating a shipped one saves a
+template with `replaces` set, which `templates.list` and `createFromTemplate` prefer, and `restoreShipped` removes.
+
 ### Run start guards and workflow files
 
 `RunManager.start` implements the idempotency key ([ADR-0017](adr/0017-run-start-guards-idempotency-and-daily-budget.md))
@@ -539,7 +547,7 @@ pure `src/shared/spend.ts`:
   and, given an estimate, `will-exceed` (mean of recent runs passes it) and `may-exceed` (the costliest one would).
 * `estimateNextRun` takes the factory's last 10 successful runs (else finished ones that used a model).
 
-The bridge exposes `spend.today()` and `spend.forecast({ factoryId, providerId?, model? })`; the Run tab shows the
+The bridge exposes `spend.today()` and `spend.forecast({ factoryId, providerId?, model? })`; the Task tab shows the
 forecast and confirms on `will-exceed`, and Settings → General and the provider editor show today's use per limit.
 `core/project-flows.ts` reads and writes
 `.factory/flows/*.flow.json` through the confined file helpers
@@ -557,12 +565,32 @@ the renderer on the `factory:update` channel and shown in Settings → About and
 install a staged update when they quit; a .deb waits for the button because `dpkg` needs the user's password.
 Development builds, unpacked folders and `FORGELOOP_DISABLE_UPDATES=1` report `unsupported` and never check.
 
+### Projects
+
+A saved project ([ADR-0043](adr/0043-projects-inherited-by-factories.md)) is a folder with the settings that belong to it.
+Every factory points at exactly one with `projectId` ([ADR-0046](adr/0046-every-factory-belongs-to-a-project.md)) and uses its
+folder, file settings and workspace live; it stores none of them and `projectOverrides` is ignored. A factory never changes
+project (copy it with `factories.duplicate`), and a factory saved before this joins the project for its own folder on first
+read (`migrateStandalone` in `createAppServices`). `createAppServices` reads factories through `resolveFactory` (`shared/project-helpers.ts`) and stores
+them through `toStoredFactory`, so the engine, scheduler and CI service only ever see a complete factory. The task a run
+is given is `factory.task`; `planner.proposeSetup` suggests a name, model strategy, steps and skill names from it, and
+the renderer applies only what the user ticks.
+
+Archiving and cleaning up ([ADR-0044](adr/0044-archiving-and-cleaning-up.md)): a project, a factory and a run can carry
+`archivedAt`. `runs.list` hides archived runs unless `archived` says otherwise, and a run summary keeps the `projectId` of
+the factory it froze, so a project's runs can be found after the factory is gone. `removeFactory` and `projects.delete`
+(in `createAppServices`) delete or archive the runs first and refuse while one is active; `runs.archive` and
+`runs.deleteMany` skip active runs and report `{ done, skipped }`. The scheduler is given only factories that are not
+archived, and `RunManager.start` refuses an archived one. The sidebar tree and the History selection are built from the
+pure helpers in `renderer/lib/projectTree.ts`.
+
 ## 9. Storage layout
 
 ```
 <userData>/data/
   factories/<id>.json      one file per workflow (easy to back up and diff)
   templates/<id>.json      one file per template the user saved from a factory
+  projects/<id>.json       one file per saved project (folder, file settings, workspace; never exported)
   providers.json           provider configs (no secrets)
   secrets.json             encrypted keys
   settings.json  memory.json
@@ -570,7 +598,7 @@ Development builds, unpacked folders and `FORGELOOP_DISABLE_UPDATES=1` report `u
   skill-trust.json         which skill content hashes the user trusted
   ci-watches.json          pull requests being followed (no secrets)
   runs/<runId>/run.json    latest state incl. frozen factory
-  runs/<runId>/summary.json   the history-list row of the run (rebuilt from run.json when missing)
+  runs/<runId>/summary.json   the history-list row of the run (rebuilt from run.json when missing); `archivedAt` lives in both
   runs/<runId>/events.jsonl   append-only audit trail
 ```
 

@@ -7,6 +7,8 @@ import { Modal } from './Modal'
 export function ConfirmHost() {
   const request = useConfirmState((s) => s.request)
   const close = useConfirmState((s) => s.close)
+  const checked = useConfirmState((s) => s.checked)
+  const setChecked = useConfirmState((s) => s.setChecked)
   const messageId = useId()
   return (
     <Modal
@@ -18,6 +20,7 @@ export function ConfirmHost() {
       footer={
         <>
           <Button onClick={() => close(false)} data-autofocus={request?.danger ? '' : undefined}>Cancel</Button>
+          {request?.alternateLabel ? <Button onClick={() => close(false, true)}>{request.alternateLabel}</Button> : null}
           <Button variant={request?.danger ? 'danger' : 'primary'} onClick={() => close(true)} data-autofocus={request?.danger ? undefined : ''}>
             {request?.confirmLabel ?? 'Confirm'}
           </Button>
@@ -25,6 +28,12 @@ export function ConfirmHost() {
       }
     >
       <p id={messageId} className="confirm-message">{request?.message}</p>
+      {request?.checkbox ? (
+        <label className="confirm-choice">
+          <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
+          <span>{request.checkbox.label}</span>
+        </label>
+      ) : null}
     </Modal>
   )
 }

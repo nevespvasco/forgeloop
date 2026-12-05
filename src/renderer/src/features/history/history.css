@@ -236,8 +236,9 @@
   max-width: none;
 }
 .history__list .toolbar .select {
-  flex: 1 1 0;
-  min-width: 0;
+  /* Two to a row once there are more than three filters. */
+  flex: 1 1 calc(50% - var(--space-2));
+  min-width: 7rem;
 }
 
 /* ---------- Run meta, cost and search hits ---------- */
@@ -341,4 +342,24 @@
   color: var(--text);
   background: var(--highlight);
   border-radius: 2px;
+}
+
+.history__selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  margin-bottom: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-sm);
+  background: var(--bg-active);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.history__table th.history__col-pick {
+  width: 2.25rem;
+}
+.history__table tbody tr.is-archived {
+  opacity: 0.7;
 }

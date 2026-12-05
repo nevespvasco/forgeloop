@@ -21,6 +21,7 @@ import {
   MAX_TIER_REASON_CHARS,
   MODEL_STEP_KINDS,
   MODEL_TIERS,
+  PROJECT_FIELDS,
   TEMPLATE_CATEGORIES,
   WORKFLOW_FORMAT,
   DEVICE_ACTION_NAMES,
@@ -124,6 +125,17 @@ export interface ProviderTestResult {
   message: string
   sample?: string
   latencyMs?: number
+}
+
+/**
+ * The models a provider offers. `remote` means the configured endpoint answered; `stored` means the list is
+ * the one saved with the provider (a CLI, no key yet, or the endpoint could not be reached: see `message`).
+ */
+export interface ModelListResult {
+  ok: boolean
+  models: string[]
+  source: 'remote' | 'stored'
+  message?: string
 }
 
 /* -------------------------------------------------------------------------- */
@@ -453,6 +465,34 @@ export const WorkspaceConfigSchema = z.object({
 })
 export type WorkspaceConfig = z.infer<typeof WorkspaceConfigSchema>
 
+/**
+ * The factory fields a saved project provides (ADR-0043). A factory inherits them live, except the ones it lists in
+ * `projectOverrides`, which are its own.
+ */
+export const ProjectFieldSchema = z.enum(PROJECT_FIELDS)
+export type ProjectField = z.infer<typeof ProjectFieldSchema>
+
+/**
+ * A project the user saved: a folder with the settings that belong to it (what the model sees, where a run works).
+ * One file per project in the data folder. Machine-specific (it holds an absolute path), so it is never exported.
+ * Model, budget and skills are not here: they stay in the app-wide defaults (ADR-0042).
+ */
+export const ProjectSchema = z.object({
+  id: z.string().regex(/^[\w-]+$/),
+  name: z.string().trim().min(1).max(80),
+  /** Absolute path of the project folder. */
+  path: z.string().min(1).max(1000),
+  context: ContextConfigSchema.omit({ projectPath: true }).default({ include: [], exclude: [], maxBytes: 60_000, includeTree: true }),
+  workspace: WorkspaceConfigSchema.optional(),
+  /** Templates suggested for this project (shipped or custom ids). Only orders and suggests: any template works anywhere. */
+  templateIds: z.array(z.string().min(1).max(120)).max(200).default([]),
+  /** Set when the project is archived: hidden from the sidebar, its factories do not run. Never exported (ADR-0044). */
+  archivedAt: z.number().optional(),
+  createdAt: z.number(),
+  updatedAt: z.number()
+})
+export type Project = z.infer<typeof ProjectSchema>
+
 export const FactorySchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -492,11 +532,19 @@ export const FactorySchema = z.object({
   allowUserSkills: z.boolean().optional(),
   /** Where runs work: the project folder, a new branch, or a new worktree. Unset = the project folder. */
   workspace: WorkspaceConfigSchema.optional(),
+  /** The saved project this factory belongs to (ADR-0043). Never exported or imported. */
+  projectId: z.string().regex(/^[\w-]+$/).optional(),
+  /** Fields this factory keeps for itself instead of inheriting them from its project. */
+  projectOverrides: z.array(ProjectFieldSchema).max(PROJECT_FIELDS.length).optional(),
+  /** The task this factory is for, kept with it. Never part of a template. */
+  task: z.string().max(100_000).optional(),
+  /** Set when the factory is archived: hidden from the sidebar, not scheduled, cannot start a run. Never exported (ADR-0044). */
+  archivedAt: z.number().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
   pinned: z.boolean().default(false)
 })
-export type Factory = z.infer<typeof FactorySchema>
+export type Factory =z.infer<typeof FactorySchema>
 
 /** Export / import envelope. Provider secrets and project paths are never exported. */
 export const FactoryExportSchema = z.object({
@@ -524,6 +572,12 @@ export const CustomTemplateSchema = z.object({
   steps: z.array(StepSchema).default([]),
   /** Skill names the factory used by default (names only; content and trust stay local). */
   skills: z.array(SkillNameSchema).max(MAX_SKILLS_PER_STEP).optional(),
+  /** How the factory picks models: the strategy and the per-kind and per-tier choices it was made with (ADR-0045). */
+  modelStrategy: ModelStrategySchema.optional(),
+  kindModels: KindModelsSchema.optional(),
+  tierModels: TierModelsSchema.optional(),
+  /** Set when this template stands in for a shipped one the user edited: the shipped id. "Restore original" deletes it. */
+  replaces: z.string().regex(/^[\w-]+$/).optional(),
   createdAt: z.number(),
   updatedAt: z.number()
 })
@@ -550,6 +604,13 @@ export interface FactoryTemplate {
   /** Blueprint used to create a factory (no ids/timestamps yet). */
   steps: Step[]
   context?: Partial<ContextConfig>
+  /** Model choices and skills the template carries (templates the user saved or edited; shipped ones leave them open). */
+  modelStrategy?: ModelStrategy
+  kindModels?: KindModels
+  tierModels?: TierModels
+  skills?: string[]
+  /** For a template of yours that stands in for a shipped one: the shipped template's id. */
+  replaces?: string
   /** Offer "use a skill if one is available" for these steps (ids, possibly nested). The user picks; nothing loads silently. */
   skillHint?: { label: string; keywords: string[]; stepIds: string[] }
 }
@@ -777,6 +838,8 @@ export interface Run {
   kindModels?: KindModels
   /** The app-level tier mapping (Settings) frozen when the run started, like `kindModels`. Absent = none. */
   tierModels?: TierModels
+  /** Set when the user archived this run: it stays in History, marked, and is hidden from the default list (ADR-0044). */
+  archivedAt?: number
 }
 
 export type RunSummary = Pick<
@@ -791,6 +854,9 @@ export type RunSummary = Pick<
   trigger?: RunTrigger
   origin?: WorkOrigin
   requestId?: string
+  /** The project the run's factory belonged to when it started, so the run keeps it after the factory is deleted. */
+  projectId?: string
+  archivedAt?: number
 }
 
 /** Append-only audit trail entries. `seq` is gap-free per run; ephemeral `step.delta`s share the seq of the event before them. */
@@ -1021,6 +1087,35 @@ export interface PublishResult {
 /* Settings                                                                   */
 /* -------------------------------------------------------------------------- */
 
+/** A project folder the user worked with lately, remembered to be offered first (never exported). */
+export const RecentProjectSchema = z.object({
+  path: z.string().min(1).max(1000),
+  lastUsedAt: z.number().int().nonnegative()
+})
+export type RecentProject = z.infer<typeof RecentProjectSchema>
+
+/**
+ * What a new factory starts with, chosen by the user (ADR-0042). Only choices: the safety switches (`trustCommands`,
+ * command access, `afterOpen.autoFix`, `allowUserSkills`) are deliberately not here, so a new factory never starts
+ * trusted. Unknown keys in a hand-edited settings file are dropped by the parse.
+ */
+export const FactoryDefaultsSchema = z.object({
+  providerId: z.string().max(200).optional(),
+  model: z.string().max(200).optional(),
+  modelStrategy: ModelStrategySchema.optional(),
+  workspace: WorkspaceConfigSchema.optional(),
+  budget: BudgetSchema.optional(),
+  skills: z.array(SkillNameSchema).max(MAX_SKILLS_PER_STEP).optional(),
+  context: z
+    .object({
+      exclude: IgnorePatternsSchema.optional(),
+      maxBytes: z.number().int().min(1024).max(2_000_000).optional(),
+      includeTree: z.boolean().optional()
+    })
+    .optional()
+})
+export type FactoryDefaults = z.infer<typeof FactoryDefaultsSchema>
+
 export const SettingsSchema = z.object({
   theme: z.enum(['dark', 'light', 'system']).default('dark'),
   /** Provider used when a factory has none. */
@@ -1051,7 +1146,11 @@ export const SettingsSchema = z.object({
   /** App-wide ignore list for the factory context. Unset = the built-in list, so a user who never edited it gets later additions (ADR-0030). */
   contextIgnore: IgnorePatternsSchema.optional(),
   /** Max characters of skill text inlined into one step's system prompt. */
-  skillBudgetChars: z.number().int().min(MIN_SKILL_BUDGET_CHARS).max(MAX_SKILL_BUDGET_CHARS).default(DEFAULT_SKILL_BUDGET_CHARS)
+  skillBudgetChars: z.number().int().min(MIN_SKILL_BUDGET_CHARS).max(MAX_SKILL_BUDGET_CHARS).default(DEFAULT_SKILL_BUDGET_CHARS),
+  /** Project folders used lately, most recent first, at most 12. Machine-specific: never exported, never in templates or flow files. */
+  recentProjects: z.array(RecentProjectSchema).max(12).optional(),
+  /** What a new factory starts with (provider, model, where a run works, budget, skills, context). Machine-specific: never exported. */
+  factoryDefaults: FactoryDefaultsSchema.optional()
 })
 export type Settings = z.infer<typeof SettingsSchema>
 

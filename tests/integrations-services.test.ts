@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Factory, Run } from '../src/shared/domain'
 import { DB_ID, GH_TOKEN, NOTION_TOKEN, PAGE_ID, PARENT_ID, connect, fakeGithub, fakeModel, fakeNotion, harness, type Harness } from './service-harness'
-import { tempDir } from './helpers'
+import { tempDir, testProject } from './helpers'
 
 const PR42 = { source: 'github', repo: 'acme/api', number: 42, kind: 'pr' } as const
 
@@ -11,7 +11,7 @@ const PR42 = { source: 'github', repo: 'acme/api', number: 42, kind: 'pr' } as c
 async function factoryWith(h: Harness, modelUrl: string, prompt: string, extra: Partial<Factory> = {}): Promise<Factory> {
   const ollama = (await h.api.providers.list()).find((p) => p.id === 'ollama')!
   await h.api.providers.save({ ...ollama, baseUrl: modelUrl, enabled: true, defaultModel: 'local', pricing: { '*': { inputPerMTok: 5000, outputPerMTok: 5000 } } })
-  const created = await h.api.factories.createFromTemplate('pr-description', 'Reviewer')
+  const created = await h.api.factories.createFromTemplate('pr-description', 'Reviewer', await testProject(h.api))
   return h.api.factories.save({
     ...created,
     providerId: 'ollama',
@@ -193,7 +193,7 @@ describe('runs started from a work item', () => {
     const model = await fakeModel()
     const h = await harness()
     await connect(h, { github: gh.url })
-    const created = await h.api.factories.createFromTemplate('review-pull-request')
+    const created = await h.api.factories.createFromTemplate('review-pull-request', undefined, await testProject(h.api))
     const ollama = (await h.api.providers.list()).find((p) => p.id === 'ollama')!
     await h.api.providers.save({ ...ollama, baseUrl: model.url, enabled: true, defaultModel: 'local' })
     // The shipped template pauses for a human before the comment step; this test is about fetching, so let it run through.
@@ -416,8 +416,8 @@ describe('workflows saved in the project', () => {
   async function withProject() {
     const h = await harness()
     const project = await tempDir('aif-proj-')
-    const created = await h.api.factories.createFromTemplate('review-pull-request', 'Review PR / v2!')
-    const factory = await h.api.factories.save({ ...created, trustCommands: true, context: { ...created.context, projectPath: project }, schedule: { enabled: true, kind: 'daily', at: '09:00', input: 'go' } })
+    const created = await h.api.factories.createFromTemplate('review-pull-request', 'Review PR / v2!', await testProject(h.api, project))
+    const factory = await h.api.factories.save({ ...created, trustCommands: true, schedule: { enabled: true, kind: 'daily', at: '09:00', input: 'go' } })
     return { h, project, factory }
   }
 
@@ -440,12 +440,6 @@ describe('workflows saved in the project', () => {
     expect(imported.context.projectPath).toBe(project)
     expect(imported.trustCommands).toBe(false)
     expect(imported.schedule?.enabled).toBe(false)
-  })
-
-  it('needs a project folder to save into', async () => {
-    const h = await harness()
-    const created = await h.api.factories.createFromTemplate('feature')
-    await expect(h.api.factories.exportToProject(created.id)).rejects.toThrow(/project folder/)
   })
 
   it('lists broken files with what is wrong and where', async () => {

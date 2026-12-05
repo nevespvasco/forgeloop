@@ -18,6 +18,9 @@ export function customTemplateFromFactory(factory: Factory, details: CustomTempl
     context: { ...context, ...(context.disabledDefaults ? { disabledDefaults: stripSecretDefaults(context.disabledDefaults) } : {}) },
     steps: structuredClone(factory.steps),
     skills: factory.skills,
+    ...(factory.modelStrategy ? { modelStrategy: factory.modelStrategy } : {}),
+    ...(factory.kindModels ? { kindModels: structuredClone(factory.kindModels) } : {}),
+    ...(factory.tierModels ? { tierModels: structuredClone(factory.tierModels) } : {}),
     createdAt: now,
     updatedAt: now
   })
@@ -34,6 +37,11 @@ export function viewCustomTemplate(template: CustomTemplate): FactoryTemplate {
     outline: template.steps.filter((s) => !s.disabled).map((s) => s.title),
     inputHint: template.inputHint,
     steps: template.steps,
-    context: template.context
+    context: template.context,
+    ...(template.modelStrategy ? { modelStrategy: template.modelStrategy } : {}),
+    ...(template.kindModels ? { kindModels: template.kindModels } : {}),
+    ...(template.tierModels ? { tierModels: template.tierModels } : {}),
+    ...(template.skills ? { skills: template.skills } : {}),
+    ...(template.replaces ? { replaces: template.replaces } : {})
   }
 }

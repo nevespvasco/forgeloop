@@ -9,10 +9,12 @@ interface ComboboxProps {
   id?: string
   'aria-label'?: string
   disabled?: boolean
+  /** Models are being looked up: the chevron stays usable and shows a spinner-free busy state. */
+  loading?: boolean
 }
 
 /** Text input with a suggestion list. Any text is accepted; suggestions only help. */
-export function Combobox({ value, onChange, options, placeholder, id, disabled, ...aria }: ComboboxProps) {
+export function Combobox({ value, onChange, options, placeholder, id, disabled, loading, ...aria }: ComboboxProps) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const listId = useId()
@@ -95,7 +97,8 @@ export function Combobox({ value, onChange, options, placeholder, id, disabled, 
         className="input-group__action input-group__chevron"
         aria-label="Show suggestions"
         tabIndex={-1}
-        disabled={disabled || options.length === 0}
+        disabled={disabled || (options.length === 0 && !loading)}
+        aria-busy={loading || undefined}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => {
           if (open) setOpen(false)

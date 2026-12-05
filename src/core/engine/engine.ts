@@ -464,7 +464,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
         if (problem) throw new Stop('failed', problem)
         if (!host.devices) throw new Stop('failed', 'This build cannot run steps on an emulator or simulator.')
         if (step.device && deviceStepNeedsProject(step.device) && !factory.context.projectPath) {
-          throw new Stop('failed', 'This device step installs an app or runs tests, so it needs a project folder. Choose one on the Context tab.')
+          throw new Stop('failed', 'This device step installs an app or runs tests, so it needs a project folder. Choose one in Setup → Project.')
         }
         stepRun.prompt = describeDeviceStep(step.device as DeviceStepConfig).join('\n')
       }
@@ -742,7 +742,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   /** One shell command in the project folder. Output is `<captured output>\nexit code: N`. */
   const produceCommand = async (step: Step, stepRun: StepRun, command: string, ctx: Ctx): Promise<void> => {
     const cwd = factory.context.projectPath
-    if (!cwd) throw new Stop('failed', 'This command step needs a project folder. Choose one on the Context tab.')
+    if (!cwd) throw new Stop('failed', 'This command step needs a project folder. Choose one in Setup → Project.')
     const timeoutSec = step.timeoutSec ?? DEFAULT_COMMAND_TIMEOUT_SEC
     stepRun.output = ''
     stepRun.exitCode = undefined

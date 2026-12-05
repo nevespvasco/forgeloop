@@ -12,7 +12,7 @@ export async function prepareWorkspace(input: { factory: Factory; runId: string;
   const config = input.factory.workspace
   if (!config || config.mode === 'folder') return undefined
   const sourcePath = input.factory.context.projectPath
-  if (!sourcePath) throw new AppError('This factory works on its own branch, so it needs a project folder. Choose one on the Context tab.', 'config')
+  if (!sourcePath) throw new AppError('This factory works on its own branch, so it needs a project folder. Choose one in Setup → Project.', 'config')
   const status = await gitStatus(sourcePath)
   if (!status.isRepo) throw new AppError('This factory works on its own branch, but the project folder is not a git repository.', 'invalid')
 
@@ -24,7 +24,7 @@ export async function prepareWorkspace(input: { factory: Factory; runId: string;
     await gitCreateBranch(sourcePath, branch)
     return { mode: 'branch', sourcePath, path: sourcePath, branch, ...(base ? { base } : {}) }
   }
-  if (!config.worktreeRoot?.trim()) throw new AppError('This factory works in a worktree, so it needs a folder for it. Choose one on the Context tab.', 'config')
+  if (!config.worktreeRoot?.trim()) throw new AppError('This factory works in a worktree, so it needs a folder for it. Choose one in Setup → Project.', 'config')
   const made = await gitWorktreeAdd({ projectPath: sourcePath, root: config.worktreeRoot, branch, ...(base ? { base } : {}) })
   return { mode: 'worktree', sourcePath, path: made.path, branch: made.branch, ...(base ? { base } : {}) }
 }

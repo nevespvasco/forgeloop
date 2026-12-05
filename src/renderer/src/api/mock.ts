@@ -1,12 +1,15 @@
-import type { FactoryApi } from '@shared/api'
+import type { BulkRunResult, FactoryApi } from '@shared/api'
 import { DEFAULT_ASK_COMMANDS, SCHEMA_VERSION, WORKFLOW_FORMAT, newId, priceFor } from '@shared/domain-helpers'
-import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type KindModels, type ModelChoice, type ModelTier, type TierModels, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
+import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type Project, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type KindModels, type ModelChoice, type ModelTier, type TierModels, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
 import { contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { workItemKey } from '@shared/work'
+import { applyFactoryDefaults } from '@shared/factory-defaults-helpers'
+import { resolveFactory, toStoredFactory } from '@shared/project-helpers'
+import { touchRecentProject } from '@shared/recent-projects-helpers'
 import { ESTIMATE_SAMPLE, checkDailyLimits, estimateNextRun, plannedProviders, spendReport, type SpendForecast, type SpendReport } from '@shared/spend'
 import { apiUrlProblem } from '../lib/work'
 import { nextRunTime } from '../lib/schedule'
-import { flattenTree, MOCK_BINARY_FILES, MOCK_PROJECT_PATH, MOCK_TEMPLATES, mockFileContent, markIgnored, mockTree, pruneTree, seedFactories, seedMemory, seedProviders } from './mockData'
+import { flattenTree, MOCK_BINARY_FILES, MOCK_PROJECT_PATH, MOCK_TEMPLATES, mockFileContent, markIgnored, mockTree, pruneTree, seedFactories, seedMemory, seedProjects, seedProviders } from './mockData'
 import { createMockCi } from './mockCi'
 import { MockRunEngine } from './mockRunner'
 import { detailFrom, MOCK_NOTION_DATABASE_ID, MOCK_NOTION_PARENT_ID, seedWork, syntheticSeed } from './mockWork'
@@ -27,7 +30,7 @@ import { createMockUpdates, mockUpdateScenario } from './mockUpdates'
  *  - links pasted on the Work page work for any repository: unknown items get a generic description
  *  - a token starting with `ghp_` is treated as a classic token (and gets the broad-scope warning on "Test connection")
  *  - daily limits (cost and tokens, all providers and per provider) count today's mock runs with the same code core uses;
- *    set one low in Settings → General or on a provider to see the Run tab warning, then the refusal
+ *    set one low in Settings → General or on a provider to see the Task tab warning, then the refusal
  *  - `?update=none|error|manual|unsupported` changes what "Check for updates" finds (default: a new version that downloads)
  *  - "Save into project" and "Import from project folder" use an in-memory `.factory/flows` folder with one valid and one broken file
  */
@@ -93,6 +96,8 @@ function reidentify(steps: readonly Step[]): Step[] {
 }
 
 /** `?fresh=1`: no factories, runs or memory, like a first launch, so empty states and onboarding can be looked at. */
+/** `?many=1`: a dozen projects with dozens of factories and a few hundred runs, to look at the tree and History at scale. */
+const manyStart = (): boolean => new URLSearchParams(window.location.search).get('many') === '1'
 const freshStart = (): boolean => new URLSearchParams(window.location.search).get('fresh') === '1'
 
 const sourceMode = (name: 'github' | 'notion'): string | null => new URLSearchParams(window.location.search).get(name)
@@ -112,12 +117,33 @@ export function createMockApi(): FactoryApi {
   const factories = new Map((fresh ? [] : seedFactories()).map((f) => [f.id, f]))
   /** Templates the user saved from a factory (the real app keeps one file each). */
   const customTemplates = new Map<string, FactoryTemplate>()
+  const projects = new Map<string, Project>((fresh ? [] : seedProjects()).map((p) => [p.id, p]))
+  const many = !fresh && manyStart()
+  if (many) {
+    const base = seedFactories()[1]
+    const names = ['Atlas', 'Beacon', 'Cobalt', 'Delta', 'Ember', 'Fjord', 'Granite', 'Harbor', 'Iris', 'Juniper', 'Kestrel', 'Lumen']
+    const jobs = ['Bug triage', 'Release notes', 'PR review', 'Refactor module', 'Write tests', 'Docs sweep', 'Dependency bump', 'Perf audit']
+    names.forEach((name, i) => {
+      const id = `prj_many_${i}`
+      const now = Date.now()
+      projects.set(id, { id, name, path: `/home/dev/projects/${name.toLowerCase()}`, context: { include: [], exclude: [], maxBytes: 60_000, includeTree: true }, templateIds: [], createdAt: now - i * 86_400_000, updatedAt: now })
+      jobs.slice(0, 3 + (i % 6)).forEach((job, j) => {
+        const fid = `fac_many_${i}_${j}`
+        factories.set(fid, { ...(base as Factory), id: fid, name: `${name}: ${job}`, projectId: id, projectOverrides: [], pinned: false, createdAt: now - j * 3_600_000, updatedAt: now - (i * 10 + j) * 3_600_000 })
+      })
+    })
+  }
   const providers = new Map<string, ProviderView>(seedProviders().map((p) => [p.id, p]))
   const memory = new Map<string, MemoryEntry>((fresh ? [] : seedMemory()).map((m) => [m.id, m]))
   const githubOff = sourceMode('github') === 'off'
   const notionOff = sourceMode('notion') === 'off'
   let settings: Settings = SettingsSchema.parse({
     defaultProviderId: 'anthropic',
+    ...(fresh ? {} : { recentProjects: [
+      { path: MOCK_PROJECT_PATH, lastUsedAt: Date.now() - 3_600_000 },
+      { path: '/home/dev/projects/billing-service', lastUsedAt: Date.now() - 2 * 86_400_000 },
+      { path: '/home/dev/work/marketing-site', lastUsedAt: Date.now() - 9 * 86_400_000 }
+    ] }),
     integrations: {
       github: { enabled: !githubOff },
       notion: { enabled: !notionOff, databaseId: MOCK_NOTION_DATABASE_ID, parentPageId: MOCK_NOTION_PARENT_ID }
@@ -175,6 +201,26 @@ export function createMockApi(): FactoryApi {
     }
   })
 
+  // Archiving and cleaning up (ADR-0044). A run that is still active is never touched.
+  const bulkRuns = (ids: string[], act: (id: string) => boolean): BulkRunResult => {
+    let done = 0
+    let skipped = 0
+    for (const id of new Set(ids)) {
+      let ok = false
+      try {
+        ok = !engine.isActive(id) && act(id)
+      } catch {
+        ok = false
+      }
+      if (ok) done += 1
+      else skipped += 1
+    }
+    return { done, skipped }
+  }
+  const removeRuns = (ids: string[], mode: 'delete' | 'archive'): void => {
+    bulkRuns(ids, mode === 'delete' ? (id) => (engine.delete(id), true) : (id) => engine.setArchived(id, Date.now()))
+  }
+
   const listeners = new Set<(event: RunEvent) => void>()
   engine.onEvent((event) => listeners.forEach((l) => l(event)))
 
@@ -185,20 +231,35 @@ export function createMockApi(): FactoryApi {
   if (first && !fresh) engine.start(first, 'Add rate limiting to the public API', { fast: { startedAt: Date.now() - 5 * 3_600_000 } })
   if (second && !fresh) engine.start(second, 'Orders endpoint fails with 500 when the cart is empty. This is a failure we see weekly.', { fast: { startedAt: Date.now() - 26 * 3_600_000 } })
   if (third && !fresh) engine.start(third, third.schedule?.input ?? 'Summarise merged pull requests', { trigger: 'schedule', fast: { startedAt: Date.now() - 15 * 3_600_000 } })
+  if (many) {
+    const mine = [...factories.values()].filter((f) => f.id.startsWith('fac_many_'))
+    for (let n = 0; n < 240; n++) {
+      const f = mine[n % mine.length]
+      if (f) engine.start(f, `Dummy task ${n + 1} for ${f.name}`, { fast: { startedAt: Date.now() - n * 47 * 60_000 } })
+    }
+  }
+  // An older run the user already archived, so the Archived view is not empty in `dev:ui`.
+  if (first && !fresh) engine.setArchived(engine.start(first, 'Draft the release notes for 0.8', { fast: { startedAt: Date.now() - 9 * 86_400_000 } }), Date.now() - 8 * 86_400_000)
+
+  // A factory in a saved project uses its folder and settings live (ADR-0046); none of them are stored on the factory.
+  const effective = (factory: Factory): Factory => (factory.projectId ? resolveFactory(factory, projects.get(factory.projectId)) : factory)
 
   const requireFactory = (id: string): Factory => {
     const factory = factories.get(id)
     if (!factory) throw new Error('Factory not found')
-    return factory
+    return effective(factory)
   }
 
   const store = (factory: Factory): Factory => {
-    const stored = { ...clone(factory), updatedAt: Date.now() }
+    if (!factory.projectId || !projects.has(factory.projectId)) throw new Error('Choose a project for this factory.')
+    const existing = factories.get(factory.id)
+    if (existing?.projectId && existing.projectId !== factory.projectId) throw new Error('A factory stays in its project. Copy it to use it in another one.')
+    const stored = toStoredFactory({ ...clone(factory), updatedAt: Date.now() })
     factories.set(stored.id, stored)
-    return clone(stored)
+    return clone(effective(stored))
   }
 
-  const importFactory = (json: string): Factory => {
+  const importFactory = (json: string, projectId: string): Factory => {
     let raw: unknown
     try {
       raw = JSON.parse(json)
@@ -220,6 +281,7 @@ export function createMockApi(): FactoryApi {
       ...(schedule ? { schedule: { ...schedule, enabled: false } } : {}),
       id: newId('factory'),
       context,
+      projectId,
       createdAt: now,
       updatedAt: now,
       pinned: false
@@ -436,7 +498,8 @@ export function createMockApi(): FactoryApi {
     startFix: (ref, report, chosen) => {
       // The watch's own choice wins; the old app-wide choice stays readable as a last fallback (ADR-0039).
       const factoryId = chosen ?? settings.integrations.github.ci?.factoryId
-      const factory = (factoryId ? factories.get(factoryId) : undefined) ?? [...factories.values()].find((f) => f.templateId === 'ci-fix')
+      const picked = (factoryId ? factories.get(factoryId) : undefined) ?? [...factories.values()].find((f) => f.templateId === 'ci-fix')
+      const factory = picked ? effective(picked) : undefined
       if (!factory) throw new Error('Choose the workflow that fixes failing checks (Settings → Integrations → GitHub) before using automatic fixing.')
       const origin = originFor({ source: 'github', repo: ref.repo, number: ref.number, kind: 'pr' })
       return engine.start(factory, report, { trigger: 'ci', origin, requestId: `ci-fix:${ref.repo.toLowerCase()}#${ref.number}:${Date.now().toString(16)}` })
@@ -468,51 +531,87 @@ export function createMockApi(): FactoryApi {
     },
 
     factories: {
-      list: () => latency([...factories.values()].map(clone)),
+      list: () => latency([...factories.values()].map((f) => clone(effective(f)))),
       get: (id) => latency(factories.has(id) ? clone(requireFactory(id)) : null),
       save: (factory) => {
         if (!factory.name.trim()) return Promise.reject(new Error('A factory needs a name.'))
-        return latency(store(factory), 120)
+        try {
+          return latency(store(factory), 120)
+        } catch (error) {
+          return Promise.reject(error)
+        }
       },
-      delete: (id) => {
+      delete: (id, options) => {
         requireFactory(id)
+        const mine = engine.summaries().filter((r) => r.factoryId === id)
+        if (mine.some((r) => engine.isActive(r.id))) return Promise.reject(new Error('Cancel the running runs of this factory first.'))
+        removeRuns(mine.map((r) => r.id), options?.runs ?? 'archive')
         factories.delete(id)
         return latency(undefined)
       },
-      duplicate: (id) => {
-        const source = requireFactory(id)
-        const now = Date.now()
-        return latency(store({ ...clone(source), id: newId('factory'), name: `${source.name} (copy)`, steps: reidentify(source.steps), pinned: false, createdAt: now, updatedAt: now }))
+      archive: (id, archived) => {
+        const source = factories.get(id)
+        if (!source) return Promise.reject(new Error('Factory not found'))
+        const next: Factory = { ...source, updatedAt: Date.now() }
+        if (archived) next.archivedAt = Date.now()
+        else delete next.archivedAt
+        factories.set(id, next)
+        return latency(clone(effective(next)))
       },
-      createFromTemplate: (templateId, name) => {
-        const template = MOCK_TEMPLATES.find((t) => t.id === templateId) ?? customTemplates.get(templateId)
-        if (!template) return Promise.reject(new Error('Template not found'))
+      duplicate: (id, projectId) => {
+        const source = factories.get(id)
+        if (!source) return Promise.reject(new Error('Factory not found'))
+        const target = projectId ?? source.projectId
+        if (!target || !projects.has(target)) return Promise.reject(new Error('Choose a project for this factory.'))
         const now = Date.now()
-        return latency(
-          store({
-            id: newId('factory'),
-            name: name ?? template.name,
-            description: template.description,
-            templateId: template.id,
-            context: { include: [], exclude: [], maxBytes: 60_000, includeTree: true, ...template.context },
-            inputHint: template.inputHint,
-            steps: reidentify(template.steps),
-            createdAt: now,
-            updatedAt: now,
-            pinned: false
-          })
-        )
+        const copy: Factory = { ...clone(source), id: newId('factory'), name: `${source.name} (copy)`, steps: reidentify(source.steps), pinned: false, projectId: target, createdAt: now, updatedAt: now }
+        delete copy.archivedAt
+        return latency(store(copy))
+      },
+      createFromTemplate: (templateId, name, projectId) => {
+        const replacement = [...customTemplates.values()].find((t) => t.replaces === templateId)
+        const template = replacement ?? MOCK_TEMPLATES.find((t) => t.id === templateId) ?? customTemplates.get(templateId)
+        if (!template) return Promise.reject(new Error('Template not found'))
+        if (!projectId || !projects.has(projectId)) return Promise.reject(new Error('Choose a project for this factory.'))
+        const now = Date.now()
+        // The project decides the files and where a run works, so the app-wide defaults for those do not apply in it.
+        const all = settings.factoryDefaults
+        const defaults = all ? { ...all, context: undefined, workspace: undefined } : all
+        const made = applyFactoryDefaults({
+          projectId,
+          id: newId('factory'),
+          name: name ?? template.name,
+          description: template.description,
+          templateId: template.id,
+          context: { include: [], exclude: [], maxBytes: 60_000, includeTree: true, ...template.context },
+          inputHint: template.inputHint,
+          steps: reidentify(template.steps),
+          ...(template.skills ? { skills: [...template.skills] } : {}),
+          ...(template.modelStrategy ? { modelStrategy: template.modelStrategy } : {}),
+          ...(template.kindModels ? { kindModels: clone(template.kindModels) } : {}),
+          ...(template.tierModels ? { tierModels: clone(template.tierModels) } : {}),
+          createdAt: now,
+          updatedAt: now,
+          pinned: false
+        }, defaults)
+        return latency(store(made))
       },
       exportToFile: async (id) => {
         const factory = requireFactory(id)
         downloadText(`${factory.name.replace(/\W+/g, '-').toLowerCase()}.workflow.json`, await api.factories.exportToText(id))
         return `~/Downloads/${factory.name.replace(/\W+/g, '-').toLowerCase()}.workflow.json`
       },
-      importFromFile: async () => {
+      importFromFile: async (projectId) => {
         const text = await pickTextFile()
-        return text === null ? null : importFactory(text)
+        return text === null ? null : importFactory(text, projectId)
       },
-      importFromText: (json) => latency(importFactory(json)),
+      importFromText: (json, projectId) => {
+        try {
+          return latency(importFactory(json, projectId))
+        } catch (error) {
+          return Promise.reject(error)
+        }
+      },
       exportToText: (id) => {
         const { context, commandAccess: _access, unattendedCommandAccess: _unattended, ...rest } = requireFactory(id)
         const { projectPath: _omitted, ...safeContext } = context
@@ -530,7 +629,7 @@ export function createMockApi(): FactoryApi {
       },
       exportToProject: (id) => {
         const factory = requireFactory(id)
-        if (!factory.context.projectPath) return Promise.reject(new Error('This factory has no project folder yet. Choose one on the Context tab.'))
+        if (!factory.context.projectPath) return Promise.reject(new Error('This factory has no project folder yet. Choose a project for it first.'))
         const file = `${MOCK_FLOW_DIR}/${factory.name.replace(/\W+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'factory'}.flow.json`
         const created = !projectFlows.has(file)
         return api.factories.exportToText(id).then((json) => {
@@ -550,10 +649,12 @@ export function createMockApi(): FactoryApi {
         ]
         return latency(rows.filter((r, i) => rows.findIndex((o) => o.file === r.file) === i).sort((a, b) => a.file.localeCompare(b.file)), 220)
       },
-      importFromProject: (_projectPath, file) => {
+      importFromProject: (projectPath, file) => {
+        const project = [...projects.values()].find((p) => p.path === projectPath)
+        if (!project) return Promise.reject(new Error('Choose a project for this factory.'))
         if (file === BROKEN_FLOW.file) return Promise.reject(new Error(`${file}: ${BROKEN_FLOW.error}`))
         const saved = projectFlows.get(file)
-        if (saved) return latency(importFactory(saved), 200)
+        if (saved) return latency(importFactory(saved, project.id), 200)
         if (file !== `${MOCK_FLOW_DIR}/release-checklist.flow.json`) return Promise.reject(new Error(`${file} was not found in the project folder.`))
         const now = Date.now()
         const factory = FactorySchema.parse({
@@ -564,12 +665,66 @@ export function createMockApi(): FactoryApi {
           createdAt: now,
           updatedAt: now
         })
-        return latency(importFactory(JSON.stringify({ format: WORKFLOW_FORMAT, schemaVersion: SCHEMA_VERSION, exportedAt: now, factory })), 200)
+        return latency(importFactory(JSON.stringify({ format: WORKFLOW_FORMAT, schemaVersion: SCHEMA_VERSION, exportedAt: now, factory }), project.id), 200)
       }
     },
 
+    projects: {
+      list: () => latency([...projects.values()].map(clone).sort((a, b) => a.name.localeCompare(b.name))),
+      get: (id) => latency(projects.has(id) ? clone(projects.get(id) as Project) : null),
+      save: (project) => {
+        if (!project.name.trim()) return Promise.reject(new Error('A project needs a name.'))
+        if (!project.path.startsWith('/')) return Promise.reject(new Error('A project needs the full path of its folder.'))
+        const existing = projects.get(project.id)
+        const saved: Project = { ...clone(project), createdAt: existing?.createdAt ?? project.createdAt, updatedAt: Date.now() }
+        projects.set(saved.id, saved)
+        if (saved.path !== existing?.path) settings = { ...settings, recentProjects: touchRecentProject(settings.recentProjects, saved.path, Date.now()) }
+        return latency(clone(saved))
+      },
+      delete: (id, options) => {
+        const inside = [...factories.values()].filter((f) => f.projectId === id)
+        const mine = engine.summaries().filter((r) => r.projectId === id || inside.some((f) => f.id === r.factoryId))
+        if (mine.some((r) => engine.isActive(r.id))) return Promise.reject(new Error('Cancel the running runs of this project first.'))
+        removeRuns(mine.map((r) => r.id), options?.runs ?? 'archive')
+        for (const f of inside) factories.delete(f.id)
+        projects.delete(id)
+        return latency(undefined)
+      },
+      archive: (id, archived) => {
+        const project = projects.get(id)
+        if (!project) return Promise.reject(new Error('Project not found.'))
+        for (const [fid, f] of factories) {
+          if (f.projectId !== id) continue
+          const next: Factory = { ...f, updatedAt: Date.now() }
+          if (archived) next.archivedAt = Date.now()
+          else delete next.archivedAt
+          factories.set(fid, next)
+        }
+        const next: Project = { ...project, updatedAt: Date.now() }
+        if (archived) next.archivedAt = Date.now()
+        else delete next.archivedAt
+        projects.set(id, next)
+        return latency(clone(next))
+      },
+      createFromFolder: (path, name) => {
+        if (!path.startsWith('/')) return Promise.reject(new Error('A project needs the full path of its folder.'))
+        const existing = [...projects.values()].find((p) => p.path === path)
+        if (existing) return latency(clone(existing))
+        const now = Date.now()
+        const created: Project = { id: newId('project'), name: name?.trim() || path.split('/').filter(Boolean).pop() || path, path, context: { include: [], exclude: [], maxBytes: 60_000, includeTree: true }, templateIds: [], createdAt: now, updatedAt: now }
+        projects.set(created.id, created)
+        settings = { ...settings, recentProjects: touchRecentProject(settings.recentProjects, path, now) }
+        return latency(clone(created))
+      },
+      factoriesUsing: (id) => latency([...factories.values()].filter((f) => f.projectId === id).map((f) => clone(effective(f))))
+    },
+
     templates: {
-      list: () => latency(clone([...MOCK_TEMPLATES, ...[...customTemplates.values()].reverse()])),
+      list: () => {
+        const mine = [...customTemplates.values()].reverse()
+        const replaced = new Set(mine.map((t) => t.replaces).filter((id): id is string => !!id))
+        return latency(clone([...MOCK_TEMPLATES.filter((t) => !replaced.has(t.id)), ...mine]))
+      },
       saveFromFactory: (factoryId, details) => {
         const source = requireFactory(factoryId)
         const { projectPath: _projectPath, ...context } = source.context
@@ -597,6 +752,38 @@ export function createMockApi(): FactoryApi {
       },
       delete: (id) => {
         customTemplates.delete(id)
+        return latency(undefined)
+      },
+      saveFromShape: (shape, target, details) => {
+        const { projectPath: _projectPath, ...context } = shape.context
+        const make = (id: string, extra: Partial<FactoryTemplate> = {}): FactoryTemplate => ({
+          id,
+          name: details?.name?.trim() || shape.name,
+          description: details?.description ?? shape.description,
+          category: details?.category ?? 'build',
+          custom: true,
+          outline: shape.steps.filter((s) => !s.disabled).map((s) => s.title),
+          inputHint: shape.inputHint,
+          steps: clone(shape.steps),
+          context,
+          ...(shape.skills ? { skills: [...shape.skills] } : {}),
+          ...(shape.modelStrategy ? { modelStrategy: shape.modelStrategy } : {}),
+          ...(shape.kindModels ? { kindModels: clone(shape.kindModels) } : {}),
+          ...(shape.tierModels ? { tierModels: clone(shape.tierModels) } : {}),
+          ...extra
+        })
+        let saved: FactoryTemplate
+        if (target.mode === 'copy') saved = make(newId('tpl'))
+        else if (customTemplates.has(target.id)) saved = make(target.id, customTemplates.get(target.id)?.replaces ? { replaces: customTemplates.get(target.id)?.replaces as string } : {})
+        else if (MOCK_TEMPLATES.some((t) => t.id === target.id)) {
+          const earlier = [...customTemplates.values()].find((t) => t.replaces === target.id)
+          saved = make(earlier?.id ?? newId('tpl'), { replaces: target.id })
+        } else return Promise.reject(new Error('Template not found.'))
+        customTemplates.set(saved.id, saved)
+        return latency(clone(saved))
+      },
+      restoreShipped: (shippedId) => {
+        for (const [id, t] of customTemplates) if (t.replaces === shippedId) customTemplates.delete(id)
         return latency(undefined)
       }
     },
@@ -638,12 +825,24 @@ export function createMockApi(): FactoryApi {
           return latency({ ok: false, message: `No API key is stored for ${provider.name}. Add one above and try again.` }, 500)
         }
         return latency({ ok: true, message: `Reached ${provider.baseUrl ?? 'the API'} with ${model || provider.defaultModel || 'the default model'}.`, sample: 'Pong.', latencyMs: 640 }, 900)
+      },
+      listModels: (id) => {
+        const provider = viewProvider(id)
+        const stored = [...provider.models]
+        if (provider.kind === 'cli') return latency({ ok: true, models: stored, source: 'stored' as const })
+        if (provider.requiresKey && !provider.hasSecret) {
+          return latency({ ok: false, models: stored, source: 'stored' as const, message: 'Add an API key to detect models.' })
+        }
+        // Stands in for a local server: what a machine with Ollama would report.
+        const found = provider.id === 'ollama' ? ['llama3.2:3b', 'qwen2.5-coder:7b', 'mistral:latest'] : stored
+        return latency({ ok: true, models: found, source: 'remote' as const }, 400)
       }
     },
 
     runs: {
       start: async ({ factoryId, input, providerId, model, origin, requestId }) => {
         const factory = requireFactory(factoryId)
+        if (factory.archivedAt) throw new Error('Restore this factory before running it.')
         if (!input.trim()) throw new Error('The task is empty.')
         if (requestId !== undefined && !/^[\w.:#/@-]{1,100}$/.test(requestId)) throw new Error('The request id may only contain letters, digits and . _ : # / @ - (max 100 characters).')
         const earlier = requestId ? engine.summaries().find((r) => r.requestId === requestId) : undefined
@@ -667,8 +866,11 @@ export function createMockApi(): FactoryApi {
       },
       list: (filter = {}) => {
         const needle = filter.query?.trim().toLowerCase()
+        const archived = filter.archived ?? 'hide'
         const rows = engine
           .summaries()
+          .filter((r) => archived === 'include' || (archived === 'only') === !!r.archivedAt)
+          .filter((r) => !filter.projectId || r.projectId === filter.projectId)
           .filter((r) => !filter.factoryId || r.factoryId === filter.factoryId)
           .filter((r) => !filter.status || r.status === filter.status)
           .filter((r) => !needle || `${r.input} ${r.factoryName}`.toLowerCase().includes(needle))
@@ -680,6 +882,8 @@ export function createMockApi(): FactoryApi {
         engine.delete(runId)
         return latency(undefined)
       },
+      archive: (runIds, archived) => latency(bulkRuns(runIds, (id) => engine.setArchived(id, archived ? Date.now() : undefined))),
+      deleteMany: (runIds) => latency(bulkRuns(runIds, (id) => (engine.delete(id), true))),
       active: () => latency(engine.summaries().filter((r) => r.status === 'running' || r.status === 'awaiting-approval')),
       rerun: (runId) => {
         const run = engine.get(runId)
@@ -753,6 +957,21 @@ export function createMockApi(): FactoryApi {
           { id: newId('step'), title: 'Write tests', kind: 'test', prompt: 'Write tests for the change.\n\n{{steps.generate.output}}', system: '', gate: 'none', remember: false, disabled: false, tier: 'balanced', tierReason: 'Tests for code that is already written.' }
         ]
         return latency(steps, 1100)
+      },
+      proposeSetup: async ({ task }) => {
+        // A stand-in for the model: the steps of the breakdown, a title from the first line, and a skill whose name appears in the task.
+        const first = task.trim().split('\n')[0] ?? ''
+        const steps = await api.planner.breakdown({ goal: task })
+        const listing = await api.skills.list({})
+        const words = task.toLowerCase()
+        const skills = listing.skills.filter((s) => words.includes(s.name.toLowerCase().split(/[-_ ]/)[0] ?? '')).map((s) => s.name).slice(0, 2)
+        return {
+          name: first.length > 0 ? first.slice(0, 60) : undefined,
+          description: first.length > 0 ? `Works on: ${first.slice(0, 120)}` : undefined,
+          modelStrategy: task.trim().length > 120 ? 'by-kind' : 'single',
+          steps,
+          skills
+        }
       },
       suggestTiers: ({ steps }) => {
         // A stand-in for the model: the kind's usual tier, made cheaper for mechanical prompts and after a strong plan.

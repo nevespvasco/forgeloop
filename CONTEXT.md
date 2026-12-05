@@ -18,7 +18,8 @@ running steps in isolated git worktrees, Windows.
 
 | Term | Meaning |
 | --- | --- |
-| **Factory** | A saved, reusable workflow: default provider/model, project context settings, an ordered list of steps, optional budget and schedule. Stored one file per factory. |
+| **Factory** | A saved, reusable workflow: the task it is for, default provider/model, project context settings, an ordered list of steps, optional budget and schedule. Belongs to exactly one **Project**, chosen when it is created and never changed (copy it to use it elsewhere). Stored one file per factory. |
+| **Project** | A saved folder with the settings that belong to it: the files the model sees, where a run works, and the templates suggested for it. Every factory in it uses them live; they are edited only on the project, never on a factory. Stored one file per project; machine-specific, never exported. |
 | **Step** | One unit of work in a factory. Kinds: `plan`, `generate`, `review`, `refine`, `test`, `document`, `custom` (all model calls, differing only in default prompt and badge), `command` (shell), `device` (emulator or simulator actions), `pull-request`, `loop`, `parallel`. |
 | **Model step** | A step whose output comes from a provider. Has a prompt template, optional system prompt, optional provider/model override. |
 | **Command step** | A step that runs a literal shell command in the project folder. Never templated. Output ends with `exit code: N`. |
@@ -48,7 +49,7 @@ running steps in isolated git worktrees, Windows.
 | **Artifact** | A file the model proposed in a fenced code block that names its path; applied to the project only after confirmation. |
 | **Skill** | A folder with a `SKILL.md` (and optional text references) whose text a model step inlines into its system prompt. Untrusted instructions: never executed, used only after its content hash is trusted. Sources: project, your own (`~/.claude/skills`, off by default), imported (pinned to a GitHub commit). |
 | **Skill trust** | The user's decision that one exact skill content (sha256 over everything inlined) may be used without asking. Any change, and every import, resets it. |
-| **Template** | A shipped blueprint a factory is created from (feature, refactor, debug, review, tests, docs, PR, test-and-fix, parallel review). |
+| **Template** | A blueprint a factory is created from, shipped or your own, and editable either way: updating a shipped one saves your copy, which replaces it until restored (feature, refactor, debug, review, tests, docs, PR, test-and-fix, parallel review). |
 | **Custom template** | A template the user saved from one of their factories (`templates/<id>.json`). Keeps steps, prompts and context settings; never the project folder, trust, schedule, budget or pin. Editable and deletable, unlike shipped ones. |
 | **Planner / breakdown** | A model call that turns a goal into proposed steps; command steps are never proposed. |
 | **Budget** | Optional `maxCostUsd` / `maxTokens` per factory; exceeding it fails the run. |
@@ -61,6 +62,7 @@ running steps in isolated git worktrees, Windows.
 | **Publish** | Sending a step's output to GitHub (comment) or Notion (new page / append). Preview → digest → send; the body is re-derived from the stored run; recorded as `integration.published`. |
 | **Request id** | Optional idempotency key on starting a run; the same key returns the same run. |
 | **Daily budget** | `dailyBudgetUsd`: new runs are refused once today's estimated cost reaches it. |
+| **Archived** | A project, factory or run the user set aside with `archivedAt`: hidden from the sidebar and the default History list, never scheduled, and not deleted. A factory or project can be deleted with its runs kept, archived. Reached from Archived in the sidebar and from History. |
 | **Project workflow file** | `.factory/flows/<name>.flow.json`, a factory saved into its project; stable output, imported untrusted. |
 | **Watch** | A pull request the user follows. The app polls its checks while it is open; stored in `ci-watches.json` with the SHAs it already handled. |
 | **Fix run** | A run started for a failing commit of a watched pull request (trigger `ci`, `requestId = ci-fix:…:<sha>`). It only proposes; applying, committing and pushing are separate confirmed actions. |

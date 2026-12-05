@@ -13,7 +13,7 @@ import { createAppServices, type AppServices, type Host } from '../src/core/app-
 import { exportFactory, importFactory } from '../src/core/portability'
 import { suggestSkills, SECURITY_KEYWORDS, type SkillImportPreview, type SkillImportResult } from '../src/shared/skills'
 import { TEMPLATES } from '../src/core/templates'
-import { tempDir } from './helpers'
+import { tempDir, testProject } from './helpers'
 
 const servers: Server[] = []
 
@@ -104,11 +104,12 @@ async function useModel(api: AppServices, url: string) {
 }
 
 async function factoryWith(api: AppServices, project: string, steps: unknown[], extra: Partial<Factory> = {}): Promise<Factory> {
-  const base = await api.factories.createFromTemplate('pr-description', 'skills')
+  const projectId = await testProject(api, project)
+  await api.projects.save({ ...(await api.projects.get(projectId))!, context: { include: [], exclude: [], maxBytes: 60_000, includeTree: false } })
+  const base = await api.factories.createFromTemplate('pr-description', 'skills', projectId)
   return api.factories.save({
     ...base,
     providerId: 'ollama',
-    context: { ...base.context, projectPath: project, include: [], includeTree: false },
     steps: steps.map((s) => StepSchema.parse(s)),
     ...extra
   })

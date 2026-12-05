@@ -502,7 +502,7 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
               <div className="form-row">
                 <Field
                   label="Difficulty"
-                  hint={step.tierReason ?? 'Picks the model through the tier mapping (Design tab → Model strategy, or Settings → Models).'}
+                  hint={step.tierReason ?? 'Picks the model through the tier mapping (Task tab → Model strategy, or Settings → Models).'}
                 >
                   {(id) => (
                     <Select
@@ -555,7 +555,7 @@ function StepCard({ step, index, count, rootSteps, projectPath, expanded, onTogg
                   <Segmented label="Approval gate" value={step.gate} options={GATE_OPTIONS} onChange={(gate) => onChange({ ...step, gate })} />
                   <p className="field__hint">
                     {step.gate === 'none'
-                      ? 'The command still asks for approval before it runs, unless this factory trusts commands (Design tab → Safety and budget).'
+                      ? 'The command still asks for approval before it runs, unless this factory trusts commands (Safety and budget tab).'
                       : GATE_HINT[step.gate]}
                   </p>
                 </div>
@@ -733,7 +733,7 @@ function PullRequestFields({ step, projectPath, titleIssues, bodyIssues, onChang
           <Icon name="alert" size={16} />
           <div className="callout__body">
             <div className="callout__title">This step needs a project folder</div>
-            It commits and pushes from the project folder. Choose one on the Context tab, otherwise this step cannot run.
+            It commits and pushes from the project folder. Set it on the project, otherwise this step cannot run.
           </div>
         </div>
       ) : null}
@@ -793,7 +793,7 @@ function CommandFields({ step, projectPath, issue, onChange }: { step: Step; pro
           <Icon name="alert" size={16} />
           <div className="callout__body">
             <div className="callout__title">This step needs a project folder</div>
-            Commands run in the project folder. Choose one on the Context tab, otherwise this step cannot run.
+            Commands run in the project folder. Set it on the project, otherwise this step cannot run.
           </div>
         </div>
       ) : null}

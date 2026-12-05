@@ -1,19 +1,24 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Factory, FactoryTemplate, Step } from '@shared/domain'
 import { SKILL_SOURCE_LABEL, suggestSkills } from '@shared/skills-helpers'
+import { projectTemplatesFirst, projectsForTemplate } from '@shared/project-helpers'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { Menu } from '@/components/Menu'
+import { Field, Select } from '@/components/Fields'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
 import { SkeletonCards } from '@/components/Skeleton'
 import { openFactory } from '@/features/factories/newFactory'
+import { askFactoryIdentity } from '@/state/identity'
 import { useSkillListing } from '@/features/skills/useSkillListing'
 import { navigate } from '@/lib/router'
 import { errorMessage } from '@/lib/errors'
 import { pluralize } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
 import { countAllSteps } from '@/lib/steps'
+import { useCatalog } from '@/state/catalog'
+import { useTree } from '@/state/tree'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 import { CATEGORY_LABEL, CATEGORY_ORDER } from './categories'
@@ -74,7 +79,9 @@ function SkillHint({ hint, selected, onSelect }: { hint: NonNullable<FactoryTemp
   )
 }
 
-function TemplateCard({ template, onChanged }: { template: FactoryTemplate; onChanged(): void }) {
+function TemplateCard({ template, projectId, onChanged }: { template: FactoryTemplate; projectId: string; onChanged(): void }) {
+  const projects = useCatalog((s) => s.projects.data)
+  const suggestedFor = projectsForTemplate(projects, template.id)
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState(false)
   const [wantSkill, setWantSkill] = useState(false)
@@ -83,13 +90,37 @@ function TemplateCard({ template, onChanged }: { template: FactoryTemplate; onCh
   const use = async (): Promise<void> => {
     setBusy(true)
     try {
-      let factory: Factory = await api.factories.createFromTemplate(template.id)
+      // The name and description are asked now, when the factory is created (ADR-0046).
+      const identity = await askFactoryIdentity({ name: template.name, description: template.description })
+      if (!identity) {
+        setBusy(false)
+        return
+      }
+      let factory: Factory = await api.factories.createFromTemplate(template.id, identity.name, projectId)
+      if (identity.description !== factory.description) factory = await api.factories.save({ ...factory, description: identity.description })
       if (hint && wantSkill && skill) factory = await api.factories.save({ ...factory, steps: withSkill(factory.steps, hint.stepIds, skill) })
       toast.success('Factory created', factory.name)
-      openFactory(factory)
+      // The project settles the folder, so the next thing to do is write the task.
+      openFactory(factory, 'task')
     } catch (error) {
       toast.error('Could not create the factory', errorMessage(error))
       setBusy(false)
+    }
+  }
+  const restore = async (): Promise<void> => {
+    const ok = await confirm({
+      title: `Restore the original “${template.name}”?`,
+      message: 'Your edited version is deleted and the built-in template comes back. Factories already made from it are not affected.',
+      confirmLabel: 'Restore original',
+      danger: true
+    })
+    if (!ok || !template.replaces) return
+    try {
+      await api.templates.restoreShipped(template.replaces)
+      toast.success('Original restored', template.name)
+      onChanged()
+    } catch (error) {
+      toast.error('Could not restore the original', errorMessage(error))
     }
   }
   const remove = async (): Promise<void> => {
@@ -112,20 +143,22 @@ function TemplateCard({ template, onChanged }: { template: FactoryTemplate; onCh
     <li className="card template-card">
       <div className="template-card__head">
         <h3 className="template-card__title">{template.name}</h3>
-        {template.custom ? (
-          <Menu
-            iconOnly
-            size="sm"
-            align="end"
-            label={`Actions for template ${template.name}`}
-            items={[
-              { id: 'edit', label: 'Edit details…', icon: 'edit', onSelect: () => setEditing(true) },
-              { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void remove() }
-            ]}
-          />
-        ) : null}
+        <Menu
+          iconOnly
+          size="sm"
+          align="end"
+          label={`Actions for template ${template.name}`}
+          items={[
+            { id: 'edit', label: 'Edit template…', icon: 'edit', onSelect: () => navigate({ page: 'templates', id: template.id }) },
+            ...(template.custom ? [{ id: 'details', label: 'Rename or recategorise…', icon: 'edit' as const, onSelect: () => setEditing(true) }] : []),
+            ...(template.replaces ? [{ id: 'restore', label: 'Restore original', icon: 'refresh' as const, separated: true, onSelect: () => void restore() }] : []),
+            ...(template.custom ? [{ id: 'delete', label: 'Delete…', icon: 'trash' as const, danger: true, separated: true, onSelect: () => void remove() }] : [])
+          ]}
+        />
       </div>
       <p className="template-card__description">{template.description || <span className="faint">No description</span>}</p>
+      {template.replaces ? <p className="faint">Your edited version of a built-in template</p> : null}
+      {suggestedFor.length > 0 ? <p className="faint template-card__projects">Suggested for {suggestedFor.map((p) => p.name).join(', ')}</p> : null}
       {template.custom ? (
         <TemplateDetailsDialog
           open={editing}
@@ -155,7 +188,7 @@ function TemplateCard({ template, onChanged }: { template: FactoryTemplate; onCh
       <div className="template-card__footer">
         <span className="faint">{pluralize(countAllSteps(template.steps), 'step')}</span>
         <span className="spacer" />
-        <Button size="sm" loading={busy} data-nav-item onClick={() => void use()} aria-label={`Use template ${template.name}`}>
+        <Button size="sm" loading={busy} disabled={!projectId} data-nav-item onClick={() => void use()} aria-label={`Use template ${template.name}`}>
           Use template
         </Button>
       </div>
@@ -166,13 +199,41 @@ function TemplateCard({ template, onChanged }: { template: FactoryTemplate; onCh
 export function TemplatesPage() {
   useDocumentTitle('Templates · Forgeloop')
   const { data, error, loading, reload } = useAsync(() => api.templates.list(), [])
-  const mine = (data ?? []).filter((t) => t.custom)
-  const shipped = (data ?? []).filter((t) => !t.custom)
+  const allProjects = useCatalog((s) => s.projects.data)
+  const projects = useMemo(() => allProjects.filter((p) => p.archivedAt === undefined), [allProjects])
+  // From the sidebar's "New from template…" on a project: open with that project chosen.
+  const [projectId, setProjectId] = useState(() => {
+    const wanted = useTree.getState().templatesProjectId
+    if (wanted) useTree.getState().setTemplatesProject(null)
+    return wanted ?? projects[0]?.id ?? ''
+  })
+  const project = projects.find((p) => p.id === projectId)
+  // With a project chosen, its templates come first (in its own order) and are not repeated below.
+  const ordered = projectTemplatesFirst(data ?? [], project)
+  const forProject = project ? ordered.filter((t) => project.templateIds.includes(t.id)) : []
+  const rest = ordered.filter((t) => !forProject.includes(t))
+  const mine = rest.filter((t) => t.custom)
+  const shipped = rest.filter((t) => !t.custom)
 
   return (
     <div className="page">
       <PageHeader title="Templates" subtitle="Ready-made workflows. Using one creates your own editable copy." />
       <div className="page__inner">
+        {projects.length === 0 ? (
+          <p className="muted" role="status">Add a project first (Projects page): every factory belongs to one.</p>
+        ) : (
+          <div className="template-project">
+            <Field label="For project" hint="A factory made here belongs to the project and uses its folder and settings. The project's own templates come first; every template works in every project.">
+              {(id) => (
+                <Select id={id} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          </div>
+        )}
         {error ? (
           <ErrorState title="Could not load templates" message={error} onRetry={reload} />
         ) : loading && !data ? (
@@ -181,6 +242,18 @@ export function TemplatesPage() {
           <EmptyState icon="grid" title="No templates available" description="Build a factory from scratch instead." />
         ) : (
           <>
+            {project ? (
+              <section className="template-group" aria-labelledby="tpl-project">
+                <h2 id="tpl-project" className="section-title">For {project.name}</h2>
+                {forProject.length === 0 ? (
+                  <p className="muted">
+                    No templates are linked to this project yet. <a href={`#/projects/${encodeURIComponent(project.id)}`}>Choose some on the project</a>, or use any template below.
+                  </p>
+                ) : (
+                  <ul className="card-grid">{forProject.map((t) => <TemplateCard key={t.id} template={t} projectId={projectId} onChanged={reload} />)}</ul>
+                )}
+              </section>
+            ) : null}
             <section className="template-group" aria-labelledby="tpl-mine">
               <h2 id="tpl-mine" className="section-title">Your templates</h2>
               {mine.length === 0 ? (
@@ -188,7 +261,7 @@ export function TemplatesPage() {
                   Nothing saved yet. Open a factory&rsquo;s actions menu and choose <strong>Save as template…</strong> to reuse its steps later.
                 </p>
               ) : (
-                <ul className="card-grid">{mine.map((t) => <TemplateCard key={t.id} template={t} onChanged={reload} />)}</ul>
+                <ul className="card-grid">{mine.map((t) => <TemplateCard key={t.id} template={t} projectId={projectId} onChanged={reload} />)}</ul>
               )}
             </section>
             {CATEGORY_ORDER.map((category) => {
@@ -197,7 +270,7 @@ export function TemplatesPage() {
               return (
                 <section key={category} className="template-group" aria-labelledby={`tpl-${category}`}>
                   <h2 id={`tpl-${category}`} className="section-title">{CATEGORY_LABEL[category]}</h2>
-                  <ul className="card-grid">{items.map((t) => <TemplateCard key={t.id} template={t} onChanged={reload} />)}</ul>
+                  <ul className="card-grid">{items.map((t) => <TemplateCard key={t.id} template={t} projectId={projectId} onChanged={reload} />)}</ul>
                 </section>
               )
             })}

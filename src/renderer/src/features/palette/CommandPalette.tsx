@@ -16,7 +16,8 @@ export function CommandPalette() {
   const open = useUi((s) => s.paletteOpen)
   const mode = useUi((s) => s.paletteMode)
   const close = useUi((s) => s.closePalette)
-  const factories = useCatalog((s) => s.factories.data)
+  const allFactories = useCatalog((s) => s.factories.data)
+  const factories = useMemo(() => allFactories.filter((f) => f.archivedAt === undefined), [allFactories])
   const staticCommands = useStaticCommands()
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
@@ -61,7 +62,7 @@ export function CommandPalette() {
             group: 'Factories',
             icon: 'play',
             detail: f.description,
-            run: () => navigate({ page: 'factory', id: f.id, tab: 'run' })
+            run: () => navigate({ page: 'factory', id: f.id, tab: 'task' })
           }
         : {
             id: `open-${f.id}`,
@@ -70,7 +71,7 @@ export function CommandPalette() {
             icon: 'layers',
             detail: f.description,
             keywords: 'factory workflow',
-            run: () => navigate({ page: 'factory', id: f.id, tab: 'run' })
+            run: () => navigate({ page: 'factory', id: f.id, tab: 'task' })
           }
     )
     const pool = mode === 'run-factory' ? factoryItems : [...staticCommands, ...factoryItems, ...recentRuns]

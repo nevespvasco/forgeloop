@@ -19,6 +19,7 @@ import { errorMessage } from '@/lib/errors'
 import { describeSecretBackend, keyStoredLabel } from '@/lib/secretStorage'
 import { testFailureHint } from '@/lib/providerStatus'
 import { useAsync } from '@/lib/hooks'
+import { useModelOptions, type ModelOptions } from '@/lib/useModelOptions'
 import { CommandAccessEditor } from '../factories/CommandAccessEditor'
 import { useRuns } from '@/state/runs'
 import { FALLBACK_MODEL, parsePriceRows, rowsFromPricing, type PriceRow } from '@/lib/pricing'
@@ -136,7 +137,7 @@ function PricingTable({ rows, onChange, errors, models }: { rows: PriceRow[]; on
   )
 }
 
-function SecretSection({ provider }: { provider: ProviderView }) {
+function SecretSection({ provider, requiresKey, onRequiresKeyChange }: { provider: ProviderView; requiresKey: boolean; onRequiresKeyChange(value: boolean): void }) {
   const upsert = useCatalog((s) => s.upsertProvider)
   const defaultId = useCatalog((s) => s.settings.data?.defaultProviderId)
   const backendId = useCatalog((s) => s.appInfo?.secretBackend)
@@ -145,6 +146,7 @@ function SecretSection({ provider }: { provider: ProviderView }) {
   const [secret, setSecret] = useState('')
   const [busy, setBusy] = useState(false)
   const [check, setCheck] = useState<{ ok: boolean; message: string }>()
+  const [addAnyway, setAddAnyway] = useState(false)
 
   const run = async (task: () => Promise<ProviderView>, done: string): Promise<ProviderView | undefined> => {
     setBusy(true)
@@ -193,6 +195,8 @@ function SecretSection({ provider }: { provider: ProviderView }) {
   }
 
   const unavailable = backendId === 'unavailable'
+  // A server that needs no key does not lead with a key field and a "Save and test key" button.
+  const keyless = !requiresKey && !provider.hasSecret && !addAnyway
 
   return (
     <section className="provider-section" aria-labelledby="secret-heading">
@@ -201,10 +205,17 @@ function SecretSection({ provider }: { provider: ProviderView }) {
         className="provider-section__title"
         topic="API keys"
         tip={`${backend.where} A key is never written to settings files and never exported.`}
-        aside={provider.hasSecret ? <Badge tone={backendId === 'basic-text' ? 'warning' : 'success'} icon="lock">{keyStoredLabel(backendId)}</Badge> : <Badge tone={provider.requiresKey ? 'warning' : 'neutral'} icon="key">{provider.requiresKey ? 'No key stored' : 'No key (not required)'}</Badge>}
+        aside={provider.hasSecret ? <Badge tone={backendId === 'basic-text' ? 'warning' : 'success'} icon="lock">{keyStoredLabel(backendId)}</Badge> : <Badge tone={requiresKey ? 'warning' : 'neutral'} icon="key">{requiresKey ? 'No key stored' : 'No key needed'}</Badge>}
       >
         API key
       </SectionHeading>
+      <Switch checked={requiresKey} onChange={onRequiresKeyChange} label="This provider needs an API key" description="Turn off for local servers such as Ollama." showDescription />
+      {keyless ? (
+        <p className="provider-section__note">
+          No key needed, so there is nothing to store. <Button size="sm" variant="ghost" onClick={() => setAddAnyway(true)}>Add a key anyway</Button>
+        </p>
+      ) : (
+        <>
       {backend.tone !== 'success' ? (
         <div className={`callout callout--${backend.tone}`} role="alert">
           <Icon name="alert" size={16} />
@@ -244,12 +255,19 @@ function SecretSection({ provider }: { provider: ProviderView }) {
           </div>
         </div>
       ) : null}
+        </>
+      )}
     </section>
   )
 }
 
-function TestSection({ config, ensureSaved, unsaved }: { config: ProviderConfig; ensureSaved(): Promise<boolean>; unsaved?: boolean }) {
+function TestSection({ config, models, ensureSaved, unsaved }: { config: ProviderConfig; models: ModelOptions; ensureSaved(): Promise<boolean>; unsaved?: boolean }) {
   const [model, setModel] = useState(config.defaultModel)
+  // A provider with no default model (a local server, say) tests with the first model it reports.
+  const firstModel = models.options[0]
+  useEffect(() => {
+    if (firstModel) setModel((current) => current || firstModel)
+  }, [firstModel])
   const [testing, setTesting] = useState(false)
   const [result, setResult] = useState<ProviderTestResult>()
 
@@ -271,10 +289,12 @@ function TestSection({ config, ensureSaved, unsaved }: { config: ProviderConfig;
       <SectionHeading id="test-heading" className="provider-section__title" topic="the connection test" tip={`Sends a tiny prompt with the saved settings${config.kind === 'cli' ? ' after probing the command' : ''}.`}>Test connection</SectionHeading>
       <div className="row">
         <div className="provider-section__model">
-          <Combobox value={model} onChange={setModel} options={config.models} placeholder="Model (optional)" aria-label="Model to test" />
+          <Combobox value={model} onChange={setModel} options={models.options} loading={models.loading} placeholder="Model (optional)" aria-label="Model to test" />
         </div>
         <Button icon="zap" loading={testing} onClick={() => void test()}>{unsaved ? 'Save and test' : 'Test connection'}</Button>
       </div>
+      {models.loading ? <p className="field__hint" role="status">Detecting models…</p> : null}
+      {!models.loading && models.message && models.options.length === 0 ? <p className="field__hint">{models.message}</p> : null}
       {result ? (
         <div className={`callout ${result.ok ? 'callout--success' : 'callout--error'}`} role={result.ok ? 'status' : 'alert'}>
           <Icon name={result.ok ? 'checkCircle' : 'errorCircle'} size={16} />
@@ -301,7 +321,7 @@ function DailyLimitsSection({ draft, isNew, onChange }: { draft: ProviderConfig;
   const line: SpendLine = { ...(used ?? { costUsd: 0, tokens: 0, unpricedTokens: 0, runs: 0 }), scope: 'provider', providerId: draft.id, name: draft.name, limit: providerLimit(draft) }
   return (
     <section className="provider-section" aria-labelledby="provider-daily-heading">
-      <SectionHeading id="provider-daily-heading" className="provider-section__title" topic="this provider's daily limits" tip="Counted from local midnight for this provider alone. These come on top of the limits for all providers in Settings → General. A run that would call this provider is refused once one is reached. The token limit also works without prices, for example for a CLI on a subscription.">Daily limits</SectionHeading>
+      <SectionHeading id="provider-daily-heading" className="provider-section__title" topic="this provider's daily limits" tip="Counted from local midnight for this provider alone. These come on top of the limits for all providers in the overview at the top of Settings → Providers. A run that would call this provider is refused once one is reached. The token limit also works without prices, for example for a CLI on a subscription.">Daily limits</SectionHeading>
       <div className="form-row">
         <Field label="Daily budget (USD)" hint="Estimated cost today. Empty means no limit.">
           {(id) => (
@@ -325,6 +345,8 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
   const removeProvider = useCatalog((s) => s.removeProvider)
   const defaultId = useCatalog((s) => s.settings.data?.defaultProviderId)
   const [draft, setDraft] = useState<ProviderConfig>(() => toConfig(provider))
+  // The list can switch this provider on or off without remounting the editor: follow it, keep the other edits.
+  useEffect(() => setDraft((d) => (d.enabled === provider.enabled ? d : { ...d, enabled: provider.enabled })), [provider.enabled])
   const [modelsText, setModelsText] = useState(draft.models.join('\n'))
   const [priceRows, setPriceRows] = useState<PriceRow[]>(() => rowsFromPricing(draft.pricing))
   const priced = useMemo(() => parsePriceRows(priceRows), [priceRows])
@@ -346,6 +368,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
   }, [dirty, onDirtyChange])
   const isCli = draft.kind === 'cli'
   const view = provider as ProviderView
+  const discovered = useModelOptions(isNew ? undefined : view, !isNew)
   const priceProblems = priced.valid ? 0 : Math.max(1, Object.keys(priced.errors).length)
   const tabs: readonly TabItem<ProviderTab>[] = isCli
     ? [
@@ -440,7 +463,20 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
           <>
             <Field label="Name">{(id) => <input id={id} className="input" value={draft.name} onChange={(e) => set({ name: e.target.value })} />}</Field>
 
-            {!isNew && !isCli ? <SecretSection provider={view} /> : null}
+            {!isCli ? (
+              <Field label="Base URL" hint={draft.kind === 'anthropic-api' ? 'The address of the API, with no path (for example https://api.anthropic.com).' : 'Usually ends in /v1. A local server such as Ollama is http://localhost:11434/v1.'}>
+                {(id) => <input id={id} className="input input--mono" value={draft.baseUrl ?? ''} spellCheck={false} placeholder={draft.kind === 'anthropic-api' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'} onChange={(e) => set({ baseUrl: e.target.value })} />}
+              </Field>
+            ) : null}
+
+            {!isNew && !isCli ? (
+              <SecretSection provider={view} requiresKey={draft.requiresKey} onRequiresKeyChange={(requiresKey) => set({ requiresKey })} />
+            ) : null}
+            {isNew && !isCli ? (
+              <section className="provider-section" aria-label="API key">
+                <Switch checked={draft.requiresKey} onChange={(requiresKey) => set({ requiresKey })} label="This provider needs an API key" description="Turn off for local servers such as Ollama." showDescription />
+              </section>
+            ) : null}
 
             {isCli ? (
               <>
@@ -503,19 +539,12 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
                   </Field>
                 </div>
               </>
-            ) : (
-              <>
-                <Field label="Base URL" hint={draft.kind === 'anthropic-api' ? 'The address of the API, with no path (for example https://api.anthropic.com).' : 'Usually ends in /v1. A local server such as Ollama is http://localhost:11434/v1.'}>
-                  {(id) => <input id={id} className="input input--mono" value={draft.baseUrl ?? ''} spellCheck={false} placeholder={draft.kind === 'anthropic-api' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'} onChange={(e) => set({ baseUrl: e.target.value })} />}
-                </Field>
-                <Switch checked={draft.requiresKey} onChange={(requiresKey) => set({ requiresKey })} label="Requires an API key" description="Turn off for local servers such as Ollama." />
-              </>
-            )}
+            ) : null}
 
             {isNew ? (
               <p className="faint">Add the provider first, then you can {isCli ? '' : 'store a key and '}test the connection.</p>
             ) : (
-              <TestSection key={`${draft.id}-${draft.defaultModel}`} config={draft} ensureSaved={async () => (dirty ? save() : true)} unsaved={dirty} />
+              <TestSection key={`${draft.id}-${draft.defaultModel}`} config={draft} models={discovered} ensureSaved={async () => (dirty ? save() : true)} unsaved={dirty} />
             )}
           </>
         ) : null}
@@ -523,8 +552,19 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
         {tab === 'models' ? (
           <>
             <Field label="Default model">
-              {(id) => <Combobox id={id} value={draft.defaultModel} options={draft.models} placeholder={draft.kind === 'anthropic-api' ? 'e.g. claude-sonnet-5-5' : 'e.g. gpt-5'} onChange={(defaultModel) => set({ defaultModel })} />}
+              {(id) => <Combobox id={id} value={draft.defaultModel} options={discovered.options.length ? discovered.options : draft.models} loading={discovered.loading} placeholder={draft.kind === 'anthropic-api' ? 'e.g. claude-sonnet-5-5' : 'e.g. gpt-5'} onChange={(defaultModel) => set({ defaultModel })} />}
             </Field>
+            {!isCli && !isNew ? (
+              <DetectedModels
+                models={discovered}
+                saved={draft.models}
+                onUse={(detected) => {
+                  const next = [...new Set([...draft.models, ...detected])]
+                  setModelsText(next.join('\n'))
+                  set({ models: next, ...(draft.defaultModel || !detected[0] ? {} : { defaultModel: detected[0] }) })
+                }}
+              />
+            ) : null}
             <Field label="Suggested models (one per line)" hint="Shown in model pickers. Free text is always allowed.">
               {(id) => (
                 <textarea
@@ -549,7 +589,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
               <span className="field__label">Command access</span>
               <InfoTip
                 topic="command access"
-                text={`The default for factories that do not choose their own (a factory can change it under Safety and budget on its Design tab). Lets the tool run shell commands such as your tests, and pauses for your answer on the ask-first list.${draft.editArgs?.length ? '' : ' It needs the arguments that allow editing on the Command tab: without them the tool stays read-only.'}`}
+                text={`The default for factories that do not choose their own (a factory can change it under Safety and budget on its Safety and budget tab). Lets the tool run shell commands such as your tests, and pauses for your answer on the ask-first list.${draft.editArgs?.length ? '' : ' It needs the arguments that allow editing on the Command tab: without them the tool stays read-only.'}`}
               />
             </div>
             <CommandAccessEditor value={draft.commandAccess ?? newCommandAccess()} onChange={(commandAccess) => set({ commandAccess })} />
@@ -558,7 +598,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
 
         {tab === 'cost' ? (
           <>
-            <PricingTable rows={priceRows} onChange={setPriceRows} errors={priced.errors} models={[...new Set([draft.defaultModel, ...draft.models].filter(Boolean))]} />
+            <PricingTable rows={priceRows} onChange={setPriceRows} errors={priced.errors} models={[...new Set([draft.defaultModel, ...draft.models, ...discovered.detected].filter(Boolean))]} />
             <DailyLimitsSection draft={effective} isNew={isNew} onChange={set} />
           </>
         ) : null}
@@ -574,5 +614,28 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
         <Button variant="primary" loading={saving} disabled={!dirty || !priced.valid} onClick={() => void save()}>{isNew ? 'Add provider' : 'Save changes'}</Button>
       </div>
     </div>
+  )
+}
+
+/** What the provider's own endpoint says it serves, with a way to look again and to keep the list as suggestions. */
+function DetectedModels({ models, saved, onUse }: { models: ModelOptions; saved: readonly string[]; onUse(detected: string[]): void }) {
+  const fresh = models.detected.filter((id) => !saved.includes(id))
+  return (
+    <section className="provider-section" aria-labelledby="detected-heading">
+      <div className="row">
+        <SectionHeading id="detected-heading" className="provider-section__title" topic="detected models" tip="Asked of this provider's own endpoint with the saved settings. Nothing is sent but the request for the list.">Detected models</SectionHeading>
+        <Button icon="refresh" loading={models.loading} onClick={models.refresh}>Refresh</Button>
+      </div>
+      {models.detected.length > 0 ? (
+        <>
+          <p className="field__hint">{models.detected.length} found · {fresh.length === 0 ? 'all are already in your suggestions.' : `${fresh.length} not yet in your suggestions.`}</p>
+          <div className="row">
+            <Button disabled={fresh.length === 0} onClick={() => onUse(fresh)}>Add to suggestions</Button>
+          </div>
+        </>
+      ) : (
+        <p className="field__hint">{models.loading ? 'Detecting models…' : (models.message ?? 'No models reported. Type a model name below.')}</p>
+      )}
+    </section>
   )
 }
