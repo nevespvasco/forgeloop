@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { Factory } from '@shared/domain'
 import { Button } from '@/components/Button'
 import { Field, NumberField, Segmented, Switch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
+import { InfoTip } from '@/components/InfoTip'
 import { ProviderModelPicker } from '@/components/ProviderModelPicker'
 import { formatBytes, pluralize } from '@/lib/format'
 import { describeMissingFolder, stepsUsingFolder } from '@/lib/projectFolder'
@@ -22,8 +24,7 @@ import { WorkspaceSection } from './WorkspaceSection'
 import type { FactoryDraft } from './useFactoryDraft'
 
 /*
- * The parts of a factory, each used twice: on the Setup page and as a step of the new-factory wizard. One
- * implementation each, so the two can never drift apart.
+ * The parts of a factory shown as tabs. One implementation each.
  */
 
 /** Name and description. */
@@ -61,27 +62,24 @@ export function BasicsFields({ draft }: { draft: FactoryDraft }) {
   )
 }
 
-/** The project folder: recent folders, Browse, and what the steps lose without one. */
+/** What the project folder is for, and what the steps lose without one. Shown as a tooltip beside its heading. */
+export function projectFolderTip(steps: Factory['steps']): string {
+  const lost = describeMissingFolder(stepsUsingFolder(steps))
+  return `The folder this factory reads code from, runs commands in and applies proposed files to.${lost ? ` Without one: ${lost}` : ''}`
+}
+
+/** The project folder: recent folders and Browse. */
 export function ProjectFolderField({ draft, manage = true }: { draft: FactoryDraft; manage?: boolean }) {
   const { factory, update } = draft
   if (!factory) return null
   const projectPath = factory.context.projectPath
-  const uses = stepsUsingFolder(factory.steps)
   const setPath = (path: string | undefined): void => {
     update((f) => ({ ...f, context: { ...f.context, projectPath: path } }))
     // Saved right away: a run started next reads the stored factory, not this draft.
     void draft.saveNow()
   }
   return (
-    <div className="stack">
-      <p className="muted">The folder this factory reads code from, runs commands in and applies proposed files to.</p>
-      <ProjectFolderPicker
-        value={projectPath}
-        onChange={setPath}
-        manage={manage}
-        emptyHint={`No folder selected. Without one, ${describeMissingFolder(uses) || 'steps that need your files cannot run'}.`}
-      />
-    </div>
+    <ProjectFolderPicker value={projectPath} onChange={setPath} manage={manage} emptyHint="No folder chosen yet." />
   )
 }
 
@@ -91,7 +89,7 @@ export function TaskFields({ draft }: { draft: FactoryDraft }) {
   if (!factory) return null
   return (
     <>
-      <Field label="Input hint" hint="Placeholder shown in the task box when running.">
+      <Field label="Task box placeholder" hint="The grey example text in the Run tab's task box, so whoever runs this factory knows what to write. It does not reach the model.">
         {(id) => (
           <input
             id={id}
@@ -102,6 +100,10 @@ export function TaskFields({ draft }: { draft: FactoryDraft }) {
           />
         )}
       </Field>
+      <div className="task-preview" aria-hidden="true">
+        <span className="task-preview__label">Task</span>
+        <div className="task-preview__box">{factory.inputHint || 'Describe the task…'}</div>
+      </div>
       <div className="field">
         <span className="field__label">Default provider and model</span>
         <ProviderModelPicker
@@ -231,7 +233,7 @@ export function ProjectSectionBody({ draft }: { draft: FactoryDraft }) {
     <div className="setup-project">
       <div className="setup-project__settings stack">
         <section className="card" aria-labelledby="project-folder-heading">
-          <h3 id="project-folder-heading" className="design__heading">Project folder</h3>
+          <h3 id="project-folder-heading" className="design__heading">Project folder <InfoTip topic="the project folder" text={projectFolderTip(factory.steps)} /></h3>
           <ProjectFolderField draft={draft} />
         </section>
 
@@ -280,3 +282,20 @@ export function ProjectSectionBody({ draft }: { draft: FactoryDraft }) {
   )
 }
 
+
+/** The first tab: name, description and the project folder (recent folders first). The rest of the project is on the Project tab. */
+export function BasicsSectionBody({ draft }: { draft: FactoryDraft }) {
+  const { factory } = draft
+  if (!factory) return null
+  return (
+    <>
+      <section className="card design__meta" aria-label="Factory details">
+        <BasicsFields draft={draft} />
+      </section>
+      <section className="card" aria-labelledby="basics-folder-heading">
+        <h3 id="basics-folder-heading" className="design__heading">Project folder <InfoTip topic="the project folder" text={projectFolderTip(factory.steps)} /></h3>
+        <ProjectFolderField draft={draft} manage={false} />
+      </section>
+    </>
+  )
+}

@@ -67,7 +67,7 @@ export function DeviceFields({ step, projectPath, gateOptions, gateHint, onChang
           <Icon name="alert" size={16} />
           <div className="callout__body">
             <div className="callout__title">This step needs a project folder</div>
-            Installing an app and running tests use files in the project folder. Choose one in Setup → Project.
+            Installing an app and running tests use files in the project folder. Choose one on the Project tab.
           </div>
         </div>
       ) : null}
@@ -353,7 +353,7 @@ export function DeviceFields({ step, projectPath, gateOptions, gateHint, onChang
         <span className="field__label">Approval gate</span>
         <Segmented label="Approval gate" value={step.gate} options={gateOptions} onChange={(gate) => onChange({ ...step, gate })} />
         <p className="field__hint">
-          {step.gate === 'none' ? 'This step still asks before it runs, unless this factory trusts commands (Setup → Safety and budget). It installs and runs your project’s code.' : gateHint[step.gate]}
+          {step.gate === 'none' ? 'This step still asks before it runs, unless this factory trusts commands (Safety and budget tab). It installs and runs your project’s code.' : gateHint[step.gate]}
         </p>
       </div>
 

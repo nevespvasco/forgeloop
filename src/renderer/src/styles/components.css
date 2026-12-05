@@ -338,6 +338,11 @@
   display: flex;
   gap: var(--space-5);
   border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar {
+  display: none;
 }
 .tabs__tab {
   display: inline-flex;
@@ -372,6 +377,13 @@
   bottom: -1px;
   height: 2px;
   background: var(--accent);
+}
+.tabs__tab {
+  flex: none;
+}
+.tabs__done {
+  display: inline-flex;
+  color: var(--success, var(--text-faint));
 }
 .tabs__tab:focus-visible {
   outline-offset: -2px;

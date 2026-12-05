@@ -43,3 +43,11 @@ the system dialog.
   only the first look; Setup is where work happens.
 * **Recent folders derived from every factory's `projectPath`**: misses folders of deleted factories and gives no order
   of use.
+
+## Amendment (2026-12-05): tabs replace the Setup page and the wizard
+
+Trying it showed that one long page and a dialog were both too much at once. The sections are now tabs of the factory,
+in the same order: Basics, Project, Task, Steps, Skills, Safety and budget, then Run and Schedule. Each section body is
+the same component as before. There is no wizard dialog: a new factory opens on Basics with a short note, each setup tab
+ends with Back / Next buttons, and Basics and Steps carry a small "done" mark. Everything is optional and every tab is
+one click away. Old links (`/design`, `/context`, `/setup`, `/setup/<section>`) open the matching tab.

@@ -10,7 +10,7 @@ import { Icon } from '@/components/Icon'
 import { Modal } from '@/components/Modal'
 import type { MenuItem } from '@/components/Menu'
 import { errorMessage } from '@/lib/errors'
-import { navigate } from '@/lib/router'
+import { navigate, type FactoryTab } from '@/lib/router'
 import { createStep } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
@@ -31,10 +31,10 @@ function blankFactory(): Factory {
   }
 }
 
-/** Opens a factory that was just created or imported. Without a project folder, the setup wizard starts on the basics. */
-export function openFactory(factory: Factory, tab: 'run' | 'setup' = 'setup'): void {
+/** Opens a factory that was just created or imported, on its first tab, with the short note about following the tabs. */
+export function openFactory(factory: Factory, tab: FactoryTab = 'basics'): void {
   useCatalog.getState().upsertFactory(factory)
-  if (!factory.context.projectPath) useUi.getState().setSetupWizardFor(factory.id)
+  useUi.getState().setGuideFor(factory.id)
   navigate({ page: 'factory', id: factory.id, tab })
 }
 
@@ -255,7 +255,7 @@ function ProjectFlowsDialog() {
         {error ? <p className="field__error" role="alert">{error}</p> : null}
         {folder && flows === undefined && !error ? <p className="muted" role="status">Looking for factories…</p> : null}
         {flows && flows.length === 0 ? (
-          <EmptyState compact icon="folder" title="No factories here" description="Nothing was found in .factory/flows. Use “Save into project” on a factory's Setup page to add one." />
+          <EmptyState compact icon="folder" title="No factories here" description="Nothing was found in .factory/flows. Use “Save into project” on a factory's Project tab to add one." />
         ) : null}
         {flows && flows.length > 0 ? (
           <ul className="project-flows" aria-label="Factory files">

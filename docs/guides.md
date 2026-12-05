@@ -105,7 +105,7 @@ Under **Advanced** you can change the start-up time limit and ask for a cold boo
   `ANDROID_HOME` if the SDK is not in the default folder. Tests need a Gradle wrapper (`gradlew`) in the project's root folder.
 * **iOS:** a Mac with Xcode, an iOS simulator runtime and a simulator. Build the app into the project folder (for example
   `xcodebuild … -derivedDataPath build`) so the `.app` can be installed.
-* A project folder is needed for installs and tests (Context tab). **Settings → Setup** shows what this computer has.
+* A project folder is needed for installs and tests (Project tab). **Settings → Setup** shows what this computer has.
 
 The step stores the device's *name* (not an id), so a flow file saved into the project works on a teammate's computer, which
 picks its own emulator or simulator with that name.
