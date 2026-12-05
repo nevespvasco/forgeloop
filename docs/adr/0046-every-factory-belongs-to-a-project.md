@@ -1,6 +1,6 @@
 # ADR-0046: Every factory belongs to a project, chosen when it is created
 
-* Status: Accepted
+* Status: Accepted; amended by [ADR-0048](0048-no-compatibility-with-pre-release-data.md) (no migration of older factories)
 * Date: 2026-12-05
 * Amends: [ADR-0043](0043-projects-inherited-by-factories.md) (no per-factory overrides, a project is required),
   [ADR-0041](0041-setup-page-wizard-and-recent-projects.md) (the Project tab and Basics are gone)

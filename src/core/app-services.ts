@@ -125,44 +125,11 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
   // or shows a factory goes through these two, so only `factories.save` and `duplicate` ever see the stored form.
   const effective = async (factory: Factory): Promise<Factory> =>
     factory.projectId ? resolveFactory(factory, await projects.get(factory.projectId)) : factory
-  // ADR-0046: every factory belongs to a project. A factory saved before that, with its own folder, is attached once to the
-  // project for that folder (created from the factory's own settings when there is none). One without a folder stays
-  // unassigned until the user chooses a project for it.
-  /** The project for the folder a factory carries (created from the factory's own settings when there is none), or null without one. */
-  const projectForOwnFolder = async (f: Factory): Promise<Project | null> => {
-    const folder = f.context.projectPath
-    if (!folder || !isAbsolute(folder)) return null
-    const existing = (await projects.list()).find((p) => p.path === folder)
-    if (existing) return existing
-    const now = Date.now()
-    const { projectPath: _folder, ...own } = f.context
-    return projects.save(
-      ProjectSchema.parse({
-        id: newId('prj'),
-        name: basename(folder) || folder,
-        path: folder,
-        context: own,
-        ...(f.workspace ? { workspace: f.workspace } : {}),
-        createdAt: now,
-        updatedAt: now
-      })
-    )
-  }
-  let migration: Promise<void> | undefined
-  const migrateStandalone = (): Promise<void> => (migration ??= (async () => {
-    for (const f of await factories.list()) {
-      if (f.projectId) continue
-      const project = await projectForOwnFolder(f)
-      if (project) await factories.save(toStoredFactory({ ...f, projectId: project.id }))
-    }
-  })())
   const getFactory = async (id: string): Promise<Factory | null> => {
-    await migrateStandalone()
     const stored = await factories.get(id)
     return stored ? effective(stored) : null
   }
   const listFactories = async (): Promise<Factory[]> => {
-    await migrateStandalone()
     const stored = await factories.list()
     if (!stored.some((f) => f.projectId)) return stored
     const byId = new Map((await projects.list()).map((p) => [p.id, p]))
@@ -442,11 +409,9 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       list: () => listFactories(),
       get: (id) => getFactory(id),
       async save(factory) {
-        await migrateStandalone()
         const existing = await factories.get(factory.id)
-        // A factory belongs to a project from its first save, and never moves (ADR-0046): moving is a copy. One that only
-        // carries a folder (an old file, a script) joins the project for that folder.
-        const project = factory.projectId ? await requireProject(factory.projectId) : ((await projectForOwnFolder(factory)) ?? (await requireProject(undefined)))
+        // A factory belongs to a project from its first save, and never moves (ADR-0046): moving is a copy.
+        const project = await requireProject(factory.projectId)
         if (existing?.projectId && existing.projectId !== project.id) throw new AppError('A factory stays in its project. Copy it to use it in another one.', 'invalid')
         const stored = await factories.save(toStoredFactory({ ...factory, projectId: project.id, createdAt: existing?.createdAt ?? factory.createdAt, updatedAt: Date.now() }))
         return effective(stored)
@@ -470,7 +435,6 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         return effective(await factories.save(toStoredFactory(inProject(base, target.id))))
       },
       async createFromTemplate(templateId, name, projectId) {
-        await migrateStandalone()
         // What the user chose to start new factories with fills what the template leaves open (ADR-0042).
         const all = (await settings.get()).factoryDefaults
         const project = await requireProject(projectId)

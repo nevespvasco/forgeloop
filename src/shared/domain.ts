@@ -15,13 +15,11 @@ export * from './context-defaults'
 import {
   COMMAND_ACCESS_LEVELS,
   DEFAULT_ASK_COMMANDS,
-  LEGACY_WORKFLOW_FORMAT,
   MAX_COMMAND_PATTERNS,
   MAX_ESCALATE_AFTER,
   MAX_TIER_REASON_CHARS,
   MODEL_STEP_KINDS,
   MODEL_TIERS,
-  PROJECT_FIELDS,
   TEMPLATE_CATEGORIES,
   WORKFLOW_FORMAT,
   DEVICE_ACTION_NAMES,
@@ -466,13 +464,6 @@ export const WorkspaceConfigSchema = z.object({
 export type WorkspaceConfig = z.infer<typeof WorkspaceConfigSchema>
 
 /**
- * The factory fields a saved project provides (ADR-0043). A factory inherits them live, except the ones it lists in
- * `projectOverrides`, which are its own.
- */
-export const ProjectFieldSchema = z.enum(PROJECT_FIELDS)
-export type ProjectField = z.infer<typeof ProjectFieldSchema>
-
-/**
  * A project the user saved: a folder with the settings that belong to it (what the model sees, where a run works).
  * One file per project in the data folder. Machine-specific (it holds an absolute path), so it is never exported.
  * Model, budget and skills are not here: they stay in the app-wide defaults (ADR-0042).
@@ -534,8 +525,6 @@ export const FactorySchema = z.object({
   workspace: WorkspaceConfigSchema.optional(),
   /** The saved project this factory belongs to (ADR-0043). Never exported or imported. */
   projectId: z.string().regex(/^[\w-]+$/).optional(),
-  /** Fields this factory keeps for itself instead of inheriting them from its project. */
-  projectOverrides: z.array(ProjectFieldSchema).max(PROJECT_FIELDS.length).optional(),
   /** The task this factory is for, kept with it. Never part of a template. */
   task: z.string().max(100_000).optional(),
   /** Set when the factory is archived: hidden from the sidebar, not scheduled, cannot start a run. Never exported (ADR-0044). */
@@ -548,7 +537,7 @@ export type Factory =z.infer<typeof FactorySchema>
 
 /** Export / import envelope. Provider secrets and project paths are never exported. */
 export const FactoryExportSchema = z.object({
-  format: z.enum([WORKFLOW_FORMAT, LEGACY_WORKFLOW_FORMAT]),
+  format: z.literal(WORKFLOW_FORMAT),
   schemaVersion: z.number().int().min(1),
   exportedAt: z.number(),
   factory: FactorySchema

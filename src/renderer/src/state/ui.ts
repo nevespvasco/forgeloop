@@ -3,12 +3,10 @@ import { prefKey, readPref } from '@/lib/storageKeys'
 import { hotStore } from './hot'
 
 const SIDEBAR = 'sidebar'
-/** Written by earlier versions as '1' / '0' on every toggle. */
-const LEGACY_SIDEBAR = 'sidebar-collapsed'
 
 function readPreference(): SidebarPreference | undefined {
   try {
-    return parseSidebarPreference(readPref(window.localStorage, SIDEBAR), readPref(window.localStorage, LEGACY_SIDEBAR))
+    return parseSidebarPreference(readPref(window.localStorage, SIDEBAR))
   } catch {
     return undefined
   }

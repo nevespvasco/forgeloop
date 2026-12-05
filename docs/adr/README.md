@@ -54,3 +54,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0044](0044-archiving-and-cleaning-up.md) | Archiving and cleaning up: a project tree in the sidebar, archived runs, and deleting with a choice about runs | Accepted |
 | [0045](0045-editable-templates-and-the-two-creation-flows.md) | Editable templates (update or copy) and two ways to create a factory | Accepted |
 | [0046](0046-every-factory-belongs-to-a-project.md) | Every factory belongs to a project chosen at creation; the project owns the folder, files and workspace; copying stays | Accepted |
+| [0048](0048-no-compatibility-with-pre-release-data.md) | No compatibility code for data written by earlier pre-release versions | Accepted |

@@ -3,9 +3,6 @@ import { FactorySchema, ProjectSchema, type Factory, type Project } from '../src
 import { projectTemplatesFirst, projectsForTemplate, resolveFactory, toStoredFactory } from '../src/shared/project-helpers'
 import { exportFactory, importFactory } from '../src/core/portability'
 import { customTemplateFromFactory } from '../src/core/templates/custom'
-import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { createAppServices } from '../src/core/app-services'
 import { harness } from './service-harness'
 
 const project = (patch: Partial<Project> = {}): Project =>
@@ -35,13 +32,6 @@ describe('resolveFactory', () => {
     expect(f.workspace).toEqual({ mode: 'branch', branchPattern: 'forge/{run}' })
   })
 
-  it('ignores overrides stored by an older version: the project always decides', () => {
-    const r = resolveFactory(factory({ projectOverrides: ['context.exclude', 'workspace.mode'], context: { include: [], exclude: ['own'], maxBytes: 60_000, includeTree: true } }), project())
-    expect(r.context.exclude).toEqual(['dist'])
-    expect(r.workspace).toEqual({ mode: 'branch', branchPattern: 'forge/{run}' })
-    expect(r.projectOverrides).toBeUndefined()
-  })
-
   it('has no workspace when neither the project nor the factory chose one', () => {
     expect(resolveFactory(factory(), project({ workspace: undefined })).workspace).toBeUndefined()
   })
@@ -63,9 +53,9 @@ describe('resolveFactory', () => {
 })
 
 describe('stored form', () => {
-  it('drops everything the project provides, and the old overrides', () => {
+  it('drops everything the project provides', () => {
     const p = project()
-    const stored = toStoredFactory({ ...resolveFactory(factory(), p), projectOverrides: ['context.maxBytes'] })
+    const stored = toStoredFactory(resolveFactory(factory(), p))
     expect(stored.context.projectPath).toBeUndefined()
     expect(stored.context.include).toEqual([])
     expect(stored.context.exclude).toEqual([])
@@ -73,7 +63,6 @@ describe('stored form', () => {
     expect(stored.context.includeTree).toBe(true)
     expect(stored.context.disabledDefaults).toBeUndefined()
     expect(stored.workspace).toBeUndefined()
-    expect(stored.projectOverrides).toBeUndefined()
   })
 
   it('ignores a change made to a project field on the factory', () => {
@@ -96,17 +85,16 @@ describe('export, import and templates', () => {
     const effective = resolveFactory(factory({ task: 'do it' }), p)
     const out = JSON.parse(exportFactory(effective)).factory
     expect(out.projectId).toBeUndefined()
-    expect(out.projectOverrides).toBeUndefined()
     expect(out.context.projectPath).toBeUndefined()
     expect(out.context.include).toEqual(['src'])
     expect(out.context.exclude).toEqual(['dist'])
   })
 
   it('import never arrives linked to a project', () => {
-    const text = JSON.stringify({ format: 'forgeloop.workflow', schemaVersion: 1, exportedAt: 1, factory: factory({ projectOverrides: ['context.include'] }) })
+    const text = JSON.stringify({ format: 'forgeloop.workflow', schemaVersion: 1, exportedAt: 1, factory: { ...factory(), projectOverrides: ['context.include'] } })
     const imported = importFactory(text)
     expect(imported.projectId).toBeUndefined()
-    expect(imported.projectOverrides).toBeUndefined()
+    expect(imported).not.toHaveProperty('projectOverrides')
   })
 
   it('a template keeps neither the project nor the task', () => {
@@ -180,13 +168,12 @@ describe('projects in core', () => {
     expect((await h.api.factories.get(made.id))?.projectId).toBe(a.id)
   })
 
-  it('refuses a factory without a project, but lets one that carries its own folder join the project for it', async () => {
+  it('refuses a factory without a project, even one that carries a folder', async () => {
     const h = await harness()
     const made = await h.api.factories.createFromTemplate('pr-description', undefined, (await h.api.projects.createFromFolder('/work/shop')).id)
     const { projectId: _id, ...loose } = FactorySchema.parse({ ...made, id: 'loose', projectId: undefined, context: { projectPath: '/work/loose' } })
-    const joined = await h.api.factories.save(loose as Factory)
-    expect(joined.context.projectPath).toBe('/work/loose')
-    expect((await h.api.projects.get(joined.projectId!))?.path).toBe('/work/loose')
+    await expect(h.api.factories.save(loose as Factory)).rejects.toThrow(/Choose a project/)
+    expect(await h.api.projects.list()).toHaveLength(1)
     const none = FactorySchema.parse({ id: 'none', name: 'None', createdAt: 1, updatedAt: 1 })
     await expect(h.api.factories.save(none)).rejects.toThrow(/Choose a project/)
   })
@@ -227,37 +214,5 @@ describe('projects in core', () => {
     const copy = await h.api.factories.duplicate(made.id)
     expect(copy.projectId).toBe(p.id)
     expect(copy.context.projectPath).toBe('/work/shop')
-  })
-})
-
-describe('factories saved before every factory had a project (ADR-0046)', () => {
-  const legacy = async (dataDir: string, id: string, patch: object) => {
-    await mkdir(join(dataDir, 'factories'), { recursive: true })
-    await writeFile(join(dataDir, 'factories', `${id}.json`), JSON.stringify({ id, name: id, steps: [], createdAt: 1, updatedAt: 1, ...patch }))
-  }
-
-  it('join the project for their own folder, which takes the factory\'s own file settings', async () => {
-    const h = await harness()
-    await legacy(h.dataDir, 'old1', { context: { projectPath: '/work/legacy', include: ['lib'], exclude: [], maxBytes: 5000, includeTree: true }, workspace: { mode: 'branch' } })
-    await legacy(h.dataDir, 'old2', { context: { projectPath: '/work/legacy', include: [], exclude: [], maxBytes: 60_000, includeTree: true } })
-    // The app starts again with the old files in place.
-    const api = createAppServices(h.host)
-    const [one, two] = [await api.factories.get('old1'), await api.factories.get('old2')]
-    expect(one?.projectId).toBeDefined()
-    expect(two?.projectId).toBe(one?.projectId)
-    expect(one?.context).toMatchObject({ projectPath: '/work/legacy', include: ['lib'], maxBytes: 5000 })
-    expect(one?.workspace).toEqual({ mode: 'branch' })
-    expect(await api.projects.list()).toHaveLength(1)
-  })
-
-  it('without a folder stay without a project until the user chooses one', async () => {
-    const h = await harness()
-    await legacy(h.dataDir, 'bare', {})
-    const api = createAppServices(h.host)
-    const bare = (await api.factories.get('bare'))!
-    expect(bare.projectId).toBeUndefined()
-    await expect(api.factories.save(bare)).rejects.toThrow(/Choose a project/)
-    const p = await api.projects.createFromFolder('/work/shop')
-    expect((await api.factories.save({ ...bare, projectId: p.id })).projectId).toBe(p.id)
   })
 })
