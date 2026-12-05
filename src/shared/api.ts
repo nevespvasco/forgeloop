@@ -26,6 +26,7 @@ import type {
   IntegrationStatus,
   MemoryEntry,
   ProviderConfig,
+  ModelListResult,
   ProviderTestResult,
   ProviderView,
   PrRef,
@@ -175,6 +176,8 @@ export interface FactoryApi {
     clearSecret(id: string): Promise<ProviderView>
     /** Sends a tiny prompt (API) or `--version`-style probe + tiny prompt (CLI). */
     test(id: string, model?: string): Promise<ProviderTestResult>
+    /** Asks the provider's own endpoint which models it offers (ADR-0040). Never throws for an unreachable endpoint: see `source`. */
+    listModels(id: string): Promise<ModelListResult>
   }
 
   runs: {

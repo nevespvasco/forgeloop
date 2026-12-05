@@ -285,6 +285,9 @@ interface ModelProvider { generate(req): AsyncIterable<{type:'text'|'usage'}> }
 | `openai-compatible` | `fetch` + SSE | OpenAI, Ollama, LM Studio, vLLM, OpenRouter… key optional. |
 | `cli` | `spawn` | Claude CLI, Codex CLI, Gemini CLI or any script. Prompt via stdin or argv, `{model}`/`{prompt}` placeholders, own process group (cancel kills children), timeout, PATH augmented for GUI launches. |
 
+Model pickers show what the provider's own endpoint reports (`ProviderRegistry.listModels`, `GET {baseUrl}/models`),
+merged with the models saved on the provider, so a local server needs no typing ([ADR-0040](adr/0040-model-discovery-from-the-configured-endpoint.md)).
+
 ### Model strategy: which provider and model a step uses
 
 One pure function, `resolveStepModel` (`src/shared/model-strategy.ts`), decides it for the engine (through

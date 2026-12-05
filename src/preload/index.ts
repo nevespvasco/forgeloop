@@ -49,7 +49,8 @@ const api: FactoryApi = {
     delete: (id) => call('providers.delete', id),
     setSecret: (id, secret) => call('providers.setSecret', id, secret),
     clearSecret: (id) => call('providers.clearSecret', id),
-    test: (id, model) => call('providers.test', id, model)
+    test: (id, model) => call('providers.test', id, model),
+    listModels: (id) => call('providers.listModels', id)
   },
   runs: {
     start: (options) => call('runs.start', options),

@@ -1,6 +1,7 @@
 import type { ProviderConfig } from '@shared/domain'
 import { AppError } from '../errors'
 import { httpError, networkError } from './http'
+import { fetchModelIds } from './model-list'
 import { parseSse } from './sse'
 import type { Chunk, GenerateRequest, ModelProvider } from './types'
 
@@ -19,6 +20,13 @@ export class OpenAICompatibleProvider implements ModelProvider {
   ) {
     this.id = config.id
     this.name = config.name
+  }
+
+  /** `GET {baseUrl}/models`: OpenAI, Ollama (`/v1/models`), LM Studio and vLLM all answer it. A key is sent only if one exists. */
+  async listModels(signal: AbortSignal): Promise<string[]> {
+    if (!this.config.baseUrl) throw new AppError(`${this.name} has no base URL.`, 'config')
+    const base = this.config.baseUrl.replace(/\/+$/, '')
+    return fetchModelIds(this.fetchImpl, `${base}/models`, this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}, this.name, signal)
   }
 
   async *generate(request: GenerateRequest): AsyncGenerator<Chunk> {

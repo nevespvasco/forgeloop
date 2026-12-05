@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import { isProviderAdded } from '@shared/domain-helpers'
 import type { ProviderView } from '@shared/domain'
+import { useModelOptions } from '@/lib/useModelOptions'
 import { useCatalog } from '@/state/catalog'
 import { Combobox } from './Combobox'
 import { Select } from './Fields'
@@ -33,6 +34,7 @@ export function ProviderModelPicker({ value, onChange, inheritLabel, fallbackPro
   const effective: ProviderView | undefined = providers.find(
     (p) => p.id === (value.providerId ?? fallbackProviderId ?? settings?.defaultProviderId)
   )
+  const models = useModelOptions(effective)
   const selectable = providers.filter((p) => (p.enabled && isProviderAdded(p)) || p.id === value.providerId)
   const labelClass = hideLabels ? 'sr-only' : 'field__label'
   const label = (text: string): string => (labelPrefix ? `${labelPrefix} ${text.toLowerCase()}` : text)
@@ -60,10 +62,12 @@ export function ProviderModelPicker({ value, onChange, inheritLabel, fallbackPro
         <Combobox
           id={modelId}
           value={value.model ?? ''}
-          options={effective?.models ?? []}
+          options={models.options}
+          loading={models.loading}
           placeholder={effective?.defaultModel ? `Default: ${effective.defaultModel}` : 'Provider default'}
           onChange={(model) => onChange({ ...value, model: model || undefined })}
         />
+        {models.loading ? <p className="field__hint" role="status">Detecting models…</p> : null}
       </div>
     </div>
   )

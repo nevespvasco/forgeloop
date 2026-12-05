@@ -40,4 +40,6 @@ export interface ModelProvider {
   readonly id: string
   readonly name: string
   generate(request: GenerateRequest): AsyncIterable<Chunk>
+  /** Asks the configured endpoint which models it offers. Optional: CLI providers have no endpoint to ask. */
+  listModels?(signal: AbortSignal): Promise<string[]>
 }

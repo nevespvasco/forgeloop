@@ -126,6 +126,17 @@ export interface ProviderTestResult {
   latencyMs?: number
 }
 
+/**
+ * The models a provider offers. `remote` means the configured endpoint answered; `stored` means the list is
+ * the one saved with the provider (a CLI, no key yet, or the endpoint could not be reached: see `message`).
+ */
+export interface ModelListResult {
+  ok: boolean
+  models: string[]
+  source: 'remote' | 'stored'
+  message?: string
+}
+
 /* -------------------------------------------------------------------------- */
 /* Steps & factories                                                          */
 /* -------------------------------------------------------------------------- */

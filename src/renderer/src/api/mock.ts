@@ -638,6 +638,17 @@ export function createMockApi(): FactoryApi {
           return latency({ ok: false, message: `No API key is stored for ${provider.name}. Add one above and try again.` }, 500)
         }
         return latency({ ok: true, message: `Reached ${provider.baseUrl ?? 'the API'} with ${model || provider.defaultModel || 'the default model'}.`, sample: 'Pong.', latencyMs: 640 }, 900)
+      },
+      listModels: (id) => {
+        const provider = viewProvider(id)
+        const stored = [...provider.models]
+        if (provider.kind === 'cli') return latency({ ok: true, models: stored, source: 'stored' as const })
+        if (provider.requiresKey && !provider.hasSecret) {
+          return latency({ ok: false, models: stored, source: 'stored' as const, message: 'Add an API key to detect models.' })
+        }
+        // Stands in for a local server: what a machine with Ollama would report.
+        const found = provider.id === 'ollama' ? ['llama3.2:3b', 'qwen2.5-coder:7b', 'mistral:latest'] : stored
+        return latency({ ok: true, models: found, source: 'remote' as const }, 400)
       }
     },
 
