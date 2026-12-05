@@ -1,6 +1,6 @@
 # ADR-0026: Renaming the app to Forgeloop without breaking existing installs or files
 
-* Status: Accepted
+* Status: Superseded by ADR-0048 (the rename stands; data written under the old name is no longer read)
 * Date: 2026-12-03
 
 ## Context

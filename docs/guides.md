@@ -498,8 +498,7 @@ your daily budget).
 
 ### Keep the description current
 
-The AI-written part of a description sits between `<!-- forgeloop:begin sha=… -->` and `<!-- forgeloop:end -->`
-(older `ai-factory:` markers are recognised and rewritten).
+The AI-written part of a description sits between `<!-- forgeloop:begin sha=… -->` and `<!-- forgeloop:end -->`.
 
 1. When new commits land, the panel says the section is out of date.
 2. **Draft a new one** runs the *Refresh the PR description* workflow.

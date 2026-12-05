@@ -129,7 +129,7 @@ export function createMockApi(): FactoryApi {
       projects.set(id, { id, name, path: `/home/dev/projects/${name.toLowerCase()}`, context: { include: [], exclude: [], maxBytes: 60_000, includeTree: true }, templateIds: [], createdAt: now - i * 86_400_000, updatedAt: now })
       jobs.slice(0, 3 + (i % 6)).forEach((job, j) => {
         const fid = `fac_many_${i}_${j}`
-        factories.set(fid, { ...(base as Factory), id: fid, name: `${name}: ${job}`, projectId: id, projectOverrides: [], pinned: false, createdAt: now - j * 3_600_000, updatedAt: now - (i * 10 + j) * 3_600_000 })
+        factories.set(fid, { ...(base as Factory), id: fid, name: `${name}: ${job}`, projectId: id, pinned: false, createdAt: now - j * 3_600_000, updatedAt: now - (i * 10 + j) * 3_600_000 })
       })
     })
   }

@@ -30,10 +30,6 @@
 * 🛂 **You stay in charge**: approval gates and review loops stop for you on every step that matters.
 * 🔐 **Local-first**: no server, no account, no telemetry.
 
-> [!NOTE]
-> Forgeloop used to be called **AI Factory**. Upgrading keeps all your data, keys and workflows.
-> [Details](docs/adr/0026-renaming-the-app-to-forgeloop.md).
-
 ## ✦ How it works
 
 ```mermaid

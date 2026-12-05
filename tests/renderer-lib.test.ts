@@ -206,12 +206,11 @@ describe('sidebar', () => {
     expect(resolveSidebarCollapsed('collapsed', false)).toBe(true)
   })
 
-  it('migrates the legacy key', () => {
-    expect(parseSidebarPreference('expanded', '1')).toBe('expanded')
-    expect(parseSidebarPreference(null, '1')).toBe('collapsed')
-    expect(parseSidebarPreference(null, '0')).toBeUndefined()
-    expect(parseSidebarPreference(null, null)).toBeUndefined()
-    expect(parseSidebarPreference('junk', null)).toBeUndefined()
+  it('reads only an explicit choice from storage', () => {
+    expect(parseSidebarPreference('expanded')).toBe('expanded')
+    expect(parseSidebarPreference('collapsed')).toBe('collapsed')
+    expect(parseSidebarPreference(null)).toBeUndefined()
+    expect(parseSidebarPreference('junk')).toBeUndefined()
   })
 })
 
@@ -383,21 +382,12 @@ describe('run helpers', () => {
   })
 })
 
-describe('preference keys across the rename', () => {
+describe('preference keys', () => {
   const storage = (entries: Record<string, string>) => ({ getItem: (key: string) => entries[key] ?? null })
 
-  it('writes under the new prefix', () => {
+  it('writes and reads under the app prefix', () => {
     expect(prefKey('theme')).toBe('forgeloop.theme')
-  })
-
-  it('reads the new key first and falls back to the one written before the rename', () => {
-    expect(readPref(storage({ 'ai-factory.theme': 'light' }), 'theme')).toBe('light')
-    expect(readPref(storage({ 'ai-factory.theme': 'light', 'forgeloop.theme': 'dark' }), 'theme')).toBe('dark')
-    expect(readPref(storage({}), 'theme')).toBeNull()
-    // The old sidebar keys still decide the preference until the user toggles it again.
-    const old = storage({ 'ai-factory.sidebar': 'expanded', 'ai-factory.sidebar-collapsed': '1' })
-    expect(parseSidebarPreference(readPref(old, 'sidebar'), readPref(old, 'sidebar-collapsed'))).toBe(
-      parseSidebarPreference('expanded', '1')
-    )
+    expect(readPref(storage({ 'forgeloop.theme': 'dark' }), 'theme')).toBe('dark')
+    expect(readPref(storage({ 'ai-factory.theme': 'light' }), 'theme')).toBeNull()
   })
 })

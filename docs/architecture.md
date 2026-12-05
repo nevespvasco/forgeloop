@@ -338,9 +338,7 @@ Most OpenAI-style services need no code at all: add a custom *OpenAI-compatible*
 * Encryption uses Electron `safeStorage`: macOS Keychain, Linux libsecret/kwallet. If Linux has no keyring,
   Electron falls back to a fixed key; the app detects that and Settings shows a clear warning.
 * Keys never cross to the renderer (it sees `hasSecret`), are never exported, and are never logged.
-* Electron names the keychain entry after `app.name` at startup. An install carried over from the app's old name
-  keeps its `AI Factory Safe Storage` entry (the main process holds the old name until `ready`), so its keys still
-  decrypt ([ADR-0026](adr/0026-renaming-the-app-to-forgeloop.md)).
+* Electron names the keychain entry after `app.name` (the product name, `Forgeloop`).
 * CLI providers hold no secrets at all: they reuse the CLI's own login (e.g. a Claude subscription).
 
 ## 8. Project awareness and file safety
@@ -569,9 +567,8 @@ Development builds, unpacked folders and `FORGELOOP_DISABLE_UPDATES=1` report `u
 
 A saved project ([ADR-0043](adr/0043-projects-inherited-by-factories.md)) is a folder with the settings that belong to it.
 Every factory points at exactly one with `projectId` ([ADR-0046](adr/0046-every-factory-belongs-to-a-project.md)) and uses its
-folder, file settings and workspace live; it stores none of them and `projectOverrides` is ignored. A factory never changes
-project (copy it with `factories.duplicate`), and a factory saved before this joins the project for its own folder on first
-read (`migrateStandalone` in `createAppServices`). `createAppServices` reads factories through `resolveFactory` (`shared/project-helpers.ts`) and stores
+folder, file settings and workspace live; it stores none of them. A factory never changes project (copy it with
+`factories.duplicate`), and `factories.save` refuses one without a project. `createAppServices` reads factories through `resolveFactory` (`shared/project-helpers.ts`) and stores
 them through `toStoredFactory`, so the engine, scheduler and CI service only ever see a complete factory. The task a run
 is given is `factory.task`; `planner.proposeSetup` suggests a name, model strategy, steps and skill names from it, and
 the renderer applies only what the user ticks.
@@ -606,10 +603,8 @@ All writes are atomic (temp file + rename) and serialised per file. Records that
 rather than crashing the app.
 
 `<userData>` is `<appData>/Forgeloop` (`~/.config/Forgeloop`, `~/Library/Application Support/Forgeloop`), or the
-`--user-data-dir` given on the command line. On the first start after the rename, `core/store/user-data-migration.ts`
-copies `<appData>/AI Factory` into it (minus caches and lock files) and leaves the old folder alone. Workflow files,
-PR description markers and renderer preferences written under the old name are still read
-([ADR-0026](adr/0026-renaming-the-app-to-forgeloop.md)).
+`--user-data-dir` given on the command line. Only the current stored shapes are read: data written by earlier
+pre-release versions is not migrated ([ADR-0048](adr/0048-no-compatibility-with-pre-release-data.md)).
 
 ## 10. Why this fits a senior developer's day
 

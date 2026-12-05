@@ -173,8 +173,7 @@ export class ProviderStore {
     const merged = PRESET_PROVIDERS.map((preset) => {
       const mine = byId.get(preset.id)
       if (!mine) return preset
-      // Files written before `added` existed hold every preset: keep only the ones the user switched on or that ship in the list.
-      const added = mine.added ?? (preset.added !== false || mine.enabled)
+      const added = mine.added ?? preset.added !== false
       return { ...mine, pricing: mine.pricing ?? preset.pricing, editArgs: mine.editArgs ?? preset.editArgs, builtin: true, added }
     })
     const custom = saved.filter((p) => !PRESET_PROVIDERS.some((preset) => preset.id === p.id)).map((p) => ({ ...p, added: true }))
@@ -292,7 +291,8 @@ export class MemoryStore {
 /**
  * One folder per run: `run.json` (latest state), `summary.json` (the small history-list row) and `events.jsonl`
  * (append-only audit trail). The in-memory index is built from the summaries, so launching the app never has to
- * parse every run's full step output; runs written before `summary.json` existed are read once and backfilled.
+ * parse every run's full step output; a run whose summary is missing or unreadable (a write interrupted between the two
+ * files) is read once and its summary rewritten.
  */
 export class RunStore {
   private indexPromise: Promise<Map<string, RunSummary>> | undefined
@@ -361,7 +361,7 @@ export class RunStore {
       const run = await this.get(name)
       if (!run) return null
       const summary = RunStore.summarize(run)
-      await writeJson(file, summary).catch(() => undefined) // backfill: best effort
+      await writeJson(file, summary).catch(() => undefined) // repair: best effort
       return summary
     } catch {
       return null // a stray file or a corrupt run never blocks the list

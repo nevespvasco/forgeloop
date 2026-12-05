@@ -223,7 +223,7 @@ describe('command steps through the services', () => {
     await writeFile(join(project, 'marker.txt'), 'here')
     const f = await api.factories.save(
       FactorySchema.parse({
-        id: 'fac_cmd', name: 'cmd', createdAt: 1, updatedAt: 1, context: { projectPath: project },
+        id: 'fac_cmd', name: 'cmd', createdAt: 1, updatedAt: 1, projectId: await testProject(api, project),
         steps: [mk({ id: 'sh', kind: 'command', prompt: '', command: 'ls marker.txt; echo "api=${ANTHROPIC_API_KEY:-unset}"; exit 4', allowFailure: true })]
       })
     )
@@ -253,7 +253,7 @@ describe('command steps through the services', () => {
     const project = await tempDir('aif-proj-')
     const f = await api.factories.save(
       FactorySchema.parse({
-        id: 'fac_trust', name: 'trusted', createdAt: 1, updatedAt: 1, trustCommands: true, context: { projectPath: project },
+        id: 'fac_trust', name: 'trusted', createdAt: 1, updatedAt: 1, trustCommands: true, projectId: await testProject(api, project),
         steps: [mk({ id: 'sh', kind: 'command', prompt: '', command: 'echo broken >&2; exit 1' })]
       })
     )

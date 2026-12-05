@@ -446,26 +446,26 @@ describe('workflows saved in the project', () => {
     const { h, project, factory } = await withProject()
     await h.api.factories.exportToProject(factory.id)
     const dir = join(project, '.factory', 'flows')
-    await writeFile(join(dir, 'broken.flow.json'), '{\n  "format": "ai-factory.workflow",\n  oops\n}')
-    await writeFile(join(dir, 'wrong.flow.json'), JSON.stringify({ format: 'ai-factory.workflow', schemaVersion: 1, exportedAt: 0, factory: { id: 'x', name: 5, createdAt: 0, updatedAt: 0 } }))
+    await writeFile(join(dir, 'broken.flow.json'), '{\n  "format": "forgeloop.workflow",\n  oops\n}')
+    await writeFile(join(dir, 'wrong.flow.json'), JSON.stringify({ format: 'forgeloop.workflow', schemaVersion: 1, exportedAt: 0, factory: { id: 'x', name: 5, createdAt: 0, updatedAt: 0 } }))
     await writeFile(join(dir, 'ignored.txt'), 'nope')
-    // A flow committed by a teammate on AI Factory 0.3.x still lists and imports.
+    // Only the current format tag is a workflow.
     const current = JSON.parse(await readFile(join(dir, 'review-pr-v2.flow.json'), 'utf8'))
     expect(current.format).toBe('forgeloop.workflow')
-    await writeFile(join(dir, 'legacy.flow.json'), JSON.stringify({ ...current, format: 'ai-factory.workflow', factory: { ...current.factory, name: 'Old one' } }))
+    await writeFile(join(dir, 'other.flow.json'), JSON.stringify({ ...current, format: 'ai-factory.workflow' }))
 
     const flows = await h.api.factories.listProjectFlows(project)
     expect(flows.map((f) => f.file)).toEqual([
       '.factory/flows/broken.flow.json',
-      '.factory/flows/legacy.flow.json',
+      '.factory/flows/other.flow.json',
       '.factory/flows/review-pr-v2.flow.json',
       '.factory/flows/wrong.flow.json'
     ])
     expect(flows[0]?.error).toMatch(/Not valid JSON.*line 3/s)
-    expect(flows[1]).toEqual({ file: '.factory/flows/legacy.flow.json', name: 'Old one' })
+    expect(flows[1]?.error).toMatch(/^format:/)
     expect(flows[2]?.name).toBeDefined()
     expect(flows[3]?.error).toMatch(/factory\.name/)
-    expect((await h.api.factories.importFromProject(project, '.factory/flows/legacy.flow.json')).name).toBe('Old one')
+    await expect(h.api.factories.importFromProject(project, '.factory/flows/other.flow.json')).rejects.toThrow()
     await expect(h.api.factories.importFromProject(project, '.factory/flows/broken.flow.json')).rejects.toThrow()
   })
 

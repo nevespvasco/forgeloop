@@ -12,23 +12,18 @@
  * Markers count only on a line of their own and outside fenced code blocks, so a human quoting them in a code sample
  * does not confuse the parser. If the markers are damaged (duplicated, unpaired, out of order) nothing is edited
  * automatically: `applyAiSection` throws and the user fixes the description by hand.
- *
- * Descriptions written before the app was renamed use `ai-factory:` markers. They are recognised the same way (a start
- * and an end with the same name), and rewriting such a section writes the current markers (ADR-0026).
  */
 
 /** The marker name written today. */
 export const AI_MARKER = 'forgeloop'
-/** The marker name used up to 0.3.x, when the app was called AI Factory. Read, never written. */
-export const LEGACY_AI_MARKER = 'ai-factory'
 
 export const AI_BEGIN = `<!-- ${AI_MARKER}:begin`
 export const AI_END = `<!-- ${AI_MARKER}:end -->`
 
-const MARKER_NAME = `(${AI_MARKER}|${LEGACY_AI_MARKER})`
+const MARKER_NAME = `(${AI_MARKER})`
 const BEGIN_LINE = new RegExp(`^[ \\t]*<!-- ${MARKER_NAME}:begin(?: sha=([0-9a-f]{40}|[0-9a-f]{64}))? -->[ \\t]*$`)
 const END_LINE = new RegExp(`^[ \\t]*<!-- ${MARKER_NAME}:end -->[ \\t]*$`)
-/** Anything that could open a marker of either name, in generated text. */
+/** Anything that could open a marker, in generated text. */
 const MARKER_OPENER = new RegExp(`<!--\\s*${MARKER_NAME}:`, 'gi')
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
 
@@ -108,8 +103,6 @@ export function parseAiSection(body: string): AiSectionParse {
   const beginLine = lines[b] as Line
   const endLine = lines[e] as Line
   const begin = BEGIN_LINE.exec(beginLine.text)
-  if (begin?.[1] !== END_LINE.exec(endLine.text)?.[1])
-    return { kind: 'malformed', reason: 'The start and end markers of the Forgeloop section do not match (one uses the old ai-factory name).' }
   const sha = begin?.[2]
   const innerStart = Math.min(body.length, lines[b + 1]?.at ?? beginLine.textEnd)
   const inner = e === b + 1 ? '' : body.slice(innerStart, endLine.at).replace(/\r?\n$/, '')
