@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { isProviderAdded, listedProviders, newId } from '@shared/domain-helpers'
 import type { ProviderConfig, ProviderView } from '@shared/domain'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
@@ -8,13 +8,14 @@ import { Menu, type MenuItem } from '@/components/Menu'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
+import { useFlipList } from '@/lib/flip'
 import { orderProviders } from '@/lib/providerOrder'
 import { providerStatus } from '@/lib/providerStatus'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { useDoctor } from '@/state/doctor'
 import { toast } from '@/state/toasts'
-import { DailyLimitsCard } from './DailyLimitsCard'
+import { ProvidersOverview } from './ProvidersOverview'
 import { ProviderEditor } from './ProviderEditor'
 
 const CUSTOM_DESCRIPTION: Record<ProviderConfig['kind'], string> = {
@@ -56,6 +57,9 @@ export function ProvidersSection() {
   const [selectedId, setSelectedId] = useState<string>()
   const [created, setCreated] = useState<ProviderConfig | null>(null)
   const [dirty, setDirty] = useState(false)
+  // Bumped when the user agrees to drop edits, so the editor starts over from what is saved.
+  const [resetCount, setResetCount] = useState(0)
+  const listRef = useRef<HTMLDivElement>(null)
   const checks = useDoctor((s) => s.checks)
   const loadChecks = useDoctor((s) => s.load)
   useEffect(() => {
@@ -74,6 +78,7 @@ export function ProvidersSection() {
       })
       if (!ok) return
       setDirty(false)
+      setResetCount((n) => n + 1)
     }
     action()
   }
@@ -81,6 +86,10 @@ export function ProvidersSection() {
   const upsertProvider = useCatalog((s) => s.upsertProvider)
 
   const listed = orderProviders(listedProviders(providers))
+  const enabledProviders = listed.filter((p) => p.enabled)
+  const availableProviders = listed.filter((p) => !p.enabled)
+  // Rows glide to their new place when one is switched on or off (or the first of the list changes).
+  useFlipList(listRef, [created ? 'new' : '', ...enabledProviders.map((p) => p.id), '|', ...availableProviders.map((p) => p.id)].join(','))
 
   /** Shipped presets not in the list yet come first, then the blank custom kinds: nothing here repeats a listed provider. */
   const addItems: MenuItem[] = [
@@ -132,6 +141,7 @@ export function ProvidersSection() {
 
   return (
     <div className="stack">
+    <ProvidersOverview />
     <div className="providers">
       <aside className="providers__list" aria-label="Providers">
         <div className="providers__list-head">
@@ -144,62 +154,77 @@ export function ProvidersSection() {
             items={addItems}
           />
         </div>
-        <ul>
+        <div ref={listRef} className="providers__groups">
           {created ? (
-            <li className="provider-row is-active">
-              <span className="provider-row__select">
-                <Icon name={created.kind === 'cli' ? 'terminal' : 'cloud'} size={16} />
-                <span className="provider-row__text">
-                  <span className="provider-row__name truncate">{created.name}</span>
-                  <span className="provider-row__status">New, not saved yet</span>
-                </span>
-              </span>
-            </li>
-          ) : null}
-          {listed.map((provider) => {
-            const { ready: usable, label: status } = providerStatus(provider, checks)
-            const active = !created && provider.id === selected?.id
-            return (
-              <li key={provider.id} className={`provider-row${active ? ' is-active' : ''}`}>
-                <button
-                  type="button"
-                  className="provider-row__select"
-                  aria-current={active ? 'true' : undefined}
-                  onClick={() => {
-                    if (provider.id === selected?.id && !created) return
-                    void guard(() => {
-                      setCreated(null)
-                      setSelectedId(provider.id)
-                    })
-                  }}
-                >
-                  <Icon name={provider.kind === 'cli' ? 'terminal' : 'cloud'} size={16} />
+            <ul>
+              <li className="provider-row is-active" data-flip-key="new">
+                <span className="provider-row__select">
+                  <Icon name={created.kind === 'cli' ? 'terminal' : 'cloud'} size={16} />
                   <span className="provider-row__text">
-                    <span className="provider-row__name truncate">{provider.name}</span>
-                    <span className={`provider-row__status${usable ? ' is-ready' : ''}`}>{status}</span>
+                    <span className="provider-row__name truncate">{created.name}</span>
+                    <span className="provider-row__status">New, not saved yet</span>
                   </span>
-                  {defaultId === provider.id ? <Badge>Default</Badge> : null}
-                </button>
-                <button
-                  type="button"
-                  role="switch"
-                  className="switch"
-                  aria-checked={provider.enabled}
-                  aria-label={`Enable ${provider.name}`}
-                  onClick={() => void (provider.id === selected?.id ? guard(() => void setEnabled(provider)) : setEnabled(provider))}
-                >
-                  <span className="switch__thumb" />
-                </button>
+                </span>
               </li>
-            )
-          })}
-        </ul>
+            </ul>
+          ) : null}
+          {([['Enabled', enabledProviders], ['Available', availableProviders]] as const).map(([title, group]) =>
+            group.length > 0 ? (
+              <section key={title} className="providers__group" aria-label={`${title} providers`}>
+                <h3 className="providers__group-title">{title} <span className="faint">{group.length}</span></h3>
+                <ul>
+                  {group.map((provider) => {
+                    const { ready: usable, label: status } = providerStatus(provider, checks)
+                    const active = !created && provider.id === selected?.id
+                    const tone = !provider.enabled ? 'off' : usable ? 'ready' : 'warn'
+                    return (
+                      <li key={provider.id} data-flip-key={provider.id} className={`provider-row${active ? ' is-active' : ''}`}>
+                        <button
+                          type="button"
+                          className="provider-row__select"
+                          aria-current={active ? 'true' : undefined}
+                          onClick={() => {
+                            if (provider.id === selected?.id && !created) return
+                            void guard(() => {
+                              setCreated(null)
+                              setSelectedId(provider.id)
+                            })
+                          }}
+                        >
+                          <span className={`provider-row__dot is-${tone}`} aria-hidden="true" />
+                          <Icon name={provider.kind === 'cli' ? 'terminal' : 'cloud'} size={16} />
+                          <span className="provider-row__text">
+                            <span className="provider-row__name truncate">{provider.name}</span>
+                            <span className={`provider-row__status${usable ? ' is-ready' : ''}`}>
+                              {status}{provider.kind !== 'cli' && provider.models.length > 0 ? ` · ${provider.models.length} model${provider.models.length === 1 ? '' : 's'}` : ''}
+                            </span>
+                          </span>
+                          {defaultId === provider.id ? <Badge>Default</Badge> : null}
+                        </button>
+                        <button
+                          type="button"
+                          role="switch"
+                          className="switch"
+                          aria-checked={provider.enabled}
+                          aria-label={`Enable ${provider.name}`}
+                          onClick={() => void (provider.id === selected?.id ? guard(() => void setEnabled(provider)) : setEnabled(provider))}
+                        >
+                          <span className="switch__thumb" />
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </section>
+            ) : null
+          )}
+        </div>
       </aside>
 
       <section className="providers__editor" aria-label="Provider settings">
         {selected ? (
           <ProviderEditor
-            key={`${selected.id}:${selected.enabled}`}
+            key={`${selected.id}:${resetCount}`}
             provider={selected}
             isNew={created !== null}
             onDirtyChange={onDirtyChange}
@@ -220,7 +245,6 @@ export function ProvidersSection() {
         )}
       </section>
     </div>
-    <DailyLimitsCard />
     </div>
   )
 }

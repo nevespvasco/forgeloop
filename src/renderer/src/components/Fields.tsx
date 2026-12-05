@@ -55,9 +55,11 @@ interface SwitchProps {
   /** A longer explanation, shown in the same tooltip. */
   info?: string
   disabled?: boolean
+  /** Show the description under the label instead of keeping it in the tooltip and for screen readers only. */
+  showDescription?: boolean
 }
 
-export function Switch({ checked, onChange, label, description, info, disabled }: SwitchProps) {
+export function Switch({ checked, onChange, label, description, info, disabled, showDescription }: SwitchProps) {
   const labelId = useId()
   const descriptionId = useId()
   return (
@@ -65,9 +67,9 @@ export function Switch({ checked, onChange, label, description, info, disabled }
       <div className="switch-row__text">
         <span className="switch-row__title">
           <span id={labelId} className="switch-row__label">{label}</span>
-          {description || info ? <InfoTip text={[description, info].filter(Boolean).join(' ')} topic={label} /> : null}
+          {(description && !showDescription) || info ? <InfoTip text={[showDescription ? undefined : description, info].filter(Boolean).join(' ')} topic={label} /> : null}
         </span>
-        {description ? <span id={descriptionId} className="sr-only">{description}</span> : null}
+        {description ? <span id={descriptionId} className={showDescription ? 'switch-row__description' : 'sr-only'}>{description}</span> : null}
       </div>
       <button
         type="button"
