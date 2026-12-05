@@ -137,7 +137,7 @@ function PricingTable({ rows, onChange, errors, models }: { rows: PriceRow[]; on
   )
 }
 
-function SecretSection({ provider }: { provider: ProviderView }) {
+function SecretSection({ provider, requiresKey, onRequiresKeyChange }: { provider: ProviderView; requiresKey: boolean; onRequiresKeyChange(value: boolean): void }) {
   const upsert = useCatalog((s) => s.upsertProvider)
   const defaultId = useCatalog((s) => s.settings.data?.defaultProviderId)
   const backendId = useCatalog((s) => s.appInfo?.secretBackend)
@@ -146,6 +146,7 @@ function SecretSection({ provider }: { provider: ProviderView }) {
   const [secret, setSecret] = useState('')
   const [busy, setBusy] = useState(false)
   const [check, setCheck] = useState<{ ok: boolean; message: string }>()
+  const [addAnyway, setAddAnyway] = useState(false)
 
   const run = async (task: () => Promise<ProviderView>, done: string): Promise<ProviderView | undefined> => {
     setBusy(true)
@@ -194,6 +195,8 @@ function SecretSection({ provider }: { provider: ProviderView }) {
   }
 
   const unavailable = backendId === 'unavailable'
+  // A server that needs no key does not lead with a key field and a "Save and test key" button.
+  const keyless = !requiresKey && !provider.hasSecret && !addAnyway
 
   return (
     <section className="provider-section" aria-labelledby="secret-heading">
@@ -202,10 +205,17 @@ function SecretSection({ provider }: { provider: ProviderView }) {
         className="provider-section__title"
         topic="API keys"
         tip={`${backend.where} A key is never written to settings files and never exported.`}
-        aside={provider.hasSecret ? <Badge tone={backendId === 'basic-text' ? 'warning' : 'success'} icon="lock">{keyStoredLabel(backendId)}</Badge> : <Badge tone={provider.requiresKey ? 'warning' : 'neutral'} icon="key">{provider.requiresKey ? 'No key stored' : 'No key (not required)'}</Badge>}
+        aside={provider.hasSecret ? <Badge tone={backendId === 'basic-text' ? 'warning' : 'success'} icon="lock">{keyStoredLabel(backendId)}</Badge> : <Badge tone={requiresKey ? 'warning' : 'neutral'} icon="key">{requiresKey ? 'No key stored' : 'No key needed'}</Badge>}
       >
         API key
       </SectionHeading>
+      <Switch checked={requiresKey} onChange={onRequiresKeyChange} label="This provider needs an API key" description="Turn off for local servers such as Ollama." showDescription />
+      {keyless ? (
+        <p className="provider-section__note">
+          No key needed, so there is nothing to store. <Button size="sm" variant="ghost" onClick={() => setAddAnyway(true)}>Add a key anyway</Button>
+        </p>
+      ) : (
+        <>
       {backend.tone !== 'success' ? (
         <div className={`callout callout--${backend.tone}`} role="alert">
           <Icon name="alert" size={16} />
@@ -245,6 +255,8 @@ function SecretSection({ provider }: { provider: ProviderView }) {
           </div>
         </div>
       ) : null}
+        </>
+      )}
     </section>
   )
 }
@@ -309,7 +321,7 @@ function DailyLimitsSection({ draft, isNew, onChange }: { draft: ProviderConfig;
   const line: SpendLine = { ...(used ?? { costUsd: 0, tokens: 0, unpricedTokens: 0, runs: 0 }), scope: 'provider', providerId: draft.id, name: draft.name, limit: providerLimit(draft) }
   return (
     <section className="provider-section" aria-labelledby="provider-daily-heading">
-      <SectionHeading id="provider-daily-heading" className="provider-section__title" topic="this provider's daily limits" tip="Counted from local midnight for this provider alone. These come on top of the limits for all providers in Settings → General. A run that would call this provider is refused once one is reached. The token limit also works without prices, for example for a CLI on a subscription.">Daily limits</SectionHeading>
+      <SectionHeading id="provider-daily-heading" className="provider-section__title" topic="this provider's daily limits" tip="Counted from local midnight for this provider alone. These come on top of the limits for all providers in the overview at the top of Settings → Providers. A run that would call this provider is refused once one is reached. The token limit also works without prices, for example for a CLI on a subscription.">Daily limits</SectionHeading>
       <div className="form-row">
         <Field label="Daily budget (USD)" hint="Estimated cost today. Empty means no limit.">
           {(id) => (
@@ -333,6 +345,8 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
   const removeProvider = useCatalog((s) => s.removeProvider)
   const defaultId = useCatalog((s) => s.settings.data?.defaultProviderId)
   const [draft, setDraft] = useState<ProviderConfig>(() => toConfig(provider))
+  // The list can switch this provider on or off without remounting the editor: follow it, keep the other edits.
+  useEffect(() => setDraft((d) => (d.enabled === provider.enabled ? d : { ...d, enabled: provider.enabled })), [provider.enabled])
   const [modelsText, setModelsText] = useState(draft.models.join('\n'))
   const [priceRows, setPriceRows] = useState<PriceRow[]>(() => rowsFromPricing(draft.pricing))
   const priced = useMemo(() => parsePriceRows(priceRows), [priceRows])
@@ -449,7 +463,20 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
           <>
             <Field label="Name">{(id) => <input id={id} className="input" value={draft.name} onChange={(e) => set({ name: e.target.value })} />}</Field>
 
-            {!isNew && !isCli ? <SecretSection provider={view} /> : null}
+            {!isCli ? (
+              <Field label="Base URL" hint={draft.kind === 'anthropic-api' ? 'The address of the API, with no path (for example https://api.anthropic.com).' : 'Usually ends in /v1. A local server such as Ollama is http://localhost:11434/v1.'}>
+                {(id) => <input id={id} className="input input--mono" value={draft.baseUrl ?? ''} spellCheck={false} placeholder={draft.kind === 'anthropic-api' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'} onChange={(e) => set({ baseUrl: e.target.value })} />}
+              </Field>
+            ) : null}
+
+            {!isNew && !isCli ? (
+              <SecretSection provider={view} requiresKey={draft.requiresKey} onRequiresKeyChange={(requiresKey) => set({ requiresKey })} />
+            ) : null}
+            {isNew && !isCli ? (
+              <section className="provider-section" aria-label="API key">
+                <Switch checked={draft.requiresKey} onChange={(requiresKey) => set({ requiresKey })} label="This provider needs an API key" description="Turn off for local servers such as Ollama." showDescription />
+              </section>
+            ) : null}
 
             {isCli ? (
               <>
@@ -512,14 +539,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
                   </Field>
                 </div>
               </>
-            ) : (
-              <>
-                <Field label="Base URL" hint={draft.kind === 'anthropic-api' ? 'The address of the API, with no path (for example https://api.anthropic.com).' : 'Usually ends in /v1. A local server such as Ollama is http://localhost:11434/v1.'}>
-                  {(id) => <input id={id} className="input input--mono" value={draft.baseUrl ?? ''} spellCheck={false} placeholder={draft.kind === 'anthropic-api' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'} onChange={(e) => set({ baseUrl: e.target.value })} />}
-                </Field>
-                <Switch checked={draft.requiresKey} onChange={(requiresKey) => set({ requiresKey })} label="Requires an API key" description="Turn off for local servers such as Ollama." />
-              </>
-            )}
+            ) : null}
 
             {isNew ? (
               <p className="faint">Add the provider first, then you can {isCli ? '' : 'store a key and '}test the connection.</p>

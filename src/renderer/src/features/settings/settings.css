@@ -27,6 +27,45 @@
   justify-content: space-between;
   margin-bottom: 0.5rem;
 }
+.providers__groups {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.providers__group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  animation: providers-group-in 220ms var(--ease) both;
+}
+.providers__group-title {
+  margin: 0;
+  padding: 0 0.625rem;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+@keyframes providers-group-in {
+  from {
+    opacity: 0;
+  }
+}
+.provider-row__dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--border-strong);
+  transition: background var(--dur-slow) var(--ease);
+}
+.provider-row__dot.is-ready {
+  background: var(--success);
+}
+.provider-row__dot.is-warn {
+  background: var(--warning);
+}
 .provider-row {
   display: flex;
   align-items: center;
@@ -119,6 +158,15 @@
 }
 .provider-section__title {
   font-size: var(--text-md);
+}
+.provider-section__note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
 }
 .provider-section__model {
   flex: 1;
@@ -331,29 +379,30 @@
   align-self: flex-start;
 }
 
-/* ---------- Daily limits: today's use ---------- */
-.today-spend {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--border);
-}
-.today-spend__title {
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-.today-spend__row {
+/* ---------- Providers overview: today's use and the limits for all providers ---------- */
+.overview__grid {
   display: grid;
-  grid-template-columns: minmax(8rem, 12rem) 1fr;
-  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: var(--space-6);
   align-items: start;
 }
-.today-spend__name {
-  font-size: var(--text-sm);
-  font-weight: 500;
-  overflow-wrap: anywhere;
+.overview__label {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.overview__today {
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-sunken);
+  border-radius: var(--radius);
+}
+@media (max-width: 62rem) {
+  .overview__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .updates__actions {
