@@ -37,7 +37,17 @@ const model = createServer((req, res) => {
     const rated = system.startsWith('You rate how hard')
       ? JSON.stringify([...[...last.matchAll(/^id: (\S+)$/gm)].map((m) => ({ id: m[1], tier: 'fast', why: 'e2e rating' })), { id: 'not-asked', tier: 'strong' }])
       : undefined
-    const text = rated ?? (last.includes('Write a pull request') ? 'PR: adds greeting' : '```ts file=src/greet.ts\nexport const greet = () => "hi"\n```')
+    // "Propose a setup" (ADR-0043): a name, a strategy, two steps and one skill that exists plus one that does not.
+    const setup = system.startsWith('You set up a multi-step workflow')
+      ? JSON.stringify({
+          name: 'E2E setup',
+          description: 'Proposed from the task.',
+          modelStrategy: 'single',
+          steps: [{ title: 'Plan it', kind: 'plan', prompt: 'Plan {{input}}', gate: 'after', tier: 'strong' }, { title: 'Build it', kind: 'generate', prompt: 'Build {{previous}}', tier: 'balanced' }],
+          skills: ['not-installed']
+        })
+      : undefined
+    const text = rated ?? setup ?? (last.includes('Write a pull request') ? 'PR: adds greeting' : '```ts file=src/greet.ts\nexport const greet = () => "hi"\n```')
     res.writeHead(200)
     res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text.slice(0, 10) } }] })}\n\n`)
     setTimeout(() => {
@@ -106,33 +116,37 @@ try {
   if (!listed.ok || listed.source !== 'remote' || listed.models.join() !== 'fake,fake-large') throw new Error(`model discovery failed: ${JSON.stringify(listed)}`)
   log('model discovery: the local server was asked, no key needed')
 
-  const factory = await page.evaluate(() => window.factory.factories.createFromTemplate('pr-description', 'E2E factory'))
-  const f2 = { ...factory, providerId: 'ollama', context: { ...factory.context, projectPath: project, include: ['src'] },
+  // Every factory belongs to a project (ADR-0046), which decides the folder and the files the model sees.
+  const mainProject = await page.evaluate((p) => window.factory.projects.createFromFolder(p), project)
+  await page.evaluate((p) => window.factory.projects.save(p), { ...mainProject, context: { ...mainProject.context, include: ['src'] } })
+  const factory = await page.evaluate((id) => window.factory.factories.createFromTemplate('pr-description', 'E2E factory', id), mainProject.id)
+  const f2 = { ...factory, providerId: 'ollama',
     steps: [{ ...factory.steps[0], id: 'gen', kind: 'generate', title: 'Generate', prompt: 'Make code for {{input}}\n{{files}}' }, { ...factory.steps[0], id: 'pr', title: 'PR', prompt: 'Write a pull request for {{steps.gen.output}}' }] }
   await page.evaluate((f) => window.factory.factories.save(f), f2)
-  // Recent folders (ADR-0041): saving a factory with a folder remembers it, and the settings file keeps it off exports.
+  // Recent folders (ADR-0041): making a project from a folder remembers it, and the settings file keeps it off exports.
   const recents = (await page.evaluate(() => window.factory.settings.get())).recentProjects ?? []
   if (recents[0]?.path !== project) throw new Error(`recent project folders: ${JSON.stringify(recents)}`)
-  log('recent project folders: the folder of a saved factory is remembered')
+  log('recent project folders: the folder of a new project is remembered')
 
   await page.reload()
   await page.waitForLoadState('domcontentloaded')
   await page.getByText('E2E factory').first().click()
   await sleep(300)
   await shot('02-factory')
-  // Every part of a factory is a tab (ADR-0041); the retired Design, Context and Setup tabs are gone.
-  for (const name of ['Basics', 'Project', 'Task', 'Steps', 'Skills', 'Safety and budget', 'Run', 'Schedule']) await page.getByRole('tab', { name, exact: true }).waitFor({ timeout: 5000 })
-  if ((await page.getByRole('tab', { name: /^(Design|Context|Setup)$/ }).count()) !== 0) throw new Error('the old Design, Context and Setup tabs are still there')
-  await page.getByRole('tab', { name: 'Project', exact: true }).click()
-  await page.getByText('Where a run works').first().waitFor({ timeout: 5000 })
-  await page.getByRole('button', { name: /Next: Task/ }).click()
-  await page.getByText('Task box placeholder').first().waitFor({ timeout: 5000 })
-  log('factory tabs: every part is a tab, and Next walks them in order')
-  await page.getByRole('tab', { name: 'Run', exact: true }).click()
+  // The setup is a path of tabs (ADR-0041, ADR-0043); Safety and budget and the Schedule moved into the settings drawer.
+  for (const name of ['Task', 'Steps', 'Model strategy', 'Skills']) await page.getByRole('tab', { name, exact: true }).waitFor({ timeout: 5000 })
+  if ((await page.getByRole('tab', { name: /^(Basics|Project|Design|Context|Setup|Run|Safety and budget|Schedule)$/ }).count()) !== 0) throw new Error('a retired tab is still there: name, description and project are settled when a factory is created (ADR-0046)')
+  await page.getByRole('tab', { name: 'Task', exact: true }).click()
+  if ((await page.locator('.setup-tab').getByRole('heading', { name: /^Project/ }).count()) !== 0) throw new Error('the setup must not show the project (ADR-0046)')
+  await page.getByRole('button', { name: /Propose setup from task/ }).waitFor({ timeout: 5000 })
+  await page.getByRole('button', { name: /Factory settings/ }).click()
+  await page.getByText('Max cost (USD)').first().waitFor({ timeout: 5000 })
+  await page.getByRole('tab', { name: 'Schedule', exact: true }).waitFor({ timeout: 5000 }).catch(() => {})
+  await page.keyboard.press('Escape')
+  log('factory tabs: the setup walks in order, and safety, budget and schedule are in the settings drawer')
   await page.getByText('Where a run works').first().waitFor({ state: 'detached', timeout: 5000 })
 
   // 3. Run from the UI.
-  await page.getByRole('tab', { name: /run/i }).first().click().catch(() => {})
   const box = page.locator('textarea').first()
   await box.fill('add a greeting')
   await box.press('Control+Enter')
@@ -191,9 +205,9 @@ try {
       const r = await api('runs.get', runId)
       return r && !['running', 'awaiting-approval'].includes(r.status) ? r : null
     })
-  const saveFactory = async (name, steps, extra = {}) => {
-    const made = await api('factories.createFromTemplate', 'pr-description', name)
-    return api('factories.save', { ...made, providerId: 'ollama', context: { ...made.context, projectPath: project, include: [] }, steps, ...extra })
+  const saveFactory = async (name, steps, extra = {}, projectId = mainProject.id) => {
+    const made = await api('factories.createFromTemplate', 'pr-description', name, projectId)
+    return api('factories.save', { ...made, providerId: 'ollama', steps, ...extra })
   }
   const llm = (id, prompt) => ({ ...f2.steps[0], id, title: id, kind: 'generate', prompt })
 
@@ -369,7 +383,7 @@ try {
   const checks = await api('app.doctor')
   if (checks.find((c) => c.id === 'providers')?.status === 'fail') throw new Error(`doctor: ${JSON.stringify(checks)}`)
   const exported = await api('factories.exportToText', flaky.id)
-  const imported = await api('factories.importFromText', exported)
+  const imported = await api('factories.importFromText', exported, mainProject.id)
   if (imported.trustCommands || imported.schedule?.enabled) throw new Error('import kept trust or schedule')
   log('scheduler, doctor and safe import ok')
 
@@ -380,7 +394,7 @@ try {
   if (JSON.stringify(readBack.commandAccess) !== JSON.stringify(access) || readBack.unattendedCommandAccess !== true) throw new Error(`command access not stored: ${JSON.stringify(readBack.commandAccess)}`)
   const accessExport = await api('factories.exportToText', withAccess.id)
   if (/commandAccess|unattendedCommandAccess/.test(accessExport)) throw new Error('export carried command access')
-  const accessImport = await api('factories.importFromText', JSON.stringify({ ...JSON.parse(accessExport), factory: { ...JSON.parse(accessExport).factory, commandAccess: { level: 'all', allowed: [], ask: [] }, unattendedCommandAccess: true } }))
+  const accessImport = await api('factories.importFromText', JSON.stringify({ ...JSON.parse(accessExport), factory: { ...JSON.parse(accessExport).factory, commandAccess: { level: 'all', allowed: [], ask: [] }, unattendedCommandAccess: true } }), mainProject.id)
   if (accessImport.commandAccess?.level !== 'edits' || accessImport.unattendedCommandAccess !== false || !accessImport.commandAccess.ask.includes('git push')) throw new Error(`import kept command access: ${JSON.stringify(accessImport.commandAccess)}`)
   const rejected = await api('factories.save', { ...withAccess, commandAccess: { level: 'all', allowed: ['Bash(*)'], ask: [] } }).then(() => false, () => true)
   if (!rejected) throw new Error('a command entry with permission-rule syntax was accepted')
@@ -395,13 +409,30 @@ try {
   const tpl = await api('templates.saveFromFactory', trusted.id, { name: 'E2E template', category: 'quality' })
   if (!tpl.custom || tpl.category !== 'quality') throw new Error(`template: ${JSON.stringify(tpl)}`)
   if (!(await api('templates.list')).some((t) => t.id === tpl.id && t.custom)) throw new Error('custom template not listed')
-  const fromTpl = await api('factories.createFromTemplate', tpl.id)
+  const fromTpl = await api('factories.createFromTemplate', tpl.id, undefined, mainProject.id)
   if (fromTpl.trustCommands || fromTpl.schedule || fromTpl.templateId !== tpl.id) throw new Error(`template use kept trust or schedule: ${JSON.stringify(fromTpl)}`)
   if ((await api('templates.update', tpl.id, { name: 'Renamed' })).name !== 'Renamed') throw new Error('template rename')
   await api('factories.delete', fromTpl.id) // keeps the sidebar's recent list as the later steps expect
   await api('templates.delete', tpl.id)
   if ((await api('templates.list')).some((t) => t.id === tpl.id)) throw new Error('template not deleted')
   log('custom template saved, used untrusted, renamed and deleted')
+
+  // 6f3. Editing a template: a built-in one becomes your copy (and can be restored), a copy is a separate template.
+  const shippedBase = await api('factories.createFromTemplate', 'pr-description', undefined, mainProject.id)
+  const edited = await api('templates.saveFromShape', { ...shippedBase, name: 'E2E edited', trustCommands: true }, { mode: 'update', id: 'pr-description' })
+  if (!edited.custom || edited.replaces !== 'pr-description') throw new Error(`built-in update: ${JSON.stringify(edited)}`)
+  const galleryNow = await api('templates.list')
+  if (galleryNow.some((t) => t.id === 'pr-description') || !galleryNow.some((t) => t.id === edited.id)) throw new Error('the edited copy should replace the built-in one in the gallery')
+  const again = await api('factories.createFromTemplate', 'pr-description', undefined, mainProject.id)
+  if (again.name !== 'E2E edited' || again.trustCommands) throw new Error(`using the replaced template: ${again.name} trust=${again.trustCommands}`)
+  const copied = await api('templates.saveFromShape', shippedBase, { mode: 'copy' }, { name: 'E2E copy', description: '', category: 'quality' })
+  if (copied.id === edited.id || copied.replaces) throw new Error(`copy: ${JSON.stringify(copied)}`)
+  await api('templates.restoreShipped', 'pr-description')
+  await api('templates.delete', copied.id)
+  const restored = await api('templates.list')
+  if (!restored.some((t) => t.id === 'pr-description') || restored.some((t) => t.id === edited.id)) throw new Error('restore did not bring the built-in template back')
+  for (const f of [shippedBase, again]) await api('factories.delete', f.id)
+  log('templates: a built-in one is edited into your copy, saved as a separate copy, and restored')
 
   // 6f2. Model strategy: Settings maps a step kind, the factory can override it or opt out, runs record what they used.
   await api('settings.set', { kindModels: { plan: { providerId: 'ollama', model: 'e2e-strong' }, document: { providerId: 'missing-provider' } } })
@@ -430,7 +461,7 @@ try {
   await page.getByText('Model per step kind').first().waitFor({ timeout: 5000 })
   await shot('09b-models')
   await api('factories.save', { ...(await api('factories.get', strategic.id)), modelStrategy: undefined })
-  await page.evaluate((id) => (location.hash = `#/factory/${id}/task`), strategic.id)
+  await page.evaluate((id) => (location.hash = `#/factory/${id}/model`), strategic.id)
   await page.getByText('What each step will use').first().waitFor({ timeout: 5000 })
   await page.getByText('Ollama) · e2e-strong').first().waitFor({ timeout: 5000 })
   await api('settings.set', { kindModels: undefined })
@@ -463,6 +494,97 @@ try {
   await api('factories.delete', tiered.id) // keeps the sidebar's recent list as the later steps expect
   log('tiers: step tier and loop escalation picked through the tier mapping, frozen on the run, steps rated over the bridge')
 
+  // 6f2c. Projects (ADR-0043): a saved project's folder and files reach the factories in it, what a factory changes stays on
+  // the factory, deleting the project keeps the values, and a model can propose a setup from a task.
+  const proj = await api('projects.createFromFolder', project)
+  await api('projects.save', { ...proj, name: 'E2E main project', context: { ...proj.context, exclude: ['proj-excluded'] } })
+  const inProj = await api('factories.createFromTemplate', 'pr-description', 'E2E in project', proj.id)
+  if (inProj.projectId !== proj.id || inProj.context.projectPath !== project || !inProj.context.exclude.includes('proj-excluded'))
+    throw new Error(`factory in a project: ${JSON.stringify(inProj.context)}`)
+  // A factory has no files settings of its own: what it saves for them is ignored, and a project change reaches it.
+  await api('factories.save', { ...inProj, context: { ...inProj.context, exclude: ['own'] } })
+  await api('projects.save', { ...(await api('projects.get', proj.id)), context: { ...proj.context, exclude: ['proj-two'], maxBytes: 9999 } })
+  const seenInProj = await api('factories.get', inProj.id)
+  if (seenInProj.context.exclude.join() !== 'proj-two' || seenInProj.context.maxBytes !== 9999 || seenInProj.context.projectPath !== project)
+    throw new Error(`project change reached the factory wrongly: ${JSON.stringify(seenInProj.context)}`)
+  // A factory never changes project; a copy goes into another one.
+  const otherFolder = await mkdtemp(join(tmpdir(), 'aif-e2e-other-'))
+  const otherProject = await api('projects.createFromFolder', otherFolder, 'E2E other')
+  let moved = false
+  await api('factories.save', { ...seenInProj, projectId: otherProject.id }).catch(() => (moved = true))
+  if (!moved) throw new Error('a factory was moved to another project')
+  const copiedInto = await api('factories.duplicate', inProj.id, otherProject.id)
+  if (copiedInto.projectId !== otherProject.id || copiedInto.context.projectPath !== otherFolder) throw new Error(`copy into a project: ${JSON.stringify(copiedInto.context)}`)
+  await api('factories.delete', copiedInto.id)
+  log('projects: a factory keeps its project; copying it to another project works')
+  if (!(await api('projects.factoriesUsing', proj.id)).some((f) => f.id === inProj.id)) throw new Error('factoriesUsing')
+  let noProject = false
+  await api('factories.save', { ...seenInProj, projectId: 'missing' }).catch(() => (noProject = true))
+  if (!noProject) throw new Error('a factory was saved in a project that does not exist')
+  await page.reload()
+  await page.waitForLoadState('domcontentloaded')
+  await page.evaluate((id) => (location.hash = `#/projects/${id}`), proj.id)
+  await page.getByText('Files the model sees').first().waitFor({ timeout: 5000 })
+  await page.getByText('Context inspector').first().waitFor({ timeout: 5000 })
+  await page.getByText('E2E in project').first().waitFor({ timeout: 5000 })
+  await shot('09c-project')
+  const proposed = await api('planner.proposeSetup', { task: 'Add retry with backoff', providerId: 'ollama' })
+  if (proposed.name !== 'E2E setup' || proposed.modelStrategy !== 'single' || proposed.steps.length !== 2 || proposed.steps[0].tier !== 'strong' || proposed.skills.length !== 0)
+    throw new Error(`proposeSetup: ${JSON.stringify(proposed)}`)
+  let emptyTask = false
+  await api('planner.proposeSetup', { task: '   ' }).catch(() => (emptyTask = true))
+  if (!emptyTask) throw new Error('proposeSetup accepted an empty task')
+  // Archiving and cleaning up (ADR-0044): runs are archived and deleted in bulk, a project takes its factories with it, and
+  // "keep the runs" leaves them in History, archived.
+  // Its own project, so deleting it takes only the factories made for this scenario.
+  const tidyFolder = await mkdtemp(join(tmpdir(), 'aif-e2e-tidy-'))
+  const tidyProject = await api('projects.createFromFolder', tidyFolder, 'E2E project')
+  const tidy = await saveFactory('E2E tidy', [llm('gen', 'Make code')], {}, tidyProject.id)
+  const inTidy = await api('factories.createFromTemplate', 'pr-description', 'E2E in project', tidyProject.id)
+  const tidyRuns = []
+  for (const input of ['one', 'two', 'three']) tidyRuns.push((await api('runs.start', { factoryId: tidy.id, input })).runId)
+  for (const id of tidyRuns) await finish(id)
+  const [r1, r2, r3] = tidyRuns
+  const archivedNow = await api('runs.archive', [r1, r2], true)
+  if (archivedNow.done !== 2 || archivedNow.skipped !== 0) throw new Error(`runs.archive: ${JSON.stringify(archivedNow)}`)
+  const visible = (await api('runs.list', { projectId: tidyProject.id })).map((r) => r.id)
+  if (visible.join() !== r3) throw new Error(`archived runs should be hidden: ${visible}`)
+  const onlyArchived = (await api('runs.list', { projectId: tidyProject.id, archived: 'only' })).map((r) => r.id).sort()
+  if (onlyArchived.join() !== [r1, r2].sort().join()) throw new Error(`archived only: ${onlyArchived}`)
+  const removed = await api('runs.deleteMany', [r2])
+  if (removed.done !== 1 || (await api('runs.get', r2))) throw new Error(`runs.deleteMany: ${JSON.stringify(removed)}`)
+  await page.evaluate(() => (location.hash = '#/factories'))
+  await page.reload()
+  await page.waitForLoadState('domcontentloaded')
+  const treeProject = page.locator('.ptree__project', { hasText: 'E2E project' }).first()
+  await treeProject.waitFor({ timeout: 5000 }).catch(async (e) => {
+    throw new Error(`${e.message}\nsidebar: ${await page.locator('aside').first().innerText().catch((x) => String(x))}\nprojects: ${JSON.stringify((await api('projects.list')).map((p) => p.name))}`)
+  })
+  await page.getByRole('list', { name: 'Factories in E2E project' }).getByText('E2E tidy').waitFor({ timeout: 5000 })
+  await shot('09d-project-tree')
+  // Cmd-click picks several factories in the sidebar; the right-click menu archives them together and they come back from the bridge.
+  const tidyRow = page.getByRole('list', { name: 'Factories in E2E project' }).getByRole('link', { name: 'E2E tidy' })
+  const inTidyRow = page.getByRole('list', { name: 'Factories in E2E project' }).getByRole('link', { name: 'E2E in project' })
+  await tidyRow.click({ modifiers: ['Meta'] })
+  await inTidyRow.click({ modifiers: ['Meta'] })
+  await tidyRow.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Archive 2 factories' }).click()
+  await page.getByText('2 factories archived').waitFor({ timeout: 5000 })
+  for (const f of [tidy, inTidy]) if (!(await api('factories.get', f.id)).archivedAt) throw new Error(`${f.name} was not archived from the sidebar selection`)
+  for (const f of [tidy, inTidy]) await api('factories.archive', f.id, false)
+  await api('factories.archive', tidy.id, true)
+  const archivedRefusal = await api('runs.start', { factoryId: tidy.id, input: 'x' }).then(() => 'started', (e) => String(e?.message ?? e))
+  if (!/Restore this factory/.test(archivedRefusal)) throw new Error(`archived factory ran: ${archivedRefusal}`)
+  await api('factories.archive', tidy.id, false)
+  await api('projects.delete', tidyProject.id, { runs: 'archive' })
+  if (await api('factories.get', inTidy.id)) throw new Error('deleting the project left its factory behind')
+  if (await api('factories.get', tidy.id)) throw new Error('deleting the project left a factory behind')
+  if (await api('projects.get', tidyProject.id)) throw new Error('the project is still there')
+  const keptRuns = (await api('runs.list', { projectId: tidyProject.id, archived: 'only' })).map((r) => r.id)
+  if (keptRuns.slice().sort().join() !== [r1, r3].sort().join()) throw new Error(`runs kept in History: ${keptRuns}`)
+  await api('runs.deleteMany', keptRuns)
+  log('projects: used live and never moved, a setup is proposed from a task; archive, bulk delete and project deletion keep or remove runs as asked')
+
   // 6f3. Daily limits (ADR-0028): today's use per provider, a forecast from the factory's history, the Run tab warning,
   // and the refusal once a provider's limit is used up. Token limits, so it holds whether or not the provider is priced.
   const limited = await saveFactory('E2E limits', [llm('gen', 'Make code')])
@@ -478,7 +600,7 @@ try {
   const forecast = await api('spend.forecast', { factoryId: limited.id })
   if (forecast.estimate.sampleSize < 1 || !forecast.check.warnings.some((w) => w.providerId === 'ollama' && w.measure === 'tokens' && w.level === 'will-exceed'))
     throw new Error(`forecast: ${JSON.stringify(forecast)}`)
-  await page.evaluate((id) => (location.hash = `#/factory/${id}/run`), limited.id)
+  await page.evaluate((id) => (location.hash = `#/factory/${id}/task`), limited.id)
   await page.locator('[data-spend-notice="warning"]').waitFor({ timeout: 5000 })
   await shot('09c-daily-limit-warning')
   await api('providers.save', { ...ollamaPlain, dailyMaxTokens: 1 })
@@ -486,7 +608,7 @@ try {
   if (!/daily token limit of 1 tokens is used up/.test(refusal)) throw new Error(`refusal: ${refusal}`)
   await api('providers.save', { ...ollamaPlain, dailyMaxTokens: undefined })
   await api('factories.delete', limited.id)
-  log('daily limits: today per provider, forecast warning on the Run tab, refusal at the limit')
+  log('daily limits: today per provider, forecast warning on the Task tab, refusal at the limit')
 
   // 6f4. Shipped providers are added, not always listed (ADR-0029): Codex is offered until added, and goes back when removed.
   const codexBefore = (await api('providers.list')).find((p) => p.id === 'codex-cli')
@@ -688,7 +810,7 @@ try {
       await api('integrations.watchPr', ref).catch(() => (off = true))
       if (!off) throw new Error('following checks must be refused while the switch is off')
 
-      const fixer = await api('factories.createFromTemplate', 'ci-fix', 'E2E CI fixer')
+      const fixer = await api('factories.createFromTemplate', 'ci-fix', 'E2E CI fixer', mainProject.id)
       await api('factories.save', { ...fixer, providerId: 'ollama' })
       const now = await api('settings.get')
       await api('settings.set', { integrations: { ...now.integrations, github: { ...now.integrations.github, ci: { watch: true, autoFix: true, factoryId: fixer.id } } } })
@@ -708,7 +830,7 @@ try {
       log('checks: followed, one fix run for the failing commit, logs scrubbed')
 
       // Description: only the marked section is written, after preview and digest.
-      const describer = await api('factories.createFromTemplate', 'pr-description-sync', 'E2E describer')
+      const describer = await api('factories.createFromTemplate', 'pr-description-sync', 'E2E describer', mainProject.id)
       await api('factories.save', { ...describer, providerId: 'ollama' })
       const descRun = await finish((await api('runs.start', { factoryId: describer.id, input: 'focus', origin: { source: 'github', repo: 'acme/api', number: 7, kind: 'pr' } })).runId)
       const request = { runId: descRun.id, target: { kind: 'github-pr-description', repo: 'acme/api', number: 7 } }
@@ -795,13 +917,14 @@ try {
     })
     await api('integrations.setSecret', 'github', PR_TOKEN)
 
-    const made = await api('factories.createFromTemplate', 'pr-description', 'E2E pull request')
+    // Where a run works is the project's setting (ADR-0046).
+    const prProj = await api('projects.createFromFolder', prProject, 'E2E pull requests')
+    await api('projects.save', { ...prProj, workspace: { mode: 'worktree', branchPattern: 'e2e/{factory}-{run}', worktreeRoot: join(prRoot, 'trees') } })
+    const made = await api('factories.createFromTemplate', 'pr-description', 'E2E pull request', prProj.id)
     const prFactory = await api('factories.save', {
       ...made,
       providerId: 'ollama',
-      context: { ...made.context, projectPath: prProject, include: [] },
       trustCommands: true,
-      workspace: { mode: 'worktree', branchPattern: 'e2e/{factory}-{run}', worktreeRoot: join(prRoot, 'trees') },
       steps: [
         { id: 'make', title: 'Make a change', kind: 'command', prompt: '', system: '', gate: 'none', remember: false, disabled: false, command: 'echo hello > feature.txt' },
         { id: 'pr', title: 'Open pull request', kind: 'pull-request', prompt: '', system: '', gate: 'none', remember: false, disabled: false, pullRequest: { writer: 'template', title: 'Add {{input}}', body: 'Written by the e2e run.\n\n{{previous}}', draft: true, afterOpen: { follow: true, autoFix: true } } }

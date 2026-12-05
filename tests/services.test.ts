@@ -10,7 +10,7 @@ import { buildMemoryBlock } from '../src/core/memory'
 import { extractJsonArray, proposalToSteps } from '../src/core/planner'
 import { TEMPLATES } from '../src/core/templates'
 import { FactorySchema } from '../src/shared/domain'
-import { tempDir } from './helpers'
+import { tempDir, testProject } from './helpers'
 
 const servers: Server[] = []
 afterEach(() => servers.splice(0).forEach((s) => s.close()))
@@ -74,11 +74,12 @@ describe('app services (end to end, no Electron)', () => {
     const model = await fakeModel((prompt) => (prompt.includes('Write a pull request') ? 'PR text' : '```ts file=src/new.ts\nexport const n = 2\n```'))
     await api.providers.save({ ...(await api.providers.list()).find((p) => p.id === 'ollama')!, baseUrl: model.url, enabled: true, defaultModel: 'local' })
 
-    const created = await api.factories.createFromTemplate('pr-description')
+    const projectId = await testProject(api, project)
+    await api.projects.save({ ...(await api.projects.get(projectId))!, context: { include: ['src'], exclude: [], maxBytes: 60_000, includeTree: true } })
+    const created = await api.factories.createFromTemplate('pr-description', undefined, projectId)
     const factory = await api.factories.save({
       ...created,
       providerId: 'ollama',
-      context: { ...created.context, projectPath: project, include: ['src'] },
       steps: [
         { ...created.steps[0]!, id: 'gen', prompt: 'Generate for {{input}}\n{{files}}' },
         { ...created.steps[0]!, id: 'pr', prompt: 'Write a pull request for {{steps.gen.output}}', remember: true }
@@ -124,7 +125,7 @@ describe('app services (end to end, no Electron)', () => {
     const { api, events, finished } = await setup()
     const model = await fakeModel(() => 'out')
     await api.providers.save({ ...(await api.providers.list()).find((p) => p.id === 'ollama')!, baseUrl: model.url, enabled: true, defaultModel: 'local' })
-    const f = await api.factories.createFromTemplate('pr-description')
+    const f = await api.factories.createFromTemplate('pr-description', undefined, await testProject(api))
     const saved = await api.factories.save({ ...f, providerId: 'ollama', steps: [{ ...f.steps[0]!, gate: 'after' }] })
 
     const first = await api.runs.start({ factoryId: saved.id, input: 'x' })
@@ -157,7 +158,7 @@ describe('app services (end to end, no Electron)', () => {
     // This machine may have a real `claude` binary; make the test hermetic.
     const cli = (await api.providers.list()).find((p) => p.id === 'claude-cli')!
     await api.providers.save({ ...cli, enabled: false })
-    const f = await api.factories.createFromTemplate('pr-description')
+    const f = await api.factories.createFromTemplate('pr-description', undefined, await testProject(api))
     const { runId } = await api.runs.start({ factoryId: f.id, input: 'x' })
     const end = await finished(runId)
     expect(end).toMatchObject({ status: 'failed' })
@@ -166,7 +167,7 @@ describe('app services (end to end, no Electron)', () => {
 
   it('marks runs interrupted by a crash as failed on the next start', async () => {
     const { api, host } = await setup()
-    const f = await api.factories.createFromTemplate('pr-description')
+    const f = await api.factories.createFromTemplate('pr-description', undefined, await testProject(api))
     const stuck = {
       id: 'run_stuck', factoryId: f.id, factoryName: f.name, input: 'x', status: 'running' as const, startedAt: 1,
       stepRuns: [{ path: 'a', stepId: 'a', title: 'a', kind: 'custom' as const, status: 'running' as const, output: '' }],
@@ -184,7 +185,7 @@ describe('app services (end to end, no Electron)', () => {
   it('manages factories, templates and settings', async () => {
     const { api } = await setup()
     expect((await api.templates.list()).length).toBe(TEMPLATES.length)
-    const f = await api.factories.createFromTemplate('feature', 'My feature')
+    const f = await api.factories.createFromTemplate('feature', 'My feature', await testProject(api))
     expect(f.name).toBe('My feature')
     const copy = await api.factories.duplicate(f.id)
     expect(copy.id).not.toBe(f.id)
@@ -199,14 +200,14 @@ describe('app services (end to end, no Electron)', () => {
 
   it('imports and exports through files', async () => {
     const { api, files } = await setup()
-    const f = await api.factories.createFromTemplate('debug')
+    const f = await api.factories.createFromTemplate('debug', undefined, await testProject(api))
     expect(await api.factories.exportToFile(f.id)).toMatch(/\.factory\.json$/)
     files.set('/virtual/import.json', [...files.values()][0]!)
-    const imported = await api.factories.importFromFile()
+    const imported = await api.factories.importFromFile(await testProject(api))
     expect(imported?.id).not.toBe(f.id)
     expect(imported?.steps).toHaveLength(f.steps.length)
-    await expect(api.factories.importFromText('{"nope":true}')).rejects.toThrow(/not a Forgeloop workflow/)
-    await expect(api.factories.importFromText('not json')).rejects.toThrow(/valid JSON/)
+    await expect(api.factories.importFromText('{"nope":true}', await testProject(api))).rejects.toThrow(/not a Forgeloop workflow/)
+    await expect(api.factories.importFromText('not json', await testProject(api))).rejects.toThrow(/valid JSON/)
   })
 })
 

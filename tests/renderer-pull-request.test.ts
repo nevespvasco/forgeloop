@@ -65,7 +65,7 @@ describe('the mock API (dev:ui) opens a pull request like the real one', () => {
 
     const { runId } = await api.runs.start({ factoryId: factory.id, input: 'Cart crashes when empty' })
     const started = (await api.runs.get(runId))!
-    expect(started.workspace).toMatchObject({ mode: 'worktree', sourcePath: factory.context.projectPath, base: 'main' })
+    expect(started.workspace).toMatchObject({ mode: 'worktree', sourcePath: '/home/dev/projects/acme-pr', base: 'main' })
     expect(started.workspace!.path).toContain('/home/dev/worktrees/acme-api/')
     expect(started.factory.context.projectPath).toBe(started.workspace!.path)
 
@@ -95,7 +95,9 @@ describe('the mock API (dev:ui) opens a pull request like the real one', () => {
   it('refuses to start without a folder for the worktree, and makes a new workspace on re-run but keeps it on resume', async () => {
     const api = createMockApi()
     const seeded = (await api.factories.list()).find((f) => f.id === 'fac_ship_pr') as Factory
-    const noRoot = await api.factories.save({ ...seeded, id: 'fac_no_root', workspace: { mode: 'worktree' } })
+    const noRootProject = await api.projects.createFromFolder('/home/dev/projects/no-root')
+    await api.projects.save({ ...noRootProject, workspace: { mode: 'worktree' } })
+    const noRoot = await api.factories.duplicate(seeded.id, noRootProject.id)
     await expect(api.runs.start({ factoryId: noRoot.id, input: 'x' })).rejects.toThrow(/needs a folder for it/)
 
     const factory = await api.factories.save({ ...seeded, id: 'fac_rerun', steps: seeded.steps.filter((s) => s.kind === 'pull-request') })

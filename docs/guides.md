@@ -12,6 +12,7 @@ Short, task-focused guides. New here? Start with the [Quick start](../README.md#
 * [Open a pull request from a factory](#open-a-pull-request-from-a-factory)
 * [Project context](#project-context)
 * [Templates](#templates)
+* [Archive and clean up](#archive-and-clean-up)
 * [Skills](#skills)
 * [Costs and budgets](#costs-and-budgets)
 * [Schedules](#schedules)
@@ -105,7 +106,7 @@ Under **Advanced** you can change the start-up time limit and ask for a cold boo
   `ANDROID_HOME` if the SDK is not in the default folder. Tests need a Gradle wrapper (`gradlew`) in the project's root folder.
 * **iOS:** a Mac with Xcode, an iOS simulator runtime and a simulator. Build the app into the project folder (for example
   `xcodebuild … -derivedDataPath build`) so the `.app` can be installed.
-* A project folder is needed for installs and tests (Project tab). **Settings → Setup** shows what this computer has.
+* A project folder is needed for installs and tests (set on the project). **Settings → Setup** shows what this computer has.
 
 The step stores the device's *name* (not an id), so a flow file saved into the project works on a teammate's computer, which
 picks its own emulator or simulator with that name.
@@ -227,7 +228,7 @@ By default it **may not run shell commands** (your tests, `pnpm`, `sed`…).
 | Setting | Where | Options |
 | --- | --- | --- |
 | **Command access** | Provider settings | *None* (default), **Allowed commands** (a list you edit, with suggestions from the project) or **Everything** |
-| Factory override | Design tab → **Safety and budget** | Same options, for this factory only |
+| Factory override | gear in the factory header → **Safety and budget** | Same options, for this factory only |
 | **Always ask first** | Provider settings | Commands that always pause for your Allow or Deny, at every level (`git push`, `rm -rf`, `sudo`…). Edit freely. |
 
 > [!WARNING]
@@ -294,7 +295,7 @@ Details: [ADR-0033](adr/0033-opening-a-pull-request-from-a-run.md).
 Each factory has a **project folder**, set on its **Context** tab (next to **Run**).
 
 **Without a folder:** `{{files}}` steps and command steps fail, `{{diff}}` is empty, and files cannot be applied.
-If a step needs the project, the Run tab offers **Choose folder…** before starting.
+If a step needs the project, the Task tab offers **Choose folder…** before starting.
 
 **What the model never sees:** dependency and build folders, lockfiles, binaries and credential files such as `.env`.
 The list is in **Settings → Context**. A factory can switch single entries off on its Context tab.
@@ -311,6 +312,9 @@ The list is in **Settings → Context**. A factory can switch single entries off
 
 * **Use one:** go to **Templates** and pick one (feature, refactor, debugging, code review, tests, docs, PR
   description, test-and-fix loop, parallel review…).
+* **Change one:** a template's **⋯ → Edit template…** opens it for editing (details, model strategy, steps, skills,
+  files). Then **Update template**, or **Save as new template…** to keep the original too. Updating a built-in one saves
+  *your* version in its place; **⋯ → Restore original** brings the built-in one back.
 * **Make one:** open a factory's actions menu → **Save as template…**. It appears under **Your templates**, where you
   can rename, edit or delete it.
 
@@ -321,6 +325,27 @@ The list is in **Settings → Context**. A factory can switch single entries off
 | Provider/model per step (cleared if that provider is gone) | Schedule, budget and pin |
 
 So a factory made from a template always starts **untrusted and unscheduled**.
+
+---
+
+## Archive and clean up
+
+The sidebar lists **projects with their factories inside**. Every project and factory has a **⋯** menu.
+
+* **Several at once:** Cmd/Ctrl-click factories in the sidebar to pick them (Shift-click for a range), then **Archive** or
+  **Delete…** in the bar that appears. Escape clears the selection.
+* **Delete a factory:** *⋯ → Delete…*. The box **Also delete its N runs** is ticked. Untick it and the runs stay in
+  **History**, marked *Archived*.
+* **Delete a project:** *⋯ → Delete…* removes the project **and its factories**, with the same box for their runs. The
+  folder on disk and your templates are never touched.
+* **Archive instead:** *⋯ → Archive* hides a factory (or a project and its factories). It is not scheduled and cannot run
+  until you restore it. **Archived** at the bottom of the sidebar lists what you archived, with **Restore** and
+  **Delete…**.
+* **Clear out old runs:** *⋯ → Clean up runs…* opens **History** for that project or factory in selection mode. Tick the
+  runs (Shift-click for a range, or **Select all shown**), then **Archive** or **Delete…**. Archived runs are hidden
+  unless you choose **Include archived** or **Archived only**. A run that is still running is never touched.
+* **Templates:** delete the ones you made from the template card's **⋯**; the shipped ones stay. *Save as template…*
+  makes a new one at any time.
 
 ---
 
@@ -370,7 +395,7 @@ are left out.
 
 * Days count from local midnight, in USD and/or tokens.
 * Token limits work even without prices, so they suit a CLI on a subscription.
-* Before you press Run, the Run tab estimates the run from recent ones and warns if it would pass a limit.
+* Before you press Run, the Task tab estimates the run from recent ones and warns if it would pass a limit.
 * A run already in progress is never stopped by a daily limit.
 
 ---

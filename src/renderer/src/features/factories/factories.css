@@ -1426,3 +1426,20 @@
   color: var(--success);
   border-color: var(--success);
 }
+
+.task-input {
+  min-height: 9rem;
+  resize: vertical;
+}
+.task-options {
+  margin-top: var(--space-2);
+}
+.task-options summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.workspace__run {
+  display: inline-flex;
+  align-items: center;
+}

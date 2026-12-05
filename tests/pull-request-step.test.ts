@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { FactorySchema, StepSchema, type Factory, type PullRequestConfig, type RunEvent, type Step, type WorkspaceConfig } from '../src/shared/domain'
 import { exportFactory, importFactory, stripAfterOpenAutoFix } from '../src/core/portability'
 import { GH_TOKEN, connect, fakeGithub, fakeModel, harness, type FakeGithubOptions, type Harness } from './service-harness'
-import { tempDir } from './helpers'
+import { tempDir, testProject } from './helpers'
 
 const hasGit = (() => {
   try {
@@ -80,7 +80,10 @@ async function setup(options: SetupOptions = {}) {
     await h.api.settings.set({ integrations: { ...current.integrations, github: { ...current.integrations.github, ci: options.ci } } })
   }
   await h.api.providers.save({ ...(await h.api.providers.list()).find((p) => p.id === 'ollama')!, baseUrl: model.url, enabled: true, defaultModel: 'local' })
-  const base = await h.api.factories.createFromTemplate('pr-description')
+  // The folder and where a run works belong to the project (ADR-0046).
+  const project = await h.api.projects.createFromFolder(work)
+  if (options.workspace) await h.api.projects.save({ ...project, workspace: options.workspace })
+  const base = await h.api.factories.createFromTemplate('pr-description', undefined, project.id)
   const factory: Factory = await h.api.factories.save(
     FactorySchema.parse({
       ...base,
@@ -88,8 +91,7 @@ async function setup(options: SetupOptions = {}) {
       providerId: 'ollama',
       steps: options.steps ?? [command('make', 'echo hello > feature.txt'), prStep()],
       trustCommands: options.trustCommands ?? true,
-      context: { projectPath: work, include: [], exclude: [], maxBytes: 60_000, includeTree: true },
-      ...(options.workspace ? { workspace: options.workspace } : {})
+      projectId: project.id
     })
   )
 
@@ -359,10 +361,10 @@ describe.skipIf(!hasGit)('a workspace made when the run starts', () => {
     await expect(t.start()).rejects.toThrow(/needs a folder for it/)
     expect(await t.h.api.runs.list()).toEqual([])
     const plain = await tempDir('aif-notgit-')
-    const f = await t.h.api.factories.save({ ...t.factory, workspace: { mode: 'branch' }, context: { ...t.factory.context, projectPath: plain } })
+    const other = await t.h.api.projects.createFromFolder(plain)
+    await t.h.api.projects.save({ ...other, workspace: { mode: 'branch' } })
+    const f = await t.h.api.factories.duplicate(t.factory.id, other.id)
     await expect(t.h.api.runs.start({ factoryId: f.id, input: 'x' })).rejects.toThrow(/not a git repository/)
-    const g = await t.h.api.factories.save({ ...t.factory, workspace: { mode: 'branch' }, context: { ...t.factory.context, projectPath: undefined } })
-    await expect(t.h.api.runs.start({ factoryId: g.id, input: 'x' })).rejects.toThrow(/needs a project folder/)
     expect(await t.h.api.runs.list()).toEqual([])
   })
 

@@ -5,13 +5,11 @@ import { navigate, type FactoryTab } from '@/lib/router'
 import { useUi } from '@/state/ui'
 
 export const TAB_LABEL: Record<FactoryTab, string> = {
-  basics: 'Basics',
-  project: 'Project',
   task: 'Task',
   steps: 'Steps',
+  model: 'Model strategy',
   skills: 'Skills',
   safety: 'Safety and budget',
-  run: 'Run',
   schedule: 'Schedule'
 }
 
@@ -25,8 +23,8 @@ export function FlowFooter({ factoryId, tab }: { factoryId: string; tab: Factory
       {previous ? <Button variant="ghost" icon="chevronLeft" onClick={() => go(previous)}>Back: {TAB_LABEL[previous]}</Button> : <span />}
       <span className="spacer" />
       {next ? (
-        <Button variant={next === 'run' ? 'primary' : 'secondary'} onClick={() => go(next)}>
-          {next === 'run' ? 'Ready to run' : `Next: ${TAB_LABEL[next]}`} →
+        <Button variant="secondary" onClick={() => go(next)}>
+          Next: {TAB_LABEL[next]} →
         </Button>
       ) : null}
     </nav>

@@ -3,6 +3,7 @@ import { FactorySchema, SettingsSchema, type FactoryDefaults } from '../src/shar
 import { applyFactoryDefaults, hasAnyDefault, matchesDefaults, withSection } from '../src/shared/factory-defaults-helpers'
 import { exportFactory } from '../src/core/portability'
 import { harness } from './service-harness'
+import { testProject } from './helpers'
 
 const blank = () => FactorySchema.parse({ id: 'f1', name: 'New', steps: [], createdAt: 1, updatedAt: 1 })
 
@@ -63,8 +64,9 @@ describe('factory defaults in core', () => {
   it('start a template-made factory with the remembered choices and are never exported', async () => {
     const h = await harness()
     await h.api.settings.set({ factoryDefaults: { workspace: { mode: 'worktree' }, budget: { maxCostUsd: 3 } } })
-    const made = await h.api.factories.createFromTemplate('pr-description')
-    expect(made.workspace?.mode).toBe('worktree')
+    const made = await h.api.factories.createFromTemplate('pr-description', undefined, await testProject(h.api))
+    // The project decides where a run works, so that default does not apply inside it (ADR-0042, ADR-0046).
+    expect(made.workspace).toBeUndefined()
     expect(made.budget?.maxCostUsd).toBe(3)
     expect(made.trustCommands).toBeFalsy()
     const out = JSON.stringify(exportFactory(made))

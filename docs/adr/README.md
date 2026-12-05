@@ -50,3 +50,7 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0040](0040-model-discovery-from-the-configured-endpoint.md) | Model discovery from the configured endpoint, with the saved list as the fallback | Accepted |
 | [0041](0041-setup-page-wizard-and-recent-projects.md) | One Setup page, a new-factory wizard, and recent project folders | Accepted |
 | [0042](0042-defaults-for-new-factories.md) | Defaults for new factories, saved from a factory or Settings, never including safety switches | Accepted |
+| [0043](0043-projects-inherited-by-factories.md) | Projects, inherited by factories with per-field overrides; the task kept on the factory; a setup proposed from it | Accepted |
+| [0044](0044-archiving-and-cleaning-up.md) | Archiving and cleaning up: a project tree in the sidebar, archived runs, and deleting with a choice about runs | Accepted |
+| [0045](0045-editable-templates-and-the-two-creation-flows.md) | Editable templates (update or copy) and two ways to create a factory | Accepted |
+| [0046](0046-every-factory-belongs-to-a-project.md) | Every factory belongs to a project chosen at creation; the project owns the folder, files and workspace; copying stays | Accepted |

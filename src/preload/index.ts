@@ -25,23 +25,35 @@ const api: FactoryApi = {
     list: () => call('factories.list'),
     get: (id) => call('factories.get', id),
     save: (factory) => call('factories.save', factory),
-    delete: (id) => call('factories.delete', id),
-    duplicate: (id) => call('factories.duplicate', id),
-    createFromTemplate: (templateId, name) => call('factories.createFromTemplate', templateId, name),
+    delete: (id, options) => call('factories.delete', id, options),
+    archive: (id, archived) => call('factories.archive', id, archived),
+    duplicate: (id, projectId) => call('factories.duplicate', id, projectId),
+    createFromTemplate: (templateId, name, projectId) => call('factories.createFromTemplate', templateId, name, projectId),
     exportToFile: (id) => call('factories.exportToFile', id),
-    importFromFile: () => call('factories.importFromFile'),
-    importFromText: (json) => call('factories.importFromText', json),
+    importFromFile: (projectId) => call('factories.importFromFile', projectId),
+    importFromText: (json, projectId) => call('factories.importFromText', json, projectId),
     exportToText: (id) => call('factories.exportToText', id),
     exportToProject: (id) => call('factories.exportToProject', id),
     suggestCommands: (id) => call('factories.suggestCommands', id),
     listProjectFlows: (projectPath) => call('factories.listProjectFlows', projectPath),
     importFromProject: (projectPath, file) => call('factories.importFromProject', projectPath, file)
   },
+  projects: {
+    list: () => call('projects.list'),
+    get: (id) => call('projects.get', id),
+    save: (project) => call('projects.save', project),
+    delete: (id, options) => call('projects.delete', id, options),
+    archive: (id, archived) => call('projects.archive', id, archived),
+    createFromFolder: (path, name) => call('projects.createFromFolder', path, name),
+    factoriesUsing: (id) => call('projects.factoriesUsing', id)
+  },
   templates: {
     list: () => call('templates.list'),
     saveFromFactory: (factoryId, details) => call('templates.saveFromFactory', factoryId, details),
     update: (id, patch) => call('templates.update', id, patch),
-    delete: (id) => call('templates.delete', id)
+    delete: (id) => call('templates.delete', id),
+    saveFromShape: (shape, target, details) => call('templates.saveFromShape', shape, target, details),
+    restoreShipped: (shippedId) => call('templates.restoreShipped', shippedId)
   },
   providers: {
     list: () => call('providers.list'),
@@ -60,6 +72,8 @@ const api: FactoryApi = {
     get: (runId) => call('runs.get', runId),
     events: (runId) => call('runs.events', runId),
     delete: (runId) => call('runs.delete', runId),
+    archive: (runIds, archived) => call('runs.archive', runIds, archived),
+    deleteMany: (runIds) => call('runs.deleteMany', runIds),
     active: () => call('runs.active'),
     rerun: (runId) => call('runs.rerun', runId),
     resume: (runId) => call('runs.resume', runId),
@@ -71,7 +85,8 @@ const api: FactoryApi = {
   },
   planner: {
     breakdown: (request) => call('planner.breakdown', request),
-    suggestTiers: (request) => call('planner.suggestTiers', request)
+    suggestTiers: (request) => call('planner.suggestTiers', request),
+    proposeSetup: (request) => call('planner.proposeSetup', request)
   },
   memory: {
     list: (scope) => call('memory.list', scope),

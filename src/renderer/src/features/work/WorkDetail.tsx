@@ -46,7 +46,7 @@ function RunOnItem({ detail }: { detail: WorkItemDetail }) {
     try {
       const { runId } = await api.runs.start({ factoryId, input: task.trim(), origin: item.ref, requestId: runRequestId(item.ref, `${nonce.current}${attempt.current}`) })
       attempt.current += 1
-      navigate({ page: 'factory', id: factoryId, tab: 'run', runId })
+      navigate({ page: 'factory', id: factoryId, tab: 'task', runId })
     } catch (error) {
       toast.error('Could not start the run', errorMessage(error))
     } finally {

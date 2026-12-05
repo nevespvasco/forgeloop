@@ -217,7 +217,7 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
           </p>
           <div className="row">
             <Button icon="download" loading={saving} disabled={!projectPath} onClick={() => void saveIntoProject()}>Save into project</Button>
-            {!projectPath ? <span className="faint">Choose a project folder in the Project tab first.</span> : null}
+            {!projectPath ? <span className="faint">Set the folder on the project first.</span> : null}
           </div>
         </div>
       </div>

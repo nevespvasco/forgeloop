@@ -51,3 +51,12 @@ in the same order: Basics, Project, Task, Steps, Skills, Safety and budget, then
 the same component as before. There is no wizard dialog: a new factory opens on Basics with a short note, each setup tab
 ends with Back / Next buttons, and Basics and Steps carry a small "done" mark. Everything is optional and every tab is
 one click away. Old links (`/design`, `/context`, `/setup`, `/setup/<section>`) open the matching tab.
+
+## Amendment (2026-12-05): the task comes first, settings move to a drawer
+
+[ADR-0043](0043-projects-inherited-by-factories.md) changes the path. The tabs are Basics (name, description and the
+project), Project, Task, Model strategy, Steps, Skills and Run. The task is written on its own tab, before the model
+strategy, steps and skills, and a button there proposes those from it. Safety and budget and the Schedule are no longer
+tabs: a gear in the factory header opens them in a drawer (`/safety` and `/schedule` still open it). One Run button in the
+header is enabled once there is a task, a step and a usable provider, and says what is missing when it is not.
+

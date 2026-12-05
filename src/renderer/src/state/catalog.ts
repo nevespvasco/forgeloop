@@ -1,4 +1,4 @@
-import type { AppInfo, Factory, ProviderView, Settings } from '@shared/domain'
+import type { AppInfo, Factory, Project, ProviderView, Settings } from '@shared/domain'
 import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
 import { hotStore } from './hot'
@@ -13,15 +13,19 @@ interface Slice<T> {
 
 interface CatalogState {
   factories: Slice<Factory[]>
+  projects: Slice<Project[]>
   providers: Slice<ProviderView[]>
   settings: Slice<Settings | null>
   appInfo: AppInfo | null
   loadFactories(): Promise<void>
+  loadProjects(): Promise<void>
   loadProviders(): Promise<void>
   loadSettings(): Promise<void>
   loadAppInfo(): Promise<void>
   upsertFactory(factory: Factory): void
   removeFactory(id: string): void
+  upsertProject(project: Project): void
+  removeProject(id: string): void
   upsertProvider(provider: ProviderView): void
   removeProvider(id: string): void
   setSettings(settings: Settings): void
@@ -31,8 +35,10 @@ export function sortFactories(factories: readonly Factory[]): Factory[] {
   return [...factories].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)
 }
 
+export const sortProjects = (projects: readonly Project[]): Project[] => [...projects].sort((a, b) => a.name.localeCompare(b.name))
+
 export const useCatalog = hotStore<CatalogState>(import.meta.hot, 'catalog', (set, get) => {
-  async function load<K extends 'factories' | 'providers' | 'settings'>(
+  async function load<K extends 'factories' | 'projects' | 'providers' | 'settings'>(
     key: K,
     fetcher: () => Promise<CatalogState[K]['data']>
   ): Promise<void> {
@@ -48,10 +54,12 @@ export const useCatalog = hotStore<CatalogState>(import.meta.hot, 'catalog', (se
 
   return {
     factories: { data: [], state: 'idle' },
+    projects: { data: [], state: 'idle' },
     providers: { data: [], state: 'idle' },
     settings: { data: null, state: 'idle' },
     appInfo: null,
     loadFactories: () => load('factories', async () => sortFactories(await api.factories.list())),
+    loadProjects: () => load('projects', async () => sortProjects(await api.projects.list())),
     loadProviders: () => load('providers', () => api.providers.list()),
     loadSettings: () => load('settings', () => api.settings.get()),
     loadAppInfo: async () => {
@@ -68,6 +76,10 @@ export const useCatalog = hotStore<CatalogState>(import.meta.hot, 'catalog', (se
       }),
     removeFactory: (id) =>
       set((s) => ({ factories: { ...s.factories, data: s.factories.data.filter((f) => f.id !== id) } })),
+    upsertProject: (project) =>
+      set((s) => ({ projects: { ...s.projects, state: 'ready', data: sortProjects([...s.projects.data.filter((p) => p.id !== project.id), project]) } })),
+    removeProject: (id) =>
+      set((s) => ({ projects: { ...s.projects, data: s.projects.data.filter((p) => p.id !== id) } })),
     upsertProvider: (provider) =>
       set((s) => {
         const exists = s.providers.data.some((p) => p.id === provider.id)

@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { api } from '@/api'
+import { ArchivedDialog, CopyToProjectDialog } from '@/features/shell/ProjectDialogs'
 import { ConfirmHost } from '@/components/ConfirmHost'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { Toasts } from '@/components/Toasts'
@@ -14,6 +15,8 @@ import { ShortcutsDialog } from '@/features/palette/ShortcutsDialog'
 import { SettingsPage } from '@/features/settings/SettingsPage'
 import { Sidebar } from '@/features/shell/Sidebar'
 import { useGlobalHotkeys } from '@/features/shell/useGlobalHotkeys'
+import { ProjectsPage } from '@/features/projects/ProjectsPage'
+import { TemplateEditorPage } from '@/features/templates/TemplateEditorPage'
 import { TemplatesPage } from '@/features/templates/TemplatesPage'
 import { WorkPage } from '@/features/work/WorkPage'
 import { useRoute, type Route } from '@/lib/router'
@@ -34,8 +37,10 @@ function Page({ route }: { route: Route }) {
       return <FactoryWorkspace key={route.id} id={route.id} tab={route.tab} runId={route.runId} />
     case 'history':
       return <HistoryPage runId={route.runId} step={route.step} />
+    case 'projects':
+      return <ProjectsPage id={route.id} />
     case 'templates':
-      return <TemplatesPage />
+      return route.id ? <TemplateEditorPage key={route.id} id={route.id} /> : <TemplatesPage />
     case 'memory':
       return <MemoryPage />
     case 'settings':
@@ -74,6 +79,7 @@ export function App() {
     const catalog = useCatalog.getState()
     void catalog.loadSettings()
     void catalog.loadFactories()
+    void catalog.loadProjects()
     void catalog.loadProviders()
     void catalog.loadAppInfo()
     const stopRuns = startRunSync()
@@ -105,6 +111,8 @@ export function App() {
       <ShortcutsDialog />
       <NewFactoryHost />
       <ConfirmHost />
+      <CopyToProjectDialog />
+      <ArchivedDialog />
       <Toasts />
     </div>
   )

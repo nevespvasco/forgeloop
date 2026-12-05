@@ -34,7 +34,7 @@ import './runs.css'
 
 interface Props {
   runId: string
-  /** Where a re-run should open: the factory's Run tab or History. */
+  /** Where a re-run should open: the factory's Task tab or History. */
   origin: 'factory' | 'history'
   /** A step path (or `input`) to open and scroll to, e.g. from a search hit. */
   focusPath?: string
@@ -191,9 +191,9 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
                   variant="primary"
                   icon="play"
                   onClick={() => {
-                    // Not a run yet: the task goes back into the Run tab so the edited design can be checked before it is paid for.
+                    // Not a run yet: the task goes back into the Task tab so the edited design can be checked before it is paid for.
                     useRunDrafts.getState().patch(run.factoryId, { input: run.input })
-                    navigate({ page: 'factory', id: run.factoryId, tab: 'run' })
+                    navigate({ page: 'factory', id: run.factoryId, tab: 'task' })
                   }}
                 >
                   Run with current design
@@ -226,13 +226,13 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
         ) : null}
         {!active && designChanged ? (
           <p className="run__hint">
-            <Icon name="alert" size={13} /> This factory was edited after this run started. Resume and Re-run use the version this run had; <strong>Run with current design</strong> puts the task back in the Run tab for the edited one.
+            <Icon name="alert" size={13} /> This factory was edited after this run started. Resume and Re-run use the version this run had; <strong>Run with current design</strong> puts the task back in the Task tab for the edited one.
           </p>
         ) : null}
         {run.resumedFrom ? (
           <p className="run__hint">
             <Icon name="skip" size={13} /> Resumed from{' '}
-            <Link to={origin === 'history' ? { page: 'history', runId: run.resumedFrom } : { page: 'factory', id: run.factoryId, tab: 'run', runId: run.resumedFrom }}>the original run</Link>
+            <Link to={origin === 'history' ? { page: 'history', runId: run.resumedFrom } : { page: 'factory', id: run.factoryId, tab: 'task', runId: run.resumedFrom }}>the original run</Link>
             ; steps that had already finished were reused.
           </p>
         ) : null}

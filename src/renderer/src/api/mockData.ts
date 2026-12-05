@@ -1,4 +1,4 @@
-import type { Factory, FactoryTemplate, MemoryEntry, ProviderView, Step, TreeNode } from '@shared/domain'
+import type { Factory, FactoryTemplate, MemoryEntry, Project, ProviderView, Step, TreeNode } from '@shared/domain'
 import { PRESET_PROVIDERS } from '@shared/provider-presets'
 
 /** Seed content for the in-memory mock API used by `npm run dev:ui`. */
@@ -176,6 +176,8 @@ export function seedFactories(): Factory[] {
       inputHint: feature?.inputHint ?? '',
       steps: feature?.steps ?? [],
       budget: { maxCostUsd: 1, maxTokens: 400_000 },
+      // In the Webshop project, which decides the folder and the files (ADR-0046).
+      projectId: 'prj_webshop',
       createdAt: NOW - 9 * 24 * HOUR,
       updatedAt: NOW - 2 * HOUR,
       pinned: true
@@ -185,7 +187,8 @@ export function seedFactories(): Factory[] {
       name: 'Bug triage',
       description: 'Diagnose a report, approve the prompt, get a fix and a regression test.',
       templateId: bug?.id,
-      context: { ...context, include: ['src'] },
+      context,
+      projectId: 'prj_webshop',
       inputHint: bug?.inputHint ?? '',
       steps: bug?.steps ?? [],
       createdAt: NOW - 6 * 24 * HOUR,
@@ -197,6 +200,7 @@ export function seedFactories(): Factory[] {
       name: 'Release notes',
       description: 'Turn merged PR titles into customer-friendly release notes.',
       context: { include: [], exclude: [], maxBytes: 20_000, includeTree: false },
+      projectId: 'prj_billing',
       inputHint: 'Paste the list of merged pull requests',
       steps: [step('notes', { title: 'Write release notes', kind: 'custom', prompt: 'Write friendly release notes for:\n\n{{input}}\n\nKeep it short. {{memory}}', remember: true })],
       schedule: { enabled: true, kind: 'daily', at: '09:00', input: 'Summarise the pull requests merged yesterday into release notes.' },
@@ -210,6 +214,7 @@ export function seedFactories(): Factory[] {
       description: 'Everything at once: a retry gate, parallel checks, commands that need approval, and conditional steps.',
       providerId: 'anthropic',
       model: 'claude-sonnet-4-5',
+      projectId: 'prj_webshop',
       context,
       inputHint: 'Describe the change. Mention "failing tests" to see the fix step run.',
       steps: [
@@ -277,7 +282,8 @@ export function seedFactories(): Factory[] {
       description: 'Plans and builds a change on its own branch in a separate worktree, then asks before opening a pull request for it.',
       providerId: 'anthropic',
       context,
-      workspace: { mode: 'worktree', branchPattern: 'forgeloop/{item}-{run}', worktreeRoot: '/home/dev/worktrees/acme-api' },
+      // Its own project: where a run works (a worktree) is the project's setting (ADR-0046).
+      projectId: 'prj_acme_pr',
       inputHint: 'Describe the change, or start it from an issue on the Work page',
       steps: [
         step('plan', { title: 'Plan', kind: 'plan', prompt: PLAN_PROMPT }),
@@ -536,3 +542,14 @@ export function mockFileContent(file: string): string {
 
 /** A file in the mock tree that `readFile` reports as binary. */
 export const MOCK_BINARY_FILES = new Set(['public/logo.png'])
+
+/** Two saved projects for `dev:ui`, each with the templates that suit it (ADR-0043). */
+export function seedProjects(): Project[] {
+  const now = Date.now()
+  const context = { include: [], exclude: [], maxBytes: 60_000, includeTree: true }
+  return [
+    { id: 'prj_webshop', name: 'Webshop', path: MOCK_PROJECT_PATH, context: { ...context, include: ['src', 'README.md'], exclude: ['coverage', 'storybook-static', '**/*.test.ts'] }, templateIds: ['feature-build', 'bug-fix', 'pr-review'], createdAt: now - 30 * 86_400_000, updatedAt: now - 2 * 86_400_000 },
+    { id: 'prj_acme_pr', name: 'Acme API', path: '/home/dev/projects/acme-pr', context: { ...context, include: ['src', 'README.md'] }, workspace: { mode: 'worktree', branchPattern: 'forgeloop/{item}-{run}', worktreeRoot: '/home/dev/worktrees/acme-api' }, templateIds: [], createdAt: now - 10 * 86_400_000, updatedAt: now - 3 * 86_400_000 },
+    { id: 'prj_billing', name: 'Billing service', path: '/home/dev/projects/billing-service', context, workspace: { mode: 'worktree' }, templateIds: ['refactor', 'test-writer'], createdAt: now - 20 * 86_400_000, updatedAt: now - 5 * 86_400_000 }
+  ]
+}
