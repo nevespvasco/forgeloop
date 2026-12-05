@@ -31,7 +31,7 @@ function Page({ route }: { route: Route }) {
     case 'work':
       return <WorkPage tab={route.tab} />
     case 'factory':
-      return <FactoryWorkspace key={route.id} id={route.id} tab={route.tab} runId={route.runId} />
+      return <FactoryWorkspace key={route.id} id={route.id} tab={route.tab} runId={route.runId} section={route.section} />
     case 'history':
       return <HistoryPage runId={route.runId} step={route.step} />
     case 'templates':

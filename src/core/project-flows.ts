@@ -39,7 +39,7 @@ export function stableFlowJson(factory: Factory): string {
 
 export async function writeProjectFlow(factory: Factory): Promise<{ file: string; created: boolean }> {
   const projectPath = factory.context.projectPath
-  if (!projectPath) throw new AppError('Choose a project folder on the Context tab before saving the workflow into it.', 'config')
+  if (!projectPath) throw new AppError('Choose a project folder in Setup → Project before saving the workflow into it.', 'config')
   const { file, created } = await writeArtifact(projectPath, { file: flowFileFor(factory), content: stableFlowJson(factory) })
   return { file, created }
 }

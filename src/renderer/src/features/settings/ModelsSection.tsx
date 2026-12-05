@@ -57,7 +57,7 @@ export function ModelsSection() {
           id="tier-models-heading"
           className="design__heading"
           topic="the model per tier"
-          tip="Three rows: the model for hard steps, for ordinary ones and for easy ones. Steps get a tier in the Design tab, from the planner or from Suggest tiers; steps left on Auto use the tier their kind usually needs. Applies to steps that have a tier, in every factory whose strategy is Per step, unless the factory maps that tier itself or the step overrides it. Loops that escalate use Most capable for their later passes. Steps without a tier, and tiers left unset, use the kind mapping below."
+          tip="Three rows: the model for hard steps, for ordinary ones and for easy ones. Steps get a tier on the Setup page, from the planner or from Suggest tiers; steps left on Auto use the tier their kind usually needs. Applies to steps that have a tier, in every factory whose strategy is Per step, unless the factory maps that tier itself or the step overrides it. Loops that escalate use Most capable for their later passes. Steps without a tier, and tiers left unset, use the kind mapping below."
         >
           Model per tier
         </SectionHeading>
@@ -78,10 +78,10 @@ export function ModelsSection() {
       <section className="card" aria-labelledby="models-order-heading">
         <h2 id="models-order-heading" className="design__heading">How a step’s model is chosen</h2>
         <ol className="models-order">
-          <li>The step’s own provider override (Design tab, inside the step).</li>
+          <li>The step’s own provider override (Setup → Steps, inside the step).</li>
           <li>The provider picked when starting the run.</li>
           <li>For a step with a tier (or a loop pass that escalates): the factory’s mapping for that tier, then the one here.</li>
-          <li>The factory’s mapping for the step’s kind (Design tab → Model strategy).</li>
+          <li>The factory’s mapping for the step’s kind (Setup → Task → Model strategy).</li>
           <li>The mapping for the step’s kind here.</li>
           <li>For a step left on Auto: the tier its kind usually needs (plan and review most capable, document fast…), through the tier mappings.</li>
           <li>The factory’s default provider and model.</li>
@@ -89,7 +89,7 @@ export function ModelsSection() {
         </ol>
         <p className="faint">
           Providers are set up in <Link to={{ page: 'settings', section: 'providers' }}>Providers</Link>.{' '}
-          <InfoTip topic="model mappings" text="A mapping whose provider was deleted or disabled is skipped. Runs keep a copy of this mapping, so a resume or re-run uses the same models. The Design tab of each factory shows which model every step will use and why." />
+          <InfoTip topic="model mappings" text="A mapping whose provider was deleted or disabled is skipped. Runs keep a copy of this mapping, so a resume or re-run uses the same models. The Setup page of each factory shows which model every step will use and why." />
         </p>
       </section>
     </div>

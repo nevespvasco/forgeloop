@@ -14,7 +14,7 @@ type FactoryModels = Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStra
 interface Props {
   factory: FactoryModels
   labelledBy: string
-  /** Set to make the tier column editable (Design tab). */
+  /** Set to make the tier column editable (Setup → Steps). */
   onTierChange?(stepId: string, tier: ModelTier | undefined): void
 }
 

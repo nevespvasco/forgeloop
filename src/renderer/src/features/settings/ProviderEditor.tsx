@@ -589,7 +589,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
               <span className="field__label">Command access</span>
               <InfoTip
                 topic="command access"
-                text={`The default for factories that do not choose their own (a factory can change it under Safety and budget on its Design tab). Lets the tool run shell commands such as your tests, and pauses for your answer on the ask-first list.${draft.editArgs?.length ? '' : ' It needs the arguments that allow editing on the Command tab: without them the tool stays read-only.'}`}
+                text={`The default for factories that do not choose their own (a factory can change it under Safety and budget on its Setup page). Lets the tool run shell commands such as your tests, and pauses for your answer on the ask-first list.${draft.editArgs?.length ? '' : ' It needs the arguments that allow editing on the Command tab: without them the tool stays read-only.'}`}
               />
             </div>
             <CommandAccessEditor value={draft.commandAccess ?? newCommandAccess()} onChange={(commandAccess) => set({ commandAccess })} />

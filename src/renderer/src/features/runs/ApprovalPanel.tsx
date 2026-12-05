@@ -105,7 +105,7 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
           <Icon name="alert" size={16} />
           <div className="callout__body">
             <div className="callout__title">This step uses skills you have not trusted</div>
-            {untrustedSkills.map((k) => `${k.name} (${k.source}, fingerprint ${k.sha256.slice(0, 12)})`).join(', ')}. Their text is added to the model's instructions. Approving uses them this once; review and trust the exact content in the step's skill picker (Design tab) or Settings → Skills to stop being asked. Nothing in a skill is run.
+            {untrustedSkills.map((k) => `${k.name} (${k.source}, fingerprint ${k.sha256.slice(0, 12)})`).join(', ')}. Their text is added to the model's instructions. Approving uses them this once; review and trust the exact content in the step's skill picker (Setup → Steps) or Settings → Skills to stop being asked. Nothing in a skill is run.
           </div>
         </div>
       ) : null}

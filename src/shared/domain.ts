@@ -1032,6 +1032,13 @@ export interface PublishResult {
 /* Settings                                                                   */
 /* -------------------------------------------------------------------------- */
 
+/** A project folder the user worked with lately, remembered to be offered first (never exported). */
+export const RecentProjectSchema = z.object({
+  path: z.string().min(1).max(1000),
+  lastUsedAt: z.number().int().nonnegative()
+})
+export type RecentProject = z.infer<typeof RecentProjectSchema>
+
 export const SettingsSchema = z.object({
   theme: z.enum(['dark', 'light', 'system']).default('dark'),
   /** Provider used when a factory has none. */
@@ -1062,7 +1069,9 @@ export const SettingsSchema = z.object({
   /** App-wide ignore list for the factory context. Unset = the built-in list, so a user who never edited it gets later additions (ADR-0030). */
   contextIgnore: IgnorePatternsSchema.optional(),
   /** Max characters of skill text inlined into one step's system prompt. */
-  skillBudgetChars: z.number().int().min(MIN_SKILL_BUDGET_CHARS).max(MAX_SKILL_BUDGET_CHARS).default(DEFAULT_SKILL_BUDGET_CHARS)
+  skillBudgetChars: z.number().int().min(MIN_SKILL_BUDGET_CHARS).max(MAX_SKILL_BUDGET_CHARS).default(DEFAULT_SKILL_BUDGET_CHARS),
+  /** Project folders used lately, most recent first, at most 12. Machine-specific: never exported, never in templates or flow files. */
+  recentProjects: z.array(RecentProjectSchema).max(12).optional()
 })
 export type Settings = z.infer<typeof SettingsSchema>
 

@@ -68,8 +68,8 @@ function MissingFolderNotice({ factory, onProjectPath }: { factory: Factory; onP
         </p>
         <div className="row">
           <Button size="sm" icon="folder" loading={picking} onClick={() => void choose()}>Choose folder…</Button>
-          <button type="button" className="link-button" onClick={() => navigate({ page: 'factory', id: factory.id, tab: 'context' })}>
-            Open the Context tab
+          <button type="button" className="link-button" onClick={() => navigate({ page: 'factory', id: factory.id, tab: 'setup', section: 'project' })}>
+            Open the project setup
           </button>
         </div>
       </div>

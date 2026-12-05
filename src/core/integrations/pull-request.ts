@@ -39,7 +39,7 @@ const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 
 function projectOf(run: Run): string {
   const path = run.factory.context.projectPath
-  if (!path) throw new AppError('Opening a pull request needs a project folder. Choose one on the Context tab.', 'config')
+  if (!path) throw new AppError('Opening a pull request needs a project folder. Choose one in Setup → Project.', 'config')
   return path
 }
 
