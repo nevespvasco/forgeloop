@@ -550,7 +550,7 @@ try {
   const visible = (await api('runs.list', { projectId: tidyProject.id })).map((r) => r.id)
   if (visible.join() !== r3) throw new Error(`archived runs should be hidden: ${visible}`)
   const onlyArchived = (await api('runs.list', { projectId: tidyProject.id, archived: 'only' })).map((r) => r.id).sort()
-  if (onlyArchived.join() !== [r1, r2].sort().join()) throw new Error(`archived only: ${onlyArchived}`)
+  if (onlyArchived.join() !== [r1, r2].sort((a, b) => a.localeCompare(b)).join()) throw new Error(`archived only: ${onlyArchived}`)
   const removed = await api('runs.deleteMany', [r2])
   if (removed.done !== 1 || (await api('runs.get', r2))) throw new Error(`runs.deleteMany: ${JSON.stringify(removed)}`)
   await page.evaluate(() => (location.hash = '#/factories'))
@@ -581,7 +581,7 @@ try {
   if (await api('factories.get', tidy.id)) throw new Error('deleting the project left a factory behind')
   if (await api('projects.get', tidyProject.id)) throw new Error('the project is still there')
   const keptRuns = (await api('runs.list', { projectId: tidyProject.id, archived: 'only' })).map((r) => r.id)
-  if (keptRuns.slice().sort().join() !== [r1, r3].sort().join()) throw new Error(`runs kept in History: ${keptRuns}`)
+  if (keptRuns.slice().sort((a, b) => a.localeCompare(b)).join() !== [r1, r3].sort((a, b) => a.localeCompare(b)).join()) throw new Error(`runs kept in History: ${keptRuns}`)
   await api('runs.deleteMany', keptRuns)
   log('projects: used live and never moved, a setup is proposed from a task; archive, bulk delete and project deletion keep or remove runs as asked')
 

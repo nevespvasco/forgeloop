@@ -62,7 +62,7 @@ export function ContextMenu({ items, label, point, onClose }: Props) {
   }
 
   return createPortal(
-    <div ref={ref} role="menu" aria-label={label} className="menu" style={{ top: at.top, left: at.left }} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
+    <div ref={ref} role="menu" tabIndex={-1} aria-label={label} className="menu" style={{ top: at.top, left: at.left }} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
       {items.map((item) => (
         <div key={item.id} role="none">
           {item.separated ? <div className="menu__separator" role="separator" /> : null}
