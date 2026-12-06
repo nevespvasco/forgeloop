@@ -575,6 +575,8 @@ export const FactorySchema = z.object({
   tierModels: TierModelsSchema.optional(),
   /** ACP agents: one session per step (default), one for the whole run, or shared except for review and test steps (ADR-0055). */
   sessions: z.enum(['per-step', 'shared', 'by-kind']).optional(),
+  /** ACP agents that take images get the screenshots of the previous device step with their prompt (ADR-0056). */
+  attachScreenshots: z.boolean().optional(),
   context: ContextConfigSchema.default({
     include: [],
     exclude: [],
@@ -759,6 +761,8 @@ export interface StepRun {
   gate?: 'before' | 'after' | 'command'
   /** Set while a `command` gate is open: what the CLI provider asked to run (ADR-0034). */
   pendingCommand?: ApprovalCommand
+  /** The plan an ACP agent last reported for this step. */
+  plan?: AgentPlanEntry[]
   /** An ACP agent's own id of the session this step used, so a resumed run can continue it (ADR-0055). */
   agentSessionId?: string
   /** Things the app could not set on the agent's session, or how the session started. Shown on the step. */
@@ -975,6 +979,8 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   /** The autonomy policy answered a question without a person (ADR-0052). Rule ids and short text only; never a secret. */
   /** An agent's reasoning for a step (ACP), kept in the audit trail only. Capped; may be hostile text. */
   | { type: 'step.thought'; path: string; text: string }
+  /** An ACP agent reported or changed its plan (ADR-0056). */
+  | { type: 'step.plan'; path: string; entries: AgentPlanEntry[] }
   /** An agent's tool call and where it stands (ACP), as the agent reported it. Raw and capped; never shown as trusted. */
   | { type: 'step.tool'; path: string; call: AgentToolCall }
   | { type: 'policy.decision'; path: string; request: string; verdict: 'allow' | 'deny' | 'ask'; ruleId: string }
@@ -995,6 +1001,12 @@ export interface AgentToolCall {
   diffs?: { path: string; oldText?: string; newText: string }[]
   /** The tail of a terminal's output the call ran, when the app ran it (ADR-0054). */
   output?: string
+}
+
+/** One entry of the plan an agent reported (ACP). Text is the agent's own, capped. */
+export interface AgentPlanEntry {
+  content: string
+  status: 'pending' | 'in_progress' | 'completed'
 }
 
 /** A file an agent staged through the app during a step; it reaches the project the way the policy says (ADR-0054). */

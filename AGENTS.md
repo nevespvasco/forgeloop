@@ -112,6 +112,7 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   factory's change into its project. Deleting or archiving ([ADR-0044](docs/adr/0044-archiving-and-cleaning-up.md)) never touches a run that is
   active, never deletes templates or the project folder, and `archivedAt` is never exported (imports clear it). `planner.proposeSetup` sends the task as data and only skill *names*, filters the answer to skills that
   exist, and only suggests: the UI applies what the user ticked.
+* **Forgeloop's MCP server for agents** ([ADR-0056](docs/adr/0056-forgeloop-tools-plans-and-questions-for-acp-agents.md)): a `0700` folder, `0600` socket, a per-step token (timing-safe), serialised calls, capped lines and results, fail closed. Memory saves go through the autonomy policy, only trusted skills are served (text never rendered), and `human_ask` is refused when nobody can answer. Agent plans and questions are untrusted text: capped and validated.
 * **Git**: `execFile` only (never a shell), `--` before paths, validated ref names, hardened flags
   ([ADR-0014](docs/adr/0014-git-via-execfile-hardened.md)).
 * **Electron**: contextIsolation, sandbox, strict CSP (no `eval`, hence Zod `jitless`), navigation and

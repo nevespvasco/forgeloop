@@ -263,6 +263,17 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
               </Select>
             )}
           </Field>
+          <Switch
+            label="Send device screenshots to the agent"
+            checked={factory.attachScreenshots === true}
+            onChange={(on) =>
+              update((f) => {
+                const { attachScreenshots: _old, ...rest } = f
+                return on ? { ...rest, attachScreenshots: true } : rest
+              })
+            }
+          />
+          <p className="faint">When a device step took screenshots, an agent that accepts images gets the latest ones (up to three) with its next prompt.</p>
         </div>
 
         <div className="factory-settings__block">

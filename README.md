@@ -103,6 +103,8 @@ The AppImage needs FUSE 2, which recent Ubuntu releases do not ship. Pick one:
 
 More (Codex CLI, Gemini CLI, Claude and Codex over ACP, custom API, CLI or ACP agent) are under **Add provider**.
 
+An ACP agent also gets Forgeloop's own tools (run context, memory, trusted skills, and a way to ask you a question), shows its plan on the step, and can be sent the previous device step's screenshots when the factory turns that on.
+
 **2. Add a project:** *Projects → Add project…*
 
 Pick a folder you work in and choose what the model should see and where a run works. Set it up once; every factory in the

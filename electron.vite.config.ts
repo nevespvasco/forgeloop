@@ -18,8 +18,9 @@ export default defineConfig({
       rollupOptions: {
         // `approval-bridge` is a second, self-contained entry: the Claude CLI runs it as a separate process (ADR-0034).
         // It is `.mjs` so it stays an ES module once `asarUnpack` copies it out of the archive, away from package.json.
-        input: { index: resolve('src/main/index.ts'), 'approval-bridge': resolve('src/main/approval-bridge.ts') },
-        output: { entryFileNames: (chunk) => (chunk.name === 'approval-bridge' ? '[name].mjs' : '[name].js') }
+        input: { index: resolve('src/main/index.ts'), 'approval-bridge': resolve('src/main/approval-bridge.ts'), 'forgeloop-mcp': resolve('src/main/forgeloop-mcp.ts') },
+        // `forgeloop-mcp` is the same kind of entry: an ACP agent runs it to reach the app's tools (ADR-0056).
+        output: { entryFileNames: (chunk) => (chunk.name === 'approval-bridge' || chunk.name === 'forgeloop-mcp' ? '[name].mjs' : '[name].js') }
       }
     }
   },

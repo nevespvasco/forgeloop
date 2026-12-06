@@ -1,4 +1,5 @@
-import type { AgentToolCall, CommandAccess, Usage } from '@shared/domain'
+import type { AgentPlanEntry, AgentToolCall, CommandAccess, Usage } from '@shared/domain'
+import type { McpServerSpec } from '../mcp/host'
 import type { ToolKind } from '../policy/decide'
 
 /** A tool call a CLI provider wants permission for. Everything in it comes from the model, so it is untrusted. */
@@ -49,6 +50,12 @@ export interface GenerateRequest {
   onPermission?: (ask: PermissionAsk) => Promise<PermissionAnswer>
   /** ACP only: files and terminals through the app. Without it the client declares neither and the agent uses its own. */
   workspace?: AgentWorkspace
+  /** ACP only: MCP servers the agent may start, Forgeloop's own among them (ADR-0056). */
+  mcpServers?: McpServerSpec[]
+  /** ACP only: images that go with the prompt when the agent takes them (the previous device step's screenshots). */
+  images?: { mimeType: string; data: string }[]
+  /** ACP only: the agent asks the person for a value. `undefined` declines. Without it the client does not offer elicitation. */
+  onElicit?: (ask: { message: string; field: string }) => Promise<string | undefined>
   /** ACP only: a session that outlives this call, and what the step wants set on it (ADR-0055). */
   session?: {
     /** Calls with the same key share one agent session; the engine closes them when the run ends. */
@@ -68,6 +75,8 @@ export type Chunk =
   | { type: 'thought'; text: string }
   /** How the agent's session started, and anything the app could not set on it (ACP). Once per call. */
   | { type: 'session'; sessionId: string; how: 'new' | 'resume' | 'load'; notes: string[] }
+  /** The agent's plan, whole, each time it changes (ACP). */
+  | { type: 'plan'; entries: AgentPlanEntry[] }
   /** How full the agent's context window is (ACP). */
   | { type: 'context'; used: number; size: number }
   /** An agent's tool call or an update to one (ACP). */

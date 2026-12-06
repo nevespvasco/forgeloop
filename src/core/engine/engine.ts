@@ -4,6 +4,7 @@ import {
   newId,
   priceFor,
   type ApprovalCommand,
+  type AgentPlanEntry,
   type AgentToolCall,
   type StagedFile,
   type AutonomyPolicy,
@@ -46,6 +47,8 @@ import { detectPreset, supervisedPolicy } from '@shared/autonomy-helpers'
 import { resolveRunAccess } from './run-access'
 import { allowKey, decide, describeRequest, type PolicyRequest } from '../policy/decide'
 import { toolKindOf } from '../policy/tool-kind'
+import type { ForgeloopMcp, ToolHandler } from '../mcp/host'
+import { createToolHandler } from '../mcp/tools'
 import { StagingOverlay } from '../acp/overlay'
 import { argvOf, TerminalManager } from '../acp/terminals'
 import { writeArtifact } from '../artifacts'
@@ -104,6 +107,7 @@ export type EngineEvent =
   | { type: 'ci.watch.added'; repo: string; number: number; autoFix: boolean; factoryId?: string; path: string }
   | { type: 'policy.decision'; path: string; request: string; verdict: 'allow' | 'deny' | 'ask'; ruleId: string }
   | { type: 'step.thought'; path: string; text: string }
+  | { type: 'step.plan'; path: string; entries: AgentPlanEntry[] }
   | { type: 'step.tool'; path: string; call: AgentToolCall }
 
 /** Everything the engine needs from the outside world. */
@@ -143,7 +147,9 @@ export interface EngineHost {
    */
   devices?: { acquire(target: DeviceTarget, signal: AbortSignal): Promise<DeviceHandle> }
   /** Keeps a screenshot a Device step took with the run (ADR-0036). Optional; without it the screenshot action reports that it cannot. */
-  screenshots?: { save(runId: string, name: string, png: Buffer): Promise<void> }
+  screenshots?: { save(runId: string, name: string, png: Buffer): Promise<void>; read?(runId: string, name: string): Promise<Buffer | null> }
+  /** Forgeloop's own MCP tools for ACP agents (ADR-0056). Optional: without it agents get none. */
+  agentTools?: { start(handler: ToolHandler): Promise<ForgeloopMcp> }
   /** The autonomy policy's outside world (ADR-0052). Optional: without it a policy decides with the kill switch off and runs no checks. */
   autonomy?: {
     /** The kill switch is on: the policy decides nothing by itself. Read at every question. */
@@ -181,6 +187,8 @@ export const MAX_REJECT_RETRIES = 5
 export const MAX_STEP_OUTPUT_CHARS = 2_000_000
 /** Longest agent reasoning kept in one event. */
 const MAX_TOOL_CALLS = 200
+const MAX_IMAGES = 3
+const MAX_IMAGE_BYTES = 1_500_000
 const MAX_EVENT_TEXT = 20_000
 const OUTPUT_TRUNCATED_NOTE = '\n\n[Output truncated: the model produced more than the limit kept for one step.]'
 
@@ -282,6 +290,28 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   const allowAlways = new Set<string>()
   /** Providers that may hold sessions open for this run; they are closed when it ends (ADR-0055). */
   const usedProviders = new Set<ModelProvider>()
+  /** What a step's agent tools may reveal: the trusted skills it resolved and the output before it (ADR-0056). */
+  const stepScope = new Map<string, { skills: ResolvedSkill[]; previous: string }>()
+  /** Forgeloop's MCP server per scope (the whole run when sessions are shared, else one call), closed when the scope ends. */
+  const mcpServers = new Map<string, { mcp: ForgeloopMcp; current: { stepRun: StepRun; ctx: Ctx; access: { commandAccess?: CommandAccess; allowEdits: boolean } } }>()
+
+  /** The MCP servers made for one step's own session end with the step; the shared one lasts for the run. */
+  const closeStepMcp = async (path: string): Promise<void> => {
+    for (const [key, entry] of [...mcpServers]) {
+      if (!key.startsWith(`${path}:`)) continue
+      mcpServers.delete(key)
+      await entry.mcp.close().catch(() => undefined)
+    }
+  }
+
+  /** A question for the person, through the usual gate. Nobody there (a scheduled or CI run) means no answer, unless the policy waits. */
+  const askHuman = async (stepRun: StepRun, ctx: Ctx, question: string): Promise<string | undefined> => {
+    if (!attended && policy?.unattended.whenNobody !== 'wait') return undefined
+    const command: ApprovalCommand = { tool: 'ask', text: question.slice(0, 2000) }
+    const decision = await awaitDecision(stepRun, 'command', ctx, command)
+    await emit({ type: 'approval.resolved', path: stepRun.path, action: decision.action === 'approve' ? 'approve' : 'reject', edited: false, command })
+    return decision.action === 'approve' ? (decision.editedOutput ?? '') : undefined
+  }
 
   const lazy = <T>(load: () => Promise<T>): (() => Promise<T>) => {
     let cached: Promise<T> | undefined
@@ -627,7 +657,14 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
         if (isCommand) await produceCommand(step, stepRun, command as string, ctx)
         else if (isDevice) await produceDevice(step, stepRun, ctx)
         else if (isPr) await producePullRequest(step, stepRun, usesModel ? (resolved as ResolvedProvider) : undefined, system, previous, iteration, ctx)
-        else await produceText(stepRun, resolved as ResolvedProvider, system, ctx)
+        else {
+          stepScope.set(stepRun.path, { skills, previous })
+          try {
+            await produceText(stepRun, resolved as ResolvedProvider, system, ctx)
+          } finally {
+            await closeStepMcp(stepRun.path)
+          }
+        }
 
         // A pull request is always shown before anything is written, whatever the step's gate or the factory's trust say.
         if (isPr || step.gate === 'after') {
@@ -782,6 +819,54 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       ...(thoughtLevel ? { thoughtLevel } : {}),
       mode: stepRun.kind
     }
+    // Forgeloop's own tools and the person's answers, for agents (ADR-0056).
+    let mcpScope: string | undefined
+    let mcpSpec: ForgeloopMcp['server'] | undefined
+    if (resolved.asksPermission && host.agentTools) {
+      mcpScope = sharing ? 'run' : `${stepRun.path}:${Math.random().toString(36).slice(2)}`
+      const access = { commandAccess, allowEdits }
+      let entry = mcpServers.get(mcpScope)
+      if (entry) entry.current = { stepRun, ctx, access }
+      else {
+        const current = { stepRun, ctx, access }
+        const handler = createToolHandler({
+          context: () => {
+            const c = mcpServers.get(mcpScope as string)?.current ?? current
+            return { task: run.input, factory: factory.name, step: c.stepRun.title, kind: c.stepRun.kind, previous: stepScope.get(c.stepRun.path)?.previous ?? '' }
+          },
+          memoryRead: async () => host.buildMemory(factory),
+          memorySave: async (text) => {
+            const c = mcpServers.get(mcpScope as string)?.current ?? current
+            const answer = await commandGate(c.stepRun, { tool: 'forgeloop memory_save', text, toolKind: 'edit' }, c.ctx, c.access)
+            if (!answer.allow) return { saved: false, reason: answer.reason ?? 'Not allowed.' }
+            await host.remember(factory, c.stepRun, text)
+            return { saved: true }
+          },
+          skills: () => {
+            const c = mcpServers.get(mcpScope as string)?.current ?? current
+            return (stepScope.get(c.stepRun.path)?.skills ?? []).filter((k) => k.trusted).map((k) => ({ name: k.name, description: `${k.source} skill`, text: k.text }))
+          },
+          ask: (question) => {
+            const c = mcpServers.get(mcpScope as string)?.current ?? current
+            return askHuman(c.stepRun, c.ctx, question)
+          }
+        })
+        const mcp = await host.agentTools.start(handler).catch(() => undefined)
+        if (mcp) {
+          entry = { mcp, current }
+          mcpServers.set(mcpScope, entry)
+        }
+      }
+      mcpSpec = entry?.mcp.server
+    }
+    const images: { mimeType: string; data: string }[] = []
+    if (resolved.asksPermission && factory.attachScreenshots === true && host.screenshots?.read) {
+      const shots = [...run.stepRuns].reverse().find((s) => s.screenshots?.length)?.screenshots ?? []
+      for (const ref of shots.slice(0, MAX_IMAGES)) {
+        const png = await host.screenshots.read(run.id, ref.name).catch(() => null)
+        if (png && png.length <= MAX_IMAGE_BYTES) images.push({ mimeType: 'image/png', data: png.toString('base64') })
+      }
+    }
     const files = resolved.asksPermission ? buildWorkspace(stepRun, ctx, projectPath, { commandAccess, allowEdits }) : { workspace: undefined, finish: async (_ok: boolean) => undefined }
     const watchBudget = policy?.budget.midStream === true || policy?.budget.perStepUsd !== undefined
     const stepStartCost = stepRun.usage?.costUsd
@@ -828,6 +913,9 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           cwd: projectPath,
           allowEdits,
           ...(files.workspace ? { workspace: files.workspace } : {}),
+          ...(mcpSpec ? { mcpServers: [mcpSpec] } : {}),
+          ...(images.length ? { images } : {}),
+          ...(resolved.asksPermission ? { onElicit: async (q: { message: string; field: string }) => askHuman(stepRun, ctx, q.message) } : {}),
           ...(resolved.asksPermission ? { session: { ...(sharing ? { key: `${run.id}:${resolved.providerId}` } : {}), ...(resumeId ? { resume: resumeId } : {}), config: sessionConfig } } : {}),
           ...(commandAccess || resolved.asksPermission
             ? { ...(commandAccess ? { commandAccess } : {}), onPermission: (ask: PermissionAsk) => commandGate(stepRun, ask, ctx, { commandAccess, allowEdits }) }
@@ -856,6 +944,9 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
             const notes = [...chunk.notes]
             if (chunk.how !== 'new') notes.unshift(chunk.how === 'resume' ? 'Continued the agent\'s earlier session.' : 'Loaded the agent\'s earlier session.')
             if (notes.length) stepRun.agentNotes = notes
+          } else if (chunk.type === 'plan') {
+            stepRun.plan = chunk.entries
+            await emit({ type: 'step.plan', path: stepRun.path, entries: chunk.entries })
           } else if (chunk.type === 'context') {
             stepRun.context = { used: chunk.used, size: chunk.size }
             if (chunk.size > 0 && chunk.used / chunk.size >= CONTEXT_WARNING && !contextWarned) {
@@ -1289,6 +1380,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     }
   }
   await Promise.allSettled([...usedProviders].map((p) => p.closeSessions?.(`${run.id}:`)))
+  await Promise.allSettled([...mcpServers.values()].map((e) => e.mcp.close()))
   // Anything still pending after a stop was never reached.
   for (const step of run.stepRuns) if (step.status === 'running' || step.status === 'awaiting-approval') step.status = run.status === 'cancelled' ? 'cancelled' : 'failed'
   run.finishedAt = Date.now()

@@ -113,12 +113,12 @@ describe('files and terminals through the app (ADR-0054)', () => {
 
   it('offers nothing under supervised: the agent uses its own tools', async () => {
     const { log } = await runAgent('simple')
-    expect(log[0]).toBe('initialize:{}')
+    expect(log[0]).toBe('initialize:{"elicitation":{"form":{}}}')
   })
 
   it('declares the capabilities the policy asks for', async () => {
     const { log } = await runAgent('simple', { autonomy: autonomousPolicy() })
-    expect(log[0]).toBe('initialize:{"fs":{"readTextFile":true,"writeTextFile":true},"terminal":true}')
+    expect(log[0]).toBe('initialize:{"fs":{"readTextFile":true,"writeTextFile":true},"terminal":true,"elicitation":{"form":{}}}')
   })
 
   it('reads through the app, hides credentials, refuses paths outside, and reads back what it staged', async () => {

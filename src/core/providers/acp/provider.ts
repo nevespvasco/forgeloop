@@ -19,6 +19,7 @@ import { childEnv, findExecutable } from '../executable'
 import { ProcessGuard } from '../process'
 import type { AgentWorkspace, Chunk, GenerateRequest, ModelProvider } from '../types'
 import { MODE_WORDS, parseConfigOptions, pickConfigValue, THOUGHT_LEVEL_WORDS, type ConfigOption } from './config'
+import type { McpServerSpec } from '../../mcp/host'
 import { ChunkQueue } from './queue'
 import { MAX_MESSAGE_BYTES, parsePermission, parseUpdate, pickOption } from './schemas'
 
@@ -66,6 +67,7 @@ class AgentProcess {
   options: ConfigOption[] = []
   readonly applied = new Map<string, string>()
   canClose = false
+  takesImages = false
   stderr = ''
   spawnError: Error | undefined
   private ctx!: Ctx
@@ -81,7 +83,7 @@ class AgentProcess {
     private readonly timeoutSec: number
   ) {}
 
-  static async open(config: ProviderConfig, executable: string, cwd: string, scratch: string | undefined, resume: string | undefined, workspace: boolean, terminals: boolean): Promise<AgentProcess> {
+  static async open(config: ProviderConfig, executable: string, cwd: string, scratch: string | undefined, resume: string | undefined, workspace: boolean, terminals: boolean, mcpServers: McpServerSpec[], elicit: boolean): Promise<AgentProcess> {
     const child = spawn(executable, config.args, { cwd, env: childEnv(), stdio: ['pipe', 'pipe', 'pipe'], detached: true })
     const agent = new AgentProcess(config.name, child, new ProcessGuard(child, config.timeoutSec * 1000), scratch, config.timeoutSec)
     child.stderr.setEncoding('utf8')
@@ -105,6 +107,7 @@ class AgentProcess {
           await agent.workspace().writeFile(ctx.params.path, ctx.params.content)
           return {}
         })
+        .onRequest(acp.methods.client.elicitation.create, (ctx) => agent.handleElicitation(ctx.params))
         .onRequest(acp.methods.client.terminal.create, async (ctx) => {
           const p = ctx.params
           return { terminalId: await agent.terminals().create({ command: p.command, args: p.args ?? [], cwd: p.cwd, outputByteLimit: p.outputByteLimit }) }
@@ -129,23 +132,28 @@ class AgentProcess {
     })
     try {
       agent.ctx = await ready
-      const capabilities: acp.ClientCapabilities = workspace ? { fs: { readTextFile: true, writeTextFile: true }, ...(terminals ? { terminal: true } : {}) } : {}
+      const capabilities: acp.ClientCapabilities = {
+        ...(workspace ? { fs: { readTextFile: true, writeTextFile: true }, ...(terminals ? { terminal: true } : {}) } : {}),
+        ...(elicit ? { elicitation: { form: {} } } : {})
+      }
       const init = await agent.ctx.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: capabilities })
       if (init.protocolVersion !== SUPPORTED_VERSION)
         throw new AppError(`${config.name} speaks ACP version ${init.protocolVersion}; Forgeloop supports version ${SUPPORTED_VERSION}.`, 'config')
       const caps = init.agentCapabilities
+      const servers: acp.McpServer[] = mcpServers.map((m) => ({ name: m.name, command: m.command, args: m.args, env: m.env }))
       agent.canClose = !!caps?.sessionCapabilities?.close
+      agent.takesImages = !!caps?.promptCapabilities?.image
       let response: { sessionId?: string; configOptions?: unknown } | undefined
       if (resume && caps?.sessionCapabilities?.resume) {
-        response = await agent.ctx.request(acp.methods.agent.session.resume, { sessionId: resume, cwd, mcpServers: [] }).catch(() => undefined)
+        response = await agent.ctx.request(acp.methods.agent.session.resume, { sessionId: resume, cwd, mcpServers: servers }).catch(() => undefined)
         if (response) (agent.sessionId = resume), (agent.how = 'resume')
       } else if (resume && caps?.loadSession) {
         // The agent replays the old conversation as updates; with no turn open they are dropped.
-        response = await agent.ctx.request(acp.methods.agent.session.load, { sessionId: resume, cwd, mcpServers: [] }).catch(() => undefined)
+        response = await agent.ctx.request(acp.methods.agent.session.load, { sessionId: resume, cwd, mcpServers: servers }).catch(() => undefined)
         if (response) (agent.sessionId = resume), (agent.how = 'load')
       }
       if (!agent.sessionId) {
-        const created = await agent.ctx.request(acp.methods.agent.session.new, { cwd, mcpServers: [] })
+        const created = await agent.ctx.request(acp.methods.agent.session.new, { cwd, mcpServers: servers })
         agent.sessionId = created.sessionId
         response = created
       }
@@ -205,6 +213,30 @@ class AgentProcess {
     return result
   }
 
+  /** The agent asks for a value. Only a form with exactly one text field is supported; anything else is declined. */
+  private async handleElicitation(raw: unknown): Promise<acp.CreateElicitationResponse> {
+    const turn = this.turn
+    const ask = turn?.request.onElicit
+    const params = raw as { mode?: string; message?: unknown; requestedSchema?: { properties?: Record<string, { type?: string }> } }
+    const fields = Object.entries(params.requestedSchema?.properties ?? {})
+    const only = fields.length === 1 ? fields[0] : undefined
+    if (!turn || !ask || params.mode !== 'form' || !only || only[1]?.type !== 'string' || typeof params.message !== 'string') return { action: 'decline' }
+    this.guard.disarm()
+    try {
+      const answer = await new Promise<string | undefined | 'cancelled'>((resolve, reject) => {
+        turn.openPermission = () => resolve('cancelled')
+        ask({ message: params.message as string, field: only[0] }).then(resolve, reject)
+      })
+      if (answer === 'cancelled') return { action: 'cancel' }
+      return answer === undefined ? { action: 'decline' } : { action: 'accept', content: { [only[0]]: answer.slice(0, 8000) } }
+    } catch {
+      return { action: 'decline' }
+    } finally {
+      turn.openPermission = undefined
+      this.guard.arm()
+    }
+  }
+
   private flushThought(turn: Turn): void {
     if (turn.thought) turn.queue.push({ type: 'thought', text: turn.thought })
     turn.thought = ''
@@ -254,6 +286,8 @@ class AgentProcess {
     else if (update.kind === 'tool') {
       this.flushThought(turn)
       this.onTool(turn, update.call, update.terminalIds)
+    } else if (update.kind === 'plan') {
+      turn.queue.push({ type: 'plan', entries: update.entries })
     } else if (update.kind === 'context') {
       turn.queue.push({ type: 'context', used: update.used, size: update.size })
     } else if (update.currency === 'USD') {
@@ -320,7 +354,9 @@ class AgentProcess {
       await this.configure(request.session?.config, notes)
       yieldSession()
       if (turn.cancelling) return
-      const response = await this.ctx.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt: [{ type: 'text', text: prompt }] })
+      const blocks: acp.ContentBlock[] = [{ type: 'text', text: prompt }]
+      if (this.takesImages) for (const i of request.images ?? []) blocks.push({ type: 'image', mimeType: i.mimeType, data: i.data })
+      const response = await this.ctx.request(acp.methods.agent.session.prompt, { sessionId: this.sessionId, prompt: blocks })
       await new Promise((r) => setImmediate(r)) // let the last updates reach the queue before the turn ends
       this.flushThought(turn)
       this.flushTools(turn)
@@ -402,7 +438,7 @@ export class AcpProvider implements ModelProvider {
     const prompt = system ? `${system}\n\n---\n\n${request.prompt}` : request.prompt
 
     try {
-      agent ??= await AgentProcess.open(this.config, executable, cwd, scratch, request.session?.resume, !!request.workspace, !!request.workspace?.terminals)
+      agent ??= await AgentProcess.open(this.config, executable, cwd, scratch, request.session?.resume, !!request.workspace, !!request.workspace?.terminals, request.mcpServers ?? [], !!request.onElicit)
     } catch (error) {
       if (scratch) await rm(scratch, { recursive: true, force: true }).catch(() => undefined)
       throw error instanceof AppError ? error : new AppError(`${this.name} could not start: ${error instanceof Error ? error.message : String(error)}`, 'config')
