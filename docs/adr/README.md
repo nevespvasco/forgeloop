@@ -57,3 +57,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0047](0047-one-way-to-start-names-are-unique-and-editable.md) | One way to start a factory; names unique per project and editable; one AI setup dialog; no per-run provider | Accepted |
 | [0048](0048-no-compatibility-with-pre-release-data.md) | No compatibility code for data written by earlier pre-release versions | Accepted |
 | [0049](0049-the-claude-cli-gets-skills-only-through-the-app.md) | The Claude CLI gets skills only through the app; the planner asks for open questions only when there are some | Accepted |
+| [0050](0050-step-kind-colours-and-animated-open-close.md) | Step kinds get their own colours; things that open and close slide | Accepted |
