@@ -95,6 +95,8 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
 * **ACP agents** ([ADR-0053](docs/adr/0053-acp-client-provider.md)): everything an agent sends is hostile and goes through `core/providers/acp/schemas.ts`
   (caps, control characters removed, unknown shapes dropped). Every permission question goes through `decide`; the agent is only ever
   answered `allow_once` or `reject_once` ("always" lives in the app, per run); an unreadable or unanswerable question is a refusal.
+  Files an agent reads or writes through the app go through `core/acp/overlay.ts` (confined, credentials refused, staged); terminals it
+  asks for run through `core/acp/terminals.ts` as an argument vector, never a shell ([ADR-0054](docs/adr/0054-agent-files-and-terminals-through-the-app.md)).
 * **Context**: credential files (`.env*`, keys, `.npmrc`) are in the default ignore list and only the user's own UI may
   switch them off; imports, flow files and templates strip those switches (`stripSecretDefaults`) and the inspector alerts
   on included files that look like credentials ([ADR-0030](docs/adr/0030-context-ignore-defaults.md)).

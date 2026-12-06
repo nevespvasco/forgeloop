@@ -71,6 +71,15 @@ export function reduceRunEvent(live: LiveRun | undefined, event: RunEvent): Live
       return { run: { ...run, stepRuns: upsertStep(run.stepRuns, step) }, gates }
     }
 
+    case 'step.tool': {
+      const existing = run.stepRuns.find((s) => s.path === event.path) ?? placeholderStep(event.path)
+      const calls = [...(existing.toolCalls ?? [])]
+      const at = calls.findIndex((c) => c.id === event.call.id)
+      if (at >= 0) calls[at] = event.call
+      else calls.push(event.call)
+      return { run: { ...run, stepRuns: upsertStep(run.stepRuns, { ...existing, toolCalls: calls }) }, gates }
+    }
+
     case 'step.finished':
       return {
         run: { ...run, stepRuns: upsertStep(run.stepRuns, event.step) },

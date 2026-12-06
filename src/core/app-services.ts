@@ -23,7 +23,7 @@ import {
   type UpdateStatus
 } from '@shared/domain'
 import { AppError } from './errors'
-import { artifactsFromOutput, writeArtifact } from './artifacts'
+import { proposedArtifacts, writeArtifact } from './artifacts'
 import { suggestCommands } from './context/command-suggestions'
 import { buildProjectContext, searchProjectFiles, listTree } from './context/project-context'
 import { runDoctor } from './doctor'
@@ -677,15 +677,13 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       },
       async artifacts(runId, path) {
         const { run, step } = await loadRunStep(runId, path)
-        return artifactsFromOutput(runId, path, step.output, run.factory.context.projectPath)
+        return proposedArtifacts(runId, path, step, run.factory.context.projectPath)
       },
       async applyArtifact(runId, artifact) {
         const run = await runs.get(runId)
         if (!run) throw new AppError('Run not found.', 'not-found')
         // Trust only what the run recorded, never the content sent back from the UI.
-        const trusted = (await artifactsFromOutput(runId, artifact.path, run.stepRuns.find((s) => s.path === artifact.path)?.output ?? '', undefined)).find(
-          (a) => a.file === artifact.file
-        )
+        const trusted = (await proposedArtifacts(runId, artifact.path, run.stepRuns.find((s) => s.path === artifact.path), undefined)).find((a) => a.file === artifact.file)
         if (!trusted) throw new AppError('That file was not proposed by this step.', 'invalid')
         const result = await writeArtifact(run.factory.context.projectPath, trusted)
         await runs.append(runId, { type: 'artifact.applied', file: result.file, bytes: result.bytes })

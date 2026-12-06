@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ProviderConfigSchema, type AutonomyPolicy } from '../src/shared/domain'
@@ -13,10 +13,11 @@ const FIXTURE = resolve('tests/fixtures/fake-acp-agent.mjs')
 /** A one-step factory whose model is a real `AcpProvider` talking to the fake agent. */
 async function runAgent(
   scenario: string,
-  options: { autonomy?: AutonomyPolicy; trigger?: 'manual' | 'schedule'; answer?: ApprovalDecision; extra?: Partial<EngineHost> } = {}
+  options: { files?: Record<string, string>; autonomy?: AutonomyPolicy; trigger?: 'manual' | 'schedule'; answer?: ApprovalDecision; extra?: Partial<EngineHost> } = {}
 ) {
   const dir = await tempDir('aif-acp-engine-')
-  const logFile = join(dir, 'log.txt')
+  const logFile = join(await tempDir('aif-acp-log-'), 'log.txt')
+  for (const [name, text] of Object.entries(options.files ?? {})) await writeFile(join(dir, name), text)
   const provider = new AcpProvider(ProviderConfigSchema.parse({ id: 'acp', name: 'Fake ACP', kind: 'acp', command: process.execPath, args: [FIXTURE, scenario, logFile], timeoutSec: 30 }))
   const asked: string[] = []
   const { h, events } = host(scripted(() => ''), {
@@ -31,7 +32,7 @@ async function runAgent(
   const run = createRun(factory([step({ id: 'a', prompt: 'go' })], project), 'task', { trigger: options.trigger ?? 'manual', autonomy: options.autonomy })
   const finished = await executeRun({ run, host: h, signal: new AbortController().signal })
   const log = (await readFile(logFile, 'utf8').catch(() => '')).split('\n').filter(Boolean)
-  return { finished, events, asked, log, output: finished.stepRuns[0]?.output ?? '' }
+  return { dir, finished, events, asked, log, output: finished.stepRuns[0]?.output ?? '' }
 }
 
 describe('an ACP agent inside a run (ADR-0053)', () => {
@@ -104,5 +105,65 @@ describe('an ACP agent inside a run (ADR-0053)', () => {
     const { finished } = await runAgent('crash')
     expect(finished.status).toBe('failed')
     expect(finished.error).toMatch(/boom/)
+  })
+})
+
+describe('files and terminals through the app (ADR-0054)', () => {
+  const files = { 'note.txt': 'project note', '.env': 'TOKEN=secret' }
+
+  it('offers nothing under supervised: the agent uses its own tools', async () => {
+    const { log } = await runAgent('simple')
+    expect(log[0]).toBe('initialize:{}')
+  })
+
+  it('declares the capabilities the policy asks for', async () => {
+    const { log } = await runAgent('simple', { autonomy: autonomousPolicy() })
+    expect(log[0]).toBe('initialize:{"fs":{"readTextFile":true,"writeTextFile":true},"terminal":true}')
+  })
+
+  it('reads through the app, hides credentials, refuses paths outside, and reads back what it staged', async () => {
+    const { output, dir, finished, events } = await runAgent('workspace', { files, autonomy: guardedPolicy(), answer: { action: 'approve' } })
+    expect(output).toBe('[read:project note][env:refused][outside:refused][write:ok][back:staged text]')
+    // overlay-gate: nothing is on disk yet, the change is a proposal stored in the run
+    expect(await readFile(join(dir, 'out', 'new.txt'), 'utf8').catch(() => 'absent')).toBe('absent')
+    expect(finished.stepRuns[0]?.staged).toEqual([{ file: 'out/new.txt', content: 'staged text' }])
+    const edit = finished.stepRuns[0]?.toolCalls?.find((c) => c.id === 'e1')
+    expect(edit).toMatchObject({ status: 'completed', diffs: [{ newText: 'staged text' }] })
+    expect(events.some((e) => e.type === 'artifact.applied')).toBe(false)
+  })
+
+  it('applies staged files at the end of the step under overlay-auto, and records it', async () => {
+    const { dir, events, finished } = await runAgent('workspace', { files, autonomy: autonomousPolicy() })
+    expect(finished.status).toBe('succeeded')
+    expect(await readFile(join(dir, 'out', 'new.txt'), 'utf8')).toBe('staged text')
+    expect(events.find((e) => e.type === 'artifact.applied')).toMatchObject({ file: 'out/new.txt' })
+  })
+
+  it('writes at once under direct, still path-checked', async () => {
+    const policy = guardedPolicy()
+    policy.files.writes = 'direct'
+    const { dir, output } = await runAgent('workspace', { files, autonomy: policy })
+    expect(output).toContain('[write:ok]')
+    expect(await readFile(join(dir, 'out', 'new.txt'), 'utf8')).toBe('staged text')
+  })
+
+  it('refuses a write to a protected path without asking when nobody is there', async () => {
+    const policy = autonomousPolicy()
+    policy.files.protectedPaths = ['out/**']
+    const { output, dir } = await runAgent('workspace', { files, autonomy: policy, trigger: 'schedule' })
+    expect(output).toContain('[write:refused]')
+    expect(await readFile(join(dir, 'out', 'new.txt'), 'utf8').catch(() => 'absent')).toBe('absent')
+  })
+
+  it('runs a terminal with an argument vector, never a shell, and shows its output on the tool call', async () => {
+    const { output, finished } = await runAgent('terminal', { autonomy: autonomousPolicy() })
+    expect(output).toBe('[out:from-terminal][shell:hi; echo there]')
+    expect(finished.stepRuns[0]?.toolCalls?.find((c) => c.id === 'x1')).toMatchObject({ status: 'completed', output: expect.stringContaining('from-terminal') })
+  })
+
+  it('asks before a terminal when the policy leaves it open, and a refusal reaches the agent', async () => {
+    const { output, asked } = await runAgent('terminal', { autonomy: guardedPolicy(), answer: { action: 'reject', reason: 'no' } })
+    expect(asked).toEqual(['command'])
+    expect(output).toMatch(/^\[create:/)
   })
 })

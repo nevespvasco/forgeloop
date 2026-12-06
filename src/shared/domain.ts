@@ -757,6 +757,10 @@ export interface StepRun {
   gate?: 'before' | 'after' | 'command'
   /** Set while a `command` gate is open: what the CLI provider asked to run (ADR-0034). */
   pendingCommand?: ApprovalCommand
+  /** An ACP agent's tool calls in this step, last known state of each (ADR-0054). */
+  toolCalls?: AgentToolCall[]
+  /** Files an ACP agent wrote through the app, kept as proposals: applied through the same path as answer files (ADR-0009). */
+  staged?: StagedFile[]
   providerId?: string
   providerName?: string
   model?: string
@@ -979,6 +983,17 @@ export interface AgentToolCall {
   locations?: string[]
   /** The command or input, one capped line. */
   input?: string
+  /** Edits the call made, as the agent described them (capped). */
+  diffs?: { path: string; oldText?: string; newText: string }[]
+  /** The tail of a terminal's output the call ran, when the app ran it (ADR-0054). */
+  output?: string
+}
+
+/** A file an agent staged through the app during a step; it reaches the project the way the policy says (ADR-0054). */
+export interface StagedFile {
+  /** Project-relative path. */
+  file: string
+  content: string
 }
 
 /** A file the model proposed, extracted from fenced code blocks. */
