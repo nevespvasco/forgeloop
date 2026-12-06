@@ -167,6 +167,14 @@ describe('CliProvider', () => {
     expect(buildCliArgs(config({ kind: 'cli', command: 'x', args: ['-p'] }), undefined, 'P', true)).toEqual(['-p'])
   })
 
+  it('keeps the Claude CLI from loading its own skills, once, and leaves other CLIs alone', () => {
+    const claude = config({ id: 'claude-cli', kind: 'cli', command: 'claude', args: ['-p', '--output-format', 'text'], modelFlag: '--model' })
+    expect(buildCliArgs(claude, 'opus', 'P')).toEqual(['-p', '--output-format', 'text', '--disable-slash-commands', '--model', 'opus'])
+    expect(buildCliArgs({ ...claude, args: ['-p', '-'] }, undefined, 'P')).toEqual(['-p', '--disable-slash-commands', '-'])
+    expect(buildCliArgs({ ...claude, args: ['-p', '--disable-slash-commands'] }, undefined, 'P')).toEqual(['-p', '--disable-slash-commands'])
+    expect(buildCliArgs(config({ kind: 'cli', command: 'codex', args: ['exec'] }), undefined, 'P')).toEqual(['exec'])
+  })
+
   it('edits only with permission, a project folder and edit args', () => {
     const cli = config({ kind: 'cli', command: 'x', editArgs: ['--e'] })
     expect(canEditProject(cli, { allowEdits: true, cwd: '/p' })).toBe(true)

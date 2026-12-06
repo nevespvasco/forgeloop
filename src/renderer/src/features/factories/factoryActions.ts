@@ -1,6 +1,7 @@
 import type { Factory } from '@shared/domain'
 import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
+import { askFactoryIdentity } from '@/state/identity'
 import { confirmWithChoice } from '@/state/confirm'
 import { useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
@@ -13,6 +14,29 @@ export async function togglePin(factory: Factory): Promise<void> {
   } catch (error) {
     catalog.upsertFactory(factory)
     toast.error('Could not update pin', errorMessage(error))
+  }
+}
+
+/**
+ * Asks for a new name and description and saves them (ADR-0047). The name has to be free in the project. With the open editor's
+ * `draft`, the change goes through it so its autosave and this one never disagree.
+ */
+export async function renameFactory(factory: Factory, draft?: { update(recipe: (f: Factory) => Factory): void; saveNow(): Promise<void> }): Promise<void> {
+  if (draft) await draft.saveNow()
+  const identity = await askFactoryIdentity(
+    { name: factory.name, description: factory.description },
+    { mode: 'rename', projectId: factory.projectId, excludeId: factory.id }
+  )
+  if (!identity || (identity.name === factory.name && identity.description === factory.description)) return
+  try {
+    if (draft) {
+      draft.update((f) => ({ ...f, ...identity }))
+      await draft.saveNow()
+    } else {
+      useCatalog.getState().upsertFactory(await api.factories.save({ ...factory, ...identity }))
+    }
+  } catch (error) {
+    toast.error('Could not rename', errorMessage(error))
   }
 }
 

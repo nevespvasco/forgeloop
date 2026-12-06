@@ -1,5 +1,5 @@
 import type { BulkRunResult, FactoryApi } from '@shared/api'
-import { DEFAULT_ASK_COMMANDS, SCHEMA_VERSION, WORKFLOW_FORMAT, newId, priceFor } from '@shared/domain-helpers'
+import { DEFAULT_ASK_COMMANDS, SCHEMA_VERSION, WORKFLOW_FORMAT, isFactoryNameTaken, newId, priceFor, uniqueFactoryName } from '@shared/domain-helpers'
 import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type Project, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type KindModels, type ModelChoice, type ModelTier, type TierModels, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
 import { contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { workItemKey } from '@shared/work'
@@ -259,6 +259,9 @@ export function createMockApi(): FactoryApi {
     return clone(effective(stored))
   }
 
+  /** A copy, a template or an import never clashes with a name of the project (ADR-0047). */
+  const freeName = (name: string, projectId: string | undefined, id?: string): string => uniqueFactoryName(name, [...factories.values()], projectId, id)
+
   const importFactory = (json: string, projectId: string): Factory => {
     let raw: unknown
     try {
@@ -275,6 +278,7 @@ export function createMockApi(): FactoryApi {
     const { trustCommands: _trust, commandAccess: _access, unattendedCommandAccess: _unattended, schedule, ...rest } = parsed.data
     return store({
       ...rest,
+      name: freeName(rest.name, projectId),
       // Nor does an import run commands: it starts at "edits only", whatever the provider's default says (ADR-0034).
       commandAccess: { level: 'edits', allowed: [], ask: [...DEFAULT_ASK_COMMANDS] },
       unattendedCommandAccess: false,
@@ -535,8 +539,13 @@ export function createMockApi(): FactoryApi {
       get: (id) => latency(factories.has(id) ? clone(requireFactory(id)) : null),
       save: (factory) => {
         if (!factory.name.trim()) return Promise.reject(new Error('A factory needs a name.'))
+        const existing = factories.get(factory.id)
+        const name = factory.name.trim()
+        if (name !== existing?.name && isFactoryNameTaken(name, [...factories.values()], factory.projectId, factory.id)) {
+          return Promise.reject(new Error(`A factory named "${name}" already exists in this project.`))
+        }
         try {
-          return latency(store(factory), 120)
+          return latency(store({ ...factory, name }), 120)
         } catch (error) {
           return Promise.reject(error)
         }
@@ -564,7 +573,7 @@ export function createMockApi(): FactoryApi {
         const target = projectId ?? source.projectId
         if (!target || !projects.has(target)) return Promise.reject(new Error('Choose a project for this factory.'))
         const now = Date.now()
-        const copy: Factory = { ...clone(source), id: newId('factory'), name: `${source.name} (copy)`, steps: reidentify(source.steps), pinned: false, projectId: target, createdAt: now, updatedAt: now }
+        const copy: Factory = { ...clone(source), id: newId('factory'), name: freeName(`${source.name} (copy)`, target), steps: reidentify(source.steps), pinned: false, projectId: target, createdAt: now, updatedAt: now }
         delete copy.archivedAt
         return latency(store(copy))
       },
@@ -580,7 +589,7 @@ export function createMockApi(): FactoryApi {
         const made = applyFactoryDefaults({
           projectId,
           id: newId('factory'),
-          name: name ?? template.name,
+          name: freeName(name ?? template.name, projectId),
           description: template.description,
           templateId: template.id,
           context: { include: [], exclude: [], maxBytes: 60_000, includeTree: true, ...template.context },

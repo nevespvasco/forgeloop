@@ -53,6 +53,33 @@ export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 4)
 }
 
+/** Two factory names are the same when they differ only in case or in the spaces around them. */
+export function normalizeFactoryName(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
+interface NamedFactory {
+  id: string
+  name: string
+  projectId?: string | undefined
+}
+
+/** Is `name` already used by another factory of the project? Names are unique per project (ADR-0047). */
+export function isFactoryNameTaken(name: string, factories: readonly NamedFactory[], projectId: string | undefined, excludeId?: string): boolean {
+  const wanted = normalizeFactoryName(name)
+  return factories.some((f) => f.id !== excludeId && f.projectId === projectId && normalizeFactoryName(f.name) === wanted)
+}
+
+/** `base` when it is free, else `base (copy)`, `base (copy 2)`, and so on, until the project has no factory by that name. */
+export function uniqueFactoryName(base: string, factories: readonly NamedFactory[], projectId: string | undefined, excludeId?: string): string {
+  if (!isFactoryNameTaken(base, factories, projectId, excludeId)) return base
+  const stem = base.replace(/ \(copy(?: \d+)?\)$/, '')
+  for (let n = 1; ; n++) {
+    const candidate = n === 1 ? `${stem} (copy)` : `${stem} (copy ${n})`
+    if (!isFactoryNameTaken(candidate, factories, projectId, excludeId)) return candidate
+  }
+}
+
 export function newId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 8)
   return `${prefix}_${Date.now().toString(36)}${rand}`

@@ -4,6 +4,7 @@ import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { CopyButton } from '@/components/CopyButton'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { Collapse } from '@/components/Collapse'
 import { Icon } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { formatBytes, pluralize } from '@/lib/format'
@@ -79,11 +80,11 @@ export function ContextInspector({ projectPath, context, revision = 0 }: Props) 
         <button type="button" className="link-button" aria-expanded={showFiles} onClick={() => setShowFiles((s) => !s)}>
           {showFiles ? 'Hide' : 'Show'} included files
         </button>
-        {showFiles ? (
+        <Collapse open={showFiles}>
           <ul className="inspector__files">
             {data.files.map((file) => <li key={file}><code>{file}</code></li>)}
           </ul>
-        ) : null}
+        </Collapse>
       </div>
       <pre className="inspector__text" tabIndex={0} aria-label="Rendered context block">
         {data.text ? data.text.slice(0, DISPLAY_LIMIT) : 'The context block is empty.'}

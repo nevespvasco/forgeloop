@@ -96,3 +96,19 @@ describe('request and skill names', () => {
     expect(skillNamesForPrompt(['ok', 'x'.repeat(65), '', 'ok'])).toEqual(['ok'])
   })
 })
+
+describe('what the planner asks of the model', () => {
+  it('asks for open questions only when there are some, and knows {{item}}', () => {
+    expect(SETUP_SYSTEM).toContain('ONLY if the task leaves real decisions open')
+    expect(SETUP_SYSTEM).toContain('writes neither section')
+    expect(SETUP_SYSTEM).toContain('{{item}}')
+    // {{feedback}} is added by the engine when a step is rejected, so the planner does not need to mention it.
+    expect(SETUP_SYSTEM).not.toContain('{{feedback}}')
+  })
+
+  it('gives every proposed step the rule to say so instead of guessing', () => {
+    const p = parseSetupProposal({ steps: STEPS }, [])
+    expect(p.steps.length).toBeGreaterThan(0)
+    for (const step of p.steps) expect(step.system).toMatch(/instead of guessing/)
+  })
+})

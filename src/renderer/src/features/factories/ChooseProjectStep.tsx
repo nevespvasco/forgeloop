@@ -50,7 +50,7 @@ export function ChooseProjectStep({ onPick, autoFocusFilter = true }: { onPick(p
       : undefined
     if (next === undefined) return
     event.preventDefault()
-    if (next < 0 && filterable) listRef.current?.closest('.project-pick')?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
+    if (next < 0 && filterable) listRef.current?.closest('.filter-list')?.querySelector<HTMLInputElement>('input[type="search"]')?.focus()
     else items[Math.max(next, 0)]?.focus()
   }
   const onFilterKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
@@ -87,11 +87,10 @@ export function ChooseProjectStep({ onPick, autoFocusFilter = true }: { onPick(p
 
   return (
     <div className="stack">
-      <p className="muted">A factory belongs to one project and uses its folder and settings. You choose it now and it cannot be changed later; you can copy the factory to another project.</p>
       {projects.length > 0 ? (
-        <div className="project-pick">
+        <div className="filter-list">
           {filterable ? (
-            <div className="project-pick__bar">
+            <div className="filter-list__bar">
               <SearchInput
                 aria-label="Filter projects"
                 placeholder="Filter by name or folder"
@@ -102,13 +101,13 @@ export function ChooseProjectStep({ onPick, autoFocusFilter = true }: { onPick(p
                 autoComplete="off"
                 spellCheck={false}
               />
-              <span className="project-pick__count" aria-live="polite">
+              <span className="filter-list__count" aria-live="polite">
                 {query.trim() ? `${shown.length} of ${projects.length}` : `${projects.length} projects`}
               </span>
             </div>
           ) : null}
           {shown.length > 0 ? (
-            <ul ref={listRef} className="project-pick__list" aria-label="Projects" onKeyDown={onListKeyDown}>
+            <ul ref={listRef} className="filter-list__items" aria-label="Projects" onKeyDown={onListKeyDown}>
               {shown.map((p) => (
                 <li key={p.id}>
                   <button type="button" className="project-pick__option" onClick={() => onPick(p)} title={p.path}>
@@ -120,7 +119,7 @@ export function ChooseProjectStep({ onPick, autoFocusFilter = true }: { onPick(p
               ))}
             </ul>
           ) : (
-            <p className="project-pick__empty">
+            <p className="filter-list__empty">
               No project matches “{query.trim()}”.{' '}
               <button type="button" className="link-button" onClick={() => setQuery('')}>Clear the filter</button>
             </p>
@@ -150,12 +149,12 @@ export function ChooseProjectStep({ onPick, autoFocusFilter = true }: { onPick(p
               )}
             </Field>
             <div className="row">
-              <Button variant="primary" loading={busy} onClick={() => void create()}>Create project and continue</Button>
-              <Button onClick={() => void chooseFolder()}>Choose another folder…</Button>
+              <Button variant="primary" loading={busy} onClick={() => void create()}>Continue</Button>
+              <Button variant="ghost" onClick={() => void chooseFolder()}>Change folder</Button>
             </div>
           </>
         ) : (
-          <Button icon="folder" onClick={() => void chooseFolder()}>New project from a folder…</Button>
+          <Button icon="plus" variant="ghost" onClick={() => void chooseFolder()}>Add a project folder…</Button>
         )}
       </section>
     </div>

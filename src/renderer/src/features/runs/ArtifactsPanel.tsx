@@ -4,6 +4,7 @@ import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { ErrorState } from '@/components/EmptyState'
+import { Collapse } from '@/components/Collapse'
 import { Icon } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { planPreview } from '@/lib/diff'
@@ -332,7 +333,7 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
                       Apply to project
                     </Button>
                   </div>
-                  {open ? <ArtifactPreview artifact={artifact} projectPath={projectPath} /> : null}
+                  <Collapse open={open}><ArtifactPreview artifact={artifact} projectPath={projectPath} /></Collapse>
                 </li>
               )
             })}

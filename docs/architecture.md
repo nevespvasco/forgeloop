@@ -364,6 +364,8 @@ Most OpenAI-style services need no code at all: add a custom *OpenAI-compatible*
   in a factory with a project folder: their `editArgs` let the tool edit the folder itself, and the step records
   `cliEdits` ([ADR-0031](adr/0031-cli-providers-may-edit-the-project.md)). Scheduled and CI runs, and runs without a
   folder, never get them (unless the factory opted in, below): the CLI is told to propose fenced files instead.
+* **The CLI's own skills** ([ADR-0049](adr/0049-the-claude-cli-gets-skills-only-through-the-app.md)): `buildCliArgs` adds
+  `--disable-slash-commands` for the Claude CLI on every run, so skills reach it only as prompt text, after the trust gate.
 * **Command access** ([ADR-0034](adr/0034-cli-command-access.md)): the Claude CLI may also run shell commands, at a level
   (`edits`, `allowed`, `all`) set on the provider and overridden per factory, minus an ask-first list. `engine/run-access.ts`
   decides what a step gets; `providers/command-access.ts` turns it into `--settings` permission rules. What the rules do not
@@ -373,7 +375,7 @@ Most OpenAI-style services need no code at all: add a custom *OpenAI-compatible*
   this only when the factory sets `unattendedCommandAccess`.
 * **No folder**: building `{{files}}` and running a command fail the step, `{{diff}}` is empty and artifacts cannot be
   applied. The renderer surfaces this up front ([ADR-0024](adr/0024-project-folder-first.md)): a new factory opens on the
-  Task tab, the first of the factory's tabs (name and description are asked when the factory is created, and the project is settled then too; neither is edited later)
+  Task tab, the first of the factory's tabs (name and description are asked when the factory is created, and the project is settled then too; the project never changes, and the name and description can be edited and are unique per project, ADR-0047)
   ([ADR-0041](adr/0041-setup-page-wizard-and-recent-projects.md)), new factories start from the choices remembered in `Settings.factoryDefaults` ([ADR-0042](adr/0042-defaults-for-new-factories.md)), and the Task tab
   shows a notice (and asks before a run that would stop) using the pure checks in `renderer/src/lib/projectFolder.ts`.
 

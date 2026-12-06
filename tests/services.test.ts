@@ -198,6 +198,21 @@ describe('app services (end to end, no Electron)', () => {
     await expect(api.providers.delete('anthropic')).rejects.toThrow(/Built-in/)
   })
 
+  it('keeps factory names unique within a project, ignoring case', async () => {
+    const { api } = await setup()
+    const project = await testProject(api)
+    const a = await api.factories.createFromTemplate('feature', 'Release notes', project)
+    // The app's own creations never fail: a clash gets a suffix.
+    expect((await api.factories.createFromTemplate('feature', 'release NOTES', project)).name).toBe('release NOTES (copy)')
+    expect((await api.factories.duplicate(a.id)).name).toBe('Release notes (copy 2)')
+    // A name the user types is refused when it is taken, and allowed when it is their own.
+    const b = await api.factories.createFromTemplate('debug', 'Bug triage', project)
+    await expect(api.factories.save({ ...b, name: '  release notes ' })).rejects.toThrow(/already exists in this project/)
+    expect((await api.factories.save({ ...a, name: 'Release notes', description: 'new' })).description).toBe('new')
+    expect((await api.factories.save({ ...b, name: 'Triage' })).name).toBe('Triage')
+    await expect(api.factories.save({ ...b, name: '   ' })).rejects.toThrow(/needs a name/)
+  })
+
   it('imports and exports through files', async () => {
     const { api, files } = await setup()
     const f = await api.factories.createFromTemplate('debug', undefined, await testProject(api))

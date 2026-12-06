@@ -4,6 +4,23 @@ import type { LintContext } from './templateLint'
 
 const FENCE = '```'
 
+/** Which colour family a step kind belongs to (tokens `--kind-*`, ADR-0050). Related kinds share one: loops and groups, commands and devices. */
+export type KindTone = 'plan' | 'generate' | 'review' | 'refine' | 'test' | 'document' | 'custom' | 'structure' | 'machine' | 'pr'
+export const KIND_TONE: Record<StepKind, KindTone> = {
+  plan: 'plan',
+  generate: 'generate',
+  review: 'review',
+  refine: 'refine',
+  test: 'test',
+  document: 'document',
+  custom: 'custom',
+  loop: 'structure',
+  parallel: 'structure',
+  command: 'machine',
+  device: 'machine',
+  'pull-request': 'pr'
+}
+
 interface KindMeta {
   label: string
   description: string
@@ -198,6 +215,12 @@ export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
   const [item] = next.splice(from, 1)
   if (item !== undefined) next.splice(to, 0, item)
   return next
+}
+
+/** Reorder inside one list: the top level when `parentId` is null, else the body / children of that loop or group. */
+export function moveWithin(steps: readonly Step[], parentId: string | null, from: number, to: number): Step[] {
+  if (parentId === null) return moveItem(steps, from, to)
+  return steps.map((s) => (s.id === parentId && s.steps ? { ...s, steps: moveItem(s.steps, from, to) } : s))
 }
 
 export interface FlatStep {

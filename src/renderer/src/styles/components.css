@@ -123,6 +123,65 @@
   }
 }
 
+/* The logo as a loader (components/LogoLoader.tsx): work runs round the loop, the gate lights as it arrives, the spark pulses. */
+.logo-loader {
+  flex: none;
+  overflow: visible;
+}
+.logo-loader__run {
+  stroke-dasharray: 0.3 1;
+  stroke-dashoffset: 0.3;
+  animation: logo-loop 1.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.logo-loader__gate {
+  opacity: 0.35;
+  animation: logo-gate 1.8s ease-out infinite;
+}
+.logo-loader__spark {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: logo-spark 1.8s ease-in-out infinite;
+}
+@keyframes logo-loop {
+  to {
+    stroke-dashoffset: -1;
+  }
+}
+@keyframes logo-gate {
+  0%,
+  62% {
+    opacity: 0.35;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.35;
+  }
+}
+@keyframes logo-spark {
+  0%,
+  100% {
+    transform: scale(0.82);
+    opacity: 0.8;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* A still, complete mark instead of a segment stopped halfway round. */
+  .logo-loader__run {
+    display: none;
+  }
+  .logo-loader__gate,
+  .logo-loader__spark {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 /* ---------- Tooltip ---------- */
 .tooltip-host {
   position: relative;
@@ -287,6 +346,10 @@
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
   animation: pop-in 100ms var(--ease);
+  /* A long menu scrolls inside itself instead of running off the window. */
+  max-height: min(24rem, 60vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .menu__item {
   display: flex;
@@ -308,6 +371,10 @@
 }
 .menu__item > svg {
   color: var(--text-faint);
+}
+.menu__tone {
+  display: inline-flex;
+  color: var(--kind);
 }
 .menu__item--danger > svg {
   color: currentColor;
@@ -912,6 +979,10 @@ input[type='search']::-webkit-search-cancel-button {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
 }
+.combobox__list--up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
 .combobox__option {
   padding: 0.3125rem 0.5rem;
   font-family: var(--font-mono);
@@ -1202,4 +1273,138 @@ input[type='search']::-webkit-search-cancel-button {
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text-muted);
+}
+
+/* ---------- Filter list: a list built for many items ---------- */
+.filter-list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.filter-list__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+.filter-list__bar .search {
+  flex: 1;
+}
+.filter-list__count {
+  padding-right: var(--space-1);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+.filter-list__items {
+  max-height: min(22rem, 50vh);
+  margin: 0;
+  padding: var(--space-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+/* A soft edge at the bottom while there is more below. */
+.filter-list__items[data-more] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent);
+}
+.filter-list__empty {
+  margin: 0;
+  padding: var(--space-4) var(--space-3);
+  color: var(--text-muted);
+}
+.filter-list__items > li + li {
+  margin-top: var(--space-1);
+}
+
+/*
+ * Step kinds (ADR-0050). An element that carries data-tone reads --kind and --kind-soft; nothing else decides a kind's colour.
+ * The colour marks an icon or an edge, never text, and the kind's name and icon are always there too.
+ */
+[data-tone] {
+  --kind: var(--text-muted);
+  --kind-soft: var(--bg-sunken);
+}
+:is(
+    [data-tone='plan'],
+    [data-tone='generate'],
+    [data-tone='review'],
+    [data-tone='refine'],
+    [data-tone='test'],
+    [data-tone='document'],
+    [data-tone='custom'],
+    [data-tone='structure'],
+    [data-tone='machine'],
+    [data-tone='pr']
+  ) {
+  --kind-soft: color-mix(in srgb, var(--kind) 14%, transparent);
+}
+[data-tone='plan'] { --kind: var(--kind-plan); }
+[data-tone='generate'] { --kind: var(--kind-generate); }
+[data-tone='review'] { --kind: var(--kind-review); }
+[data-tone='refine'] { --kind: var(--kind-refine); }
+[data-tone='test'] { --kind: var(--kind-test); }
+[data-tone='document'] { --kind: var(--kind-document); }
+[data-tone='custom'] { --kind: var(--kind-custom); }
+[data-tone='structure'] { --kind: var(--kind-structure); }
+[data-tone='machine'] { --kind: var(--kind-machine); }
+[data-tone='pr'] { --kind: var(--kind-pr); }
+
+/* ---------- Open and close (components/Collapse.tsx) ---------- */
+.collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--dur-slow) var(--ease-out);
+}
+.collapse[data-open='true'] {
+  grid-template-rows: 1fr;
+}
+.collapse__inner {
+  min-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
+}
+/* Open: the content fades in, and may overflow (focus rings, popups) once it has finished growing. */
+.collapse[data-open='true'] > .collapse__inner {
+  overflow: visible;
+  opacity: 1;
+  transition: opacity var(--dur-slow) var(--ease), overflow 0s linear var(--dur-slow) allow-discrete;
+}
+
+/* Disclosure arrows turn instead of swapping icons. */
+.chevron-turn {
+  transition: transform var(--dur) var(--ease-out);
+}
+[aria-expanded='true'] > .chevron-turn,
+[aria-expanded='true'] .chevron-turn {
+  transform: rotate(90deg);
+}
+
+.chevron-turn.is-open {
+  transform: rotate(90deg);
+}
+
+/* Native <details>: the content slides open and closed too. Needs interpolate-size to animate to `auto`. */
+:root {
+  interpolate-size: allow-keywords;
+}
+details::details-content {
+  block-size: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition:
+    block-size var(--dur-slow) var(--ease-out),
+    opacity var(--dur) var(--ease),
+    content-visibility var(--dur-slow) allow-discrete;
+}
+details[open]::details-content {
+  block-size: auto;
+  opacity: 1;
 }

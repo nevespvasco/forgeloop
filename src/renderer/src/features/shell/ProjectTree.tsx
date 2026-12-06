@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import type { Factory, Project } from '@shared/domain'
 import { Button, IconButton } from '@/components/Button'
+import { Collapse } from '@/components/Collapse'
 import { Icon } from '@/components/Icon'
 import { ContextMenu } from '@/components/ContextMenu'
 import { Link } from '@/components/Link'
 import { Menu, type MenuItem } from '@/components/Menu'
-import { archiveFactories, archiveFactory, deleteFactories, deleteFactory, duplicateFactory, removeFactories, togglePin } from '@/features/factories/factoryActions'
+import { archiveFactories, archiveFactory, deleteFactories, deleteFactory, duplicateFactory, removeFactories, renameFactory, togglePin } from '@/features/factories/factoryActions'
 import { addProjectFromFolder, archiveProject, deleteProject, newFactoryFromTemplateInProject, newFactoryInProject } from '@/features/projects/projectActions'
 import { buildProjectTree, selectRange, toggleSelection, type TreeGroup } from '@/lib/projectTree'
 import { navigate, parseHash, useRoute } from '@/lib/router'
@@ -56,6 +57,7 @@ function FactoryRow({ factory, running, current, level }: { factory: Factory; ru
   const closeMenu = useCallback(() => setMenuAt(null), [])
   const items: MenuItem[] = [
     { id: 'pin', label: factory.pinned ? 'Unpin' : 'Pin to top', icon: 'pin', onSelect: () => void togglePin(factory) },
+    { id: 'rename', label: 'Rename…', icon: 'edit', onSelect: () => void renameFactory(factory) },
     { id: 'duplicate', label: 'Duplicate', icon: 'copy', onSelect: () => void duplicateFactory(factory.id) },
     { id: 'copy', label: 'Copy to project…', icon: 'folder', onSelect: () => setCopying(factory.id) },
     { id: 'runs', label: 'Clean up runs…', icon: 'history', separated: true, onSelect: () => cleanUp({ factoryId: factory.id }) },
@@ -166,7 +168,7 @@ function ProjectRow({ group, runningIds, activeFactoryId, activeProjectId }: { g
     <li className="ptree__group">
       <div className={`ptree__project${project && activeProjectId === project.id ? ' is-active' : ''}`}>
         <button type="button" className="ptree__toggle" aria-expanded={open} aria-controls={listId} onClick={() => toggle(group.key)} title={open ? `Fold ${name}` : `Unfold ${name}`}>
-          <Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} />
+          <Icon name="chevronRight" size={12} className="chevron-turn" />
           <span className="sr-only">{open ? `Fold ${name}` : `Unfold ${name}`}</span>
         </button>
         {project ? (
@@ -188,8 +190,8 @@ function ProjectRow({ group, runningIds, activeFactoryId, activeProjectId }: { g
           </span>
         ) : null}
       </div>
-      {open ? (
-        <ul id={listId} className="ptree__children" aria-label={`Factories in ${name}`}>
+      <Collapse open={open} id={listId}>
+        <ul className="ptree__children" aria-label={`Factories in ${name}`}>
           {group.factories.length === 0 ? (
             <li className="sidebar__hint ptree__empty">
               No factories yet.{' '}
@@ -199,7 +201,7 @@ function ProjectRow({ group, runningIds, activeFactoryId, activeProjectId }: { g
             group.factories.map((f) => <FactoryRow key={f.id} factory={f} level={2} running={runningIds.has(f.id)} current={activeFactoryId === f.id} />)
           )}
         </ul>
-      ) : null}
+      </Collapse>
     </li>
   )
 }

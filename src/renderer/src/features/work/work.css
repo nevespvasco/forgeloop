@@ -353,8 +353,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  max-height: min(32rem, 60vh);
   margin: 0;
   padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   list-style: none;
 }
 .board__empty,

@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactElement } from 'react'
 import type { TreeNode, TreeScope } from '@shared/domain'
 import { api } from '@/api'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { Collapse } from '@/components/Collapse'
 import { Icon } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { formatBytes } from '@/lib/format'
@@ -59,7 +60,7 @@ export function FileTree({ projectPath, include, scope, revision = 0, showIgnore
         <div className={`tree__row${ignored ? ' tree__row--ignored' : ''}`} style={{ paddingLeft: `${depth * 1}rem` }}>
           {isDir && !ignored ? (
             <button type="button" className="tree__chevron" aria-label={`${expanded ? 'Collapse' : 'Expand'} ${node.name}`} onClick={() => toggleOpen(node.path)}>
-              <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={14} />
+              <Icon name="chevronRight" size={14} className={`chevron-turn${expanded ? ' is-open' : ''}`} />
             </button>
           ) : (
             <span className="tree__chevron" />
@@ -91,7 +92,7 @@ export function FileTree({ projectPath, include, scope, revision = 0, showIgnore
             <span className="tree__size">{formatBytes(node.size)}</span>
           ) : null}
         </div>
-        {isDir && !ignored && expanded && node.children?.length ? <ul role="group">{node.children.map((c) => renderNode(c, depth + 1))}</ul> : null}
+        {isDir && !ignored && node.children?.length ? <Collapse open={expanded}><ul role="group">{node.children.map((c) => renderNode(c, depth + 1))}</ul></Collapse> : null}
       </li>
     )
   }

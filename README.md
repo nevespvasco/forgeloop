@@ -108,13 +108,11 @@ More (Codex CLI, Gemini CLI, custom API or CLI) are under **Add provider**.
 Pick a folder you work in and choose what the model should see and where a run works. Set it up once; every factory in the
 project uses it, and can still change anything for itself without changing the project.
 
-**3. Create a factory:** two ways
-
-* **You have a task but not a setup:** *New factory → Start from a task*. Choose the project, write the **task**; a model
-  proposes a name, how to pick models, steps and skills. Review it, change anything or nothing, and the factory is created
-  on **Run** with your task filled in.
-* **You want to set it up yourself:** *New factory → Set it up yourself* and follow the tabs, ending with the task. Or pick
-  a **template** (any of them can be edited first, then updated or saved as a copy) and write only the task.
+**3. Create a factory:** *New factory*, choose the project, then **Start a new factory**. Give it a name (and, if you like, a
+description; names are unique within a project and can be changed later from the pencil next to the title). You land on the
+**Task** tab with no steps: write the task, then either press **Set up with AI** (a model drafts steps, a model strategy and
+skills, and you tick what to keep) or add steps yourself on the **Steps** tab. Or start from a **template** (any of them can be
+edited first, then updated or saved as a copy), a file, pasted JSON or a project folder, and write only the task.
 
 The sidebar shows your **projects with the factories inside them** (pinned ones first). Every factory belongs to
 one project: **New factory** first asks which one (or a new folder), and the choice is final. The **+** on a project makes a
