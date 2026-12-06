@@ -573,6 +573,8 @@ export const FactorySchema = z.object({
   kindModels: KindModelsSchema.optional(),
   /** This factory's provider / model per difficulty tier; wins over the app's tier mapping (ADR-0037). */
   tierModels: TierModelsSchema.optional(),
+  /** ACP agents: one session per step (default), one for the whole run, or shared except for review and test steps (ADR-0055). */
+  sessions: z.enum(['per-step', 'shared', 'by-kind']).optional(),
   context: ContextConfigSchema.default({
     include: [],
     exclude: [],
@@ -757,6 +759,12 @@ export interface StepRun {
   gate?: 'before' | 'after' | 'command'
   /** Set while a `command` gate is open: what the CLI provider asked to run (ADR-0034). */
   pendingCommand?: ApprovalCommand
+  /** An ACP agent's own id of the session this step used, so a resumed run can continue it (ADR-0055). */
+  agentSessionId?: string
+  /** Things the app could not set on the agent's session, or how the session started. Shown on the step. */
+  agentNotes?: string[]
+  /** How full the agent's context window was at its last report. */
+  context?: { used: number; size: number }
   /** An ACP agent's tool calls in this step, last known state of each (ADR-0054). */
   toolCalls?: AgentToolCall[]
   /** Files an ACP agent wrote through the app, kept as proposals: applied through the same path as answer files (ADR-0009). */

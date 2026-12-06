@@ -99,7 +99,9 @@ const UpdateSchema = z.discriminatedUnion('sessionUpdate', [
   z.looseObject({ sessionUpdate: z.literal('tool_call_update') }).extend(ToolCallFields.shape),
   z.looseObject({
     sessionUpdate: z.literal('usage_update'),
-    cost: z.looseObject({ amount: z.number().finite().min(0), currency: z.string().max(10) }).nullish().catch(undefined)
+    cost: z.looseObject({ amount: z.number().finite().min(0), currency: z.string().max(10) }).nullish().catch(undefined),
+    used: z.number().finite().min(0).optional().catch(undefined),
+    size: z.number().finite().positive().optional().catch(undefined)
   })
 ])
 
@@ -108,6 +110,7 @@ export type AgentUpdate =
   | { kind: 'thought'; text: string }
   | { kind: 'tool'; call: AgentToolCall; terminalIds: string[] }
   | { kind: 'cost'; amount: number; currency: string }
+  | { kind: 'context'; used: number; size: number }
 
 /** The one update a message carries, or `null` for one we do not use or that is not valid. */
 export function parseUpdate(raw: unknown): AgentUpdate | null {
@@ -125,8 +128,9 @@ export function parseUpdate(raw: unknown): AgentUpdate | null {
     case 'tool_call_update':
       return { kind: 'tool', call: toToolCall(u as unknown as z.infer<typeof ToolCallFields>), terminalIds: terminalIdsOf((u as { content?: unknown[] }).content) }
     case 'usage_update': {
-      const cost = (u as { cost?: { amount: number; currency: string } | null }).cost
-      return cost ? { kind: 'cost', amount: cost.amount, currency: cost.currency } : null
+      const { cost, used, size } = u as { cost?: { amount: number; currency: string } | null; used?: number; size?: number }
+      if (cost) return { kind: 'cost', amount: cost.amount, currency: cost.currency }
+      return used !== undefined && size !== undefined ? { kind: 'context', used, size } : null
     }
   }
 }

@@ -121,6 +121,15 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
               />
             ) : !isLoop ? (
               <>
+                {step.agentNotes?.length ? (
+                  <div className="callout callout--info" role="status">
+                    <Icon name="info" size={16} />
+                    <div className="callout__body">{step.agentNotes.join(' ')}</div>
+                  </div>
+                ) : null}
+                {step.context ? (
+                  <progress className="context-meter" max={step.context.size} value={Math.min(step.context.used, step.context.size)} aria-label={`Agent context: ${Math.round((step.context.used / step.context.size) * 100)}% used`} />
+                ) : null}
                 <ToolTimeline calls={step.toolCalls} />
                 <StepOutput step={step} runId={runId} onSaveToMemory={onSaveToMemory} />
               </>

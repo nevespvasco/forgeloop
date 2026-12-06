@@ -49,6 +49,14 @@ export interface GenerateRequest {
   onPermission?: (ask: PermissionAsk) => Promise<PermissionAnswer>
   /** ACP only: files and terminals through the app. Without it the client declares neither and the agent uses its own. */
   workspace?: AgentWorkspace
+  /** ACP only: a session that outlives this call, and what the step wants set on it (ADR-0055). */
+  session?: {
+    /** Calls with the same key share one agent session; the engine closes them when the run ends. */
+    key?: string
+    /** The agent's own id of an earlier session to continue, when it can (a resumed run). */
+    resume?: string
+    config?: { model?: string; thoughtLevel?: 'fast' | 'balanced' | 'strong'; mode?: string }
+  }
   signal: AbortSignal
 }
 
@@ -58,6 +66,10 @@ export type Chunk =
   | { type: 'usage'; usage: Partial<Usage> }
   /** The agent's reasoning (ACP): audit trail only, never part of the answer. */
   | { type: 'thought'; text: string }
+  /** How the agent's session started, and anything the app could not set on it (ACP). Once per call. */
+  | { type: 'session'; sessionId: string; how: 'new' | 'resume' | 'load'; notes: string[] }
+  /** How full the agent's context window is (ACP). */
+  | { type: 'context'; used: number; size: number }
   /** An agent's tool call or an update to one (ACP). */
   | { type: 'tool'; call: AgentToolCall }
 
@@ -68,4 +80,6 @@ export interface ModelProvider {
   generate(request: GenerateRequest): AsyncIterable<Chunk>
   /** Asks the configured endpoint which models it offers. Optional: CLI providers have no endpoint to ask. */
   listModels?(signal: AbortSignal): Promise<string[]>
+  /** Closes sessions kept open for a run (ACP). `prefix` is `<runId>:`. */
+  closeSessions?(prefix: string): Promise<void>
 }

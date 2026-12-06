@@ -240,6 +240,32 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
         </div>
 
         <div className="factory-settings__block">
+          <h3 className="factory-settings__title">Agent sessions</h3>
+          <p className="muted">
+            For providers that speak the Agent Client Protocol: whether the steps share one conversation with the agent.{' '}
+            <InfoTip topic="agent sessions" text="One session per step is how it always worked. Sharing lets a later step build on what the agent already read and did, and a resumed run can continue the agent's own session when it supports that. Other providers ignore this." />
+          </p>
+          <Field label="Sessions">
+            {(id) => (
+              <Select
+                id={id}
+                value={factory.sessions ?? 'per-step'}
+                onChange={(e) =>
+                  update((f) => {
+                    const { sessions: _old, ...rest } = f
+                    return e.target.value === 'per-step' ? rest : { ...rest, sessions: e.target.value as 'shared' | 'by-kind' }
+                  })
+                }
+              >
+                <option value="per-step">One per step</option>
+                <option value="shared">One for the whole run</option>
+                <option value="by-kind">Shared, but review and test steps start fresh</option>
+              </Select>
+            )}
+          </Field>
+        </div>
+
+        <div className="factory-settings__block">
           <h3 className="factory-settings__title">Project file</h3>
           <p className="muted">
             Save this factory as <code>.factory/flows/{'<name>'}.flow.json</code> so it can be committed and imported by teammates.{' '}

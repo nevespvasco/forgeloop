@@ -33,6 +33,14 @@ const rpc = (method, params) =>
     send({ id, method, params: { sessionId: 's1', ...params } })
   })
 let cwd = ''
+let turns = 0
+const sess = scenario.startsWith('sess')
+const nocontinue = scenario === 'sess-nocontinue'
+const CONFIG_OPTIONS = [
+  { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'm1', options: [{ value: 'm1', name: 'Fast model' }, { value: 'm2', name: 'Big model' }] },
+  { id: 'effort', name: 'Effort', category: 'thought_level', type: 'select', currentValue: 'medium', options: [{ value: 'low', name: 'Low' }, { value: 'medium', name: 'Medium' }, { value: 'high', name: 'High' }] },
+  { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: 'code', options: [{ value: 'code', name: 'Code' }, { value: 'plan', name: 'Plan' }] }
+]
 let cancelled = false
 let promptId
 const finish = (stopReason, usage) =>
@@ -121,6 +129,14 @@ async function prompt() {
       say(so)
       return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
     }
+    case 'sess':
+    case 'sess-resume':
+    case 'sess-nocontinue': {
+      turns++
+      update({ sessionUpdate: 'usage_update', used: turns * 400, size: 1000 })
+      say(`[turn ${turns}]`)
+      return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
+    }
     case 'refusal':
       return finish('refusal')
     case 'crash':
@@ -146,12 +162,12 @@ rl.on('line', (line) => {
   }
   if (m.method === 'initialize') {
     log(`initialize:${JSON.stringify(m.params.clientCapabilities ?? {})}`)
-    return send({ id: m.id, result: { protocolVersion: scenario === 'v2' ? 2 : 1, agentCapabilities: {}, authMethods: [] } })
+    return send({ id: m.id, result: { protocolVersion: scenario === 'v2' ? 2 : 1, agentCapabilities: sess ? { loadSession: scenario === 'sess', sessionCapabilities: { ...(scenario === 'sess-resume' ? { resume: {} } : {}), close: {} } } : {}, authMethods: [] } })
   }
   if (m.method === 'session/new') {
     cwd = m.params.cwd
     log(`new:${m.params.cwd ? 'cwd' : 'nocwd'}`)
-    return send({ id: m.id, result: { sessionId: 's1' } })
+    return send({ id: m.id, result: { sessionId: 's1', ...(sess ? { configOptions: CONFIG_OPTIONS } : {}) } })
   }
   if (m.method === 'session/prompt') {
     promptId = m.id
@@ -159,6 +175,19 @@ rl.on('line', (line) => {
     log(`prompt:${text.length}`)
     void prompt()
     return
+  }
+  if (m.method === 'session/resume' || m.method === 'session/load') {
+    log(`${m.method.split('/')[1]}:${m.params.sessionId}`)
+    if (m.method === 'session/load') say('[replayed history]')
+    return send({ id: m.id, result: { configOptions: CONFIG_OPTIONS } })
+  }
+  if (m.method === 'session/set_config_option') {
+    log(`config:${m.params.configId}=${m.params.value}`)
+    return send({ id: m.id, result: { configOptions: CONFIG_OPTIONS } })
+  }
+  if (m.method === 'session/close') {
+    log('close')
+    return send({ id: m.id, result: {} })
   }
   if (m.method === 'session/cancel') {
     cancelled = true

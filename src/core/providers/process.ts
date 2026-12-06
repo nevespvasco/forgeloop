@@ -62,6 +62,12 @@ export class ProcessGuard {
     this.left -= Date.now() - this.armedAt
   }
 
+  /** A new call on a process that stays alive: the whole limit is available again. */
+  reset(): void {
+    this.disarm()
+    this.left = this.limitMs
+  }
+
   /** No more time limit, ever: called when the call is over. */
   stop(): void {
     this.stopped = true
