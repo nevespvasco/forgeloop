@@ -1,5 +1,6 @@
 // A deterministic ACP agent for tests: speaks JSON-RPC over stdio by hand (no SDK), so it checks the client independently.
 // Usage: node fake-acp-agent.mjs <scenario> [logFile]. The optional third argument is a file that receives one line per interesting thing that happened.
+import { spawn } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
@@ -33,6 +34,8 @@ const rpc = (method, params) =>
     send({ id, method, params: { sessionId: 's1', ...params } })
   })
 let cwd = ''
+let mcpServers = []
+let imageBlocks = 0
 let turns = 0
 const sess = scenario.startsWith('sess')
 const nocontinue = scenario === 'sess-nocontinue'
@@ -137,6 +140,55 @@ async function prompt() {
       say(`[turn ${turns}]`)
       return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
     }
+    case 'plan': {
+      update({ sessionUpdate: 'plan', entries: [{ content: 'Read the code', priority: 'high', status: 'completed' }, { content: 'Write the fix', priority: 'high', status: 'in_progress' }, { content: 'x'.repeat(1000), priority: 'low', status: 'pending' }] })
+      say('planned')
+      return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
+    }
+    case 'images':
+      say(`[images:${imageBlocks}]`)
+      return finish('end_turn')
+    case 'elicit': {
+      const bad = await rpc('elicitation/create', { mode: 'form', message: 'Two fields', requestedSchema: { type: 'object', properties: { a: { type: 'string' }, b: { type: 'string' } } } })
+      say(`[two:${bad.action}]`)
+      const good = await rpc('elicitation/create', { mode: 'form', message: 'Which database?', requestedSchema: { type: 'object', properties: { db: { type: 'string' } } } })
+      say(`[one:${good.action}:${good.content?.db ?? ''}]`)
+      return finish('end_turn')
+    }
+    case 'mcp': {
+      const server = mcpServers[0]
+      log(`mcp:${mcpServers.map((s) => s.name).join(',')}`)
+      if (!server) return finish('end_turn')
+      const child = spawn(server.command, server.args, { env: { ...process.env, ...Object.fromEntries(server.env.map((e) => [e.name, e.value])) }, stdio: ['pipe', 'pipe', 'inherit'] })
+      const pending = new Map()
+      let buf = ''
+      child.stdout.setEncoding('utf8')
+      child.stdout.on('data', (d) => {
+        buf += d
+        let i
+        while ((i = buf.indexOf('\n')) !== -1) {
+          const msg = JSON.parse(buf.slice(0, i))
+          buf = buf.slice(i + 1)
+          pending.get(msg.id)?.(msg)
+        }
+      })
+      let id = 0
+      const call = (method, params) => new Promise((resolve) => { const n = ++id; pending.set(n, resolve); child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: n, method, params })}\n`) })
+      const tool = async (name, args) => {
+        const r = await call('tools/call', { name, arguments: args })
+        return `${r.result?.isError ? 'ERR:' : ''}${r.result?.content?.[0]?.text ?? r.error?.message}`
+      }
+      await call('initialize', { protocolVersion: '2024-11-05' })
+      const listed = await call('tools/list', {})
+      say(`[tools:${listed.result.tools.length}]`)
+      say(`[ctx:${(await tool('run_context', {})).split('\n')[0]}]`)
+      say(`[save:${await tool('memory_save', { text: 'remember this' })}]`)
+      say(`[skill:${await tool('skills_get', { name: 'nope' })}]`)
+      say(`[ask:${await tool('human_ask', { question: 'Which db?' })}]`)
+      say(`[bad:${await tool('rm_rf', {})}]`)
+      child.stdin.end()
+      return finish('end_turn')
+    }
     case 'refusal':
       return finish('refusal')
     case 'crash':
@@ -162,16 +214,18 @@ rl.on('line', (line) => {
   }
   if (m.method === 'initialize') {
     log(`initialize:${JSON.stringify(m.params.clientCapabilities ?? {})}`)
-    return send({ id: m.id, result: { protocolVersion: scenario === 'v2' ? 2 : 1, agentCapabilities: sess ? { loadSession: scenario === 'sess', sessionCapabilities: { ...(scenario === 'sess-resume' ? { resume: {} } : {}), close: {} } } : {}, authMethods: [] } })
+    return send({ id: m.id, result: { protocolVersion: scenario === 'v2' ? 2 : 1, agentCapabilities: scenario === 'images' ? { promptCapabilities: { image: true } } : sess ? { loadSession: scenario === 'sess', sessionCapabilities: { ...(scenario === 'sess-resume' ? { resume: {} } : {}), close: {} } } : {}, authMethods: [] } })
   }
   if (m.method === 'session/new') {
     cwd = m.params.cwd
+    mcpServers = m.params.mcpServers ?? []
     log(`new:${m.params.cwd ? 'cwd' : 'nocwd'}`)
     return send({ id: m.id, result: { sessionId: 's1', ...(sess ? { configOptions: CONFIG_OPTIONS } : {}) } })
   }
   if (m.method === 'session/prompt') {
     promptId = m.id
     const text = (m.params.prompt ?? []).map((b) => b.text ?? '').join('')
+    imageBlocks = (m.params.prompt ?? []).filter((b) => b.type === 'image').length
     log(`prompt:${text.length}`)
     void prompt()
     return

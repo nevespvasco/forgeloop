@@ -4,7 +4,7 @@
  * instead of being trusted. The SDK has already parsed the JSON-RPC envelope; this is the second, stricter pass.
  */
 import { z } from 'zod'
-import type { AgentToolCall } from '@shared/domain'
+import type { AgentPlanEntry, AgentToolCall } from '@shared/domain'
 import type { ToolKind } from '../../policy/decide'
 
 /** Longest text kept from one message chunk. */
@@ -57,6 +57,8 @@ const ToolCallFields = z.looseObject({
   content: z.array(z.looseObject({ type: z.string() })).optional().catch(undefined)
 })
 
+const MAX_PLAN_ENTRIES = 50
+const MAX_PLAN_CHARS = 300
 const MAX_DIFFS = 10
 const MAX_DIFF_CHARS = 20_000
 const DiffContent = z.looseObject({ type: z.literal('diff'), path: z.string(), oldText: z.string().nullish(), newText: z.string() })
@@ -98,6 +100,10 @@ const UpdateSchema = z.discriminatedUnion('sessionUpdate', [
   z.looseObject({ sessionUpdate: z.literal('tool_call') }).extend(ToolCallFields.shape),
   z.looseObject({ sessionUpdate: z.literal('tool_call_update') }).extend(ToolCallFields.shape),
   z.looseObject({
+    sessionUpdate: z.literal('plan'),
+    entries: z.array(z.looseObject({ content: z.string(), status: z.string().optional() })).max(200)
+  }),
+  z.looseObject({
     sessionUpdate: z.literal('usage_update'),
     cost: z.looseObject({ amount: z.number().finite().min(0), currency: z.string().max(10) }).nullish().catch(undefined),
     used: z.number().finite().min(0).optional().catch(undefined),
@@ -111,6 +117,7 @@ export type AgentUpdate =
   | { kind: 'tool'; call: AgentToolCall; terminalIds: string[] }
   | { kind: 'cost'; amount: number; currency: string }
   | { kind: 'context'; used: number; size: number }
+  | { kind: 'plan'; entries: AgentPlanEntry[] }
 
 /** The one update a message carries, or `null` for one we do not use or that is not valid. */
 export function parseUpdate(raw: unknown): AgentUpdate | null {
@@ -127,6 +134,13 @@ export function parseUpdate(raw: unknown): AgentUpdate | null {
     case 'tool_call':
     case 'tool_call_update':
       return { kind: 'tool', call: toToolCall(u as unknown as z.infer<typeof ToolCallFields>), terminalIds: terminalIdsOf((u as { content?: unknown[] }).content) }
+    case 'plan': {
+      const entries = (u as { entries: { content: string; status?: string }[] }).entries.slice(0, MAX_PLAN_ENTRIES).map((e): AgentPlanEntry => ({
+        content: oneLine(e.content, MAX_PLAN_CHARS),
+        status: e.status === 'completed' || e.status === 'in_progress' ? e.status : 'pending'
+      }))
+      return { kind: 'plan', entries }
+    }
     case 'usage_update': {
       const { cost, used, size } = u as { cost?: { amount: number; currency: string } | null; used?: number; size?: number }
       if (cost) return { kind: 'cost', amount: cost.amount, currency: cost.currency }

@@ -48,6 +48,7 @@ import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flow
 import { readProjectFile } from './project-files'
 import { clearExecutableCache } from './providers/executable'
 import type { BridgeLauncher } from './providers/approval-bridge/server'
+import type { McpLauncher } from './mcp/host'
 import { ProviderRegistry } from './providers/registry'
 import { searchRuns } from './run-search'
 import { createSkillService, type SkillServiceDeps } from './skills/service'
@@ -87,6 +88,8 @@ export interface Host {
    * Without it, a command that would need the user's answer is refused, as it always was.
    */
   approvalBridge?: BridgeLauncher
+  /** How to start Forgeloop's own MCP script for ACP agents (ADR-0056). Without it agents get no Forgeloop tools. */
+  forgeloopMcp?: McpLauncher
   /** Electron's self-updater (ADR-0038). Without it the app reports that this copy cannot update itself. */
   updater?: HostUpdater
   /** Push the app's update status to the UI. */
@@ -196,6 +199,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
   const killSwitch = new KillSwitch()
   const manager = new RunManager({
     runs,
+    ...(host.forgeloopMcp ? { forgeloopMcp: host.forgeloopMcp } : {}),
     getFactory: (id) => getFactory(id),
     resolveProvider: (selector, factory) => registry.resolve(selector, factory),
     buildFiles: async (factory) => {

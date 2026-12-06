@@ -12,6 +12,7 @@ import { summarizeGroup, type TimelineNode } from '@/lib/timeline'
 import { ApprovalPanel } from './ApprovalPanel'
 import { ToolRequestPanel } from './ToolRequestPanel'
 import { StepOutput } from './StepOutput'
+import { PlanPanel } from './PlanPanel'
 import { ToolTimeline } from './ToolTimeline'
 
 interface Props {
@@ -130,6 +131,7 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
                 {step.context ? (
                   <progress className="context-meter" max={step.context.size} value={Math.min(step.context.used, step.context.size)} aria-label={`Agent context: ${Math.round((step.context.used / step.context.size) * 100)}% used`} />
                 ) : null}
+                <PlanPanel entries={step.plan} />
                 <ToolTimeline calls={step.toolCalls} />
                 <StepOutput step={step} runId={runId} onSaveToMemory={onSaveToMemory} />
               </>

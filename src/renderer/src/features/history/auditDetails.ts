@@ -41,6 +41,7 @@ const EVENT_LABELS: Partial<Record<RunEvent['type'], string>> = {
   'integration.published': 'Sent to GitHub or Notion',
   'policy.decision': 'Decided by policy',
   'step.thought': 'Agent reasoning',
+  'step.plan': 'Agent plan',
   'step.tool': 'Agent tool call'
 }
 
@@ -61,6 +62,8 @@ export function describeEvent(event: RunEvent): string {
       return `${event.step.title} → ${event.step.status}${event.step.exitCode !== undefined ? ` · ${event.step.exitCode === null ? 'killed' : `exit ${event.step.exitCode}`}` : ''}${event.step.usage ? ` · ${formatUsage(event.step.usage)}${costSuffix(event.step.usage)}` : ''}${event.step.error ? ` · ${event.step.error}` : ''}`
     case 'step.thought':
       return `${event.path} · reasoning · ${event.text.length} chars`
+    case 'step.plan':
+      return `${event.path} · plan · ${event.entries.length} ${event.entries.length === 1 ? 'entry' : 'entries'}`
     case 'step.tool':
       return `${event.path} · ${event.call.kind} · ${event.call.title} · ${event.call.status}`
     case 'policy.decision':
@@ -118,6 +121,8 @@ export function eventTone(event: RunEvent): 'neutral' | 'info' | 'success' | 'wa
     case 'step.delta':
     case 'step.thought':
       return 'info'
+    case 'step.plan':
+      return 'neutral'
     case 'step.tool':
       return event.call.status === 'failed' ? 'warning' : 'neutral'
     case 'step.finished':

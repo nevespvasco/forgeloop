@@ -24,6 +24,8 @@ export function ToolRequestPanel({ runId, step, projectPath }: Props) {
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState<Busy>()
   const isShell = ask?.tool === 'Bash'
+  const isQuestion = ask?.tool === 'ask'
+  const [answer, setAnswer] = useState('')
   const who = step.providerName ?? 'The model'
 
   const send = async (kind: Busy): Promise<void> => {
@@ -32,7 +34,7 @@ export function ToolRequestPanel({ runId, step, projectPath }: Props) {
       await api.runs.resolveApproval(
         runId,
         step.path,
-        kind === 'allow' ? { action: 'approve' } : kind === 'always' ? { action: 'approve', always: true } : { action: 'reject', ...(reason.trim() ? { reason: reason.trim() } : {}) }
+        kind === 'allow' ? { action: 'approve', ...(isQuestion ? { editedOutput: answer } : {}) } : kind === 'always' ? { action: 'approve', always: true } : { action: 'reject', ...(reason.trim() ? { reason: reason.trim() } : {}) }
       )
     } catch (error) {
       toast.error(kind !== 'deny' ? 'Could not allow it' : 'Could not deny it', errorMessage(error))
@@ -41,11 +43,11 @@ export function ToolRequestPanel({ runId, step, projectPath }: Props) {
   }
 
   return (
-    <section className="approval" aria-label={isShell ? 'Approve command' : 'Approve tool use'}>
+    <section className="approval" aria-label={isQuestion ? 'Question from the agent' : isShell ? 'Approve command' : 'Approve tool use'}>
       <div className="approval__head">
         <Icon name="terminal" size={16} />
-        <strong>{isShell ? `${who} wants to run a command` : `${who} wants to use ${ask?.tool ?? 'a tool'}`}</strong>
-        <span className="muted">The step is paused. Allow lets it carry on; Deny tells it no and it carries on without. Neither stops the run.</span>
+        <strong>{isQuestion ? `${who} has a question` : isShell ? `${who} wants to run a command` : `${who} wants to use ${ask?.tool ?? 'a tool'}`}</strong>
+        <span className="muted">{isQuestion ? 'The step is paused until you answer or decline.' : 'The step is paused. Allow lets it carry on; Deny tells it no and it carries on without. Neither stops the run.'}</span>
       </div>
 
       <dl className="approval__command">
@@ -69,6 +71,9 @@ export function ToolRequestPanel({ runId, step, projectPath }: Props) {
         <p className="faint">This text was written by the model, not by you or Forgeloop. Read it before you allow it.</p>
       </dl>
 
+      {isQuestion ? (
+        <textarea className="input" rows={3} aria-label="Your answer" placeholder="Your answer" value={answer} disabled={busy !== undefined} onChange={(e) => setAnswer(e.target.value)} />
+      ) : null}
       <input
         className="input"
         aria-label="Reason for denying (optional); the model is told"
@@ -81,15 +86,15 @@ export function ToolRequestPanel({ runId, step, projectPath }: Props) {
       <div className="approval__actions">
         <span className="spacer" />
         <Button variant="danger" icon="x" loading={busy === 'deny'} disabled={busy !== undefined && busy !== 'deny'} onClick={() => void send('deny')}>
-          Deny
+          {isQuestion ? 'Decline' : 'Deny'}
         </Button>
         {ask?.canAlways ? (
           <Button variant="secondary" icon="check" loading={busy === 'always'} disabled={busy !== undefined && busy !== 'always'} onClick={() => void send('always')}>
             Always allow this (this run)
           </Button>
         ) : null}
-        <Button variant="primary" icon="check" loading={busy === 'allow'} disabled={(busy !== undefined && busy !== 'allow') || !ask} onClick={() => void send('allow')}>
-          Allow
+        <Button variant="primary" icon="check" loading={busy === 'allow'} disabled={(busy !== undefined && busy !== 'allow') || !ask || (isQuestion && !answer.trim())} onClick={() => void send('allow')}>
+          {isQuestion ? 'Answer' : 'Allow'}
         </Button>
       </div>
     </section>

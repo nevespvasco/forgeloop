@@ -1,3 +1,4 @@
+import { startForgeloopMcp, type McpLauncher } from '../mcp/host'
 import type { ApprovalDecision, StartRunOptions } from '@shared/api'
 import { stat } from 'node:fs/promises'
 import type { AutonomyPolicy, Factory, KindModels, ModelChoice, Run, TierModels, RunEvent, RunSummary, RunTrigger, RunWorkspace, StepRun, WorkOrigin } from '@shared/domain'
@@ -9,6 +10,8 @@ import { createRun, executeRun, type EngineEvent, type EngineHost, type Resolved
 
 export interface RunManagerDeps {
   runs: RunStore
+  /** How to start Forgeloop's own MCP script for ACP agents (ADR-0056). */
+  forgeloopMcp?: McpLauncher
   getFactory(id: string): Promise<Factory | null>
   resolveProvider: EngineHost['resolveProvider']
   buildFiles: EngineHost['buildFiles']
@@ -198,7 +201,8 @@ export class RunManager {
       buildMemory: (f) => this.deps.buildMemory(f),
       ...(this.deps.pullRequests ? { pullRequests: this.deps.pullRequests } : {}),
       ...(this.deps.autonomy ? { autonomy: this.deps.autonomy } : {}),
-      screenshots: { save: (runId, name, png) => this.deps.runs.saveScreenshot(runId, name, png) },
+      screenshots: { save: (runId, name, png) => this.deps.runs.saveScreenshot(runId, name, png), read: (runId, name) => this.deps.runs.readScreenshot(runId, name) },
+      ...(this.deps.forgeloopMcp ? { agentTools: { start: (handler) => startForgeloopMcp(this.deps.forgeloopMcp as McpLauncher, handler) } } : {}),
       ...(this.deps.resolveSkills ? { resolveSkills: (f, names) => (this.deps.resolveSkills as NonNullable<EngineHost['resolveSkills']>)(f, names) } : {}),
       remember: (f, step: StepRun, text) => this.deps.remember(f, step, text),
       requestApproval: (path, gate, signal) =>
