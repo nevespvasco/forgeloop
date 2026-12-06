@@ -1,5 +1,5 @@
 import type { BulkRunResult, FactoryApi } from '@shared/api'
-import { DEFAULT_ASK_COMMANDS, SCHEMA_VERSION, WORKFLOW_FORMAT, isFactoryNameTaken, newId, priceFor, uniqueFactoryName } from '@shared/domain-helpers'
+import { DEFAULT_ASK_COMMANDS, SCHEMA_VERSION, WORKFLOW_FORMAT, isFactoryNameTaken, newId, priceFor, uniqueFactoryName, isCommandProvider } from '@shared/domain-helpers'
 import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type Project, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type KindModels, type ModelChoice, type ModelTier, type TierModels, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
 import { contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { workItemKey } from '@shared/work'
@@ -111,6 +111,8 @@ function digestOf(text: string): string {
 
 const MOCK_FLOW_DIR = '.factory/flows'
 const BROKEN_FLOW = { file: `${MOCK_FLOW_DIR}/broken.flow.json`, error: 'factory.steps[1].kind: Invalid option: expected one of "plan" | "generate" | "review" | "refine" | "test" | "document" | "custom" | "loop" | "command" | "parallel" (line 14).' }
+
+let mockPaused = false
 
 export function createMockApi(): FactoryApi {
   const fresh = freshStart()
@@ -299,7 +301,7 @@ export function createMockApi(): FactoryApi {
   }
 
   const doctor = (): DoctorCheck[] => {
-    const usable = [...providers.values()].filter((p) => p.enabled && (p.kind === 'cli' ? !!p.command?.trim() : !p.requiresKey || p.hasSecret))
+    const usable = [...providers.values()].filter((p) => p.enabled && (isCommandProvider(p) ? !!p.command?.trim() : !p.requiresKey || p.hasSecret))
     const cli = providers.get('claude-cli')
     const backend = secretBackend()
     return [
@@ -797,6 +799,12 @@ export function createMockApi(): FactoryApi {
       }
     },
 
+    autonomy: {
+      paused: async () => mockPaused,
+      setPaused: async (paused) => {
+        mockPaused = paused
+      }
+    },
     providers: {
       list: () => latency([...providers.values()].map(clone)),
       save: (provider) => {
@@ -826,7 +834,7 @@ export function createMockApi(): FactoryApi {
       },
       test: (id, model) => {
         const provider = viewProvider(id)
-        if (provider.kind === 'cli') {
+        if (isCommandProvider(provider)) {
           if (!provider.command?.trim()) return latency({ ok: false, message: 'No command is configured.' })
           return latency({ ok: true, message: `Found \`${provider.command}\` and it answered.`, sample: 'OK', latencyMs: 412 }, 800)
         }
@@ -838,7 +846,7 @@ export function createMockApi(): FactoryApi {
       listModels: (id) => {
         const provider = viewProvider(id)
         const stored = [...provider.models]
-        if (provider.kind === 'cli') return latency({ ok: true, models: stored, source: 'stored' as const })
+        if (isCommandProvider(provider)) return latency({ ok: true, models: stored, source: 'stored' as const })
         if (provider.requiresKey && !provider.hasSecret) {
           return latency({ ok: false, models: stored, source: 'stored' as const, message: 'Add an API key to detect models.' })
         }

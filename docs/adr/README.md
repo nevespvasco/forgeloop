@@ -58,3 +58,5 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0048](0048-no-compatibility-with-pre-release-data.md) | No compatibility code for data written by earlier pre-release versions | Accepted |
 | [0049](0049-the-claude-cli-gets-skills-only-through-the-app.md) | The Claude CLI gets skills only through the app; the planner asks for open questions only when there are some | Accepted |
 | [0050](0050-step-kind-colours-and-animated-open-close.md) | Step kinds get their own colours; things that open and close slide | Accepted |
+| [0052](0052-autonomy-policies.md) | Autonomy policies: one configurable policy replaces the fixed approval rules; supervised stays the default | Accepted |
+| [0053](0053-acp-client-provider.md) | ACP agents as a provider: the app is the client, one approval engine, cost read live | Accepted |

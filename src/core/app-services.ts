@@ -37,6 +37,8 @@ import { deviceChecks } from './devices/checks'
 import { DeviceManager } from './devices/manager'
 import type { DeviceDriver } from './devices/types'
 import { runCommand } from './exec'
+import { runChecks } from './policy/checks'
+import { KillSwitch } from './policy/kill-switch'
 import { buildDiffBlock, gitBranches, gitCommit, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
 import { prepareWorkspace } from './workspace'
 import { buildMemoryBlock } from './memory'
@@ -191,6 +193,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     ...Object.fromEntries((options.deviceDrivers ?? []).map((driver) => [driver.kind, driver]))
   })
 
+  const killSwitch = new KillSwitch()
   const manager = new RunManager({
     runs,
     getFactory: (id) => getFactory(id),
@@ -206,6 +209,8 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     assertDailyLimits: (factory, override, kindModels, tierModels) => spend.assertCanStart(factory, override, kindModels, tierModels),
     appKindModels: async () => (await settings.get()).kindModels,
     appTierModels: async () => (await settings.get()).tierModels,
+    appAutonomy: async () => (await settings.get()).autonomy,
+    autonomy: { paused: () => killSwitch.paused, runChecks: (commands, cwd, signal) => runChecks(commands, { cwd, signal }) },
     resolveSkills: (factory, names) => skills.resolveForRun(factory, names),
     pullRequests: integrations.pullRequests,
     prepareWorkspace: (input) => prepareWorkspace(input),
@@ -482,12 +487,12 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         if (!source) return null
         const text = await host.readTextFile(source)
         const known = new Set((await providers.list()).map((p) => p.id))
-        return effective(await factories.save(toStoredFactory(await withFreeName(inProject(importFactory(text, { knownProviderIds: known }), project.id)))))
+        return effective(await factories.save(toStoredFactory(await withFreeName(inProject(importFactory(text, { knownProviderIds: known, keepAutonomy: (await settings.get()).acceptImportedAutonomy }), project.id)))))
       },
       async importFromText(json, projectId) {
         const project = await requireProject(projectId)
         const known = new Set((await providers.list()).map((p) => p.id))
-        return effective(await factories.save(toStoredFactory(await withFreeName(inProject(importFactory(json, { knownProviderIds: known }), project.id)))))
+        return effective(await factories.save(toStoredFactory(await withFreeName(inProject(importFactory(json, { knownProviderIds: known, keepAutonomy: (await settings.get()).acceptImportedAutonomy }), project.id)))))
       },
       async exportToProject(id) {
         return writeProjectFlow(await requireFactory(id))
@@ -501,7 +506,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       async importFromProject(projectPath, file) {
         const text = await readFlowText(projectPath, file)
         const known = new Set((await providers.list()).map((p) => p.id))
-        const imported = importFactory(text, { knownProviderIds: known })
+        const imported = importFactory(text, { knownProviderIds: known, keepAutonomy: (await settings.get()).acceptImportedAutonomy })
         const project = await projectForFolder(projectPath)
         return effective(await factories.save(toStoredFactory(await withFreeName(inProject(imported, project.id)))))
       }
@@ -606,6 +611,15 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       },
       test: (id, model) => registry.test(id, model),
       listModels: (id) => registry.listModels(id)
+    },
+
+    autonomy: {
+      async paused() {
+        return killSwitch.paused
+      },
+      async setPaused(paused) {
+        killSwitch.set(paused === true)
+      }
     },
 
     runs: {

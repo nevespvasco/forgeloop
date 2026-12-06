@@ -38,7 +38,7 @@ running steps in isolated git worktrees, Windows.
 | **Step run** | The record of one step execution; `path` is unique within the run (`step`, `loop#2/step`, `group/child`). |
 | **Run event** | An entry in the append-only audit trail (`events.jsonl`); `seq` is gap-free per run. |
 | **Resume** | A new run that reuses the finished prefix of a failed or cancelled run and continues from the first unfinished step. |
-| **Provider** | A configured AI backend: `anthropic-api`, `openai-compatible` (OpenAI, Ollama, LM Studio…) or `cli` (Claude/Codex/Gemini CLI or any command). |
+| **Provider** | A configured AI backend: `anthropic-api`, `openai-compatible` (OpenAI, Ollama, LM Studio…), `cli` (Claude/Codex/Gemini CLI or any command) or `acp` (any agent that speaks the Agent Client Protocol). |
 | **Preset** | A shipped provider configuration; editable, not deletable. |
 | **Provider resolution** | step → run override → factory kind mapping → Settings kind mapping → factory default → settings default → first usable provider (`resolveStepModel`). |
 | **Model strategy** | Which provider / model each model step kind uses: `kindModels` in Settings and per factory, and the factory's `modelStrategy` (`single` or `by-kind`). Frozen on each run. |

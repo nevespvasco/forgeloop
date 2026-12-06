@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { ProcessGuard } from './process'
 import { FILE_PROPOSAL_RULE } from '@shared/artifacts'
 import { estimateTokens, type CommandAccess, type ProviderConfig } from '@shared/domain'
 import { AppError } from '../errors'
@@ -135,52 +136,13 @@ export class CliProvider implements ModelProvider {
 
     let spawnError: Error | undefined
     child.on('error', (e) => (spawnError = e))
-    let closed = false
-    const exit = new Promise<number | null>((resolve) =>
-      child.on('close', (code) => {
-        closed = true
-        resolve(code)
-      })
-    )
-
-    let timedOut = false
-    const signalGroup = (signal: NodeJS.Signals) => {
-      if (closed) return // never signal a pid that may have been recycled
-      try {
-        if (child.pid !== undefined) process.kill(-child.pid, signal)
-      } catch {
-        /* group already gone */
-      }
-    }
-    const killTree = () => {
-      signalGroup('SIGTERM')
-      setTimeout(() => signalGroup('SIGKILL'), 2000).unref()
-    }
-    const onAbort = () => killTree()
-    request.signal.addEventListener('abort', onAbort, { once: true })
     // The time limit counts only the time the tool itself spends: it stops while a question waits for the user.
-    const limitMs = this.config.timeoutSec * 1000
-    let leftMs = limitMs
-    let armedAt = 0
-    let timer: NodeJS.Timeout | undefined
-    let finished = false
-    const arm = () => {
-      if (limitMs <= 0 || finished) return
-      armedAt = Date.now()
-      timer = setTimeout(() => {
-        timedOut = true
-        killTree()
-      }, Math.max(leftMs, 1))
-    }
-    const disarm = () => {
-      if (!timer) return
-      clearTimeout(timer)
-      timer = undefined
-      leftMs -= Date.now() - armedAt
-    }
-    pause = disarm
-    resume = arm
-    arm()
+    const guard = new ProcessGuard(child, this.config.timeoutSec * 1000)
+    const onAbort = () => guard.killTree()
+    request.signal.addEventListener('abort', onAbort, { once: true })
+    pause = guard.disarm
+    resume = guard.arm
+    guard.arm()
 
     child.stdin.on('error', () => undefined) // EPIPE when the CLI exits before reading
     if (this.config.promptVia === 'stdin') child.stdin.end(fullPrompt)
@@ -193,20 +155,19 @@ export class CliProvider implements ModelProvider {
         produced += text.length
         yield { type: 'text', text }
       }
-      const code = await exit
+      const code = await guard.exit
       if (request.signal.aborted) throw new AppError('Cancelled', 'cancelled')
       if (spawnError) throw new AppError(`Could not start "${command}": ${spawnError.message}`, 'config')
-      if (timedOut) throw new AppError(`${this.name} timed out after ${this.config.timeoutSec}s.`, 'timeout')
+      if (guard.timedOut) throw new AppError(`${this.name} timed out after ${this.config.timeoutSec}s.`, 'timeout')
       if (code !== 0) {
         const tail = stderr.trim().split('\n').slice(-6).join('\n')
         throw new AppError(`${this.name} exited with code ${code}${tail ? `:\n${tail}` : ''}`, 'unknown')
       }
       yield { type: 'usage', usage: { inputTokens: estimateTokens(fullPrompt), outputTokens: Math.ceil(produced / 4) } }
     } finally {
-      finished = true
-      disarm()
+      guard.stop()
       request.signal.removeEventListener('abort', onAbort)
-      killTree()
+      guard.killTree()
       await bridge?.close()
     }
   }

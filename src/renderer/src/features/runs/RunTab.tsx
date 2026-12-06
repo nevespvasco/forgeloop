@@ -1,3 +1,4 @@
+import { isCommandProvider } from '@shared/domain-helpers'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Factory } from '@shared/domain'
 import { applySetupChange } from '@/lib/factoryFlow'
@@ -223,7 +224,7 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
               <Icon name="alert" size={16} />
               <div className="callout__body">
                 {effective?.name} is not ready (
-                {!effective?.enabled ? 'disabled' : effective.kind === 'cli' ? 'no command set' : 'no API key stored'}). The run will fail until it is configured.{' '}
+                {!effective?.enabled ? 'disabled' : isCommandProvider(effective) ? 'no command set' : 'no API key stored'}). The run will fail until it is configured.{' '}
                 <button type="button" className="link-button" onClick={() => navigate({ page: 'settings' })}>Open settings</button>
               </div>
             </div>
