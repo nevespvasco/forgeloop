@@ -892,7 +892,8 @@ export interface DeviceInfo {
   note?: string
 }
 
-export type RunTrigger = 'manual' | 'rerun' | 'resume' | 'schedule' | 'ci'
+/** `acp`: started by an editor or another ACP client talking to Forgeloop as an agent (ADR-0057). Attended. */
+export type RunTrigger = 'manual' | 'rerun' | 'resume' | 'schedule' | 'ci' | 'acp'
 
 export interface Run {
   id: string
@@ -1258,6 +1259,8 @@ export const SettingsSchema = z.object({
   uiScale: z.number().min(0.8).max(1.5).default(1),
   /** Master switch for scheduled runs (they only fire while the app is open). */
   schedulerEnabled: z.boolean().default(true),
+  /** Let an editor or another ACP client start factory runs through `forgeloop-acp` (ADR-0057). Off by default; machine-local. */
+  acpAgent: z.boolean().optional(),
   /** Look for a new Forgeloop release at launch and once a day while the app is open (ADR-0038). "Check now" works either way. */
   checkForUpdates: z.boolean().default(true),
   /** New runs are refused once today's estimated cost (local midnight to midnight) reaches this. Needs provider pricing. */

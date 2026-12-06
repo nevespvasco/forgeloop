@@ -472,6 +472,32 @@ try {
   const planDone = await finish((await api('runs.start', { factoryId: planFactory.id, input: 'x' })).runId)
   if (planDone.status !== 'succeeded' || planDone.stepRuns[0]?.plan?.length !== 3) throw new Error(`acp plan: ${planDone.status} ${JSON.stringify(planDone.stepRuns[0]?.plan)}`)
   log('acp plan: the agent plan was kept on the step')
+  // Forgeloop as an ACP agent: the relay a client starts reaches the running app (ADR-0057).
+  const acpSdk = await import('@agentclientprotocol/sdk')
+  const { spawn: spawnChild } = await import('node:child_process')
+  const { Readable, Writable } = await import('node:stream')
+  const dataDir = (await api('app.info')).dataDir
+  if (existsSync(join(dataDir, 'acp-agent.json'))) throw new Error('the ACP agent endpoint exists while its setting is off')
+  await api('settings.set', { acpAgent: true })
+  const endpoint = JSON.parse(await readFile(join(dataDir, 'acp-agent.json'), 'utf8'))
+  const relay = spawnChild(endpoint.launch.command, endpoint.launch.args, { env: { ...process.env, ...endpoint.launch.env }, stdio: ['pipe', 'pipe', 'inherit'] })
+  const seen = []
+  const acpResult = await acpSdk
+    .client({ name: 'e2e-editor' })
+    .onNotification(acpSdk.methods.client.session.update, (c) => void seen.push(c.params.update.sessionUpdate))
+    .connectWith(acpSdk.ndJsonStream(Writable.toWeb(relay.stdin), Readable.toWeb(relay.stdout)), async (ctx) => {
+      await ctx.request(acpSdk.methods.agent.initialize, { protocolVersion: 1, clientCapabilities: {} })
+      const made = await ctx.request(acpSdk.methods.agent.session.new, { cwd: project, mcpServers: [] })
+      await ctx.request(acpSdk.methods.agent.session.setConfigOption, { sessionId: made.sessionId, configId: 'factory', value: planFactory.id })
+      return ctx.request(acpSdk.methods.agent.session.prompt, { sessionId: made.sessionId, prompt: [{ type: 'text', text: 'from the editor' }] })
+    })
+  relay.kill()
+  if (acpResult.stopReason !== 'end_turn' || !seen.includes('plan') || !seen.includes('tool_call')) throw new Error(`acp agent mode: ${JSON.stringify(acpResult)} ${seen}`)
+  const fromEditor = (await api('runs.list')).find((r) => r.trigger === 'acp')
+  if (!fromEditor || fromEditor.status !== 'succeeded') throw new Error(`acp agent mode: the run was not recorded as an editor run: ${JSON.stringify(fromEditor)}`)
+  await api('settings.set', { acpAgent: false })
+  if (existsSync(join(dataDir, 'acp-agent.json'))) throw new Error('the ACP agent endpoint outlived its setting')
+  log('acp agent mode: an editor ran a factory through the relay; the endpoint follows the setting')
   await api('factories.delete', acpFactory.id)
   await api('providers.save', { ...claude, id: 'e2e-acp', enabled: false })
   log('acp agent: answer, reasoning and tool calls recorded')

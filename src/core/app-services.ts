@@ -58,6 +58,8 @@ import { FileSecretStore, type Cipher } from './store/secrets'
 import { FactoryStore, MemoryStore, ProjectStore, ProviderStore, RunStore, SettingsStore, TemplateStore } from './store/stores'
 import { TEMPLATES } from './templates'
 import { customTemplateFromFactory, viewCustomTemplate } from './templates/custom'
+import { startAcpEndpoint, type AcpEndpoint } from './acp-agent/endpoint'
+import type { AgentBackend } from './acp-agent/server'
 import { createUpdateService, type HostUpdater, type UpdateTiming } from './updates'
 
 /** Things only the host application (Electron) can do. Everything else lives in core. */
@@ -90,6 +92,8 @@ export interface Host {
   approvalBridge?: BridgeLauncher
   /** How to start Forgeloop's own MCP script for ACP agents (ADR-0056). Without it agents get no Forgeloop tools. */
   forgeloopMcp?: McpLauncher
+  /** How an editor starts `forgeloop-acp`, written to the endpoint file when "Use Forgeloop from editors" is on (ADR-0057). */
+  acpRelay?: McpLauncher
   /** Electron's self-updater (ADR-0038). Without it the app reports that this copy cannot update itself. */
   updater?: HostUpdater
   /** Push the app's update status to the UI. */
@@ -122,6 +126,18 @@ export interface ServiceOptions {
 }
 
 export function createAppServices(host: Host, options: ServiceOptions = {}): AppServices {
+  // Every run event goes to the UI and to whoever listens in the app, such as an ACP client (ADR-0057).
+  const eventListeners = new Set<(event: RunEvent) => void>()
+  const publish = (event: RunEvent): void => {
+    host.publish(event)
+    for (const listener of eventListeners) {
+      try {
+        listener(event)
+      } catch {
+        /* a listener must not break the run */
+      }
+    }
+  }
   const data = (...p: string[]) => join(host.dataDir, ...p)
   const factories = new FactoryStore(data('factories'))
   const templates = new TemplateStore(data('templates'))
@@ -152,7 +168,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     secrets,
     getRun: (id) => runs.get(id),
     // Persisted first, then pushed to the UI, like every other run event.
-    appendEvent: async (id, event) => host.publish(await runs.append(id, event)),
+    appendEvent: async (id, event) => publish(await runs.append(id, event)),
     fetch: options.fetch,
     ghPath: options.ghPath,
     allowLocalRemote: options.allowLocalRemote,
@@ -233,7 +249,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       return entry.id
     },
     maxRunsKept: async () => (await settings.get()).maxRunsKept,
-    publish: (event) => host.publish(event)
+    publish
   })
 
   ci = createCiService({
@@ -241,7 +257,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     secrets,
     watchFile: data('ci-watches.json'),
     getRun: (id) => runs.get(id),
-    appendEvent: async (id, event) => host.publish(await runs.append(id, event)),
+    appendEvent: async (id, event) => publish(await runs.append(id, event)),
     startRun: (startOptions, trigger) => manager.start(startOptions, trigger),
     fetch: options.fetch,
     ghPath: options.ghPath,
@@ -376,9 +392,39 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
 
   let startTimer: ReturnType<typeof setTimeout> | undefined
 
+  // Forgeloop as an ACP agent (ADR-0057): listening only while the setting is on.
+  let acpEndpoint: AcpEndpoint | undefined
+  let acpSync: Promise<void> = Promise.resolve()
+  const acpBackend: AgentBackend = {
+    version: host.appVersion,
+    projects: async () => (await projects.list()).filter((p) => !p.archivedAt).map((p) => ({ id: p.id, name: p.name, path: p.path })),
+    factories: async (projectId) =>
+      (await listFactories()).filter((f) => f.projectId === projectId && !f.archivedAt).map((f) => ({ id: f.id, name: f.name, ...(f.description ? { description: f.description } : {}) })),
+    startRun: (factoryId, input) => manager.start({ factoryId, input }, 'acp'),
+    cancelRun: (runId) => manager.cancel(runId),
+    resolveApproval: (runId, path, decision) => manager.resolveApproval(runId, path, decision),
+    onEvent: (listener) => (eventListeners.add(listener), () => void eventListeners.delete(listener)),
+    getRun: (runId) => runs.get(runId),
+    events: (runId) => runs.events(runId),
+    recentRuns: async (limit) => (await runs.list()).slice(0, limit)
+  }
+  const syncAcpAgent = (): Promise<void> => {
+    acpSync = acpSync.then(async () => {
+      const wanted = (await settings.get()).acpAgent === true
+      if (wanted && !acpEndpoint) acpEndpoint = await startAcpEndpoint({ dataDir: host.dataDir, backend: acpBackend, launcher: host.acpRelay })
+      else if (!wanted && acpEndpoint) {
+        const endpoint = acpEndpoint
+        acpEndpoint = undefined
+        await endpoint.close()
+      }
+    }).catch(() => undefined)
+    return acpSync
+  }
+
   return {
     async init() {
       await manager.recoverInterrupted()
+      await syncAcpAgent()
       const startBackground = (): void => {
         scheduler.start()
         ciService.start()
@@ -396,6 +442,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       ciService.stop()
       updates.stop()
       manager.cancelAll()
+      void acpEndpoint?.close()
       void devices.releaseAll() // best effort: devices Forgeloop booted should not outlive the app
     },
 
@@ -825,12 +872,15 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     settings: {
       get: () => settings.get(),
       // async so that a validation error rejects instead of throwing before a promise exists
-      set: async (patch) =>
-        settings.set(
+      set: async (patch) => {
+        const saved = await settings.set(
           patch.integrations
             ? { ...patch, integrations: normalizeIntegrationSettings(IntegrationsSettingsSchema.parse(patch.integrations)) }
             : patch
         )
+        if ('acpAgent' in patch) await syncAcpAgent()
+        return saved
+      }
     }
   }
 }
