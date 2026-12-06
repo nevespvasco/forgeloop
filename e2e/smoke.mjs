@@ -460,6 +460,13 @@ try {
   if ((await readFile(join(project, 'out', 'new.txt'), 'utf8')) !== 'staged text') throw new Error('applying a staged file used what the UI sent')
   await rm(join(project, 'out'), { recursive: true, force: true })
   log('acp files: staged, proposed, applied from the stored run')
+  // Shared agent sessions (ADR-0055): the second step continues the first one's conversation, and the choice is stored.
+  await api('providers.save', { ...claude, id: 'e2e-acp', name: 'E2E ACP', kind: 'acp', enabled: true, builtin: false, added: true, editArgs: [], modelFlag: undefined, command: process.execPath, args: [fakeAgent, 'sess'], models: [], defaultModel: '', requiresKey: false })
+  const sharedFactory = await api('factories.save', { ...(await api('factories.get', acpFactory.id)), autonomy: undefined, sessions: 'shared', steps: [llm('one', 'a'), llm('two', 'b')] })
+  if ((await api('factories.get', sharedFactory.id)).sessions !== 'shared') throw new Error('the sessions choice was not stored')
+  const sharedDone = await finish((await api('runs.start', { factoryId: sharedFactory.id, input: 'x' })).runId)
+  if (sharedDone.stepRuns.map((s) => s.output).join('|') !== '[turn 1]|[turn 2]') throw new Error(`shared session: ${JSON.stringify(sharedDone.stepRuns.map((s) => s.output))}`)
+  log('acp sessions: two steps shared one agent conversation')
   await api('factories.delete', acpFactory.id)
   await api('providers.save', { ...claude, id: 'e2e-acp', enabled: false })
   log('acp agent: answer, reasoning and tool calls recorded')

@@ -40,6 +40,7 @@ import { checkDeviceStep, resolveDevicePaths, runDeviceActions } from '../device
 import type { DeviceHandle } from '../devices/types'
 import type { CommandRequest, CommandResult } from '../exec'
 import type { ModelProvider, PermissionAnswer, PermissionAsk } from '../providers/types'
+import { CONTEXT_WARNING } from '../providers/acp/limits'
 import { buildSkillSection } from '../skills/render'
 import { detectPreset, supervisedPolicy } from '@shared/autonomy-helpers'
 import { resolveRunAccess } from './run-access'
@@ -279,6 +280,8 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   const policy = run.autonomy
   const attended = run.trigger !== 'schedule' && run.trigger !== 'ci'
   const allowAlways = new Set<string>()
+  /** Providers that may hold sessions open for this run; they are closed when it ends (ADR-0055). */
+  const usedProviders = new Set<ModelProvider>()
 
   const lazy = <T>(load: () => Promise<T>): (() => Promise<T>) => {
     let cached: Promise<T> | undefined
@@ -769,10 +772,21 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     if (allowEdits && resolved.canEditProject && commandAccess) stepRun.cliCommands = commandAccess.level === 'all' ? 'all' : 'allowed'
     // Usage is added as it arrives, so cost the provider reports while an answer streams is counted at once (ADR-0053).
     // Whether the budget is also checked then is the policy's call: without one it stays a step-boundary check (ADR-0011).
+    // ACP agents may keep one session across steps (ADR-0055): shared for the run, or shared except for steps that should look fresh.
+    usedProviders.add(resolved.provider)
+    const sharing = resolved.asksPermission && (factory.sessions === 'shared' || (factory.sessions === 'by-kind' && stepRun.kind !== 'review' && stepRun.kind !== 'test'))
+    const resumeId = sharing ? [...run.stepRuns].reverse().find((s) => s.agentSessionId && s.providerId === resolved.providerId)?.agentSessionId : undefined
+    const thoughtLevel = stepRun.modelSource?.tier
+    const sessionConfig = {
+      ...(resolved.model ? { model: resolved.model } : {}),
+      ...(thoughtLevel ? { thoughtLevel } : {}),
+      mode: stepRun.kind
+    }
     const files = resolved.asksPermission ? buildWorkspace(stepRun, ctx, projectPath, { commandAccess, allowEdits }) : { workspace: undefined, finish: async (_ok: boolean) => undefined }
     const watchBudget = policy?.budget.midStream === true || policy?.budget.perStepUsd !== undefined
     const stepStartCost = stepRun.usage?.costUsd
     let anyReported = false
+    let contextWarned = false
     const addLive = (delta: Partial<Usage>): void => {
       const tokens: Usage = { inputTokens: delta.inputTokens ?? 0, outputTokens: delta.outputTokens ?? 0 }
       const cost = delta.costUsd ?? costOf(tokens, price)
@@ -814,6 +828,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           cwd: projectPath,
           allowEdits,
           ...(files.workspace ? { workspace: files.workspace } : {}),
+          ...(resolved.asksPermission ? { session: { ...(sharing ? { key: `${run.id}:${resolved.providerId}` } : {}), ...(resumeId ? { resume: resumeId } : {}), config: sessionConfig } } : {}),
           ...(commandAccess || resolved.asksPermission
             ? { ...(commandAccess ? { commandAccess } : {}), onPermission: (ask: PermissionAsk) => commandGate(stepRun, ask, ctx, { commandAccess, allowEdits }) }
             : {}),
@@ -835,6 +850,17 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
                 call.abort()
                 break
               }
+            }
+          } else if (chunk.type === 'session') {
+            stepRun.agentSessionId = chunk.sessionId
+            const notes = [...chunk.notes]
+            if (chunk.how !== 'new') notes.unshift(chunk.how === 'resume' ? 'Continued the agent\'s earlier session.' : 'Loaded the agent\'s earlier session.')
+            if (notes.length) stepRun.agentNotes = notes
+          } else if (chunk.type === 'context') {
+            stepRun.context = { used: chunk.used, size: chunk.size }
+            if (chunk.size > 0 && chunk.used / chunk.size >= CONTEXT_WARNING && !contextWarned) {
+              contextWarned = true
+              stepRun.agentNotes = [...(stepRun.agentNotes ?? []), `The agent's context is ${Math.round((chunk.used / chunk.size) * 100)}% full: it may start forgetting earlier work.`]
             }
           } else if (chunk.type === 'thought') {
             await emit({ type: 'step.thought', path: stepRun.path, text: chunk.text.slice(0, MAX_EVENT_TEXT) })
@@ -1262,6 +1288,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       run.error = errorMessage(error)
     }
   }
+  await Promise.allSettled([...usedProviders].map((p) => p.closeSessions?.(`${run.id}:`)))
   // Anything still pending after a stop was never reached.
   for (const step of run.stepRuns) if (step.status === 'running' || step.status === 'awaiting-approval') step.status = run.status === 'cancelled' ? 'cancelled' : 'failed'
   run.finishedAt = Date.now()
