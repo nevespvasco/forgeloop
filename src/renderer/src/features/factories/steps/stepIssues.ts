@@ -1,0 +1,50 @@
+import { useMemo } from 'react'
+import type { Step } from '@shared/domain'
+import { deviceConfigIssues } from '@shared/domain-helpers'
+import { validateCondition } from '@/lib/condition'
+import { conditionSources, lintContextFor } from '@/lib/steps'
+import { lintTemplate, type LintContext } from '@/lib/templateLint'
+
+export type LintIssues = ReturnType<typeof lintTemplate>
+
+export interface StepIssues {
+  ctx: LintContext
+  prompt: LintIssues
+  system: LintIssues
+  prTitle: LintIssues
+  prBody: LintIssues
+  condition?: string
+  command?: string
+  /** Problems the device editor shows next to its own fields. */
+  device: number
+  needsFolder: boolean
+  count: number
+}
+
+/** The problem with a step's `when`, if any. */
+export function conditionProblem(step: Step, rootSteps: readonly Step[]): string | undefined {
+  if (!step.when) return undefined
+  if (!conditionSources(rootSteps, step.id).some((s) => s.id === step.when?.source)) return 'The step this condition reads does not run before this step.'
+  return validateCondition(step.when)
+}
+
+/** Everything the card flags for one step, so the header, the rows and the fields agree. */
+export function useStepIssues(step: Step, rootSteps: readonly Step[], projectPath: string | undefined): StepIssues {
+  const ctx = useMemo(() => lintContextFor(rootSteps, step.id), [rootSteps, step.id])
+  const isModelPr = step.kind === 'pull-request' && step.pullRequest?.writer === 'model'
+  const templated = step.kind !== 'loop' && step.kind !== 'parallel' && step.kind !== 'command' && step.kind !== 'device' && (step.kind !== 'pull-request' || isModelPr)
+  const prTemplates = step.kind === 'pull-request' && !isModelPr
+  const prompt = useMemo(() => (templated ? lintTemplate(step.prompt, ctx) : []), [templated, step.prompt, ctx])
+  const system = useMemo(() => (templated && step.system ? lintTemplate(step.system, { ...ctx, field: 'system' }) : []), [templated, step.system, ctx])
+  const prTitle = useMemo(() => (prTemplates && step.pullRequest?.title ? lintTemplate(step.pullRequest.title, ctx) : []), [prTemplates, step.pullRequest?.title, ctx])
+  const prBody = useMemo(() => (prTemplates && step.pullRequest?.body ? lintTemplate(step.pullRequest.body, ctx) : []), [prTemplates, step.pullRequest?.body, ctx])
+  const condition = useMemo(() => conditionProblem(step, rootSteps), [step, rootSteps])
+  const command = step.kind === 'command' && (step.command ?? '').trim() === '' ? 'Enter the command to run.' : undefined
+  const device = useMemo(
+    () => (step.kind === 'device' && step.device ? Object.keys(deviceConfigIssues(step.device)).length + (step.device.target ? 0 : 1) : 0),
+    [step.kind, step.device]
+  )
+  const needsFolder = (step.kind === 'command' || step.kind === 'pull-request') && !projectPath
+  const count = prompt.length + system.length + prTitle.length + prBody.length + (condition ? 1 : 0) + (command ? 1 : 0) + device + (needsFolder ? 1 : 0)
+  return { ctx, prompt, system, prTitle, prBody, condition, command, device, needsFolder, count }
+}

@@ -28,14 +28,6 @@ describe('providers in the list and in the Add menu', () => {
     expect(listedProviders(saved).map((p) => p.id)).toEqual(['anthropic', 'claude-cli', 'mine'])
   })
 
-  it('reads a file written before the flag existed: presets the user switched on stay, untouched ones leave the list', async () => {
-    const dir = await tempDir('aif-prov-')
-    const file = join(dir, 'providers.json')
-    const legacy = PRESET_PROVIDERS.map(({ added: _added, ...p }) => (p.id === 'openai' ? { ...p, enabled: true } : p.id === 'claude-cli' ? { ...p, enabled: false } : p))
-    await writeFile(file, JSON.stringify(legacy))
-    expect(byId(await new ProviderStore(file).list())).toEqual({ anthropic: true, 'claude-cli': true, 'codex-cli': false, 'gemini-cli': false, openai: true, ollama: false })
-  })
-
   it('treats a missing flag as added', () => {
     expect(isProviderAdded({})).toBe(true)
     expect(isProviderAdded({ added: false })).toBe(false)

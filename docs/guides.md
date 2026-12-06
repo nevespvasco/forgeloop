@@ -311,7 +311,7 @@ The list is in **Settings → Context**. A factory can switch single entries off
 ## Templates
 
 * **Use one:** go to **Templates** and pick one (feature, refactor, debugging, code review, tests, docs, PR
-  description, test-and-fix loop, parallel review…).
+  description, test-and-fix loop, parallel review, spec after an interview, build test-first…).
 * **Change one:** a template's **⋯ → Edit template…** opens it for editing (details, model strategy, steps, skills,
   files). Then **Update template**, or **Save as new template…** to keep the original too. Updating a built-in one saves
   *your* version in its place; **⋯ → Restore original** brings the built-in one back.
@@ -372,8 +372,19 @@ method.
 * Exports carry skill names, never content.
 * The text added per step is capped (Settings → Skills → budget).
 
-The Code review and Parallel review templates offer "Use a security skill if one is available". The app only suggests;
-you choose.
+Some templates offer to use a skill if one is installed: Code review and Parallel review (a security skill), Debug an
+issue (a debugging skill), Refactor safely (a design skill), Build test-first (a test-driven skill), and the two
+interview templates (an interviewing skill, and a domain-modelling skill). The app only suggests; you choose, and a
+template works the same with none.
+
+**Interview templates.** *Spec after an interview* and *Interview, then update the domain docs* start with an interview
+round: numbered questions, each with a recommended answer, plus a list of what is already settled. A step runs once, so you
+answer by **rejecting the round with your answers** as feedback; the next round comes back with them, up to 5 times. When
+the model has nothing left to ask it ends with `NO MORE QUESTIONS`; approve, and the next steps write from what was settled.
+
+**The Claude CLI and skills.** The app starts the Claude CLI with `--disable-slash-commands`, so it does not load skills
+from your own folder or the project on its own. The skills of a factory or step reach it as text in the prompt, after the
+trust check above.
 
 ---
 
@@ -498,8 +509,7 @@ your daily budget).
 
 ### Keep the description current
 
-The AI-written part of a description sits between `<!-- forgeloop:begin sha=… -->` and `<!-- forgeloop:end -->`
-(older `ai-factory:` markers are recognised and rewritten).
+The AI-written part of a description sits between `<!-- forgeloop:begin sha=… -->` and `<!-- forgeloop:end -->`.
 
 1. When new commits land, the panel says the section is out of date.
 2. **Draft a new one** runs the *Refresh the PR description* workflow.

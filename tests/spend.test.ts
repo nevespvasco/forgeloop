@@ -121,7 +121,7 @@ describe('plannedProviders', () => {
     { id: 'api', name: 'API', kind: 'anthropic-api', enabled: true, defaultModel: 'm', models: [] },
     { id: 'cli', name: 'CLI', kind: 'cli', enabled: true, defaultModel: '', models: [] }
   ]
-  const factory = (patch: Partial<Factory>): Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy' | 'kindModels'> => ({
+  const factory = (patch: Partial<Factory>): Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy'> & Partial<Pick<Factory, 'tierModels'>> => ({
     steps: [
       { id: 'p', title: 'Plan', kind: 'plan', prompt: 'x' },
       { id: 'c', title: 'Cmd', kind: 'command', prompt: 'ls' },
@@ -131,14 +131,13 @@ describe('plannedProviders', () => {
     providerId: undefined,
     model: undefined,
     modelStrategy: undefined,
-    kindModels: undefined,
     ...patch
   })
 
   it('follows the model strategy into loops, ignores disabled and command steps, and flags `auto`', () => {
     expect(plannedProviders({ factory: factory({}), providers })).toEqual({ providerIds: ['cli'], auto: true })
     expect(plannedProviders({ factory: factory({ providerId: 'api' }), providers })).toEqual({ providerIds: ['api', 'cli'], auto: false })
-    expect(plannedProviders({ factory: factory({}), providers, appKindModels: { plan: { providerId: 'api' } } })).toEqual({ providerIds: ['api', 'cli'], auto: false })
+    expect(plannedProviders({ factory: factory({ tierModels: { strong: { providerId: 'api' } } }), providers })).toEqual({ providerIds: ['api', 'cli'], auto: false })
     expect(plannedProviders({ factory: factory({}), providers, override: { providerId: 'api' } })).toEqual({ providerIds: ['api', 'cli'], auto: false }) // the step's own provider still wins in the loop
   })
 })

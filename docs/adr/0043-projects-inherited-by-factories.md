@@ -1,6 +1,6 @@
 # ADR-0043: Projects, inherited by factories with per-field overrides
 
-* Status: Accepted
+* Status: Accepted; amended by ADR-0046 and [ADR-0048](0048-no-compatibility-with-pre-release-data.md) (`projectOverrides` removed)
 * Date: 2026-12-05
 
 ## Context

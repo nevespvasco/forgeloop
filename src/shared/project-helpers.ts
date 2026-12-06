@@ -2,8 +2,7 @@
  * Zod-free helpers for saved projects (ADR-0043, simplified by ADR-0046).
  *
  * Every factory belongs to one project and uses the project's folder, file settings and workspace, live. A factory never
- * keeps settings of its own for those: they are edited on the project. `projectOverrides` is only read from old files and
- * is ignored. Nothing here ever writes to a project.
+ * keeps settings of its own for those: they are edited on the project. Nothing here ever writes to a project.
  */
 import type { ContextConfig, Factory, Project, WorkspaceConfig } from './domain'
 
@@ -23,7 +22,7 @@ const CONTEXT_FALLBACK: Pick<ContextConfig, 'include' | 'exclude' | 'maxBytes' |
  */
 export function resolveFactory<F extends Factory>(factory: F, project: ProjectShape | null | undefined): F {
   if (!factory.projectId || !project) return factory
-  const { workspace: _own, projectOverrides: _ignored, ...rest } = factory
+  const { workspace: _own, ...rest } = factory
   const context: ContextConfig = {
     ...factory.context,
     projectPath: project.path,
@@ -39,10 +38,10 @@ export function resolveFactory<F extends Factory>(factory: F, project: ProjectSh
   return workspace ? { ...next, workspace } : next
 }
 
-/** What to store for a factory in a project: nothing the project owns (folder, files, workspace) and no overrides. */
+/** What to store for a factory in a project: nothing the project owns (folder, files, workspace). */
 export function toStoredFactory<F extends Factory>(factory: F): F {
   if (!factory.projectId) return factory
-  const { workspace: _w, projectOverrides: _o, ...rest } = factory
+  const { workspace: _w, ...rest } = factory
   const context: ContextConfig = { ...factory.context, ...CONTEXT_FALLBACK }
   delete context.projectPath
   delete context.disabledDefaults

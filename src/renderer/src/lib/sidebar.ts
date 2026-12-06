@@ -10,13 +10,7 @@ export function resolveSidebarCollapsed(preference: SidebarPreference | undefine
   return narrow
 }
 
-/**
- * Reads the stored preference. Understands the legacy key: `'1'` (collapsed) keeps a user's collapsed sidebar.
- * `'0'` carries no information (the old app wrote it whenever the sidebar was expanded, including by default),
- * so it counts as "no explicit choice" and the width-based default applies.
- */
-export function parseSidebarPreference(current: string | null, legacy: string | null): SidebarPreference | undefined {
-  if (current === 'collapsed' || current === 'expanded') return current
-  if (legacy === '1') return 'collapsed'
-  return undefined
+/** Reads the stored preference; anything else means "no explicit choice", so the width-based default applies. */
+export function parseSidebarPreference(stored: string | null): SidebarPreference | undefined {
+  return stored === 'collapsed' || stored === 'expanded' ? stored : undefined
 }

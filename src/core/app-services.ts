@@ -10,6 +10,8 @@ import {
   ProjectSchema,
   IntegrationsSettingsSchema,
   newId,
+  isFactoryNameTaken,
+  uniqueFactoryName,
   type AppInfo,
   CustomTemplatePatchSchema,
   type Factory,
@@ -125,44 +127,11 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
   // or shows a factory goes through these two, so only `factories.save` and `duplicate` ever see the stored form.
   const effective = async (factory: Factory): Promise<Factory> =>
     factory.projectId ? resolveFactory(factory, await projects.get(factory.projectId)) : factory
-  // ADR-0046: every factory belongs to a project. A factory saved before that, with its own folder, is attached once to the
-  // project for that folder (created from the factory's own settings when there is none). One without a folder stays
-  // unassigned until the user chooses a project for it.
-  /** The project for the folder a factory carries (created from the factory's own settings when there is none), or null without one. */
-  const projectForOwnFolder = async (f: Factory): Promise<Project | null> => {
-    const folder = f.context.projectPath
-    if (!folder || !isAbsolute(folder)) return null
-    const existing = (await projects.list()).find((p) => p.path === folder)
-    if (existing) return existing
-    const now = Date.now()
-    const { projectPath: _folder, ...own } = f.context
-    return projects.save(
-      ProjectSchema.parse({
-        id: newId('prj'),
-        name: basename(folder) || folder,
-        path: folder,
-        context: own,
-        ...(f.workspace ? { workspace: f.workspace } : {}),
-        createdAt: now,
-        updatedAt: now
-      })
-    )
-  }
-  let migration: Promise<void> | undefined
-  const migrateStandalone = (): Promise<void> => (migration ??= (async () => {
-    for (const f of await factories.list()) {
-      if (f.projectId) continue
-      const project = await projectForOwnFolder(f)
-      if (project) await factories.save(toStoredFactory({ ...f, projectId: project.id }))
-    }
-  })())
   const getFactory = async (id: string): Promise<Factory | null> => {
-    await migrateStandalone()
     const stored = await factories.get(id)
     return stored ? effective(stored) : null
   }
   const listFactories = async (): Promise<Factory[]> => {
-    await migrateStandalone()
     const stored = await factories.list()
     if (!stored.some((f) => f.projectId)) return stored
     const byId = new Map((await projects.list()).map((p) => [p.id, p]))
@@ -234,9 +203,8 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     buildDiff: (factory) => buildDiffBlock(factory.context.projectPath),
     buildItem: (origin) => integrations.itemText(origin),
     resolveOrigin: async (ref) => (await integrations.resolveOrigin(ref)).origin,
-    assertDailyLimits: (factory, override, kindModels, tierModels) => spend.assertCanStart(factory, override, kindModels, tierModels),
-    appKindModels: async () => (await settings.get()).kindModels,
-    appTierModels: async () => (await settings.get()).tierModels,
+    assertDailyLimits: (factory, override, providerTierModels) => spend.assertCanStart(factory, override, providerTierModels),
+    appProviderTierModels: async () => (await settings.get()).providerTierModels,
     resolveSkills: (factory, names) => skills.resolveForRun(factory, names),
     pullRequests: integrations.pullRequests,
     prepareWorkspace: (input) => prepareWorkspace(input),
@@ -332,6 +300,12 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
   /** A factory placed in a project: the project decides the folder and the files, whatever the template chose (ADR-0046). */
   const inProject = (factory: Factory, projectId: string): Factory => ({ ...factory, projectId })
 
+  /** A new factory made by the app (a copy, a template, an import) never clashes: its name gets a suffix when the project has it (ADR-0047). */
+  const withFreeName = async (factory: Factory): Promise<Factory> => ({
+    ...factory,
+    name: uniqueFactoryName(factory.name, await factories.list(), factory.projectId, factory.id)
+  })
+
   const requireProject = async (projectId: string | undefined): Promise<Project> => {
     const project = projectId ? await projects.get(projectId) : null
     if (!project) throw new AppError('Choose a project for this factory.', 'invalid')
@@ -376,7 +350,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       steps: stripAfterOpenAutoFix(scrubStepProviders(structuredClone(template.steps), extra.known)),
       skills: extra.skills,
       modelStrategy: template.modelStrategy,
-      kindModels: keepKnown(template.kindModels),
+      modelPreset: template.modelPreset,
       tierModels: keepKnown(template.tierModels),
       createdAt: now,
       updatedAt: now
@@ -442,13 +416,17 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       list: () => listFactories(),
       get: (id) => getFactory(id),
       async save(factory) {
-        await migrateStandalone()
         const existing = await factories.get(factory.id)
-        // A factory belongs to a project from its first save, and never moves (ADR-0046): moving is a copy. One that only
-        // carries a folder (an old file, a script) joins the project for that folder.
-        const project = factory.projectId ? await requireProject(factory.projectId) : ((await projectForOwnFolder(factory)) ?? (await requireProject(undefined)))
+        // A factory belongs to a project from its first save, and never moves (ADR-0046): moving is a copy.
+        const project = await requireProject(factory.projectId)
         if (existing?.projectId && existing.projectId !== project.id) throw new AppError('A factory stays in its project. Copy it to use it in another one.', 'invalid')
-        const stored = await factories.save(toStoredFactory({ ...factory, projectId: project.id, createdAt: existing?.createdAt ?? factory.createdAt, updatedAt: Date.now() }))
+        // Names are unique within a project. A factory that already has a clashing name keeps it until it is renamed (ADR-0047).
+        const name = factory.name.trim()
+        if (name === '') throw new AppError('A factory needs a name.', 'invalid')
+        if (name !== existing?.name && isFactoryNameTaken(name, await factories.list(), project.id, factory.id)) {
+          throw new AppError(`A factory named "${name}" already exists in this project.`, 'invalid')
+        }
+        const stored = await factories.save(toStoredFactory({ ...factory, name, projectId: project.id, createdAt: existing?.createdAt ?? factory.createdAt, updatedAt: Date.now() }))
         return effective(stored)
       },
       async delete(id, options) {
@@ -467,17 +445,17 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         const now = Date.now()
         const base: Factory = { ...structuredClone(source), id: newId('fac'), name: `${source.name} (copy)`, pinned: false, createdAt: now, updatedAt: now }
         delete base.archivedAt
-        return effective(await factories.save(toStoredFactory(inProject(base, target.id))))
+        return effective(await factories.save(toStoredFactory(await withFreeName(inProject(base, target.id)))))
       },
       async createFromTemplate(templateId, name, projectId) {
-        await migrateStandalone()
         // What the user chose to start new factories with fills what the template leaves open (ADR-0042).
-        const all = (await settings.get()).factoryDefaults
+        const current = await settings.get()
+        const all = current.factoryDefaults
         const project = await requireProject(projectId)
         // The project decides the files and where a run works, so the app-wide defaults for those do not apply in it.
         const defaults = all ? { ...all, context: undefined, workspace: undefined } : all
         const create = async (factory: Factory): Promise<Factory> =>
-          effective(await factories.save(toStoredFactory(inProject(applyFactoryDefaults(factory, defaults), project.id))))
+          effective(await factories.save(toStoredFactory(await withFreeName(inProject(applyFactoryDefaults(factory, defaults, current.savedPresets), project.id)))))
         // A shipped template the user edited is replaced by their copy (ADR-0045).
         const replacement = (await templates.list()).find((t) => t.replaces === templateId)
         const shipped = replacement ? undefined : TEMPLATES.find((t) => t.id === templateId)
@@ -504,12 +482,12 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         if (!source) return null
         const text = await host.readTextFile(source)
         const known = new Set((await providers.list()).map((p) => p.id))
-        return effective(await factories.save(toStoredFactory(inProject(importFactory(text, { knownProviderIds: known }), project.id))))
+        return effective(await factories.save(toStoredFactory(await withFreeName(inProject(importFactory(text, { knownProviderIds: known }), project.id)))))
       },
       async importFromText(json, projectId) {
         const project = await requireProject(projectId)
         const known = new Set((await providers.list()).map((p) => p.id))
-        return effective(await factories.save(toStoredFactory(inProject(importFactory(json, { knownProviderIds: known }), project.id))))
+        return effective(await factories.save(toStoredFactory(await withFreeName(inProject(importFactory(json, { knownProviderIds: known }), project.id)))))
       },
       async exportToProject(id) {
         return writeProjectFlow(await requireFactory(id))
@@ -525,7 +503,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         const known = new Set((await providers.list()).map((p) => p.id))
         const imported = importFactory(text, { knownProviderIds: known })
         const project = await projectForFolder(projectPath)
-        return effective(await factories.save(toStoredFactory(inProject(imported, project.id))))
+        return effective(await factories.save(toStoredFactory(await withFreeName(inProject(imported, project.id)))))
       }
     },
 

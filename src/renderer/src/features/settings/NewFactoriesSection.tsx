@@ -1,8 +1,10 @@
-import type { FactoryDefaults, ModelStrategy, WorkspaceConfig } from '@shared/domain'
+import type { FactoryDefaults, WorkspaceConfig } from '@shared/domain'
+import { BUILT_IN_PRESETS } from '@shared/domain-helpers'
+import { PRESET_LABELS } from '@shared/model-presets'
 import { hasAnyDefault, withSection, type DefaultsSection } from '@shared/factory-defaults-helpers'
 import { Button } from '@/components/Button'
 import { ErrorState } from '@/components/EmptyState'
-import { Field, NumberField, Segmented, Switch } from '@/components/Fields'
+import { Field, NumberField, Select, Switch } from '@/components/Fields'
 import { LimitInput } from '@/components/LimitInput'
 import { ProviderModelPicker } from '@/components/ProviderModelPicker'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -15,8 +17,6 @@ import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
-
-type StrategyChoice = '' | ModelStrategy
 
 /**
  * What a new factory starts with. The same choices can be remembered from a factory's own tabs ("Use as default for new
@@ -71,19 +71,32 @@ export function NewFactoriesSection() {
           value={{ providerId: defaults.providerId, model: defaults.model }}
           onChange={(choice) => remember('model', { ...defaults, providerId: choice.providerId, model: choice.model })}
         />
-        <div className="field">
-          <span className="field__label">How models are chosen for the steps</span>
-          <Segmented<StrategyChoice>
-            label="Model strategy for new factories"
-            value={defaults.modelStrategy ?? ''}
-            options={[
-              { value: '', label: 'Not set' },
-              { value: 'by-kind', label: 'Per step kind' },
-              { value: 'single', label: 'One model for every step' }
-            ]}
-            onChange={(strategy) => remember('model', { ...defaults, modelStrategy: strategy === '' ? undefined : strategy })}
-          />
-        </div>
+        <Field label="How models are chosen for the steps" hint="A preset gives each kind of step a tier; the provider's table in Settings → Models says which model a tier means.">
+          {(id) => (
+            <Select
+              id={id}
+              value={defaults.modelStrategy === 'single' ? 'single' : (defaults.modelPreset ?? '')}
+              onChange={(e) => {
+                const choice = e.target.value
+                const { modelStrategy: _strategy, modelPreset: _preset, ...rest } = defaults
+                remember('model', choice === '' ? rest : choice === 'single' ? { ...rest, modelStrategy: 'single' } : { ...rest, modelPreset: choice })
+              }}
+            >
+              <option value="">Not set (Balanced)</option>
+              <option value="single">One model for every step</option>
+              {BUILT_IN_PRESETS.map((preset) => (
+                <option key={preset} value={preset}>{PRESET_LABELS[preset]}</option>
+              ))}
+              {(settings.savedPresets ?? []).length > 0 ? (
+                <optgroup label="Your presets">
+                  {(settings.savedPresets ?? []).map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </optgroup>
+              ) : null}
+            </Select>
+          )}
+        </Field>
       </section>
 
       <section className="card" aria-labelledby="newf-workspace">

@@ -15,6 +15,7 @@ import { describeCondition } from './condition'
 export const FLOW = {
   nodeW: 232,
   nodeH: 52,
+  addH: 40,
   gapY: 46,
   pad: 28,
   branchW: 188,
@@ -48,6 +49,10 @@ export interface FlowNode {
   selectable: boolean
   /** Full text for the tooltip / accessible name. */
   fullTitle: string
+  /** Step nodes only: id of the loop / parallel step that owns this one, or null at the top level. */
+  parentId?: string | null
+  /** Step nodes only: position within its list (the siblings it can be reordered among). */
+  index?: number
 }
 
 export interface FlowEdge {
@@ -71,6 +76,9 @@ export interface FlowBox {
   w: number
   h: number
   disabled: boolean
+  /** Always null (containers do not nest) and the position in the top-level list. */
+  parentId: null
+  index: number
 }
 
 export interface FlowBadge {
@@ -92,6 +100,62 @@ export interface FlowLayout {
   edges: FlowEdge[]
   boxes: FlowBox[]
   badges: FlowBadge[]
+  /** Where the "Add step" control sits (before End), when asked for with `addSlot`. */
+  addSlot?: FlowRect
+}
+
+export interface FlowRect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+export interface FlowOptions {
+  /** Reserve a slot for an "Add step" control between the last step and End. */
+  addSlot?: boolean
+}
+
+export interface FlowSibling extends FlowRect {
+  stepId: string
+  index: number
+}
+
+/** The nodes / boxes that share one list (top level when `parentId` is null), in list order. */
+export function flowSiblings(layout: FlowLayout, parentId: string | null): FlowSibling[] {
+  const out: FlowSibling[] = []
+  for (const n of layout.nodes) {
+    if (n.stepId !== undefined && n.parentId === parentId && n.index !== undefined) out.push({ stepId: n.stepId, index: n.index, x: n.x, y: n.y, w: n.w, h: n.h })
+  }
+  if (parentId === null) for (const b of layout.boxes) out.push({ stepId: b.stepId, index: b.index, x: b.x, y: b.y, w: b.w, h: b.h })
+  return out.sort((a, b) => a.index - b.index)
+}
+
+/**
+ * Where a dragged item lands: the number of the *other* siblings whose centre is before the pointer. That is
+ * its index in the list once it has been taken out and put back, so it can go straight to `moveItem(list, from, to)`.
+ */
+export function dropIndex(centres: readonly number[], pointer: number, from: number): number {
+  let before = 0
+  centres.forEach((c, i) => {
+    if (i !== from && c < pointer) before++
+  })
+  return before
+}
+
+/** The insertion line for a drop at `to`: across the list for a vertical axis, down for a horizontal one. */
+export function dropMarker(rects: readonly FlowRect[], from: number, to: number, axis: 'x' | 'y'): { x1: number; y1: number; x2: number; y2: number } | null {
+  const others = rects.filter((_, i) => i !== from)
+  const dragged = rects[from]
+  const last = others[others.length - 1]
+  if (!dragged || !last) return null
+  const next = others[to]
+  if (axis === 'y') {
+    const y = next ? next.y - FLOW.gapY / 2 : last.y + last.h + FLOW.gapY / 2
+    return { x1: dragged.x, y1: y, x2: dragged.x + dragged.w, y2: y }
+  }
+  const x = next ? next.x - FLOW.branchGap / 2 : last.x + last.w + FLOW.branchGap / 2
+  return { x1: x, y1: dragged.y, x2: x, y2: dragged.y + dragged.h }
 }
 
 export function truncateText(text: string, max: number): string {
@@ -129,7 +193,7 @@ interface Placed {
   bottom: number
 }
 
-export function layoutFlow(steps: readonly Step[]): FlowLayout {
+export function layoutFlow(steps: readonly Step[], options: FlowOptions = {}): FlowLayout {
   const nodes: FlowNode[] = []
   const edges: FlowEdge[] = []
   const boxes: FlowBox[] = []
@@ -144,7 +208,7 @@ export function layoutFlow(steps: readonly Step[]): FlowLayout {
     return found ? found.title : source
   }
 
-  const stepNode = (step: Step, cx: number, y: number, w: number, disabled: boolean): FlowNode => {
+  const stepNode = (step: Step, cx: number, y: number, w: number, disabled: boolean, parentId: string | null, index: number): FlowNode => {
     const subtitle =
       step.kind === 'command'
         ? `$ ${truncateText((step.command ?? '').split('\n')[0] ?? '', 30) || '(no command)'}`
@@ -165,7 +229,9 @@ export function layoutFlow(steps: readonly Step[]): FlowLayout {
       h: FLOW.nodeH,
       disabled,
       selectable: true,
-      fullTitle: step.title
+      fullTitle: step.title,
+      parentId,
+      index
     }
   }
 
@@ -175,18 +241,18 @@ export function layoutFlow(steps: readonly Step[]): FlowLayout {
     badges.push({ id: `b:${step.id}`, stepId: step.id, x: cx, y, label: truncateText(full, maxChars), fullLabel: full, maxChars })
   }
 
-  const leafBlock = (step: Step): Block => ({
+  const leafBlock = (step: Step, index: number): Block => ({
     width: FLOW.nodeW,
     left: FLOW.nodeW / 2,
     place: (cx, y) => {
-      const node = stepNode(step, cx, y, FLOW.nodeW, step.disabled)
+      const node = stepNode(step, cx, y, FLOW.nodeW, step.disabled, null, index)
       nodes.push(node)
       addBadge(step, cx, y - FLOW.gapY / 2, 34)
       return { entry: { x: cx, y }, exit: { x: cx, y: y + node.h }, bottom: y + node.h }
     }
   })
 
-  const loopBlock = (step: Step): Block => {
+  const loopBlock = (step: Step, topIndex: number): Block => {
     const body = step.steps ?? []
     const width = FLOW.nodeW + 2 * FLOW.boxPad + FLOW.backMargin
     return {
@@ -200,7 +266,7 @@ export function layoutFlow(steps: readonly Step[]): FlowLayout {
         const innerGap = 34
         if (body.length === 0) cursor += 30
         body.forEach((child, i) => {
-          const node = stepNode(child, cx, cursor, FLOW.nodeW, step.disabled || child.disabled)
+          const node = stepNode(child, cx, cursor, FLOW.nodeW, step.disabled || child.disabled, step.id, i)
           nodes.push(node)
           addBadge(child, cx, cursor - 13, 30)
           if (i > 0) {
@@ -222,7 +288,9 @@ export function layoutFlow(steps: readonly Step[]): FlowLayout {
           y,
           w: width,
           h: boxBottom - y,
-          disabled: step.disabled
+          disabled: step.disabled,
+          parentId: null,
+          index: topIndex
         })
         const first = bodyNodes[0]
         const last = bodyNodes[bodyNodes.length - 1]
@@ -247,7 +315,7 @@ export function layoutFlow(steps: readonly Step[]): FlowLayout {
     }
   }
 
-  const parallelBlock = (step: Step): Block => {
+  const parallelBlock = (step: Step, topIndex: number): Block => {
     const children = step.steps ?? []
     const n = Math.max(1, children.length)
     const width = n * FLOW.branchW + (n - 1) * FLOW.branchGap + 2 * FLOW.boxPad
@@ -282,7 +350,7 @@ export function layoutFlow(steps: readonly Step[]): FlowLayout {
         }
         children.forEach((child, i) => {
           const cxChild = centers[i] as number
-          const node = stepNode(child, cxChild, childY, FLOW.branchW, disabled || child.disabled)
+          const node = stepNode(child, cxChild, childY, FLOW.branchW, disabled || child.disabled, step.id, i)
           nodes.push(node)
           addBadge(child, cxChild, childY - 16, 18)
           edge([{ x: cxChild, y: forkY + FLOW.bar }, { x: cxChild, y: childY }], 'fork')
@@ -316,14 +384,16 @@ export function layoutFlow(steps: readonly Step[]): FlowLayout {
           y,
           w: width,
           h: boxBottom - y,
-          disabled
+          disabled,
+          parentId: null,
+          index: topIndex
         })
         return { entry: { x: cx, y: forkY }, exit: { x: cx, y: joinY + FLOW.bar }, bottom: boxBottom }
       }
     }
   }
 
-  const blocks = steps.map((step) => (step.kind === 'loop' ? loopBlock(step) : step.kind === 'parallel' ? parallelBlock(step) : leafBlock(step)))
+  const blocks = steps.map((step, i) => (step.kind === 'loop' ? loopBlock(step, i) : step.kind === 'parallel' ? parallelBlock(step, i) : leafBlock(step, i)))
   // Loops reach further right than left (back-edge margin), so the shared centre line sits at the widest left extent.
   const cx = FLOW.pad + Math.max(FLOW.nodeW / 2, ...blocks.map((b) => b.left))
 
@@ -348,6 +418,13 @@ export function layoutFlow(steps: readonly Step[]): FlowLayout {
     previousExit = placed.exit
     y = placed.bottom + FLOW.gapY
   }
+  let addSlot: FlowRect | undefined
+  if (options.addSlot) {
+    addSlot = { x: cx - FLOW.nodeW / 2, y, w: FLOW.nodeW, h: FLOW.addH }
+    edge([previousExit, { x: cx, y }], 'flow')
+    previousExit = { x: cx, y: y + FLOW.addH }
+    y += FLOW.addH + FLOW.gapY
+  }
   const end: FlowNode = {
     id: 'end',
     kind: 'end',
@@ -370,5 +447,5 @@ export function layoutFlow(steps: readonly Step[]): FlowLayout {
     ...badges.map((b) => b.x + 16 + b.label.length * 6.2)
   )
   const width = right + FLOW.pad
-  return { width, height: end.y + end.h + FLOW.pad, nodes, edges, boxes, badges }
+  return { width, height: end.y + end.h + FLOW.pad, nodes, edges, boxes, badges, addSlot }
 }

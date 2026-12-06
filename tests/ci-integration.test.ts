@@ -337,24 +337,8 @@ describe('the pull request description', () => {
     expect(stale.body).toContain(`sha=${sha('a')}`)
   })
 
-  it('takes over a section written before the rename (ai-factory markers) on GitHub', async () => {
-    const old = `Fixes the flaky login.\n\n<!-- ai-factory:begin sha=${sha('a')} -->\nOld summary.\n<!-- ai-factory:end -->`
-    const { gh, h } = await setup({ ghBody: old })
-    expect((await h.api.integrations.refreshWatch(REF)).status).toMatchObject({ hasAiSection: true, descriptionSha: sha('a') })
-    const model = await fakeModel(() => 'New summary.')
-    const runId = await describeRun(h, model, '')
-    const request = { runId, target: { kind: 'github-pr-description', repo: 'acme/api', number: 7 } } as const
-    const preview = await h.api.integrations.previewPublish(request)
-    expect(preview.destination).toMatch(/replaces the Forgeloop section/)
-    await h.api.integrations.publish(request, preview.digest)
-    expect(gh.state.body.startsWith('Fixes the flaky login.\n\n<!-- forgeloop:begin')).toBe(true)
-    expect(gh.state.body).toContain('New summary.')
-    expect(gh.state.body).not.toContain('ai-factory')
-    expect(gh.state.body).not.toContain('Old summary.')
-  })
-
   it('leaves a description with damaged markers alone and says why', async () => {
-    const broken = 'Intro\n<!-- ai-factory:begin -->\nhalf\n'
+    const broken = 'Intro\n<!-- forgeloop:begin -->\nhalf\n'
     const { h } = await setup({ ghBody: broken })
     const model = await fakeModel(() => 'Generated text.')
     const runId = await describeRun(h, model, '')

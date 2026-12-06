@@ -54,6 +54,36 @@ export const MOCK_TEMPLATES: FactoryTemplate[] = [
     context: { include: ['src'] }
   },
   {
+    id: 'spec-grilling',
+    name: 'Spec after an interview',
+    description: 'Get interviewed about a task until nothing is left unsettled, then turn the answers into a spec and check it.',
+    category: 'docs',
+    outline: ['Interview round: numbered questions with a recommended answer', 'Write the spec from what was settled', 'Check the spec for gaps'],
+    inputHint: 'Describe the idea or the work item, even roughly',
+    skillHints: [{ label: 'Use an interviewing skill for the questions if one is available', keywords: ['grilling', 'grill', 'interview', 'stress-test'], stepIds: ['grill'] }],
+    steps: [
+      step('grill', { title: 'Interview round', kind: 'plan', prompt: 'Interview me about this task. Number the questions and recommend an answer to each.\n\n{{input}}', gate: 'after' }),
+      step('spec', { title: 'Write the spec', kind: 'document', prompt: 'Write a spec from what was settled.\n\n{{steps.grill.output}}', gate: 'after' }),
+      step('check', { title: 'Check the spec', kind: 'review', prompt: 'List the gaps in this spec.\n\n{{steps.spec.output}}' })
+    ]
+  },
+  {
+    id: 'grill-domain-docs',
+    name: 'Interview, then update the domain docs',
+    description: 'Get interviewed about a plan against the words and decisions the project already has, then propose glossary and decision-record changes.',
+    category: 'docs',
+    outline: ['Interview round using the project’s own terms', 'Propose glossary and decision-record files'],
+    inputHint: 'Describe the plan or design to sharpen',
+    skillHints: [
+      { label: 'Use an interviewing skill for the questions if one is available', keywords: ['grilling', 'grill', 'interview', 'stress-test'], stepIds: ['grill'] },
+      { label: 'Use a domain-modelling skill for the documents if one is available', keywords: ['domain-modeling', 'domain', 'glossary', 'adr'], stepIds: ['docs'] }
+    ],
+    steps: [
+      step('grill', { title: 'Interview round', kind: 'plan', prompt: 'Interview me about this plan using the project’s own terms.\n\n{{input}}\n\n{{files}}', gate: 'after' }),
+      step('docs', { title: 'Propose the documents', kind: 'generate', prompt: 'Propose glossary and decision-record changes from what was settled.\n\n{{steps.grill.output}}', gate: 'after' })
+    ]
+  },
+  {
     id: 'pr-review',
     name: 'Review a change',
     description: 'A careful reviewer pass over a diff or file set, with follow-up questions.',

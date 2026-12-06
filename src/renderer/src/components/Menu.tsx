@@ -10,6 +10,8 @@ export interface MenuItem {
   /** One short line under the label, for choices that are not self-explanatory. */
   description?: string
   icon?: IconName
+  /** Colour family of the icon (a step kind's tone, ADR-0050). */
+  tone?: string
   shortcut?: string
   danger?: boolean
   disabled?: boolean
@@ -163,7 +165,7 @@ export function Menu({ items, label, icon, iconOnly, variant = iconOnly ? 'ghost
                       item.onSelect()
                     }}
                   >
-                    {item.icon ? <Icon name={item.icon} /> : <span className="menu__icon-gap" />}
+                    {item.icon ? item.tone ? <span className="menu__tone" data-tone={item.tone}><Icon name={item.icon} /></span> : <Icon name={item.icon} /> : <span className="menu__icon-gap" />}
                     {item.description ? (
                       <span className="menu__text">
                         <span className="menu__label">{item.label}</span>

@@ -61,7 +61,7 @@ describe('the mock API (dev:ui) opens a pull request like the real one', () => {
     const api = createMockApi()
     const seeded = (await api.factories.list()).find((f) => f.id === 'fac_ship_pr') as Factory
     expect(seeded.workspace).toMatchObject({ mode: 'worktree' })
-    const factory = await api.factories.save({ ...seeded, id: 'fac_only_pr', steps: seeded.steps.filter((s) => s.kind === 'pull-request'), trustCommands: true })
+    const factory = await api.factories.save({ ...seeded, id: 'fac_only_pr', name: 'Pull request only fac_only_pr', steps: seeded.steps.filter((s) => s.kind === 'pull-request'), trustCommands: true })
 
     const { runId } = await api.runs.start({ factoryId: factory.id, input: 'Cart crashes when empty' })
     const started = (await api.runs.get(runId))!
@@ -100,7 +100,7 @@ describe('the mock API (dev:ui) opens a pull request like the real one', () => {
     const noRoot = await api.factories.duplicate(seeded.id, noRootProject.id)
     await expect(api.runs.start({ factoryId: noRoot.id, input: 'x' })).rejects.toThrow(/needs a folder for it/)
 
-    const factory = await api.factories.save({ ...seeded, id: 'fac_rerun', steps: seeded.steps.filter((s) => s.kind === 'pull-request') })
+    const factory = await api.factories.save({ ...seeded, id: 'fac_rerun', name: 'Pull request only fac_rerun', steps: seeded.steps.filter((s) => s.kind === 'pull-request') })
     const { runId } = await api.runs.start({ factoryId: factory.id, input: 'first' })
     await waitFor(async () => (await api.runs.get(runId))!.stepRuns.some((s) => s.status === 'awaiting-approval'))
     await api.runs.resolveApproval(runId, 'pr', { action: 'reject', reason: 'later' })

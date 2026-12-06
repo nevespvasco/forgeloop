@@ -2,22 +2,22 @@
  * Model strategy: which provider and model a step uses.
  *
  * Pure and browser-safe. The engine (through the provider registry) and the Setup page both call `resolveStepModel`,
- * so what the UI says a step will use is exactly what a run does. Decision record: docs/adr/0025.
+ * so what the UI says a step will use is exactly what a run does. Decision records: docs/adr/0025, 0037, 0051.
  *
- * Resolution order, most specific first (the first layer that names a provider wins the provider; the model is the first
- * model named at or above that layer, else the provider's default):
+ * Provider, most specific first: step override > run override > this factory's tier row > the factory's provider > the app
+ * default provider > the first ready provider.
+ * Model, the first that applies: step > run > this factory's tier row > the chosen provider's model for the tier (Settings →
+ * Models, else a model of exactly that tier from its own list) > the factory's model (only when the provider is the factory's)
+ * > the provider's default.
  *
- *   step override > run override > factory tier mapping > app tier mapping > factory kind mapping > app kind mapping
- *     > (the kind's usual tier) factory tier mapping > app tier mapping > factory default > app default > first ready provider
- *
- * Tier and kind mappings only apply to model step kinds and only when the factory's strategy is not `single`. The first
- * tier layers apply to steps that have a tier (their own, or `strong` while a loop escalates: ADR-0037); a step without
- * one ("Auto") that no kind mapping covers falls back to the tier its kind usually needs (`RECOMMENDED_TIERS`). A mapping that
- * points at a provider that no longer exists or is disabled is skipped (with a note), so a stale Settings entry never
- * breaks every run; an explicit step or run override that does so still fails the step, as before.
+ * Tiers apply to model step kinds when the factory's strategy is not `single`. A step without a tier of its own ("Auto")
+ * uses the tier its kind usually needs (`RECOMMENDED_TIERS`); a loop that escalates resolves as `strong`. A factory tier row
+ * that points at a provider that no longer exists or is disabled is skipped (with a note), so a stale entry never breaks a
+ * run; an explicit step or run override that does so still fails the step, as before.
  */
 import { MODEL_STEP_KINDS, MODEL_TIERS, type ModelTier } from './domain-helpers'
-import type { Factory, KindModels, ModelChoice, ModelLayer, ModelSourceInfo, ModelStepKind, ProviderConfig, StepKind, TierModels } from './domain'
+import { PRESET_TIERS } from './model-presets'
+import type { Factory, ModelChoice, ModelLayer, ModelSourceInfo, ModelStepKind, ProviderConfig, ProviderTierModels, StepKind, TierModels } from './domain'
 
 export type { ModelTier }
 
@@ -32,71 +32,63 @@ export interface ModelResolutionInput {
   escalate?: boolean
   /** Run-level override chosen when starting the run. */
   override?: ModelChoice
-  factory: Pick<Factory, 'providerId' | 'model' | 'modelStrategy' | 'kindModels'> & Partial<Pick<Factory, 'tierModels'>>
-  /** App-level mapping (Settings, or the copy frozen on a run). */
-  appKindModels?: KindModels
-  /** App-level tier mapping (Settings, or the copy frozen on a run). */
-  appTierModels?: TierModels
+  factory: Pick<Factory, 'providerId' | 'model' | 'modelStrategy'> & Partial<Pick<Factory, 'tierModels'>>
+  /** Every provider's model per tier (Settings, or the copy frozen on a run). */
+  providerTierModels?: ProviderTierModels
+  /** The provider to use when nothing names one: the first ready provider. Absent = the caller picks at run time. */
+  autoProviderId?: string
   /** Settings → default provider. */
   defaultProviderId?: string
   providers: readonly ProviderLike[]
 }
 
 export interface ModelResolution {
-  /** Absent only when `source.provider` is `auto`: the first ready provider is picked at run time. */
+  /** Absent only when `source.provider` is `auto` and no ready provider was given: the caller picks one at run time. */
   providerId?: string
   /** Absent = the provider's own default (which may itself be empty: the CLI then picks). */
   model?: string
   source: ModelSourceInfo
 }
 
-export const MODEL_LAYER_LABELS: Record<ModelLayer | 'provider-default', string> = {
+export const MODEL_LAYER_LABELS: Record<ModelLayer | 'provider-tier' | 'tier-suggested' | 'provider-default', string> = {
   step: 'step override',
   run: 'run override',
-  'factory-tier': "this factory's tier mapping",
-  'app-tier': 'tier mapping in Settings',
-  'factory-kind': "this factory's kind mapping",
-  'app-kind': 'kind mapping in Settings',
+  'factory-tier': "this factory's tier row",
   factory: 'factory default',
   app: 'app default',
   auto: 'first ready provider',
+  'provider-tier': "the provider's model for this tier (Settings → Models)",
+  'tier-suggested': 'a model that suits this tier',
   'provider-default': "provider's default model"
 }
+
+/** Label for a layer, tolerating names an earlier version stored in a run's history (`factory-kind`, `app-kind`, `app-tier`). */
+const layerLabel = (layer: string): string => (MODEL_LAYER_LABELS as Record<string, string>)[layer] ?? 'a mapping from an earlier version'
 
 export const isModelStepKind = (kind: StepKind | undefined): kind is ModelStepKind =>
   !!kind && (MODEL_STEP_KINDS as readonly string[]).includes(kind)
 
 const clean = (value: string | undefined): string | undefined => (value && value.trim() ? value.trim() : undefined)
 
-const cleanMapping = <K extends string>(keys: readonly K[], mapping: Partial<Record<K, ModelChoice>> | undefined): Partial<Record<K, ModelChoice>> | undefined => {
+/** Drops empty entries and blank strings, so a mapping can be saved as-is from a form. Returns undefined when nothing is left. */
+export function cleanTierModels(mapping: TierModels | undefined): TierModels | undefined {
   if (!mapping) return undefined
-  const out: Partial<Record<K, ModelChoice>> = {}
-  for (const key of keys) {
-    const entry = mapping[key]
+  const out: TierModels = {}
+  for (const tier of MODEL_TIERS) {
+    const entry = mapping[tier]
     const providerId = clean(entry?.providerId)
     const model = clean(entry?.model)
-    if (providerId || model) out[key] = { ...(providerId ? { providerId } : {}), ...(model ? { model } : {}) }
+    if (providerId || model) out[tier] = { ...(providerId ? { providerId } : {}), ...(model ? { model } : {}) }
   }
   return Object.keys(out).length ? out : undefined
-}
-
-/** Drops empty entries and blank strings, so a mapping can be saved as-is from a form. Returns undefined when nothing is left. */
-export function cleanKindModels(mapping: KindModels | undefined): KindModels | undefined {
-  return cleanMapping(MODEL_STEP_KINDS, mapping)
-}
-
-/** The same for a tier mapping. */
-export function cleanTierModels(mapping: TierModels | undefined): TierModels | undefined {
-  return cleanMapping(MODEL_TIERS, mapping)
 }
 
 interface Layer {
   layer: ModelLayer
   providerId?: string
   model?: string
-  /** A fallback tier layer for a step without a tier: its notes only count when the resolution gets this far. */
-  fromKind?: boolean
-  notes?: string[]
+  /** The model of this layer only counts when no tier decides: the factory's own model gives way to the tier's model. */
+  modelWhenNoTier?: boolean
 }
 
 /** A loop whose later passes escalate: `escalateAfter` is set and leaves at least one pass to escalate (engine default: 3 passes). */
@@ -110,96 +102,92 @@ export function effectiveTier(step: { kind?: StepKind; tier?: ModelTier } | unde
   return escalate ? 'strong' : step?.tier
 }
 
+/**
+ * The model a provider uses for a tier: the row in Settings → Models, else a model of exactly that tier from the provider's
+ * own list (or the Claude alias). Undefined when neither exists, so the provider's default model is used.
+ */
+export function providerTierModel(
+  provider: ProviderLike | undefined,
+  tier: ModelTier,
+  tables: ProviderTierModels | undefined
+): { model: string; from: 'provider-tier' | 'tier-suggested' } | undefined {
+  if (!provider) return undefined
+  const row = clean(tables?.[provider.id]?.[tier])
+  if (row) return { model: row, from: 'provider-tier' }
+  const fit = tierFit(provider, tier)
+  return fit.score === 3 && fit.model ? { model: fit.model, from: 'tier-suggested' } : undefined
+}
+
 /** Decides which provider and model a step uses, and why. Never throws: a missing step / run / factory provider is reported by the caller. */
 export function resolveStepModel(input: ModelResolutionInput): ModelResolution {
   const { step, override, factory, providers } = input
   const notes: string[] = []
   const mapped = factory.modelStrategy !== 'single' && isModelStepKind(step?.kind)
-  const kind = mapped ? (step?.kind as ModelStepKind) : undefined
   const wanted = effectiveTier(step, input.escalate)
-  const tier = mapped ? wanted : undefined
   if (wanted && !mapped) notes.push(`The model strategy is Single model, so the ${TIER_LABELS[wanted]} tier is not used.`)
+  // "Auto": a step with no tier of its own uses the tier its kind usually needs.
+  const ownTier = mapped ? wanted : undefined
+  const kindTier = mapped && !ownTier ? RECOMMENDED_TIERS[step?.kind as ModelStepKind] : undefined
+  const tier = ownTier ?? kindTier
 
-  const mappingLayer = (layer: 'factory-tier' | 'app-tier' | 'factory-kind' | 'app-kind', entry: ModelChoice | undefined, label: string, sink = notes): Layer => {
-    const providerId = clean(entry?.providerId)
-    const model = clean(entry?.model)
-    if (providerId) {
-      const provider = providers.find((p) => p.id === providerId)
-      const where = layer === 'factory-kind' || layer === 'factory-tier' ? 'this factory' : 'Settings'
-      if (!provider) {
-        sink.push(`The ${label} mapping in ${where} names provider "${providerId}", which no longer exists, so it was skipped.`)
-        return { layer }
-      }
-      if (!provider.enabled) {
-        sink.push(`The ${label} mapping in ${where} uses ${provider.name}, which is disabled, so it was skipped.`)
-        return { layer }
-      }
-    }
-    return { layer, providerId, model }
-  }
-  const kindLayer = (layer: 'factory-kind' | 'app-kind', mapping: KindModels | undefined): Layer =>
-    mappingLayer(layer, kind ? mapping?.[kind] : undefined, kind ?? '')
-  const tierLayer = (layer: 'factory-tier' | 'app-tier', mapping: TierModels | undefined): Layer =>
-    mappingLayer(layer, tier ? mapping?.[tier] : undefined, tier ? `${TIER_LABELS[tier]} tier` : '')
-  // "Auto": a step with no tier of its own, once no kind mapping decided, uses the tier its kind usually needs.
-  const kindTier = kind && !tier ? RECOMMENDED_TIERS[kind] : undefined
-  const fallbackTierLayer = (layer: 'factory-tier' | 'app-tier', mapping: TierModels | undefined): Layer => {
-    const deferred: string[] = []
-    const built = mappingLayer(layer, kindTier ? mapping?.[kindTier] : undefined, kindTier ? `${TIER_LABELS[kindTier]} tier` : '', deferred)
-    return { ...built, fromKind: true, ...(deferred.length ? { notes: deferred } : {}) }
-  }
-
-  // A step that names a provider takes that provider's default model unless it names one too (unchanged behaviour).
   const stepProvider = clean(step?.providerId)
+  const runProvider = clean(override?.providerId)
+  const overridden = !!(stepProvider || clean(step?.model) || runProvider || clean(override?.model))
+
+  // The factory's tier row: skipped, with a note, when its provider is gone or disabled.
+  let factoryTier: Layer = { layer: 'factory-tier' }
+  const row = tier ? factory.tierModels?.[tier] : undefined
+  const rowProviderId = clean(row?.providerId)
+  if (tier && rowProviderId) {
+    const provider = providers.find((p) => p.id === rowProviderId)
+    if (!provider) notes.push(`The ${TIER_LABELS[tier]} tier row of this factory names provider "${rowProviderId}", which no longer exists, so it was skipped.`)
+    else if (!provider.enabled) notes.push(`The ${TIER_LABELS[tier]} tier row of this factory uses ${provider.name}, which is disabled, so it was skipped.`)
+    else factoryTier = { layer: 'factory-tier', providerId: rowProviderId, model: clean(row?.model) }
+  } else if (tier && clean(row?.model)) {
+    factoryTier = { layer: 'factory-tier', model: clean(row?.model) }
+  }
+
   const appDefault = providers.find((p) => p.id === input.defaultProviderId && p.enabled)
   const factoryProvider = clean(factory.providerId)
-  const factoryTier = tierLayer('factory-tier', factory.tierModels)
-  const appTier = tierLayer('app-tier', input.appTierModels)
   const layers: Layer[] = [
     { layer: 'step', providerId: stepProvider, model: clean(step?.model) },
-    { layer: 'run', providerId: clean(override?.providerId), model: clean(override?.model) },
+    { layer: 'run', providerId: runProvider, model: clean(override?.model) },
     factoryTier,
-    appTier,
-    kindLayer('factory-kind', factory.kindModels),
-    kindLayer('app-kind', input.appKindModels),
-    fallbackTierLayer('factory-tier', factory.tierModels),
-    fallbackTierLayer('app-tier', input.appTierModels),
     // The factory's model belongs to the factory's provider; without one it is ignored (as before).
-    factoryProvider ? { layer: 'factory', providerId: factoryProvider, model: clean(factory.model) } : { layer: 'factory' },
-    { layer: 'app', providerId: appDefault?.id }
+    factoryProvider ? { layer: 'factory', providerId: factoryProvider, model: clean(factory.model), modelWhenNoTier: true } : { layer: 'factory' },
+    { layer: 'app', providerId: appDefault?.id },
+    { layer: 'auto', providerId: clean(input.autoProviderId) }
   ]
 
-  // A tier with no row at either level falls through to the kind mapping; say so unless an explicit override decides anyway.
-  const overridden = !!(stepProvider || clean(step?.model) || clean(override?.providerId) || clean(override?.model))
-  if (tier && !overridden && !factoryTier.providerId && !factoryTier.model && !appTier.providerId && !appTier.model) {
-    notes.push(
-      input.escalate
-        ? `The loop escalates to the ${TIER_LABELS.strong} tier, but no model is mapped to it here or in Settings, so the step uses its kind mapping or the default.`
-        : `No model is mapped to the ${TIER_LABELS[tier]} tier here or in Settings, so the step uses its kind mapping or the default.`
-    )
-  }
-  let fromKind = false
   const tierInfo = (): Partial<ModelSourceInfo> =>
-    tier ? { tier, ...(input.escalate ? { escalated: true } : {}) } : fromKind && kindTier ? { tier: kindTier, tierFromKind: true } : {}
+    ownTier ? { tier: ownTier, ...(input.escalate ? { escalated: true } : {}) } : kindTier ? { tier: kindTier, tierFromKind: true } : {}
 
   let model: string | undefined
-  let modelLayer: ModelLayer | undefined
+  let modelLayer: ModelSourceInfo['model'] | undefined
   for (const current of layers) {
-    if (current.notes) notes.push(...current.notes)
-    if (!model && current.model) {
+    if (!model && current.model && !(current.modelWhenNoTier && tier)) {
       model = current.model
       modelLayer = current.layer
-      if (current.fromKind) fromKind = true
     }
-    if (current.providerId) {
-      if (current.fromKind) fromKind = true
-      const provider = providers.find((p) => p.id === current.providerId)
-      const fallback = clean(provider?.defaultModel)
-      return {
-        providerId: current.providerId,
-        ...(model ? { model } : fallback ? { model: fallback } : {}),
-        source: { provider: current.layer, model: modelLayer ?? 'provider-default', ...tierInfo(), ...(notes.length ? { notes } : {}) }
+    if (!current.providerId) continue
+    const provider = providers.find((p) => p.id === current.providerId)
+    if (!model && tier) {
+      const found = providerTierModel(provider, tier, input.providerTierModels)
+      if (found) {
+        model = found.model
+        modelLayer = found.from
+      } else if (current.layer === 'factory' && current.model) {
+        model = current.model
+        modelLayer = 'factory'
+      } else if (!overridden && provider) {
+        notes.push(`No model is set for the ${TIER_LABELS[tier]} tier of ${provider.name} (Settings → Models), so it uses its default model.`)
       }
+    }
+    const fallback = clean(provider?.defaultModel)
+    return {
+      providerId: current.providerId,
+      ...(model ? { model } : fallback ? { model: fallback } : {}),
+      source: { provider: current.layer, model: modelLayer ?? 'provider-default', ...tierInfo(), ...(notes.length ? { notes } : {}) }
     }
   }
   return {
@@ -208,29 +196,23 @@ export function resolveStepModel(input: ModelResolutionInput): ModelResolution {
   }
 }
 
-const isTierLayer = (layer: ModelLayer | 'provider-default'): boolean => layer === 'factory-tier' || layer === 'app-tier'
+const tierDecided = (source: ModelSourceInfo): boolean =>
+  [source.provider, source.model].some((layer) => layer === 'factory-tier' || layer === 'provider-tier' || layer === 'tier-suggested')
 
-/** "plan steps · this factory's kind mapping" style explanation for the UI and the audit trail. */
+/** "this factory's tier row; model from the provider's model for this tier" style explanation for the UI and the audit trail. */
 export function explainModelSource(source: ModelSourceInfo): string {
   const base =
     source.provider === source.model || source.model === 'provider-default'
-      ? MODEL_LAYER_LABELS[source.provider]
-      : `${MODEL_LAYER_LABELS[source.provider]}; model from ${MODEL_LAYER_LABELS[source.model]}`
-  if (!source.tier || !(isTierLayer(source.provider) || isTierLayer(source.model))) return base
+      ? layerLabel(source.provider)
+      : `${layerLabel(source.provider)}; model from ${layerLabel(source.model)}`
+  if (!source.tier || !tierDecided(source)) return base
   return `${base} (${TIER_LABELS[source.tier]}${source.escalated ? ', escalated by the loop' : source.tierFromKind ? ', usual for this kind' : ''})`
 }
 
 /* ------------------------------ recommended ------------------------------ */
 
-/** Most capable model to plan and review, a balanced coder to write, refine and test, a fast one for docs. `custom` is left alone. */
-export const RECOMMENDED_TIERS: Partial<Record<ModelStepKind, ModelTier>> = {
-  plan: 'strong',
-  review: 'strong',
-  generate: 'balanced',
-  refine: 'balanced',
-  test: 'balanced',
-  document: 'fast'
-}
+/** The Balanced preset: most capable to plan and review, balanced to write, refine and test, fast for docs (ADR-0051). */
+export const RECOMMENDED_TIERS: Record<ModelStepKind, ModelTier> = PRESET_TIERS.balanced
 
 export const TIER_LABELS: Record<ModelTier, string> = {
   strong: 'most capable',
@@ -294,17 +276,7 @@ export function tierFit(provider: ProviderLike, tier: ModelTier): TierFit {
   return { model: best!.model, score: 3 - best!.distance }
 }
 
-export interface RecommendedPreset {
-  mapping: KindModels
-  /** The providers the preset uses, in the order the step kinds first use them. */
-  providers: { id: string; name: string }[]
-  /** Kinds the preset wanted to set but could not, because no ready provider is available. */
-  unset: ModelStepKind[]
-  /** One sentence for the confirmation dialog. */
-  message: string
-}
-
-/** The recommended tier mapping (ADR-0037): the same choice as the kind preset, one row per tier. */
+/** The recommended tier mapping (ADR-0037): one row per tier. */
 export interface RecommendedTierPreset {
   mapping: TierModels
   providers: { id: string; name: string }[]
@@ -313,7 +285,7 @@ export interface RecommendedTierPreset {
 }
 
 /** A provider the user could actually run: in the list, enabled and, for keyed APIs, with a key stored (when known). */
-const ready = (p: ProviderLike): boolean => p.added !== false && p.enabled && !(p.kind !== 'cli' && p.requiresKey !== false && p.hasSecret === false)
+export const isReadyProvider = (p: ProviderLike): boolean => p.added !== false && p.enabled && !(p.kind !== 'cli' && p.requiresKey !== false && p.hasSecret === false)
 
 /**
  * The recommended mapping: for every step kind the ready provider with the best-fitting model for its tier. Ties go to the app
@@ -321,7 +293,7 @@ const ready = (p: ProviderLike): boolean => p.added !== false && p.enabled && !(
  * Only providers the user has added and enabled are considered. Never applied by itself: the UI shows it and the user confirms.
  */
 function bestForTier(providers: readonly ProviderLike[], preferredProviderId: string | undefined): (tier: ModelTier) => { provider: ProviderLike; choice: ModelChoice } | undefined {
-  const candidates = providers.filter(ready)
+  const candidates = providers.filter(isReadyProvider)
   const rank = (p: ProviderLike): number => (p.id === preferredProviderId ? 0 : p.kind === 'cli' ? 1 : 2)
   return (tier) => {
     const best = candidates
@@ -331,33 +303,14 @@ function bestForTier(providers: readonly ProviderLike[], preferredProviderId: st
   }
 }
 
-const presetMessage = (used: readonly ProviderLike[], what: 'step kind' | 'tier'): string => {
+const presetMessage = (used: readonly ProviderLike[], what: 'tier'): string => {
   const names = used.map((p) => p.name).join(', ')
-  const tail = what === 'step kind' ? ' Custom steps keep the default.' : ''
+  const tail = ''
   return used.length === 0
     ? 'No provider is ready, so nothing was mapped. Turn one on or add one in Settings → Providers.'
     : used.length === 1
       ? `Uses ${names} for every ${what}.${tail}`
       : `Uses ${names}, the best fit for each ${what}.${tail}`
-}
-
-export function recommendedKindModels(providers: readonly ProviderLike[], preferredProviderId?: string): RecommendedPreset {
-  const best = bestForTier(providers, preferredProviderId)
-  const mapping: KindModels = {}
-  const unset: ModelStepKind[] = []
-  const used: ProviderLike[] = []
-  for (const kind of MODEL_STEP_KINDS) {
-    const tier = RECOMMENDED_TIERS[kind]
-    if (!tier) continue
-    const found = best(tier)
-    if (!found) {
-      unset.push(kind)
-      continue
-    }
-    if (!used.includes(found.provider)) used.push(found.provider)
-    mapping[kind] = found.choice
-  }
-  return { mapping, providers: used.map((p) => ({ id: p.id, name: p.name })), unset, message: presetMessage(used, 'step kind') }
 }
 
 /** The recommended tier mapping: for each tier the ready provider with the best-fitting model, ranked like the kind preset. */
@@ -377,3 +330,6 @@ export function recommendedTierModels(providers: readonly ProviderLike[], prefer
   }
   return { mapping, providers: used.map((p) => ({ id: p.id, name: p.name })), unset, message: presetMessage(used, 'tier') }
 }
+
+/** The first provider a run could use: added, enabled and, for keyed APIs, with a key stored (when known). */
+export const firstReadyProvider = (providers: readonly ProviderLike[]): ProviderLike | undefined => providers.find(isReadyProvider)

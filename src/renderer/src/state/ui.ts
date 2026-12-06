@@ -3,12 +3,10 @@ import { prefKey, readPref } from '@/lib/storageKeys'
 import { hotStore } from './hot'
 
 const SIDEBAR = 'sidebar'
-/** Written by earlier versions as '1' / '0' on every toggle. */
-const LEGACY_SIDEBAR = 'sidebar-collapsed'
 
 function readPreference(): SidebarPreference | undefined {
   try {
-    return parseSidebarPreference(readPref(window.localStorage, SIDEBAR), readPref(window.localStorage, LEGACY_SIDEBAR))
+    return parseSidebarPreference(readPref(window.localStorage, SIDEBAR))
   } catch {
     return undefined
   }
@@ -38,11 +36,8 @@ interface UiState {
   newFactoryOpen: boolean
   importTextOpen: boolean
   projectFlowsOpen: boolean
-  taskFirstOpen: boolean
   /** The project the factory being created goes into (ADR-0046); empty until the first step of "New factory" chose one. */
   newFactoryProjectId: string
-  /** The name and description asked before "Start from a task" (read by its dialog). */
-  newFactoryIdentity: { name: string; description: string }
   /** A factory just created or imported: its first tab shows the short "follow the tabs" note until dismissed. */
   guideFor: string | null
   /** Set by Ctrl/Cmd+Enter; the Task tab consumes it. */
@@ -56,9 +51,7 @@ interface UiState {
   setNewFactoryOpen(open: boolean): void
   setImportTextOpen(open: boolean): void
   setProjectFlowsOpen(open: boolean): void
-  setTaskFirstOpen(open: boolean): void
   setNewFactoryProjectId(id: string): void
-  setNewFactoryIdentity(identity: { name: string; description: string }): void
   setGuideFor(factoryId: string | null): void
   requestRun(factoryId: string): void
   clearRunRequest(): void
@@ -77,9 +70,7 @@ export const useUi = hotStore<UiState>(import.meta.hot, 'ui', (set) => ({
   newFactoryOpen: false,
   importTextOpen: false,
   projectFlowsOpen: false,
-  taskFirstOpen: false,
   newFactoryProjectId: '',
-  newFactoryIdentity: { name: '', description: '' },
   guideFor: null,
   runRequest: null,
   toggleSidebar: () =>
@@ -99,9 +90,7 @@ export const useUi = hotStore<UiState>(import.meta.hot, 'ui', (set) => ({
   setNewFactoryOpen: (newFactoryOpen) => set(newFactoryOpen ? { newFactoryOpen, newFactoryProjectId: '' } : { newFactoryOpen }),
   setImportTextOpen: (importTextOpen) => set({ importTextOpen }),
   setProjectFlowsOpen: (projectFlowsOpen) => set({ projectFlowsOpen }),
-  setTaskFirstOpen: (taskFirstOpen) => set({ taskFirstOpen }),
   setNewFactoryProjectId: (newFactoryProjectId) => set({ newFactoryProjectId }),
-  setNewFactoryIdentity: (newFactoryIdentity) => set({ newFactoryIdentity }),
   requestRun: (factoryId) => set({ runRequest: { factoryId, nonce: Date.now() } }),
   clearRunRequest: () => set({ runRequest: null })
 }))

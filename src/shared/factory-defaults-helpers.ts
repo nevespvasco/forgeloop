@@ -4,7 +4,8 @@
  * Only choices are defaultable. The safety switches (trust, command access, auto-fix, the user's own skills) are not in
  * `FactoryDefaults`, so nothing here can ever switch one on.
  */
-import type { Factory, FactoryDefaults } from './domain'
+import type { Factory, FactoryDefaults, SavedPreset } from './domain'
+import { applyPresetTiers, presetKindTiers, presetName } from './model-presets'
 
 /** The parts of a factory that can be remembered, matching the sections of the Setup page that show a "use as default". */
 export type DefaultsSection = 'model' | 'workspace' | 'budget' | 'skills' | 'files'
@@ -20,7 +21,7 @@ export const DEFAULTS_SECTION_LABEL: Record<DefaultsSection, string> = {
 /** What the factory schema fills in when nothing is chosen: a default only replaces a value that still is this. */
 const BUILT_IN_MAX_BYTES = 60_000
 
-type Choices = Pick<FactoryDefaults, 'providerId' | 'model' | 'modelStrategy' | 'workspace' | 'budget' | 'skills'> & {
+type Choices = Pick<FactoryDefaults, 'providerId' | 'model' | 'modelStrategy' | 'modelPreset' | 'workspace' | 'budget' | 'skills'> & {
   context?: { exclude?: readonly string[]; maxBytes?: number; includeTree?: boolean }
 }
 
@@ -30,7 +31,7 @@ const defined = <T extends object>(value: T): T | undefined => (Object.values(va
 export function sectionValue(section: DefaultsSection, from: Choices): Record<string, unknown> {
   switch (section) {
     case 'model':
-      return { providerId: from.providerId || undefined, model: from.model || undefined, modelStrategy: from.modelStrategy }
+      return { providerId: from.providerId || undefined, model: from.model || undefined, modelStrategy: from.modelStrategy, modelPreset: from.modelPreset }
     case 'workspace': {
       const w = from.workspace
       return { workspace: w && w.mode !== 'folder' ? { mode: w.mode, branchPattern: w.branchPattern || undefined, worktreeRoot: w.worktreeRoot || undefined } : undefined }
@@ -75,11 +76,18 @@ export const hasAnyDefault = (defaults: FactoryDefaults | undefined): boolean =>
 
 /**
  * A new factory with the remembered choices filled in. Whatever the factory already chose (a template's context, a
- * model picked on it) wins: a default only fills what is still unset.
+ * model picked on it) wins: a default only fills what is still unset. The model preset also writes its tier on every
+ * model step that has none, so the steps of a new factory start where the preset says (ADR-0051).
  */
-export function applyFactoryDefaults(factory: Factory, defaults: FactoryDefaults | undefined): Factory {
-  if (!defaults) return factory
+export function applyFactoryDefaults(factory: Factory, defaults: FactoryDefaults | undefined, savedPresets?: readonly SavedPreset[]): Factory {
+  const preset = factory.modelPreset ?? defaults?.modelPreset
+  if (!defaults && !preset) return factory
   const next: Factory = { ...factory }
+  if (preset) {
+    next.modelPreset = preset
+    next.steps = applyPresetTiers(factory.steps, presetKindTiers(preset, savedPresets), presetName(preset, savedPresets), { onlyUntiered: true })
+  }
+  if (!defaults) return next
   if (!factory.providerId && !factory.model) {
     if (defaults.providerId) next.providerId = defaults.providerId
     if (defaults.model) next.model = defaults.model

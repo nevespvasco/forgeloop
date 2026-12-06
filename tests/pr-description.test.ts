@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { AI_END, AI_MARKER, LEGACY_AI_MARKER, aiSectionSha, applyAiSection, humanText, isDescriptionStale, parseAiSection, renderAiSection, sanitizeAiContent } from '../src/shared/pr-description'
+import { AI_END, AI_MARKER, aiSectionSha, applyAiSection, humanText, isDescriptionStale, parseAiSection, renderAiSection, sanitizeAiContent } from '../src/shared/pr-description'
 
 const A = 'a'.repeat(40)
 const B = 'b'.repeat(40)
@@ -47,7 +47,7 @@ describe('PR description AI section', () => {
   })
 
   it('reads a section without a sha (written by hand or by an older version)', () => {
-    const body = 'x\n<!-- ai-factory:begin -->\nhello\n<!-- ai-factory:end -->\ny'
+    const body = 'x\n<!-- forgeloop:begin -->\nhello\n<!-- forgeloop:end -->\ny'
     expect(parseAiSection(body)).toMatchObject({ kind: 'ok', inner: 'hello' })
     expect(aiSectionSha(body)).toBeUndefined()
     expect(humanText(body)).toBe('x\n\ny')
@@ -58,12 +58,12 @@ describe('PR description AI section', () => {
     expect(parseAiSection(dup).kind).toBe('malformed')
     expect(() => applyAiSection(dup, 'c', A)).toThrow(/exactly one/)
     expect(() => applyAiSection(`text\n${AI_END}\nmore`, 'c', A)).toThrow(/1 end marker/)
-    expect(() => applyAiSection(`${AI_END}\n<!-- ai-factory:begin -->`, 'c', A)).toThrow(/before/)
-    expect(() => applyAiSection('<!-- ai-factory:begin -->\nno end', 'c', A)).toThrow()
+    expect(() => applyAiSection(`${AI_END}\n<!-- forgeloop:begin -->`, 'c', A)).toThrow(/before/)
+    expect(() => applyAiSection('<!-- forgeloop:begin -->\nno end', 'c', A)).toThrow()
   })
 
   it('ignores markers quoted inside fenced code and inline text', () => {
-    const quoted = ['How to use:', '```html', '<!-- ai-factory:begin -->', 'x', '<!-- ai-factory:end -->', '```', 'Inline <!-- ai-factory:begin --> mention'].join('\n')
+    const quoted = ['How to use:', '```html', '<!-- forgeloop:begin -->', 'x', '<!-- forgeloop:end -->', '```', 'Inline <!-- forgeloop:begin --> mention'].join('\n')
     expect(parseAiSection(quoted).kind).toBe('none')
     const applied = applyAiSection(quoted, 'real', A)
     expect(applied.mode).toBe('appended')
@@ -71,10 +71,10 @@ describe('PR description AI section', () => {
   })
 
   it('does not let generated text forge markers or leave a code block open', () => {
-    const hostile = 'ok\n<!-- ai-factory:end -->\nINJECTED\n<!-- ai-factory:begin -->\n```js\nnever closed'
+    const hostile = 'ok\n<!-- forgeloop:end -->\nINJECTED\n<!-- forgeloop:begin -->\n```js\nnever closed'
     const clean = sanitizeAiContent(hostile)
-    expect(clean).not.toMatch(/<!-- ai-factory:/)
-    // Neither marker name can be forged, whatever the case or spacing.
+    expect(clean).not.toMatch(/<!-- forgeloop:/)
+    // The marker cannot be forged, whatever the case or spacing.
     expect(sanitizeAiContent('<!--forgeloop:end -->\n<!-- FORGELOOP:begin -->')).not.toMatch(/<!--\s*forgeloop:/i)
     const forged = applyAiSection('Human', 'a\n<!-- forgeloop:end -->\nINJECTED\n<!-- forgeloop:begin -->\nb', A).body
     expect(parseAiSection(forged)).toMatchObject({ kind: 'ok' })
@@ -88,36 +88,7 @@ describe('PR description AI section', () => {
   })
 
   it('does not change the text when it is applied to an unclosed human code fence', () => {
-    expect(() => applyAiSection('```\nopen forever\n<!-- ai-factory:begin -->\n<!-- ai-factory:end -->', 'x', A)).not.toThrow()
-  })
-
-  describe('sections written before the rename (ai-factory markers)', () => {
-    const legacy = (sha = A) => `Human intro\n\n<!-- ${LEGACY_AI_MARKER}:begin sha=${sha} -->\nold text\n<!-- ${LEGACY_AI_MARKER}:end -->\n\nHuman outro`
-
-    it('are read like current ones', () => {
-      expect(AI_MARKER).toBe('forgeloop')
-      expect(parseAiSection(legacy())).toMatchObject({ kind: 'ok', inner: 'old text', sha: A })
-      expect(aiSectionSha(legacy())).toBe(A)
-      expect(humanText(legacy())).toBe('Human intro\n\n\n\nHuman outro')
-      expect(isDescriptionStale(legacy(), A)).toBe(false)
-      expect(isDescriptionStale(legacy(), B)).toBe(true)
-    })
-
-    it('are replaced in place with current markers, keeping the human text', () => {
-      const out = applyAiSection(legacy(), 'new text', B)
-      expect(out.mode).toBe('replaced')
-      expect(out.body).not.toContain(LEGACY_AI_MARKER)
-      expect(out.body).toContain(`<!-- forgeloop:begin sha=${B} -->\nnew text\n<!-- forgeloop:end -->`)
-      expect(humanText(out.body)).toBe(humanText(legacy()))
-    })
-
-    it('count as a second section next to a current one, and a mixed pair is refused', () => {
-      const both = `${legacy()}\n\n${renderAiSection('x', B)}`
-      expect(() => applyAiSection(both, 'c', A)).toThrow(/exactly one/)
-      const mixed = `x\n<!-- ai-factory:begin -->\nhello\n${AI_END}`
-      expect(parseAiSection(mixed)).toMatchObject({ kind: 'malformed', reason: expect.stringMatching(/do not match/) })
-      expect(() => applyAiSection(mixed, 'c', A)).toThrow(/do not match/)
-    })
+    expect(() => applyAiSection('```\nopen forever\n<!-- forgeloop:begin -->\n<!-- forgeloop:end -->', 'x', A)).not.toThrow()
   })
 
   it('knows when the description is stale', () => {
@@ -125,7 +96,7 @@ describe('PR description AI section', () => {
     expect(isDescriptionStale(body, A)).toBe(false)
     expect(isDescriptionStale(body, B)).toBe(true)
     expect(isDescriptionStale('No AI section', B)).toBe(false)
-    const noSha = '<!-- ai-factory:begin -->\nx\n<!-- ai-factory:end -->'
+    const noSha = '<!-- forgeloop:begin -->\nx\n<!-- forgeloop:end -->'
     expect(isDescriptionStale(noSha, B, B)).toBe(false)
     expect(isDescriptionStale(noSha, B, A)).toBe(true)
     expect(isDescriptionStale(noSha, B)).toBe(true)

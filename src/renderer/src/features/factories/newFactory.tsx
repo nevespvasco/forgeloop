@@ -11,7 +11,6 @@ import { Modal } from '@/components/Modal'
 import type { MenuItem } from '@/components/Menu'
 import { errorMessage } from '@/lib/errors'
 import { navigate, type FactoryTab } from '@/lib/router'
-import { createStep } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
 import { useTree } from '@/state/tree'
@@ -19,7 +18,7 @@ import { useUi } from '@/state/ui'
 import { ChooseProjectStep } from './ChooseProjectStep'
 import { askFactoryIdentity, type FactoryIdentity } from '@/state/identity'
 import { IdentityDialog } from './IdentityDialog'
-import { TaskFirstDialog } from './TaskFirstDialog'
+import './factories.css'
 
 export function blankFactory(identity: Partial<FactoryIdentity> = {}): Factory {
   const now = Date.now()
@@ -29,7 +28,8 @@ export function blankFactory(identity: Partial<FactoryIdentity> = {}): Factory {
     description: identity.description ?? '',
     inputHint: 'Describe the task…',
     context: { include: [], exclude: [], maxBytes: 60_000, includeTree: true },
-    steps: [createStep('custom')],
+    // A new factory starts empty: the steps come from "Set up with AI" or are added by hand.
+    steps: [],
     createdAt: now,
     updatedAt: now,
     pinned: false
@@ -45,14 +45,13 @@ export function openFactory(factory: Factory, tab: FactoryTab = 'task'): void {
 
 /** An imported factory is named and described by the user now (the file's own name is the suggestion), like any new one. */
 async function nameImported(imported: Factory): Promise<Factory> {
-  const identity = await askFactoryIdentity({ name: imported.name, description: imported.description })
+  const identity = await askFactoryIdentity({ name: imported.name, description: imported.description }, { projectId: imported.projectId, excludeId: imported.id })
   if (!identity || (identity.name === imported.name && identity.description === imported.description)) return imported
   return api.factories.save({ ...imported, ...identity })
 }
 
 export interface NewFactoryActions {
-  fromTask(): Promise<void>
-  blank(): Promise<void>
+  start(): Promise<void>
   fromTemplate(): Promise<void>
   fromFile(): Promise<void>
   fromText(): void
@@ -63,25 +62,17 @@ export function useNewFactoryActions(): NewFactoryActions {
   const setImportTextOpen = useUi((s) => s.setImportTextOpen)
   const setNewFactoryOpen = useUi((s) => s.setNewFactoryOpen)
   const setProjectFlowsOpen = useUi((s) => s.setProjectFlowsOpen)
-  const setTaskFirstOpen = useUi((s) => s.setTaskFirstOpen)
   return {
-    fromTask: async () => {
+    start: async () => {
       setNewFactoryOpen(false)
-      const identity = await askFactoryIdentity()
-      if (!identity) return
-      useUi.getState().setNewFactoryIdentity(identity)
-      setTaskFirstOpen(true)
-    },
-    blank: async () => {
-      setNewFactoryOpen(false)
-      const identity = await askFactoryIdentity()
+      const projectId = useUi.getState().newFactoryProjectId
+      const identity = await askFactoryIdentity({}, { projectId })
       if (!identity) return
       try {
-        const projectId = useUi.getState().newFactoryProjectId
         // The project decides the folder, the files and where a run works, so those defaults are left out.
         const defaults = useCatalog.getState().settings.data?.factoryDefaults
         const base = { ...blankFactory(identity), projectId }
-        openFactory(await api.factories.save(applyFactoryDefaults(base, defaults ? { ...defaults, context: undefined, workspace: undefined } : undefined)))
+        openFactory(await api.factories.save(applyFactoryDefaults(base, defaults ? { ...defaults, context: undefined, workspace: undefined } : undefined, useCatalog.getState().settings.data?.savedPresets)))
       } catch (error) {
         toast.error('Could not create factory', errorMessage(error))
       }
@@ -117,12 +108,11 @@ export function useNewFactoryActions(): NewFactoryActions {
 
 export function newFactoryMenuItems(actions: NewFactoryActions): MenuItem[] {
   return [
-    { id: 'task', label: 'Start from a task…', icon: 'sparkles', onSelect: () => void actions.fromTask() },
-    { id: 'blank', label: 'Set it up yourself', icon: 'plus', onSelect: () => void actions.blank() },
+    { id: 'new', label: 'Start a new factory', icon: 'plus', onSelect: () => void actions.start() },
     { id: 'template', label: 'From template…', icon: 'grid', separated: true, onSelect: () => void actions.fromTemplate() },
-    { id: 'file', label: 'Import from file…', icon: 'upload', separated: true, onSelect: () => void actions.fromFile() },
-    { id: 'text', label: 'Import from pasted JSON…', icon: 'braces', onSelect: actions.fromText },
-    { id: 'project', label: 'Import from project folder…', icon: 'folder', onSelect: actions.fromProject }
+    { id: 'file', label: 'Import file…', icon: 'upload', separated: true, onSelect: () => void actions.fromFile() },
+    { id: 'text', label: 'Paste JSON…', icon: 'braces', onSelect: actions.fromText },
+    { id: 'project', label: 'From project folder…', icon: 'folder', onSelect: actions.fromProject }
   ]
 }
 
@@ -161,7 +151,7 @@ function ImportTextDialog() {
       open={open}
       onClose={close}
       title="Import factory"
-      description="Paste the JSON of an exported factory. Provider keys and project paths are never part of an export."
+      description="Paste an exported factory. Exports never hold keys or paths."
       size="lg"
       initialFocus={textRef}
       footer={
@@ -197,13 +187,14 @@ function ImportTextDialog() {
   )
 }
 
-const HINTS: Record<string, string> = {
-  task: 'Describe the task: a model proposes the setup and you review it',
-  blank: 'Configure each part yourself, then write the task at the end',
-  template: 'A ready-made factory: you only write the task',
-  file: 'Open a factory exported from Forgeloop',
-  text: 'Paste the JSON of an exported factory',
-  project: 'Pick a project folder and choose from the factories committed in .factory/flows'
+/** Building one from nothing is the single lead choice; the rest start from something that exists. */
+const LEAD = 'new'
+const SHORT: Record<string, { label: string; hint?: string }> = {
+  new: { label: 'Start a new factory', hint: 'Name it, then describe the task' },
+  template: { label: 'Template' },
+  file: { label: 'File' },
+  text: { label: 'Pasted JSON' },
+  project: { label: 'Project folder' }
 }
 
 function NewFactoryDialog() {
@@ -220,25 +211,38 @@ function NewFactoryDialog() {
     <Modal
       open={open}
       onClose={close}
-      title={project ? 'New factory' : 'Which project?'}
-      description={project ? undefined : 'Every factory belongs to a project. Choose one, or start a new one from a folder.'}
-      size="sm"
+      title={project ? 'New factory' : 'Choose a project'}
+      description={project ? undefined : 'A factory stays in the project you pick.'}
+      size={project ? 'md' : 'sm'}
     >
       {project ? (
-        <div className="stack">
-          <p className="muted">
-            In project <strong>{project.name}</strong>. <button type="button" className="link-button" onClick={() => setProjectId('')}>Choose another</button>
-          </p>
-          <ul className="choice-list">
-            {items.map((item) => (
-              <li key={item.id}>
-                <button type="button" className="choice" onClick={item.onSelect}>
-                  <span className="choice__title">{item.label}</span>
-                  <span className="choice__hint">{HINTS[item.id]}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+        <div className="new-factory">
+          <button type="button" className="new-factory__project" onClick={() => setProjectId('')} title={`${project.path}. Choose another project`}>
+            <Icon name="folder" size={14} />
+            <span className="truncate">{project.name}</span>
+            <span className="new-factory__change">Change</span>
+          </button>
+          {items.filter((item) => item.id === LEAD).map((item) => (
+            <button key={item.id} type="button" className="new-factory__tile new-factory__tile--lead new-factory__tile--wide" onClick={item.onSelect} data-autofocus="">
+              <span className="new-factory__icon" aria-hidden="true">{item.icon ? <Icon name={item.icon} size={16} /> : null}</span>
+              <span className="new-factory__go" aria-hidden="true"><Icon name="arrowRightSmall" size={14} /></span>
+              <span className="new-factory__title">{SHORT[item.id]?.label ?? item.label}</span>
+              <span className="new-factory__hint">{SHORT[item.id]?.hint}</span>
+            </button>
+          ))}
+          <div className="new-factory__more">
+            <h3 className="new-factory__label" id="new-factory-from">Or start from</h3>
+            <ul className="new-factory__secondary" aria-labelledby="new-factory-from">
+              {items.filter((item) => item.id !== LEAD).map((item) => (
+                <li key={item.id}>
+                  <button type="button" className="new-factory__option" onClick={item.onSelect} title={item.label}>
+                    {item.icon ? <Icon name={item.icon} size={14} /> : null}
+                    <span>{SHORT[item.id]?.label ?? item.label}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
       ) : (
         <ChooseProjectStep onPick={(p) => setProjectId(p.id)} />
@@ -299,7 +303,7 @@ function ProjectFlowsDialog() {
       open={open}
       onClose={close}
       title="Import from a project folder"
-      description="Looks for factory files in .factory/flows. They start untrusted: commands ask for approval and schedules are off."
+      description="Finds factories in .factory/flows. Commands ask first; schedules start off."
       size="lg"
       footer={<Button onClick={close}>Close</Button>}
     >
@@ -342,7 +346,6 @@ export function NewFactoryHost() {
       <NewFactoryDialog />
       <ImportTextDialog />
       <ProjectFlowsDialog />
-      <TaskFirstDialog />
       <IdentityDialog />
     </>
   )

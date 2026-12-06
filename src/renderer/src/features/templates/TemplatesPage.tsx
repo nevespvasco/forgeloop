@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Factory, FactoryTemplate, Step } from '@shared/domain'
+import type { Factory, FactoryTemplate } from '@shared/domain'
 import { SKILL_SOURCE_LABEL, suggestSkills } from '@shared/skills-helpers'
 import { projectTemplatesFirst, projectsForTemplate } from '@shared/project-helpers'
 import { api } from '@/api'
@@ -8,6 +8,7 @@ import { Menu } from '@/components/Menu'
 import { Field, Select } from '@/components/Fields'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
+import { SearchInput } from '@/components/SearchInput'
 import { SkeletonCards } from '@/components/Skeleton'
 import { openFactory } from '@/features/factories/newFactory'
 import { askFactoryIdentity } from '@/state/identity'
@@ -15,6 +16,7 @@ import { useSkillListing } from '@/features/skills/useSkillListing'
 import { navigate } from '@/lib/router'
 import { errorMessage } from '@/lib/errors'
 import { pluralize } from '@/lib/format'
+import { filterByWords } from '@/lib/listFilter'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
 import { countAllSteps } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
@@ -23,22 +25,15 @@ import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 import { CATEGORY_LABEL, CATEGORY_ORDER } from './categories'
 import { TemplateDetailsDialog } from './TemplateDetailsDialog'
+import { templateSkillHints, withSkills, type TemplateSkillHint } from '@/lib/templateSkills'
 import './templates.css'
-
-function withSkill(steps: Step[], ids: readonly string[], skill: string): Step[] {
-  return steps.map((s) => ({
-    ...s,
-    ...(ids.includes(s.id) ? { skills: [skill] } : {}),
-    ...(s.steps ? { steps: withSkill(s.steps, ids, skill) } : {})
-  }))
-}
 
 /**
  * "Use a skill if one is available": nothing is chosen until the user ticks the box, and the match is shown
  * (and can be changed or cleared) before anything is created. Project skills are not visible yet because the
  * factory has no project folder; they can be added per step afterwards.
  */
-function SkillHint({ hint, selected, onSelect }: { hint: NonNullable<FactoryTemplate['skillHint']>; selected: string | undefined; onSelect(name: string | undefined): void }) {
+function SkillHint({ hint, group, selected, onSelect }: { hint: TemplateSkillHint; group: string; selected: string | undefined; onSelect(name: string | undefined): void }) {
   const { listing, loading, error, reload } = useSkillListing({})
   const matches = listing ? suggestSkills(listing.skills, hint.keywords, 4) : []
   useEffect(() => {
@@ -62,7 +57,7 @@ function SkillHint({ hint, selected, onSelect }: { hint: NonNullable<FactoryTemp
           <legend className="field__label">Skill for the {hint.stepIds.length === 1 ? 'step' : 'steps'} that use it</legend>
           {matches.map((m) => (
             <label key={`${m.source}:${m.name}`} className="skill-row__main">
-              <input type="radio" name={`hint-${hint.stepIds.join('-')}`} checked={selected === m.name} onChange={() => onSelect(m.name)} />
+              <input type="radio" name={`hint-${group}-${hint.stepIds.join('-')}`} checked={selected === m.name} onChange={() => onSelect(m.name)} />
               <span className="skill-row__text">
                 <span className="skill-row__name">{m.name} <span className="muted">· {SKILL_SOURCE_LABEL[m.source]}{m.trusted ? '' : ' · needs review before it is used'}</span></span>
                 <span className="skill-row__desc">{m.description}</span>
@@ -70,7 +65,7 @@ function SkillHint({ hint, selected, onSelect }: { hint: NonNullable<FactoryTemp
             </label>
           ))}
           <label className="skill-row__main">
-            <input type="radio" name={`hint-${hint.stepIds.join('-')}`} checked={selected === undefined} onChange={() => onSelect(undefined)} />
+            <input type="radio" name={`hint-${group}-${hint.stepIds.join('-')}`} checked={selected === undefined} onChange={() => onSelect(undefined)} />
             <span className="skill-row__text"><span className="skill-row__name">None</span></span>
           </label>
         </fieldset>
@@ -85,20 +80,20 @@ function TemplateCard({ template, projectId, onChanged }: { template: FactoryTem
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState(false)
   const [wantSkill, setWantSkill] = useState(false)
-  const [skill, setSkill] = useState<string>()
-  const hint = template.skillHint
+  const [chosen, setChosen] = useState<Record<number, string | undefined>>({})
+  const hints = templateSkillHints(template)
   const use = async (): Promise<void> => {
     setBusy(true)
     try {
       // The name and description are asked now, when the factory is created (ADR-0046).
-      const identity = await askFactoryIdentity({ name: template.name, description: template.description })
+      const identity = await askFactoryIdentity({ name: template.name, description: template.description }, { projectId })
       if (!identity) {
         setBusy(false)
         return
       }
       let factory: Factory = await api.factories.createFromTemplate(template.id, identity.name, projectId)
       if (identity.description !== factory.description) factory = await api.factories.save({ ...factory, description: identity.description })
-      if (hint && wantSkill && skill) factory = await api.factories.save({ ...factory, steps: withSkill(factory.steps, hint.stepIds, skill) })
+      if (wantSkill && Object.values(chosen).some(Boolean)) factory = await api.factories.save({ ...factory, steps: withSkills(factory.steps, hints, chosen) })
       toast.success('Factory created', factory.name)
       // The project settles the folder, so the next thing to do is write the task.
       openFactory(factory, 'task')
@@ -176,13 +171,20 @@ function TemplateCard({ template, projectId, onChanged }: { template: FactoryTem
       <ol className="template-card__outline">
         {template.outline.map((line) => <li key={line}>{line}</li>)}
       </ol>
-      {hint ? (
+      {hints.length > 0 ? (
         <div className="template-card__skill">
           <label className="skill-row__main">
             <input type="checkbox" checked={wantSkill} onChange={(e) => setWantSkill(e.target.checked)} />
-            <span className="skill-row__text"><span className="skill-row__name">{hint.label}</span></span>
+            <span className="skill-row__text"><span className="skill-row__name">{hints.length === 1 ? hints[0]?.label : 'Use skills if they are available'}</span></span>
           </label>
-          {wantSkill ? <SkillHint hint={hint} selected={skill} onSelect={setSkill} /> : null}
+          {wantSkill
+            ? hints.map((hint, i) => (
+                <div key={i}>
+                  {hints.length > 1 ? <p className="field__label">{hint.label}</p> : null}
+                  <SkillHint hint={hint} group={`${template.id}-${i}`} selected={chosen[i]} onSelect={(name) => setChosen((c) => ({ ...c, [i]: name }))} />
+                </div>
+              ))
+            : null}
         </div>
       ) : null}
       <div className="template-card__footer">
@@ -209,7 +211,10 @@ export function TemplatesPage() {
   })
   const project = projects.find((p) => p.id === projectId)
   // With a project chosen, its templates come first (in its own order) and are not repeated below.
-  const ordered = projectTemplatesFirst(data ?? [], project)
+  const [query, setQuery] = useState('')
+  const filtering = query.trim() !== ''
+  const visible = useMemo(() => filterByWords(data ?? [], query, (t) => `${t.name} ${t.description ?? ''}`), [data, query])
+  const ordered = projectTemplatesFirst(visible, project)
   const forProject = project ? ordered.filter((t) => project.templateIds.includes(t.id)) : []
   const rest = ordered.filter((t) => !forProject.includes(t))
   const mine = rest.filter((t) => t.custom)
@@ -242,7 +247,16 @@ export function TemplatesPage() {
           <EmptyState icon="grid" title="No templates available" description="Build a factory from scratch instead." />
         ) : (
           <>
-            {project ? (
+            <div className="toolbar">
+              <SearchInput aria-label="Search templates" placeholder="Search templates" value={query} onChange={setQuery} hotkey data-search-input />
+              <span className="muted" aria-live="polite">{filtering ? `${visible.length} of ${pluralize(data.length, 'template')}` : pluralize(data.length, 'template')}</span>
+            </div>
+            {filtering && visible.length === 0 ? (
+              <EmptyState compact icon="search" title="No matching templates" description={`Nothing matches “${query.trim()}”.`}>
+                <Button onClick={() => setQuery('')}>Clear search</Button>
+              </EmptyState>
+            ) : null}
+            {project && !(filtering && forProject.length === 0) ? (
               <section className="template-group" aria-labelledby="tpl-project">
                 <h2 id="tpl-project" className="section-title">For {project.name}</h2>
                 {forProject.length === 0 ? (
@@ -254,6 +268,7 @@ export function TemplatesPage() {
                 )}
               </section>
             ) : null}
+            {filtering && mine.length === 0 ? null : (
             <section className="template-group" aria-labelledby="tpl-mine">
               <h2 id="tpl-mine" className="section-title">Your templates</h2>
               {mine.length === 0 ? (
@@ -264,6 +279,7 @@ export function TemplatesPage() {
                 <ul className="card-grid">{mine.map((t) => <TemplateCard key={t.id} template={t} projectId={projectId} onChanged={reload} />)}</ul>
               )}
             </section>
+            )}
             {CATEGORY_ORDER.map((category) => {
               const items = shipped.filter((t) => t.category === category)
               if (items.length === 0) return null

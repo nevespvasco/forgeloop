@@ -1,5 +1,6 @@
 import { useId, useState, type ReactNode } from 'react'
 import { Button, IconButton } from '@/components/Button'
+import { CHIP_LIMIT } from '@/lib/listFilter'
 import { splitPatterns } from '@/lib/patterns'
 
 interface Props {
@@ -19,13 +20,18 @@ interface Props {
 export function PatternList({ label, patterns, placeholder, onChange, decorate, emptyHint, multi }: Props) {
   const [draft, setDraft] = useState('')
   const [note, setNote] = useState<string>()
+  const [expanded, setExpanded] = useState(false)
   const labelId = useId()
 
   /** Commas and new lines separate patterns, so a pasted list becomes one entry each. */
   const add = (): void => {
     const entered = multi ? splitPatterns(draft) : draft.trim() ? [draft.trim()] : []
     const fresh = entered.filter((p) => !patterns.includes(p))
-    if (fresh.length > 0) onChange([...patterns, ...fresh])
+    if (fresh.length > 0) {
+      onChange([...patterns, ...fresh])
+      // What was just added is never hidden behind “Show all”.
+      setExpanded(true)
+    }
     setNote(entered.length > 0 && fresh.length === 0 ? (entered.length === 1 ? 'Already in the list.' : 'All of those are already in the list.') : undefined)
     setDraft('')
   }
@@ -35,7 +41,7 @@ export function PatternList({ label, patterns, placeholder, onChange, decorate, 
       <span className="field__label" id={labelId}>{label}</span>
       {patterns.length > 0 ? (
         <ul className="pattern-list__items" aria-labelledby={labelId}>
-          {patterns.map((pattern) => (
+          {(expanded ? patterns : patterns.slice(0, CHIP_LIMIT)).map((pattern) => (
             <li key={pattern} className="pattern-list__item">
               <code className="truncate">{pattern}</code>
               {decorate?.(pattern)}
@@ -46,6 +52,11 @@ export function PatternList({ label, patterns, placeholder, onChange, decorate, 
       ) : (
         <p className="field__hint">{emptyHint ?? 'None yet.'}</p>
       )}
+      {patterns.length > CHIP_LIMIT ? (
+        <button type="button" className="link-button pattern-list__more" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+          {expanded ? 'Show fewer' : `Show all ${patterns.length}`}
+        </button>
+      ) : null}
       <div className="row">
         <input
           className="input input--mono"
