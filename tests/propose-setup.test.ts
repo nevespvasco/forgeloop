@@ -112,3 +112,50 @@ describe('what the planner asks of the model', () => {
     for (const step of p.steps) expect(step.system).toMatch(/instead of guessing/)
   })
 })
+
+describe('every field of a proposed step', () => {
+  const steps = (extra: Record<string, unknown>[]) =>
+    extra.map((e, i) => ({ title: `Step ${i + 1}`, kind: 'custom', prompt: 'do it', tier: 'balanced', ...e }))
+
+  it('keeps skills that exist, once each, per step, and drops the rest', () => {
+    const p = parseSetupProposal({ steps: steps([{ skills: ['review', 'nope', 3, 'review'] }, { skills: ['docs'] }, {}]) }, ['review', 'docs'])
+    expect(p.steps.map((s) => s.skills)).toEqual([['review'], ['docs'], undefined])
+  })
+
+  it('sets remember only when it is literally true', () => {
+    const p = parseSetupProposal({ steps: steps([{ remember: true }, { remember: 'yes' }, { remember: false }]) }, [])
+    expect(p.steps.map((s) => s.remember)).toEqual([true, false, false])
+  })
+
+  it('points a condition at the id of an earlier step by its ref', () => {
+    const p = parseSetupProposal(
+      { steps: steps([{ ref: 'review' }, { when: { ref: 'review', op: 'contains', value: 'issues' } }, { when: { ref: 'previous', op: 'not-contains', value: 'ok' } }]) },
+      []
+    )
+    expect(p.steps[1]?.when).toEqual({ source: p.steps[0]?.id, op: 'contains', value: 'issues' })
+    expect(p.steps[2]?.when).toEqual({ source: 'previous', op: 'not-contains', value: 'ok' })
+  })
+
+  it('drops a condition that cannot run', () => {
+    const p = parseSetupProposal(
+      {
+        steps: steps([
+          { when: { ref: 'previous', value: 'x' } }, // nothing before the first step
+          { ref: 'b', when: { ref: 'later', value: 'x' } }, // a step that comes later
+          { ref: 'later', when: { ref: 'ghost', value: 'x' } }, // an unknown ref
+          { when: { value: '   ' } }, // empty value
+          { when: { value: 'x'.repeat(201) } }, // too long
+          { when: { op: 'matches', value: '(a+)+$' } }, // catastrophic backtracking
+          { when: { op: 'matches', value: '(' } }, // not a regex
+          { when: { op: 'matches', value: 'fail(ed)?' } } // fine
+        ])
+      },
+      []
+    )
+    expect(p.steps.map((s) => s.when?.value)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined, undefined, 'fail(ed)?'])
+  })
+
+  it('asks the model for every field and a tier on every step', () => {
+    for (const word of ['"ref"', '"skills"', '"remember"', '"when"', 'Give EVERY step a "tier"']) expect(SETUP_SYSTEM).toContain(word)
+  })
+})

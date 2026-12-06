@@ -46,12 +46,37 @@ export interface SetupChange {
   skills?: string[]
 }
 
+/**
+ * A condition only works when its source ran earlier. After the user unticks steps, or the proposed ones land after others, a
+ * `when` that points at a step that is not before it (or `previous` on the very first step) is dropped instead of skipping forever.
+ */
+function pruneConditions(before: readonly Step[], added: readonly Step[]): Step[] {
+  const seen = new Set<string>()
+  const collect = (steps: readonly Step[]): void => {
+    for (const s of steps) {
+      seen.add(s.id)
+      if (s.steps) collect(s.steps)
+    }
+  }
+  collect(before)
+  let count = before.length
+  return added.map((step) => {
+    const { when, ...rest } = step
+    const ok = !when || (when.source === 'previous' ? count > 0 : seen.has(when.source))
+    seen.add(step.id)
+    count++
+    return ok ? step : rest
+  })
+}
+
 /** Applies the chosen parts of a proposed setup to a factory; pure, so the Task tab and the Steps tab share it. */
 export function applySetupChange<F extends Factory>(f: F, change: SetupChange): F {
+  const replace = change.steps?.mode === 'replace'
+  const steps = change.steps ? pruneConditions(replace ? [] : f.steps, change.steps.steps) : undefined
   return {
     ...f,
     ...(change.modelStrategy ? { modelStrategy: change.modelStrategy } : {}),
     ...(change.skills ? { skills: change.skills } : {}),
-    ...(change.steps ? { steps: change.steps.mode === 'replace' ? change.steps.steps : [...f.steps, ...change.steps.steps] } : {})
+    ...(steps ? { steps: replace ? steps : [...f.steps, ...steps] } : {})
   }
 }

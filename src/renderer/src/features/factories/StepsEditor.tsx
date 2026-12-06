@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { PresetTiersContext } from '@/features/models/PresetTiers'
 import type { Step, StepKind } from '@shared/domain'
 import { Menu, type MenuItem } from '@/components/Menu'
 import { containsStep, createStep, duplicateStep, isContainer, KIND_META, KIND_TONE, LEAF_KINDS, moveItem } from '@/lib/steps'
@@ -79,8 +80,9 @@ export function StepList({ steps, onChange, rootSteps, nested, projectPath }: Li
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus?.nonce])
 
+  const withPreset = useContext(PresetTiersContext)
   const add = (kind: StepKind): void => {
-    const step = createStep(kind)
+    const step = withPreset(createStep(kind))
     justAdded.current = step.id
     toggle(step.id, true)
     onChange([...steps, step])

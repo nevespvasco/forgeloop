@@ -1,6 +1,7 @@
 import { DEFAULT_ASK_COMMANDS, FactoryExportSchema, FactorySchema, SCHEMA_VERSION, WORKFLOW_FORMAT, newId, type Factory, type FactoryExport } from '@shared/domain'
 import { stripSecretDefaults } from '@shared/context-defaults'
-import { cleanKindModels, cleanTierModels } from '@shared/model-strategy'
+import { cleanTierModels } from '@shared/model-strategy'
+import { isBuiltInPreset } from '@shared/model-presets'
 import { AppError } from './errors'
 
 /** Serialize a factory for sharing. Project paths are machine-specific and removed; secrets never live here. */
@@ -10,6 +11,8 @@ export function exportFactory(factory: Factory): string {
     context: { ...factory.context, projectPath: undefined },
     // The saved project lives on this machine only (ADR-0043).
     projectId: undefined,
+    // A preset the user saved lives in this machine's Settings (ADR-0051); only the built-in ones travel.
+    modelPreset: isBuiltInPreset(factory.modelPreset) ? factory.modelPreset : undefined,
     ...(factory.workspace ? { workspace: { ...factory.workspace, worktreeRoot: undefined } } : {}),
     pinned: false,
     // Archiving is this machine's own tidy-up, so a shared factory is never archived (ADR-0044).
@@ -82,10 +85,9 @@ export function stripAfterOpenAutoFix<T extends { pullRequest?: { afterOpen?: { 
 
 function rekey(factory: Factory, options: ImportOptions): Factory {
   const known = options.knownProviderIds
-  // A kind or tier mapping that names a provider this machine does not have is dropped whole (its model belongs to that provider).
+  // A tier row that names a provider this machine does not have is dropped whole (its model belongs to that provider).
   const knownOnly = <M extends Partial<Record<string, { providerId?: string }>>>(mapping: M | undefined): M | undefined =>
     mapping && known ? (Object.fromEntries(Object.entries(mapping).filter(([, choice]) => !choice?.providerId || known.has(choice.providerId))) as M) : mapping
-  const kindModels = cleanKindModels(knownOnly(factory.kindModels))
   const tierModels = cleanTierModels(knownOnly(factory.tierModels))
   const now = Date.now()
   const providerUnknown = !!factory.providerId && !!known && !known.has(factory.providerId)
@@ -97,6 +99,7 @@ function rekey(factory: Factory, options: ImportOptions): Factory {
     pinned: false,
     archivedAt: undefined,
     projectId: undefined,
+    modelPreset: isBuiltInPreset(factory.modelPreset) ? factory.modelPreset : undefined,
     providerId: providerUnknown ? undefined : factory.providerId,
     model: providerUnknown ? undefined : factory.model,
     // A file someone else wrote must not let credential files into the prompt; the user can switch those on here.
@@ -107,7 +110,6 @@ function rekey(factory: Factory, options: ImportOptions): Factory {
     },
     ...(factory.workspace ? { workspace: { ...factory.workspace, worktreeRoot: undefined } } : {}),
     steps: stripAfterOpenAutoFix(scrubStepProviders(factory.steps, known)),
-    kindModels,
     tierModels,
     // An imported file is untrusted: its commands must ask first and it must never start running by itself.
     trustCommands: false,

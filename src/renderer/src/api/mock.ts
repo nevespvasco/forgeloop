@@ -1,6 +1,6 @@
 import type { BulkRunResult, FactoryApi } from '@shared/api'
 import { DEFAULT_ASK_COMMANDS, SCHEMA_VERSION, WORKFLOW_FORMAT, isFactoryNameTaken, newId, priceFor, uniqueFactoryName } from '@shared/domain-helpers'
-import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type Project, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type KindModels, type ModelChoice, type ModelTier, type TierModels, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
+import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type Project, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type ModelChoice, type ModelTier, type ProviderTierModels, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
 import { contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { workItemKey } from '@shared/work'
 import { applyFactoryDefaults } from '@shared/factory-defaults-helpers'
@@ -189,8 +189,7 @@ export function createMockApi(): FactoryApi {
     projectFiles: treeFiles,
     fileExists: (file) => appliedFiles.has(file) || treeFiles().includes(file),
     providers: () => [...providers.values()],
-    appKindModels: () => settings.kindModels,
-    appTierModels: () => settings.tierModels,
+    appProviderTierModels: () => settings.providerTierModels,
     price: (id, model) => priceFor(id ? providers.get(id)?.pricing : undefined, model),
     followChecks: async (ref, autoFix, factoryId) => {
       const ci = settings.integrations.github.ci
@@ -470,15 +469,15 @@ export function createMockApi(): FactoryApi {
   /* Daily limits: the same pure functions core uses (`@shared/spend`), over the mock's own runs. */
   const fullRuns = (summaries: { id: string }[]): Run[] => summaries.map((r) => engine.get(r.id)).filter((r): r is Run => r !== null)
   const mockToday = (): SpendReport => spendReport({ runs: fullRuns(engine.summaries()), providers: [...providers.values()], settings })
-  const mockProviderIds = (factory: Factory, override: ModelChoice, kindModels: KindModels | undefined, tierModels: TierModels | undefined): string[] => {
+  const mockProviderIds = (factory: Factory, override: ModelChoice, providerTierModels: ProviderTierModels | undefined): string[] => {
     const all = [...providers.values()]
-    const planned = plannedProviders({ factory, override, appKindModels: kindModels, appTierModels: tierModels, defaultProviderId: settings.defaultProviderId, providers: all })
+    const planned = plannedProviders({ factory, override, providerTierModels, defaultProviderId: settings.defaultProviderId, providers: all })
     // `auto`: the mock's "first ready provider" is the first enabled one, as in the mock engine.
     const first = planned.auto ? all.find((p) => p.enabled)?.id : undefined
     return first ? [...new Set([...planned.providerIds, first])] : planned.providerIds
   }
-  const assertDailyLimits = (factory: Factory, override: ModelChoice, kindModels: KindModels | undefined, tierModels: TierModels | undefined): void => {
-    const { blocking } = checkDailyLimits(mockToday(), { providerIds: mockProviderIds(factory, override, kindModels, tierModels) })
+  const assertDailyLimits = (factory: Factory, override: ModelChoice, providerTierModels: ProviderTierModels | undefined): void => {
+    const { blocking } = checkDailyLimits(mockToday(), { providerIds: mockProviderIds(factory, override, providerTierModels) })
     if (blocking.length > 0) throw new Error(blocking.map((b) => b.message).join(' '))
   }
   const mockForecast = (factoryId: string, override: ModelChoice): SpendForecast => {
@@ -489,7 +488,7 @@ export function createMockApi(): FactoryApi {
     const succeeded = mine.filter((r) => r.status === 'succeeded')
     const estimate = estimateNextRun(fullRuns((succeeded.length > 0 ? succeeded : mine).slice(0, ESTIMATE_SAMPLE)), [...providers.values()])
     const report = mockToday()
-    const providerIds = mockProviderIds(factory, override, settings.kindModels, settings.tierModels)
+    const providerIds = mockProviderIds(factory, override, settings.providerTierModels)
     return { report, estimate, providerIds, check: checkDailyLimits(report, { providerIds, estimate }) }
   }
 
@@ -597,12 +596,12 @@ export function createMockApi(): FactoryApi {
           steps: reidentify(template.steps),
           ...(template.skills ? { skills: [...template.skills] } : {}),
           ...(template.modelStrategy ? { modelStrategy: template.modelStrategy } : {}),
-          ...(template.kindModels ? { kindModels: clone(template.kindModels) } : {}),
+          ...(template.modelPreset ? { modelPreset: template.modelPreset } : {}),
           ...(template.tierModels ? { tierModels: clone(template.tierModels) } : {}),
           createdAt: now,
           updatedAt: now,
           pinned: false
-        }, defaults)
+        }, defaults, settings.savedPresets)
         return latency(store(made))
       },
       exportToFile: async (id) => {
@@ -777,7 +776,7 @@ export function createMockApi(): FactoryApi {
           context,
           ...(shape.skills ? { skills: [...shape.skills] } : {}),
           ...(shape.modelStrategy ? { modelStrategy: shape.modelStrategy } : {}),
-          ...(shape.kindModels ? { kindModels: clone(shape.kindModels) } : {}),
+          ...(shape.modelPreset ? { modelPreset: shape.modelPreset } : {}),
           ...(shape.tierModels ? { tierModels: clone(shape.tierModels) } : {}),
           ...extra
         })
@@ -856,7 +855,7 @@ export function createMockApi(): FactoryApi {
         if (requestId !== undefined && !/^[\w.:#/@-]{1,100}$/.test(requestId)) throw new Error('The request id may only contain letters, digits and . _ : # / @ - (max 100 characters).')
         const earlier = requestId ? engine.summaries().find((r) => r.requestId === requestId) : undefined
         if (earlier) return latency({ runId: earlier.id }, 60)
-        assertDailyLimits(factory, { providerId, model }, settings.kindModels, settings.tierModels)
+        assertDailyLimits(factory, { providerId, model }, settings.providerTierModels)
         let resolved: WorkOrigin | undefined
         if (origin) {
           const ref = WorkItemRefSchema.parse(origin)
@@ -898,18 +897,18 @@ export function createMockApi(): FactoryApi {
         const run = engine.get(runId)
         if (!run) return Promise.reject(new Error('Run not found'))
         try {
-          assertDailyLimits(run.factory, {}, run.kindModels, run.tierModels)
+          assertDailyLimits(run.factory, {}, run.providerTierModels)
         } catch (error) {
           return Promise.reject(error)
         }
         // The old run's branch or worktree is not reused: start again from the folder the user chose.
         const factory = run.workspace ? { ...run.factory, context: { ...run.factory.context, projectPath: run.workspace.sourcePath } } : run.factory
-        return latency({ runId: engine.start(factory, run.input, { trigger: 'rerun', kindModels: run.kindModels ?? null, tierModels: run.tierModels ?? null, ...(run.origin ? { origin: run.origin } : {}) }) }, 150)
+        return latency({ runId: engine.start(factory, run.input, { trigger: 'rerun', providerTierModels: run.providerTierModels ?? null, ...(run.origin ? { origin: run.origin } : {}) }) }, 150)
       },
       resume: (runId) => {
         try {
           const run = engine.get(runId)
-          if (run) assertDailyLimits(run.factory, {}, run.kindModels, run.tierModels)
+          if (run) assertDailyLimits(run.factory, {}, run.providerTierModels)
           return latency({ runId: engine.resume(runId) }, 150)
         } catch (error) {
           return Promise.reject(error)
@@ -974,11 +973,23 @@ export function createMockApi(): FactoryApi {
         const listing = await api.skills.list({})
         const words = task.toLowerCase()
         const skills = listing.skills.filter((s) => words.includes(s.name.toLowerCase().split(/[-_ ]/)[0] ?? '')).map((s) => s.name).slice(0, 2)
+        // Every field a step can carry, so the dialog shows them all: skills per step, a remembered plan, a condition on an earlier
+        // step, and one step without a tier (the dialog fills it from the factory's preset).
+        const impl = steps.find((s) => s.kind === 'generate')
+        const detailed = steps.map((s, i) => {
+          const { tier: _tier, tierReason: _reason, ...untiered } = s
+          return {
+            ...(i === steps.length - 1 ? untiered : s),
+            ...(skills.length > 0 && s.kind !== 'document' && s.kind !== 'loop' ? { skills: [skills[0]!] } : {}),
+            ...(s.kind === 'plan' ? { remember: true } : {}),
+            ...(s.kind === 'test' && impl ? { when: { source: impl.id, op: 'not-contains' as const, value: 'no changes' } } : {})
+          }
+        })
         return {
           name: first.length > 0 ? first.slice(0, 60) : undefined,
           description: first.length > 0 ? `Works on: ${first.slice(0, 120)}` : undefined,
           modelStrategy: task.trim().length > 120 ? 'by-kind' : 'single',
-          steps,
+          steps: detailed,
           skills
         }
       },

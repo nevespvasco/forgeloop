@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { Factory } from '@shared/domain'
 import { MODEL_TIERS, type ModelTier } from '@shared/domain-helpers'
+import { firstReadyProvider } from '@shared/model-strategy'
 import { Select } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -9,7 +10,7 @@ import { KIND_META } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import './models.css'
 
-type FactoryModels = Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy' | 'kindModels'> & Partial<Pick<Factory, 'tierModels'>>
+type FactoryModels = Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy'> & Partial<Pick<Factory, 'tierModels'>>
 
 interface Props {
   factory: FactoryModels
@@ -26,8 +27,8 @@ export function StepModelTable({ factory, labelledBy, onTierChange }: Props) {
     () =>
       stepModelPlan({
         factory,
-        appKindModels: settings.data?.kindModels,
-        appTierModels: settings.data?.tierModels,
+        providerTierModels: settings.data?.providerTierModels,
+        autoProviderId: firstReadyProvider(providers.data)?.id,
         defaultProviderId: settings.data?.defaultProviderId,
         providers: providers.data
       }),

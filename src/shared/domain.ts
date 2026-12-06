@@ -17,6 +17,8 @@ import {
   DEFAULT_ASK_COMMANDS,
   MAX_COMMAND_PATTERNS,
   MAX_ESCALATE_AFTER,
+  MAX_PRESET_NAME_CHARS,
+  MAX_SAVED_PRESETS,
   MAX_TIER_REASON_CHARS,
   MODEL_STEP_KINDS,
   MODEL_TIERS,
@@ -170,18 +172,40 @@ export const ModelChoiceSchema = z.object({
 })
 export type ModelChoice = z.infer<typeof ModelChoiceSchema>
 
-/** Model strategy: which provider / model each kind of model step uses. Kinds left out use the default. */
-export const KindModelsSchema = z.partialRecord(ModelStepKindSchema, ModelChoiceSchema)
-export type KindModels = z.infer<typeof KindModelsSchema>
-
 /** How hard a model step is (ADR-0037). */
 export const ModelTierSchema = z.enum(MODEL_TIERS)
 
-/** Provider / model per difficulty tier. Applies to steps that carry a `tier`, above the kind mappings. */
+/** A factory's provider / model per difficulty tier: its overrides, above the provider's own tier table. */
 export const TierModelsSchema = z.partialRecord(ModelTierSchema, ModelChoiceSchema)
 export type TierModels = z.infer<typeof TierModelsSchema>
 
-/** `single`: every step uses the factory (or app) default unless it overrides. `by-kind`: kind mappings apply. Unset = `by-kind`. */
+/** One provider's model per tier (e.g. Claude: strong = opus, balanced = sonnet, fast = haiku). Model names only. */
+export const ProviderTierTableSchema = z.partialRecord(ModelTierSchema, z.string().trim().min(1).max(200))
+export type ProviderTierTable = z.infer<typeof ProviderTierTableSchema>
+
+/** Every provider's tier table, by provider id (Settings → Models). At most 50 providers. */
+export const ProviderTierModelsSchema = z
+  .record(z.string().regex(/^[\w.:-]+$/).max(200), ProviderTierTableSchema)
+  .refine((record) => Object.keys(record).length <= 50, 'Too many providers')
+export type ProviderTierModels = z.infer<typeof ProviderTierModelsSchema>
+
+/** A built-in preset id (`economy`, `balanced`, `quality`) or the id of a preset the user saved (ADR-0051). */
+export const ModelPresetIdSchema = z.string().regex(/^[\w-]+$/).max(60)
+
+/** A named preset the user saved in Settings: the tier each kind of model step gets, and optionally the provider it was made for. */
+export const SavedPresetSchema = z.object({
+  id: z.string().regex(/^[\w-]+$/).max(60),
+  name: z.string().trim().min(1).max(MAX_PRESET_NAME_CHARS),
+  kindTiers: z.partialRecord(ModelStepKindSchema, ModelTierSchema),
+  providerId: z.string().min(1).max(200).optional(),
+  createdAt: z.number()
+})
+export type SavedPreset = z.infer<typeof SavedPresetSchema>
+
+/**
+ * `single`: every step uses the factory (or app) default unless it overrides. `by-kind` (the stored name is kept): each step's
+ * difficulty tier picks the model, through the provider's tier table. Unset = `by-kind`.
+ */
 export const ModelStrategySchema = z.enum(['single', 'by-kind'])
 export type ModelStrategy = z.infer<typeof ModelStrategySchema>
 
@@ -495,9 +519,9 @@ export const FactorySchema = z.object({
   model: z.string().optional(),
   /** Whether step kinds pick their own provider / model (see `resolveStepModel`). Unset behaves as `by-kind`. */
   modelStrategy: ModelStrategySchema.optional(),
-  /** This factory's provider / model per step kind; wins over the app's mapping in Settings. */
-  kindModels: KindModelsSchema.optional(),
-  /** This factory's provider / model per difficulty tier; wins over the app's tier mapping (ADR-0037). */
+  /** The preset the steps' tiers were last set from (ADR-0051). Unset = `balanced`. A saved preset's id never leaves this machine in an export. */
+  modelPreset: ModelPresetIdSchema.optional(),
+  /** This factory's provider / model per difficulty tier; wins over the provider's tier table in Settings (ADR-0037). */
   tierModels: TierModelsSchema.optional(),
   context: ContextConfigSchema.default({
     include: [],
@@ -563,7 +587,7 @@ export const CustomTemplateSchema = z.object({
   skills: z.array(SkillNameSchema).max(MAX_SKILLS_PER_STEP).optional(),
   /** How the factory picks models: the strategy and the per-kind and per-tier choices it was made with (ADR-0045). */
   modelStrategy: ModelStrategySchema.optional(),
-  kindModels: KindModelsSchema.optional(),
+  modelPreset: ModelPresetIdSchema.optional(),
   tierModels: TierModelsSchema.optional(),
   /** Set when this template stands in for a shipped one the user edited: the shipped id. "Restore original" deletes it. */
   replaces: z.string().regex(/^[\w-]+$/).optional(),
@@ -595,7 +619,7 @@ export interface FactoryTemplate {
   context?: Partial<ContextConfig>
   /** Model choices and skills the template carries (templates the user saved or edited; shipped ones leave them open). */
   modelStrategy?: ModelStrategy
-  kindModels?: KindModels
+  modelPreset?: string
   tierModels?: TierModels
   skills?: string[]
   /** For a template of yours that stands in for a shipped one: the shipped template's id. */
@@ -627,18 +651,18 @@ export type StepRunStatus =
   | 'cancelled'
 
 /** Where a step's provider / model came from. Most specific first. */
-export type ModelLayer = 'step' | 'run' | 'factory-tier' | 'app-tier' | 'factory-kind' | 'app-kind' | 'factory' | 'app' | 'auto'
+export type ModelLayer = 'step' | 'run' | 'factory-tier' | 'factory' | 'app' | 'auto'
 
 export interface ModelSourceInfo {
   /** The layer that picked the provider. */
   provider: ModelLayer
   /** The layer that picked the model, or `provider-default` when the provider's own default applies. */
-  model: ModelLayer | 'provider-default'
+  model: ModelLayer | 'provider-tier' | 'tier-suggested' | 'provider-default'
   /** The difficulty tier the step resolved with, when it had one (its own, or `strong` from escalation). */
   tier?: ModelTier
   /** The tier came from a loop escalating, not from the step. */
   escalated?: boolean
-  /** The step had no tier: the tier its kind usually needs was used, because no kind mapping covered it. */
+  /** The step had no tier of its own: the tier its kind usually needs was used. */
   tierFromKind?: boolean
   /** Mappings that were skipped (provider missing or disabled) or did not apply, in words. */
   notes?: string[]
@@ -823,12 +847,10 @@ export interface Run {
   /** Caller-chosen idempotency key: starting twice with the same key returns the first run. */
   requestId?: string
   /**
-   * The app-level model strategy (Settings) frozen when the run started, so a resume or re-run resolves models the same
-   * way. The factory's own mapping is in the frozen `factory`. Absent = no app mapping.
+   * The providers' tier tables (Settings) frozen when the run started, so a resume or re-run resolves models the same
+   * way. The factory's own overrides are in the frozen `factory`. Absent = none.
    */
-  kindModels?: KindModels
-  /** The app-level tier mapping (Settings) frozen when the run started, like `kindModels`. Absent = none. */
-  tierModels?: TierModels
+  providerTierModels?: ProviderTierModels
   /** Set when the user archived this run: it stays in History, marked, and is hidden from the default list (ADR-0044). */
   archivedAt?: number
 }
@@ -1094,6 +1116,7 @@ export const FactoryDefaultsSchema = z.object({
   providerId: z.string().max(200).optional(),
   model: z.string().max(200).optional(),
   modelStrategy: ModelStrategySchema.optional(),
+  modelPreset: ModelPresetIdSchema.optional(),
   workspace: WorkspaceConfigSchema.optional(),
   budget: BudgetSchema.optional(),
   skills: z.array(SkillNameSchema).max(MAX_SKILLS_PER_STEP).optional(),
@@ -1111,10 +1134,10 @@ export const SettingsSchema = z.object({
   theme: z.enum(['dark', 'light', 'system']).default('dark'),
   /** Provider used when a factory has none. */
   defaultProviderId: z.string().optional(),
-  /** App-wide model strategy: provider / model per step kind. Applies to every factory whose strategy is not `single`. */
-  kindModels: KindModelsSchema.optional(),
-  /** App-wide provider / model per difficulty tier, for steps that carry a tier (ADR-0037). */
-  tierModels: TierModelsSchema.optional(),
+  /** Each provider's model per difficulty tier (ADR-0051). Applies to every factory whose strategy is not `single`. */
+  providerTierModels: ProviderTierModelsSchema.optional().catch(undefined),
+  /** Presets the user saved to reuse in other factories (ADR-0051). Never exported. */
+  savedPresets: z.array(SavedPresetSchema).max(MAX_SAVED_PRESETS).optional().catch(undefined),
   /** Max characters of memory injected into prompts. */
   memoryBudgetChars: z.number().int().min(0).max(100_000).default(8_000),
   /** Runs kept in history (oldest pruned). 0 = unlimited. */

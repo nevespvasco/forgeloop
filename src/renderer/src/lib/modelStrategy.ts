@@ -1,6 +1,6 @@
 import type { TierSuggestion } from '@shared/api'
-import type { Factory, KindModels, ModelStepKind, ProviderView, Step, TierModels } from '@shared/domain'
-import { MODEL_STEP_KINDS, MODEL_TIERS, type ModelTier } from '@shared/domain-helpers'
+import type { Factory, ModelStepKind, ProviderTierModels, ProviderView, Step } from '@shared/domain'
+import { MODEL_TIERS, type ModelTier } from '@shared/domain-helpers'
 import {
   explainModelSource,
   isModelStepKind,
@@ -9,10 +9,8 @@ import {
   resolveStepModel,
   TIER_LABELS,
   type ModelResolution,
-  type RecommendedPreset,
   type RecommendedTierPreset
 } from '@shared/model-strategy'
-import { KIND_META } from './steps'
 
 export interface StepModelRow {
   id: string
@@ -37,9 +35,9 @@ export interface StepModelRow {
 }
 
 interface PlanInput {
-  factory: Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy' | 'kindModels'> & Partial<Pick<Factory, 'tierModels'>>
-  appKindModels: KindModels | undefined
-  appTierModels?: TierModels | undefined
+  factory: Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy'> & Partial<Pick<Factory, 'tierModels'>>
+  providerTierModels?: ProviderTierModels | undefined
+  autoProviderId?: string | undefined
   defaultProviderId: string | undefined
   providers: readonly ProviderView[]
 }
@@ -62,7 +60,7 @@ function describeResolution(resolution: ModelResolution, providers: readonly Pro
 }
 
 /** What every model step of a factory will use and why: the same resolver the engine runs. */
-export function stepModelPlan({ factory, appKindModels, appTierModels, defaultProviderId, providers }: PlanInput): StepModelRow[] {
+export function stepModelPlan({ factory, providerTierModels, autoProviderId, defaultProviderId, providers }: PlanInput): StepModelRow[] {
   const rows: StepModelRow[] = []
   const visit = (steps: readonly Step[], parent?: Step): void => {
     for (const step of steps) {
@@ -72,7 +70,7 @@ export function stepModelPlan({ factory, appKindModels, appTierModels, defaultPr
       }
       if (!isModelStepKind(step.kind)) continue
       const resolve = (escalate: boolean): ModelResolution =>
-        resolveStepModel({ step, ...(escalate ? { escalate } : {}), factory, appKindModels, appTierModels, defaultProviderId, providers })
+        resolveStepModel({ step, ...(escalate ? { escalate } : {}), factory, providerTierModels, ...(autoProviderId ? { autoProviderId } : {}), defaultProviderId, providers })
       const resolution = resolve(false)
       const { label, problem } = describeResolution(resolution, providers)
       let escalation: StepModelRow['escalation']
@@ -159,22 +157,4 @@ export function describeTierPreset(preset: RecommendedTierPreset, providers: rea
     return choice ? `• ${tierOptionLabel(tier)}: ${name} · ${choice.model ?? 'default'}` : `• ${tierOptionLabel(tier)}: left unset (no enabled provider for it)`
   })
   return `${preset.message}\n\n${lines.join('\n')}\n\nThis replaces the current tier mapping. You can change any row afterwards.`
-}
-
-/** The text of the confirmation shown before applying the recommended preset. */
-export function describePreset(preset: RecommendedPreset, providers: readonly ProviderView[]): string {
-  const lines = MODEL_STEP_KINDS.filter((kind) => RECOMMENDED_TIERS[kind]).map((kind) => {
-    const choice = preset.mapping[kind]
-    const tier = RECOMMENDED_TIERS[kind]
-    const name = providers.find((p) => p.id === choice?.providerId)?.name ?? choice?.providerId
-    return choice
-      ? `• ${KIND_META[kind].label}: ${name} · ${choice.model ?? 'default'} (${tier ? TIER_LABELS[tier] : ''})`
-      : `• ${KIND_META[kind].label}: left unset (no enabled provider for it)`
-  })
-  return `${preset.message}\n\n${lines.join('\n')}\n\nThis replaces the current mapping for these kinds. You can change any row afterwards.`
-}
-
-/** The preset merged over the current mapping: kinds the preset sets are replaced, the others (and `custom`) are kept. */
-export function mergePreset(current: KindModels | undefined, preset: RecommendedPreset): KindModels {
-  return { ...(current ?? {}), ...preset.mapping }
 }

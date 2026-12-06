@@ -12,7 +12,7 @@ import './models.css'
 interface Props {
   value: TierModels | undefined
   onChange(next: TierModels | undefined): void
-  /** What an unset row falls back to, e.g. "Kind mapping". */
+  /** What an unset row falls back to, e.g. "Provider’s model for the tier". */
   inheritLabel: string
   /** Heading id the rows are labelled by. */
   labelledBy: string
@@ -43,7 +43,7 @@ export function TierModelsEditor({ value, onChange, inheritLabel, labelledBy }: 
   }
 
   const clearAll = async (): Promise<void> => {
-    const ok = await confirm({ title: 'Clear the tier mapping?', message: 'Steps with a tier go back to the kind mapping.', confirmLabel: 'Clear', danger: true })
+    const ok = await confirm({ title: 'Clear the tier mapping?', message: 'Steps go back to the provider’s model for their tier.', confirmLabel: 'Clear', danger: true })
     if (ok) onChange(undefined)
   }
 
