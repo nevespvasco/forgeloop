@@ -13,25 +13,6 @@
 .step-card--open {
   border-color: var(--border-strong);
 }
-/* The kind's colour: a thin edge and the icon tile (ADR-0050). Nothing else on the card is tinted. */
-.step-card::before {
-  content: '';
-  position: absolute;
-  top: var(--space-3);
-  bottom: var(--space-3);
-  left: 0;
-  width: 3px;
-  background: var(--kind);
-  border-radius: 0 3px 3px 0;
-  opacity: 0.85;
-  transition: opacity var(--dur) var(--ease);
-}
-.step-card--open::before {
-  opacity: 1;
-}
-.step-card--disabled::before {
-  opacity: 0.25;
-}
 .step-card--disabled .step-card__title,
 .step-card--disabled .step-card__summary,
 .step-card--disabled .step-card__glyph {

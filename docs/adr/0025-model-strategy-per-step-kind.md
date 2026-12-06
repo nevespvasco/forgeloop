@@ -1,6 +1,6 @@
 # ADR-0025: Model strategy: provider and model per step kind, one resolver, a recommended preset
 
-* Status: Accepted
+* Status: Accepted. The per-kind mapping and the resolver order are superseded by [ADR-0051](0051-model-presets-and-provider-tier-tables.md)
 * Date: 2026-12-03
 
 ## Context

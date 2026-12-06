@@ -1,3 +1,4 @@
+import { isBuiltInPreset } from '@shared/model-presets'
 import { lstat, readdir, realpath } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { FactoryExportSchema, SCHEMA_VERSION, WORKFLOW_FORMAT, type Factory } from '@shared/domain'
@@ -30,6 +31,8 @@ export function stableFlowJson(factory: Factory): string {
     context: { ...factory.context, projectPath: undefined },
     commandAccess: undefined,
     unattendedCommandAccess: undefined,
+    // A saved preset lives in this machine's Settings (ADR-0051); only the built-in ones are committed.
+    modelPreset: isBuiltInPreset(factory.modelPreset) ? factory.modelPreset : undefined,
     pinned: false,
     createdAt: 0,
     updatedAt: 0

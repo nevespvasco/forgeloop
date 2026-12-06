@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { Factory } from '@shared/domain'
+import type { Factory, Step } from '@shared/domain'
+import { applyPresetTiers, presetKindTiers, presetName } from '@shared/model-presets'
 import { Button } from '@/components/Button'
 import { Field, NumberField, Segmented, Switch } from '@/components/Fields'
 import { InfoTip } from '@/components/InfoTip'
@@ -8,6 +9,8 @@ import { applySetupChange } from '@/lib/factoryFlow'
 import { formatBytes, pluralize } from '@/lib/format'
 import { countCommandSteps, countDeviceSteps, countLeafSteps, createStep, moveWithin } from '@/lib/steps'
 import { ModelStrategyCard } from '@/features/models/ModelStrategyCard'
+import { PresetTiersContext } from '@/features/models/PresetTiers'
+import { useCatalog } from '@/state/catalog'
 import { SkillScopeContext } from '@/features/skills/SkillScope'
 import { ProposeSetupDialog } from './ProposeSetupDialog'
 import { FlowGraph } from './FlowGraph'
@@ -49,6 +52,10 @@ type View = 'steps' | 'flow'
 export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
   const { factory, update } = draft
   const [breakdownOpen, setBreakdownOpen] = useState(false)
+  const savedPresets = useCatalog((s) => s.settings.data?.savedPresets)
+  // A new step starts with the tier its factory's preset gives its kind, so it never silently falls back to "Auto".
+  const presetSteps = (f: Factory, step: Step): Step[] =>
+    f.modelPreset ? applyPresetTiers([step], presetKindTiers(f.modelPreset, savedPresets), presetName(f.modelPreset, savedPresets), { onlyUntiered: true }) : [step]
   const [view, setView] = useState<View>('steps')
   const [focus, setFocus] = useState<StepFocus | null>(null)
 
@@ -94,19 +101,21 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
           steps={factory.steps}
           onSelect={selectFromFlow}
           onMove={(parentId, from, to) => update((f) => ({ ...f, steps: moveWithin(f.steps, parentId, from, to) }))}
-          onAdd={(kind) => update((f) => ({ ...f, steps: [...f.steps, createStep(kind)] }))}
+          onAdd={(kind) => update((f) => ({ ...f, steps: [...f.steps, ...presetSteps(f, createStep(kind))] }))}
         />
       ) : (
         <StepFocusContext.Provider value={focus}>
           <SkillScopeContext.Provider
             value={{ projectPath: factory.context.projectPath, factorySkills: factory.skills ?? [], allowUserSkills: factory.allowUserSkills === true }}
           >
-            <StepList
-              steps={factory.steps}
-              rootSteps={factory.steps}
-              projectPath={factory.context.projectPath}
-              onChange={(next) => update((f) => ({ ...f, steps: next }))}
-            />
+            <PresetTiersContext.Provider value={(step) => presetSteps(factory, step)[0] ?? step}>
+              <StepList
+                steps={factory.steps}
+                rootSteps={factory.steps}
+                projectPath={factory.context.projectPath}
+                onChange={(next) => update((f) => ({ ...f, steps: next }))}
+              />
+            </PresetTiersContext.Provider>
           </SkillScopeContext.Provider>
         </StepFocusContext.Provider>
       )}
