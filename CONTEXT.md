@@ -41,9 +41,10 @@ running steps in isolated git worktrees, Windows.
 | **Provider** | A configured AI backend: `anthropic-api`, `openai-compatible` (OpenAI, Ollama, LM Studio…), `cli` (Claude/Codex/Gemini CLI or any command) or `acp` (any agent that speaks the Agent Client Protocol). |
 | **Editor run** | A run started by an ACP client talking to Forgeloop as an agent (`forgeloop-acp`); trigger `acp`, attended, with its gates shown to the editor (ADR-0057). |
 | **Preset** | A shipped provider configuration; editable, not deletable. |
-| **Provider resolution** | step → run override → factory kind mapping → Settings kind mapping → factory default → settings default → first usable provider (`resolveStepModel`). |
-| **Model strategy** | Which provider / model each model step kind uses: `kindModels` in Settings and per factory, and the factory's `modelStrategy` (`single` or `by-kind`). Frozen on each run. |
-| **Recommended preset** | A suggested model strategy (plan + review → most capable, generate + refine + test → balanced, document → fast) built from enabled providers and applied only after the user confirms. |
+| **Provider resolution** | step → run override → factory tier row → factory provider → Settings default → first usable provider; the model comes from the same layers, then the provider's tier table (`resolveStepModel`, ADR-0051). |
+| **Model strategy** | Which model each step uses: the factory's `modelStrategy` (`single`, or tiers apply), its preset, and each provider's tier table in Settings. Frozen on each run. |
+| **Preset** (model) | Economy, Balanced, Quality or a saved one: it sets each step's tier by kind and names no model. Stored as `factory.modelPreset`; "Custom" is what the steps look like after a hand edit. |
+| **Tier table** | A provider's model for each tier (`providerTierModels` in Settings). |
 | **Secret** | A provider API key, encrypted per provider; the UI only ever sees `hasSecret`. |
 | **Context (`{{files}}`)** | The project tree plus selected files, rendered under a byte budget; the inspector shows exactly what the model gets. |
 | **Memory** | Notes (global or per factory) injected as `{{memory}}` within a character budget; steps may save their output. |

@@ -120,7 +120,7 @@ project uses it, and can still change anything for itself without changing the p
 
 **3. Create a factory:** *New factory*, choose the project, then **Start a new factory**. Give it a name (and, if you like, a
 description; names are unique within a project and can be changed later from the pencil next to the title). You land on the
-**Task** tab with no steps: write the task, then either press **Set up with AI** (a model drafts steps, a model strategy and
+**Task** tab with no steps: write the task, then either press **Set up with AI** (a model drafts steps with their tier, skills, memory and conditions, a model strategy and
 skills, and you tick what to keep) or add steps yourself on the **Steps** tab. Or start from a **template** (any of them can be
 edited first, then updated or saved as a copy), a file, pasted JSON or a project folder, and write only the task.
 
@@ -154,8 +154,8 @@ Stage cards across the top show each step: done, running or waiting for you. Cli
 | **Pull request step** | Commits the run's changes, pushes the branch and opens a pull request. Always asks first. Can follow the new pull request's checks and propose a fix when they fail (chosen per factory). |
 | **Workspace** | Where a run works: the project folder, a new branch, or a new git worktree. |
 | **Condition** | Skip a step unless an earlier output contains (or matches) some text. |
-| **Model strategy** | Which model each step uses: by its difficulty tier when it has one, else by its kind (plan, generate, review…). |
-| **Tier** | How hard a step is: most capable, balanced, or fast and cheap. The planner suggests one per step; three rows in Settings → Models turn tiers into models. |
+| **Model strategy** | Pick a preset (Economy, Balanced, Quality, or one you saved) or one model for every step. A preset sets how demanding each step is; Settings → Models says which model that means for each provider. Advanced shows and changes it per step. |
+| **Tier** | How hard a step is: most capable, balanced, or fast and cheap. The planner suggests one per step; each provider's three rows in Settings → Models turn tiers into models. |
 | **Escalation** | A loop can switch its later passes to the most capable tier when the first passes did not settle it. |
 | **Run** | One execution, saved with prompts, outputs, cost and audit log. |
 | **Memory** | Notes shared across steps and runs. |

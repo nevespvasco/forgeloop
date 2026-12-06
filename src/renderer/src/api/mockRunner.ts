@@ -1,7 +1,7 @@
 import type { ApprovalDecision } from '@shared/api'
 import type { UsedSkill } from '@shared/skills'
 import { costOf, describeDeviceStep, describeDeviceTest, describeTarget, deviceActionsOf, deviceConfigIssues, estimateTokens, formatUsd, newId } from '@shared/domain-helpers'
-import type { Artifact, Condition, DeviceUse, Factory, KindModels, TierModels, Price, PrRef, PullRequestPlan, Run, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, RunWorkspace, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
+import type { Artifact, Condition, DeviceUse, Factory, ProviderTierModels, Price, PrRef, PullRequestPlan, Run, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, RunWorkspace, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
 import { resolveStepModel, type ProviderLike } from '@shared/model-strategy'
 import { branchNameFor, itemLabel, splitTitleAndBody } from '@shared/workspace-helpers'
 import { describeCondition } from '../lib/condition'
@@ -63,9 +63,8 @@ export interface StartOverrides {
   /** Resume: the branch or worktree the earlier run worked in, reused instead of making a new one. */
   workspace?: RunWorkspace
   /** Re-run / resume: the app mapping frozen on the earlier run (`null` = it had none). Unset = take the current Settings. */
-  kindModels?: KindModels | null
   /** Re-run / resume: the app tier mapping frozen on the earlier run (`null` = it had none). Unset = take the current Settings. */
-  tierModels?: TierModels | null
+  providerTierModels?: ProviderTierModels | null
   /** Seeding: skip delays, auto-approve gates and use synthetic timestamps. */
   fast?: { startedAt: number }
 }
@@ -78,9 +77,8 @@ export interface EngineDeps {
   /** Providers as the resolver sees them (the same pure `resolveStepModel` the real engine uses). */
   providers(): ProviderLike[]
   /** Settings → model strategy, frozen on each new run. */
-  appKindModels(): KindModels | undefined
   /** Settings → tier mapping, frozen on each new run. */
-  appTierModels(): TierModels | undefined
+  appProviderTierModels(): ProviderTierModels | undefined
   /** Price per million tokens for a provider/model, if the provider has pricing. */
   price(id: string | undefined, model: string | undefined): Price | undefined
   memoryText(factoryId: string): string
@@ -251,10 +249,8 @@ export class MockRunEngine {
       run.workspace = createdWorkspace
     }
     if (run.workspace) run.factory.context.projectPath = run.workspace.path
-    const kindModels = overrides.kindModels === undefined ? this.deps.appKindModels() : (overrides.kindModels ?? undefined)
-    if (kindModels && Object.keys(kindModels).length) run.kindModels = structuredClone(kindModels)
-    const tierModels = overrides.tierModels === undefined ? this.deps.appTierModels() : (overrides.tierModels ?? undefined)
-    if (tierModels && Object.keys(tierModels).length) run.tierModels = structuredClone(tierModels)
+    const providerTierModels = overrides.providerTierModels === undefined ? this.deps.appProviderTierModels() : (overrides.providerTierModels ?? undefined)
+    if (providerTierModels && Object.keys(providerTierModels).length) run.providerTierModels = structuredClone(providerTierModels)
     const live: LiveRun = { run, events: [], seq: 0, cancelled: false, fast: fast !== undefined, clock, pending: new Map() }
     this.runs.set(run.id, live)
     this.emit(live, { type: 'run.started', run: structuredClone(run) })
@@ -273,8 +269,7 @@ export class MockRunEngine {
       trigger: 'resume',
       resumedFrom: runId,
       ...(source.run.origin ? { origin: source.run.origin } : {}),
-      kindModels: source.run.kindModels ?? null,
-      tierModels: source.run.tierModels ?? null,
+      providerTierModels: source.run.providerTierModels ?? null,
       ...(source.run.workspace ? { workspace: source.run.workspace } : {}),
       prior: structuredClone(source.run.stepRuns.filter((s) => s.status === 'succeeded'))
     })
@@ -556,8 +551,7 @@ export class MockRunEngine {
       ...(context.escalate ? { escalate: true } : {}),
       override: { providerId: context.overrides.providerId, model: context.overrides.model },
       factory: live.run.factory,
-      appKindModels: live.run.kindModels,
-      appTierModels: live.run.tierModels,
+      providerTierModels: live.run.providerTierModels,
       defaultProviderId: this.deps.defaultProviderId(),
       providers
     })

@@ -15,9 +15,8 @@ import {
   type DeviceTarget,
   type DeviceUse,
   type Factory,
-  type KindModels,
   type ModelTier,
-  type TierModels,
+  type ProviderTierModels,
   type MobileTarget,
   type ModelSourceInfo,
   type Price,
@@ -33,6 +32,7 @@ import {
 } from '@shared/domain'
 import type { ApprovalDecision } from '@shared/api'
 import { deviceStepNeedsProject, describeDeviceStep, describeTarget } from '@shared/domain-helpers'
+import { conditionRegexProblem } from '@shared/condition-helpers'
 import { renderTemplate } from '@shared/template'
 import { splitTitleAndBody } from '@shared/workspace-helpers'
 import type { ResolvedSkill, SkillSource } from '@shared/skills'
@@ -80,14 +80,12 @@ export interface ModelSelector {
   kind?: Step['kind']
   /** Run-level override. */
   override?: { providerId?: string; model?: string }
-  /** The app-level mapping frozen on the run; `null` = the run has none. */
-  kindModels?: KindModels | null
   /** The step's difficulty tier (ADR-0037). */
   tier?: ModelTier
   /** The step runs in a loop pass that escalates to the `strong` tier. */
   escalate?: boolean
-  /** The app-level tier mapping frozen on the run; `null` = the run has none. */
-  tierModels?: TierModels | null
+  /** The providers' tier tables frozen on the run; `null` = the run has none. */
+  providerTierModels?: ProviderTierModels | null
 }
 
 export type EngineEvent =
@@ -229,21 +227,13 @@ function formatBudgetPair(spent: number, max: number): [string, string] {
 
 /* ------------------------------ conditions ------------------------------- */
 
-const MAX_REGEX_SOURCE = 500
 const MAX_REGEX_HAYSTACK = 200_000
-/** A quantified group that itself contains a quantifier, e.g. `(a+)+`: the classic catastrophic-backtracking shape. */
-const NESTED_QUANTIFIER = /\((?:[^()\\]|\\.)*[+*](?:\?)?\)(?:[+*]|\{\d*,?\d*\})/
 
 /** Compile a user-supplied pattern defensively (best effort; JS has no regex timeout). */
 function compileCondition(source: string): RegExp {
-  if (source.length > MAX_REGEX_SOURCE) throw new Stop('failed', `Condition regex is too long (max ${MAX_REGEX_SOURCE} characters).`)
-  if (NESTED_QUANTIFIER.test(source))
-    throw new Stop('failed', `Condition regex "${source}" has nested repetition and could hang the app. Simplify it.`)
-  try {
-    return new RegExp(source, 'i')
-  } catch (error) {
-    throw new Stop('failed', `Condition regex "${source}" is invalid: ${errorMessage(error)}`)
-  }
+  const problem = conditionRegexProblem(source)
+  if (problem) throw new Stop('failed', problem)
+  return new RegExp(source, 'i')
 }
 
 const clip = (s: string, n = 80) => (s.length > n ? `${s.slice(0, n)}…` : s)
@@ -620,8 +610,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
               ...(step.tier ? { tier: step.tier } : {}),
               ...(ctx.escalate ? { escalate: true } : {}),
               ...(options.override ? { override: options.override } : {}),
-              kindModels: run.kindModels ?? null,
-              tierModels: run.tierModels ?? null
+              providerTierModels: run.providerTierModels ?? null
             },
             factory
           )
@@ -1390,7 +1379,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
 export function createRun(
   factory: Factory,
   input: string,
-  extra: { trigger?: RunTrigger; resumedFrom?: string; origin?: WorkOrigin; requestId?: string; kindModels?: KindModels; tierModels?: TierModels; autonomy?: AutonomyPolicy } = {}
+  extra: { trigger?: RunTrigger; resumedFrom?: string; origin?: WorkOrigin; requestId?: string; providerTierModels?: ProviderTierModels; autonomy?: AutonomyPolicy } = {}
 ): Run {
   return {
     id: newId('run'),
@@ -1406,8 +1395,7 @@ export function createRun(
     ...(extra.resumedFrom ? { resumedFrom: extra.resumedFrom } : {}),
     ...(extra.origin ? { origin: extra.origin } : {}),
     ...(extra.requestId ? { requestId: extra.requestId } : {}),
-    ...(extra.kindModels && Object.keys(extra.kindModels).length ? { kindModels: structuredClone(extra.kindModels) } : {}),
-    ...(extra.tierModels && Object.keys(extra.tierModels).length ? { tierModels: structuredClone(extra.tierModels) } : {}),
+    ...(extra.providerTierModels && Object.keys(extra.providerTierModels).length ? { providerTierModels: structuredClone(extra.providerTierModels) } : {}),
     // A run under `supervised` stores nothing, so it is byte-for-byte what it was before policies (ADR-0052).
     ...(extra.autonomy && detectPreset(extra.autonomy) !== 'supervised' ? { autonomy: structuredClone(extra.autonomy) } : {})
   }

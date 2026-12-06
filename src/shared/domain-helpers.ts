@@ -27,6 +27,13 @@ export const MAX_TIER_REASON_CHARS = 300
 /** Highest `escalateAfter` on a loop (a loop runs at most 10 passes). */
 export const MAX_ESCALATE_AFTER = 9
 
+/** The model presets every install has (ADR-0051). A preset gives each kind of model step a tier. */
+export const BUILT_IN_PRESETS = ['economy', 'balanced', 'quality'] as const
+export type BuiltInPreset = (typeof BUILT_IN_PRESETS)[number]
+/** Most presets a user can save, and the longest name one can have. */
+export const MAX_SAVED_PRESETS = 20
+export const MAX_PRESET_NAME_CHARS = 40
+
 /** The `format` tag written into workflow exports and project flow files. */
 export const WORKFLOW_FORMAT = 'forgeloop.workflow'
 

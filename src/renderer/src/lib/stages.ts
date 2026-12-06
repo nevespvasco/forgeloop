@@ -56,7 +56,7 @@ function shortLabel(providerName: string | undefined, model: string | undefined)
  * The model a step that has not started would use, by the same resolver the engine runs, against the run's frozen
  * factory and app mapping. Undefined when nothing is chosen yet (the first ready provider is picked at run time).
  */
-export function expectedModel(step: Step, run: Pick<Run, 'factory' | 'kindModels' | 'stepRuns'> & Partial<Pick<Run, 'tierModels'>>, ctx: ExpectedModelContext): StageModel | undefined {
+export function expectedModel(step: Step, run: Pick<Run, 'factory' | 'stepRuns'> & Partial<Pick<Run, 'providerTierModels'>>, ctx: ExpectedModelContext): StageModel | undefined {
   if (!isModelStepKind(step.kind)) return undefined
   const override = inferredOverride(run)
   const resolution = resolveStepModel({
@@ -64,9 +64,8 @@ export function expectedModel(step: Step, run: Pick<Run, 'factory' | 'kindModels
     factory: run.factory,
     providers: ctx.providers,
     ...(override ? { override } : {}),
-    // The app mapping frozen on the run (absent = there was none), never today's Settings.
-    ...(run.kindModels ? { appKindModels: run.kindModels } : {}),
-    ...(run.tierModels ? { appTierModels: run.tierModels } : {}),
+    // The tier tables frozen on the run (absent = there were none), never today's Settings.
+    ...(run.providerTierModels ? { providerTierModels: run.providerTierModels } : {}),
     ...(ctx.defaultProviderId ? { defaultProviderId: ctx.defaultProviderId } : {})
   })
   if (!resolution.providerId) return undefined
@@ -139,7 +138,7 @@ function detailOf(node: TimelineNode, def: Step | undefined): string | undefined
 
 /** One stage per top-level timeline node. */
 export function buildStages(
-  run: Pick<Run, 'factory' | 'kindModels' | 'stepRuns'> & Partial<Pick<Run, 'tierModels'>>,
+  run: Pick<Run, 'factory' | 'stepRuns'> & Partial<Pick<Run, 'providerTierModels'>>,
   timeline: readonly TimelineNode[],
   now: number,
   ctx: ExpectedModelContext

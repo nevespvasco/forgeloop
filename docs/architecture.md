@@ -86,9 +86,10 @@ IPC details:
 * **RunEvent** — the append-only audit trail (`run.started`, `step.started`, `approval.requested`, …).
 * **MemoryEntry** — notes scoped to `global` or one factory.
 * **ProviderConfig** — a backend; secrets are stored elsewhere.
-* **Model strategy** — `tierModels` (difficulty tier → provider/model) and `kindModels` (step kind → provider/model) in
-  Settings and per factory, `Step.tier` / `tierReason`, a loop's `escalateAfter`, plus the factory's `modelStrategy`
-  (`single` | `by-kind`, shown as "Per step"). See section 6.
+* **Model strategy** — `Step.tier` / `tierReason`, a loop's `escalateAfter`, the factory's `modelPreset` (Economy, Balanced,
+  Quality or a saved preset id) and `modelStrategy` (`single` | `by-kind`, "tiers apply"), the factory's own `tierModels`, and in
+  Settings `providerTierModels` (provider → tier → model) and `savedPresets`. See section 6 and
+  [ADR-0051](adr/0051-model-presets-and-provider-tier-tables.md).
 
 ### Template variables
 
@@ -309,20 +310,22 @@ One pure function, `resolveStepModel` (`src/shared/model-strategy.ts`), decides 
 `ProviderRegistry.resolve`), the Task tab and the mock API ([ADR-0025](adr/0025-model-strategy-per-step-kind.md)):
 
 ```
-step override > run override > factory tier mapping > app tier mapping > factory kind mapping > app kind mapping
-  > (kind's usual tier) factory tier mapping > app tier mapping > factory default > app default > first ready provider
+provider: step > run override > factory tier row > factory provider > app default > first ready provider
+model:    step > run override > factory tier row > the provider's tier table > exact tierFit suggestion
+            > factory model (when the provider is the factory's and no tier applies) > the provider's default
 ```
 
-The first layer that names a provider supplies it; the model is the first model named at or above that layer, else the
-provider's default (so a model-only mapping row keeps the provider chosen below it). Tier and kind mappings
-(`tierModels`, `kindModels`, on the factory and in Settings) apply only to model step kinds and only when the factory's
-`modelStrategy` is not `single`; tier mappings only to a step with a tier ([ADR-0037](adr/0037-step-difficulty-tiers-and-loop-escalation.md)).
-A step's tier is `Step.tier`, or `strong` while it runs in a loop pass past the loop's `escalateAfter` (the engine
-carries this as `Ctx.escalate` into the loop body and its parallel children). A tier with no row at either level falls
-through to the kind layers with a note. A step with no tier ("Auto") that no kind mapping covers falls back to the tier
-its kind usually needs (`RECOMMENDED_TIERS`) through the same tier mapping, recorded as `modelSource.tierFromKind`. A mapping whose provider is gone or disabled is skipped with a note; an explicit
-step, run or factory provider that is gone or disabled fails the step. A new run freezes the app mappings as
-`run.kindModels` and `run.tierModels` (the factory's own are in the frozen factory); resume and re-run reuse them.
+The tier rows apply only to model step kinds and only when the factory's `modelStrategy` is not `single`
+([ADR-0037](adr/0037-step-difficulty-tiers-and-loop-escalation.md), [ADR-0051](adr/0051-model-presets-and-provider-tier-tables.md)).
+A step's tier is `Step.tier`, or `strong` while it runs in a loop pass past the loop's `escalateAfter` (the engine carries
+this as `Ctx.escalate` into the loop body and its parallel children). A step with no tier ("Auto") uses the tier its kind
+usually needs (`RECOMMENDED_TIERS`, the Balanced preset), recorded as `modelSource.tierFromKind`. A row whose provider is gone or
+disabled is skipped with a note; an explicit step, run or factory provider that is gone or disabled fails the step. A new run
+freezes the app's provider tier tables as `run.providerTierModels` (the factory's own rows are in the frozen factory); resume and
+re-run reuse them.
+
+**Presets** (`src/shared/model-presets.ts`) only write tiers: `applyPresetTiers` sets `Step.tier` on every model step, loop
+and group bodies included, and which preset a factory is on is derived by `matchingPreset`, never stored as truth.
 Each `StepRun` records `providerId`, `providerName`, `model` and `modelSource` (`{ provider, model, tier?, escalated?,
 tierFromKind?, notes? }`). `plannedProviders` (spend guard and forecast) resolves an escalating loop's body both ways.
 
@@ -332,12 +335,10 @@ raw prompts (never rendered, so no `{{files}}` or memory) to a provider the user
 it asked about. Both prompts say the step after a strong plan is normally balanced. The UI applies ratings only after
 the user picks which to keep.
 
-The **recommended preset** (`recommendedKindModels`) maps plan + review → most capable, generate + refine + test →
-balanced, document → fast. For each kind it scores every ready provider with `tierFit` (Claude CLI aliases, Claude API
-ids, any other provider by `modelTier(name)` over its model list, or its own default when it lists none) and takes the
-best, ties going to the app default provider, then a CLI, then an API ([ADR-0029](adr/0029-recommended-models-across-provider-families.md)).
-The UI shows it in a confirmation and applies it only on confirm; kinds with no ready provider stay unset.
-`recommendedTierModels` fills the three tier rows the same way.
+`recommendedTierModels` fills the three tier rows of a provider: it scores each ready provider's models with `tierFit` (Claude CLI
+aliases, Claude API ids, any other provider by `modelTier(name)` over its model list, or its own default when it lists none)
+and takes the best, ties going to the app default provider, then a CLI, then an API
+([ADR-0029](adr/0029-recommended-models-across-provider-families.md)). The UI applies it only on confirm.
 
 Shipped providers live in `src/shared/provider-presets.ts` (the renderer mock seeds from the same list). Each has
 `added`; `ProviderStore.list` merges them in, and the UI lists only `isProviderAdded` ones in Settings → Providers and
@@ -587,8 +588,8 @@ Every factory points at exactly one with `projectId` ([ADR-0046](adr/0046-every-
 folder, file settings and workspace live; it stores none of them. A factory never changes project (copy it with
 `factories.duplicate`), and `factories.save` refuses one without a project. `createAppServices` reads factories through `resolveFactory` (`shared/project-helpers.ts`) and stores
 them through `toStoredFactory`, so the engine, scheduler and CI service only ever see a complete factory. The task a run
-is given is `factory.task`; `planner.proposeSetup` suggests a name, model strategy, steps and skill names from it, and
-the renderer applies only what the user ticks.
+is given is `factory.task`; `planner.proposeSetup` suggests a name, model strategy, steps (tier, skills, remember and a condition on an earlier step each) and skill
+names from it, and the renderer applies only what the user ticks.
 
 Archiving and cleaning up ([ADR-0044](adr/0044-archiving-and-cleaning-up.md)): a project, a factory and a run can carry
 `archivedAt`. `runs.list` hides archived runs unless `archived` says otherwise, and a run summary keeps the `projectId` of
