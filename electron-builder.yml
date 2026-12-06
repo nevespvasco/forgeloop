@@ -15,6 +15,7 @@ asar: true
 asarUnpack:
   - out/main/approval-bridge.mjs
   - out/main/forgeloop-mcp.mjs
+  - out/main/forgeloop-acp.mjs
 # The UI is English-only, so the other Chromium locale packs (~7 MB) are dead weight.
 electronLanguages:
   - en-US

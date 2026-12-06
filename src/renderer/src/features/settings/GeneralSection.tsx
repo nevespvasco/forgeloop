@@ -75,6 +75,17 @@ export function GeneralSection() {
         />
         <PauseAutonomy />
       </section>
+
+      <section className="card" aria-labelledby="acp-agent-heading">
+        <h2 id="acp-agent-heading" className="design__heading">Editors</h2>
+        <p className="muted">Let an editor or another ACP client run your factories. Each session is a project folder; its factories run here, with the same gates, and the editor answers the questions.</p>
+        <Switch
+          checked={settings.acpAgent === true}
+          onChange={(on) => void saveSettings({ acpAgent: on })}
+          label="Use Forgeloop from editors (ACP)"
+          description="Off by default. While on, the app listens on a private socket that only a program holding a random token can use. The command to give the editor is saved in acp-agent.json in the app’s data folder."
+        />
+      </section>
     </div>
   )
 }

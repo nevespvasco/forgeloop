@@ -63,3 +63,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0054](0054-agent-files-and-terminals-through-the-app.md) | An agent's files and terminals go through the app, with a staging layer | Accepted |
 | [0055](0055-agent-sessions-across-steps.md) | Agent sessions across steps, configuration options and resume | Accepted |
 | [0056](0056-forgeloop-tools-plans-and-questions-for-acp-agents.md) | Forgeloop's tools, plans, questions and screenshots for ACP agents | Accepted |
+| [0057](0057-forgeloop-as-an-acp-agent.md) | Forgeloop as an ACP agent: editors run a project's factories through a private relay | Accepted |
