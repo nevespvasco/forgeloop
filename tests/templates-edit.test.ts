@@ -82,14 +82,12 @@ describe('templates.saveFromShape', () => {
     const h = await harness()
     const shape = await shapeOf(h, {
       modelStrategy: 'single',
-      kindModels: { review: { providerId: 'ollama', model: 'a' }, plan: { providerId: 'gone', model: 'b' } },
-      tierModels: { strong: { providerId: 'ollama', model: 'c' } }
+      tierModels: { strong: { providerId: 'ollama', model: 'c' }, balanced: { providerId: 'gone', model: 'b' } }
     })
     const saved = await h.api.templates.saveFromShape(shape, { mode: 'copy' })
     expect(saved.modelStrategy).toBe('single')
     const made = await h.api.factories.createFromTemplate(saved.id, undefined, await testProject(h.api))
     expect(made.modelStrategy).toBe('single')
-    expect(made.kindModels).toEqual({ review: { providerId: 'ollama', model: 'a' } })
     expect(made.tierModels).toEqual({ strong: { providerId: 'ollama', model: 'c' } })
   })
 })

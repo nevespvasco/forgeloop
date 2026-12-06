@@ -11,7 +11,7 @@
  * a limit one more run is likely to pass is a warning the user can run through.
  */
 import { formatUsd } from './domain-helpers'
-import type { Factory, KindModels, ModelChoice, ProviderConfig, Run, Settings, Step, StepRun, TierModels } from './domain'
+import type { Factory, ModelChoice, ProviderConfig, ProviderTierModels, Run, Settings, Step, StepRun } from './domain'
 import { isModelStepKind, loopEscalates, resolveStepModel, type ProviderLike } from './model-strategy'
 
 export interface DailyLimit {
@@ -323,10 +323,9 @@ export function formatLimitValue(measure: 'cost' | 'tokens', value: number): str
  * (core, with access to keys and executables) can tell.
  */
 export function plannedProviders(input: {
-  factory: Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy' | 'kindModels'> & Partial<Pick<Factory, 'tierModels'>>
+  factory: Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy'> & Partial<Pick<Factory, 'tierModels'>>
   override?: ModelChoice
-  appKindModels?: KindModels
-  appTierModels?: TierModels
+  providerTierModels?: ProviderTierModels
   defaultProviderId?: string
   providers: readonly ProviderLike[]
 }): { providerIds: string[]; auto: boolean } {
@@ -335,7 +334,7 @@ export function plannedProviders(input: {
   const resolve = (step: Step, escalate: boolean): void => {
     const resolution = resolveStepModel({
       step, ...(escalate ? { escalate } : {}), override: input.override, factory: input.factory,
-      appKindModels: input.appKindModels, appTierModels: input.appTierModels, defaultProviderId: input.defaultProviderId, providers: input.providers
+      providerTierModels: input.providerTierModels, defaultProviderId: input.defaultProviderId, providers: input.providers
     })
     if (resolution.providerId) ids.add(resolution.providerId)
     else auto = true

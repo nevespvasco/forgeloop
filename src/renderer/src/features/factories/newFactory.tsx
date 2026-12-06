@@ -72,7 +72,7 @@ export function useNewFactoryActions(): NewFactoryActions {
         // The project decides the folder, the files and where a run works, so those defaults are left out.
         const defaults = useCatalog.getState().settings.data?.factoryDefaults
         const base = { ...blankFactory(identity), projectId }
-        openFactory(await api.factories.save(applyFactoryDefaults(base, defaults ? { ...defaults, context: undefined, workspace: undefined } : undefined)))
+        openFactory(await api.factories.save(applyFactoryDefaults(base, defaults ? { ...defaults, context: undefined, workspace: undefined } : undefined, useCatalog.getState().settings.data?.savedPresets)))
       } catch (error) {
         toast.error('Could not create factory', errorMessage(error))
       }

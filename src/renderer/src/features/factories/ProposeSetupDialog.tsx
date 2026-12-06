@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { isProviderAdded, isCommandProvider } from '@shared/domain-helpers'
 import type { ProposeSetupRequest, SetupProposal } from '@shared/api'
-import type { Factory, ModelStrategy } from '@shared/domain'
+import type { Factory, ModelStrategy, Step } from '@shared/domain'
+import { applyPresetTiers, presetKindTiers, presetName } from '@shared/model-presets'
 import { MAX_SKILLS_PER_STEP } from '@shared/skills-helpers'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
@@ -15,6 +16,7 @@ import { errorMessage } from '@/lib/errors'
 import { pluralize } from '@/lib/format'
 import type { SetupChange } from '@/lib/factoryFlow'
 import { tierOptionLabel } from '@/lib/modelStrategy'
+import { conditionSummary } from '@/lib/stepSummary'
 import { KIND_META, KIND_TONE } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
@@ -33,10 +35,20 @@ export type { SetupChange }
 
 const STRATEGY_LABEL: Record<ModelStrategy, string> = {
   single: 'One model for every step',
-  'by-kind': 'A model per kind of step'
+  'by-kind': 'A model per difficulty'
 }
 
 type Phase = 'brief' | 'draft'
+
+/** What a proposed step carries besides its prompt, so ticking it is an informed choice. */
+function proposedFacts(step: Step, all: readonly Step[]): string[] {
+  const facts: string[] = []
+  if (step.skills?.length) facts.push(`Skills: ${step.skills.join(', ')}`)
+  if (step.remember) facts.push('Remembers its output')
+  if (step.when) facts.push(conditionSummary(step.when, (source) => all.find((s) => s.id === source)?.title ?? source))
+  if (step.gate !== 'none') facts.push(step.gate === 'before' ? 'Pauses before' : 'Pauses after')
+  return facts
+}
 
 /**
  * Asks a model for steps, a model strategy and skills that fit a brief (by default the factory's task), then lets the user tick
@@ -85,10 +97,13 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', onClose, on
       const next = await api.planner.proposeSetup(request)
       // A newer request (Try again, or the dialog closed and reopened) owns the screen.
       if (mine !== requestId.current) return
-      setProposal(next)
-      // The strategy is only worth changing when the factory has not chosen one.
-      setUseStrategy(factory.modelStrategy === undefined)
-      setStepIds(new Set(next.steps.map((s) => s.id)))
+      // Every step ends up with a tier: the model's own where it gave one, the factory's preset for the rest (ADR-0051).
+      const saved = settings?.savedPresets
+      const steps = applyPresetTiers(next.steps, presetKindTiers(factory.modelPreset, saved), presetName(factory.modelPreset, saved), { onlyUntiered: true })
+      setProposal({ ...next, steps })
+      // The strategy is always offered ticked, so the proposed tiers are used; the user can still untick it.
+      setUseStrategy(true)
+      setStepIds(new Set(steps.map((s) => s.id)))
       setSkills(new Set(next.skills.filter((n) => !(factory.skills ?? []).includes(n))))
       setMode('append')
       setOpenPrompts(new Set())
@@ -291,6 +306,7 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', onClose, on
                           {step.tier ? <Badge tone="info" title="Suggested difficulty: picks the model through the tier mapping">{tierOptionLabel(step.tier)}</Badge> : null}
                         </span>
                         {step.tierReason ? <span className="muted">{step.tierReason}</span> : null}
+                        <span className="faint" data-testid="proposed-step-facts">{proposedFacts(step, proposal.steps).join(' · ')}</span>
                       </span>
                     </label>
                     {full ? (

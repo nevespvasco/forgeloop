@@ -1,4 +1,4 @@
-import type { Factory, KindModels, ModelChoice, ProviderConfig, Run, RunSummary, Settings, TierModels } from '@shared/domain'
+import type { Factory, ModelChoice, ProviderConfig, ProviderTierModels, Run, RunSummary, Settings } from '@shared/domain'
 import {
   ESTIMATE_SAMPLE,
   checkDailyLimits,
@@ -28,9 +28,9 @@ export interface SpendService {
   forecast(options: { factoryId: string; providerId?: string; model?: string }): Promise<SpendForecast>
   /**
    * The start guard (ADR-0017, ADR-0028): refuses when a daily limit the run would draw on is already reached, all
-   * providers together or one of the providers the run will call. `kindModels` and `tierModels` are the app mappings the run freezes.
+   * providers together or one of the providers the run will call. `providerTierModels` are the tier tables the run freezes.
    */
-  assertCanStart(factory: Factory, override: ModelChoice, kindModels: KindModels | undefined, tierModels?: TierModels): Promise<void>
+  assertCanStart(factory: Factory, override: ModelChoice, providerTierModels?: ProviderTierModels): Promise<void>
 }
 
 const FINISHED = new Set<Run['status']>(['succeeded', 'failed', 'cancelled'])
@@ -81,9 +81,9 @@ export function createSpendService(deps: SpendServiceDeps): SpendService {
   }
 
   const providerIdsFor = async (
-    factory: Factory, override: ModelChoice, kindModels: KindModels | undefined, tierModels: TierModels | undefined, providers: ProviderConfig[], settings: Settings
+    factory: Factory, override: ModelChoice, providerTierModels: ProviderTierModels | undefined, providers: ProviderConfig[], settings: Settings
   ): Promise<string[]> => {
-    const planned = plannedProviders({ factory, override, appKindModels: kindModels, appTierModels: tierModels, defaultProviderId: settings.defaultProviderId, providers })
+    const planned = plannedProviders({ factory, override, providerTierModels, defaultProviderId: settings.defaultProviderId, providers })
     if (!planned.auto) return planned.providerIds
     const first = await deps.firstUsableProvider()
     return first ? [...new Set([...planned.providerIds, first])] : planned.providerIds
@@ -110,13 +110,13 @@ export function createSpendService(deps: SpendServiceDeps): SpendService {
       const sample = (succeeded.length > 0 ? succeeded : mine).slice(0, ESTIMATE_SAMPLE)
       const estimate = estimateNextRun(await fullRuns(sample), providers)
 
-      const providerIds = await providerIdsFor(factory, override, settings.kindModels, settings.tierModels, providers, settings)
+      const providerIds = await providerIdsFor(factory, override, settings.providerTierModels, providers, settings)
       return { report, estimate, providerIds, check: checkDailyLimits(report, { providerIds, estimate }) }
     },
 
-    async assertCanStart(factory, override, kindModels, tierModels) {
+    async assertCanStart(factory, override, providerTierModels) {
       const [report, providers, settings] = await Promise.all([today(), deps.providers(), deps.settings()])
-      const providerIds = await providerIdsFor(factory, override, kindModels, tierModels, providers, settings)
+      const providerIds = await providerIdsFor(factory, override, providerTierModels, providers, settings)
       const { blocking } = checkDailyLimits(report, { providerIds })
       if (blocking.length > 0) throw new AppError(blocking.map((b) => b.message).join(' '), 'invalid')
     }

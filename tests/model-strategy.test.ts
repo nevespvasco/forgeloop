@@ -1,12 +1,14 @@
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { FactorySchema, SettingsSchema, type KindModels, type ProviderConfig, type RunEvent } from '../src/shared/domain'
+import { FactorySchema, SettingsSchema, type ProviderConfig, type ProviderTierModels, type RunEvent, type TierModels } from '../src/shared/domain'
 import {
-  cleanKindModels,
+  cleanTierModels,
   explainModelSource,
-  recommendedKindModels,
+  recommendedTierModels,
   resolveStepModel,
+  firstReadyProvider,
   modelTier,
+  providerTierModel,
   tierFit,
   type ProviderLike
 } from '../src/shared/model-strategy'
@@ -23,62 +25,84 @@ const provider = (id: string, extra: Partial<ProviderLike> = {}): ProviderLike =
   id, name: id.toUpperCase(), kind: 'openai-compatible', enabled: true, defaultModel: `${id}-default`, models: [], ...extra
 })
 const P = [provider('alpha'), provider('beta'), provider('gamma'), provider('off', { enabled: false })]
-const F = { providerId: undefined, model: undefined, modelStrategy: undefined, kindModels: undefined }
+const F = { providerId: undefined, model: undefined, modelStrategy: undefined, tierModels: undefined }
 
 describe('resolveStepModel', () => {
   it('uses the step override first, with the provider default model when the step names no model', () => {
     const r = resolveStepModel({
       step: { kind: 'plan', providerId: 'beta' },
       override: { providerId: 'gamma', model: 'g' },
-      factory: { ...F, providerId: 'alpha', model: 'a', kindModels: { plan: { providerId: 'gamma', model: 'gk' } } },
+      factory: { ...F, providerId: 'alpha', model: 'a', tierModels: { strong: { providerId: 'gamma', model: 'gk' } } },
       providers: P
     })
-    expect(r).toEqual({ providerId: 'beta', model: 'beta-default', source: { provider: 'step', model: 'provider-default' } })
+    expect(r).toMatchObject({ providerId: 'beta', model: 'beta-default', source: { provider: 'step', model: 'provider-default' } })
   })
 
-  it('walks step > run > factory kind > app kind > factory default > app default', () => {
+  it('walks step > run > factory tier row > factory provider > app default > first ready provider', () => {
     const base = {
-      factory: { ...F, providerId: 'alpha', model: 'a-model', kindModels: { plan: { providerId: 'beta', model: 'b-model' } } },
-      appKindModels: { plan: { providerId: 'gamma', model: 'g-model' }, review: { providerId: 'gamma', model: 'g-review' } } satisfies KindModels,
+      factory: { ...F, providerId: 'alpha', model: 'a-model', tierModels: { strong: { providerId: 'beta', model: 'b-model' } } },
+      providerTierModels: { alpha: { strong: 'a-strong' }, gamma: { balanced: 'g-balanced' } } satisfies ProviderTierModels,
       defaultProviderId: 'gamma',
       providers: P
     }
     expect(resolveStepModel({ ...base, step: { kind: 'plan' }, override: { providerId: 'alpha', model: 'run' } })).toMatchObject({ providerId: 'alpha', model: 'run', source: { provider: 'run', model: 'run' } })
-    expect(resolveStepModel({ ...base, step: { kind: 'plan' } })).toMatchObject({ providerId: 'beta', model: 'b-model', source: { provider: 'factory-kind' } })
-    expect(resolveStepModel({ ...base, step: { kind: 'review' } })).toMatchObject({ providerId: 'gamma', model: 'g-review', source: { provider: 'app-kind' } })
-    expect(resolveStepModel({ ...base, step: { kind: 'generate' } })).toMatchObject({ providerId: 'alpha', model: 'a-model', source: { provider: 'factory', model: 'factory' } })
-    expect(resolveStepModel({ ...base, factory: F, appKindModels: undefined, step: { kind: 'generate' } })).toMatchObject({ providerId: 'gamma', model: 'gamma-default', source: { provider: 'app', model: 'provider-default' } })
-    expect(resolveStepModel({ ...base, factory: F, appKindModels: undefined, defaultProviderId: 'off', step: { kind: 'generate' } })).toEqual({ source: { provider: 'auto', model: 'provider-default' } })
+    expect(resolveStepModel({ ...base, step: { kind: 'plan' } })).toMatchObject({ providerId: 'beta', model: 'b-model', source: { provider: 'factory-tier', model: 'factory-tier', tier: 'strong' } })
+    // No factory row for the balanced tier: the factory's provider, and its own table has no balanced row either.
+    expect(resolveStepModel({ ...base, step: { kind: 'generate' } })).toMatchObject({ providerId: 'alpha', model: 'alpha-default', source: { provider: 'factory', model: 'tier-suggested', tier: 'balanced' } })
+    // Without a factory provider the app default provider's own table answers.
+    expect(resolveStepModel({ ...base, factory: F, step: { kind: 'generate' } })).toMatchObject({ providerId: 'gamma', model: 'g-balanced', source: { provider: 'app', model: 'provider-tier' } })
+    expect(resolveStepModel({ ...base, factory: F, defaultProviderId: 'off', step: { kind: 'generate' } })).toMatchObject({ source: { provider: 'auto', model: 'provider-default' } })
+    expect(resolveStepModel({ ...base, factory: F, defaultProviderId: 'off', autoProviderId: 'beta', step: { kind: 'generate' } })).toMatchObject({ providerId: 'beta', model: 'beta-default', source: { provider: 'auto' } })
   })
 
-  it('lets a model-only layer change the model of the provider chosen below it', () => {
-    const r = resolveStepModel({ step: { kind: 'document' }, factory: { ...F, providerId: 'alpha', model: 'a', kindModels: { document: { model: 'small' } } }, providers: P })
-    expect(r).toEqual({ providerId: 'alpha', model: 'small', source: { provider: 'factory', model: 'factory-kind' } })
-    expect(explainModelSource(r.source)).toBe("factory default; model from this factory's kind mapping")
-    const stepModel = resolveStepModel({ step: { kind: 'plan', model: 'mine' }, factory: { ...F, kindModels: { plan: { providerId: 'beta', model: 'b' } } }, providers: P })
-    expect(stepModel).toMatchObject({ providerId: 'beta', model: 'mine', source: { provider: 'factory-kind', model: 'step' } })
+  it("uses the provider's model for the tier, then a model that suits it, then the factory's model, then the provider default", () => {
+    const sized: ProviderLike = provider('sized', { models: ['sized-mini', 'sized-pro', 'sized-plain'], defaultModel: 'sized-plain' })
+    const input = { step: { kind: 'plan' as const }, factory: { ...F, providerId: 'sized', model: 'mine' }, providers: [sized] }
+    // an explicit row wins over everything
+    expect(resolveStepModel({ ...input, providerTierModels: { sized: { strong: 'row-model' } } })).toMatchObject({ model: 'row-model', source: { provider: 'factory', model: 'provider-tier', tier: 'strong', tierFromKind: true } })
+    // otherwise an exact fit from the provider's own list
+    expect(resolveStepModel(input)).toMatchObject({ model: 'sized-pro', source: { model: 'tier-suggested' } })
+    // a provider with nothing of that tier: the factory's model, then the default
+    const plain = provider('plain', { models: ['plain-a'], defaultModel: 'plain-a' })
+    expect(resolveStepModel({ ...input, providers: [plain], factory: { ...F, providerId: 'plain', model: 'mine' } })).toMatchObject({ model: 'mine', source: { provider: 'factory', model: 'factory' } })
+    const noModel = resolveStepModel({ ...input, providers: [plain], factory: { ...F, providerId: 'plain' } })
+    expect(noModel).toMatchObject({ model: 'plain-a', source: { model: 'provider-default' } })
+    expect(noModel.source.notes?.[0]).toContain('No model is set for the most capable tier of PLAIN')
   })
 
-  it('ignores kind mappings for the single strategy and for non-model steps', () => {
-    const kindModels: KindModels = { plan: { providerId: 'beta' }, custom: { providerId: 'beta' } }
-    expect(resolveStepModel({ step: { kind: 'plan' }, factory: { ...F, providerId: 'alpha', modelStrategy: 'single', kindModels }, appKindModels: kindModels, providers: P }).providerId).toBe('alpha')
-    expect(resolveStepModel({ step: { kind: 'command' }, factory: { ...F, providerId: 'alpha', kindModels }, providers: P }).providerId).toBe('alpha')
-    expect(resolveStepModel({ factory: { ...F, providerId: 'alpha', kindModels }, providers: P }).providerId).toBe('alpha')
-    expect(resolveStepModel({ step: { kind: 'custom' }, factory: { ...F, providerId: 'alpha', kindModels }, providers: P }).providerId).toBe('beta')
+  it('lets a model-only factory tier row change the model of the provider chosen below it', () => {
+    const r = resolveStepModel({ step: { kind: 'document' }, factory: { ...F, providerId: 'alpha', model: 'a', tierModels: { fast: { model: 'small' } } }, providers: P })
+    expect(r).toMatchObject({ providerId: 'alpha', model: 'small', source: { provider: 'factory', model: 'factory-tier' } })
+    expect(explainModelSource(r.source)).toBe("factory default; model from this factory's tier row (fast and cheap, usual for this kind)")
+    const stepModel = resolveStepModel({ step: { kind: 'plan', model: 'mine' }, factory: { ...F, tierModels: { strong: { providerId: 'beta', model: 'b' } } }, providers: P })
+    expect(stepModel).toMatchObject({ providerId: 'beta', model: 'mine', source: { provider: 'factory-tier', model: 'step' } })
   })
 
-  it('skips a kind mapping whose provider is gone or disabled, and says so', () => {
-    const r = resolveStepModel({
-      step: { kind: 'plan' },
-      factory: { ...F, providerId: 'alpha', kindModels: { plan: { providerId: 'ghost', model: 'x' } } },
-      appKindModels: { plan: { providerId: 'off', model: 'y' } },
-      providers: P
-    })
-    expect(r.providerId).toBe('alpha')
-    expect(r.model).toBe('alpha-default')
-    expect(r.source.notes).toHaveLength(2)
-    expect(r.source.notes?.[0]).toContain('no longer exists')
-    expect(r.source.notes?.[1]).toContain('disabled')
+  it('a step with its own tier uses it, and a loop that escalates resolves as strong', () => {
+    const factory = { ...F, providerId: 'alpha', tierModels: { strong: { model: 's' }, fast: { model: 'f' } } }
+    expect(resolveStepModel({ step: { kind: 'generate', tier: 'fast' }, factory, providers: P })).toMatchObject({ model: 'f', source: { tier: 'fast' } })
+    const escalated = resolveStepModel({ step: { kind: 'generate', tier: 'fast' }, escalate: true, factory, providers: P })
+    expect(escalated).toMatchObject({ model: 's', source: { tier: 'strong', escalated: true } })
+    expect(explainModelSource(escalated.source)).toContain('escalated by the loop')
+  })
+
+  it('ignores tiers for the single strategy and for non-model steps', () => {
+    const tierModels: TierModels = { strong: { providerId: 'beta' } }
+    const single = resolveStepModel({ step: { kind: 'plan', tier: 'strong' }, factory: { ...F, providerId: 'alpha', model: 'm', modelStrategy: 'single', tierModels }, providers: P })
+    expect(single).toMatchObject({ providerId: 'alpha', model: 'm', source: { provider: 'factory', model: 'factory' } })
+    expect(single.source.notes?.[0]).toContain('Single model')
+    expect(resolveStepModel({ step: { kind: 'command' }, factory: { ...F, providerId: 'alpha', tierModels }, providers: P }).providerId).toBe('alpha')
+    expect(resolveStepModel({ factory: { ...F, providerId: 'alpha', tierModels }, providers: P }).providerId).toBe('alpha')
+    expect(resolveStepModel({ step: { kind: 'plan' }, factory: { ...F, providerId: 'alpha', tierModels }, providers: P }).providerId).toBe('beta')
+  })
+
+  it('skips a factory tier row whose provider is gone or disabled, and says so', () => {
+    const missing = resolveStepModel({ step: { kind: 'plan' }, factory: { ...F, providerId: 'alpha', tierModels: { strong: { providerId: 'ghost', model: 'x' } } }, providers: P })
+    expect(missing.providerId).toBe('alpha')
+    expect(missing.source.notes?.[0]).toContain('no longer exists')
+    const disabled = resolveStepModel({ step: { kind: 'plan' }, factory: { ...F, providerId: 'alpha', tierModels: { strong: { providerId: 'off', model: 'y' } } }, providers: P })
+    expect(disabled.providerId).toBe('alpha')
+    expect(disabled.source.notes?.[0]).toContain('disabled')
   })
 
   it('keeps a missing step or factory provider for the caller to report', () => {
@@ -87,16 +111,22 @@ describe('resolveStepModel', () => {
   })
 
   it('treats blank strings as unset', () => {
-    const r = resolveStepModel({ step: { kind: 'plan', providerId: ' ', model: '' }, factory: { ...F, providerId: 'alpha', kindModels: { plan: { model: '  ' } } }, providers: P })
+    const r = resolveStepModel({ step: { kind: 'plan', providerId: ' ', model: '' }, factory: { ...F, providerId: 'alpha', tierModels: { strong: { model: '  ' } } }, providers: P })
     expect(r).toMatchObject({ providerId: 'alpha', source: { provider: 'factory', model: 'provider-default' } })
+  })
+
+  it('explains a history entry written by an earlier version instead of printing "undefined"', () => {
+    const legacy = { provider: 'app-kind', model: 'factory-kind' } as unknown as Parameters<typeof explainModelSource>[0]
+    expect(explainModelSource(legacy)).not.toContain('undefined')
+    expect(explainModelSource(legacy)).toContain('earlier version')
   })
 })
 
-describe('cleanKindModels', () => {
+describe('cleanTierModels', () => {
   it('drops blanks and empty entries', () => {
-    expect(cleanKindModels({ plan: { providerId: ' a ', model: '' }, review: {}, document: { model: 'h' } })).toEqual({ plan: { providerId: 'a' }, document: { model: 'h' } })
-    expect(cleanKindModels({ review: { model: ' ' } })).toBeUndefined()
-    expect(cleanKindModels(undefined)).toBeUndefined()
+    expect(cleanTierModels({ strong: { providerId: ' a ', model: '' }, balanced: {}, fast: { model: 'h' } })).toEqual({ strong: { providerId: 'a' }, fast: { model: 'h' } })
+    expect(cleanTierModels({ balanced: { model: ' ' } })).toBeUndefined()
+    expect(cleanTierModels(undefined)).toBeUndefined()
   })
 })
 
@@ -123,90 +153,100 @@ describe('modelTier', () => {
   })
 })
 
-describe('recommendedKindModels', () => {
+describe('recommendedTierModels', () => {
   const claudeCli = provider('claude-cli', { kind: 'cli', command: 'claude', defaultModel: '' })
   const claudeApi = provider('anthropic', { kind: 'anthropic-api', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'], requiresKey: true, hasSecret: true })
   const codex = provider('codex-cli', { kind: 'cli', command: 'codex', defaultModel: '' })
   const gemini = provider('gemini-cli', { kind: 'cli', command: 'gemini', defaultModel: '', models: ['gemini-3-pro', 'gemini-3-flash', 'gemini-3-flash-lite'] })
   const ollama = provider('ollama', { defaultModel: '', models: ['qwen3:8b'], requiresKey: false })
-  const KINDS = ['plan', 'generate', 'review', 'refine', 'test', 'document'] as const
-  const everyRoleOn = (r: ReturnType<typeof recommendedKindModels>, id: string): boolean => KINDS.every((k) => r.mapping[k]?.providerId === id)
+  const TIERS = ['strong', 'balanced', 'fast'] as const
+  const everyTierOn = (r: ReturnType<typeof recommendedTierModels>, id: string): boolean => TIERS.every((t) => r.mapping[t]?.providerId === id)
 
   it('maps the tiers onto the Claude CLI with aliases when it is the only provider', () => {
-    const r = recommendedKindModels([claudeCli])
+    const r = recommendedTierModels([claudeCli])
     expect(r.providers).toEqual([{ id: 'claude-cli', name: 'CLAUDE-CLI' }])
     expect(r.mapping).toEqual({
-      plan: { providerId: 'claude-cli', model: 'opus' },
-      review: { providerId: 'claude-cli', model: 'opus' },
-      generate: { providerId: 'claude-cli', model: 'sonnet' },
-      refine: { providerId: 'claude-cli', model: 'sonnet' },
-      test: { providerId: 'claude-cli', model: 'sonnet' },
-      document: { providerId: 'claude-cli', model: 'haiku' }
+      strong: { providerId: 'claude-cli', model: 'opus' },
+      balanced: { providerId: 'claude-cli', model: 'sonnet' },
+      fast: { providerId: 'claude-cli', model: 'haiku' }
     })
-    expect(r.mapping.custom).toBeUndefined()
     expect(r.unset).toEqual([])
   })
 
   it('uses full ids on the Claude API, and skips it without a key', () => {
-    const r = recommendedKindModels([claudeApi])
-    expect(r.mapping.plan).toEqual({ providerId: 'anthropic', model: 'claude-opus-5-5' })
-    expect(r.mapping.generate).toEqual({ providerId: 'anthropic', model: 'claude-sonnet-5-5' })
-    expect(r.mapping.document).toEqual({ providerId: 'anthropic', model: 'claude-haiku-5-5' })
+    const r = recommendedTierModels([claudeApi])
+    expect(r.mapping.strong).toEqual({ providerId: 'anthropic', model: 'claude-opus-5-5' })
+    expect(r.mapping.balanced).toEqual({ providerId: 'anthropic', model: 'claude-sonnet-5-5' })
+    expect(r.mapping.fast).toEqual({ providerId: 'anthropic', model: 'claude-haiku-5-5' })
     expect(tierFit({ ...claudeApi, models: [] }, 'strong').model).toBe('claude-opus-5-5')
-    expect(recommendedKindModels([{ ...claudeApi, hasSecret: false }]).mapping).toEqual({})
+    expect(recommendedTierModels([{ ...claudeApi, hasSecret: false }]).mapping).toEqual({})
   })
 
-  it('gives every kind to a lone provider that is not Claude, using its own default model when it lists none', () => {
-    const r = recommendedKindModels([codex])
-    expect(everyRoleOn(r, 'codex-cli')).toBe(true)
-    expect(r.mapping.plan).toEqual({ providerId: 'codex-cli' })
+  it('gives every tier to a lone provider that is not Claude, using its own default model when it lists none', () => {
+    const r = recommendedTierModels([codex])
+    expect(everyTierOn(r, 'codex-cli')).toBe(true)
+    expect(r.mapping.strong).toEqual({ providerId: 'codex-cli' })
     expect(r.providers).toHaveLength(1)
-    expect(everyRoleOn(recommendedKindModels([ollama]), 'ollama')).toBe(true)
-    expect(recommendedKindModels([ollama]).mapping.document).toEqual({ providerId: 'ollama', model: 'qwen3:8b' })
+    expect(everyTierOn(recommendedTierModels([ollama]), 'ollama')).toBe(true)
+    expect(recommendedTierModels([ollama]).mapping.fast).toEqual({ providerId: 'ollama', model: 'qwen3:8b' })
   })
 
   it('maps each shipped Codex, Gemini and OpenAI list onto the three tiers', () => {
     const shipped = (id: string): ProviderLike => ({ ...PRESET_PROVIDERS.find((p) => p.id === id)!, added: true, enabled: true, hasSecret: true })
-    const pick = (id: string) => recommendedKindModels([shipped(id)]).mapping
-    expect(pick('codex-cli')).toMatchObject({ plan: { model: 'gpt-6.2-astra' }, review: { model: 'gpt-6.2-astra' }, generate: { model: 'gpt-6.2-sol' }, document: { model: 'gpt-6.1-terra' } })
-    expect(pick('openai')).toMatchObject({ plan: { model: 'gpt-6.2-astra' }, generate: { model: 'gpt-6.2-sol' }, document: { model: 'gpt-6.1-terra' } })
-    expect(pick('gemini-cli')).toMatchObject({ plan: { model: 'gemini-3.1-pro-preview' }, generate: { model: 'gemini-3.8-flash' }, document: { model: 'gemini-3.5-flash-lite' } })
+    const pick = (id: string) => recommendedTierModels([shipped(id)]).mapping
+    expect(pick('codex-cli')).toMatchObject({ strong: { model: 'gpt-6.2-astra' }, balanced: { model: 'gpt-6.2-sol' }, fast: { model: 'gpt-6.1-terra' } })
+    expect(pick('openai')).toMatchObject({ strong: { model: 'gpt-6.2-astra' }, balanced: { model: 'gpt-6.2-sol' }, fast: { model: 'gpt-6.1-terra' } })
+    expect(pick('gemini-cli')).toMatchObject({ strong: { model: 'gemini-3.1-pro-preview' }, balanced: { model: 'gemini-3.8-flash' }, fast: { model: 'gemini-3.5-flash-lite' } })
   })
 
   it('picks the model of the right tier from a provider that lists several', () => {
-    const r = recommendedKindModels([gemini])
-    expect(r.mapping.plan).toEqual({ providerId: 'gemini-cli', model: 'gemini-3-pro' })
-    expect(r.mapping.generate).toEqual({ providerId: 'gemini-cli', model: 'gemini-3-flash' })
-    expect(r.mapping.document).toEqual({ providerId: 'gemini-cli', model: 'gemini-3-flash-lite' })
+    const r = recommendedTierModels([gemini])
+    expect(r.mapping.strong).toEqual({ providerId: 'gemini-cli', model: 'gemini-3-pro' })
+    expect(r.mapping.balanced).toEqual({ providerId: 'gemini-cli', model: 'gemini-3-flash' })
+    expect(r.mapping.fast).toEqual({ providerId: 'gemini-cli', model: 'gemini-3-flash-lite' })
   })
 
   it('does not fall back to the Claude CLI when another ready provider is the default', () => {
-    const r = recommendedKindModels([claudeCli, codex], 'codex-cli')
-    expect(everyRoleOn(r, 'codex-cli')).toBe(true)
-    expect(everyRoleOn(recommendedKindModels([claudeCli, codex], 'claude-cli'), 'claude-cli')).toBe(true)
+    expect(everyTierOn(recommendedTierModels([claudeCli, codex], 'codex-cli'), 'codex-cli')).toBe(true)
+    expect(everyTierOn(recommendedTierModels([claudeCli, codex], 'claude-cli'), 'claude-cli')).toBe(true)
   })
 
   it('lets the default win ties and the best fit win the rest', () => {
-    const r = recommendedKindModels([claudeCli, ollama], 'ollama')
-    expect(r.mapping.generate).toEqual({ providerId: 'ollama', model: 'qwen3:8b' }) // balanced: both fit, the default wins
-    expect(r.mapping.plan?.providerId).toBe('claude-cli') // strong: only Claude has one
-    expect(r.mapping.document?.providerId).toBe('claude-cli')
+    const r = recommendedTierModels([claudeCli, ollama], 'ollama')
+    expect(r.mapping.balanced).toEqual({ providerId: 'ollama', model: 'qwen3:8b' }) // both fit, the default wins
+    expect(r.mapping.strong?.providerId).toBe('claude-cli') // only Claude has one
+    expect(r.mapping.fast?.providerId).toBe('claude-cli')
     expect(r.providers.map((p) => p.id)).toEqual(['claude-cli', 'ollama'])
     expect(r.message).toContain('best fit')
   })
 
   it('ignores providers that are off, not added, or without a required key, and says so when none is left', () => {
-    const none = recommendedKindModels([{ ...claudeCli, enabled: false }, { ...codex, added: false }, { ...claudeApi, hasSecret: false }], 'codex-cli')
+    const none = recommendedTierModels([{ ...claudeCli, enabled: false }, { ...codex, added: false }, { ...claudeApi, hasSecret: false }], 'codex-cli')
     expect(none.mapping).toEqual({})
     expect(none.providers).toEqual([])
-    expect(none.unset).toEqual([...KINDS])
+    expect(none.unset).toEqual([...TIERS])
     expect(none.message).toContain('No provider is ready')
-    expect(everyRoleOn(recommendedKindModels([{ ...codex, enabled: false }, claudeCli], 'codex-cli'), 'claude-cli')).toBe(true)
+    expect(everyTierOn(recommendedTierModels([{ ...codex, enabled: false }, claudeCli], 'codex-cli'), 'claude-cli')).toBe(true)
   })
 
   it('recognises the claude command by path', () => {
     expect(tierFit(provider('c', { kind: 'cli', command: '/usr/local/bin/claude' }), 'fast').model).toBe('haiku')
     expect(tierFit(provider('c', { kind: 'cli', command: 'codex', defaultModel: '' }), 'fast')).toEqual({ score: 3 })
+  })
+})
+
+describe('providerTierModel and firstReadyProvider', () => {
+  it('prefers the table row, then an exact suggestion', () => {
+    const claude = provider('claude-cli', { kind: 'cli', command: 'claude', defaultModel: '' })
+    expect(providerTierModel(claude, 'strong', { 'claude-cli': { strong: 'opus-x' } })).toEqual({ model: 'opus-x', from: 'provider-tier' })
+    expect(providerTierModel(claude, 'fast', undefined)).toEqual({ model: 'haiku', from: 'tier-suggested' })
+    expect(providerTierModel(provider('p', { models: ['p-a'], defaultModel: 'p-a' }), 'strong', undefined)).toBeUndefined()
+    expect(providerTierModel(undefined, 'strong', undefined)).toBeUndefined()
+  })
+
+  it('finds the first provider a run could use', () => {
+    expect(firstReadyProvider([provider('a', { enabled: false }), provider('b', { added: false }), provider('c')])?.id).toBe('c')
+    expect(firstReadyProvider([])).toBeUndefined()
   })
 })
 
@@ -229,15 +269,22 @@ async function registry(settings: Record<string, unknown>, extra: ProviderConfig
 }
 
 describe('ProviderRegistry.resolve with a model strategy', () => {
-  it('applies the app mapping from Settings, or the one frozen on the run', async () => {
-    const { registry: reg } = await registry({ defaultProviderId: 'anthropic', kindModels: { plan: { providerId: 'claude-cli', model: 'opus' } } })
+  it("applies the providers' tier tables from Settings, or the ones frozen on the run", async () => {
+    const { registry: reg } = await registry({ defaultProviderId: 'anthropic', providerTierModels: { anthropic: { strong: 'claude-opus-5-5' } } })
     const f = factory([])
     const live = await reg.resolve({ kind: 'plan' }, f)
-    expect(live).toMatchObject({ providerId: 'claude-cli', model: 'opus', source: { provider: 'app-kind', model: 'app-kind' } })
-    const frozenNone = await reg.resolve({ kind: 'plan', kindModels: null }, f)
-    expect(frozenNone).toMatchObject({ providerId: 'anthropic', model: 'claude-sonnet-5-5', source: { provider: 'app' } })
-    const frozen = await reg.resolve({ kind: 'plan', kindModels: { plan: { providerId: 'anthropic', model: 'claude-opus-5-5' } } }, f)
-    expect(frozen).toMatchObject({ providerId: 'anthropic', model: 'claude-opus-5-5' })
+    expect(live).toMatchObject({ providerId: 'anthropic', model: 'claude-opus-5-5', source: { provider: 'app', model: 'provider-tier' } })
+    const frozenNone = await reg.resolve({ kind: 'plan', providerTierModels: null }, f)
+    expect(frozenNone).toMatchObject({ providerId: 'anthropic', source: { provider: 'app', model: 'tier-suggested' } })
+    const frozen = await reg.resolve({ kind: 'plan', providerTierModels: { anthropic: { strong: 'frozen-model' } } }, f)
+    expect(frozen).toMatchObject({ providerId: 'anthropic', model: 'frozen-model' })
+  })
+
+  it('lets the first usable provider run a step nothing names, with its own tier model', async () => {
+    const { registry: reg } = await registry({})
+    const r = await reg.resolve({ kind: 'plan' }, factory([]))
+    expect(r.source?.provider).toBe('auto')
+    expect(r.providerId).toBeTruthy()
   })
 
   it('still fails clearly for a step override that names a missing or disabled provider', async () => {
@@ -249,8 +296,8 @@ describe('ProviderRegistry.resolve with a model strategy', () => {
 })
 
 describe('runs and the model strategy', () => {
-  it('freezes the app mapping on the run and records the resolved provider, model and source per step', async () => {
-    const { registry: reg, settingsStore } = await registry({ defaultProviderId: 'anthropic', kindModels: { plan: { model: 'claude-opus-5-5' } } })
+  it("freezes the providers' tier tables on the run and records the resolved provider, model and source per step", async () => {
+    const { registry: reg, settingsStore } = await registry({ defaultProviderId: 'anthropic', providerTierModels: { anthropic: { strong: 'claude-opus-5-5' } } })
     const runs = new RunStore(await tempDir('aif-ms-runs-'))
     const f = factory([step({ id: 'p', kind: 'plan', prompt: 'plan' }), step({ id: 'g', kind: 'generate', prompt: 'gen' })])
     const fake = scripted(() => 'ok')
@@ -260,7 +307,7 @@ describe('runs and the model strategy', () => {
       getFactory: async () => f,
       // The real registry decides; only the network call is faked.
       resolveProvider: async (sel, fac) => ({ ...(await reg.resolve(sel, fac)), provider: fake }),
-      appKindModels: async () => (await settingsStore.get()).kindModels,
+      appProviderTierModels: async () => (await settingsStore.get()).providerTierModels,
       buildFiles: async () => '', buildMemory: async () => '', buildDiff: async () => '', buildItem: async () => '',
       resolveOrigin: async () => { throw new Error('unused') },
       runCommand: async () => ({ exitCode: 0, output: '', timedOut: false }),
@@ -271,31 +318,36 @@ describe('runs and the model strategy', () => {
     const { runId } = await manager.start({ factoryId: f.id, input: 'go' })
     const done = await manager.wait(runId)
     expect(done?.status).toBe('succeeded')
-    expect(done?.kindModels).toEqual({ plan: { model: 'claude-opus-5-5' } })
+    expect(done?.providerTierModels).toEqual({ anthropic: { strong: 'claude-opus-5-5' } })
     expect(done?.stepRuns.map((s) => [s.providerId, s.model, s.modelSource?.provider, s.modelSource?.model])).toEqual([
-      ['anthropic', 'claude-opus-5-5', 'app', 'app-kind'],
-      ['anthropic', 'claude-sonnet-5-5', 'app', 'provider-default']
+      ['anthropic', 'claude-opus-5-5', 'app', 'provider-tier'],
+      ['anthropic', 'claude-sonnet-5-5', 'app', 'tier-suggested']
     ])
     const started = events.filter((e): e is Extract<RunEvent, { type: 'step.started' }> => e.type === 'step.started')
-    expect(started[0]?.step.modelSource).toEqual({ provider: 'app', model: 'app-kind' })
+    expect(started[0]?.step.modelSource).toMatchObject({ provider: 'app', model: 'provider-tier', tier: 'strong' })
 
     // Changing Settings afterwards does not change how a re-run of this run resolves.
-    await settingsStore.set({ kindModels: { plan: { model: 'claude-haiku-5-5' } } })
+    await settingsStore.set({ providerTierModels: { anthropic: { strong: 'claude-haiku-5-5' } } })
     const again = await manager.wait((await manager.rerun(runId)).runId)
-    expect(again?.kindModels).toEqual({ plan: { model: 'claude-opus-5-5' } })
+    expect(again?.providerTierModels).toEqual({ anthropic: { strong: 'claude-opus-5-5' } })
     expect(again?.stepRuns[0]?.model).toBe('claude-opus-5-5')
   })
 })
 
 describe('import and export of a factory model strategy', () => {
-  it('keeps the mapping on export and drops entries for providers this machine lacks on import', () => {
+  it('keeps the tier rows on export and drops entries for providers this machine lacks on import', () => {
     const f = FactorySchema.parse({
       id: 'f', name: 'F', createdAt: 1, updatedAt: 1, modelStrategy: 'by-kind',
-      kindModels: { plan: { providerId: 'claude-cli', model: 'opus' }, review: { providerId: 'elsewhere', model: 'x' }, document: { model: 'haiku' } }
+      tierModels: { strong: { providerId: 'claude-cli', model: 'opus' }, balanced: { providerId: 'elsewhere', model: 'x' }, fast: { model: 'haiku' } }
     })
     const text = exportFactory(f)
     const imported = importFactory(text, { knownProviderIds: new Set(['claude-cli']) })
     expect(imported.modelStrategy).toBe('by-kind')
-    expect(imported.kindModels).toEqual({ plan: { providerId: 'claude-cli', model: 'opus' }, document: { model: 'haiku' } })
+    expect(imported.tierModels).toEqual({ strong: { providerId: 'claude-cli', model: 'opus' }, fast: { model: 'haiku' } })
+  })
+
+  it('ignores a kind mapping left in an older file', () => {
+    const f = FactorySchema.parse({ id: 'f', name: 'F', createdAt: 1, updatedAt: 1, kindModels: { plan: { providerId: 'x' } } })
+    expect('kindModels' in f).toBe(false)
   })
 })

@@ -58,21 +58,27 @@ export class ProviderRegistry {
     return !config.requiresKey || (await this.secrets.has(config.id))
   }
 
-  /** Order: step > run override > factory / app tier mapping > factory / app kind mapping > factory default > app default > first usable provider. */
+  /** Order: step > run override > factory tier row > factory default > app default > first usable provider (see `resolveStepModel`). */
   async resolve(selector: ProviderSelector, factory: Factory): Promise<ResolvedProvider> {
     const all = await this.store.list()
     const settings = await this.settings.get()
-    const resolution = resolveStepModel({
+    const input = {
       step: { kind: selector.kind, providerId: selector.providerId, model: selector.model, ...(selector.tier ? { tier: selector.tier } : {}) },
       ...(selector.escalate ? { escalate: true } : {}),
       override: selector.override,
       factory,
-      // `null` = the run froze "no app mapping"; `undefined` = not a run, use what Settings says now.
-      appKindModels: selector.kindModels === null ? undefined : (selector.kindModels ?? settings.kindModels),
-      appTierModels: selector.tierModels === null ? undefined : (selector.tierModels ?? settings.tierModels),
+      // `null` = the run froze "no tier tables"; `undefined` = not a run, use what Settings says now.
+      providerTierModels: selector.providerTierModels === null ? undefined : (selector.providerTierModels ?? settings.providerTierModels),
       defaultProviderId: settings.defaultProviderId,
       providers: all
-    })
+    }
+    let resolution = resolveStepModel(input)
+    if (!resolution.providerId) {
+      // Nothing named a provider: the first usable one runs the step, and its own tier model applies.
+      let autoProviderId: string | undefined
+      for (const candidate of all) if (await this.isUsable(candidate)) { autoProviderId = candidate.id; break }
+      if (autoProviderId) resolution = resolveStepModel({ ...input, autoProviderId })
+    }
     const layer = resolution.source.provider
     let config: ProviderConfig | undefined
     if (resolution.providerId) {

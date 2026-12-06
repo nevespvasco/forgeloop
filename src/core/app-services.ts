@@ -226,9 +226,8 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     buildDiff: (factory) => buildDiffBlock(factory.context.projectPath),
     buildItem: (origin) => integrations.itemText(origin),
     resolveOrigin: async (ref) => (await integrations.resolveOrigin(ref)).origin,
-    assertDailyLimits: (factory, override, kindModels, tierModels) => spend.assertCanStart(factory, override, kindModels, tierModels),
-    appKindModels: async () => (await settings.get()).kindModels,
-    appTierModels: async () => (await settings.get()).tierModels,
+    assertDailyLimits: (factory, override, providerTierModels) => spend.assertCanStart(factory, override, providerTierModels),
+    appProviderTierModels: async () => (await settings.get()).providerTierModels,
     appAutonomy: async () => (await settings.get()).autonomy,
     autonomy: { paused: () => killSwitch.paused, runChecks: (commands, cwd, signal) => runChecks(commands, { cwd, signal }) },
     resolveSkills: (factory, names) => skills.resolveForRun(factory, names),
@@ -376,7 +375,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       steps: stripAfterOpenAutoFix(scrubStepProviders(structuredClone(template.steps), extra.known)),
       skills: extra.skills,
       modelStrategy: template.modelStrategy,
-      kindModels: keepKnown(template.kindModels),
+      modelPreset: template.modelPreset,
       tierModels: keepKnown(template.tierModels),
       createdAt: now,
       updatedAt: now
@@ -506,12 +505,13 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       },
       async createFromTemplate(templateId, name, projectId) {
         // What the user chose to start new factories with fills what the template leaves open (ADR-0042).
-        const all = (await settings.get()).factoryDefaults
+        const current = await settings.get()
+        const all = current.factoryDefaults
         const project = await requireProject(projectId)
         // The project decides the files and where a run works, so the app-wide defaults for those do not apply in it.
         const defaults = all ? { ...all, context: undefined, workspace: undefined } : all
         const create = async (factory: Factory): Promise<Factory> =>
-          effective(await factories.save(toStoredFactory(await withFreeName(inProject(applyFactoryDefaults(factory, defaults), project.id)))))
+          effective(await factories.save(toStoredFactory(await withFreeName(inProject(applyFactoryDefaults(factory, defaults, current.savedPresets), project.id)))))
         // A shipped template the user edited is replaced by their copy (ADR-0045).
         const replacement = (await templates.list()).find((t) => t.replaces === templateId)
         const shipped = replacement ? undefined : TEMPLATES.find((t) => t.id === templateId)

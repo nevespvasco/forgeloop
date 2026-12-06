@@ -30,7 +30,7 @@ export async function newFactoryInProject(project: Project): Promise<void> {
   try {
     const defaults = useCatalog.getState().settings.data?.factoryDefaults
     const base = { ...blankFactory(identity), projectId: project.id }
-    const factory = applyFactoryDefaults(base, defaults ? { ...defaults, context: undefined, workspace: undefined } : undefined)
+    const factory = applyFactoryDefaults(base, defaults ? { ...defaults, context: undefined, workspace: undefined } : undefined, useCatalog.getState().settings.data?.savedPresets)
     openFactory(await api.factories.save(factory), 'task')
   } catch (error) {
     toast.error('Could not create factory', errorMessage(error))

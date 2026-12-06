@@ -43,7 +43,11 @@ const model = createServer((req, res) => {
           name: 'E2E setup',
           description: 'Proposed from the task.',
           modelStrategy: 'single',
-          steps: [{ title: 'Plan it', kind: 'plan', prompt: 'Plan {{input}}', gate: 'after', tier: 'strong' }, { title: 'Build it', kind: 'generate', prompt: 'Build {{previous}}', tier: 'balanced' }],
+          steps: [
+            { title: 'Plan it', kind: 'plan', prompt: 'Plan {{input}}', gate: 'after', tier: 'strong', ref: 'plan', remember: true, skills: ['not-installed'] },
+            { title: 'Build it', kind: 'generate', prompt: 'Build {{previous}}', tier: 'balanced', when: { ref: 'plan', op: 'not-contains', value: 'nothing to do' } },
+            { title: 'Check it', kind: 'test', prompt: 'Test {{previous}}', when: { ref: 'ghost', op: 'contains', value: 'x' } }
+          ],
           skills: ['not-installed']
         })
       : undefined
@@ -532,43 +536,46 @@ try {
   for (const f of [shippedBase, again]) await api('factories.delete', f.id)
   log('templates: a built-in one is edited into your copy, saved as a separate copy, and restored')
 
-  // 6f2. Model strategy: Settings maps a step kind, the factory can override it or opt out, runs record what they used.
-  await api('settings.set', { kindModels: { plan: { providerId: 'ollama', model: 'e2e-strong' }, document: { providerId: 'missing-provider' } } })
-  const strategic = await saveFactory('E2E strategy', [{ ...llm('pl', 'Plan {{input}}'), kind: 'plan' }, llm('gen', 'Make code'), { ...llm('doc', 'Docs'), kind: 'document' }])
+  // 6f2. Model strategy (ADR-0051): Settings gives each provider a model per tier, the factory can override a tier or opt out, runs record what they used.
+  await api('settings.set', { providerTierModels: { ollama: { strong: 'e2e-strong' } } })
+  const strategic = await saveFactory('E2E strategy', [{ ...llm('pl', 'Plan {{input}}'), kind: 'plan' }, llm('gen', 'Make code'), { ...llm('doc', 'Docs'), kind: 'document' }], { tierModels: { fast: { providerId: 'missing-provider', model: 'x' } } })
   const askedBefore = modelsAsked.length
   const stratRun = await finish((await api('runs.start', { factoryId: strategic.id, input: 's' })).runId)
   const usedModels = stratRun.stepRuns.map((s) => `${s.path}:${s.providerId}/${s.model}/${s.modelSource?.provider}/${s.modelSource?.model}`)
-  if (stratRun.status !== 'succeeded' || usedModels.join(',') !== 'pl:ollama/e2e-strong/app-kind/app-kind,gen:ollama/fake/factory/provider-default,doc:ollama/fake/factory/provider-default')
+  if (stratRun.status !== 'succeeded' || usedModels.join(',') !== 'pl:ollama/e2e-strong/factory/provider-tier,gen:ollama/fake/factory/tier-suggested,doc:ollama/fake/factory/provider-default')
     throw new Error(`strategy run: ${stratRun.status} ${stratRun.error ?? ''} ${usedModels.join(',')}`)
   if (modelsAsked[askedBefore] !== 'e2e-strong') throw new Error(`the model server was asked for ${modelsAsked[askedBefore]}`)
-  if (stratRun.kindModels?.plan?.model !== 'e2e-strong') throw new Error('the run did not freeze the app mapping')
-  if (!stratRun.stepRuns[2]?.modelSource?.notes?.[0]?.includes('no longer exists')) throw new Error('a stale mapping was not reported')
-  await api('factories.save', { ...(await api('factories.get', strategic.id)), kindModels: { generate: { model: 'e2e-balanced' } } })
+  if (stratRun.providerTierModels?.ollama?.strong !== 'e2e-strong') throw new Error('the run did not freeze the tier tables')
+  if (!stratRun.stepRuns[2]?.modelSource?.notes?.[0]?.includes('no longer exists')) throw new Error('a stale tier row was not reported')
+  await api('factories.save', { ...(await api('factories.get', strategic.id)), tierModels: { balanced: { model: 'e2e-balanced' } } })
   const byFactory = await finish((await api('runs.start', { factoryId: strategic.id, input: 's' })).runId)
-  if (byFactory.stepRuns[1]?.model !== 'e2e-balanced' || byFactory.stepRuns[1]?.modelSource?.model !== 'factory-kind') throw new Error(`factory kind mapping: ${JSON.stringify(byFactory.stepRuns[1])}`)
+  if (byFactory.stepRuns[1]?.model !== 'e2e-balanced' || byFactory.stepRuns[1]?.modelSource?.model !== 'factory-tier') throw new Error(`factory tier row: ${JSON.stringify(byFactory.stepRuns[1])}`)
   await api('factories.save', { ...(await api('factories.get', strategic.id)), modelStrategy: 'single' })
   const single = await finish((await api('runs.start', { factoryId: strategic.id, input: 's' })).runId)
   if (single.stepRuns.some((s) => s.model !== 'fake')) throw new Error(`single strategy: ${single.stepRuns.map((s) => s.model).join(',')}`)
   const runEvents = await api('runs.events', stratRun.id)
   const startedPlan = runEvents.find((e) => e.type === 'step.started' && e.step.path === 'pl')
-  if (startedPlan?.step.modelSource?.provider !== 'app-kind') throw new Error('the audit trail misses the model source')
-  // The UI: Settings → Models lists the mapping, the Setup page says which model each step uses and why.
-  await page.reload() // the catalog read settings at start-up; the mapping above was set through the API
+  if (startedPlan?.step.modelSource?.model !== 'provider-tier') throw new Error('the audit trail misses the model source')
+  // The UI: Settings → Models lists the tier tables, the Setup page says which model each step uses and why.
+  await page.reload() // the catalog read settings at start-up; the tables above were set through the API
   await page.waitForLoadState('domcontentloaded')
   await page.evaluate(() => (location.hash = '#/settings/models'))
-  await page.getByText('Model per step kind').first().waitFor({ timeout: 5000 })
+  await page.getByText('Models per tier, for each provider').first().waitFor({ timeout: 5000 })
   await shot('09b-models')
   await api('factories.save', { ...(await api('factories.get', strategic.id)), modelStrategy: undefined })
   await page.evaluate((id) => (location.hash = `#/factory/${id}/model`), strategic.id)
+  const advancedToggle = page.getByRole('button', { name: 'Advanced' }).first()
+  await advancedToggle.waitFor({ timeout: 5000 })
+  if ((await advancedToggle.getAttribute('aria-expanded')) !== 'true') await advancedToggle.click()
   await page.getByText('What each step will use').first().waitFor({ timeout: 5000 })
   await page.getByText('Ollama) · e2e-strong').first().waitFor({ timeout: 5000 })
-  await api('settings.set', { kindModels: undefined })
+  await api('settings.set', { providerTierModels: undefined })
   await api('factories.delete', strategic.id) // keeps the sidebar's recent list as the later steps expect
-  log('model strategy: Settings and factory kind mappings, single model, frozen on the run, shown in the UI')
+  log('model strategy: provider tier tables, factory tier rows, single model, frozen on the run, shown in the UI')
 
-  // 6f2b. Tiers (ADR-0037): a step's tier picks the model through the tier mapping, a loop escalates its later passes to
-  // the strong tier, the run freezes the app tier mapping, and a model can rate steps through the bridge.
-  await api('settings.set', { tierModels: { strong: { providerId: 'ollama', model: 'e2e-strong-tier' } } })
+  // 6f2b. Tiers (ADR-0037): a step's tier picks the model through the provider's tier table, a loop escalates its later passes to
+  // the strong tier, the run freezes the tier tables, and a model can rate steps through the bridge.
+  await api('settings.set', { providerTierModels: { ollama: { strong: 'e2e-strong-tier' } } })
   const tiered = await saveFactory('E2E tiers', [
     { ...llm('pl', 'Plan {{input}}'), kind: 'plan', tier: 'strong', tierReason: 'others follow it' },
     { ...llm('lp', ''), kind: 'loop', maxIterations: 2, escalateAfter: 1, steps: [{ ...llm('fix', 'Fix {{previous}}'), kind: 'refine' }] }
@@ -577,9 +584,9 @@ try {
   const tierUsed = tierRun.stepRuns
     .filter((s) => s.kind !== 'loop')
     .map((s) => `${s.path}:${s.model}/${s.modelSource?.provider}/${s.modelSource?.tier ?? '-'}/${s.modelSource?.escalated ? 'esc' : '-'}`)
-  if (tierRun.status !== 'succeeded' || tierUsed.join(',') !== 'pl:e2e-strong-tier/app-tier/strong/-,lp#1/fix:fake/factory/-/-,lp#2/fix:e2e-strong-tier/app-tier/strong/esc')
+  if (tierRun.status !== 'succeeded' || tierUsed.join(',') !== 'pl:e2e-strong-tier/factory/strong/-,lp#1/fix:fake/factory/balanced/-,lp#2/fix:e2e-strong-tier/factory/strong/esc')
     throw new Error(`tier run: ${tierRun.status} ${tierRun.error ?? ''} ${tierUsed.join(',')}`)
-  if (tierRun.tierModels?.strong?.model !== 'e2e-strong-tier') throw new Error('the run did not freeze the app tier mapping')
+  if (tierRun.providerTierModels?.ollama?.strong !== 'e2e-strong-tier') throw new Error('the run did not freeze the tier tables')
   const ratings = await api('planner.suggestTiers', {
     steps: [{ id: 'pl', title: 'Plan', kind: 'plan', prompt: 'Plan {{input}}' }, { id: 'cmd', title: 'Test', kind: 'command', prompt: '' }],
     providerId: 'ollama'
@@ -588,9 +595,9 @@ try {
   let refused = false
   await api('planner.suggestTiers', { steps: [{ id: 'x', title: 'x', kind: 'not-a-kind', prompt: '' }] }).catch(() => (refused = true))
   if (!refused) throw new Error('suggestTiers accepted a malformed request')
-  await api('settings.set', { tierModels: undefined })
+  await api('settings.set', { providerTierModels: undefined })
   await api('factories.delete', tiered.id) // keeps the sidebar's recent list as the later steps expect
-  log('tiers: step tier and loop escalation picked through the tier mapping, frozen on the run, steps rated over the bridge')
+  log('tiers: step tier and loop escalation picked through the provider tier table, frozen on the run, steps rated over the bridge')
 
   // 6f2c. Projects (ADR-0043): a saved project's folder and files reach the factories in it, what a factory changes stays on
   // the factory, deleting the project keeps the values, and a model can propose a setup from a task.
@@ -632,8 +639,13 @@ try {
   await page.getByText('E2E in project').first().waitFor({ timeout: 5000 })
   await shot('09c-project')
   const proposed = await api('planner.proposeSetup', { task: 'Add retry with backoff', providerId: 'ollama' })
-  if (proposed.name !== 'E2E setup' || proposed.modelStrategy !== 'single' || proposed.steps.length !== 2 || proposed.steps[0].tier !== 'strong' || proposed.skills.length !== 0)
+  if (proposed.name !== 'E2E setup' || proposed.modelStrategy !== 'single' || proposed.steps.length !== 3 || proposed.steps[0].tier !== 'strong' || proposed.skills.length !== 0)
     throw new Error(`proposeSetup: ${JSON.stringify(proposed)}`)
+  // Every field of a step comes through the planner: a remembered plan, a condition on the id of an EARLIER step, and nothing
+  // the model made up (a skill that is not installed, a condition on a step that does not exist).
+  const [pPlan, pBuild, pCheck] = proposed.steps
+  if (!pPlan.remember || pPlan.skills || pBuild.when?.source !== pPlan.id || pBuild.when.op !== 'not-contains' || pCheck.when || pCheck.tier)
+    throw new Error(`proposeSetup step fields: ${JSON.stringify(proposed.steps)}`)
   let emptyTask = false
   await api('planner.proposeSetup', { task: '   ' }).catch(() => (emptyTask = true))
   if (!emptyTask) throw new Error('proposeSetup accepted an empty task')
