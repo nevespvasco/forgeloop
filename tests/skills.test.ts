@@ -13,6 +13,7 @@ import { createAppServices, type AppServices, type Host } from '../src/core/app-
 import { exportFactory, importFactory } from '../src/core/portability'
 import { suggestSkills, SECURITY_KEYWORDS, type SkillImportPreview, type SkillImportResult } from '../src/shared/skills'
 import { TEMPLATES } from '../src/core/templates'
+import { templateSkillHints, withSkills } from '../src/renderer/src/lib/templateSkills'
 import { tempDir, testProject } from './helpers'
 
 const servers: Server[] = []
@@ -539,14 +540,52 @@ describe('suggestions', () => {
 })
 
 describe('template hints', () => {
-  it('offers a security skill on the review templates, naming steps that exist, and loads nothing by itself', () => {
-    const hinted = TEMPLATES.filter((t) => t.skillHint)
-    expect(hinted.map((t) => t.id).sort()).toEqual(['parallel-review', 'review'])
-    const ids = (steps: { id: string; steps?: unknown[] }[]): string[] => steps.flatMap((s) => [s.id, ...ids((s.steps ?? []) as { id: string }[])])
+  const hintsOf = (t: (typeof TEMPLATES)[number]) => templateSkillHints(t)
+  const ids = (steps: { id: string; steps?: unknown[] }[]): string[] => steps.flatMap((s) => [s.id, ...ids((s.steps ?? []) as { id: string }[])])
+
+  it('offers skills on some templates, naming steps that exist, and loads nothing by itself', () => {
+    const hinted = TEMPLATES.filter((t) => hintsOf(t).length > 0)
+    expect(hinted.map((t) => t.id).sort()).toEqual(['debug', 'grill-domain-docs', 'parallel-review', 'refactor', 'review', 'spec-grilling', 'test-first'])
     for (const template of hinted) {
       const known = ids(template.steps)
-      expect(template.skillHint?.stepIds.every((id) => known.includes(id))).toBe(true)
+      for (const hint of hintsOf(template)) expect(hint.stepIds.every((id) => known.includes(id))).toBe(true)
+      expect(ids(template.steps).length).toBeGreaterThan(0)
       expect(template.steps.some((s) => s.skills !== undefined)).toBe(false) // never pre-selected
     }
+  })
+
+  it('suggests the right installed skill for each hint, and nothing when it is not installed', () => {
+    const installed = [
+      { name: 'grill-me', description: 'A relentless interview to sharpen a plan or design.' },
+      { name: 'grill-with-docs', description: "A relentless interview to sharpen a plan or design, which also creates docs (ADR's and glossary) as we go." },
+      { name: 'grilling', description: "Grill the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test their thinking." },
+      { name: 'domain-modeling', description: "Build and sharpen a project's domain model. Use when discussing codebase terminology, writing or editing a GLOSSARY.md, or recording or editing an ADR." },
+      { name: 'tdd', description: 'Test-driven development. Use when the user wants to build features or fix bugs test-first, mentions "red-green-refactor".' },
+      { name: 'diagnosing-bugs', description: 'Diagnosis loop for hard bugs and performance regressions.' },
+      { name: 'codebase-design', description: 'Shared vocabulary for designing deep modules. Use when the user wants to find where a seam goes or improve a module interface.' },
+      { name: 'pr', description: 'Use when writing a PR body.' }
+    ]
+    const first = (id: string, i = 0): string | undefined => {
+      const hint = hintsOf(TEMPLATES.find((t) => t.id === id)!)[i]!
+      return suggestSkills(installed, hint.keywords, 4)[0]?.name
+    }
+    expect(first('spec-grilling')).toBe('grilling')
+    expect(first('grill-domain-docs', 0)).toBe('grilling')
+    expect(first('grill-domain-docs', 1)).toBe('domain-modeling')
+    expect(first('test-first')).toBe('tdd')
+    expect(first('debug')).toBe('diagnosing-bugs')
+    expect(first('refactor')).toBe('codebase-design')
+    expect(suggestSkills([{ name: 'pr', description: 'Use when writing a PR body.' }], hintsOf(TEMPLATES.find((t) => t.id === 'spec-grilling')!)[0]!.keywords)).toEqual([])
+  })
+
+  it('puts each chosen skill on its own steps, also inside loops, and skips a hint with no choice', () => {
+    const template = TEMPLATES.find((t) => t.id === 'grill-domain-docs')!
+    const steps = withSkills(template.steps, hintsOf(template), { 0: 'grilling', 1: undefined })
+    expect(steps.find((s) => s.id === 'grill')?.skills).toEqual(['grilling'])
+    expect(steps.find((s) => s.id === 'docs')?.skills).toBeUndefined()
+    const tdd = TEMPLATES.find((t) => t.id === 'test-first')!
+    const tddSteps = withSkills(tdd.steps, hintsOf(tdd), { 0: 'tdd' })
+    expect(tddSteps.filter((s) => s.skills?.[0] === 'tdd').map((s) => s.id)).toEqual(['cases', 'tests', 'implement'])
+    expect(templateSkillHints({ skillHint: { label: 'x', keywords: ['k'], stepIds: ['a'] } })).toHaveLength(1)
   })
 })

@@ -6,6 +6,8 @@ export type SetupTab = 'task' | 'steps' | 'model' | 'skills'
 export type FactoryTab = SetupTab | 'safety' | 'schedule'
 export type SettingsSection = 'providers' | 'models' | 'integrations' | 'general' | 'new-factories' | 'context' | 'skills' | 'setup' | 'about'
 export type WorkTab = 'inbox' | 'board'
+/** The sections of a project, as tabs. Overview is the default. */
+export type ProjectTab = 'overview' | 'files' | 'workspace' | 'git'
 
 export type Route =
   | { page: 'factories' }
@@ -15,8 +17,8 @@ export type Route =
   | { page: 'history'; runId?: string; step?: string }
   /** `id` is the template being edited. */
   | { page: 'templates'; id?: string }
-  /** `id` is the project being edited. */
-  | { page: 'projects'; id?: string }
+  /** `id` is the project being edited, `tab` the section shown (overview when absent). */
+  | { page: 'projects'; id?: string; tab?: ProjectTab }
   | { page: 'memory' }
   | { page: 'settings'; section?: SettingsSection }
 
@@ -26,6 +28,7 @@ export const FACTORY_TABS: readonly FactoryTab[] = [...SETUP_TABS, 'safety', 'sc
 const RETIRED_TABS: Readonly<Record<string, FactoryTab>> = { design: 'steps', context: 'task', project: 'task', setup: 'task', basics: 'task', run: 'task' }
 const SECTIONS: readonly SettingsSection[] = ['providers', 'models', 'integrations', 'general', 'new-factories', 'context', 'skills', 'setup', 'about']
 const WORK_TABS: readonly WorkTab[] = ['inbox', 'board']
+export const PROJECT_TABS: readonly ProjectTab[] = ['overview', 'files', 'workspace', 'git']
 
 export function parseHash(hash: string): Route {
   const [, page, a, b, c] = hash.replace(/^#/, '').split('/').map(decodeURIComponent)
@@ -47,7 +50,10 @@ export function parseHash(hash: string): Route {
       const section = SECTIONS.find((x) => x === a)
       return { page, ...(section ? { section } : {}) }
     }
-    case 'projects':
+    case 'projects': {
+      const tab = PROJECT_TABS.find((t) => t === b)
+      return { page, ...(a ? { id: a } : {}), ...(a && tab && tab !== 'overview' ? { tab } : {}) }
+    }
     case 'templates':
       return { page, ...(a ? { id: a } : {}) }
     case 'memory':
@@ -67,6 +73,7 @@ export function routePath(route: Route): string {
     case 'work':
       return `/work${route.tab ? `/${route.tab}` : ''}`
     case 'projects':
+      return `/projects${route.id ? `/${enc(route.id)}${route.tab && route.tab !== 'overview' ? `/${route.tab}` : ''}` : ''}`
     case 'templates':
       return `/${route.page}${route.id ? `/${enc(route.id)}` : ''}`
     case 'settings':

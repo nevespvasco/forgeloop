@@ -23,6 +23,8 @@ describe('router', () => {
       { page: 'templates', id: 'tpl_1' },
       { page: 'projects' },
       { page: 'projects', id: 'prj_1' },
+      { page: 'projects', id: 'prj_1', tab: 'files' },
+      { page: 'projects', id: 'prj_1', tab: 'git' },
       { page: 'memory' }
     ]
     for (const route of routes) expect(roundTrip(route)).toEqual(route)
@@ -30,6 +32,7 @@ describe('router', () => {
 
   it('ignores unknown tabs and settings sections', () => {
     expect(parseHash('#/factory/f1/nope')).toEqual({ page: 'factory', id: 'f1', tab: 'task' })
+    expect(parseHash('#/projects/p1/nope')).toEqual({ page: 'projects', id: 'p1' })
     expect(parseHash('#/settings/nope')).toEqual({ page: 'settings' })
     expect(parseHash('#/history/r1/')).toEqual({ page: 'history', runId: 'r1' })
   })

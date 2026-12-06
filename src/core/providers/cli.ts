@@ -12,6 +12,9 @@ const APPROVAL_TOOL_TIMEOUT_MS = '86400000'
 
 const STDERR_LIMIT = 8_000
 
+/** Claude CLI flag that stops it loading its own skills and slash commands. */
+const DISABLE_OWN_SKILLS = '--disable-slash-commands'
+
 /** Told to a CLI that may not edit, so it proposes files the user applies instead of answering that its edits were refused. */
 export const READ_ONLY_RULE = `You cannot modify files in this run: do not try to edit or write them. Propose every change in your answer instead. ${FILE_PROPOSAL_RULE}`
 
@@ -34,6 +37,10 @@ export function activeCommandAccess(config: ProviderConfig, request: Pick<Genera
  */
 export function buildCliArgs(config: ProviderConfig, model: string | undefined, prompt: string, allowEdits = false, extraArgs: readonly string[] = []): string[] {
   const args = [...config.args]
+  // The Claude CLI loads skills and slash commands from ~/.claude and the project on its own, around the app's trust gate
+  // (ADR-0020). Skills reach it only as text in the prompt, so its own loading is switched off. Done here, not in the preset,
+  // because a saved provider keeps the arguments it was saved with.
+  if (isClaudeCli(config) && !args.includes(DISABLE_OWN_SKILLS)) args.splice(args.at(-1) === '-' ? args.length - 1 : args.length, 0, DISABLE_OWN_SKILLS)
   if (allowEdits && config.editArgs?.length) args.splice(args.at(-1) === '-' ? args.length - 1 : args.length, 0, ...config.editArgs, ...extraArgs)
   let usedModel = false
   let usedPrompt = false

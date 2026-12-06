@@ -4,6 +4,7 @@ import { Badge } from '@/components/Badge'
 import { Button, IconButton } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Field } from '@/components/Fields'
+import { Collapse } from '@/components/Collapse'
 import { Icon } from '@/components/Icon'
 import { Modal } from '@/components/Modal'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -128,14 +129,15 @@ export function GitPanel({ projectPath, revision = 0, onChanged }: { projectPath
                   <span className="faint">Working tree clean</span>
                 ) : (
                   <button type="button" className="link-button" aria-expanded={showChanges} aria-controls={listId} onClick={() => setShowChanges((s) => !s)}>
-                    {pluralize(status.changes.length, 'changed file')} {showChanges ? '▾' : '▸'}
+                    {pluralize(status.changes.length, 'changed file')} <Icon name="chevronRight" size={12} className="chevron-turn" />
                   </button>
                 )}
               </dd>
             </div>
           </dl>
-          {showChanges && status.changes.length > 0 ? (
-            <ul id={listId} className="git-panel__changes" aria-label="Changed files">
+          {status.changes.length > 0 ? (
+            <Collapse open={showChanges} id={listId}>
+            <ul className="git-panel__changes" aria-label="Changed files">
               {status.changes.map((change) => {
                 const kind = describeChange(change.code)
                 return (
@@ -146,6 +148,7 @@ export function GitPanel({ projectPath, revision = 0, onChanged }: { projectPath
                 )
               })}
             </ul>
+            </Collapse>
           ) : null}
           <div className="row">
             <Button size="sm" icon="plus" onClick={() => setBranchOpen(true)}>New branch…</Button>

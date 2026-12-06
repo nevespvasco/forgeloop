@@ -367,37 +367,6 @@
   color: var(--text-faint);
 }
 
-.choice-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.choice {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  width: 100%;
-  padding: 0.625rem 0.75rem;
-  text-align: left;
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.choice:hover {
-  border-color: var(--border-strong);
-  background: var(--bg-hover);
-}
-.choice__title {
-  font-weight: 600;
-}
-.choice__hint {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-
 .shortcuts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

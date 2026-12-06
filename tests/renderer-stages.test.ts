@@ -94,10 +94,11 @@ describe('expected models', () => {
     expect(expectedModel(review, makeRun(stepRuns), { providers })?.label).toBe('Claude API · big')
   })
 
-  it('uses the mapping frozen on the run and gives up when nothing picks a provider', () => {
+  it('uses the tier tables frozen on the run and gives up when nothing picks a provider', () => {
     const plain = factory([step({ id: 'plan', kind: 'plan', prompt: 'p' })])
+    const named = { ...plain, providerId: 'api' }
+    expect(expectedModel(named.steps[0]!, { factory: named, stepRuns: [], providerTierModels: { api: { strong: 'deep' } } }, { providers })?.short).toBe('deep')
     const base = { factory: plain, stepRuns: [] }
-    expect(expectedModel(plain.steps[0]!, { ...base, kindModels: { plan: { providerId: 'api', model: 'deep' } } }, { providers })?.short).toBe('deep')
     expect(expectedModel(plain.steps[0]!, base, { providers })).toBeUndefined()
     expect(expectedModel(plain.steps[0]!, base, { providers, defaultProviderId: 'cli' })?.label).toBe('Claude CLI · sonnet')
     expect(expectedModel(step({ id: 'c', kind: 'command', prompt: '', command: 'ls' }), base, { providers })).toBeUndefined()

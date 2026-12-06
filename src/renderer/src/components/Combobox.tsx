@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon } from './Icon'
 
 interface ComboboxProps {
@@ -19,6 +19,8 @@ export function Combobox({ value, onChange, options, placeholder, id, disabled, 
   const [active, setActive] = useState(-1)
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const [up, setUp] = useState(false)
 
   const visible = useMemo(() => {
     const needle = value.trim().toLowerCase()
@@ -51,8 +53,19 @@ export function Combobox({ value, onChange, options, placeholder, id, disabled, 
   }
 
   const expanded = open && visible.length > 0
+  // Opens upward when there is not room below inside the dialog body (or the window): a list cut off by its container is no list.
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    if (!expanded || !root) return
+    const box = root.getBoundingClientRect()
+    const clip = root.closest('.modal__body')?.getBoundingClientRect()
+    const bottom = Math.min(clip?.bottom ?? Infinity, window.innerHeight)
+    const top = Math.max(clip?.top ?? 0, 0)
+    const need = Math.min(visible.length * 30 + 16, 224) + 8
+    setUp(bottom - box.bottom < need && box.top - top > bottom - box.bottom)
+  }, [expanded, visible.length])
   return (
-    <div className="combobox input-group">
+    <div ref={rootRef} className="combobox input-group">
       <input
         ref={inputRef}
         id={id}
@@ -111,7 +124,7 @@ export function Combobox({ value, onChange, options, placeholder, id, disabled, 
         <Icon name="chevronDown" size={14} />
       </button>
       {expanded ? (
-        <ul id={listId} role="listbox" className="combobox__list">
+        <ul id={listId} role="listbox" className={`combobox__list${up ? ' combobox__list--up' : ''}`}>
           {visible.map((option, i) => (
             <li
               key={option}

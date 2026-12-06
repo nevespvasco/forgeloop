@@ -84,12 +84,28 @@
   --info: #79a9ec;
   --info-soft: rgb(121 169 236 / 0.13);
 
+  /* Step kinds (ADR-0050): a small palette that is not the accent and not a status colour, used only on a kind's icon and edge. */
+  --kind-plan: #b39bf2;
+  --kind-generate: #45c4bf;
+  --kind-review: #e585c6;
+  --kind-refine: #8b94f2;
+  --kind-test: #a3cc57;
+  --kind-document: #b9b3aa;
+  --kind-custom: #8f8a83;
+  --kind-structure: #8fa3b8;
+  --kind-machine: #cdb07a;
+  --kind-pr: #ec7a9c;
+
   --input-bg: var(--bg-sunken);
   --code-bg: #100f0e;
   --diff-add: rgb(92 192 143 / 0.12);
   --diff-del: rgb(240 114 114 / 0.12);
   --highlight: rgb(226 184 74 / 0.3);
   --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  /* A control that rises under the pointer: resting and lifted depth, plus the lit top edge of a raised surface. */
+  --shadow-rest: 0 1px 2px rgb(0 0 0 / 0.35), 0 1px 1px rgb(0 0 0 / 0.2);
+  --shadow-lift: 0 8px 20px -6px rgb(0 0 0 / 0.55), 0 2px 4px rgb(0 0 0 / 0.3);
+  --edge-light: inset 0 1px 0 rgb(255 250 240 / 0.05);
   --shadow: 0 16px 48px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.35);
   --scrim: rgb(8 7 6 / 0.66);
 }
@@ -123,12 +139,26 @@
   --info: #22609f;
   --info-soft: rgb(34 96 159 / 0.09);
 
+  --kind-plan: #6d4fc7;
+  --kind-generate: #0b7f7c;
+  --kind-review: #b3318a;
+  --kind-refine: #4650cf;
+  --kind-test: #55790f;
+  --kind-document: #6b655d;
+  --kind-custom: #7a756e;
+  --kind-structure: #4a627d;
+  --kind-machine: #85704a;
+  --kind-pr: #c0366b;
+
   --input-bg: #ffffff;
   --code-bg: #f4f2ee;
   --diff-add: rgb(27 122 76 / 0.1);
   --diff-del: rgb(194 45 45 / 0.09);
   --highlight: rgb(245 196 40 / 0.42);
   --shadow-sm: 0 1px 2px rgb(40 30 20 / 0.06);
+  --shadow-rest: 0 1px 2px rgb(40 30 20 / 0.07), 0 1px 1px rgb(40 30 20 / 0.04);
+  --shadow-lift: 0 10px 24px -8px rgb(40 30 20 / 0.2), 0 2px 4px rgb(40 30 20 / 0.06);
+  --edge-light: inset 0 1px 0 rgb(255 255 255 / 0.9);
   --shadow: 0 16px 40px rgb(40 30 20 / 0.14), 0 2px 6px rgb(40 30 20 / 0.08);
   --scrim: rgb(28 24 20 / 0.36);
 }

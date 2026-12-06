@@ -38,7 +38,7 @@ function Page({ route }: { route: Route }) {
     case 'history':
       return <HistoryPage runId={route.runId} step={route.step} />
     case 'projects':
-      return <ProjectsPage id={route.id} />
+      return <ProjectsPage id={route.id} tab={route.tab} />
     case 'templates':
       return route.id ? <TemplateEditorPage key={route.id} id={route.id} /> : <TemplatesPage />
     case 'memory':

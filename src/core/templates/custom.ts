@@ -19,7 +19,7 @@ export function customTemplateFromFactory(factory: Factory, details: CustomTempl
     steps: structuredClone(factory.steps),
     skills: factory.skills,
     ...(factory.modelStrategy ? { modelStrategy: factory.modelStrategy } : {}),
-    ...(factory.kindModels ? { kindModels: structuredClone(factory.kindModels) } : {}),
+    ...(factory.modelPreset ? { modelPreset: factory.modelPreset } : {}),
     ...(factory.tierModels ? { tierModels: structuredClone(factory.tierModels) } : {}),
     createdAt: now,
     updatedAt: now
@@ -39,7 +39,7 @@ export function viewCustomTemplate(template: CustomTemplate): FactoryTemplate {
     steps: template.steps,
     context: template.context,
     ...(template.modelStrategy ? { modelStrategy: template.modelStrategy } : {}),
-    ...(template.kindModels ? { kindModels: template.kindModels } : {}),
+    ...(template.modelPreset ? { modelPreset: template.modelPreset } : {}),
     ...(template.tierModels ? { tierModels: template.tierModels } : {}),
     ...(template.skills ? { skills: template.skills } : {}),
     ...(template.replaces ? { replaces: template.replaces } : {})

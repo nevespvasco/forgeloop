@@ -136,3 +136,8 @@
 .skill-picker > .skill-row__main {
   flex: 0 0 auto;
 }
+.skill-list--bounded {
+  max-height: min(24rem, 50vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

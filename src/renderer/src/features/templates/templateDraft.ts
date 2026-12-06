@@ -15,7 +15,7 @@ export function templateToDraft(template: FactoryTemplate): Factory {
     steps: structuredClone(template.steps),
     ...(template.skills ? { skills: [...template.skills] } : {}),
     ...(template.modelStrategy ? { modelStrategy: template.modelStrategy } : {}),
-    ...(template.kindModels ? { kindModels: structuredClone(template.kindModels) } : {}),
+    ...(template.modelPreset ? { modelPreset: template.modelPreset } : {}),
     ...(template.tierModels ? { tierModels: structuredClone(template.tierModels) } : {}),
     createdAt: 0,
     updatedAt: 0,

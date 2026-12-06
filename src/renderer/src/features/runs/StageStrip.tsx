@@ -4,7 +4,7 @@ import { Icon, type IconName } from '@/components/Icon'
 import { formatDuration } from '@/lib/format'
 import { STEP_STATUS_LABEL } from '@/lib/runs'
 import type { Stage, StageModel } from '@/lib/stages'
-import { KIND_META } from '@/lib/steps'
+import { KIND_META, KIND_TONE } from '@/lib/steps'
 
 const KIND_ICON: Partial<Record<Stage['kind'], IconName>> = { loop: 'loop', command: 'terminal', parallel: 'fork' }
 /** Chips per card before the rest fold into `+N`. */
@@ -74,7 +74,7 @@ export function StageStrip({ stages, onSelect }: Props) {
           const hidden = stage.models.slice(MAX_MODELS)
           const kindIcon = KIND_ICON[stage.kind]
           return (
-            <li key={stage.path} className={`stage stage--${stage.status}${stage.current ? ' is-current' : ''}`} data-stage-path={stage.path}>
+            <li key={stage.path} className={`stage stage--${stage.status}${stage.current ? ' is-current' : ''}`} data-stage-path={stage.path} data-tone={KIND_TONE[stage.kind]}>
               {index > 0 ? <span className="stage__link" aria-hidden="true" /> : null}
               <button
                 type="button"
@@ -86,7 +86,7 @@ export function StageStrip({ stages, onSelect }: Props) {
                 <span className="stage__head">
                   <StatusIcon status={stage.status} />
                   <span className="stage__title truncate mono" title={stage.title}>{stage.title}</span>
-                  {kindIcon ? <Icon name={kindIcon} size={12} /> : null}
+                  {kindIcon ? <Icon name={kindIcon} size={12} className="stage__kind" /> : <span className="stage__kind stage__kind--dot" aria-hidden="true" />}
                 </span>
                 <span className="stage__status">
                   {statusLine(stage)}

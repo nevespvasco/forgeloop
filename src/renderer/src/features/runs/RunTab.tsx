@@ -8,7 +8,6 @@ import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { EmptyState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
-import { ProviderModelPicker } from '@/components/ProviderModelPicker'
 import { SpendMeters } from '@/components/SpendMeters'
 import { describeEstimate, forecastNotice, limitMeterRows } from '@/lib/spend'
 import { errorMessage } from '@/lib/errors'
@@ -22,7 +21,6 @@ import { toast } from '@/state/toasts'
 import { useUi } from '@/state/ui'
 import { describeMissingFolder, folderBlocksRun, missingFolderUses } from '@/lib/projectFolder'
 import { RunConsole } from './RunConsole'
-import { useRunDraft, useRunDrafts } from './runDraft'
 
 /** The run shown when the URL names none: the newest active run, else the newest run. */
 function useDefaultRunId(factoryId: string): string | undefined {
@@ -105,8 +103,6 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
   const onTaskChange = (task: string): void => factoryDraft.update((f) => ({ ...f, task }))
   const [proposing, setProposing] = useState(false)
   const hasTask = (factory.task ?? '').trim() !== ''
-  const draft = useRunDraft(factory.id)
-  const patch = useRunDrafts((s) => s.patch)
   const providers = useCatalog((s) => s.providers.data)
   const settings = useCatalog((s) => s.settings.data)
   const runRequest = useUi((s) => s.runRequest)
@@ -118,11 +114,11 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
 
   const finished = useRuns((s) => s.finishedTick)
   const forecast = useAsync(
-    () => api.spend.forecast({ factoryId: factory.id, providerId: draft.choice.providerId, model: draft.choice.model }),
-    [factory, draft.choice.providerId, draft.choice.model, finished, settings, providers]
+    () => api.spend.forecast({ factoryId: factory.id }),
+    [factory, finished, settings, providers]
   )
 
-  const effective = providers.find((p) => p.id === (draft.choice.providerId ?? factory.providerId ?? settings?.defaultProviderId))
+  const effective = providers.find((p) => p.id === (factory.providerId ?? settings?.defaultProviderId))
   const unusable = effective !== undefined && !isProviderUsable(effective)
 
   const start = async (): Promise<void> => {
@@ -143,7 +139,7 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
     }
     // Fresh numbers: another factory may have run since the notice was drawn. A failure here never blocks the run;
     // the start guard in core still refuses a limit that is used up.
-    const latest = await api.spend.forecast({ factoryId: factory.id, providerId: draft.choice.providerId, model: draft.choice.model }).catch(() => undefined)
+    const latest = await api.spend.forecast({ factoryId: factory.id }).catch(() => undefined)
     const notice = latest ? forecastNotice(latest) : undefined
     if (latest) forecast.setData(latest)
     if (notice?.tone === 'warning') {
@@ -158,9 +154,7 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
     try {
       const { runId: id } = await api.runs.start({
         factoryId: factory.id,
-        input: factory.task ?? '',
-        providerId: draft.choice.providerId,
-        model: draft.choice.model
+        input: factory.task ?? ''
       })
       navigate({ page: 'factory', id: factory.id, tab: 'task', runId: id })
     } catch (error) {
@@ -219,17 +213,7 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
             <p className="field__hint">The grey example text in the task box. It does not reach the model.</p>
           </details>
           <div className="run-form__footer">
-            <details className="run-form__options">
-              <summary>Provider for this run</summary>
-              <ProviderModelPicker
-                compact
-                inheritLabel={`Factory default${factory.providerId ? '' : ' / app default'}`}
-                fallbackProviderId={factory.providerId}
-                value={draft.choice}
-                onChange={(choice) => patch(factory.id, { choice })}
-              />
-            </details>
-            <Button variant="secondary" icon="sparkles" disabled={!hasTask} onClick={() => setProposing(true)}>Propose setup from task</Button>
+            <Button variant="secondary" icon="sparkles" disabled={!hasTask} onClick={() => setProposing(true)}>{factory.steps.length > 0 ? 'Add steps with AI' : 'Set up with AI'}</Button>
             <Button variant="primary" icon="play" loading={starting} onClick={() => void start()} shortcut="mod+enter">
               Run
             </Button>

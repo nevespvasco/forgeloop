@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { Factory, Project } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { Field, Select } from '@/components/Fields'
+import { FilterList } from '@/components/FilterList'
 import { Modal } from '@/components/Modal'
 import { Badge } from '@/components/Badge'
 import { copyFactoryToProject, archiveFactory, deleteFactory } from '@/features/factories/factoryActions'
@@ -58,6 +60,10 @@ export function CopyToProjectDialog() {
   )
 }
 
+type ArchivedItem =
+  | { kind: 'project'; id: string; name: string; parent?: undefined; project: Project }
+  | { kind: 'factory'; id: string; name: string; parent: string | undefined; factory: Factory }
+
 /** Archived projects and factories: restore them, delete them, or look at their runs. Archived runs are in History. */
 export function ArchivedDialog() {
   const open = useTree((s) => s.archivedOpen)
@@ -70,6 +76,13 @@ export function ArchivedDialog() {
   const projects = useMemo(() => allProjects.filter((p) => p.archivedAt !== undefined), [allProjects])
   const projectName = (id: string | undefined): string | undefined => allProjects.find((p) => p.id === id)?.name
   const nothing = factories.length === 0 && projects.length === 0
+  const items = useMemo<ArchivedItem[]>(
+    () => [
+      ...projects.map((project): ArchivedItem => ({ kind: 'project', id: project.id, name: project.name, project })),
+      ...factories.map((factory): ArchivedItem => ({ kind: 'factory', id: factory.id, name: factory.name, parent: allProjects.find((p) => p.id === factory.projectId)?.name, factory }))
+    ],
+    [projects, factories, allProjects]
+  )
 
   const openRuns = (): void => {
     setScope({ archivedOnly: true })
@@ -96,24 +109,30 @@ export function ArchivedDialog() {
       {nothing ? (
         <p className="muted">Nothing is archived. Archive a project or factory from its ⋯ menu in the sidebar to tidy it away without losing it.</p>
       ) : (
-        <ul className="archived-list">
-          {projects.map((p) => (
-            <li key={p.id} className="archived-list__row">
-              <span className="archived-list__name truncate">{p.name} <Badge>Project</Badge></span>
-              <Button size="sm" onClick={() => void archiveProject(p, false)}>Restore</Button>
-              <Button size="sm" variant="danger" onClick={() => void deleteProject(p, factories.filter((f) => f.projectId === p.id).length)}>Delete…</Button>
-            </li>
-          ))}
-          {factories.map((f) => (
-            <li key={f.id} className="archived-list__row">
-              <span className="archived-list__name truncate">
-                {f.name} {projectName(f.projectId) ? <span className="faint">in {projectName(f.projectId)}</span> : null}
-              </span>
-              <Button size="sm" onClick={() => void archiveFactory(f, false)}>Restore</Button>
-              <Button size="sm" variant="danger" onClick={() => void deleteFactory(f).then((gone) => away(gone, f.id))}>Delete…</Button>
-            </li>
-          ))}
-        </ul>
+        <FilterList
+          items={items}
+          getKey={(item) => `${item.kind}:${item.id}`}
+          getText={(item) => `${item.name} ${item.parent ?? ''}`}
+          label="Archived projects and factories"
+          noun="archived item"
+          renderItem={(item) =>
+            item.kind === 'project' ? (
+              <div className="archived-list__row">
+                <span className="archived-list__name truncate">{item.name} <Badge>Project</Badge></span>
+                <Button size="sm" onClick={() => void archiveProject(item.project, false)}>Restore</Button>
+                <Button size="sm" variant="danger" onClick={() => void deleteProject(item.project, factories.filter((f) => f.projectId === item.id).length)}>Delete…</Button>
+              </div>
+            ) : (
+              <div className="archived-list__row">
+                <span className="archived-list__name truncate">
+                  {item.name} {item.parent ? <span className="faint">in {item.parent}</span> : null}
+                </span>
+                <Button size="sm" onClick={() => void archiveFactory(item.factory, false)}>Restore</Button>
+                <Button size="sm" variant="danger" onClick={() => void deleteFactory(item.factory).then((gone) => away(gone, item.id))}>Delete…</Button>
+              </div>
+            )
+          }
+        />
       )}
     </Modal>
   )

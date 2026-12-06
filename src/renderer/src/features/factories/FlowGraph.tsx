@@ -1,29 +1,53 @@
-import { useId, useMemo, type KeyboardEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { Step, StepKind } from '@shared/domain'
-import { layoutFlow, type FlowBadge, type FlowBox, type FlowEdge, type FlowNode } from '@/lib/flowLayout'
-import { KIND_META } from '@/lib/steps'
+import { Menu } from '@/components/Menu'
+import { dropIndex, dropMarker, flowSiblings, layoutFlow, type FlowBadge, type FlowBox, type FlowEdge, type FlowNode, type FlowRect } from '@/lib/flowLayout'
+import { KIND_META, KIND_TONE } from '@/lib/steps'
+import { addStepItems } from './StepsEditor'
 
 interface Props {
   steps: Step[]
   /** Called with the step id when a node (or loop/group header) is clicked or activated with Enter / Space. */
   onSelect(stepId: string): void
+  /** Reorder inside one list: the top level when `parentId` is null, else the body / children of that step. */
+  onMove(parentId: string | null, from: number, to: number): void
+  /** Append a new step of this kind at the top level. */
+  onAdd(kind: StepKind): void
 }
 
-/** Same hue per kind as the badges in the step list. */
-const KIND_CLASS: Record<StepKind, string> = {
-  plan: 'info',
-  generate: 'accent',
-  review: 'warning',
-  refine: 'accent',
-  test: 'success',
-  document: 'neutral',
-  custom: 'neutral',
-  loop: 'info',
-  command: 'command',
-  parallel: 'info',
-  'pull-request': 'success',
-  device: 'command'
+/** What the drag handlers need to know about the item they are attached to. */
+interface Item {
+  stepId: string
+  parentId: string | null
+  index: number
+  title: string
+  rect: FlowRect
 }
+
+interface Drag {
+  item: Item
+  startX: number
+  startY: number
+  dx: number
+  dy: number
+  /** False until the pointer has moved a few pixels, so a plain click still opens the step. */
+  active: boolean
+  target: number
+}
+
+interface DragApi {
+  drag: Drag | null
+  props(item: Item): {
+    onPointerDown(e: PointerEvent<SVGGElement>): void
+    onPointerMove(e: PointerEvent<SVGGElement>): void
+    onPointerUp(e: PointerEvent<SVGGElement>): void
+    onPointerCancel(): void
+    onClick(): void
+    onKeyDown(e: KeyboardEvent<SVGGElement>): void
+  }
+}
+
+const DRAG_THRESHOLD = 4
 
 const ICON_PATHS: Partial<Record<StepKind, string>> = {
   command: 'm7 9 3 3-3 3M13 15h4',
@@ -49,7 +73,7 @@ function activate(event: KeyboardEvent, run: () => void): void {
   }
 }
 
-function Node({ node, onSelect }: { node: FlowNode; onSelect(id: string): void }) {
+function Node({ node, onSelect, dnd }: { node: FlowNode; onSelect(id: string): void; dnd: DragApi }) {
   if (node.kind === 'start' || node.kind === 'end') {
     return (
       <g className="flow-terminal" aria-hidden="true">
@@ -66,14 +90,23 @@ function Node({ node, onSelect }: { node: FlowNode; onSelect(id: string): void }
   const select = (): void => {
     if (node.stepId) onSelect(node.stepId)
   }
+  const handlers = node.stepId !== undefined && node.index !== undefined
+    ? dnd.props({ stepId: node.stepId, parentId: node.parentId ?? null, index: node.index, title: node.fullTitle, rect: node })
+    : null
+  const dragging = dnd.drag?.active === true && dnd.drag.item.stepId === node.stepId
   return (
     <g
-      className={`flow-node flow-node--${KIND_CLASS[kind]}${node.disabled ? ' is-disabled' : ''}`}
+      className={`flow-node${node.disabled ? ' is-disabled' : ''}${dragging ? ' is-dragging' : ''}`}
+      data-tone={KIND_TONE[kind]}
       role="button"
       tabIndex={0}
-      aria-label={`${label}. Press Enter to edit.`}
-      onClick={select}
-      onKeyDown={(e) => activate(e, select)}
+      aria-label={`${label}. Press Enter to edit. Drag, or Alt with an arrow key, to move.`}
+      {...(handlers ?? {})}
+      onClick={handlers?.onClick ?? select}
+      onKeyDown={(e) => {
+        handlers?.onKeyDown(e)
+        if (!e.defaultPrevented) activate(e, select)
+      }}
     >
       <title>{node.fullTitle}</title>
       <rect className="flow-node__body" x={node.x} y={node.y} width={node.w} height={node.h} rx={8} />
@@ -88,18 +121,23 @@ function Node({ node, onSelect }: { node: FlowNode; onSelect(id: string): void }
   )
 }
 
-function Box({ box, onSelect }: { box: FlowBox; onSelect(id: string): void }) {
+function Box({ box, onSelect, dnd }: { box: FlowBox; onSelect(id: string): void; dnd: DragApi }) {
   const select = (): void => onSelect(box.stepId)
+  const handlers = dnd.props({ stepId: box.stepId, parentId: null, index: box.index, title: box.title, rect: box })
+  const dragging = dnd.drag?.active === true && dnd.drag.item.stepId === box.stepId
   return (
-    <g className={`flow-box flow-box--${box.kind}${box.disabled ? ' is-disabled' : ''}`}>
+    <g className={`flow-box flow-box--${box.kind}${box.disabled ? ' is-disabled' : ''}${dragging ? ' is-dragging' : ''}`} data-tone="structure">
       <rect className="flow-box__frame" x={box.x} y={box.y} width={box.w} height={box.h} rx={12} />
       <g
         className="flow-box__header"
         role="button"
         tabIndex={0}
-        aria-label={`${box.title}, ${box.kind === 'loop' ? 'loop' : 'parallel group'}: ${box.subtitle}. Press Enter to edit.`}
-        onClick={select}
-        onKeyDown={(e) => activate(e, select)}
+        aria-label={`${box.title}, ${box.kind === 'loop' ? 'loop' : 'parallel group'}: ${box.subtitle}. Press Enter to edit. Drag, or Alt with an arrow key, to move.`}
+        {...handlers}
+        onKeyDown={(e) => {
+          handlers.onKeyDown(e)
+          if (!e.defaultPrevented) activate(e, select)
+        }}
       >
         <title>{box.title}</title>
         <rect x={box.x + 6} y={box.y + 5} width={Math.max(60, box.w - 12)} height={20} rx={6} className="flow-box__hit" />
@@ -134,36 +172,139 @@ function Badge({ badge }: { badge: FlowBadge }) {
 }
 
 /**
- * Read-only SVG view of a factory: steps in order, loops as boxes with a back edge, parallel groups as
- * branches between a fork and a join, conditions as diamonds. Every step is a focusable button that selects
- * it in the editor. The container scrolls, so long titles and many steps never squash the drawing.
+ * SVG view of a factory: steps in order, loops as boxes with a back edge, parallel groups as branches between
+ * a fork and a join, conditions as diamonds. Every step is a focusable button that selects it in the editor, and
+ * can be dragged (or moved with Alt + arrow keys) within its own list. An "Add step" control sits before End.
+ * The container scrolls, so long titles and many steps never squash the drawing.
  */
-export function FlowGraph({ steps, onSelect }: Props) {
-  const layout = useMemo(() => layoutFlow(steps), [steps])
+export function FlowGraph({ steps, onSelect, onMove, onAdd }: Props) {
+  const layout = useMemo(() => layoutFlow(steps, { addSlot: true }), [steps])
   const markerId = useId().replace(/:/g, '')
-  const description = `Flow of ${steps.length} top-level step${steps.length === 1 ? '' : 's'}. Each step is a button that opens it in the editor.`
+  const svgRef = useRef<SVGSVGElement>(null)
+  const [drag, setDrag] = useState<Drag | null>(null)
+  const justDragged = useRef(false)
+  const description = `Flow of ${steps.length} top-level step${steps.length === 1 ? '' : 's'}. Each step is a button that opens it in the editor; drag it, or press Alt with an arrow key, to move it.`
+
+  const kindOf = (parentId: string | null): 'parallel' | 'list' => (parentId !== null && steps.find((s) => s.id === parentId)?.kind === 'parallel' ? 'parallel' : 'list')
+
+  // Escape cancels a drag in progress.
+  const dragging = drag?.active === true
+  useEffect(() => {
+    if (!dragging) return
+    const onKey = (e: globalThis.KeyboardEvent): void => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      justDragged.current = true
+      setDrag(null)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [dragging])
+
+  const move = (parentId: string | null, from: number, to: number, focused: SVGElement | null): void => {
+    onMove(parentId, from, to)
+    // Reordering moves DOM nodes, which drops focus; put it back.
+    requestAnimationFrame(() => {
+      if (focused?.isConnected && document.activeElement !== focused) focused.focus()
+    })
+  }
+
+  const dnd: DragApi = {
+    drag,
+    props: (item) => ({
+      onPointerDown: (e) => {
+        if (e.button !== 0) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        setDrag({ item, startX: e.clientX, startY: e.clientY, dx: 0, dy: 0, active: false, target: item.index })
+      },
+      onPointerMove: (e) => {
+        if (!drag || drag.item.stepId !== item.stepId) return
+        const dx = e.clientX - drag.startX
+        const dy = e.clientY - drag.startY
+        if (!drag.active && Math.hypot(dx, dy) < DRAG_THRESHOLD) return
+        const box = svgRef.current?.getBoundingClientRect()
+        const siblings = flowSiblings(layout, item.parentId)
+        const horizontal = kindOf(item.parentId) === 'parallel'
+        const pointer = box ? (horizontal ? e.clientX - box.left : e.clientY - box.top) : 0
+        const centres = siblings.map((r) => (horizontal ? r.x + r.w / 2 : r.y + r.h / 2))
+        setDrag({ ...drag, dx, dy, active: true, target: dropIndex(centres, pointer, item.index) })
+      },
+      onPointerUp: (e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
+        const current = drag
+        setDrag(null)
+        if (!current?.active) return
+        // The click that follows a drag must not open the step.
+        justDragged.current = true
+        setTimeout(() => {
+          justDragged.current = false
+        }, 0)
+        if (current.target !== current.item.index) move(item.parentId, item.index, current.target, e.currentTarget)
+      },
+      onPointerCancel: () => setDrag(null),
+      onClick: () => {
+        if (justDragged.current) {
+          justDragged.current = false
+          return
+        }
+        onSelect(item.stepId)
+      },
+      onKeyDown: (e) => {
+        if (!e.altKey) return
+        const horizontal = kindOf(item.parentId) === 'parallel'
+        const delta = e.key === (horizontal ? 'ArrowLeft' : 'ArrowUp') ? -1 : e.key === (horizontal ? 'ArrowRight' : 'ArrowDown') ? 1 : 0
+        if (delta === 0) return
+        e.preventDefault()
+        const count = flowSiblings(layout, item.parentId).length
+        const to = item.index + delta
+        if (to >= 0 && to < count) move(item.parentId, item.index, to, e.currentTarget)
+      }
+    })
+  }
+
+  const marker = (() => {
+    if (!drag?.active || drag.target === drag.item.index) return null
+    const siblings = flowSiblings(layout, drag.item.parentId)
+    return dropMarker(siblings, drag.item.index, drag.target, kindOf(drag.item.parentId) === 'parallel' ? 'x' : 'y')
+  })()
+  const ghost = drag?.active ? drag.item : null
 
   return (
     <div className="flow" tabIndex={-1}>
       <div className="flow__scroll">
-        <svg
-          className="flow__svg"
-          width={layout.width}
-          height={layout.height}
-          viewBox={`0 0 ${layout.width} ${layout.height}`}
-          role="group"
-          aria-label={description}
-        >
-          <defs>
-            <marker id={markerId} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0 0 L10 5 L0 10 z" className="flow-arrow" />
-            </marker>
-          </defs>
-          {layout.boxes.map((box) => <Box key={box.id} box={box} onSelect={onSelect} />)}
-          {layout.edges.map((edge) => <Edge key={edge.id} edge={edge} markerId={markerId} />)}
-          {layout.nodes.map((node) => <Node key={node.id} node={node} onSelect={onSelect} />)}
-          {layout.badges.map((badge) => <Badge key={badge.id} badge={badge} />)}
-        </svg>
+        <div className="flow__stage" style={{ width: layout.width, height: layout.height }}>
+          <svg
+            ref={svgRef}
+            className={`flow__svg${drag?.active ? ' is-dragging' : ''}`}
+            width={layout.width}
+            height={layout.height}
+            viewBox={`0 0 ${layout.width} ${layout.height}`}
+            role="group"
+            aria-label={description}
+          >
+            <defs>
+              <marker id={markerId} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0 0 L10 5 L0 10 z" className="flow-arrow" />
+              </marker>
+            </defs>
+            {layout.boxes.map((box) => <Box key={box.id} box={box} onSelect={onSelect} dnd={dnd} />)}
+            {layout.edges.map((edge) => <Edge key={edge.id} edge={edge} markerId={markerId} />)}
+            {layout.nodes.map((node) => <Node key={node.id} node={node} onSelect={onSelect} dnd={dnd} />)}
+            {layout.badges.map((badge) => <Badge key={badge.id} badge={badge} />)}
+            {marker ? <line className="flow-drop" x1={marker.x1} y1={marker.y1} x2={marker.x2} y2={marker.y2} aria-hidden="true" /> : null}
+            {ghost && drag ? (
+              <g className="flow-ghost" aria-hidden="true" transform={`translate(${drag.dx} ${drag.dy})`}>
+                <rect x={ghost.rect.x} y={ghost.rect.y} width={Math.min(ghost.rect.w, 232)} height={Math.min(ghost.rect.h, 52)} rx={8} />
+                <text x={ghost.rect.x + 14} y={ghost.rect.y + 26} dominantBaseline="central">{ghost.title.length > 26 ? `${ghost.title.slice(0, 25)}…` : ghost.title}</text>
+              </g>
+            ) : null}
+          </svg>
+          {layout.addSlot ? (
+            <div className="flow-add" style={{ left: layout.addSlot.x, top: layout.addSlot.y, width: layout.addSlot.w, height: layout.addSlot.h }}>
+              <Menu label="Add step" icon="plus" variant="ghost" items={addStepItems(onAdd)} />
+            </div>
+          ) : null}
+        </div>
       </div>
       <ul className="flow__legend" aria-label="Legend">
         <li><span className="flow__swatch flow__swatch--model" /> Model step</li>

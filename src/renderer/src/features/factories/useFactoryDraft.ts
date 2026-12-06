@@ -92,6 +92,20 @@ export function useFactoryDraft(id: string): FactoryDraft {
     }
   }, [id, nonce])
 
+  // A rename made elsewhere (the sidebar menu) reaches the open editor, so its next autosave does not bring the old name back.
+  useEffect(
+    () =>
+      useCatalog.subscribe((state) => {
+        const stored = state.factories.data.find((f) => f.id === id)
+        const mine = latest.current
+        if (!stored || !mine || (stored.name === mine.name && stored.description === mine.description)) return
+        if (dirty.current || saving.current) return
+        latest.current = { ...mine, name: stored.name, description: stored.description }
+        setFactory(latest.current)
+      }),
+    [id]
+  )
+
   // Flush pending edits when leaving the editor or hiding the window.
   useEffect(() => {
     const flush = (): void => void save()
