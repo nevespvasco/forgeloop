@@ -13,7 +13,7 @@ interface Props {
   projectPath?: string
 }
 
-type Busy = 'allow' | 'deny'
+type Busy = 'allow' | 'always' | 'deny'
 
 /**
  * A CLI provider paused this step to ask whether it may run something (ADR-0034). Allow lets it carry on with that call;
@@ -32,10 +32,10 @@ export function ToolRequestPanel({ runId, step, projectPath }: Props) {
       await api.runs.resolveApproval(
         runId,
         step.path,
-        kind === 'allow' ? { action: 'approve' } : { action: 'reject', ...(reason.trim() ? { reason: reason.trim() } : {}) }
+        kind === 'allow' ? { action: 'approve' } : kind === 'always' ? { action: 'approve', always: true } : { action: 'reject', ...(reason.trim() ? { reason: reason.trim() } : {}) }
       )
     } catch (error) {
-      toast.error(kind === 'allow' ? 'Could not allow it' : 'Could not deny it', errorMessage(error))
+      toast.error(kind !== 'deny' ? 'Could not allow it' : 'Could not deny it', errorMessage(error))
       setBusy(undefined)
     }
   }
@@ -80,10 +80,15 @@ export function ToolRequestPanel({ runId, step, projectPath }: Props) {
 
       <div className="approval__actions">
         <span className="spacer" />
-        <Button variant="danger" icon="x" loading={busy === 'deny'} disabled={busy === 'allow'} onClick={() => void send('deny')}>
+        <Button variant="danger" icon="x" loading={busy === 'deny'} disabled={busy !== undefined && busy !== 'deny'} onClick={() => void send('deny')}>
           Deny
         </Button>
-        <Button variant="primary" icon="check" loading={busy === 'allow'} disabled={busy === 'deny' || !ask} onClick={() => void send('allow')}>
+        {ask?.canAlways ? (
+          <Button variant="secondary" icon="check" loading={busy === 'always'} disabled={busy !== undefined && busy !== 'always'} onClick={() => void send('always')}>
+            Always allow this (this run)
+          </Button>
+        ) : null}
+        <Button variant="primary" icon="check" loading={busy === 'allow'} disabled={(busy !== undefined && busy !== 'allow') || !ask} onClick={() => void send('allow')}>
           Allow
         </Button>
       </div>

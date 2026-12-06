@@ -64,6 +64,11 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
 
 ## Security invariants (never weaken; add tests when you touch them)
 
+> **Autonomy policies** ([ADR-0052](docs/adr/0052-autonomy-policies.md)): the approval rules below are the defaults of the
+> `supervised` preset. The user may relax them per factory or app-wide through one policy that is machine-local, never exported and
+> reset on import. Code asks `core/policy/decide.ts`; it never hard-codes "always ask". Secrets, Electron hardening and the
+> "model output and files are hostile" rule are not part of the policy and stay fixed.
+
 * **Secrets**: never in `ProviderConfig`, logs, events, exports or the renderer (it sees `hasSecret` only).
   Stored per provider via `safeStorage` ([ADR-0005](docs/adr/0005-credentials-in-os-keychain.md)).
 * **Model output, imported files and UI input are hostile.** Treat any string from them as untrusted.
@@ -87,6 +92,9 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   committed flow file, and reset on every import. The ask-first list wins at every level, so never use `bypassPermissions`.
   The approval bridge fails closed: its socket lives in a `0700` folder, every question carries the token, and an
   error or a missing answer is a denial. Entries go through `isValidCommandPattern` before they reach a permission rule.
+* **ACP agents** ([ADR-0053](docs/adr/0053-acp-client-provider.md)): everything an agent sends is hostile and goes through `core/providers/acp/schemas.ts`
+  (caps, control characters removed, unknown shapes dropped). Every permission question goes through `decide`; the agent is only ever
+  answered `allow_once` or `reject_once` ("always" lives in the app, per run); an unreadable or unanswerable question is a refusal.
 * **Context**: credential files (`.env*`, keys, `.npmrc`) are in the default ignore list and only the user's own UI may
   switch them off; imports, flow files and templates strip those switches (`stripSecretDefaults`) and the inspector alerts
   on included files that look like credentials ([ADR-0030](docs/adr/0030-context-ignore-defaults.md)).

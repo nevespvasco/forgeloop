@@ -14,6 +14,9 @@ import { countCommandSteps, countDeviceSteps } from '@/lib/steps'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 import { SaveAsDefault } from './SaveAsDefault'
+import { AutonomyEditor } from './AutonomyEditor'
+import { PauseAutonomy } from './PauseAutonomy'
+import { supervisedPolicy } from '@shared/autonomy-helpers'
 import type { FactoryDraft } from './useFactoryDraft'
 import { InfoTip } from '@/components/InfoTip'
 
@@ -208,6 +211,33 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
             ) : null}
           </div>
         ) : null}
+
+        <div className="factory-settings__block">
+          <h3 className="factory-settings__title">Autonomy</h3>
+          <p className="muted">
+            How much this factory's runs may do without you.{' '}
+            <InfoTip topic="autonomy" text="Supervised is how the app always worked. A policy stays on this computer: exporting never includes it, and importing always resets it to Supervised." />
+          </p>
+          <Field label="Policy" hint={factory.autonomy ? 'This factory has its own.' : 'Following the default in Settings → General (Supervised unless you changed it).'}>
+            {(id) => (
+              <Select
+                id={id}
+                value={factory.autonomy ? 'own' : 'inherit'}
+                onChange={(e) =>
+                  update((f) => {
+                    const { autonomy: _old, ...rest } = f
+                    return e.target.value === 'own' ? { ...rest, autonomy: supervisedPolicy() } : rest
+                  })
+                }
+              >
+                <option value="inherit">Use the app default</option>
+                <option value="own">Choose for this factory</option>
+              </Select>
+            )}
+          </Field>
+          {factory.autonomy ? <AutonomyEditor value={factory.autonomy} onChange={(autonomy) => update((f) => ({ ...f, autonomy }))} /> : null}
+          <PauseAutonomy />
+        </div>
 
         <div className="factory-settings__block">
           <h3 className="factory-settings__title">Project file</h3>

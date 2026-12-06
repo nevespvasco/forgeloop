@@ -118,6 +118,15 @@ export function newCommandAccess(level: CommandAccessLevel = 'edits'): { level: 
   return { level, allowed: [], ask: [...DEFAULT_ASK_COMMANDS] }
 }
 
+/** A provider that runs a local program the user installed (no endpoint, no key): a command-line model or an ACP agent. */
+export function isCommandProvider(config: { kind: string }): boolean {
+  return config.kind === 'cli' || config.kind === 'acp'
+}
+
+/** The autonomy presets (ADR-0052). `custom` is what a preset becomes once a switch is changed. */
+export const AUTONOMY_PRESET_IDS = ['supervised', 'guarded', 'autonomous', 'custom'] as const
+export type AutonomyPresetId = (typeof AUTONOMY_PRESET_IDS)[number]
+
 export const MAX_COMMAND_PATTERNS = 100
 export const MAX_COMMAND_PATTERN_CHARS = 200
 

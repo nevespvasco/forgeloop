@@ -1,4 +1,5 @@
-import type { CommandAccess, Usage } from '@shared/domain'
+import type { AgentToolCall, CommandAccess, Usage } from '@shared/domain'
+import type { ToolKind } from '../policy/decide'
 
 /** A tool call a CLI provider wants permission for. Everything in it comes from the model, so it is untrusted. */
 export interface PermissionAsk {
@@ -6,6 +7,8 @@ export interface PermissionAsk {
   tool: string
   /** One readable line: the shell command for `Bash`, a short summary of the input for other tools. Capped. */
   text: string
+  /** What the agent says the call does (ACP). Unset for the Claude CLI, whose tool names the app maps itself. */
+  toolKind?: ToolKind
 }
 
 /** The user's answer. A refusal goes back to the tool as an ordinary denial; the step carries on. */
@@ -33,7 +36,14 @@ export interface GenerateRequest {
   signal: AbortSignal
 }
 
-export type Chunk = { type: 'text'; text: string } | { type: 'usage'; usage: Partial<Usage> }
+export type Chunk =
+  | { type: 'text'; text: string }
+  /** Usage to add to what was already reported. `costUsd` is the provider's own figure and beats the price table. */
+  | { type: 'usage'; usage: Partial<Usage> }
+  /** The agent's reasoning (ACP): audit trail only, never part of the answer. */
+  | { type: 'thought'; text: string }
+  /** An agent's tool call or an update to one (ACP). */
+  | { type: 'tool'; call: AgentToolCall }
 
 /** A model backend. Implementations stream text and may report usage (possibly estimated). */
 export interface ModelProvider {

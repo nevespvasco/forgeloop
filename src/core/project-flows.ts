@@ -30,6 +30,7 @@ export function stableFlowJson(factory: Factory): string {
     context: { ...factory.context, projectPath: undefined },
     commandAccess: undefined,
     unattendedCommandAccess: undefined,
+    autonomy: undefined,
     pinned: false,
     createdAt: 0,
     updatedAt: 0

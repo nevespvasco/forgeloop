@@ -1,5 +1,6 @@
 import { DEFAULT_ASK_COMMANDS, FactoryExportSchema, FactorySchema, SCHEMA_VERSION, WORKFLOW_FORMAT, newId, type Factory, type FactoryExport } from '@shared/domain'
 import { stripSecretDefaults } from '@shared/context-defaults'
+import { supervisedPolicy } from '@shared/autonomy-helpers'
 import { cleanKindModels, cleanTierModels } from '@shared/model-strategy'
 import { AppError } from './errors'
 
@@ -18,7 +19,9 @@ export function exportFactory(factory: Factory): string {
     allowUserSkills: undefined,
     // What a factory may run on this machine is the owner's local decision (ADR-0034), so it never travels.
     commandAccess: undefined,
-    unattendedCommandAccess: undefined
+    unattendedCommandAccess: undefined,
+    // How much a factory may do on its own is the owner's local decision (ADR-0052): never exported.
+    autonomy: undefined
   }
   const envelope: FactoryExport = {
     format: WORKFLOW_FORMAT,
@@ -32,6 +35,8 @@ export function exportFactory(factory: Factory): string {
 export interface ImportOptions {
   /** Provider ids that exist locally; references to unknown providers are cleared. */
   knownProviderIds?: ReadonlySet<string>
+  /** Keep an autonomy policy found in the file (Settings → acceptImportedAutonomy). Off: an import always starts `supervised`. */
+  keepAutonomy?: boolean
 }
 
 /** Parse and validate an exported workflow. Always assigns a fresh id and timestamps. */
@@ -82,6 +87,7 @@ export function stripAfterOpenAutoFix<T extends { pullRequest?: { afterOpen?: { 
 
 function rekey(factory: Factory, options: ImportOptions): Factory {
   const known = options.knownProviderIds
+  const keepAutonomy = options.keepAutonomy === true
   // A kind or tier mapping that names a provider this machine does not have is dropped whole (its model belongs to that provider).
   const knownOnly = <M extends Partial<Record<string, { providerId?: string }>>>(mapping: M | undefined): M | undefined =>
     mapping && known ? (Object.fromEntries(Object.entries(mapping).filter(([, choice]) => !choice?.providerId || known.has(choice.providerId))) as M) : mapping
@@ -116,6 +122,8 @@ function rekey(factory: Factory, options: ImportOptions): Factory {
     // Nor does a file someone else wrote get to run commands: an import starts at "edits only", whatever the provider's default says (ADR-0034).
     commandAccess: { level: 'edits', allowed: [], ask: [...DEFAULT_ASK_COMMANDS] },
     unattendedCommandAccess: false,
+    // Nor does it get to decide how much runs by themselves: back to asking, unless the user chose to accept it (ADR-0052).
+    autonomy: keepAutonomy && factory.autonomy ? factory.autonomy : supervisedPolicy(),
     ...(factory.schedule ? { schedule: { ...factory.schedule, enabled: false } } : {})
   }
 }

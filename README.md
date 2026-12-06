@@ -101,7 +101,7 @@ The AppImage needs FUSE 2, which recent Ubuntu releases do not ship. Pick one:
 | **Claude CLI** | Install `claude` and log in once in a terminal. That's it. ([What it may edit and run](docs/guides.md#claude-cli-edits-and-commands)) |
 | **OpenAI / local model** | **Add provider**, set the base URL and model (no key for local servers) |
 
-More (Codex CLI, Gemini CLI, custom API or CLI) are under **Add provider**.
+More (Codex CLI, Gemini CLI, Claude and Codex over ACP, custom API, CLI or ACP agent) are under **Add provider**.
 
 **2. Add a project:** *Projects → Add project…*
 

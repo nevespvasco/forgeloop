@@ -78,6 +78,38 @@ export const PRESET_PROVIDERS: ProviderConfig[] = [
     builtin: true
   },
   {
+    id: 'claude-acp',
+    added: false,
+    name: 'Claude (ACP)',
+    kind: 'acp',
+    enabled: false,
+    description: 'Runs `claude-agent-acp` over the Agent Client Protocol, using your Claude login. Permissions, costs and edits follow the factory\'s autonomy policy.',
+    defaultModel: '',
+    models: [],
+    requiresKey: false,
+    command: 'claude-agent-acp',
+    args: [],
+    promptVia: 'stdin',
+    timeoutSec: 900,
+    builtin: true
+  },
+  {
+    id: 'codex-acp',
+    added: false,
+    name: 'Codex (ACP)',
+    kind: 'acp',
+    enabled: false,
+    description: 'Runs `codex-acp` over the Agent Client Protocol. Permissions, costs and edits follow the factory\'s autonomy policy.',
+    defaultModel: '',
+    models: [],
+    requiresKey: false,
+    command: 'codex-acp',
+    args: [],
+    promptVia: 'stdin',
+    timeoutSec: 900,
+    builtin: true
+  },
+  {
     id: 'openai',
     added: false,
     name: 'OpenAI API',

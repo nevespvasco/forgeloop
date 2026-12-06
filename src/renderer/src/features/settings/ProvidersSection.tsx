@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { isProviderAdded, listedProviders, newId } from '@shared/domain-helpers'
+import { isCommandProvider, isProviderAdded, listedProviders, newId } from '@shared/domain-helpers'
 import type { ProviderConfig, ProviderView } from '@shared/domain'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Badge } from '@/components/Badge'
@@ -21,19 +21,21 @@ import { ProviderEditor } from './ProviderEditor'
 const CUSTOM_DESCRIPTION: Record<ProviderConfig['kind'], string> = {
   'anthropic-api': 'A service that speaks the Anthropic API. Needs a key.',
   'openai-compatible': 'Any service that speaks the OpenAI API (hosted or local). Needs the base URL.',
-  cli: 'Any command-line tool that reads a prompt and prints an answer.'
+  cli: 'Any command-line tool that reads a prompt and prints an answer.',
+  acp: 'Any agent that speaks the Agent Client Protocol over stdio, such as claude-agent-acp or codex-acp.'
 }
 
 const CUSTOM_LABEL: Record<ProviderConfig['kind'], string> = {
   'anthropic-api': 'Custom Anthropic-compatible API',
   'openai-compatible': 'Custom OpenAI-compatible API',
-  cli: 'Custom CLI tool'
+  cli: 'Custom CLI tool',
+  acp: 'Custom ACP agent'
 }
 
 function blankProvider(kind: ProviderConfig['kind']): ProviderConfig {
   const base = {
     id: newId('provider'),
-    name: kind === 'cli' ? 'My CLI' : kind === 'anthropic-api' ? 'Anthropic (custom)' : 'OpenAI-compatible',
+    name: kind === 'cli' ? 'My CLI' : kind === 'acp' ? 'My ACP agent' : kind === 'anthropic-api' ? 'Anthropic (custom)' : 'OpenAI-compatible',
     kind,
     enabled: true,
     description: '',
@@ -97,14 +99,14 @@ export function ProvidersSection() {
       id: preset.id,
       label: preset.name,
       description: preset.description,
-      icon: preset.kind === 'cli' ? 'terminal' : 'cloud',
+      icon: isCommandProvider(preset) ? 'terminal' : 'cloud',
       onSelect: () => void guard(() => void addPreset(preset))
     })),
-    ...(['anthropic-api', 'openai-compatible', 'cli'] as const).map((kind, index): MenuItem => ({
+    ...(['anthropic-api', 'openai-compatible', 'cli', 'acp'] as const).map((kind, index): MenuItem => ({
       id: kind,
       label: CUSTOM_LABEL[kind],
       description: CUSTOM_DESCRIPTION[kind],
-      icon: kind === 'cli' ? 'terminal' : 'cloud',
+      icon: kind === 'cli' || kind === 'acp' ? 'terminal' : 'cloud',
       separated: index === 0 && providers.some((p) => !isProviderAdded(p)),
       onSelect: () => void guard(() => setCreated(blankProvider(kind)))
     }))
@@ -159,7 +161,7 @@ export function ProvidersSection() {
             <ul>
               <li className="provider-row is-active" data-flip-key="new">
                 <span className="provider-row__select">
-                  <Icon name={created.kind === 'cli' ? 'terminal' : 'cloud'} size={16} />
+                  <Icon name={isCommandProvider(created) ? 'terminal' : 'cloud'} size={16} />
                   <span className="provider-row__text">
                     <span className="provider-row__name truncate">{created.name}</span>
                     <span className="provider-row__status">New, not saved yet</span>
@@ -192,11 +194,11 @@ export function ProvidersSection() {
                           }}
                         >
                           <span className={`provider-row__dot is-${tone}`} aria-hidden="true" />
-                          <Icon name={provider.kind === 'cli' ? 'terminal' : 'cloud'} size={16} />
+                          <Icon name={isCommandProvider(provider) ? 'terminal' : 'cloud'} size={16} />
                           <span className="provider-row__text">
                             <span className="provider-row__name truncate">{provider.name}</span>
                             <span className={`provider-row__status${usable ? ' is-ready' : ''}`}>
-                              {status}{provider.kind !== 'cli' && provider.models.length > 0 ? ` · ${provider.models.length} model${provider.models.length === 1 ? '' : 's'}` : ''}
+                              {status}{!isCommandProvider(provider) && provider.models.length > 0 ? ` · ${provider.models.length} model${provider.models.length === 1 ? '' : 's'}` : ''}
                             </span>
                           </span>
                           {defaultId === provider.id ? <Badge>Default</Badge> : null}

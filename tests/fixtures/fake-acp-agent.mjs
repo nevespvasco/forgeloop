@@ -1,0 +1,134 @@
+// A deterministic ACP agent for tests: speaks JSON-RPC over stdio by hand (no SDK), so it checks the client independently.
+// Usage: node fake-acp-agent.mjs <scenario> [logFile]. The optional third argument is a file that receives one line per interesting thing that happened.
+import { appendFileSync } from 'node:fs'
+import { createInterface } from 'node:readline'
+
+const scenario = process.argv[2] ?? 'simple'
+const log = (line) => {
+  if (process.argv[3]) appendFileSync(process.argv[3], `${line}\n`)
+}
+const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`)
+const update = (u) => send({ method: 'session/update', params: { sessionId: 's1', update: u } })
+const say = (text) => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } })
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const OPTIONS = [
+  { optionId: 'ao', name: 'Allow once', kind: 'allow_once' },
+  { optionId: 'aa', name: 'Always allow', kind: 'allow_always' },
+  { optionId: 'ro', name: 'Reject', kind: 'reject_once' }
+]
+
+let nextId = 100
+const waiting = new Map()
+const ask = (toolCall) =>
+  new Promise((resolve) => {
+    const id = nextId++
+    waiting.set(id, resolve)
+    send({ id, method: 'session/request_permission', params: { sessionId: 's1', toolCall, options: OPTIONS } })
+  })
+
+let cancelled = false
+let promptId
+const finish = (stopReason, usage) =>
+  send({ id: promptId, result: { stopReason, ...(usage ? { usage: { ...usage, totalTokens: usage.inputTokens + usage.outputTokens } } : {}) } })
+
+async function prompt() {
+  switch (scenario) {
+    case 'simple':
+      update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thinking…' } })
+      say('Hello ')
+      update({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Read README.md', kind: 'read', status: 'in_progress', locations: [{ path: 'README.md' }] })
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed' })
+      say('world')
+      return finish('end_turn', { inputTokens: 12, outputTokens: 3 })
+    case 'nousage':
+      say('a'.repeat(40))
+      return finish('end_turn')
+    case 'cancel':
+    case 'hang':
+      say('started ')
+      await sleep(60_000)
+      return finish('end_turn')
+    case 'permission': {
+      const answer = await ask({ toolCallId: 't2', title: 'Run npm test', kind: 'execute', status: 'pending', rawInput: { command: 'npm test' } })
+      log(`answer:${answer.outcome?.outcome}:${answer.outcome?.optionId ?? ''}`)
+      say(`answer:${answer.outcome?.optionId ?? answer.outcome?.outcome}`)
+      return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
+    }
+    case 'always': {
+      for (const n of [1, 2]) {
+        const answer = await ask({ toolCallId: `t${n}`, title: 'Run npm test', kind: 'execute', status: 'pending', rawInput: { command: 'npm test' } })
+        log(`answer${n}:${answer.outcome?.optionId ?? answer.outcome?.outcome}`)
+        say(`[${n}:${answer.outcome?.optionId ?? answer.outcome?.outcome}]`)
+      }
+      return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
+    }
+    case 'budget': {
+      let spent = 0
+      for (let i = 0; i < 40 && !cancelled; i++) {
+        spent += 0.5
+        update({ sessionUpdate: 'usage_update', used: i, size: 1000, cost: { amount: spent, currency: 'USD' } })
+        say(`.`)
+        await sleep(25)
+      }
+      return finish(cancelled ? 'cancelled' : 'end_turn', { inputTokens: 5, outputTokens: 5 })
+    }
+    case 'hostile': {
+      update({ sessionUpdate: 'made_up_update', anything: true })
+      update({ sessionUpdate: 'agent_message_chunk', content: { type: 'image', data: 'AAAA', mimeType: 'image/png' } })
+      update({ sessionUpdate: 'tool_call', toolCallId: 'x'.repeat(5000), title: 'nope' })
+      update({ sessionUpdate: 'tool_call', toolCallId: 'h1', title: `bad\u0007\ntitle ${'T'.repeat(2000)}`, kind: 'rm -rf', status: 'weird', rawInput: { command: 'C'.repeat(10_000) } })
+      update({ sessionUpdate: 'usage_update', cost: { amount: -5, currency: 'USD' } })
+      update({ sessionUpdate: 'usage_update', cost: { amount: 'lots', currency: 'USD' } })
+      say('ok'.padEnd(300 * 1024, 'k'))
+      return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
+    }
+    case 'refusal':
+      return finish('refusal')
+    case 'crash':
+      process.stderr.write('boom: the agent fell over\n')
+      process.exit(3)
+      break
+    case 'oversize':
+      process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'x'.repeat(5 * 1024 * 1024) } } } })}\n`)
+      await sleep(60_000)
+      break
+    default:
+      throw new Error(`unknown scenario ${scenario}`)
+  }
+}
+
+const rl = createInterface({ input: process.stdin })
+rl.on('line', (line) => {
+  let m
+  try {
+    m = JSON.parse(line)
+  } catch {
+    return
+  }
+  if (m.method === 'initialize') {
+    log(`initialize:${JSON.stringify(m.params.clientCapabilities ?? {})}`)
+    return send({ id: m.id, result: { protocolVersion: scenario === 'v2' ? 2 : 1, agentCapabilities: {}, authMethods: [] } })
+  }
+  if (m.method === 'session/new') {
+    log(`new:${m.params.cwd ? 'cwd' : 'nocwd'}`)
+    return send({ id: m.id, result: { sessionId: 's1' } })
+  }
+  if (m.method === 'session/prompt') {
+    promptId = m.id
+    const text = (m.params.prompt ?? []).map((b) => b.text ?? '').join('')
+    log(`prompt:${text.length}`)
+    void prompt()
+    return
+  }
+  if (m.method === 'session/cancel') {
+    cancelled = true
+    log('cancel')
+    if (scenario === 'cancel') finish('cancelled')
+    return
+  }
+  if (m.id !== undefined && waiting.has(m.id)) {
+    waiting.get(m.id)(m.result ?? {})
+    waiting.delete(m.id)
+  }
+})
+rl.on('close', () => process.exit(0))

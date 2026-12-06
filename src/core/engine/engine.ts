@@ -4,6 +4,8 @@ import {
   newId,
   priceFor,
   type ApprovalCommand,
+  type AgentToolCall,
+  type AutonomyPolicy,
   type CommandAccess,
   type Condition,
   type DeviceActionName,
@@ -38,7 +40,10 @@ import type { DeviceHandle } from '../devices/types'
 import type { CommandRequest, CommandResult } from '../exec'
 import type { ModelProvider, PermissionAnswer, PermissionAsk } from '../providers/types'
 import { buildSkillSection } from '../skills/render'
+import { detectPreset, supervisedPolicy } from '@shared/autonomy-helpers'
 import { resolveRunAccess } from './run-access'
+import { allowKey, decide, describeRequest, type PolicyRequest } from '../policy/decide'
+import { toolKindOf } from '../policy/tool-kind'
 
 export interface ResolvedProvider {
   provider: ModelProvider
@@ -53,6 +58,8 @@ export interface ResolvedProvider {
   canEditProject?: boolean
   /** The provider can run commands as well (the Claude CLI that may edit): the factory's command access applies to it (ADR-0034). */
   supportsCommandAccess?: boolean
+  /** The provider asks about each tool call itself (an ACP agent), so a question can come even without command access. */
+  asksPermission?: boolean
   /** That provider's own default command access, used by factories that do not set theirs. */
   commandAccess?: CommandAccess
 }
@@ -88,6 +95,9 @@ export type EngineEvent =
   | { type: 'git.pushed'; remote: string; branch: string; repo: string; sha: string }
   | { type: 'pr.opened'; repo: string; number: number; url: string; head: string; base: string; draft: boolean; existing: boolean; path: string }
   | { type: 'ci.watch.added'; repo: string; number: number; autoFix: boolean; factoryId?: string; path: string }
+  | { type: 'policy.decision'; path: string; request: string; verdict: 'allow' | 'deny' | 'ask'; ruleId: string }
+  | { type: 'step.thought'; path: string; text: string }
+  | { type: 'step.tool'; path: string; call: AgentToolCall }
 
 /** Everything the engine needs from the outside world. */
 export interface EngineHost {
@@ -127,6 +137,13 @@ export interface EngineHost {
   devices?: { acquire(target: DeviceTarget, signal: AbortSignal): Promise<DeviceHandle> }
   /** Keeps a screenshot a Device step took with the run (ADR-0036). Optional; without it the screenshot action reports that it cannot. */
   screenshots?: { save(runId: string, name: string, png: Buffer): Promise<void> }
+  /** The autonomy policy's outside world (ADR-0052). Optional: without it a policy decides with the kill switch off and runs no checks. */
+  autonomy?: {
+    /** The kill switch is on: the policy decides nothing by itself. Read at every question. */
+    paused(): boolean
+    /** Runs the policy's check commands in the project folder; true when every one succeeded. */
+    runChecks?(commands: readonly string[], cwd: string | undefined, signal: AbortSignal): Promise<boolean>
+  }
   emit(event: EngineEvent): void | Promise<void>
 }
 
@@ -155,6 +172,8 @@ export const MAX_REJECT_RETRIES = 5
 
 /** A model step's output is kept (and sent to the UI) up to this many characters; a runaway stream cannot grow without bound. */
 export const MAX_STEP_OUTPUT_CHARS = 2_000_000
+/** Longest agent reasoning kept in one event. */
+const MAX_EVENT_TEXT = 20_000
 const OUTPUT_TRUNCATED_NOTE = '\n\n[Output truncated: the model produced more than the limit kept for one step.]'
 
 const FEEDBACK_SUFFIX = '\n\nReviewer feedback on the previous attempt:\n{{feedback}}\n\nPrevious attempt:\n{{rejected}}'
@@ -249,6 +268,10 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   const factory = run.factory
   const outputs = new Map<string, string>()
   let pendingGates = 0
+  // The policy the run froze at its start. Absent means `supervised`: the original behaviour, untouched (ADR-0052).
+  const policy = run.autonomy
+  const attended = run.trigger !== 'schedule' && run.trigger !== 'ci'
+  const allowAlways = new Set<string>()
 
   const lazy = <T>(load: () => Promise<T>): (() => Promise<T>) => {
     let cached: Promise<T> | undefined
@@ -338,10 +361,24 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
    * A CLI provider asked whether it may run something during a model step (ADR-0034). The step waits, the user answers,
    * and the answer goes back to the tool: a refusal is told to the model and the step carries on, it does not stop the run.
    */
-  const commandGate = async (step: StepRun, ask: PermissionAsk, ctx: Ctx): Promise<PermissionAnswer> => {
+  const commandGate = async (step: StepRun, ask: PermissionAsk, ctx: Ctx, access?: { commandAccess?: CommandAccess; allowEdits: boolean }): Promise<PermissionAnswer> => {
+    const request: PolicyRequest = { kind: 'tool', tool: ask.tool, toolKind: ask.toolKind ?? toolKindOf(ask.tool), text: ask.text }
     const command: ApprovalCommand = { tool: ask.tool, text: ask.text }
+    // An ACP agent names what each call does and asks about all of them, so it is always judged: by the run's policy, or by
+    // `supervised` when there is none. The Claude CLI only asks what its own rules leave open, and keeps its legacy path.
+    const effective = policy ?? (ask.toolKind ? supervisedPolicy() : undefined)
+    if (effective) {
+      const d = decide(request, { policy: effective, commandAccess: access?.commandAccess, attended, allowEdits: access?.allowEdits ?? true, allowAlways, paused: host.autonomy?.paused() === true })
+      if (d.verdict === 'allow' || d.verdict === 'deny') {
+        await emit({ type: 'policy.decision', path: step.path, request: describeRequest(request), verdict: d.verdict, ruleId: d.ruleId })
+        return d.verdict === 'allow' ? { allow: true } : { allow: false, reason: `Refused by the autonomy policy (${d.ruleId}).` }
+      }
+    }
+    if (effective?.permissions.allowAlways === 'run' && allowKey(request)) command.canAlways = true
     const decision = await awaitDecision(step, 'command', ctx, command)
     if (decision.action === 'approve') {
+      const key = allowKey(request)
+      if (effective?.permissions.allowAlways === 'run' && decision.always === true && key) allowAlways.add(key)
       await emit({ type: 'approval.resolved', path: step.path, action: 'approve', edited: false, command })
       return { allow: true }
     }
@@ -354,8 +391,29 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     step: StepRun,
     which: 'before' | 'after',
     ctx: Ctx,
-    retriesSoFar = 0
+    retriesSoFar = 0,
+    /** What the policy is asked. A pull-request step's approval is `pull-request`, never an ordinary gate (ADR-0033). */
+    request: PolicyRequest = { kind: 'gate', gate: which },
+    /** False for gates the policy must not settle (a skill whose content is not trusted, ADR-0020). */
+    policyMayDecide = true
   ): Promise<{ retry: false; decision: Extract<ApprovalDecision, { action: 'approve' }> } | { retry: true; reason: string }> => {
+    if (policy && policyMayDecide) {
+      const needsChecks = (request.kind === 'gate' && policy.gates.steps === 'auto-when-checks-pass') || (request.kind === 'pull-request' && policy.gates.pullRequest === 'auto-when-checks-pass')
+      let checksPassed: boolean | undefined
+      if (needsChecks) checksPassed = policy.gates.checks.length > 0 && host.autonomy?.runChecks ? await host.autonomy.runChecks(policy.gates.checks, factory.context.projectPath, ctx.signal) : false
+      const d = decide(request, { policy, attended, allowEdits: true, allowAlways, paused: host.autonomy?.paused() === true, checksPassed })
+      if (d.verdict !== 'inherit')
+        await emit({ type: 'policy.decision', path: step.path, request: describeRequest(request), verdict: d.verdict, ruleId: d.ruleId })
+      if (d.verdict === 'allow') return { retry: false, decision: { action: 'approve' } }
+      if (d.verdict === 'deny') {
+        const message = `Stopped by the autonomy policy (${d.ruleId}) at "${step.title}"`
+        step.status = 'failed'
+        step.error = message
+        step.finishedAt = Date.now()
+        await emit({ type: 'step.finished', step: { ...step } })
+        throw new Stop('failed', message)
+      }
+    }
     const decision = await awaitDecision(step, which, ctx)
 
     if (decision.action === 'approve') {
@@ -542,7 +600,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       // A skill whose exact content is not trusted yet also waits for a human, like an untrusted command.
       // A device step installs and runs the project's own code, so it asks like a command does.
       const gateBefore = step.gate === 'before' || ((isCommand || isDevice) && factory.trustCommands !== true) || skills.some((k) => !k.trusted)
-      if (gateBefore) await gate(stepRun, 'before', ctx)
+      if (gateBefore) await gate(stepRun, 'before', ctx, 0, { kind: 'gate', gate: 'before' }, !skills.some((k) => !k.trusted))
       for (const skill of skills)
         await emit({ type: 'skill.used', path, name: skill.name, source: skill.source, sha256: skill.sha256, files: skill.fileCount, truncated: skill.truncated, trusted: skill.trusted })
 
@@ -563,7 +621,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
 
         // A pull request is always shown before anything is written, whatever the step's gate or the factory's trust say.
         if (isPr || step.gate === 'after') {
-          const verdict = await gate(stepRun, 'after', ctx, retries)
+          const verdict = await gate(stepRun, 'after', ctx, retries, isPr ? { kind: 'pull-request' } : { kind: 'gate', gate: 'after' })
           if (verdict.retry) {
             retries++
             stepRun.retries = retries
@@ -609,7 +667,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     const maxRetries = options.maxRetries ?? 2
     const maxOutput = options.maxOutputChars ?? MAX_STEP_OUTPUT_CHARS
     let attempt = 0
-    let usage: Usage = ZERO
+    const price = priceFor(resolved.pricing, resolved.model)
     // Edits and commands only where a person can see them happen: never on scheduled or CI-started runs, unless the
     // factory opted in (ADR-0031, ADR-0022, ADR-0034).
     const projectPath = factory.context.projectPath
@@ -622,11 +680,44 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     })
     if (allowEdits && resolved.canEditProject) stepRun.cliEdits = true
     if (allowEdits && resolved.canEditProject && commandAccess) stepRun.cliCommands = commandAccess.level === 'all' ? 'all' : 'allowed'
+    // Usage is added as it arrives, so cost the provider reports while an answer streams is counted at once (ADR-0053).
+    // Whether the budget is also checked then is the policy's call: without one it stays a step-boundary check (ADR-0011).
+    const watchBudget = policy?.budget.midStream === true || policy?.budget.perStepUsd !== undefined
+    const stepStartCost = stepRun.usage?.costUsd
+    let anyReported = false
+    const addLive = (delta: Partial<Usage>): void => {
+      const tokens: Usage = { inputTokens: delta.inputTokens ?? 0, outputTokens: delta.outputTokens ?? 0 }
+      const cost = delta.costUsd ?? costOf(tokens, price)
+      const priced: Usage = cost === undefined ? tokens : { ...tokens, costUsd: cost }
+      stepRun.usage = addUsage(stepRun.usage ?? ZERO, priced)
+      run.usage = addUsage(run.usage, priced)
+    }
+    const liveBudget = (): Stop | undefined => {
+      try {
+        if (policy?.budget.perStepUsd !== undefined) {
+          const spent = (stepRun.usage?.costUsd ?? 0) - (stepStartCost ?? 0)
+          if (spent > policy.budget.perStepUsd) {
+            const [s, m] = formatBudgetPair(spent, policy.budget.perStepUsd)
+            throw new Stop('failed', `Budget exceeded: ${s} of ${m} for this step`)
+          }
+        }
+        checkBudget()
+        return undefined
+      } catch (error) {
+        if (error instanceof Stop) return error
+        throw error
+      }
+    }
     for (;;) {
       checkAbort(ctx)
       stepRun.output = ''
-      let reported = false
       let truncated = false
+      // The provider is told to stop through its own signal, so a budget stop reaches it without looking like a user's cancel.
+      const call = new AbortController()
+      const relay = (): void => call.abort()
+      ctx.signal.addEventListener('abort', relay, { once: true })
+      if (ctx.signal.aborted) call.abort()
+      let stopped: Stop | undefined
       try {
         for await (const chunk of resolved.provider.generate({
           system: system || undefined,
@@ -634,8 +725,10 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           model: resolved.model,
           cwd: projectPath,
           allowEdits,
-          ...(commandAccess ? { commandAccess, onPermission: (ask: PermissionAsk) => commandGate(stepRun, ask, ctx) } : {}),
-          signal: ctx.signal
+          ...(commandAccess || resolved.asksPermission
+            ? { ...(commandAccess ? { commandAccess } : {}), onPermission: (ask: PermissionAsk) => commandGate(stepRun, ask, ctx, { commandAccess, allowEdits }) }
+            : {}),
+          signal: call.signal
         })) {
           if (chunk.type === 'text') {
             if (truncated) continue
@@ -644,14 +737,30 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
             truncated = chunk.text.length > room
             stepRun.output += text
             await emit({ type: 'step.delta', path: stepRun.path, text })
+          } else if (chunk.type === 'usage') {
+            anyReported = true
+            addLive(chunk.usage)
+            if (watchBudget) {
+              stopped = liveBudget()
+              if (stopped) {
+                call.abort()
+                break
+              }
+            }
+          } else if (chunk.type === 'thought') {
+            await emit({ type: 'step.thought', path: stepRun.path, text: chunk.text.slice(0, MAX_EVENT_TEXT) })
           } else {
-            reported = true
-            usage = addUsage(usage, { inputTokens: chunk.usage.inputTokens, outputTokens: chunk.usage.outputTokens })
+            await emit({ type: 'step.tool', path: stepRun.path, call: chunk.call })
           }
         }
-        if (!reported) usage = { inputTokens: estimateTokens(stepRun.prompt ?? ''), outputTokens: estimateTokens(stepRun.output) }
+        if (stopped) throw stopped
+        if (!anyReported) {
+          anyReported = true
+          addLive({ inputTokens: estimateTokens(stepRun.prompt ?? ''), outputTokens: estimateTokens(stepRun.output) })
+        }
         break
       } catch (error) {
+        if (error instanceof Stop) throw error
         if (ctx.signal.aborted || isAbort(error)) throw cancelStop(ctx)
         const retryable = error instanceof AppError && error.retryable && stepRun.output === ''
         if (retryable && attempt < maxRetries) {
@@ -660,12 +769,10 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           continue
         }
         throw new Stop('failed', errorMessage(error))
+      } finally {
+        ctx.signal.removeEventListener('abort', relay)
       }
     }
-    const cost = costOf(usage, priceFor(resolved.pricing, resolved.model))
-    const priced: Usage = cost === undefined ? usage : { ...usage, costUsd: cost }
-    stepRun.usage = addUsage(stepRun.usage ?? ZERO, priced)
-    run.usage = addUsage(run.usage, priced)
   }
 
   /**
@@ -1069,7 +1176,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
 export function createRun(
   factory: Factory,
   input: string,
-  extra: { trigger?: RunTrigger; resumedFrom?: string; origin?: WorkOrigin; requestId?: string; kindModels?: KindModels; tierModels?: TierModels } = {}
+  extra: { trigger?: RunTrigger; resumedFrom?: string; origin?: WorkOrigin; requestId?: string; kindModels?: KindModels; tierModels?: TierModels; autonomy?: AutonomyPolicy } = {}
 ): Run {
   return {
     id: newId('run'),
@@ -1086,7 +1193,9 @@ export function createRun(
     ...(extra.origin ? { origin: extra.origin } : {}),
     ...(extra.requestId ? { requestId: extra.requestId } : {}),
     ...(extra.kindModels && Object.keys(extra.kindModels).length ? { kindModels: structuredClone(extra.kindModels) } : {}),
-    ...(extra.tierModels && Object.keys(extra.tierModels).length ? { tierModels: structuredClone(extra.tierModels) } : {})
+    ...(extra.tierModels && Object.keys(extra.tierModels).length ? { tierModels: structuredClone(extra.tierModels) } : {}),
+    // A run under `supervised` stores nothing, so it is byte-for-byte what it was before policies (ADR-0052).
+    ...(extra.autonomy && detectPreset(extra.autonomy) !== 'supervised' ? { autonomy: structuredClone(extra.autonomy) } : {})
   }
 }
 

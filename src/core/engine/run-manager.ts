@@ -1,6 +1,6 @@
 import type { ApprovalDecision, StartRunOptions } from '@shared/api'
 import { stat } from 'node:fs/promises'
-import type { Factory, KindModels, ModelChoice, Run, TierModels, RunEvent, RunSummary, RunTrigger, RunWorkspace, StepRun, WorkOrigin } from '@shared/domain'
+import type { AutonomyPolicy, Factory, KindModels, ModelChoice, Run, TierModels, RunEvent, RunSummary, RunTrigger, RunWorkspace, StepRun, WorkOrigin } from '@shared/domain'
 import type { DeviceProvider } from '../devices/types'
 import { AppError } from '../errors'
 import type { DistributiveOmit } from '../store/stores'
@@ -20,6 +20,10 @@ export interface RunManagerDeps {
   appKindModels?(): Promise<KindModels | undefined>
   /** The app-level tier mapping (Settings), frozen on every new run like the kind mapping (ADR-0037). */
   appTierModels?(): Promise<TierModels | undefined>
+  /** The app's default autonomy policy (Settings), used by a factory that sets none; frozen on every new run (ADR-0052). */
+  appAutonomy?(): Promise<AutonomyPolicy | undefined>
+  /** The kill switch and the checks runner the policy needs (ADR-0052). */
+  autonomy?: EngineHost['autonomy']
   /**
    * Daily limits start guard (ADR-0017, ADR-0028): throws when a limit the run would draw on is already reached.
    * Gets the factory, the run's provider / model override and the app kind and tier mappings the run will freeze.
@@ -107,7 +111,8 @@ export class RunManager {
     const tierModels = await this.deps.appTierModels?.()
     await this.deps.assertDailyLimits?.(factory, override, kindModels, tierModels)
     const origin = options.origin ? await this.deps.resolveOrigin(options.origin) : undefined
-    return this.launch(factory, options.input, override, { trigger, origin, requestId, kindModels, tierModels })
+    const autonomy = factory.autonomy ?? (await this.deps.appAutonomy?.())
+    return this.launch(factory, options.input, override, { trigger, origin, requestId, kindModels, tierModels, autonomy })
   }
 
   async rerun(runId: string): Promise<{ runId: string }> {
@@ -117,7 +122,7 @@ export class RunManager {
     // The old run's branch or worktree is not reused: start again from the folder the user chose and make a new one.
     const factory = structuredClone(previous.factory)
     if (previous.workspace) factory.context.projectPath = previous.workspace.sourcePath
-    return this.launch(factory, previous.input, {}, { trigger: 'rerun', origin: previous.origin, kindModels: previous.kindModels, tierModels: previous.tierModels })
+    return this.launch(factory, previous.input, {}, { trigger: 'rerun', origin: previous.origin, kindModels: previous.kindModels, tierModels: previous.tierModels, autonomy: previous.autonomy })
   }
 
   /**
@@ -136,7 +141,7 @@ export class RunManager {
       if (!usable) throw new AppError(`This run worked in ${previous.workspace.path}, which no longer exists, so it cannot be resumed. Run it again instead.`, 'invalid')
     }
     return this.launch(previous.factory, previous.input, {}, {
-      trigger: 'resume', resumedFrom: previous.id, seed: previous.stepRuns, origin: previous.origin, kindModels: previous.kindModels, tierModels: previous.tierModels,
+      trigger: 'resume', resumedFrom: previous.id, seed: previous.stepRuns, origin: previous.origin, kindModels: previous.kindModels, tierModels: previous.tierModels, autonomy: previous.autonomy,
       ...(previous.workspace ? { workspace: previous.workspace } : {})
     })
   }
@@ -145,7 +150,7 @@ export class RunManager {
     factory: Factory,
     input: string,
     override: { providerId?: string; model?: string },
-    extra: { trigger: RunTrigger; resumedFrom?: string; seed?: StepRun[]; origin?: WorkOrigin; requestId?: string; kindModels?: KindModels; tierModels?: TierModels; workspace?: RunWorkspace }
+    extra: { trigger: RunTrigger; resumedFrom?: string; seed?: StepRun[]; origin?: WorkOrigin; requestId?: string; kindModels?: KindModels; tierModels?: TierModels; autonomy?: AutonomyPolicy; workspace?: RunWorkspace }
   ): Promise<{ runId: string }> {
     const run = createRun(factory, input, {
       trigger: extra.trigger,
@@ -153,7 +158,8 @@ export class RunManager {
       origin: extra.origin,
       requestId: extra.requestId,
       kindModels: extra.kindModels,
-      tierModels: extra.tierModels
+      tierModels: extra.tierModels,
+      autonomy: extra.autonomy
     })
     // The branch or worktree is made before anything is saved, so a failure here leaves no half-started run behind.
     let created = false
@@ -191,6 +197,7 @@ export class RunManager {
       ...(this.deps.devices ? { devices: { acquire: (target, signal) => (this.deps.devices as DeviceProvider).acquire(target, { runId: run.id, signal }) } } : {}),
       buildMemory: (f) => this.deps.buildMemory(f),
       ...(this.deps.pullRequests ? { pullRequests: this.deps.pullRequests } : {}),
+      ...(this.deps.autonomy ? { autonomy: this.deps.autonomy } : {}),
       screenshots: { save: (runId, name, png) => this.deps.runs.saveScreenshot(runId, name, png) },
       ...(this.deps.resolveSkills ? { resolveSkills: (f, names) => (this.deps.resolveSkills as NonNullable<EngineHost['resolveSkills']>)(f, names) } : {}),
       remember: (f, step: StepRun, text) => this.deps.remember(f, step, text),

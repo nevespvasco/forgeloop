@@ -55,6 +55,10 @@ const api: FactoryApi = {
     saveFromShape: (shape, target, details) => call('templates.saveFromShape', shape, target, details),
     restoreShipped: (shippedId) => call('templates.restoreShipped', shippedId)
   },
+  autonomy: {
+    paused: () => call('autonomy.paused'),
+    setPaused: (paused) => call('autonomy.setPaused', paused)
+  },
   providers: {
     list: () => call('providers.list'),
     save: (provider) => call('providers.save', provider),

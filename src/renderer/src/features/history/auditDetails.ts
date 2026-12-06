@@ -38,7 +38,10 @@ const EVENT_LABELS: Partial<Record<RunEvent['type'], string>> = {
   'workspace.created': 'Workspace created',
   'pr.opened': 'Pull request opened',
   'ci.watch.added': 'Following its checks',
-  'integration.published': 'Sent to GitHub or Notion'
+  'integration.published': 'Sent to GitHub or Notion',
+  'policy.decision': 'Decided by policy',
+  'step.thought': 'Agent reasoning',
+  'step.tool': 'Agent tool call'
 }
 
 /** The audit trail's name for an event, in words a person would use; the raw type stays available as a tooltip. */
@@ -56,6 +59,12 @@ export function describeEvent(event: RunEvent): string {
       return `${event.path} · +${event.text.length} chars`
     case 'step.finished':
       return `${event.step.title} → ${event.step.status}${event.step.exitCode !== undefined ? ` · ${event.step.exitCode === null ? 'killed' : `exit ${event.step.exitCode}`}` : ''}${event.step.usage ? ` · ${formatUsage(event.step.usage)}${costSuffix(event.step.usage)}` : ''}${event.step.error ? ` · ${event.step.error}` : ''}`
+    case 'step.thought':
+      return `${event.path} · reasoning · ${event.text.length} chars`
+    case 'step.tool':
+      return `${event.path} · ${event.call.kind} · ${event.call.title} · ${event.call.status}`
+    case 'policy.decision':
+      return `${event.path} · ${event.request} → ${event.verdict} (${event.ruleId})`
     case 'approval.requested':
       return `${event.gate} gate · ${event.step.title}${event.step.kind === 'command' && event.step.command ? ` · $ ${event.step.command}` : ''}${event.step.pendingCommand ? ` · ${commandLine(event.step.pendingCommand)}` : ''}`
     case 'approval.resolved':
@@ -107,9 +116,14 @@ export function eventTone(event: RunEvent): 'neutral' | 'info' | 'success' | 'wa
       return 'accent'
     case 'step.started':
     case 'step.delta':
+    case 'step.thought':
       return 'info'
+    case 'step.tool':
+      return event.call.status === 'failed' ? 'warning' : 'neutral'
     case 'step.finished':
       return event.step.status === 'failed' ? 'error' : 'success'
+    case 'policy.decision':
+      return event.verdict === 'deny' ? 'warning' : event.verdict === 'allow' ? 'success' : 'info'
     case 'approval.requested':
       return 'warning'
     case 'approval.resolved':
