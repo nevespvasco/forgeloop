@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Step } from '@shared/domain'
-import { FLOW, layoutFlow, truncateText } from '../src/renderer/src/lib/flowLayout'
+import { dropIndex, dropMarker, FLOW, flowSiblings, layoutFlow, truncateText } from '../src/renderer/src/lib/flowLayout'
+import { moveWithin } from '../src/renderer/src/lib/steps'
 
 const base = { prompt: '', system: '', gate: 'none', remember: false, disabled: false } as const
 const step = (id: string, extra: Partial<Step> = {}): Step => ({ ...base, id, title: id.toUpperCase(), kind: 'custom', ...extra })
@@ -135,5 +136,60 @@ describe('truncateText', () => {
   it('collapses whitespace and adds an ellipsis only when needed', () => {
     expect(truncateText('a   b\nc', 20)).toBe('a b c')
     expect(truncateText('abcdefghij', 5)).toBe('abcd…')
+  })
+})
+
+describe('add slot', () => {
+  it('sits between the last step and End, joined by edges', () => {
+    const layout = layoutFlow([step('a'), step('b')], { addSlot: true })
+    const slot = layout.addSlot
+    expect(slot).toBeDefined()
+    const b = layout.nodes.find((n) => n.id === 'n:b')!
+    const end = layout.nodes.find((n) => n.id === 'end')!
+    expect(slot!.y).toBeGreaterThan(b.y + b.h)
+    expect(slot!.y + slot!.h).toBeLessThan(end.y)
+    expect(layout.edges.filter((e) => e.kind === 'flow')).toHaveLength(4)
+  })
+  it('works with no steps and is absent by default', () => {
+    expect(layoutFlow([], { addSlot: true }).addSlot).toBeDefined()
+    expect(layoutFlow([step('a')]).addSlot).toBeUndefined()
+  })
+})
+
+describe('siblings and drops', () => {
+  const nested = [step('a'), step('loop', { kind: 'loop', steps: [step('x'), step('y')] }), step('par', { kind: 'parallel', steps: [step('p'), step('q')] })]
+  it('groups nodes and boxes by owner, in list order', () => {
+    const layout = layoutFlow(nested)
+    expect(flowSiblings(layout, null).map((r) => r.stepId)).toEqual(['a', 'loop', 'par'])
+    expect(flowSiblings(layout, 'loop').map((r) => r.stepId)).toEqual(['x', 'y'])
+    expect(flowSiblings(layout, 'par').map((r) => r.stepId)).toEqual(['p', 'q'])
+  })
+  it('picks the target index from the other siblings', () => {
+    const centres = [10, 20, 30]
+    expect(dropIndex(centres, 0, 1)).toBe(0)
+    expect(dropIndex(centres, 100, 0)).toBe(2)
+    expect(dropIndex(centres, 25, 0)).toBe(1)
+    expect(dropIndex(centres, 22, 1)).toBe(1) // stays put
+  })
+  it('puts the marker before the next sibling or after the last', () => {
+    const rects = [0, 1, 2].map((i) => ({ x: 0, y: i * 100, w: 50, h: 50 }))
+    expect(dropMarker(rects, 2, 0, 'y')?.y1).toBeLessThan(0 + 1)
+    expect(dropMarker(rects, 0, 2, 'y')?.y1).toBeGreaterThan(150)
+    expect(dropMarker(rects, 0, 1, 'x')).toMatchObject({ y1: 0, y2: 50 })
+  })
+})
+
+describe('moveWithin', () => {
+  const list = [step('a'), step('loop', { kind: 'loop', steps: [step('x'), step('y')] }), step('c')]
+  const ids = (steps: Step[]) => steps.map((s) => s.id)
+  it('reorders the top level', () => expect(ids(moveWithin(list, null, 0, 2))).toEqual(['loop', 'c', 'a']))
+  it('reorders inside a body without touching the rest', () => {
+    const next = moveWithin(list, 'loop', 0, 1)
+    expect(ids(next)).toEqual(['a', 'loop', 'c'])
+    expect(ids(next[1]!.steps!)).toEqual(['y', 'x'])
+  })
+  it('ignores an unknown parent and out-of-range targets', () => {
+    expect(ids(moveWithin(list, 'nope', 0, 1))).toEqual(['a', 'loop', 'c'])
+    expect(ids(moveWithin(list, null, 0, 9))).toEqual(['a', 'loop', 'c'])
   })
 })

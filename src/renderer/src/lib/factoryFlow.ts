@@ -41,19 +41,15 @@ export function doneTabs(factory: Pick<Factory, 'steps' | 'task'>): ReadonlySet<
 
 /** The parts of a proposed setup the user chose to take. Anything left out is not touched. */
 export interface SetupChange {
-  name?: string
-  description?: string
   modelStrategy?: ModelStrategy
   steps?: { steps: Step[]; mode: 'append' | 'replace' }
   skills?: string[]
 }
 
-/** Applies the chosen parts of a proposed setup to a factory; pure, so the Task tab and the task-first flow share it. */
+/** Applies the chosen parts of a proposed setup to a factory; pure, so the Task tab and the Steps tab share it. */
 export function applySetupChange<F extends Factory>(f: F, change: SetupChange): F {
   return {
     ...f,
-    ...(change.name ? { name: change.name } : {}),
-    ...(change.description ? { description: change.description } : {}),
     ...(change.modelStrategy ? { modelStrategy: change.modelStrategy } : {}),
     ...(change.skills ? { skills: change.skills } : {}),
     ...(change.steps ? { steps: change.steps.mode === 'replace' ? change.steps.steps : [...f.steps, ...change.steps.steps] } : {})

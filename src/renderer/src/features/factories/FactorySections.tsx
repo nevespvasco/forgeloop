@@ -2,14 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Factory } from '@shared/domain'
 import { Button } from '@/components/Button'
 import { Field, NumberField, Segmented, Switch } from '@/components/Fields'
-import { Icon } from '@/components/Icon'
 import { InfoTip } from '@/components/InfoTip'
 import { ProviderModelPicker } from '@/components/ProviderModelPicker'
+import { applySetupChange } from '@/lib/factoryFlow'
 import { formatBytes, pluralize } from '@/lib/format'
-import { countCommandSteps, countDeviceSteps, countLeafSteps } from '@/lib/steps'
+import { countCommandSteps, countDeviceSteps, countLeafSteps, createStep, moveWithin } from '@/lib/steps'
 import { ModelStrategyCard } from '@/features/models/ModelStrategyCard'
 import { SkillScopeContext } from '@/features/skills/SkillScope'
-import { BreakdownDialog } from './BreakdownDialog'
+import { ProposeSetupDialog } from './ProposeSetupDialog'
 import { FlowGraph } from './FlowGraph'
 import { SaveAsDefault } from './SaveAsDefault'
 import { StepFocusContext, StepList, type StepFocus } from './StepsEditor'
@@ -45,7 +45,7 @@ export function ModelSectionBody({ draft }: { draft: FactoryDraft }) {
 
 type View = 'steps' | 'flow'
 
-/** The steps, as a list or a flow, with "Break down a goal with AI". */
+/** The steps, as a list or a flow, with "Add steps with AI". */
 export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
   const { factory, update } = draft
   const [breakdownOpen, setBreakdownOpen] = useState(false)
@@ -86,15 +86,16 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
               setView(next)
             }}
           />
-          <Button icon="sparkles" onClick={() => setBreakdownOpen(true)}>Break down a goal with AI</Button>
+          <Button icon="sparkles" onClick={() => setBreakdownOpen(true)}>Add steps with AI</Button>
         </div>
       </div>
       {view === 'flow' ? (
-        factory.steps.length === 0 ? (
-          <p className="step-list__empty"><Icon name="flow" size={14} /> No steps yet. Switch to Steps and add one to see the flow.</p>
-        ) : (
-          <FlowGraph steps={factory.steps} onSelect={selectFromFlow} />
-        )
+        <FlowGraph
+          steps={factory.steps}
+          onSelect={selectFromFlow}
+          onMove={(parentId, from, to) => update((f) => ({ ...f, steps: moveWithin(f.steps, parentId, from, to) }))}
+          onAdd={(kind) => update((f) => ({ ...f, steps: [...f.steps, createStep(kind)] }))}
+        />
       ) : (
         <StepFocusContext.Provider value={focus}>
           <SkillScopeContext.Provider
@@ -109,11 +110,12 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
           </SkillScopeContext.Provider>
         </StepFocusContext.Provider>
       )}
-      <BreakdownDialog
+      <ProposeSetupDialog
         open={breakdownOpen}
         factory={factory}
+        start="brief"
         onClose={() => setBreakdownOpen(false)}
-        onApply={(next, mode) => update((f) => ({ ...f, steps: mode === 'replace' ? next : [...f.steps, ...next] }))}
+        onApply={(change) => update((f) => applySetupChange(f, change))}
       />
     </>
   )

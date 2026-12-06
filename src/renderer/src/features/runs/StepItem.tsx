@@ -2,11 +2,12 @@ import type { StepRun } from '@shared/domain'
 import { explainModelSource } from '@shared/model-strategy'
 import { Badge, StatusIcon } from '@/components/Badge'
 import { CostLabel } from '@/components/CostLabel'
+import { Collapse } from '@/components/Collapse'
 import { Icon, type IconName } from '@/components/Icon'
 import { formatDuration, formatUsage } from '@/lib/format'
 import { inferGate, type ApprovalGate } from '@/lib/runReducer'
 import { describeLoopEnd, exitLabel, loopEndBadge, retryLabel, STEP_STATUS_LABEL, stepDurationMs } from '@/lib/runs'
-import { KIND_META } from '@/lib/steps'
+import { KIND_META, KIND_TONE } from '@/lib/steps'
 import { summarizeGroup, type TimelineNode } from '@/lib/timeline'
 import { ApprovalPanel } from './ApprovalPanel'
 import { ToolRequestPanel } from './ToolRequestPanel'
@@ -60,8 +61,8 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
           onClick={() => onToggle(step)}
         >
           <span className="timeline__title">{step.title}</span>
-          <span className="timeline__kind">
-            {KIND_ICON[step.kind] ? <Icon name={KIND_ICON[step.kind] ?? 'circle'} size={12} /> : null}
+          <span className="timeline__kind" data-tone={KIND_TONE[step.kind]}>
+            {KIND_ICON[step.kind] ? <Icon name={KIND_ICON[step.kind] ?? 'circle'} size={12} /> : <span className="timeline__dot" aria-hidden="true" />}
             {KIND_META[step.kind].label}
           </span>
           {retries > 0 ? (
@@ -84,7 +85,7 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
             {step.usage ? <span className="timeline__usage faint">{formatUsage(step.usage)}</span> : null}
             {step.usage ? <CostLabel usage={step.usage} focusable={false} /> : null}
             {duration !== undefined && step.status !== 'skipped' ? <span className="timeline__duration mono">{formatDuration(duration)}</span> : null}
-            {hasContent && !isGroup ? <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} /> : null}
+            {hasContent && !isGroup ? <Icon name="chevronRight" size={14} className="chevron-turn" /> : null}
           </span>
         </button>
 
@@ -95,8 +96,9 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
           </p>
         ) : null}
 
-        {hasContent && open && !isGroup ? (
-          <div className="timeline__body" id={panelId}>
+        {hasContent && !isGroup ? (
+          <Collapse open={open} id={panelId}>
+          <div className="timeline__body">
             {step.error ? (
               <div className={`callout ${step.status === 'failed' ? 'callout--error' : 'callout--warning'}`} role="alert">
                 <Icon name={step.status === 'failed' ? 'errorCircle' : 'ban'} size={16} />
@@ -120,6 +122,7 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
               <StepOutput step={step} runId={runId} onSaveToMemory={onSaveToMemory} />
             ) : null}
           </div>
+          </Collapse>
         ) : null}
 
         {isGroup && summary ? (

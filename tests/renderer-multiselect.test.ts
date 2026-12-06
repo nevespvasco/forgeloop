@@ -25,11 +25,15 @@ describe('applySetupChange', () => {
   const base = factory('x', { steps: [{ id: 's1' }] as never })
   it('touches only the parts that were chosen', () => {
     expect(applySetupChange(base, {})).toEqual(base)
-    expect(applySetupChange(base, { name: 'New', skills: ['a'] })).toMatchObject({ name: 'New', skills: ['a'], steps: base.steps })
+    expect(applySetupChange(base, { skills: ['a'] })).toMatchObject({ name: base.name, skills: ['a'], steps: base.steps })
   })
   it('replaces or appends steps', () => {
     const steps = [{ id: 's2' }] as never
     expect(applySetupChange(base, { steps: { steps, mode: 'replace' } }).steps.map((s) => s.id)).toEqual(['s2'])
     expect(applySetupChange(base, { steps: { steps, mode: 'append' } }).steps.map((s) => s.id)).toEqual(['s1', 's2'])
+  })
+  it('appends onto a factory with no steps', () => {
+    const empty = factory('y', { steps: [] })
+    expect(applySetupChange(empty, { steps: { steps: [{ id: 's2' }] as never, mode: 'append' } }).steps.map((s) => s.id)).toEqual(['s2'])
   })
 })

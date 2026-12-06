@@ -19,7 +19,7 @@ places, and "which files does this factory read?" had no single answer.
   already know the project (the sidebar's "+" on a project, "New factory here") skip the question. The templates page
   needs a project too.
 * **The project is final.** `factories.save` refuses a factory without a project and refuses to move a stored factory to
-  another project. Inside the factory the project is neither shown nor changed: nothing about it in the setup and no Project tab (it is visible in the sidebar tree). The Basics tab is gone too: the name and description are asked in a small dialog when the factory is created (also when it is imported, made from a template or from a task) and are not edited later. Only an unassigned older factory, or one whose project is gone, gets a notice.
+  another project. Inside the factory the project is neither shown nor changed: nothing about it in the setup and no Project tab (it is visible in the sidebar tree). The Basics tab is gone too: the name and description are asked in a small dialog when the factory is created (also when it is imported, made from a template or from a task) and are not edited later (changed by [ADR-0047](0047-one-way-to-start-names-are-unique-and-editable.md): they can be renamed, and names are unique per project). Only an unassigned older factory, or one whose project is gone, gets a notice.
 * **The project owns the folder, the files the model sees and where a run works.** They are edited only on the project
   page, which now also has the git panel, the project files browser and the context inspector that the factory's Project
   tab used to hold. A factory stores none of them; `resolveFactory` always takes them from the project and

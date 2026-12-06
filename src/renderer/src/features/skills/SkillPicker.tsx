@@ -5,6 +5,7 @@ import type { SkillRef, SkillSummary } from '@shared/skills'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { FilterList } from '@/components/FilterList'
 import { Segmented } from '@/components/Fields'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { navigate } from '@/lib/router'
@@ -37,6 +38,8 @@ export function SkillPicker({ value, onChange, inheritFrom, kind, projectPath, a
     () => new Set(kind ? suggestSkills(usable, STEP_KIND_KEYWORDS[kind] ?? []).map((s) => s.name) : []),
     [usable, kind]
   )
+  // Ticked skills come first (the list does that), then the suggested ones, then the rest in their own order.
+  const ordered = useMemo(() => [...usable.filter((s) => suggested.has(s.name)), ...usable.filter((s) => !suggested.has(s.name))], [usable, suggested])
   const missing = chosen.filter((name) => listing && !usable.some((s) => s.name === name))
 
   const toggle = (name: string, on: boolean): void => {
@@ -45,7 +48,7 @@ export function SkillPicker({ value, onChange, inheritFrom, kind, projectPath, a
   }
 
   const row = (skill: SkillSummary) => (
-    <li key={`${skill.source}:${skill.name}`} className="skill-row">
+    <div className="skill-row">
       <label className="skill-row__main">
         <input type="checkbox" checked={chosen.includes(skill.name)} onChange={(e) => toggle(skill.name, e.target.checked)} />
         <span className="skill-row__text">
@@ -59,7 +62,7 @@ export function SkillPicker({ value, onChange, inheritFrom, kind, projectPath, a
         <Badge tone={skill.trusted ? 'success' : 'warning'} icon={skill.trusted ? 'checkCircle' : 'alert'}>{skill.trusted ? 'Trusted' : 'Needs review'}</Badge>
         <Button size="sm" variant="ghost" icon="eye" aria-label={`Review skill ${skill.name}`} onClick={() => setReviewing({ name: skill.name, source: skill.source })}>Review</Button>
       </span>
-    </li>
+    </div>
   )
 
   return (
@@ -86,10 +89,10 @@ export function SkillPicker({ value, onChange, inheritFrom, kind, projectPath, a
         </EmptyState>
       ) : (
         <>
-          <ul className="skill-list" aria-label="Available skills">
-            {usable.map(row)}
-            {missing.map((name) => (
-              <li key={`missing:${name}`} className="skill-row skill-row--missing">
+          {missing.length > 0 ? (
+            <ul className="skill-list" aria-label="Skills that were not found">
+              {missing.map((name) => (
+                <li key={`missing:${name}`} className="skill-row skill-row--missing">
                 <label className="skill-row__main">
                   <input type="checkbox" checked onChange={() => toggle(name, false)} />
                   <span className="skill-row__text">
@@ -99,8 +102,18 @@ export function SkillPicker({ value, onChange, inheritFrom, kind, projectPath, a
                 </label>
                 <Badge tone="error" icon="alert">Missing</Badge>
               </li>
-            ))}
-          </ul>
+              ))}
+            </ul>
+          ) : null}
+          <FilterList
+            items={ordered}
+            getKey={(skill) => `${skill.source}:${skill.name}`}
+            getText={(skill) => `${skill.name} ${skill.description}`}
+            isSelected={(skill) => chosen.includes(skill.name)}
+            label="Available skills"
+            noun="skill"
+            renderItem={row}
+          />
           {listing.problems.length > 0 ? (
             <details className="skill-problems">
               <summary>{listing.problems.length} skill {listing.problems.length === 1 ? 'folder was' : 'folders were'} skipped</summary>

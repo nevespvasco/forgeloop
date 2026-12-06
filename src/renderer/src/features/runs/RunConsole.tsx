@@ -6,6 +6,7 @@ import { Badge, StatusPill } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { CostLabel } from '@/components/CostLabel'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { Collapse } from '@/components/Collapse'
 import { Icon } from '@/components/Icon'
 import { Link } from '@/components/Link'
 import { workItemLabel } from '@shared/work'
@@ -256,7 +257,7 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
           <button type="button" className="link-button" aria-expanded={showInput} onClick={() => setShowInput((s) => !s)}>
             {showInput ? 'Hide task' : 'Show task'}
           </button>
-          {showInput ? <pre className="run__input">{run.input || '(empty task)'}</pre> : null}
+          <Collapse open={showInput}><pre className="run__input">{run.input || '(empty task)'}</pre></Collapse>
         </div>
       </header>
 

@@ -25,7 +25,7 @@ export async function addProjectFromFolder(path?: string): Promise<Project | nul
 
 /** A blank factory inside a project. The project decides the folder, the files and where a run works, so those defaults are left out. */
 export async function newFactoryInProject(project: Project): Promise<void> {
-  const identity = await askFactoryIdentity()
+  const identity = await askFactoryIdentity({}, { projectId: project.id })
   if (!identity) return
   try {
     const defaults = useCatalog.getState().settings.data?.factoryDefaults
@@ -40,7 +40,7 @@ export async function newFactoryInProject(project: Project): Promise<void> {
 /** A factory made from a template, inside a project. */
 export async function newFactoryFromTemplateInProject(templateId: string, project: Project): Promise<void> {
   const template = (await api.templates.list().catch(() => [])).find((t) => t.id === templateId)
-  const identity = await askFactoryIdentity({ name: template?.name, description: template?.description })
+  const identity = await askFactoryIdentity({ name: template?.name, description: template?.description }, { projectId: project.id })
   if (!identity) return
   try {
     const made = await api.factories.createFromTemplate(templateId, identity.name, project.id)

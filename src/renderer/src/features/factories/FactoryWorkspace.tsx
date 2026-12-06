@@ -22,7 +22,7 @@ import { FactorySettings } from './FactorySettings'
 import { FactorySkills } from './FactorySkills'
 import { MissingProjectNotice } from '@/features/projects/ProjectChoice'
 import { FlowFooter, NewFactoryNote, TAB_LABEL } from './FlowGuide'
-import { deleteFactory, duplicateFactory, exportFactory } from './factoryActions'
+import { deleteFactory, duplicateFactory, exportFactory, renameFactory } from './factoryActions'
 import { useSaveAsTemplate } from '@/features/templates/useSaveAsTemplate'
 import { useFactoryDraft, type FactoryDraft } from './useFactoryDraft'
 import './factories.css'
@@ -141,6 +141,7 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
             <span className="workspace__sep" aria-hidden="true">/</span>
           </nav>
           <h1 className="workspace__title truncate">{factory.name}</h1>
+          <IconButton icon="edit" size="sm" label="Rename factory" onClick={() => void renameFactory(factory, draft)} />
           {saveTemplate.dialog}
           <SaveIndicator draft={draft} />
           <span className="spacer" />

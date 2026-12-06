@@ -602,6 +602,8 @@ export interface FactoryTemplate {
   replaces?: string
   /** Offer "use a skill if one is available" for these steps (ids, possibly nested). The user picks; nothing loads silently. */
   skillHint?: { label: string; keywords: string[]; stepIds: string[] }
+  /** Several of those, for a template that can use more than one skill (one picker each). Wins over `skillHint` when both are set. */
+  skillHints?: { label: string; keywords: string[]; stepIds: string[] }[]
 }
 
 /* -------------------------------------------------------------------------- */

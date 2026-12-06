@@ -7,11 +7,13 @@ import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Field, NumberField, Switch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
+import { SearchInput } from '@/components/SearchInput'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { SkillReviewDialog } from '@/features/skills/SkillReviewDialog'
 import { useSkillListing } from '@/features/skills/useSkillListing'
 import { errorMessage } from '@/lib/errors'
 import { formatBytes } from '@/lib/format'
+import { filterByWords, LIST_FILTER_THRESHOLD } from '@/lib/listFilter'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
@@ -165,6 +167,7 @@ export function SkillsSection() {
   const loadSettings = useCatalog((s) => s.loadSettings)
   const { listing, loading, error, reload } = useSkillListing({})
   const [reviewing, setReviewing] = useState<SkillRef>()
+  const [filter, setFilter] = useState('')
 
   if (state === 'error' && !settings) return <ErrorState title="Could not load settings" message={settingsError ?? 'Unknown error'} onRetry={() => void loadSettings()} />
   if (!settings) return <SkeletonBlock rows={5} label="Loading settings" />
@@ -200,8 +203,13 @@ export function SkillsSection() {
     }
   }
 
-  const imported = listing?.skills.filter((s) => s.source === 'imported') ?? []
-  const own = listing?.skills.filter((s) => s.source === 'user') ?? []
+  const allImported = listing?.skills.filter((s) => s.source === 'imported') ?? []
+  const allOwn = listing?.skills.filter((s) => s.source === 'user') ?? []
+  const filterable = allImported.length + allOwn.length > LIST_FILTER_THRESHOLD
+  const match = (list: SkillSummary[]): SkillSummary[] => (filterable ? filterByWords(list, filter, (s) => `${s.name} ${s.description}`) : list)
+  const imported = match(allImported)
+  const own = match(allOwn)
+  const counted = (shown: number, all: number): string => (filter.trim() && filterable ? `${shown} of ${all}` : `${all}`)
 
   return (
     <div className="settings-skills stack">
@@ -232,23 +240,30 @@ export function SkillsSection() {
           <SkeletonBlock rows={3} label="Loading skills" />
         ) : (
           <>
-            <h3 className="factory-settings__title">Imported ({imported.length})</h3>
-            {imported.length === 0 ? (
+            {filterable ? (
+              <SearchInput aria-label="Filter skills" placeholder="Filter skills by name or description" value={filter} onChange={setFilter} autoComplete="off" spellCheck={false} />
+            ) : null}
+            <h3 className="factory-settings__title">Imported ({counted(imported.length, allImported.length)})</h3>
+            {allImported.length === 0 ? (
               <EmptyState compact icon="download" title="Nothing imported" description="Import a market skill from GitHub below." />
+            ) : imported.length === 0 ? (
+              <p className="muted">No imported skill matches “{filter.trim()}”.</p>
             ) : (
-              <ul className="skill-list" aria-label="Imported skills">
+              <ul className="skill-list skill-list--bounded" aria-label="Imported skills">
                 {imported.map((s) => <SkillLine key={s.name} skill={s} onReview={() => setReviewing({ name: s.name, source: 'imported' })} onRemove={() => void remove(s)} />)}
               </ul>
             )}
-            <h3 className="factory-settings__title">{SKILL_SOURCE_LABEL.user} ({own.length})</h3>
+            <h3 className="factory-settings__title">{SKILL_SOURCE_LABEL.user} ({counted(own.length, allOwn.length)})</h3>
             {listing.userSkills === 'disabled' ? (
               <p className="muted">Your own skills are off. Turn them on above to list them here.</p>
             ) : listing.userSkills === 'missing' ? (
               <p className="muted">There is no <span className="mono">~/.claude/skills</span> folder.</p>
-            ) : own.length === 0 ? (
+            ) : allOwn.length === 0 ? (
               <p className="muted">No skills found in <span className="mono">~/.claude/skills</span>.</p>
+            ) : own.length === 0 ? (
+              <p className="muted">None of your skills matches “{filter.trim()}”.</p>
             ) : (
-              <ul className="skill-list" aria-label="My skills">
+              <ul className="skill-list skill-list--bounded" aria-label="My skills">
                 {own.map((s) => <SkillLine key={s.name} skill={s} onReview={() => setReviewing({ name: s.name, source: 'user' })} />)}
               </ul>
             )}

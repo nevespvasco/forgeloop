@@ -1,24 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
+import { isProviderAdded } from '@shared/domain-helpers'
 import type { ProposeSetupRequest, SetupProposal } from '@shared/api'
-import type { Factory, ModelStrategy, Step } from '@shared/domain'
+import type { Factory, ModelStrategy } from '@shared/domain'
 import { MAX_SKILLS_PER_STEP } from '@shared/skills-helpers'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { ErrorState } from '@/components/EmptyState'
+import { Segmented } from '@/components/Fields'
+import { LogoLoader } from '@/components/LogoLoader'
 import { Modal } from '@/components/Modal'
 import { ProviderModelPicker, type ProviderChoice } from '@/components/ProviderModelPicker'
-import { Spinner } from '@/components/Spinner'
 import { errorMessage } from '@/lib/errors'
-import { excerpt, pluralize } from '@/lib/format'
+import { pluralize } from '@/lib/format'
 import type { SetupChange } from '@/lib/factoryFlow'
 import { tierOptionLabel } from '@/lib/modelStrategy'
-import { KIND_META, createStep } from '@/lib/steps'
+import { KIND_META, KIND_TONE } from '@/lib/steps'
+import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 
 interface Props {
   open: boolean
   factory: Factory
+  /** `draft` starts at once when the factory has a task (the Task tab); `brief` always asks what the steps should do first (the Steps tab). */
+  start?: 'draft' | 'brief'
   onClose(): void
   /** Applies the chosen parts. Nothing outside what the user ticked is touched. */
   onApply(change: SetupChange): void
@@ -26,45 +31,52 @@ interface Props {
 
 export type { SetupChange }
 
-/** A factory that still has only the one step every new factory starts with: replacing it loses nothing the user wrote. */
-function isUntouchedStarter(steps: readonly Step[]): boolean {
-  const starter = createStep('custom')
-  const only = steps[0]
-  return steps.length === 1 && !!only && only.kind === 'custom' && only.title === starter.title && only.prompt === starter.prompt
-}
-
 const STRATEGY_LABEL: Record<ModelStrategy, string> = {
   single: 'One model for every step',
-  'by-kind': 'A model per kind of step (plan, write, review, test)'
+  'by-kind': 'A model per kind of step'
 }
 
+type Phase = 'brief' | 'draft'
+
 /**
- * Asks a model for a setup that suits the task (name, model strategy, steps, skills), then lets the user tick what to
- * take. It runs as soon as it opens, because the task is already written. Nothing is applied without a choice.
+ * Asks a model for steps, a model strategy and skills that fit a brief (by default the factory's task), then lets the user tick
+ * what to take. The name and description are the user's own and never proposed. Nothing is applied without a choice.
  */
-export function ProposeSetupDialog({ open, factory, onClose, onApply }: Props) {
+export function ProposeSetupDialog({ open, factory, start = 'draft', onClose, onApply }: Props) {
+  const providers = useCatalog((s) => s.providers.data)
+  const settings = useCatalog((s) => s.settings.data)
+  const [brief, setBrief] = useState('')
+  const [phase, setPhase] = useState<Phase>('brief')
   const [choice, setChoice] = useState<ProviderChoice>({})
+  const [changing, setChanging] = useState(false)
   const [proposal, setProposal] = useState<SetupProposal | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const [useName, setUseName] = useState(false)
-  const [useDescription, setUseDescription] = useState(false)
   const [useStrategy, setUseStrategy] = useState(false)
   const [stepIds, setStepIds] = useState<ReadonlySet<string>>(new Set())
   const [skills, setSkills] = useState<ReadonlySet<string>>(new Set())
   const [mode, setMode] = useState<'append' | 'replace'>('append')
+  const [openPrompts, setOpenPrompts] = useState<ReadonlySet<string>>(new Set())
   const requestId = useRef(0)
+  const briefRef = useRef<HTMLTextAreaElement>(null)
 
-  const nameIsOpen = factory.name.trim() === '' || factory.name === 'Untitled factory'
-  const descriptionIsOpen = factory.description.trim() === ''
+  const hasSteps = factory.steps.length > 0
+  const providerId = choice.providerId ?? factory.providerId ?? settings?.defaultProviderId
+  const provider = providers.find((p) => p.id === providerId)
+  const model = choice.model ?? (choice.providerId ? undefined : factory.model) ?? provider?.defaultModel
+  // A local or compatible provider ships with no model: asking it would only fail, so ask for one first.
+  const needsModel = !!provider && provider.kind !== 'cli' && !model
+  const usable = providers.filter((p) => p.enabled && isProviderAdded(p))
 
-  const run = async (): Promise<void> => {
+  const run = async (text: string): Promise<void> => {
+    if (text.trim() === '' || needsModel) return
     const mine = ++requestId.current
+    setPhase('draft')
     setBusy(true)
     setError(undefined)
     setProposal(null)
     const request: ProposeSetupRequest = {
-      task: factory.task ?? '',
+      task: text.trim(),
       providerId: choice.providerId ?? factory.providerId,
       model: choice.model ?? (choice.providerId ? undefined : factory.model),
       projectPath: factory.context.projectPath
@@ -74,13 +86,12 @@ export function ProposeSetupDialog({ open, factory, onClose, onApply }: Props) {
       // A newer request (Try again, or the dialog closed and reopened) owns the screen.
       if (mine !== requestId.current) return
       setProposal(next)
-      setUseName(nameIsOpen && !!next.name)
-      setUseDescription(descriptionIsOpen && !!next.description)
       // The strategy is only worth changing when the factory has not chosen one.
       setUseStrategy(factory.modelStrategy === undefined)
       setStepIds(new Set(next.steps.map((s) => s.id)))
       setSkills(new Set(next.skills.filter((n) => !(factory.skills ?? []).includes(n))))
-      setMode(isUntouchedStarter(factory.steps) ? 'replace' : 'append')
+      setMode('append')
+      setOpenPrompts(new Set())
     } catch (e) {
       if (mine === requestId.current) setError(errorMessage(e))
     } finally {
@@ -88,11 +99,21 @@ export function ProposeSetupDialog({ open, factory, onClose, onApply }: Props) {
     }
   }
 
-  // Opens straight into the request: the task is already written.
   useEffect(() => {
-    if (open) void run()
-    else requestId.current++
-    // Only the dialog opening starts a request; Try again starts the next one.
+    if (!open) {
+      requestId.current++
+      return
+    }
+    const text = factory.task ?? ''
+    setBrief(text)
+    setChanging(false)
+    setProposal(null)
+    setError(undefined)
+    setBusy(false)
+    setPhase('brief')
+    // Opens straight into a draft when the task is already written and the model can be asked.
+    if (start === 'draft' && text.trim() !== '') void run(text)
+    // Only the dialog opening starts a request; the buttons start the next ones.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
@@ -105,11 +126,11 @@ export function ProposeSetupDialog({ open, factory, onClose, onApply }: Props) {
 
   const chosenSteps = (proposal?.steps ?? []).filter((s) => stepIds.has(s.id))
   const chosenSkills = [...skills]
-  const nothing = !useName && !useDescription && !useStrategy && chosenSteps.length === 0 && chosenSkills.length === 0
+  const nothing = !useStrategy && chosenSteps.length === 0 && chosenSkills.length === 0
 
   const apply = async (): Promise<void> => {
     if (!proposal) return
-    if (chosenSteps.length > 0 && mode === 'replace' && !isUntouchedStarter(factory.steps) && factory.steps.length > 0) {
+    if (chosenSteps.length > 0 && hasSteps && mode === 'replace') {
       const ok = await confirm({
         title: 'Replace existing steps?',
         message: `This removes the ${pluralize(factory.steps.length, 'current step')} and uses the ${pluralize(chosenSteps.length, 'selected step')} instead.`,
@@ -120,109 +141,190 @@ export function ProposeSetupDialog({ open, factory, onClose, onApply }: Props) {
     }
     const merged = [...new Set([...(factory.skills ?? []), ...chosenSkills])].slice(0, MAX_SKILLS_PER_STEP)
     onApply({
-      ...(useName && proposal.name ? { name: proposal.name } : {}),
-      ...(useDescription && proposal.description ? { description: proposal.description } : {}),
       ...(useStrategy ? { modelStrategy: proposal.modelStrategy } : {}),
-      ...(chosenSteps.length > 0 ? { steps: { steps: chosenSteps, mode } } : {}),
+      ...(chosenSteps.length > 0 ? { steps: { steps: chosenSteps, mode: hasSteps ? mode : 'append' } } : {}),
       ...(chosenSkills.length > 0 ? { skills: merged } : {})
     })
     onClose()
   }
 
-  const footer = proposal ? (
-    <>
-      <Button onClick={onClose}>Cancel</Button>
-      <Button icon="refresh" onClick={() => void run()}>Try again</Button>
-      <Button variant="primary" disabled={nothing} onClick={() => void apply()}>Apply what I ticked</Button>
-    </>
-  ) : (
-    <Button onClick={onClose}>Cancel</Button>
+  const modelLine = (
+    <div className="setup-model">
+      <span className="setup-model__text">
+        {provider ? (
+          <>
+            <span className="muted">Drafted with</span> <strong>{provider.name}</strong>
+            {model ? <span className="muted"> · {model}</span> : null}
+          </>
+        ) : (
+          <span className="muted">No provider is ready</span>
+        )}
+      </span>
+      <button type="button" className="link-button" aria-expanded={changing || needsModel} onClick={() => setChanging((c) => !c)}>
+        {changing || needsModel ? 'Done' : 'Change'}
+      </button>
+    </div>
   )
+  const picker =
+    changing || needsModel ? (
+      <div className="stack">
+        {needsModel ? <p className="muted" role="status">{provider?.name} has no model chosen yet. Pick one to draft the setup.</p> : null}
+        <ProviderModelPicker value={choice} onChange={setChoice} inheritLabel="Factory default" fallbackProviderId={factory.providerId} />
+      </div>
+    ) : null
+
+  const footer =
+    phase === 'brief' ? (
+      <>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="primary" icon="sparkles" disabled={brief.trim() === '' || needsModel || usable.length === 0} onClick={() => void run(brief)} shortcut="mod+enter">
+          Draft
+        </Button>
+      </>
+    ) : proposal ? (
+      <>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button icon="refresh" onClick={() => void run(brief)}>Try again</Button>
+        <Button variant="primary" disabled={nothing} onClick={() => void apply()}>
+          {chosenSteps.length > 0 ? `Apply ${pluralize(chosenSteps.length, 'step')}` : 'Apply'}
+        </Button>
+      </>
+    ) : (
+      <Button onClick={onClose}>Cancel</Button>
+    )
 
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="Propose a setup from the task"
-      description="A model suggests a name, how to pick models, the steps and skills. Tick what you want; nothing changes until you apply."
+      title={hasSteps ? 'Add steps with AI' : 'Set up with AI'}
+      description={phase === 'draft' && proposal ? 'Tick what to keep. Nothing changes until you apply.' : 'A model drafts the steps. You choose what to keep.'}
       size="lg"
+      initialFocus={briefRef}
       footer={footer}
     >
-      {busy ? (
-        <p className="muted row" role="status"><Spinner size={14} /> Reading the task and setting it up…</p>
+      {phase === 'brief' ? (
+        <div className="stack">
+          <div className="field">
+            <label className="field__label" htmlFor="setup-brief">What should the steps do?</label>
+            <textarea
+              id="setup-brief"
+              ref={briefRef}
+              className="input"
+              rows={5}
+              value={brief}
+              placeholder="e.g. Add input validation to the signup form, with tests"
+              onChange={(e) => setBrief(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && brief.trim() && !needsModel) {
+                  e.preventDefault()
+                  void run(brief)
+                }
+              }}
+            />
+          </div>
+          {modelLine}
+          {picker}
+        </div>
+      ) : busy ? (
+        <div className="stack" role="status" aria-label="Drafting the setup">
+          <div className="setup-from"><span className="muted">Drafting from</span> <span className="setup-from__text truncate">{brief}</span></div>
+          <div className="setup-loading">
+            <LogoLoader size={64} />
+            <span className="muted">Drafting the steps…</span>
+          </div>
+        </div>
       ) : error ? (
         <div className="stack">
-          <ErrorState compact title="Could not propose a setup" message={error} onRetry={() => void run()} />
-          <ProviderModelPicker value={choice} onChange={setChoice} inheritLabel="Factory default" fallbackProviderId={factory.providerId} />
+          <ErrorState compact title="Could not draft a setup" message={error} onRetry={() => void run(brief)} />
+          {modelLine}
+          {picker}
         </div>
       ) : proposal ? (
         <div className="stack">
-          {proposal.name || proposal.description ? (
-            <section aria-label="Name and description" className="stack">
-              {proposal.name ? (
-                <label className="proposal__label">
-                  <input type="checkbox" checked={useName} onChange={(e) => setUseName(e.target.checked)} />
-                  <span className="proposal__main"><strong>Name: {proposal.name}</strong>{nameIsOpen ? null : <span className="muted">This factory already has a name; ticking replaces it.</span>}</span>
-                </label>
-              ) : null}
-              {proposal.description ? (
-                <label className="proposal__label">
-                  <input type="checkbox" checked={useDescription} onChange={(e) => setUseDescription(e.target.checked)} />
-                  <span className="proposal__main"><span>Description: {proposal.description}</span>{descriptionIsOpen ? null : <span className="muted">This factory already has a description; ticking replaces it.</span>}</span>
-                </label>
-              ) : null}
-            </section>
-          ) : null}
+          <div className="setup-from">
+            <span className="muted">From</span> <span className="setup-from__text truncate">{brief}</span>
+            <button type="button" className="link-button" onClick={() => setPhase('brief')}>Edit</button>
+          </div>
 
-          <section aria-label="Model strategy">
-            <label className="proposal__label">
-              <input type="checkbox" checked={useStrategy} onChange={(e) => setUseStrategy(e.target.checked)} />
-              <span className="proposal__main">
-                <strong>Model strategy: {STRATEGY_LABEL[proposal.modelStrategy]}</strong>
-                {factory.modelStrategy !== undefined && factory.modelStrategy !== proposal.modelStrategy ? <span className="muted">This factory uses “{STRATEGY_LABEL[factory.modelStrategy]}”; ticking changes it.</span> : null}
+          <label className="proposal__label proposal__label--flat">
+            <input type="checkbox" checked={useStrategy} onChange={(e) => setUseStrategy(e.target.checked)} />
+            <span className="proposal__main">
+              <strong>{STRATEGY_LABEL[proposal.modelStrategy]}</strong>
+              <span className="muted">
+                {factory.modelStrategy !== undefined && factory.modelStrategy !== proposal.modelStrategy
+                  ? `Model strategy. This factory uses “${STRATEGY_LABEL[factory.modelStrategy]}”; ticking changes it.`
+                  : 'Model strategy'}
               </span>
-            </label>
-          </section>
+            </span>
+          </label>
 
           <section aria-label="Steps" className="stack">
             <div className="row">
               <strong>{pluralize(proposal.steps.length, 'step')}</strong>
               <span className="spacer" />
-              <label className="row"><input type="radio" name="setup-mode" checked={mode === 'append'} onChange={() => setMode('append')} /> Add to the current steps</label>
-              <label className="row"><input type="radio" name="setup-mode" checked={mode === 'replace'} onChange={() => setMode('replace')} /> Replace them</label>
+              {hasSteps ? (
+                <Segmented<'append' | 'replace'>
+                  label="What to do with the current steps"
+                  size="sm"
+                  value={mode}
+                  onChange={setMode}
+                  options={[
+                    { value: 'append', label: 'Add to current' },
+                    { value: 'replace', label: 'Replace them' }
+                  ]}
+                />
+              ) : null}
             </div>
             <ul className="proposal-list">
-              {proposal.steps.map((step) => (
-                <li key={step.id} className="proposal">
-                  <label className="proposal__label">
-                    <input type="checkbox" checked={stepIds.has(step.id)} onChange={() => toggle(stepIds, step.id, setStepIds)} />
-                    <span className="proposal__main">
-                      <span className="row">
-                        <strong>{step.title}</strong>
-                        <Badge tone="neutral">{KIND_META[step.kind].label}</Badge>
-                        {step.tier ? <Badge tone="info" title="Suggested difficulty: picks the model through the tier mapping">{tierOptionLabel(step.tier)}</Badge> : null}
+              {proposal.steps.map((step) => {
+                const full = step.prompt || step.steps?.map((s) => s.title).join(' → ') || ''
+                const expanded = openPrompts.has(step.id)
+                return (
+                  <li key={step.id} className="proposal">
+                    <label className="proposal__label">
+                      <input type="checkbox" checked={stepIds.has(step.id)} onChange={() => toggle(stepIds, step.id, setStepIds)} />
+                      <span className="proposal__main">
+                        <span className="row">
+                          <strong>{step.title}</strong>
+                          <span className="kind-chip" data-tone={KIND_TONE[step.kind]}><span className="kind-chip__dot" aria-hidden="true" />{KIND_META[step.kind].label}</span>
+                          {step.tier ? <Badge tone="info" title="Suggested difficulty: picks the model through the tier mapping">{tierOptionLabel(step.tier)}</Badge> : null}
+                        </span>
+                        {step.tierReason ? <span className="muted">{step.tierReason}</span> : null}
                       </span>
-                      {step.tierReason ? <span className="muted">{step.tierReason}</span> : null}
-                      <span className="proposal__prompt mono">{excerpt(step.prompt || step.steps?.map((s) => s.title).join(' → ') || '', 220)}</span>
-                    </span>
-                  </label>
-                </li>
-              ))}
+                    </label>
+                    {full ? (
+                      <div className="proposal__more">
+                        <p className={`proposal__text${expanded ? '' : ' proposal__text--clamped'}`}>{full}</p>
+                        <button type="button" className="link-button" aria-expanded={expanded} onClick={() => toggle(openPrompts, step.id, setOpenPrompts)}>
+                          {expanded ? 'Hide prompt' : 'Show prompt'}
+                        </button>
+                      </div>
+                    ) : null}
+                  </li>
+                )
+              })}
             </ul>
           </section>
 
           {proposal.skills.length > 0 ? (
             <section aria-label="Skills" className="stack">
               <strong>Skills that fit</strong>
-              <p className="muted">Only skills you already have. They stay as untrusted as before: nothing is trusted or run by adding one here.</p>
-              {proposal.skills.map((name) => (
-                <label key={name} className="proposal__label">
-                  <input type="checkbox" checked={skills.has(name)} onChange={() => toggle(skills, name, setSkills)} disabled={(factory.skills ?? []).includes(name)} />
-                  <span className="proposal__main"><strong>{name}</strong>{(factory.skills ?? []).includes(name) ? <span className="muted">Already on this factory.</span> : null}</span>
-                </label>
-              ))}
+              <div className="setup-skills">
+                {proposal.skills.map((name) => {
+                  const have = (factory.skills ?? []).includes(name)
+                  return (
+                    <label key={name} className="setup-skill" title={have ? 'Already on this factory' : undefined}>
+                      <input type="checkbox" checked={have || skills.has(name)} onChange={() => toggle(skills, name, setSkills)} disabled={have} />
+                      <span>{name}</span>
+                    </label>
+                  )
+                })}
+              </div>
             </section>
           ) : null}
+          {modelLine}
+          {picker}
         </div>
       ) : null}
     </Modal>

@@ -193,7 +193,7 @@ describe('the mock API (dev:ui) runs a device step like the real one', () => {
         screenshot: true
       }
     }
-    const factory = await api.factories.save({ ...seeded, id: 'fac_device', steps: [device] })
+    const factory = await api.factories.save({ ...seeded, id: 'fac_device', name: 'Device check', steps: [device] })
     const { runId } = await api.runs.start({ factoryId: factory.id, input: 'check the app' })
     await waitFor(async () => (await api.runs.get(runId))!.stepRuns.some((s) => s.status === 'awaiting-approval'))
     expect((await api.runs.get(runId))!.stepRuns[0]).toMatchObject({ kind: 'device', gate: 'before' })
@@ -213,7 +213,7 @@ describe('the mock API (dev:ui) runs a device step like the real one', () => {
   it('fails a step with no device chosen before asking anything', async () => {
     const api = createMockApi()
     const seeded = (await api.factories.list())[0] as Factory
-    const factory = await api.factories.save({ ...seeded, id: 'fac_device_empty', steps: [{ ...createStep('device'), id: 'dev' }] })
+    const factory = await api.factories.save({ ...seeded, id: 'fac_device_empty', name: 'Device empty', steps: [{ ...createStep('device'), id: 'dev' }] })
     const { runId } = await api.runs.start({ factoryId: factory.id, input: 'x' })
     await waitFor(async () => (await api.runs.get(runId))!.status === 'failed')
     expect((await api.runs.get(runId))!.error).toBe('Choose an emulator or simulator for "Run on device".')
