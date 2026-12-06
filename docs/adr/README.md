@@ -60,3 +60,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0050](0050-step-kind-colours-and-animated-open-close.md) | Step kinds get their own colours; things that open and close slide | Accepted |
 | [0052](0052-autonomy-policies.md) | Autonomy policies: one configurable policy replaces the fixed approval rules; supervised stays the default | Accepted |
 | [0053](0053-acp-client-provider.md) | ACP agents as a provider: the app is the client, one approval engine, cost read live | Accepted |
+| [0054](0054-agent-files-and-terminals-through-the-app.md) | An agent's files and terminals go through the app, with a staging layer | Accepted |

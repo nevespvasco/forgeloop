@@ -10,12 +10,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
-import { estimateTokens, type ProviderConfig } from '@shared/domain'
+import { estimateTokens, type AgentToolCall, type ProviderConfig } from '@shared/domain'
 import { AppError } from '../../errors'
 import { READ_ONLY_RULE } from '../cli'
 import { childEnv, findExecutable } from '../executable'
 import { ProcessGuard } from '../process'
-import type { Chunk, GenerateRequest, ModelProvider } from '../types'
+import type { AgentWorkspace, Chunk, GenerateRequest, ModelProvider } from '../types'
 import { ChunkQueue } from './queue'
 import { MAX_MESSAGE_BYTES, parsePermission, parseUpdate, pickOption } from './schemas'
 
@@ -121,6 +121,54 @@ export class AcpProvider implements ModelProvider {
       return result
     }
 
+    const needWorkspace = (): AgentWorkspace => {
+      if (!request.workspace) throw new AppError('Files through the app were not offered.', 'invalid')
+      return request.workspace
+    }
+    const needTerminals = (): NonNullable<AgentWorkspace['terminals']> => {
+      const t = request.workspace?.terminals
+      if (!t) throw new AppError('Terminals through the app were not offered.', 'invalid')
+      return t
+    }
+
+    // Tool calls: one chunk when a call first shows and one when it ends, with what it did; the updates between are not kept.
+    const toolState = new Map<string, AgentToolCall>()
+    const toolTerminals = new Map<string, string[]>()
+    const emitted = new Set<string>()
+    const lastSent = new Map<string, AgentToolCall>()
+    const isFinal = (c: AgentToolCall): boolean => c.status === 'completed' || c.status === 'failed'
+    const withOutput = (call: AgentToolCall): AgentToolCall => {
+      const ids = toolTerminals.get(call.id)
+      const terminals = request.workspace?.terminals
+      if (!ids?.length || !terminals) return call
+      try {
+        const output = ids.map((id) => terminals.output(id).output).join('\n').slice(-4000)
+        return output ? { ...call, output } : call
+      } catch {
+        return call
+      }
+    }
+    const onTool = (incoming: AgentToolCall, terminalIds: string[]): void => {
+      const before = toolState.get(incoming.id)
+      const merged: AgentToolCall = {
+        ...before,
+        ...incoming,
+        title: incoming.title || before?.title || '',
+        ...(incoming.diffs ? {} : before?.diffs ? { diffs: before.diffs } : {})
+      }
+      toolState.set(incoming.id, merged)
+      if (terminalIds.length) toolTerminals.set(incoming.id, terminalIds)
+      if (!emitted.has(incoming.id) || isFinal(merged)) {
+        if (isFinal(merged)) emitted.add(`${incoming.id}:final`)
+        emitted.add(incoming.id)
+        queue.push({ type: 'tool', call: isFinal(merged) ? withOutput(merged) : merged })
+        lastSent.set(incoming.id, merged)
+      }
+    }
+    const flushTools = (): void => {
+      for (const [id, call] of toolState) if (!emitted.has(`${id}:final`) && !isFinal(call) && lastSent.get(id) !== call) queue.push({ type: 'tool', call: withOutput(call) })
+    }
+
     const stream = acp.ndJsonStream(Writable.toWeb(child.stdin) as WritableStream<Uint8Array>, Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>, {
       maxMessageBytes: MAX_MESSAGE_BYTES
     })
@@ -129,8 +177,25 @@ export class AcpProvider implements ModelProvider {
       await acp
         .client({ name: 'forgeloop' })
         .onRequest(acp.methods.client.session.requestPermission, (ctx) => handlePermission(ctx.params))
+        .onRequest(acp.methods.client.fs.readTextFile, async (ctx) => ({ content: await needWorkspace().readFile(ctx.params.path, { line: ctx.params.line, limit: ctx.params.limit }) }))
+        .onRequest(acp.methods.client.fs.writeTextFile, async (ctx) => {
+          await needWorkspace().writeFile(ctx.params.path, ctx.params.content)
+          return {}
+        })
+        .onRequest(acp.methods.client.terminal.create, async (ctx) => {
+          const p = ctx.params
+          return { terminalId: await needTerminals().create({ command: p.command, args: p.args ?? [], cwd: p.cwd, outputByteLimit: p.outputByteLimit }) }
+        })
+        .onRequest(acp.methods.client.terminal.output, (ctx) => needTerminals().output(ctx.params.terminalId))
+        .onRequest(acp.methods.client.terminal.waitForExit, (ctx) => needTerminals().waitForExit(ctx.params.terminalId))
+        .onRequest(acp.methods.client.terminal.kill, (ctx) => (needTerminals().kill(ctx.params.terminalId), {}))
+        .onRequest(acp.methods.client.terminal.release, (ctx) => (needTerminals().release(ctx.params.terminalId), {}))
         .connectWith(stream, async (ctx) => {
-          const init = await ctx.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities: {} })
+          // Files and terminals are declared only when the app offers them; otherwise the agent uses its own (D6).
+          const clientCapabilities: acp.ClientCapabilities = request.workspace
+            ? { fs: { readTextFile: true, writeTextFile: true }, ...(request.workspace.terminals ? { terminal: true } : {}) }
+            : {}
+          const init = await ctx.request(acp.methods.agent.initialize, { protocolVersion: acp.PROTOCOL_VERSION, clientCapabilities })
           if (init.protocolVersion !== SUPPORTED_VERSION)
             throw new AppError(`${this.name} speaks ACP version ${init.protocolVersion}; Forgeloop supports version ${SUPPORTED_VERSION}.`, 'config')
           const session = await ctx.buildSession(cwd).start()
@@ -141,6 +206,7 @@ export class AcpProvider implements ModelProvider {
             const message = await session.nextUpdate()
             if (message.kind === 'stop') {
               flushThought()
+              flushTools()
               if (message.stopReason === 'refusal') throw new AppError(`${this.name} declined to answer.`, 'unknown')
               const u = message.response.usage
               const input = u?.inputTokens ?? estimateTokens(prompt)
@@ -156,7 +222,7 @@ export class AcpProvider implements ModelProvider {
             } else if (update.kind === 'thought') thought += update.text
             else if (update.kind === 'tool') {
               flushThought()
-              queue.push({ type: 'tool', call: update.call })
+              onTool(update.call, update.terminalIds)
             } else if (update.currency === 'USD') {
               // The agent reports what the whole session has cost; the engine wants what is new.
               const delta = update.amount >= lastCost ? update.amount - lastCost : update.amount

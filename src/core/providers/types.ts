@@ -14,6 +14,20 @@ export interface PermissionAsk {
 /** The user's answer. A refusal goes back to the tool as an ordinary denial; the step carries on. */
 export type PermissionAnswer = { allow: true } | { allow: false; reason?: string }
 
+/** What the app offers an ACP agent that asks to use files and terminals through it (ADR-0054). */
+export interface AgentWorkspace {
+  readFile(path: string, opts: { line?: number | null; limit?: number | null }): Promise<string>
+  writeFile(path: string, content: string): Promise<void>
+  /** Present only when the policy runs terminals in the app. */
+  terminals?: {
+    create(request: { command: string; args?: string[]; cwd?: string | null; outputByteLimit?: number | null }): Promise<string>
+    output(id: string): { output: string; truncated: boolean; exitStatus?: { exitCode: number | null; signal: string | null } }
+    waitForExit(id: string): Promise<{ exitCode: number | null; signal: string | null }>
+    kill(id: string): void
+    release(id: string): void
+  }
+}
+
 export interface GenerateRequest {
   system?: string
   prompt: string
@@ -33,6 +47,8 @@ export interface GenerateRequest {
   commandAccess?: CommandAccess
   /** Asked for each tool call the CLI needs a person's answer for. Without it such calls are refused, as before. */
   onPermission?: (ask: PermissionAsk) => Promise<PermissionAnswer>
+  /** ACP only: files and terminals through the app. Without it the client declares neither and the agent uses its own. */
+  workspace?: AgentWorkspace
   signal: AbortSignal
 }
 

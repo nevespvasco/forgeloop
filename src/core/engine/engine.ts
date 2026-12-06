@@ -5,6 +5,7 @@ import {
   priceFor,
   type ApprovalCommand,
   type AgentToolCall,
+  type StagedFile,
   type AutonomyPolicy,
   type CommandAccess,
   type Condition,
@@ -44,6 +45,10 @@ import { detectPreset, supervisedPolicy } from '@shared/autonomy-helpers'
 import { resolveRunAccess } from './run-access'
 import { allowKey, decide, describeRequest, type PolicyRequest } from '../policy/decide'
 import { toolKindOf } from '../policy/tool-kind'
+import { StagingOverlay } from '../acp/overlay'
+import { argvOf, TerminalManager } from '../acp/terminals'
+import { writeArtifact } from '../artifacts'
+import type { AgentWorkspace } from '../providers/types'
 
 export interface ResolvedProvider {
   provider: ModelProvider
@@ -89,6 +94,7 @@ export type EngineEvent =
   | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean; command?: ApprovalCommand }
   | { type: 'device.ready'; path: string; device: DeviceUse }
   | { type: 'device.action'; path: string; action: DeviceActionName; ok: boolean; ms: number; detail?: string }
+  | { type: 'artifact.applied'; file: string; bytes: number }
   | { type: 'memory.saved'; entryId: string; path: string }
   | { type: 'skill.used'; path: string; name: string; source: SkillSource; sha256: string; files: number; truncated: boolean; trusted: boolean }
   | { type: 'git.committed'; sha: string; files: string[]; message: string }
@@ -173,6 +179,7 @@ export const MAX_REJECT_RETRIES = 5
 /** A model step's output is kept (and sent to the UI) up to this many characters; a runaway stream cannot grow without bound. */
 export const MAX_STEP_OUTPUT_CHARS = 2_000_000
 /** Longest agent reasoning kept in one event. */
+const MAX_TOOL_CALLS = 200
 const MAX_EVENT_TEXT = 20_000
 const OUTPUT_TRUNCATED_NOTE = '\n\n[Output truncated: the model produced more than the limit kept for one step.]'
 
@@ -662,6 +669,86 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     return stepRun.output
   }
 
+
+  /**
+   * Files and terminals an ACP agent may use through the app (ADR-0054), only under a policy that asks for it: a write is
+   * judged by the policy, then staged (a diff to apply, or applied at the end of the step) or written at once.
+   * Without such a policy nothing is offered, the client declares neither capability and the agent uses its own tools.
+   */
+  let overlay: StagingOverlay | undefined
+  const buildWorkspace = (
+    stepRun: StepRun, ctx: Ctx, projectPath: string | undefined, access: { commandAccess?: CommandAccess; allowEdits: boolean }
+  ): { workspace?: AgentWorkspace; finish: (succeeded: boolean) => Promise<void> } => {
+    const wantsFiles = policy && projectPath && (policy.files.writes !== 'direct' || policy.terminals.via === 'app')
+    if (!policy || !projectPath || !wantsFiles) return { finish: async () => undefined }
+    const ov = (overlay ??= new StagingOverlay(projectPath))
+    const stagedHere = new Set<string>()
+    let stepBytes = 0
+    const writeMode = policy.files.writes
+    const terminals = policy.terminals.via === 'app' ? new TerminalManager(projectPath, policy.terminals) : undefined
+
+    const askWrite = async (rel: string): Promise<void> => {
+      const request: PolicyRequest = { kind: 'fs.write', path: rel }
+      const d = decide(request, { policy, attended, allowEdits: access.allowEdits, allowAlways, paused: host.autonomy?.paused() === true })
+      if (d.verdict === 'allow' || d.verdict === 'deny') {
+        await emit({ type: 'policy.decision', path: stepRun.path, request: describeRequest(request), verdict: d.verdict, ruleId: d.ruleId })
+        if (d.verdict === 'deny') throw new AppError(`Refused by the autonomy policy (${d.ruleId}).`, 'invalid')
+        return
+      }
+      const decision = await awaitDecision(stepRun, 'command', ctx, { tool: 'write', text: rel })
+      await emit({ type: 'approval.resolved', path: stepRun.path, action: decision.action === 'approve' ? 'approve' : 'reject', edited: false, command: { tool: 'write', text: rel } })
+      if (decision.action !== 'approve') throw new AppError('You refused that file change.', 'invalid')
+    }
+
+    const workspace: AgentWorkspace = {
+      readFile: (path, opts) => ov.read(path, opts),
+      writeFile: async (path, content) => {
+        const rel = ov.toRelative(path)
+        await askWrite(rel)
+        if (writeMode === 'direct') {
+          const written = await writeArtifact(projectPath, { file: rel, content })
+          await emit({ type: 'artifact.applied', file: written.file, bytes: written.bytes })
+          return
+        }
+        ov.stage(rel, content, { maxFilesPerStep: policy.files.maxFilesPerStep, alreadyStaged: stagedHere, stepBytes })
+        stepBytes += Buffer.byteLength(content)
+        stagedHere.add(rel)
+      },
+      ...(terminals
+        ? {
+            terminals: {
+              create: async (req: { command: string; args?: string[]; cwd?: string | null; outputByteLimit?: number | null }) => {
+                const argv = argvOf(req)
+                const answer = await commandGate(stepRun, { tool: 'terminal', text: argv.join(' '), toolKind: 'execute' }, ctx, access)
+                if (!answer.allow) throw new AppError(answer.reason ?? 'Refused.', 'invalid')
+                return terminals.create(req, ctx.signal)
+              },
+              output: (id: string) => terminals.output(id),
+              waitForExit: (id: string) => terminals.waitForExit(id),
+              kill: (id: string) => terminals.kill(id),
+              release: (id: string) => terminals.release(id)
+            }
+          }
+        : {})
+    }
+
+    return {
+      workspace,
+      finish: async (succeeded) => {
+        await terminals?.dispose()
+        if (stagedHere.size === 0) return
+        const files: StagedFile[] = ov.snapshot(stagedHere)
+        stepRun.staged = files
+        if (writeMode === 'overlay-auto' && succeeded) {
+          for (const f of files) {
+            const written = await writeArtifact(projectPath, f)
+            await emit({ type: 'artifact.applied', file: written.file, bytes: written.bytes })
+          }
+        }
+      }
+    }
+  }
+
   /** One model call with transient-error retries; adds usage and cost to the step and the run. */
   const produceText = async (stepRun: StepRun, resolved: ResolvedProvider, system: string, ctx: Ctx): Promise<void> => {
     const maxRetries = options.maxRetries ?? 2
@@ -682,6 +769,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     if (allowEdits && resolved.canEditProject && commandAccess) stepRun.cliCommands = commandAccess.level === 'all' ? 'all' : 'allowed'
     // Usage is added as it arrives, so cost the provider reports while an answer streams is counted at once (ADR-0053).
     // Whether the budget is also checked then is the policy's call: without one it stays a step-boundary check (ADR-0011).
+    const files = resolved.asksPermission ? buildWorkspace(stepRun, ctx, projectPath, { commandAccess, allowEdits }) : { workspace: undefined, finish: async (_ok: boolean) => undefined }
     const watchBudget = policy?.budget.midStream === true || policy?.budget.perStepUsd !== undefined
     const stepStartCost = stepRun.usage?.costUsd
     let anyReported = false
@@ -725,6 +813,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           model: resolved.model,
           cwd: projectPath,
           allowEdits,
+          ...(files.workspace ? { workspace: files.workspace } : {}),
           ...(commandAccess || resolved.asksPermission
             ? { ...(commandAccess ? { commandAccess } : {}), onPermission: (ask: PermissionAsk) => commandGate(stepRun, ask, ctx, { commandAccess, allowEdits }) }
             : {}),
@@ -750,9 +839,14 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           } else if (chunk.type === 'thought') {
             await emit({ type: 'step.thought', path: stepRun.path, text: chunk.text.slice(0, MAX_EVENT_TEXT) })
           } else {
+            const calls = (stepRun.toolCalls ??= [])
+            const at = calls.findIndex((c) => c.id === chunk.call.id)
+            if (at >= 0) calls[at] = chunk.call
+            else if (calls.length < MAX_TOOL_CALLS) calls.push(chunk.call)
             await emit({ type: 'step.tool', path: stepRun.path, call: chunk.call })
           }
         }
+        await files.finish(!stopped)
         if (stopped) throw stopped
         if (!anyReported) {
           anyReported = true
@@ -760,6 +854,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
         }
         break
       } catch (error) {
+        await files.finish(false).catch(() => undefined)
         if (error instanceof Stop) throw error
         if (ctx.signal.aborted || isAbort(error)) throw cancelStop(ctx)
         const retryable = error instanceof AppError && error.retryable && stepRun.output === ''

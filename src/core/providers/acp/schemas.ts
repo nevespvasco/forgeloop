@@ -53,8 +53,31 @@ const ToolCallFields = z.looseObject({
   kind: KindSchema.optional(),
   status: StatusSchema,
   locations: z.array(z.looseObject({ path: z.string() })).optional().catch(undefined),
-  rawInput: z.unknown().optional()
+  rawInput: z.unknown().optional(),
+  content: z.array(z.looseObject({ type: z.string() })).optional().catch(undefined)
 })
+
+const MAX_DIFFS = 10
+const MAX_DIFF_CHARS = 20_000
+const DiffContent = z.looseObject({ type: z.literal('diff'), path: z.string(), oldText: z.string().nullish(), newText: z.string() })
+const TerminalContent = z.looseObject({ type: z.literal('terminal'), terminalId: z.string().min(1).max(200) })
+
+/** The terminals a tool call's content points at. */
+export function terminalIdsOf(content: readonly unknown[] | undefined): string[] {
+  return (content ?? []).flatMap((c) => {
+    const t = TerminalContent.safeParse(c)
+    return t.success ? [t.data.terminalId] : []
+  })
+}
+
+function diffsOf(content: readonly unknown[] | undefined): { diffs?: NonNullable<AgentToolCall['diffs']> } {
+  const diffs = (content ?? []).flatMap((c) => {
+    const d = DiffContent.safeParse(c)
+    if (!d.success) return []
+    return [{ path: oneLine(d.data.path, 500), ...(d.data.oldText ? { oldText: cap(d.data.oldText, MAX_DIFF_CHARS) } : {}), newText: cap(d.data.newText, MAX_DIFF_CHARS) }]
+  })
+  return diffs.length ? { diffs: diffs.slice(0, MAX_DIFFS) } : {}
+}
 
 function toToolCall(fields: z.infer<typeof ToolCallFields>): AgentToolCall {
   return {
@@ -63,7 +86,8 @@ function toToolCall(fields: z.infer<typeof ToolCallFields>): AgentToolCall {
     ...(fields.kind ? { kind: fields.kind } : {}),
     ...(fields.status ? { status: fields.status } : {}),
     ...(fields.locations?.length ? { locations: fields.locations.slice(0, MAX_LOCATIONS).map((l) => oneLine(l.path, 500)) } : {}),
-    ...(inputLine(fields.rawInput) ? { input: inputLine(fields.rawInput) as string } : {})
+    ...(inputLine(fields.rawInput) ? { input: inputLine(fields.rawInput) as string } : {}),
+    ...diffsOf(fields.content)
   }
 }
 
@@ -82,7 +106,7 @@ const UpdateSchema = z.discriminatedUnion('sessionUpdate', [
 export type AgentUpdate =
   | { kind: 'text'; text: string }
   | { kind: 'thought'; text: string }
-  | { kind: 'tool'; call: AgentToolCall }
+  | { kind: 'tool'; call: AgentToolCall; terminalIds: string[] }
   | { kind: 'cost'; amount: number; currency: string }
 
 /** The one update a message carries, or `null` for one we do not use or that is not valid. */
@@ -99,7 +123,7 @@ export function parseUpdate(raw: unknown): AgentUpdate | null {
     }
     case 'tool_call':
     case 'tool_call_update':
-      return { kind: 'tool', call: toToolCall(u as unknown as z.infer<typeof ToolCallFields>) }
+      return { kind: 'tool', call: toToolCall(u as unknown as z.infer<typeof ToolCallFields>), terminalIds: terminalIdsOf((u as { content?: unknown[] }).content) }
     case 'usage_update': {
       const cost = (u as { cost?: { amount: number; currency: string } | null }).cost
       return cost ? { kind: 'cost', amount: cost.amount, currency: cost.currency } : null

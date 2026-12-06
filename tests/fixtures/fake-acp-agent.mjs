@@ -26,6 +26,13 @@ const ask = (toolCall) =>
     send({ id, method: 'session/request_permission', params: { sessionId: 's1', toolCall, options: OPTIONS } })
   })
 
+const rpc = (method, params) =>
+  new Promise((resolve) => {
+    const id = nextId++
+    waiting.set(id, resolve)
+    send({ id, method, params: { sessionId: 's1', ...params } })
+  })
+let cwd = ''
 let cancelled = false
 let promptId
 const finish = (stopReason, usage) =>
@@ -82,6 +89,38 @@ async function prompt() {
       say('ok'.padEnd(300 * 1024, 'k'))
       return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
     }
+    case 'workspace': {
+      const note = await rpc('fs/read_text_file', { path: `${cwd}/note.txt` })
+      say(`[read:${note.content ?? note.__error}]`)
+      const secret = await rpc('fs/read_text_file', { path: `${cwd}/.env` })
+      say(`[env:${secret.__error ? 'refused' : 'LEAKED'}]`)
+      const outside = await rpc('fs/write_text_file', { path: '/etc/forgeloop-test', content: 'x' })
+      say(`[outside:${outside.__error ? 'refused' : 'WROTE'}]`)
+      const wrote = await rpc('fs/write_text_file', { path: `${cwd}/out/new.txt`, content: 'staged text' })
+      say(`[write:${wrote.__error ? 'refused' : 'ok'}]`)
+      const back = await rpc('fs/read_text_file', { path: `${cwd}/out/new.txt` })
+      say(`[back:${back.content ?? back.__error}]`)
+      update({ sessionUpdate: 'tool_call', toolCallId: 'e1', title: 'Edit out/new.txt', kind: 'edit', status: 'in_progress' })
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'e1', status: 'completed', content: [{ type: 'diff', path: `${cwd}/out/new.txt`, newText: 'staged text' }] })
+      return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
+    }
+    case 'terminal': {
+      const made = await rpc('terminal/create', { command: 'node', args: ['-e', 'console.log("from-terminal")'] })
+      if (made.__error) {
+        say(`[create:${made.__error}]`)
+        return finish('end_turn')
+      }
+      update({ sessionUpdate: 'tool_call', toolCallId: 'x1', title: 'node -e', kind: 'execute', status: 'in_progress', content: [{ type: 'terminal', terminalId: made.terminalId }] })
+      await rpc('terminal/wait_for_exit', { terminalId: made.terminalId })
+      const out = await rpc('terminal/output', { terminalId: made.terminalId })
+      say(`[out:${String(out.output).trim()}]`)
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'x1', status: 'completed' })
+      await rpc('terminal/release', { terminalId: made.terminalId })
+      const shell = await rpc('terminal/create', { command: 'echo hi; echo there' })
+      const so = shell.__error ? `[shell:${shell.__error}]` : (await rpc('terminal/wait_for_exit', { terminalId: shell.terminalId }), `[shell:${String((await rpc('terminal/output', { terminalId: shell.terminalId })).output).trim()}]`)
+      say(so)
+      return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
+    }
     case 'refusal':
       return finish('refusal')
     case 'crash':
@@ -110,6 +149,7 @@ rl.on('line', (line) => {
     return send({ id: m.id, result: { protocolVersion: scenario === 'v2' ? 2 : 1, agentCapabilities: {}, authMethods: [] } })
   }
   if (m.method === 'session/new') {
+    cwd = m.params.cwd
     log(`new:${m.params.cwd ? 'cwd' : 'nocwd'}`)
     return send({ id: m.id, result: { sessionId: 's1' } })
   }
@@ -127,7 +167,7 @@ rl.on('line', (line) => {
     return
   }
   if (m.id !== undefined && waiting.has(m.id)) {
-    waiting.get(m.id)(m.result ?? {})
+    waiting.get(m.id)(m.error ? { __error: m.error.message ?? 'error' } : (m.result ?? {}))
     waiting.delete(m.id)
   }
 })
