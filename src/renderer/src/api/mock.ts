@@ -1,11 +1,11 @@
 import type { BulkRunResult, FactoryApi } from '@shared/api'
-import { DEFAULT_ASK_COMMANDS, SCHEMA_VERSION, WORKFLOW_FORMAT, isFactoryNameTaken, newId, priceFor, uniqueFactoryName, isCommandProvider } from '@shared/domain-helpers'
+import { DEFAULT_ASK_COMMANDS, SCHEMA_VERSION, WORKFLOW_FORMAT, isFactoryNameTaken, newId, priceFor, uniqueFactoryName, isCommandProvider, modelLevels } from '@shared/domain-helpers'
 import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type Project, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type ModelChoice, type ModelTier, type ProviderTierModels, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
 import { contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { workItemKey } from '@shared/work'
 import { STANDARD_EXCLUDE } from '@shared/context-defaults'
 import { applyFactoryDefaults } from '@shared/factory-defaults-helpers'
-import { withPresetModels } from '@shared/model-presets'
+import { stripLocalLevelRows, stripLocalLevels, withPresetModels } from '@shared/model-presets'
 import { resolveFactory, toStoredFactory } from '@shared/project-helpers'
 import { touchRecentProject } from '@shared/recent-projects-helpers'
 import { ESTIMATE_SAMPLE, checkDailyLimits, estimateNextRun, plannedProviders, runDailyLimits, spendReport, type SpendForecast, type SpendReport } from '@shared/spend'
@@ -476,7 +476,7 @@ export function createMockApi(): FactoryApi {
   const mockToday = (): SpendReport => spendReport({ runs: fullRuns(engine.summaries()), providers: [...providers.values()], settings })
   const mockProviderIds = (factory: Factory, override: ModelChoice, providerTierModels: ProviderTierModels | undefined): string[] => {
     const all = [...providers.values()]
-    const planned = plannedProviders({ factory, override, providerTierModels, defaultProviderId: settings.defaultProviderId, providers: all })
+    const planned = plannedProviders({ factory, override, providerTierModels, levels: modelLevels(settings.modelLevels), defaultProviderId: settings.defaultProviderId, providers: all })
     // `auto`: the mock's "first ready provider" is the first enabled one, as in the mock engine.
     const first = planned.auto ? all.find((p) => p.enabled)?.id : undefined
     return first ? [...new Set([...planned.providerIds, first])] : planned.providerIds
@@ -486,7 +486,7 @@ export function createMockApi(): FactoryApi {
     if (blocking.length > 0) throw new Error(blocking.map((b) => b.message).join(' '))
   }
   const mockForecast = (factoryId: string, override: ModelChoice): SpendForecast => {
-    const factory = requireFactory(factoryId)
+    const factory = withPresetModels(requireFactory(factoryId), settings.savedPresets, settings.builtInPresetModels)
     const mine = engine
       .summaries()
       .filter((r) => r.factoryId === factoryId && (r.status === 'succeeded' || r.status === 'failed' || r.status === 'cancelled') && r.usage.inputTokens + r.usage.outputTokens > 0)
@@ -626,11 +626,12 @@ export function createMockApi(): FactoryApi {
         }
       },
       exportToText: (id) => {
-        const { context, commandAccess: _access, unattendedCommandAccess: _unattended, ...rest } = requireFactory(id)
+        // As in core: the factory with its preset's models, and without the levels that live on this machine only (ADR-0060).
+        const { context, commandAccess: _access, unattendedCommandAccess: _unattended, ...rest } = withPresetModels(requireFactory(id), settings.savedPresets, settings.builtInPresetModels)
         const { projectPath: _omitted, ...safeContext } = context
         return latency(
           JSON.stringify(
-            { format: WORKFLOW_FORMAT, schemaVersion: SCHEMA_VERSION, exportedAt: Date.now(), factory: { ...rest, context: safeContext } },
+            { format: WORKFLOW_FORMAT, schemaVersion: SCHEMA_VERSION, exportedAt: Date.now(), factory: { ...rest, steps: stripLocalLevels(rest.steps), tierModels: stripLocalLevelRows(rest.tierModels), context: safeContext } },
             null,
             2
           )
@@ -739,7 +740,7 @@ export function createMockApi(): FactoryApi {
         return latency(clone([...MOCK_TEMPLATES.filter((t) => !replaced.has(t.id)), ...mine]))
       },
       saveFromFactory: (factoryId, details) => {
-        const source = requireFactory(factoryId)
+        const source = withPresetModels(requireFactory(factoryId), settings.savedPresets, settings.builtInPresetModels)
         const { projectPath: _projectPath, ...context } = source.context
         const template: FactoryTemplate = {
           id: newId('tpl'),
@@ -749,7 +750,7 @@ export function createMockApi(): FactoryApi {
           custom: true,
           outline: source.steps.filter((s) => !s.disabled).map((s) => s.title),
           inputHint: source.inputHint,
-          steps: clone(source.steps),
+          steps: stripLocalLevels(clone(source.steps)),
           context
         }
         customTemplates.set(template.id, template)
@@ -860,8 +861,8 @@ export function createMockApi(): FactoryApi {
 
     runs: {
       start: async ({ factoryId, input, providerId, model, origin, requestId }) => {
-        // A run uses the models of the saved preset the factory follows (ADR-0059).
-        const factory = withPresetModels(requireFactory(factoryId), settings.savedPresets)
+        // A run uses the models of the preset the factory follows, saved or built-in (ADR-0059, ADR-0060).
+        const factory = withPresetModels(requireFactory(factoryId), settings.savedPresets, settings.builtInPresetModels)
         if (factory.archivedAt) throw new Error('Restore this factory before running it.')
         if (!input.trim()) throw new Error('The task is empty.')
         if (requestId !== undefined && !/^[\w.:#/@-]{1,100}$/.test(requestId)) throw new Error('The request id may only contain letters, digits and . _ : # / @ - (max 100 characters).')

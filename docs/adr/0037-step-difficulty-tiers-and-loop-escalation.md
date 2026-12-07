@@ -1,6 +1,6 @@
 # ADR-0037: Step difficulty tiers, a tier mapping, and escalation inside loops
 
-* Status: Accepted. The tier mapping is now one table per provider ([ADR-0051](0051-model-presets-and-provider-tier-tables.md))
+* Status: Accepted. The tier mapping is now one table per provider ([ADR-0051](0051-model-presets-and-provider-tier-tables.md)); the levels are configurable ([ADR-0060](0060-model-levels-and-built-in-preset-models.md))
 * Date: 2026-12-04
 
 ## Context

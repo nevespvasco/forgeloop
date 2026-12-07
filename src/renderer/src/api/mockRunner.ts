@@ -3,6 +3,7 @@ import type { UsedSkill } from '@shared/skills'
 import { costOf, describeDeviceStep, describeDeviceTest, describeTarget, deviceActionsOf, deviceConfigIssues, estimateTokens, formatUsd, newId } from '@shared/domain-helpers'
 import type { Artifact, Condition, DeviceUse, Factory, ProviderTierModels, Price, PrRef, PullRequestPlan, Run, RunDailyLimits, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, RunWorkspace, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
 import { resolveStepModel, type ProviderLike } from '@shared/model-strategy'
+import { currentLevels } from '../lib/levels'
 import { runLimitExceeded } from '@shared/spend'
 import { branchNameFor, itemLabel, splitTitleAndBody } from '@shared/workspace-helpers'
 import { describeCondition } from '../lib/condition'
@@ -557,6 +558,7 @@ export class MockRunEngine {
       override: { providerId: context.overrides.providerId, model: context.overrides.model },
       factory: live.run.factory,
       providerTierModels: live.run.providerTierModels,
+      levels: currentLevels(),
       defaultProviderId: this.deps.defaultProviderId(),
       providers
     })

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Condition, Gate, Step } from '@shared/domain'
-import { MODEL_TIERS, type ModelTier } from '@shared/domain-helpers'
+import { type ModelTier } from '@shared/domain-helpers'
 import { isModelStepKind, RECOMMENDED_TIERS } from '@shared/model-strategy'
 import { Button } from '@/components/Button'
 import { Field, Select } from '@/components/Fields'
 import { ProviderModelPicker } from '@/components/ProviderModelPicker'
 import { CONDITION_OPS, validateCondition } from '@/lib/condition'
 import { tierOptionLabel } from '@/lib/modelStrategy'
+import { useLevels } from '@/lib/useLevels'
 import { conditionSources, withoutKey } from '@/lib/steps'
 import { conditionSummary, modelSummary, rememberSummary, reviewSummary, skillsSummary } from '@/lib/stepSummary'
 import { useCatalog } from '@/state/catalog'
@@ -36,7 +37,7 @@ const ASKING_GATES: Choice<Gate>[] = [
 type ModelMode = 'tier' | 'fixed'
 
 const MODEL_MODES: Choice<ModelMode>[] = [
-  { value: 'tier', label: 'By how demanding it is', description: 'A tier picks the model: the provider’s table in Settings → Models says which one. Loops can escalate it.' },
+  { value: 'tier', label: 'By how demanding it is', description: 'A level picks the model: the preset, or the provider’s table in Settings → Models, says which one. Loops can escalate it.' },
   { value: 'fixed', label: 'Always one model', description: 'This step always uses the model you name, whatever the preset or tier says.' }
 ]
 
@@ -46,6 +47,9 @@ const MODEL_MODES: Choice<ModelMode>[] = [
  */
 export function ModelRow({ step, onChange }: RowProps) {
   const providers = useCatalog((s) => s.providers.data)
+  const levels = useLevels()
+  // A level that was deleted stays visible on the step (it then runs as Automatic) until the user picks another.
+  const orphan = step.tier && !levels.some((l) => l.id === step.tier) ? step.tier : undefined
   const providerName = step.providerId ? (providers.find((p) => p.id === step.providerId)?.name ?? step.providerId) : undefined
   const recommended = isModelStepKind(step.kind) ? RECOMMENDED_TIERS[step.kind] : undefined
   const overridden = Boolean(step.tier || step.providerId || step.model)
@@ -69,7 +73,7 @@ export function ModelRow({ step, onChange }: RowProps) {
         <>
           <Field
             label="How demanding is this step?"
-            hint={step.tierReason ?? 'Picks the model through the tier mapping (Task tab → Model strategy, or Settings → Models).'}
+            hint={step.tierReason ?? 'Picks the model through the preset’s levels (Task tab → Model strategy, or Settings → Models).'}
           >
             {(id) => (
               <Select
@@ -80,9 +84,10 @@ export function ModelRow({ step, onChange }: RowProps) {
                   onChange(e.target.value ? { ...rest, tier: e.target.value as ModelTier } : rest)
                 }}
               >
-                <option value="">Automatic{recommended ? ` (${tierOptionLabel(recommended as ModelTier).toLowerCase()}, from the step type)` : ''}</option>
-                {MODEL_TIERS.map((tier) => (
-                  <option key={tier} value={tier}>{tierOptionLabel(tier)}</option>
+                <option value="">Automatic{recommended ? ` (${tierOptionLabel(recommended as ModelTier, levels).toLowerCase()}, from the step type)` : ''}</option>
+                {orphan ? <option value={orphan}>{orphan} (deleted: runs as Automatic)</option> : null}
+                {levels.map((level) => (
+                  <option key={level.id} value={level.id}>{level.label}</option>
                 ))}
               </Select>
             )}

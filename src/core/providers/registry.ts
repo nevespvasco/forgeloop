@@ -1,5 +1,5 @@
 import type { Factory, ModelListResult, ProviderConfig, ProviderTestResult, ProviderView } from '@shared/domain'
-import { isCommandProvider } from '@shared/domain-helpers'
+import { isCommandProvider, modelLevels } from '@shared/domain-helpers'
 import { resolveStepModel } from '@shared/model-strategy'
 import type { ModelSelector, ResolvedProvider } from '../engine/engine'
 import { AppError, errorMessage } from '../errors'
@@ -69,6 +69,7 @@ export class ProviderRegistry {
       factory,
       // `null` = the run froze "no tier tables"; `undefined` = not a run, use what Settings says now.
       providerTierModels: selector.providerTierModels === null ? undefined : (selector.providerTierModels ?? settings.providerTierModels),
+      levels: modelLevels(settings.modelLevels),
       defaultProviderId: settings.defaultProviderId,
       providers: all
     }

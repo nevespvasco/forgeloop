@@ -30,12 +30,15 @@ Use a strong model to plan and review, a balanced one to write code, and a fast 
 
 | Place | What it does |
 | --- | --- |
-| **Settings → Models → Presets** | Make and edit presets. A preset says how demanding each kind of step is (most capable, balanced, fast) and, if you want, which provider and model each level uses. Economy, Balanced and Quality are built in. |
-| **Settings → Models → Default model per level** | For each provider, the model a level uses when a preset leaves it empty. *Use suggested* fills it from the provider's models. |
+| **Settings → Models → Levels** | How demanding a step is. Rename the three built-in levels (most capable, balanced, fast and cheap) or add your own, for example "Deep reasoning". Deleting one of yours removes its models from every preset and provider table; steps still on it run as Automatic. |
+| **Settings → Models → Presets** | Make and edit presets. A preset says how demanding each kind of step is and which provider and model each level uses, and each level can use a different provider, so one preset can mix every provider you have connected. Economy, Balanced and Quality are built in: their levels are fixed, but *Edit models…* chooses their providers and models (*Reset* undoes it). |
+| **Settings → Models → Default model per level** | For each provider, the model each level uses when a preset names that provider but no model, or when that provider is the factory's or the app's. *Use suggested* fills the three built-in levels from the provider's models. |
+| **Deleting a provider** | The confirmation lists the presets and factories that use it. They keep naming it, marked as deleted, and a run or a preset save asks you to choose another provider first. |
 | **Task tab → Model strategy** | Pick a preset (or *One model for every step*) for this factory. The factory follows it: change the preset in Settings and every factory on it changes. *Customize…* saves a new preset from the factory's current setup and switches to it. *What each step will use* shows which provider · model each step gets, and why. |
 
 Editing a preset changes the factories on it for their next run. Factories whose steps were given a tier by hand show as
-*Custom* and keep those tiers.
+*Custom* and keep those tiers. Levels you made stay on this machine: an export, a committed flow file or a saved template
+leaves them out, and those steps go back to Automatic.
 
 **Which setting wins** (most specific first)
 

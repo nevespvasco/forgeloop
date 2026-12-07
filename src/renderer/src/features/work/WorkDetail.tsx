@@ -19,6 +19,7 @@ import { stepsReadVariable } from '@/lib/steps'
 import { CiPanel } from './CiPanel'
 import { defaultFactoryId, defaultTask, runRequestId, tokenEstimateLabel } from '@/lib/work'
 import { useCatalog } from '@/state/catalog'
+import { assertProvidersAvailable } from '@/lib/runGuard'
 import { toast } from '@/state/toasts'
 
 const CI_VIEW = {
@@ -44,6 +45,8 @@ function RunOnItem({ detail }: { detail: WorkItemDetail }) {
   const start = async (): Promise<void> => {
     setBusy(true)
     try {
+      const chosen = factories.find((f) => f.id === factoryId)
+      if (chosen) assertProvidersAvailable(chosen)
       const { runId } = await api.runs.start({ factoryId, input: task.trim(), origin: item.ref, requestId: runRequestId(item.ref, `${nonce.current}${attempt.current}`) })
       attempt.current += 1
       navigate({ page: 'factory', id: factoryId, tab: 'task', runId })

@@ -19,19 +19,20 @@ export function SettingsPage({ section = 'providers' }: { section?: SettingsSect
   const checks = useDoctor((s) => s.checks)
   const problems = summarizeChecks(checks).fail
   const sections: readonly TabItem<SettingsSection>[] = [
+    // Ordered as a first run goes: connect, choose what runs, set the defaults, then app preferences and upkeep.
     { id: 'providers', label: 'Providers' },
     { id: 'models', label: 'Models' },
     { id: 'integrations', label: 'Integrations' },
-    { id: 'general', label: 'General' },
-    { id: 'new-factories', label: 'New factories' },
-    { id: 'context', label: 'Context' },
     { id: 'skills', label: 'Skills' },
+    { id: 'context', label: 'Context' },
+    { id: 'new-factories', label: 'New factories' },
+    { id: 'general', label: 'General' },
     { id: 'setup', label: 'Setup', badge: problems || undefined },
     { id: 'about', label: 'About' }
   ]
   return (
     <div className="page">
-      <PageHeader title="Settings" subtitle="AI backends, which model each step kind uses, GitHub and Notion, appearance, what files reach the model, setup and storage.">
+      <PageHeader title="Settings" subtitle="AI backends, which model each step uses, GitHub and Notion, skills, what files reach the model, defaults for new factories, appearance and autonomy, setup and storage.">
         <div className="settings__tabs">
           <Tabs<SettingsSection>
             label="Settings sections"
@@ -46,10 +47,10 @@ export function SettingsPage({ section = 'providers' }: { section?: SettingsSect
         {section === 'providers' ? <ProvidersSection /> : null}
         {section === 'models' ? <ModelsSection /> : null}
         {section === 'integrations' ? <IntegrationsSection /> : null}
-        {section === 'general' ? <GeneralSection /> : null}
-        {section === 'new-factories' ? <NewFactoriesSection /> : null}
-        {section === 'context' ? <ContextSection /> : null}
         {section === 'skills' ? <SkillsSection /> : null}
+        {section === 'context' ? <ContextSection /> : null}
+        {section === 'new-factories' ? <NewFactoriesSection /> : null}
+        {section === 'general' ? <GeneralSection /> : null}
         {section === 'setup' ? <SetupSection /> : null}
         {section === 'about' ? <AboutSection /> : null}
       </div>

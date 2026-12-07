@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ProviderConfig, ProviderTestResult, ProviderView } from '@shared/domain'
 import { isClaudeCli, isCommandProvider, newCommandAccess } from '@shared/domain-helpers'
 import { globalCeilings, providerLimit, type SpendLine } from '@shared/spend'
+import { deleteImpactLines, providerUsage } from '@shared/provider-usage'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button, IconButton } from '@/components/Button'
@@ -25,6 +26,7 @@ import { useRuns } from '@/state/runs'
 import { FALLBACK_MODEL, parsePriceRows, rowsFromPricing, type PriceRow } from '@/lib/pricing'
 import { useCatalog } from '@/state/catalog'
 import { useDoctor } from '@/state/doctor'
+import { useProviderTests } from '@/state/providerTests'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
@@ -174,6 +176,7 @@ function SecretSection({ provider, requiresKey, onRequiresKeyChange }: { provide
     setBusy(true)
     try {
       const result = await api.providers.test(provider.id, undefined)
+      useProviderTests.getState().record(provider.id, result)
       setCheck({ ok: result.ok, message: result.ok ? 'The key works. Next: create a factory from a template.' : result.message })
     } catch (error) {
       setCheck({ ok: false, message: errorMessage(error) })
@@ -276,7 +279,9 @@ function TestSection({ config, models, ensureSaved, unsaved }: { config: Provide
     setResult(undefined)
     try {
       if (!(await ensureSaved())) return
-      setResult(await api.providers.test(config.id, model.trim() || undefined))
+      const tested = await api.providers.test(config.id, model.trim() || undefined)
+      useProviderTests.getState().record(config.id, tested, isCommandProvider(config) ? config.command : undefined)
+      setResult(tested)
     } catch (error) {
       setResult({ ok: false, message: errorMessage(error) })
     } finally {
@@ -412,14 +417,19 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
     }
   }
 
-  const wasDefault = defaultId === draft.id
-
   /** A shipped preset leaves the list (and the default) but stays available in the Add provider menu; a custom one is deleted. */
   const remove = async (): Promise<void> => {
     const builtin = draft.builtin
+    const catalog = useCatalog.getState()
+    if (catalog.factories.state === 'idle') await catalog.loadFactories().catch(() => undefined)
+    const usage = providerUsage(draft.id, useCatalog.getState().settings.data ?? {}, useCatalog.getState().factories.data)
+    const impacts = deleteImpactLines(usage)
     const ok = await confirm({
       title: builtin ? `Remove “${draft.name}” from the list?` : `Delete “${draft.name}”?`,
-      message: `${builtin ? 'You can add it again from Add provider. Its stored API key is kept.' : 'Its stored API key is removed too.'} Factories that use it fall back to the app default.${wasDefault ? ' It is the default provider, so no default is set afterwards.' : ''}`,
+      message: [
+        builtin ? 'You can add it again from Add provider. Its stored API key is kept.' : 'Its stored API key is removed too.',
+        ...(impacts.length > 0 ? ['', 'This affects:', ...impacts] : ['Nothing uses it.'])
+      ].join('\n'),
       confirmLabel: builtin ? 'Remove from list' : 'Delete provider',
       danger: true
     })
@@ -431,7 +441,11 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
         await api.providers.delete(draft.id)
         removeProvider(draft.id)
       }
-      if (wasDefault) await saveSettings({ defaultProviderId: undefined })
+      if (usage.appDefault) await saveSettings({ defaultProviderId: undefined })
+      if (usage.newFactoryDefault) {
+        const defaults = useCatalog.getState().settings.data?.factoryDefaults
+        await saveSettings({ factoryDefaults: { ...defaults, providerId: undefined } })
+      }
       onDeleted()
       toast.success(builtin ? 'Provider removed from the list' : 'Provider deleted')
     } catch (e) {
