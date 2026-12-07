@@ -13,6 +13,7 @@ import { ContextInspector } from '@/features/factories/ContextInspector'
 import { DefaultIgnores } from '@/features/factories/DefaultIgnores'
 import { GitPanel } from '@/features/factories/GitPanel'
 import { PatternList } from '@/features/factories/PatternList'
+import { StandardExcludes } from '@/features/factories/StandardExcludes'
 import { ProjectFiles } from '@/features/factories/ProjectFiles'
 import { ProjectFolderPicker } from '@/features/factories/ProjectFolderPicker'
 import { WorkspaceFields } from '@/features/factories/WorkspaceSection'
@@ -221,6 +222,7 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
                   <p className="muted">Every factory in this project reads these files. They are set here and nowhere else.</p>
                   <PatternList multi label="Include" patterns={draft.context.include} placeholder="src/**/*.ts, README.md, docs" onChange={(include) => setContext({ include })} />
                   <PatternList multi label="Exclude" patterns={draft.context.exclude} placeholder="**/*.test.ts, dist" onChange={(exclude) => setContext({ exclude })} />
+                  <StandardExcludes exclude={draft.context.exclude} onChange={(exclude) => setContext({ exclude })} />
                   <DefaultIgnores disabled={draft.context.disabledDefaults ?? []} onChange={(disabledDefaults) => setContext({ disabledDefaults })} />
                   <Field label="Size limit (bytes)" hint={`Currently ${formatBytes(draft.context.maxBytes)}. Larger limits cost more tokens.`}>
                     {(id) => <NumberField id={id} min={1024} max={2_000_000} step={1024} value={draft.context.maxBytes} onCommit={(maxBytes) => setContext({ maxBytes })} />}

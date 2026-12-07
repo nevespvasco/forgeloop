@@ -30,26 +30,22 @@ Use a strong model to plan and review, a balanced one to write code, and a fast 
 
 | Place | What it does |
 | --- | --- |
-| **Settings → Models** | The mapping for every factory. |
-| **Settings → Models → Apply recommended…** | Fills the mapping from your enabled providers. Shows the result and changes nothing until you confirm. |
-| **Design tab → Model strategy** | *Single model* (all steps use the factory default) or *By step kind*. Shows which provider · model each step will use, and why. |
+| **Settings → Models → Presets** | Make and edit presets. A preset says how demanding each kind of step is (most capable, balanced, fast) and, if you want, which provider and model each level uses. Economy, Balanced and Quality are built in. |
+| **Settings → Models → Default model per level** | For each provider, the model a level uses when a preset leaves it empty. *Use suggested* fills it from the provider's models. |
+| **Task tab → Model strategy** | Pick a preset (or *One model for every step*) for this factory. The factory follows it: change the preset in Settings and every factory on it changes. *Customize…* saves a new preset from the factory's current setup and switches to it. *What each step will use* shows which provider · model each step gets, and why. |
 
-**How "Apply recommended" chooses**
-
-* Most capable model → plan and review. Balanced → generate, refine, test. Fast → docs.
-* The tier comes from the model name (`opus` / `sonnet` / `haiku` for the Claude CLI).
-* One provider? It gets every kind. Several? Ties go to your default provider.
+Editing a preset changes the factories on it for their next run. Factories whose steps were given a tier by hand show as
+*Custom* and keep those tiers.
 
 **Which setting wins** (most specific first)
 
-1. The step's own override
+1. The step's own provider or model (Steps tab)
 2. The provider you chose when starting the run
-3. The factory's kind mapping
-4. The kind mapping in Settings
-5. The factory default
-6. The app default
+3. The model the factory's preset names for the step's level
+4. The factory's provider, then the app default, then the first ready provider
+5. That provider's default model for the level (Settings → Models), else a model that suits the level, else the provider's default
 
-A mapping whose provider was deleted or disabled is skipped, and the run says so.
+A choice whose provider was deleted or disabled is skipped, and the run says so.
 
 Every run records the provider, model and reason for each step (hover the model on a step, or open the audit trail).
 Resume and re-run use the same models, even if Settings changed since.

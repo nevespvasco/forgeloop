@@ -18,7 +18,8 @@ import { createStep } from '../src/renderer/src/lib/steps'
 describe('step summaries', () => {
   it('describes the model choice', () => {
     expect(modelSummary({})).toBe('Automatic · model strategy')
-    expect(modelSummary({ tier: 'balanced', providerId: 'p1', model: 'qwen3' }, 'Local')).toBe('Balanced · Local · qwen3')
+    expect(modelSummary({ tier: 'balanced', providerId: 'p1', model: 'qwen3' }, 'Local')).toBe('Always qwen3 · Local')
+    expect(modelSummary({ tier: 'strong', providerId: 'p1' }, 'Local')).toBe('Most capable · Local')
     expect(modelSummary({ providerId: 'p1' })).toBe('Automatic · p1')
   })
 

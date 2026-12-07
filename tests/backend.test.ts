@@ -110,6 +110,42 @@ async function gitProject(): Promise<string> {
   return dir
 }
 
+describe('presets that carry models (ADR-0053)', () => {
+  const preset = (model: string) => ({
+    id: 'preset_careful',
+    name: 'Careful',
+    kindTiers: { custom: 'strong' as const },
+    tierModels: { strong: { providerId: 'ollama', model } },
+    createdAt: 1
+  })
+
+  it('freezes the preset’s models on the run, and a later edit of the preset does not change that run', async () => {
+    const { api, finished, withModel } = await setup()
+    await api.settings.set({ savedPresets: [preset('first-model')] })
+    const { factory } = await withModel((p) => `out(${p})`, [mk({ id: 'a', prompt: 'A {{input}}', tier: 'strong' })], { modelPreset: 'preset_careful' })
+    const one = await api.runs.start({ factoryId: factory.id, input: 'x' })
+    await finished(one.runId)
+    expect((await api.runs.get(one.runId))!.factory.tierModels?.strong?.model).toBe('first-model')
+
+    await api.settings.set({ savedPresets: [preset('second-model')] })
+    const two = await api.runs.start({ factoryId: factory.id, input: 'x' })
+    await finished(two.runId)
+    expect((await api.runs.get(two.runId))!.factory.tierModels?.strong?.model).toBe('second-model')
+    expect((await api.runs.get(one.runId))!.factory.tierModels?.strong?.model).toBe('first-model')
+    // The stored factory itself never takes the preset’s rows: it follows the preset, it does not copy it.
+    expect((await api.factories.get(factory.id))?.tierModels?.strong).toBeUndefined()
+  })
+
+  it('exports a factory on a saved preset with its models but without the preset id', async () => {
+    const { api, withModel } = await setup()
+    await api.settings.set({ savedPresets: [preset('shared-model')] })
+    const { factory } = await withModel((p) => p, [mk({ id: 'a', prompt: 'A' })], { modelPreset: 'preset_careful' })
+    const exported = JSON.parse(await api.factories.exportToText(factory.id)).factory
+    expect(exported.modelPreset).toBeUndefined()
+    expect(exported.tierModels.strong.model).toBe('shared-model')
+  })
+})
+
 describe('resume, triggers and summaries', () => {
   it('resumes a failed run: reuses finished steps, records provenance, keeps the audit trail gap-free', async () => {
     const { api, finished, withModel, events } = await setup()
@@ -188,6 +224,20 @@ describe('resume, triggers and summaries', () => {
 })
 
 describe('cost and budget through the services', () => {
+  it('freezes the daily limits on a run and stops it there, whatever the factory budget (ADR-0052)', async () => {
+    const { api, finished, withModel } = await setup()
+    const { factory } = await withModel(() => 'x'.repeat(400), [mk({ id: 'a', prompt: 'a' }), mk({ id: 'b', prompt: 'b' })])
+    await api.settings.set({ dailyMaxTokens: 50 })
+    const loose = await api.factories.save({ ...factory, budget: { maxTokens: 1_000_000 } })
+    const started = await api.runs.start({ factoryId: loose.id, input: 'x' })
+    await finished(started.runId)
+    const done = (await api.runs.get(started.runId))!
+    expect(done.dailyLimits?.all).toEqual({ maxTokens: 50 })
+    expect(done.status).toBe('failed')
+    expect(done.error).toMatch(/^Budget exceeded: .* daily token limit for all providers of 50 tokens$/)
+    expect(done.stepRuns.map((s) => s.stepId)).toEqual(['a'])
+  })
+
   it('prices local models at zero and enforces a budget with provider pricing', async () => {
     const { api, finished, withModel } = await setup()
     const { factory } = await withModel(() => 'x'.repeat(400), [mk({ id: 'a', prompt: 'a' }), mk({ id: 'b', prompt: 'b' })])

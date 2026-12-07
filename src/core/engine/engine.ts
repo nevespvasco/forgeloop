@@ -20,6 +20,7 @@ import {
   type PullRequestPlan,
   type Run,
   type RunEvent,
+  type RunDailyLimits,
   type RunTrigger,
   type Step,
   type StepRun,
@@ -29,6 +30,7 @@ import {
 import type { ApprovalDecision } from '@shared/api'
 import { deviceStepNeedsProject, describeDeviceStep, describeTarget } from '@shared/domain-helpers'
 import { conditionRegexProblem } from '@shared/condition-helpers'
+import { runLimitExceeded } from '@shared/spend'
 import { renderTemplate } from '@shared/template'
 import { splitTitleAndBody } from '@shared/workspace-helpers'
 import type { ResolvedSkill, SkillSource } from '@shared/skills'
@@ -274,8 +276,10 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     if (ctx.signal.aborted) throw cancelStop(ctx)
   }
 
-  /** Enforce `factory.budget`. Called before each leaf step and after it finishes. */
+  /** Enforce `factory.budget`, and the daily limits frozen on the run, which no run budget can loosen (ADR-0052). Called before each leaf step and after it finishes. */
   const checkBudget = () => {
+    const daily = runLimitExceeded(run)
+    if (daily) throw new Stop('failed', daily)
     const budget = factory.budget
     if (!budget) return
     if (budget.maxCostUsd !== undefined && run.usage.costUsd !== undefined && run.usage.costUsd > budget.maxCostUsd) {
@@ -1058,7 +1062,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
 export function createRun(
   factory: Factory,
   input: string,
-  extra: { trigger?: RunTrigger; resumedFrom?: string; origin?: WorkOrigin; requestId?: string; providerTierModels?: ProviderTierModels } = {}
+  extra: { trigger?: RunTrigger; resumedFrom?: string; origin?: WorkOrigin; requestId?: string; providerTierModels?: ProviderTierModels; dailyLimits?: RunDailyLimits } = {}
 ): Run {
   return {
     id: newId('run'),
@@ -1074,7 +1078,8 @@ export function createRun(
     ...(extra.resumedFrom ? { resumedFrom: extra.resumedFrom } : {}),
     ...(extra.origin ? { origin: extra.origin } : {}),
     ...(extra.requestId ? { requestId: extra.requestId } : {}),
-    ...(extra.providerTierModels && Object.keys(extra.providerTierModels).length ? { providerTierModels: structuredClone(extra.providerTierModels) } : {})
+    ...(extra.providerTierModels && Object.keys(extra.providerTierModels).length ? { providerTierModels: structuredClone(extra.providerTierModels) } : {}),
+    ...(extra.dailyLimits ? { dailyLimits: structuredClone(extra.dailyLimits) } : {})
   }
 }
 

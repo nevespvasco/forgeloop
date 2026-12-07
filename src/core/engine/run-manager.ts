@@ -1,6 +1,6 @@
 import type { ApprovalDecision, StartRunOptions } from '@shared/api'
 import { stat } from 'node:fs/promises'
-import type { Factory, ModelChoice, ProviderTierModels, Run, RunEvent, RunSummary, RunTrigger, RunWorkspace, StepRun, WorkOrigin } from '@shared/domain'
+import type { Factory, ModelChoice, ProviderTierModels, Run, RunDailyLimits, RunEvent, RunSummary, RunTrigger, RunWorkspace, StepRun, WorkOrigin } from '@shared/domain'
 import type { DeviceProvider } from '../devices/types'
 import { AppError } from '../errors'
 import type { DistributiveOmit } from '../store/stores'
@@ -18,6 +18,8 @@ export interface RunManagerDeps {
   resolveOrigin(ref: NonNullable<StartRunOptions['origin']>): Promise<WorkOrigin>
   /** The providers' tier tables (Settings → Models), frozen on every new run (ADR-0051). */
   appProviderTierModels?(): Promise<ProviderTierModels | undefined>
+  /** The daily limits as they are now, frozen on every run that starts, resumes included (ADR-0052). */
+  appDailyLimits?(): Promise<RunDailyLimits | undefined>
   /**
    * Daily limits start guard (ADR-0017, ADR-0028): throws when a limit the run would draw on is already reached.
    * Gets the factory, the run's provider / model override and the tier tables the run will freeze.
@@ -149,7 +151,8 @@ export class RunManager {
       resumedFrom: extra.resumedFrom,
       origin: extra.origin,
       requestId: extra.requestId,
-      providerTierModels: extra.providerTierModels
+      providerTierModels: extra.providerTierModels,
+      dailyLimits: await this.deps.appDailyLimits?.()
     })
     // The branch or worktree is made before anything is saved, so a failure here leaves no half-started run behind.
     let created = false
