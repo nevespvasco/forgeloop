@@ -9,7 +9,7 @@ import { CONDITION_OPS, validateCondition } from '@/lib/condition'
 import { tierOptionLabel } from '@/lib/modelStrategy'
 import { useLevels } from '@/lib/useLevels'
 import { conditionSources, withoutKey } from '@/lib/steps'
-import { conditionSummary, modelSummary, rememberSummary, reviewSummary, skillsSummary } from '@/lib/stepSummary'
+import { conditionSummary, modelSummary, questionsSummary, rememberSummary, reviewSummary, skillsSummary } from '@/lib/stepSummary'
 import { useCatalog } from '@/state/catalog'
 import { SkillPicker } from '@/features/skills/SkillPicker'
 import { useSkillScope } from '@/features/skills/SkillScope'
@@ -210,4 +210,32 @@ export function SkillsRow({ step, onChange }: RowProps) {
 
 export function RememberRow({ step, onChange }: RowProps) {
   return <SettingSwitch icon="bookmark" label="Remember" value={rememberSummary(step.remember)} checked={step.remember} onChange={(remember) => onChange({ ...step, remember })} />
+}
+
+const QUESTION_CHOICES: Choice<'off' | 'on'>[] = [
+  { value: 'off', label: 'Never ask', description: 'The model decides on its own and the step goes on.' },
+  { value: 'on', label: 'May ask me', description: 'If the model is unsure it asks, one question at a time with suggested answers. The run only pauses when it asked something.' }
+]
+
+const WHEN_NOBODY_CHOICES: Choice<'recommended' | 'wait'>[] = [
+  { value: 'recommended', label: 'Use its suggestions', description: 'A scheduled or CI run has nobody to answer: it takes the model’s suggested answer to each question and says so in the history.' },
+  { value: 'wait', label: 'Wait for me', description: 'The run stays paused until you answer, however long that takes.' }
+]
+
+/** Model steps: let the model stop and ask questions with suggested answers (ADR-0061). */
+export function QuestionsRow({ step, onChange }: RowProps) {
+  const set = (patch: Partial<Step>): void => onChange({ ...step, ...patch })
+  return (
+    <SettingRow icon="help" label="Questions" value={questionsSummary(step.askQuestions, step.whenNobodyAnswers)}>
+      <ChoiceCards
+        label="Questions from the model"
+        value={step.askQuestions ? 'on' : 'off'}
+        options={QUESTION_CHOICES}
+        onChange={(v) => (v === 'on' ? set({ askQuestions: true }) : onChange(withoutKey(withoutKey(step, 'askQuestions'), 'whenNobodyAnswers')))}
+      />
+      {step.askQuestions ? (
+        <ChoiceCards label="When nobody is there to answer" value={step.whenNobodyAnswers ?? 'recommended'} options={WHEN_NOBODY_CHOICES} onChange={(v) => set({ whenNobodyAnswers: v })} />
+      ) : null}
+    </SettingRow>
+  )
 }

@@ -9,6 +9,7 @@ import { branchNameFor, itemLabel, splitTitleAndBody } from '@shared/workspace-h
 import { describeCondition } from '../lib/condition'
 import { modelLabel } from '../lib/runs'
 import { mockProposedIndex } from './mockData'
+import { MAX_QUESTION_ROUNDS, formatAnswers, parseQuestions, recommendedAnswers, resolveAnswers, stripQuestions, type AnsweredQuestion, type StepQuestion } from '@shared/questions'
 
 /**
  * Simulated run engine for the mock API: streams text in small chunks on timers, pauses at approval
@@ -136,6 +137,34 @@ function generateOutput(step: Step, input: string, iteration: number | undefined
     case 'device':
       return `${revised}Here is a draft based on your input:\n\n- ${topic}\n- Keep the tone friendly and concise.\n- Lead with what changes for the customer.\n\n*Edit freely before sharing.*`
   }
+}
+
+/**
+ * What a step that may ask questions says (ADR-0061). An interview step (its id or title says grill or interview) asks three questions,
+ * then one follow-up, then closes with `NO MORE QUESTIONS`; any other step asks one doubt first and then gives its usual answer.
+ */
+function askingOutput(step: Step, input: string, round: number, settled: readonly string[], usual: string): string {
+  const topic = input.trim().split('\n')[0]?.slice(0, 80) || 'the task'
+  const block = (questions: StepQuestion[]): string => `${FENCE}questions\n${JSON.stringify(questions, null, 2)}\n${FENCE}`
+  const settledText = settled.length > 0 ? `**Settled so far**\n\n${settled.map((line) => `- ${line}`).join('\n')}\n\n` : ''
+  if (/grill|interview/i.test(`${step.id} ${step.title}`)) {
+    if (round === 0)
+      return `${settledText}I read the project context, so I will only ask what it cannot tell me about **${topic}**.\n\n${block([
+        { id: 'persist', question: 'Where should the tasks be stored between visits?', options: ['In localStorage, in this browser only', 'In a small JSON file on a server', 'Nowhere: a reload starts empty'], recommended: 0 },
+        { id: 'filter', question: 'Should the selected filter (All / Active / Done) survive a reload?', options: ['Yes, remember it with the tasks', 'No, always start on All', 'Keep it in the URL so it can be shared'], recommended: 1 },
+        { id: 'counter', question: 'What does the “items left” counter count?', options: ['Only tasks that are not done', 'Every task in the list', 'Only the tasks the current filter shows'], recommended: 0 }
+      ])}`
+    if (round === 1)
+      return `${settledText}One decision depends on those answers.\n\n${block([
+        { id: 'empty', question: 'What should the list show when the current filter matches nothing?', options: ['A short message such as “Nothing here yet”', 'An empty list, with no message', 'Switch back to All automatically'], recommended: 0 }
+      ])}`
+    return `${settledText}NO MORE QUESTIONS`
+  }
+  if (round === 0)
+    return `Before I go on, one thing I cannot read from the project.\n\n${block([
+      { id: 'scope', question: `How far should ${topic} go for now?`, options: ['The smallest version that works', 'Include the edge cases we know about', 'Also prepare it for the next feature'], recommended: 0 }
+    ])}`
+  return `${settledText}${usual}`
 }
 
 /** The pretend result of running a shell command. */
@@ -833,6 +862,10 @@ export class MockRunEngine {
     let feedback = ''
     let rejected = ''
     const spent = { input: 0, output: 0 }
+    /** Questions with suggested answers (ADR-0061): the step may stop to ask, and the answers go back to the "model". */
+    const asking = step.askQuestions === true && step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'pull-request'
+    let rounds = 0
+    const settled: string[] = []
     try {
       if (step.gate === 'before' || stepRun.skills?.some((k) => !k.trusted)) await this.awaitGate(live, stepRun, 'before', step)
       for (const skill of stepRun.skills ?? [])
@@ -840,7 +873,8 @@ export class MockRunEngine {
       for (;;) {
         await this.pause(live, 500)
         await this.maybeAskToRunCommand(live, stepRun)
-        const text = generateOutput(step, live.run.input, iteration, feedback)
+        const usual = generateOutput(step, live.run.input, iteration, feedback)
+        const text = asking && rounds < MAX_QUESTION_ROUNDS ? askingOutput(step, live.run.input, rounds, settled, usual) : usual
         const fails =
           !context.overrides.prior && /\bfail(s|ed|ure)?\b/i.test(live.run.input) && step.kind === 'generate' && (stepRun.retries ?? 0) === 0
         const limit = fails ? Math.floor(text.length * 0.4) : text.length
@@ -854,6 +888,36 @@ export class MockRunEngine {
           await this.pause(live, 22 + Math.random() * 30)
         }
         if (fails) throw new RunAbort('failed', 'Provider returned 529: overloaded_error. Try again in a moment.')
+
+        const asked = asking && rounds < MAX_QUESTION_ROUNDS ? parseQuestions(stepRun.output) : []
+        if (asked.length > 0) {
+          const unattended = live.run.trigger === 'schedule' || live.run.trigger === 'ci'
+          const auto = live.fast || (unattended && step.whenNobodyAnswers !== 'wait')
+          const outcome = auto ? { kind: 'answered' as const, answered: this.suggestedAnswers(asked) } : await this.awaitQuestions(live, stepRun, asked)
+          if (outcome.kind === 'approved') {
+            stepRun.output = stripQuestions(outcome.output ?? stepRun.output)
+            break
+          }
+          if (outcome.kind === 'retry') {
+            feedback = outcome.reason
+            rejected = stepRun.output
+            stepRun.retries = (stepRun.retries ?? 0) + 1
+          } else {
+            rounds++
+            stepRun.questionRounds = rounds
+            this.emit(live, { type: 'questions.answered', path, round: rounds, auto, answers: outcome.answered })
+            for (const a of outcome.answered) settled.push(`${a.question} → ${a.answer}`)
+            feedback = formatAnswers(outcome.answered)
+            rejected = stepRun.output
+          }
+          spent.input += estimateTokens(stepRun.prompt ?? '') * TOKEN_SCALE
+          spent.output += estimateTokens(stepRun.output) * TOKEN_SCALE
+          stepRun.output = ''
+          stepRun.prompt = this.renderStepPrompt(live, step, iteration, context, feedback, rejected)
+          stepRun.status = 'running'
+          this.emit(live, { type: 'step.started', step: structuredClone(stepRun) })
+          continue
+        }
 
         if (step.gate !== 'after') break
         const outcome = await this.awaitGate(live, stepRun, 'after', step)
@@ -907,11 +971,57 @@ export class MockRunEngine {
     live.pending.delete(stepRun.path)
     if (decision === CANCELLED) throw new RunAbort('cancelled', 'Run cancelled')
     const reason = decision.action === 'reject' ? decision.reason : undefined
-    this.emit(live, { type: 'approval.resolved', path: stepRun.path, action: decision.action, edited: false, command, ...(reason ? { reason } : {}) })
+    this.emit(live, { type: 'approval.resolved', path: stepRun.path, action: decision.action === 'approve' ? 'approve' : 'reject', edited: false, command, ...(reason ? { reason } : {}) })
     stepRun.status = 'running'
     delete stepRun.gate
     delete stepRun.pendingCommand
     live.run.status = live.pending.size === 0 ? 'running' : 'awaiting-approval'
+  }
+
+  private suggestedAnswers(questions: StepQuestion[]): AnsweredQuestion[] {
+    const checked = resolveAnswers(questions, recommendedAnswers(questions))
+    return checked.ok ? checked.answered : []
+  }
+
+  /** The gate of a step that asked questions: waits for answers, "approve" (go on without answering), "stop" or another attempt. */
+  private async awaitQuestions(
+    live: LiveRun,
+    stepRun: StepRun,
+    questions: StepQuestion[]
+  ): Promise<{ kind: 'answered'; answered: AnsweredQuestion[] } | { kind: 'approved'; output?: string } | { kind: 'retry'; reason: string }> {
+    for (;;) {
+      stepRun.status = 'awaiting-approval'
+      stepRun.gate = 'after'
+      stepRun.questions = questions
+      live.run.status = 'awaiting-approval'
+      this.emit(live, { type: 'approval.requested', path: stepRun.path, gate: 'after', step: structuredClone(stepRun) })
+      const decision = await new Promise<ApprovalDecision | typeof CANCELLED>((resolve) => live.pending.set(stepRun.path, resolve))
+      live.pending.delete(stepRun.path)
+      if (decision === CANCELLED) throw new RunAbort('cancelled', 'Run cancelled')
+      const leave = (): void => {
+        stepRun.status = 'running'
+        delete stepRun.gate
+        delete stepRun.questions
+        live.run.status = live.pending.size === 0 ? 'running' : 'awaiting-approval'
+      }
+      if (decision.action === 'answer') {
+        const checked = resolveAnswers(questions, decision.answers)
+        if (!checked.ok) continue
+        this.emit(live, { type: 'approval.resolved', path: stepRun.path, action: 'approve', edited: false })
+        leave()
+        return { kind: 'answered', answered: checked.answered }
+      }
+      if (decision.action === 'approve') {
+        this.emit(live, { type: 'approval.resolved', path: stepRun.path, action: 'approve', edited: false })
+        leave()
+        return { kind: 'approved', ...(decision.editedOutput !== undefined ? { output: decision.editedOutput } : {}) }
+      }
+      const retry = decision.retry === true && (stepRun.retries ?? 0) < MAX_RETRIES
+      this.emit(live, { type: 'approval.resolved', path: stepRun.path, action: 'reject', edited: false, ...(decision.reason ? { reason: decision.reason } : {}), ...(retry ? { retry: true } : {}) })
+      leave()
+      if (retry) return { kind: 'retry', reason: decision.reason ?? '' }
+      throw new RunAbort('cancelled', `Rejected at the "${stepRun.title}" gate${decision.reason ? `: ${decision.reason}` : ''}`)
+    }
   }
 
   private async awaitGate(
@@ -934,7 +1044,7 @@ export class MockRunEngine {
     this.emit(live, {
       type: 'approval.resolved',
       path: stepRun.path,
-      action: decision.action,
+      action: decision.action === 'approve' ? 'approve' : 'reject',
       edited,
       ...(reason ? { reason } : {}),
       ...(retry ? { retry: true } : {})

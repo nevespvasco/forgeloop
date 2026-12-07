@@ -8,6 +8,7 @@
 import { z } from 'zod'
 import { MAX_SKILLS_PER_STEP, SkillNameSchema, DEFAULT_SKILL_BUDGET_CHARS, MAX_SKILL_BUDGET_CHARS, MIN_SKILL_BUDGET_CHARS, type SkillSource, type UsedSkill } from './skills'
 import { CiSettingsSchema, type CheckRun } from './ci'
+import { MAX_OTHER_CHARS, MAX_QUESTIONS, MAX_OPTIONS, type AnsweredQuestion, type StepQuestion } from './questions'
 
 export * from './ci'
 export * from './domain-helpers'
@@ -500,6 +501,13 @@ const BaseStepSchema = z.object({
    * Names only: an export carries references, never skill content. Never applies to command, loop or parallel steps.
    */
   skills: z.array(SkillNameSchema).max(MAX_SKILLS_PER_STEP).optional(),
+  /**
+   * Model steps: the model may stop the run to ask the person questions with suggested answers (ADR-0061). The run only stops
+   * when the model asked something. Never applies to command, device, pull-request, loop or parallel steps.
+   */
+  askQuestions: z.boolean().optional(),
+  /** With `askQuestions`, when nobody can answer (a scheduled or CI run): `recommended` answers with the model's suggestions, `wait` keeps the run paused. */
+  whenNobodyAnswers: z.enum(['wait', 'recommended']).optional(),
   /** Pull-request steps only: how the pull request is written and what it is made from. */
   pullRequest: PullRequestConfigSchema.optional(),
   /** Device steps only: the emulator or simulator to prepare and what to do on it. */
@@ -801,6 +809,10 @@ export interface StepRun {
   gate?: 'before' | 'after' | 'command'
   /** Set while a `command` gate is open: what the CLI provider asked to run (ADR-0034). */
   pendingCommand?: ApprovalCommand
+  /** Set while an `after` gate waits for answers: the questions the model asked (ADR-0061). */
+  questions?: StepQuestion[]
+  /** Rounds of questions the person has answered in this step. */
+  questionRounds?: number
   /** The plan an ACP agent last reported for this step. */
   plan?: AgentPlanEntry[]
   /** An ACP agent's own id of the session this step used, so a resumed run can continue it (ADR-0055). */
@@ -1013,6 +1025,8 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   | { type: 'step.finished'; step: StepRun }
   | { type: 'approval.requested'; path: string; gate: 'before' | 'after' | 'command'; step: StepRun }
   | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean; command?: ApprovalCommand }
+  /** The person (or, with nobody there, the model's own suggestions: `auto`) answered the questions a step asked. */
+  | { type: 'questions.answered'; path: string; round: number; auto: boolean; answers: AnsweredQuestion[] }
   | { type: 'memory.saved'; entryId: string; path: string }
   | { type: 'skill.used'; path: string; name: string; source: SkillSource; sha256: string; files: number; truncated: boolean; trusted: boolean }
   /** A command step's device is ready (booted, or found already running). */
@@ -1269,6 +1283,18 @@ export interface PublishResult {
 /* -------------------------------------------------------------------------- */
 /* Settings                                                                   */
 /* -------------------------------------------------------------------------- */
+
+/** Answers sent back for a step's questions (ADR-0061). UI input: bounded here, then checked against the stored questions. */
+export const QuestionAnswersSchema = z
+  .array(
+    z.object({
+      id: z.string().min(1).max(60),
+      option: z.number().int().min(0).max(MAX_OPTIONS - 1).optional(),
+      other: z.string().max(MAX_OTHER_CHARS).optional()
+    })
+  )
+  .min(1)
+  .max(MAX_QUESTIONS)
 
 /** A project folder the user worked with lately, remembered to be offered first (never exported). */
 export const RecentProjectSchema = z.object({

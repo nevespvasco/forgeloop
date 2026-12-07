@@ -128,6 +128,14 @@ start ─► RunManager.launch
   fails) with `{{feedback}}` (the reason) and `{{rejected}}` (the rejected output). If the prompt mentions
   neither variable, a "Reviewer feedback / Previous attempt" block is appended automatically. Usage of every
   attempt accumulates, and `approval.resolved` carries `reason` and `retry`.
+* **Questions** ([ADR-0061](adr/0061-questions-with-suggested-answers.md)): a model step with `askQuestions` gets
+  `QUESTIONS_RULE` appended to its system prompt and, after each answer, `parseQuestions` (`src/shared/questions.ts`)
+  reads the last ```` ```questions ```` block (hostile input: capped, validated). Questions open the `after` gate with
+  `StepRun.questions` set; the UI answers with `{ action: 'answer', answers }`, which `RunManager.resolveApproval` checks
+  against the stored questions before the engine builds the answer text from them (`resolveAnswers`, `formatAnswers`).
+  The answers become the next attempt's `{{feedback}}` as one *round* (`questionRounds`, at most 10, separate from the five
+  retries) and `questions.answered` is added to the audit trail. The autonomy policy never answers; with nobody there
+  (`schedule`, `ci`) the step's `whenNobodyAnswers` takes the suggestions (`auto: true`) or waits.
 * **Conditions** (`step.when`): `{source: 'previous' | <step id>, op: contains | not-contains | matches, value}`.
   `contains` is case-insensitive; `matches` is a case-insensitive regular expression (an invalid or
   catastrophic-looking pattern fails the step with a clear message; a source that has no output is simply

@@ -51,7 +51,14 @@ const model = createServer((req, res) => {
           skills: ['not-installed']
         })
       : undefined
-    const text = rated ?? setup ?? (last.includes('Write a pull request') ? 'PR: adds greeting' : '```ts file=src/greet.ts\nexport const greet = () => "hi"\n```')
+    // Questions (ADR-0061): a step that may ask gets one `questions` block, then plain text once the answer is in.
+    const asking = system.includes('whose info string is `questions`') && last.includes('ask-me')
+    const questions = asking && !last.includes('Reviewer feedback')
+      ? 'Before I build it:\n```questions\n[{"id":"q1","question":"Which storage?","options":["Memory","SQLite"],"recommended":1}]\n```'
+      : asking
+        ? `Settled: ${last.includes('Answer: SQLite') ? 'sqlite' : 'other'}`
+        : undefined
+    const text = questions ?? rated ?? setup ?? (last.includes('Write a pull request') ? 'PR: adds greeting' : '```ts file=src/greet.ts\nexport const greet = () => "hi"\n```')
     res.writeHead(200)
     res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text.slice(0, 10) } }] })}\n\n`)
     setTimeout(() => {
@@ -320,6 +327,21 @@ try {
     throw new Error(`command run: ${cmdDone.status} ${JSON.stringify(t)}`)
   if (modelCalls - callsBefore !== 2) throw new Error('expected two model calls around the command step')
   log('command step gated, approved, exit code captured')
+
+  // 6c1. A step that may ask questions stops with them; answering by option index continues the same step.
+  const asker = await saveFactory('E2E questions', [{ ...llm('ask', 'ask-me about {{input}}'), askQuestions: true }])
+  const { runId: askRun } = await api('runs.start', { factoryId: asker.id, input: 'x' })
+  await waitFor('questions', async () => (await api('runs.get', askRun))?.stepRuns.some((s) => s.status === 'awaiting-approval' && s.questions?.length))
+  const asked = (await api('runs.get', askRun)).stepRuns.find((s) => s.questions?.length)
+  if (asked.questions[0].options[1] !== 'SQLite' || asked.questions[0].recommended !== 1) throw new Error(`questions: ${JSON.stringify(asked.questions)}`)
+  await refuses('runs.resolveApproval', askRun, asked.path, { action: 'answer', answers: [{ id: 'nope', option: 0 }] })
+  await api('runs.resolveApproval', askRun, asked.path, { action: 'answer', answers: [{ id: 'q1', option: 1 }] })
+  const askDone = await finish(askRun)
+  const askStep = askDone.stepRuns.find((s) => s.stepId === 'ask')
+  if (askDone.status !== 'succeeded' || askStep.output !== 'Settled: sqlite' || askStep.questions) throw new Error(`questions run: ${askDone.status} ${JSON.stringify(askStep)}`)
+  const answeredEvents = (await api('runs.events', askRun)).filter((e) => e.type === 'questions.answered')
+  if (answeredEvents.length !== 1 || answeredEvents[0].auto || answeredEvents[0].answers[0].answer !== 'SQLite') throw new Error(`audit: ${JSON.stringify(answeredEvents)}`)
+  log('questions: asked with options, an unknown id refused, answered by index, the audit trail has the answer')
 
   // 6c2. A command step with a device target: the bridge lists devices, the engine prepares a headless browser
   // after approval, the command sees it in its environment, and the run records the device.
