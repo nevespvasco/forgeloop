@@ -52,6 +52,7 @@ import type {
   WorkListing,
   WorkSource
 } from './domain'
+import type { QuestionAnswer } from './questions'
 import type { SpendForecast, SpendReport } from './spend'
 import type {
   SkillImportResult,
@@ -70,6 +71,8 @@ export type ApprovalDecision =
    * `reason` as `{{feedback}}` and the rejected output as `{{rejected}}` (max 5 retries per step).
    */
   | { action: 'reject'; reason?: string; retry?: boolean }
+  /** Only for a gate that asked questions (ADR-0061): one answer per question. The answers' text comes from the stored questions. */
+  | { action: 'answer'; answers: QuestionAnswer[] }
 
 export interface StartRunOptions {
   factoryId: string

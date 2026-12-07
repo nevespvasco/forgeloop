@@ -4,6 +4,8 @@ import { stat } from 'node:fs/promises'
 import type { AutonomyPolicy, Factory, ModelChoice, ProviderTierModels, Run, RunDailyLimits, RunEvent, RunSummary, RunTrigger, RunWorkspace, StepRun, WorkOrigin } from '@shared/domain'
 import type { DeviceProvider } from '../devices/types'
 import { AppError } from '../errors'
+import { QuestionAnswersSchema } from '@shared/domain'
+import { resolveAnswers } from '@shared/questions'
 import type { DistributiveOmit } from '../store/stores'
 import { RunStore } from '../store/stores'
 import { createRun, executeRun, type EngineEvent, type EngineHost, type ResolvedProvider } from './engine'
@@ -265,8 +267,19 @@ export class RunManager {
   }
 
   resolveApproval(runId: string, path: string, decision: ApprovalDecision): void {
-    const pending = this.active.get(runId)?.pending.get(path)
-    if (!pending) throw new AppError('Nothing is waiting for approval at that step (it may already be resolved).', 'not-found')
+    const active = this.active.get(runId)
+    const pending = active?.pending.get(path)
+    if (!active || !pending) throw new AppError('Nothing is waiting for approval at that step (it may already be resolved).', 'not-found')
+    if (decision.action === 'answer') {
+      // Answers are UI input: only for a gate that asked questions, and every one must fit a question that was asked. A wrong one leaves the gate open.
+      const questions = active.run.stepRuns.find((s) => s.path === path)?.questions
+      if (pending.gate !== 'after' || !questions) throw new AppError('That step is not asking questions.', 'bad-request')
+      const shape = QuestionAnswersSchema.safeParse(decision.answers)
+      if (!shape.success) throw new AppError('The answers are not in the expected form.', 'bad-request')
+      const checked = resolveAnswers(questions, shape.data)
+      if (!checked.ok) throw new AppError(checked.error, 'bad-request')
+      return pending.resolve({ action: 'answer', answers: shape.data })
+    }
     pending.resolve(decision)
   }
 

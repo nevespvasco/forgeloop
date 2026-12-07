@@ -36,6 +36,7 @@ import { deviceStepNeedsProject, describeDeviceStep, describeTarget, isBuiltInTi
 import { conditionRegexProblem } from '@shared/condition-helpers'
 import { runLimitExceeded } from '@shared/spend'
 import { renderTemplate } from '@shared/template'
+import { MAX_QUESTION_ROUNDS, QUESTIONS_RULE, formatAnswers, parseQuestions, recommendedAnswers, resolveAnswers, stripQuestions, type AnsweredQuestion, type StepQuestion } from '@shared/questions'
 import { splitTitleAndBody } from '@shared/workspace-helpers'
 import type { ResolvedSkill, SkillSource } from '@shared/skills'
 import { AppError, errorMessage, isAbort } from '../errors'
@@ -96,6 +97,7 @@ export type EngineEvent =
   | { type: 'step.finished'; step: StepRun }
   | { type: 'approval.requested'; path: string; gate: 'before' | 'after' | 'command'; step: StepRun }
   | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean; command?: ApprovalCommand }
+  | { type: 'questions.answered'; path: string; round: number; auto: boolean; answers: AnsweredQuestion[] }
   | { type: 'device.ready'; path: string; device: DeviceUse }
   | { type: 'device.action'; path: string; action: DeviceActionName; ok: boolean; ms: number; detail?: string }
   | { type: 'artifact.applied'; file: string; bytes: number }
@@ -361,10 +363,11 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   }
 
   /** Opens a gate and waits for the human's decision. Several gates can be open at once (parallel steps), so the run is "awaiting" until the last one closes. */
-  const awaitDecision = async (step: StepRun, which: 'before' | 'after' | 'command', ctx: Ctx, command?: ApprovalCommand): Promise<ApprovalDecision> => {
+  const awaitDecision = async (step: StepRun, which: 'before' | 'after' | 'command', ctx: Ctx, command?: ApprovalCommand, questions?: StepQuestion[]): Promise<ApprovalDecision> => {
     step.status = 'awaiting-approval'
     step.gate = which
     step.pendingCommand = command
+    step.questions = questions
     pendingGates++
     run.status = 'awaiting-approval'
     let decision: ApprovalDecision
@@ -384,6 +387,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       }
     } finally {
       step.pendingCommand = undefined
+      step.questions = undefined
       if (--pendingGates === 0) run.status = 'running'
     }
     step.status = 'running'
@@ -416,8 +420,10 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       await emit({ type: 'approval.resolved', path: step.path, action: 'approve', edited: false, command })
       return { allow: true }
     }
-    await emit({ type: 'approval.resolved', path: step.path, action: 'reject', edited: false, reason: decision.reason, command })
-    return { allow: false, ...(decision.reason ? { reason: decision.reason } : {}) }
+    // Answers only fit a gate that asked questions; here they count as a refusal.
+    const refusal = decision.action === 'reject' ? decision.reason : undefined
+    await emit({ type: 'approval.resolved', path: step.path, action: 'reject', edited: false, reason: refusal, command })
+    return { allow: false, ...(refusal ? { reason: refusal } : {}) }
   }
 
   /** Wait for a human at a step's before or after gate. A rejection ends the step (or retries it, for an after gate). */
@@ -429,9 +435,11 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     /** What the policy is asked. A pull-request step's approval is `pull-request`, never an ordinary gate (ADR-0033). */
     request: PolicyRequest = { kind: 'gate', gate: which },
     /** False for gates the policy must not settle (a skill whose content is not trusted, ADR-0020). */
-    policyMayDecide = true
-  ): Promise<{ retry: false; decision: Extract<ApprovalDecision, { action: 'approve' }> } | { retry: true; reason: string }> => {
-    if (policy && policyMayDecide) {
+    policyMayDecide = true,
+    /** Questions the model asked (ADR-0061): the gate then waits for answers, and the autonomy policy never settles it. */
+    questions?: StepQuestion[]
+  ): Promise<{ retry: false; decision: Extract<ApprovalDecision, { action: 'approve' }>; answered?: AnsweredQuestion[] } | { retry: true; reason: string }> => {
+    if (policy && policyMayDecide && !questions) {
       const needsChecks = (request.kind === 'gate' && policy.gates.steps === 'auto-when-checks-pass') || (request.kind === 'pull-request' && policy.gates.pullRequest === 'auto-when-checks-pass')
       let checksPassed: boolean | undefined
       if (needsChecks) checksPassed = policy.gates.checks.length > 0 && host.autonomy?.runChecks ? await host.autonomy.runChecks(policy.gates.checks, factory.context.projectPath, ctx.signal) : false
@@ -448,7 +456,16 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
         throw new Stop('failed', message)
       }
     }
-    const decision = await awaitDecision(step, which, ctx)
+    let decision = await awaitDecision(step, which, ctx, undefined, questions)
+    // The manager checks answers before it hands them over; a wrong one that still gets here asks again instead of guessing.
+    while (decision.action === 'answer') {
+      const checked = questions ? resolveAnswers(questions, decision.answers) : undefined
+      if (checked?.ok) {
+        await emit({ type: 'approval.resolved', path: step.path, action: 'approve', edited: false })
+        return { retry: false, decision: { action: 'approve' }, answered: checked.answered }
+      }
+      decision = await awaitDecision(step, which, ctx, undefined, questions)
+    }
 
     if (decision.action === 'approve') {
       await emit({
@@ -595,8 +612,10 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           stepRun.skills = skills.map(({ name, source, sha256, trusted }) => ({ name, source, sha256, trusted }))
         }
       }
+      /** Questions with suggested answers: a model step only, and never a pull request's own text (ADR-0061). */
+      const asking = step.askQuestions === true && usesModel && !isPr
       const withSkills = (rendered: string): string => {
-        const section = buildSkillSection(skills)
+        const section = [buildSkillSection(skills), asking ? QUESTIONS_RULE : ''].filter(Boolean).join('\n\n')
         return section ? (rendered ? `${rendered}\n\n${section}` : section) : rendered
       }
 
@@ -637,9 +656,11 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       for (const skill of skills)
         await emit({ type: 'skill.used', path, name: skill.name, source: skill.source, sha256: skill.sha256, files: skill.fileCount, truncated: skill.truncated, trusted: skill.trusted })
 
+      let redo = false
       for (;;) {
         checkAbort(ctx)
-        if (retries > 0) {
+        if (redo) {
+          redo = false
           checkBudget()
           system = usesModel ? withSkills(await render()) : ''
           stepRun.output = ''
@@ -659,13 +680,45 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           }
         }
 
+        // Questions the model asked come first: the answers go back to the model, which asks more or finishes (ADR-0061).
+        const rounds = stepRun.questionRounds ?? 0
+        const asked = asking && rounds < MAX_QUESTION_ROUNDS ? parseQuestions(stepRun.output) : []
+        if (asked.length > 0) {
+          // Nobody there (a scheduled or CI run) takes the model's suggestions, unless the step says to wait.
+          const auto = !attended && step.whenNobodyAnswers !== 'wait'
+          let answered: AnsweredQuestion[] | undefined
+          if (auto) {
+            const checked = resolveAnswers(asked, recommendedAnswers(asked))
+            if (checked.ok) answered = checked.answered
+          } else {
+            const verdict = await gate(stepRun, 'after', ctx, retries, { kind: 'gate', gate: 'after' }, false, asked)
+            if (verdict.retry) {
+              retries++
+              stepRun.retries = retries
+              review = { feedback: verdict.reason, rejected: stepRun.output }
+              redo = true
+              continue
+            }
+            if (verdict.answered) answered = verdict.answered
+            else stepRun.output = stripQuestions(verdict.decision.editedOutput ?? stepRun.output)
+          }
+          if (answered) {
+            stepRun.questionRounds = rounds + 1
+            await emit({ type: 'questions.answered', path, round: rounds + 1, auto, answers: answered })
+            review = { feedback: formatAnswers(answered), rejected: stepRun.output }
+            redo = true
+            continue
+          }
+        }
+
         // A pull request is always shown before anything is written, whatever the step's gate or the factory's trust say.
-        if (isPr || step.gate === 'after') {
+        if (isPr || (step.gate === 'after' && asked.length === 0)) {
           const verdict = await gate(stepRun, 'after', ctx, retries, isPr ? { kind: 'pull-request' } : { kind: 'gate', gate: 'after' })
           if (verdict.retry) {
             retries++
             stepRun.retries = retries
             review = { feedback: verdict.reason, rejected: stepRun.output }
+            redo = true
             continue
           }
           // What gets written is the plan core worked out, never text sent back with the approval.
