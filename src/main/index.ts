@@ -146,7 +146,7 @@ async function createWindow(): Promise<void> {
     minHeight: 640,
     show: false,
     title: APP_NAME,
-    backgroundColor: '#0e1013',
+    backgroundColor: '#141312',
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
       contextIsolation: true,
