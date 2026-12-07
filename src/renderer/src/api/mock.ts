@@ -994,7 +994,7 @@ export function createMockApi(): FactoryApi {
           return {
             ...(i === steps.length - 1 ? untiered : s),
             ...(skills.length > 0 && s.kind !== 'document' && s.kind !== 'loop' ? { skills: [skills[0]!] } : {}),
-            ...(s.kind === 'plan' ? { remember: true } : {}),
+            ...(s.kind === 'plan' ? { remember: true, askQuestions: true } : {}),
             ...(s.kind === 'test' && impl ? { when: { source: impl.id, op: 'not-contains' as const, value: 'no changes' } } : {})
           }
         })

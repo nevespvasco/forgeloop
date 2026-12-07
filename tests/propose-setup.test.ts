@@ -98,12 +98,23 @@ describe('request and skill names', () => {
 })
 
 describe('what the planner asks of the model', () => {
-  it('asks for open questions only when there are some, and knows {{item}}', () => {
-    expect(SETUP_SYSTEM).toContain('ONLY if the task leaves real decisions open')
-    expect(SETUP_SYSTEM).toContain('writes neither section')
+  it('leaves asking questions to the app, and knows {{item}}', () => {
+    expect(SETUP_SYSTEM).toContain('do NOT tell the model how to ask')
+    expect(SETUP_SYSTEM).toContain('never guessed')
+    expect(SETUP_SYSTEM).not.toContain('ends its answer with "Open questions"')
     expect(SETUP_SYSTEM).toContain('{{item}}')
     // {{feedback}} is added by the engine when a step is rejected, so the planner does not need to mention it.
     expect(SETUP_SYSTEM).not.toContain('{{feedback}}')
+  })
+
+  it('lets plan steps ask questions, whatever the model wrote, and no other step', () => {
+    const steps = [
+      { title: 'Plan it', kind: 'plan', prompt: 'p', askQuestions: false },
+      { title: 'Build it', kind: 'generate', prompt: 'g', askQuestions: true },
+      { title: 'Review it', kind: 'review', prompt: 'r' }
+    ]
+    const p = parseSetupProposal({ steps }, [])
+    expect(p.steps.map((s) => s.askQuestions)).toEqual([true, undefined, undefined])
   })
 
   it('gives every proposed step the rule to say so instead of guessing', () => {

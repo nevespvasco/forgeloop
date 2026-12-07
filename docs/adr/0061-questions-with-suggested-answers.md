@@ -51,6 +51,8 @@ the next. The same gap applies outside interviews: a model that is unsure about 
 * What must stay true is tested in `tests/questions.test.ts` (parsing and validation), `tests/engine-questions.test.ts` (rounds,
   limits, nobody-there, policy), `tests/run-manager-questions.test.ts` (refusing wrong answers) and
   `tests/renderer-run-reducer.test.ts`.
+- Steps the planner proposes: code, not the model's text, sets `askQuestions` on every `plan` step (`proposalToSteps`), and the setup prompt no
+  longer asks the model to write an "Open questions" section in prose. Other kinds stay off.
 
 ## Alternatives considered
 
