@@ -465,7 +465,10 @@
   background: var(--code-bg);
 }
 .artifact__line {
-  display: inline-block;
+  /* One line per row. As `inline-block`s they all sat on one row, because `pre` forbids wrapping between inline boxes.
+     `max-content` keeps the tint as wide as the longest line when the block scrolls sideways. */
+  display: block;
+  width: max-content;
   min-width: 100%;
   padding: 0 0.75rem 0 0;
   white-space: pre;
