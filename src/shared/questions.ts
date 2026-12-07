@@ -46,7 +46,8 @@ export interface AnsweredQuestion {
   other: boolean
 }
 
-const FENCE_OPEN = /^(\s*)(`{3,}|~{3,})\s*([^\n]*)$/
+// The info string is trimmed by the caller: a `\s*` before `[^\n]*` would overlap it and backtrack.
+const FENCE_OPEN = /^(\s*)(`{3,}|~{3,})([^\n]*)$/
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g
 
