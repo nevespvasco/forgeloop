@@ -28,6 +28,7 @@ const EVENT_LABELS: Partial<Record<RunEvent['type'], string>> = {
   'step.finished': 'Step finished',
   'approval.requested': 'Waiting for you',
   'approval.resolved': 'You decided',
+  'questions.answered': 'Questions answered',
   'memory.saved': 'Saved to memory',
   'skill.used': 'Skill used',
   'device.ready': 'Device ready',
@@ -73,6 +74,8 @@ export function describeEvent(event: RunEvent): string {
       return `${event.gate} gate · ${event.step.title}${event.step.kind === 'command' && event.step.command ? ` · $ ${event.step.command}` : ''}${event.step.pendingCommand ? ` · ${commandLine(event.step.pendingCommand)}` : ''}`
     case 'approval.resolved':
       return `${event.command ? (event.action === 'approve' ? 'allowed' : 'denied') : event.retry ? 'rejected, retry requested' : event.action}${event.edited ? ' (output edited)' : ''} · ${event.path}${event.command ? ` · ${commandLine(event.command)}` : ''}${event.reason ? ` · ${event.command ? 'reason' : 'feedback'}: “${event.reason}”` : ''}`
+    case 'questions.answered':
+      return `${event.path} · round ${event.round} · ${event.auto ? 'suggested answers used, nobody was there' : 'you answered'} · ${event.answers.map((a) => `${a.question} → ${a.answer}${a.other ? ' (own words)' : a.recommended ? ' (suggested)' : ''}`).join(' | ')}`
     case 'memory.saved':
       return `entry ${event.entryId} · ${event.path}`
     case 'skill.used':
@@ -134,6 +137,8 @@ export function eventTone(event: RunEvent): 'neutral' | 'info' | 'success' | 'wa
       return 'warning'
     case 'approval.resolved':
       return event.retry ? 'warning' : event.action === 'reject' ? 'error' : 'success'
+    case 'questions.answered':
+      return event.auto ? 'info' : 'success'
     case 'memory.saved':
     case 'artifact.applied':
     case 'device.released':

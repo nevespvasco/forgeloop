@@ -118,6 +118,24 @@ describe('reduceRunEvent', () => {
     expect(resumed?.run.stepRuns[0]?.status).toBe('running')
   })
 
+  it('a step that asked questions waits with them, and the answers clear its output for the next round (ADR-0061)', () => {
+    const questions = [{ id: 'where', question: 'Where?', options: ['here', 'there'], recommended: 0 }]
+    const waiting = fold([
+      event({ type: 'run.started', run }),
+      event({ type: 'step.started', step: step({ path: 'grill', status: 'running', output: 'asked' }) }),
+      event({ type: 'approval.requested', path: 'grill', gate: 'after', step: step({ path: 'grill', output: 'asked', gate: 'after', questions }) })
+    ])
+    expect(waiting?.run.stepRuns[0]).toMatchObject({ status: 'awaiting-approval', questions })
+
+    const resolved = reduceRunEvent(waiting, event({ type: 'approval.resolved', path: 'grill', action: 'approve', edited: false }))
+    expect(resolved?.gates).toEqual({})
+    expect(resolved?.run.stepRuns[0]?.questions).toBeUndefined()
+
+    const answered = reduceRunEvent(resolved, event({ type: 'questions.answered', path: 'grill', round: 1, auto: false, answers: [{ question: 'Where?', answer: 'there', recommended: false, other: false }] }))
+    expect(answered?.run.stepRuns[0]).toMatchObject({ output: '', questionRounds: 1 })
+    expect(answered?.run.stepRuns[0]?.retries).toBeUndefined()
+  })
+
   it('a command request pauses the step, keeps the command, and resumes the step with it gone (ADR-0034)', () => {
     const pendingCommand = { tool: 'Bash', text: 'git push origin main' }
     const waiting = fold([
