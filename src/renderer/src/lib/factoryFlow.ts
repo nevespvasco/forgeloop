@@ -1,5 +1,8 @@
 import type { Factory, ModelStrategy, ProviderView, Settings, Step } from '@shared/domain'
-import { isCommandProvider, isProviderAdded } from '@shared/domain-helpers'
+import { isCommandProvider, isProviderAdded, modelLevels } from '@shared/domain-helpers'
+import { withPresetModels } from '@shared/model-presets'
+import { providerBlockers, type ProviderBlocker } from '@shared/provider-usage'
+import type { ModelLevel } from '@shared/domain-helpers'
 import { plannedProviders } from '@shared/spend'
 import { SETUP_TABS, type FactoryTab, type SetupTab } from './router'
 
@@ -29,13 +32,15 @@ export interface ProviderProblems {
  * provider the factory, a tier row or a step names is used as named, so it is.
  */
 export function providerProblems(
-  factory: Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy'> & Partial<Pick<Factory, 'tierModels'>>,
+  factory: Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy'> & Partial<Pick<Factory, 'tierModels' | 'modelPreset'>>,
   providers: readonly ProviderView[],
-  settings: Pick<Settings, 'defaultProviderId' | 'providerTierModels'> | null | undefined,
+  settings: Pick<Settings, 'defaultProviderId' | 'providerTierModels'> & Partial<Pick<Settings, 'savedPresets' | 'builtInPresetModels' | 'modelLevels'>> | null | undefined,
   isUsable: (provider: ProviderView) => boolean
 ): ProviderProblems {
   const planned = plannedProviders({
-    factory,
+    // The providers the preset names count too: a run uses the preset's models (ADR-0059, ADR-0060).
+    factory: withPresetModels(factory, settings?.savedPresets, settings?.builtInPresetModels),
+    levels: modelLevels(settings?.modelLevels),
     providers,
     ...(settings?.defaultProviderId ? { defaultProviderId: settings.defaultProviderId } : {}),
     ...(settings?.providerTierModels ? { providerTierModels: settings.providerTierModels } : {})
@@ -52,6 +57,37 @@ export function providerProblems(
   return { notReady, noneReady }
 }
 
+type ProviderSettings = Pick<Settings, 'defaultProviderId' | 'providerTierModels'> & Partial<Pick<Settings, 'savedPresets' | 'builtInPresetModels' | 'modelLevels'>>
+
+/**
+ * The providers a run of this factory would call that are deleted or switched off, its preset's models included: an attended
+ * run waits until another provider is chosen for each of them (the engine would fail the step, or skip a preset's row and
+ * quietly use another provider).
+ */
+export function runBlockers(
+  factory: Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy'> & Partial<Pick<Factory, 'tierModels' | 'modelPreset'>>,
+  providers: readonly ProviderView[],
+  settings: ProviderSettings | null | undefined
+): ProviderBlocker[] {
+  return providerBlockers(withPresetModels(factory, settings?.savedPresets, settings?.builtInPresetModels), providers, {
+    levels: modelLevels(settings?.modelLevels),
+    defaultProviderId: settings?.defaultProviderId,
+    providerTierModels: settings?.providerTierModels
+  })
+}
+
+/** One sentence per blocker, saying what names the provider and where to choose another. */
+export function describeBlocker(blocker: ProviderBlocker, providers: readonly Pick<ProviderView, 'id' | 'name'>[], levels: readonly ModelLevel[]): string {
+  const name = providers.find((p) => p.id === blocker.providerId)?.name ?? blocker.providerId
+  const state = blocker.reason === 'removed' ? 'was deleted' : 'is switched off'
+  if (blocker.where === 'level') {
+    const level = levels.find((l) => l.id === blocker.tier)?.label ?? blocker.tier ?? 'a level'
+    return `The preset uses ${name} for “${level}”, but ${name} ${state}. Choose another provider for that level in Settings → Models.`
+  }
+  if (blocker.where === 'factory') return `This factory’s provider, ${name}, ${state}. Choose another one under Default provider.`
+  return `A step names ${name}, which ${state}. Choose another provider for it in the Steps tab.`
+}
+
 /** What a factory still lacks before it can run. Some of it is only a warning: the Run button never lies about why it waits. */
 export interface Readiness {
   ready: boolean
@@ -59,11 +95,12 @@ export interface Readiness {
   missing: string[]
 }
 
-export function readiness(factory: Pick<Factory, 'task' | 'steps'>, providerUsable: boolean): Readiness {
+export function readiness(factory: Pick<Factory, 'task' | 'steps'>, providerUsable: boolean, providerGone = false): Readiness {
   const missing: string[] = []
   if (!factory.task?.trim()) missing.push('Write the task')
   if (!factory.steps.some((s) => !s.disabled)) missing.push('Add a step')
-  if (!providerUsable) missing.push('Set up a provider')
+  if (providerGone) missing.push('Choose another provider')
+  else if (!providerUsable) missing.push('Set up a provider')
   return { ready: missing.length === 0, missing }
 }
 

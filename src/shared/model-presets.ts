@@ -7,8 +7,8 @@
  * A step without a tier ("Auto") resolves with the tier its kind usually needs, which is the Balanced preset. So for every
  * comparison here a step's effective tier is `step.tier ?? PRESET_TIERS.balanced[kind]`.
  */
-import { BUILT_IN_PRESETS, MODEL_STEP_KINDS, type BuiltInPreset, type ModelTier } from './domain-helpers'
-import type { Factory, ModelStepKind, SavedPreset, Step } from './domain'
+import { BUILT_IN_PRESETS, MODEL_STEP_KINDS, isLocalLevel, type BuiltInPreset, type ModelTier } from './domain-helpers'
+import type { Factory, ModelStepKind, SavedPreset, Step, TierModels } from './domain'
 
 export type KindTiers = Record<ModelStepKind, ModelTier>
 
@@ -124,7 +124,8 @@ export function matchingPreset(steps: readonly Step[], stored: string | undefine
   return 'custom'
 }
 
-const TIER_RANK: Record<ModelTier, number> = { strong: 0, balanced: 1, fast: 2 }
+/** Built-in levels in order; a level the user made ranks after them. */
+const TIER_RANK: Record<string, number> = { strong: 0, balanced: 1, fast: 2 }
 
 /**
  * The tier per kind a set of steps uses: the most common one among that kind's steps (a tie goes to the Balanced preset's
@@ -141,17 +142,42 @@ export function deriveKindTiers(steps: readonly Step[]): KindTiers {
   for (const [kind, byTier] of counts) {
     const top = Math.max(...byTier.values())
     const tied = [...byTier].filter(([, n]) => n === top).map(([tier]) => tier)
-    out[kind] = tied.includes(PRESET_TIERS.balanced[kind]) ? PRESET_TIERS.balanced[kind] : tied.sort((a, b) => TIER_RANK[a] - TIER_RANK[b])[0]!
+    out[kind] = tied.includes(PRESET_TIERS.balanced[kind]) ? PRESET_TIERS.balanced[kind] : tied.sort((a, b) => (TIER_RANK[a] ?? 3) - (TIER_RANK[b] ?? 3))[0]!
   }
   return out
 }
 
 /**
- * The factory as a run sees it: on a saved preset that names models, the preset's model per tier replaces the factory's own
- * rows, so editing the preset in Settings changes every factory that follows it. Anything else is returned as it is.
+ * The factory as a run sees it: on a preset that names models, the preset's model per tier replaces the factory's own rows, so
+ * editing the preset in Settings changes every factory that follows it. A saved preset carries its own models; a built-in one
+ * has them in `builtIn` (Settings → Models, ADR-0060). A factory with no preset follows Balanced. Anything else is returned as it is.
  */
-export function withPresetModels<F extends Pick<Factory, 'modelPreset' | 'tierModels'>>(factory: F, saved: readonly Pick<SavedPreset, 'id' | 'tierModels'>[] | undefined): F {
-  const preset = factory.modelPreset ? saved?.find((p) => p.id === factory.modelPreset) : undefined
-  if (!preset?.tierModels || Object.keys(preset.tierModels).length === 0) return factory
-  return { ...factory, tierModels: structuredClone(preset.tierModels) }
+export function withPresetModels<F extends Pick<Factory, 'modelPreset' | 'tierModels'>>(
+  factory: F,
+  saved: readonly Pick<SavedPreset, 'id' | 'tierModels'>[] | undefined,
+  builtIn?: Partial<Record<BuiltInPreset, TierModels>>
+): F {
+  const id = factory.modelPreset ?? 'balanced'
+  const models = isBuiltInPreset(id) ? builtIn?.[id] : saved?.find((p) => p.id === id)?.tierModels
+  if (!models || Object.keys(models).length === 0) return factory
+  return { ...factory, tierModels: structuredClone(models) }
+}
+
+/**
+ * The steps without the levels the user made (ADR-0060): those ids live in this machine's Settings, so a step on one goes back
+ * to "Auto" (its tier and the reason for it are dropped) before it is exported, committed, saved as a template or imported.
+ */
+export function stripLocalLevels<T extends { tier?: ModelTier | undefined; tierReason?: string | undefined; steps?: T[] | undefined }>(steps: readonly T[]): T[] {
+  return steps.map((step) => {
+    const { tier, tierReason, ...rest } = step
+    const kept = isLocalLevel(tier) ? {} : { ...(tier !== undefined ? { tier } : {}), ...(tierReason !== undefined ? { tierReason } : {}) }
+    return { ...rest, ...kept, ...(step.steps ? { steps: stripLocalLevels(step.steps) } : {}) } as T
+  })
+}
+
+/** A tier → choice mapping without the rows of the levels the user made; `undefined` when nothing is left. */
+export function stripLocalLevelRows<M extends Partial<Record<string, unknown>>>(mapping: M | undefined): M | undefined {
+  if (!mapping) return undefined
+  const entries = Object.entries(mapping).filter(([tier]) => !isLocalLevel(tier))
+  return entries.length > 0 ? (Object.fromEntries(entries) as M) : undefined
 }

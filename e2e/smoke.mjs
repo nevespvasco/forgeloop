@@ -580,6 +580,24 @@ try {
   await page.getByText('Ollama) · e2e-strong').first().waitFor({ timeout: 5000 })
   // The provider table and the factory's own rows are edited in Settings and in presets, no longer on the factory.
   if ((await page.getByText('This factory’s overrides per tier').count()) > 0 || (await page.getByText('model per tier').count()) > 0) throw new Error('the factory still shows the tier editors')
+  // Levels are configurable and a built-in preset carries models too (ADR-0060): a step on a level the user made runs with the
+  // provider and model the built-in preset names for it, and Settings → Models lists the level without the old explainer card.
+  await api('settings.set', { savedPresets: undefined, modelLevels: [{ id: 'level-e2e', label: 'E2E level', description: 'Made in the e2e' }], builtInPresetModels: { balanced: { 'level-e2e': { providerId: 'ollama', model: 'e2e-level-model' } } } })
+  const onLevel = await api('factories.get', strategic.id)
+  await api('factories.save', { ...onLevel, modelPreset: 'balanced', tierModels: undefined, steps: onLevel.steps.map((st, i) => (i === 0 ? { ...st, tier: 'level-e2e' } : st)) })
+  const byLevel = await finish((await api('runs.start', { factoryId: strategic.id, input: 's' })).runId)
+  if (byLevel.stepRuns[0]?.model !== 'e2e-level-model' || byLevel.stepRuns[0]?.modelSource?.tier !== 'level-e2e') throw new Error(`level models: ${JSON.stringify(byLevel.stepRuns[0])}`)
+  const exportedLevel = JSON.parse(await api('factories.exportToText', strategic.id)).factory
+  if (JSON.stringify(exportedLevel).includes('level-e2e')) throw new Error('a level of this machine travelled in the export')
+  await page.reload()
+  await page.waitForLoadState('domcontentloaded')
+  await page.evaluate(() => (location.hash = '#/settings/models'))
+  await page.getByText('E2E level').first().waitFor({ timeout: 5000 })
+  await page.getByRole('button', { name: 'New level…' }).waitFor({ timeout: 5000 })
+  await page.getByRole('button', { name: 'Edit the models of the Balanced preset' }).waitFor({ timeout: 5000 })
+  if ((await page.getByText('How a step’s model is chosen').count()) > 0) throw new Error('the explainer card is still on the page')
+  await api('settings.set', { modelLevels: undefined, builtInPresetModels: undefined })
+  log('levels: a level of your own and a built-in preset’s models decide a run, stay out of exports, and show in Settings → Models')
   await api('settings.set', { savedPresets: undefined })
   await api('settings.set', { providerTierModels: undefined })
   await api('factories.delete', strategic.id) // keeps the sidebar's recent list as the later steps expect

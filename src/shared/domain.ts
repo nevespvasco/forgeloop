@@ -18,11 +18,14 @@ import {
   DEFAULT_ASK_COMMANDS,
   MAX_COMMAND_PATTERNS,
   MAX_ESCALATE_AFTER,
+  MAX_LEVEL_DESCRIPTION_CHARS,
+  MAX_LEVEL_LABEL_CHARS,
+  MAX_MODEL_LEVELS,
   MAX_PRESET_NAME_CHARS,
   MAX_SAVED_PRESETS,
   MAX_TIER_REASON_CHARS,
+  BUILT_IN_PRESETS,
   MODEL_STEP_KINDS,
-  MODEL_TIERS,
   TEMPLATE_CATEGORIES,
   WORKFLOW_FORMAT,
   DEVICE_ACTION_NAMES,
@@ -247,14 +250,25 @@ export const ModelChoiceSchema = z.object({
 export type ModelChoice = z.infer<typeof ModelChoiceSchema>
 
 /** How hard a model step is (ADR-0037). */
-export const ModelTierSchema = z.enum(MODEL_TIERS)
+export const ModelTierSchema = z.string().regex(/^(strong|balanced|fast|level-[\w-]{1,40})$/)
+
+/** A level: one of the three built-in ones (renamed) or one the user made (`level-…`). ADR-0060. */
+export const ModelLevelSchema = z.object({
+  id: ModelTierSchema,
+  label: z.string().trim().min(1).max(MAX_LEVEL_LABEL_CHARS),
+  description: z.string().trim().max(MAX_LEVEL_DESCRIPTION_CHARS).optional()
+})
 
 /** A factory's provider / model per difficulty tier: its overrides, above the provider's own tier table. */
-export const TierModelsSchema = z.partialRecord(ModelTierSchema, ModelChoiceSchema)
+export const TierModelsSchema = z
+  .record(ModelTierSchema, ModelChoiceSchema)
+  .refine((record) => Object.keys(record).length <= MAX_MODEL_LEVELS, 'Too many levels')
 export type TierModels = z.infer<typeof TierModelsSchema>
 
 /** One provider's model per tier (e.g. Claude: strong = opus, balanced = sonnet, fast = haiku). Model names only. */
-export const ProviderTierTableSchema = z.partialRecord(ModelTierSchema, z.string().trim().min(1).max(200))
+export const ProviderTierTableSchema = z
+  .record(ModelTierSchema, z.string().trim().min(1).max(200))
+  .refine((record) => Object.keys(record).length <= MAX_MODEL_LEVELS, 'Too many levels')
 export type ProviderTierTable = z.infer<typeof ProviderTierTableSchema>
 
 /** Every provider's tier table, by provider id (Settings → Models). At most 50 providers. */
@@ -1292,6 +1306,10 @@ export const SettingsSchema = z.object({
   defaultProviderId: z.string().optional(),
   /** Each provider's model per difficulty tier (ADR-0051). Applies to every factory whose strategy is not `single`. */
   providerTierModels: ProviderTierModelsSchema.optional().catch(undefined),
+  /** The built-in levels renamed, and the levels the user made (ADR-0060). Absent = the three built-in ones. Never exported. */
+  modelLevels: z.array(ModelLevelSchema).max(MAX_MODEL_LEVELS).optional().catch(undefined),
+  /** The provider and model each built-in preset uses for each level (ADR-0060). Absent = the provider's default model. */
+  builtInPresetModels: z.partialRecord(z.enum(BUILT_IN_PRESETS), TierModelsSchema).optional().catch(undefined),
   /** Presets the user saved to reuse in other factories (ADR-0051). Never exported. */
   savedPresets: z.array(SavedPresetSchema).max(MAX_SAVED_PRESETS).optional().catch(undefined),
   /** Max characters of memory injected into prompts. */

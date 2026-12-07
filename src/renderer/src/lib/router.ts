@@ -4,7 +4,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 export type SetupTab = 'task' | 'steps' | 'model' | 'skills'
 /** `safety` and `schedule` are not tabs: they open the factory settings drawer over the Task tab. */
 export type FactoryTab = SetupTab | 'safety' | 'schedule'
-export type SettingsSection = 'providers' | 'models' | 'integrations' | 'general' | 'new-factories' | 'context' | 'skills' | 'setup' | 'about'
+export type SettingsSection = 'providers' | 'models' | 'integrations' | 'skills' | 'context' | 'new-factories' | 'general' | 'setup' | 'about'
 export type WorkTab = 'inbox' | 'board'
 /** The sections of a project, as tabs. Overview is the default. */
 export type ProjectTab = 'overview' | 'files' | 'workspace' | 'git'
@@ -26,7 +26,7 @@ export const SETUP_TABS: readonly SetupTab[] = ['task', 'steps', 'model', 'skill
 export const FACTORY_TABS: readonly FactoryTab[] = [...SETUP_TABS, 'safety', 'schedule']
 /** Links from the Design and Context tabs, and from the one Setup page that followed them, keep working. */
 const RETIRED_TABS: Readonly<Record<string, FactoryTab>> = { design: 'steps', context: 'task', project: 'task', setup: 'task', basics: 'task', run: 'task' }
-const SECTIONS: readonly SettingsSection[] = ['providers', 'models', 'integrations', 'general', 'new-factories', 'context', 'skills', 'setup', 'about']
+const SECTIONS: readonly SettingsSection[] = ['providers', 'models', 'integrations', 'skills', 'context', 'new-factories', 'general', 'setup', 'about']
 const WORK_TABS: readonly WorkTab[] = ['inbox', 'board']
 export const PROJECT_TABS: readonly ProjectTab[] = ['overview', 'files', 'workspace', 'git']
 

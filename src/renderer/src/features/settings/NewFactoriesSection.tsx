@@ -72,12 +72,12 @@ export function NewFactoriesSection() {
         <h2 id="newf-model" className="design__heading">Provider and model</h2>
         <ProviderModelPicker
           inheritLabel="App default"
-          // A model is named here only for “One model for every step”; a preset takes it from the provider's table (Settings → Models).
+          // A model is named here only for “One model for every step”; a preset takes it from its own levels (Settings → Models).
           hideModel={defaults.modelStrategy !== 'single'}
           value={{ providerId: defaults.providerId, model: defaults.model }}
           onChange={(choice) => remember('model', { ...defaults, providerId: choice.providerId, model: choice.model })}
         />
-        <Field label="How models are chosen for the steps" hint="A preset gives each kind of step a tier; the provider's table in Settings → Models says which model a tier means.">
+        <Field label="How models are chosen for the steps" hint="A preset gives each kind of step a level and says which provider and model each level uses (Settings → Models), so one preset can mix your providers.">
           {(id) => (
             <Select
               id={id}
@@ -85,7 +85,7 @@ export function NewFactoriesSection() {
               onChange={(e) => {
                 const choice = e.target.value
                 const { modelStrategy: _strategy, modelPreset: _preset, ...kept } = defaults
-                // The model only means something for one model on every step; a preset leaves it to the provider's tier table.
+                // The model only means something for one model on every step; a preset leaves it to its own levels and the providers' tables.
                 const { model: _model, ...rest } = kept
                 remember('model', choice === '' ? rest : choice === 'single' ? { ...kept, modelStrategy: 'single' } : { ...rest, modelPreset: choice })
               }}

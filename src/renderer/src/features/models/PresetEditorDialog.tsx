@@ -1,13 +1,17 @@
 import { useEffect, useId, useState } from 'react'
-import { BUILT_IN_PRESETS, MAX_PRESET_NAME_CHARS, MAX_SAVED_PRESETS, MODEL_STEP_KINDS, MODEL_TIERS, newId, type BuiltInPreset, type ModelTier } from '@shared/domain-helpers'
+import { BUILT_IN_PRESETS, MAX_PRESET_NAME_CHARS, MAX_SAVED_PRESETS, MODEL_STEP_KINDS, newId, type BuiltInPreset, type ModelTier } from '@shared/domain-helpers'
 import type { SavedPreset, TierModels } from '@shared/domain'
 import { PRESET_LABELS, PRESET_TIERS, type KindTiers } from '@shared/model-presets'
 import { Button } from '@/components/Button'
 import { Field, Select } from '@/components/Fields'
 import { Modal } from '@/components/Modal'
-import { tierOptionLabel } from '@/lib/modelStrategy'
+import { useLevels } from '@/lib/useLevels'
+import { unavailableTierRows } from '@shared/provider-usage'
+import { levelLabel } from '@shared/domain-helpers'
+import { useCatalog } from '@/state/catalog'
 import { KIND_META } from '@/lib/steps'
 import { presetNameProblem } from './presetName'
+import { describePresetTiers } from './presetSummary'
 import { TierModelsEditor } from './TierModelsEditor'
 import './models.css'
 
@@ -23,8 +27,11 @@ export interface PresetDraft {
 
 interface Props {
   open: boolean
-  /** `new` and `customize` make a preset; `edit` changes the one in `initial.id`. */
-  mode: 'new' | 'edit' | 'customize'
+  /** `new` and `customize` make a preset; `edit` changes the one in `initial.id`; `builtin` changes only the models of a built-in preset (its tiers are fixed). */
+  mode: 'new' | 'edit' | 'customize' | 'builtin'
+  /** For `builtin`: which preset, and what to do with its models (undefined = back to the provider's default). */
+  builtIn?: BuiltInPreset
+  onSaveModels?(models: TierModels | undefined): void
   initial?: PresetDraft | undefined
   /** Names of the other saved presets, compared case-insensitively. */
   taken: readonly string[]
@@ -34,15 +41,17 @@ interface Props {
   onSave(preset: SavedPreset): void
 }
 
-const TITLES = { new: 'New preset', edit: 'Edit preset', customize: 'Customize as a new preset' } as const
-const SUBMIT = { new: 'Create preset', edit: 'Save changes', customize: 'Save as new preset' } as const
+const TITLES = { new: 'New preset', edit: 'Edit preset', customize: 'Customize as a new preset', builtin: 'Models of the preset' } as const
+const SUBMIT = { new: 'Create preset', edit: 'Save changes', customize: 'Save as new preset', builtin: 'Save models' } as const
 
 /**
  * One editor for a preset (ADR-0059): the tier of each kind of step, and which provider and model each tier means. Used by
  * Settings → Models (new, edit) and by a factory's "Customize…", which saves a new preset and switches the factory to it.
  */
-export function PresetEditorDialog({ open, mode, initial, taken, count, onClose, onSave }: Props) {
+export function PresetEditorDialog({ open, mode, builtIn, initial, taken, count, onClose, onSave, onSaveModels }: Props) {
   const headingId = useId()
+  const levels = useLevels()
+  const builtin = mode === 'builtin'
   const [name, setName] = useState('')
   const [touched, setTouched] = useState(false)
   const [start, setStart] = useState<BuiltInPreset | ''>('')
@@ -59,11 +68,21 @@ export function PresetEditorDialog({ open, mode, initial, taken, count, onClose,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
-  const full = mode !== 'edit' && count >= MAX_SAVED_PRESETS
-  const problem = full ? `You can keep ${MAX_SAVED_PRESETS} presets. Delete one first.` : presetNameProblem(name, taken)
+  const full = mode !== 'edit' && !builtin && count >= MAX_SAVED_PRESETS
+  const providers = useCatalog((s) => s.providers.data)
+  // A level on a deleted or switched-off provider: the preset is not saved until another provider is chosen for it.
+  const gone = unavailableTierRows(models, providers, levels)
+  const goneProblem = gone.length > 0
+    ? `Choose another provider for ${gone.map((r) => `“${levelLabel(r.tier, levels)}”`).join(', ')}: ${gone.length === 1 ? 'its provider is' : 'their providers are'} deleted or switched off.`
+    : undefined
+  const problem = builtin ? undefined : full ? `You can keep ${MAX_SAVED_PRESETS} presets. Delete one first.` : presetNameProblem(name, taken)
   const submit = (): void => {
     setTouched(true)
-    if (problem) return
+    if (problem || goneProblem) return
+    if (builtin) {
+      onSaveModels?.(models && Object.keys(models).length > 0 ? models : undefined)
+      return
+    }
     const editing = mode === 'edit' && initial?.id
     onSave({
       id: editing ? initial.id! : newId('preset'),
@@ -80,74 +99,81 @@ export function PresetEditorDialog({ open, mode, initial, taken, count, onClose,
       open={open}
       onClose={onClose}
       title={TITLES[mode]}
-      description="How demanding each kind of step is, and which model each level uses. Factories that use the preset follow it."
+      description={builtin ? `${builtIn ? PRESET_LABELS[builtIn] : 'This preset'} keeps its levels for each kind of step. Choose which provider and model each level uses; factories on it follow.` : 'How demanding each kind of step is, and which model each level uses. Factories that use the preset follow it.'}
       size="lg"
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!!problem && touched} onClick={submit}>{SUBMIT[mode]}</Button>
+          <Button variant="primary" disabled={(!!problem && touched) || !!goneProblem} onClick={submit}>{SUBMIT[mode]}</Button>
         </>
       }
     >
       <div className="stack">
-        <Field label="Name" error={touched || full ? problem : undefined}>
-          {(id) => (
-            <input
-              id={id}
-              className="input"
-              value={name}
-              maxLength={MAX_PRESET_NAME_CHARS + 20}
-              placeholder="e.g. Careful reviews"
-              onChange={(e) => setName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  submit()
-                }
-              }}
-            />
-          )}
-        </Field>
-        <Field label="Start from" hint="Fills the tier of every kind of step below; change any of them afterwards.">
-          {(id) => (
-            <Select
-              id={id}
-              value={start}
-              onChange={(e) => {
-                const next = e.target.value as BuiltInPreset | ''
-                setStart(next)
-                if (next) setTiers({ ...PRESET_TIERS[next] })
-              }}
-            >
-              {start === '' ? <option value="">Current tiers</option> : null}
-              {BUILT_IN_PRESETS.map((preset) => (
-                <option key={preset} value={preset}>{PRESET_LABELS[preset]}</option>
+        {builtin ? (
+          <p className="muted">{describePresetTiers(builtIn ?? 'balanced', undefined)}</p>
+        ) : (
+          <>
+            <Field label="Name" error={touched || full ? problem : undefined}>
+              {(id) => (
+                <input
+                  id={id}
+                  className="input"
+                  value={name}
+                  maxLength={MAX_PRESET_NAME_CHARS + 20}
+                  placeholder="e.g. Careful reviews"
+                  onChange={(e) => setName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      submit()
+                    }
+                  }}
+                />
+              )}
+            </Field>
+            <Field label="Start from" hint="Fills the tier of every kind of step below; change any of them afterwards.">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={start}
+                  onChange={(e) => {
+                    const next = e.target.value as BuiltInPreset | ''
+                    setStart(next)
+                    if (next) setTiers({ ...PRESET_TIERS[next] })
+                  }}
+                >
+                  {start === '' ? <option value="">Current tiers</option> : null}
+                  {BUILT_IN_PRESETS.map((preset) => (
+                    <option key={preset} value={preset}>{PRESET_LABELS[preset]}</option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <ul className="kind-models__rows" aria-label="Tier for each kind of step">
+              {MODEL_STEP_KINDS.map((kind) => (
+                <li key={kind} className="kind-models__row">
+                  <label htmlFor={`preset-tier-${kind}`} className="kind-models__name">{KIND_META[kind].label}</label>
+                  <Select
+                    id={`preset-tier-${kind}`}
+                    value={tiers[kind]}
+                    onChange={(e) => {
+                      setStart('')
+                      setTiers((t) => ({ ...t, [kind]: e.target.value as ModelTier }))
+                    }}
+                  >
+                    {levels.map((level) => (
+                      <option key={level.id} value={level.id}>{level.label}</option>
+                    ))}
+                  </Select>
+                </li>
               ))}
-            </Select>
-          )}
-        </Field>
-        <ul className="kind-models__rows" aria-label="Tier for each kind of step">
-          {MODEL_STEP_KINDS.map((kind) => (
-            <li key={kind} className="kind-models__row">
-              <label htmlFor={`preset-tier-${kind}`} className="kind-models__name">{KIND_META[kind].label}</label>
-              <Select
-                id={`preset-tier-${kind}`}
-                value={tiers[kind]}
-                onChange={(e) => {
-                  setStart('')
-                  setTiers((t) => ({ ...t, [kind]: e.target.value as ModelTier }))
-                }}
-              >
-                {MODEL_TIERS.map((tier) => (
-                  <option key={tier} value={tier}>{tierOptionLabel(tier)}</option>
-                ))}
-              </Select>
-            </li>
-          ))}
-        </ul>
+            </ul>
+          </>
+        )}
         <h3 id={headingId} className="factory-settings__title">Model for each level</h3>
-        <p className="faint">Leave a level on the default and it uses the provider’s model for it (Settings → Models).</p>
-        <TierModelsEditor labelledBy={headingId} inheritLabel="Provider’s default for the level" value={models} onChange={setModels} />
+        <p className="faint">Each level can use a different provider. A level left on the factory’s or app’s provider uses that provider’s model for it (Settings → Models, “Default model per level”).</p>
+        <TierModelsEditor labelledBy={headingId} inheritLabel="Factory’s or app’s provider" value={models} onChange={setModels} />
+        {goneProblem ? <p className="field__error" role="alert">{goneProblem}</p> : null}
       </div>
     </Modal>
   )

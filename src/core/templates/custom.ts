@@ -1,4 +1,5 @@
 import { stripSecretDefaults } from '@shared/context-defaults'
+import { stripLocalLevelRows, stripLocalLevels } from '@shared/model-presets'
 import { CustomTemplateSchema, newId, type CustomTemplate, type CustomTemplatePatch, type Factory, type FactoryTemplate } from '@shared/domain'
 
 /**
@@ -16,11 +17,11 @@ export function customTemplateFromFactory(factory: Factory, details: CustomTempl
     inputHint: factory.inputHint,
     // A template is shared and reused: it never carries a switch that lets credential files into a prompt.
     context: { ...context, ...(context.disabledDefaults ? { disabledDefaults: stripSecretDefaults(context.disabledDefaults) } : {}) },
-    steps: structuredClone(factory.steps),
+    steps: stripLocalLevels(structuredClone(factory.steps)),
     skills: factory.skills,
     ...(factory.modelStrategy ? { modelStrategy: factory.modelStrategy } : {}),
     ...(factory.modelPreset ? { modelPreset: factory.modelPreset } : {}),
-    ...(factory.tierModels ? { tierModels: structuredClone(factory.tierModels) } : {}),
+    ...(stripLocalLevelRows(factory.tierModels) ? { tierModels: structuredClone(stripLocalLevelRows(factory.tierModels)!) } : {}),
     createdAt: now,
     updatedAt: now
   })
