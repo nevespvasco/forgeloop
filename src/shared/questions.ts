@@ -46,8 +46,18 @@ export interface AnsweredQuestion {
   other: boolean
 }
 
-// The info string is trimmed by the caller: a `\s*` before `[^\n]*` would overlap it and backtrack.
-const FENCE_OPEN = /^(\s*)(`{3,}|~{3,})([^\n]*)$/
+
+/** A line that opens a fenced block: three or more backticks or tildes, then the info string. Read by hand: a pattern
+ *  for it has a repeated fence next to a catch-all info string, which backtracks. */
+function openFence(line: string): { fence: string; info: string } | undefined {
+  const text = line.trimStart()
+  const mark = text[0]
+  if (mark !== '`' && mark !== '~') return undefined
+  let n = 0
+  while (text[n] === mark) n++
+  if (n < 3) return undefined
+  return { fence: text.slice(0, n), info: text.slice(n).trim().toLowerCase() }
+}
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g
 
@@ -66,13 +76,12 @@ function questionBlocks(output: string): Block[] {
   const blocks: Block[] = []
   let i = 0
   while (i < lines.length) {
-    const open = FENCE_OPEN.exec(lines[i] as string)
+    const open = openFence(lines[i] as string)
     if (!open) {
       i++
       continue
     }
-    const fence = open[2] as string
-    const info = (open[3] as string).trim().toLowerCase()
+    const { fence, info } = open
     const start = i
     const body: string[] = []
     i++
