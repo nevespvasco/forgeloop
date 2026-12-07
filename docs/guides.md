@@ -154,7 +154,7 @@ Every target also takes:
 
 ### Add a target in a workflow file
 
-1. Save the factory into the project (Design tab → **Save into project**). This writes `.factory/flows/<name>.flow.json`.
+1. Save the factory into the project (the factory's ⚙ *Factory settings* → **Save into project**). This writes `.factory/flows/<name>.flow.json`.
 2. Add a `target` to the command step:
 
    ```json
@@ -264,7 +264,7 @@ To pick one by situation, add the step twice with a **Condition** on each.
 
 ### Where the run works
 
-Set it in *Context → Where a run works*:
+Set it on the project, in *Projects → (your project) → Where it runs*:
 
 | Workspace | What it means |
 | --- | --- |
@@ -291,19 +291,26 @@ Details: [ADR-0033](adr/0033-opening-a-pull-request-from-a-run.md).
 
 ## Project context
 
-Each factory has a **project folder**, set on its **Context** tab (next to **Run**).
+The folder, the files the model sees and where a run works belong to the **project**, not to a factory. Open
+**Projects**, pick one, and use its tabs: **Overview**, **Files**, **Where it runs** and **Git**. Every factory in the
+project uses these settings live, so changing them once changes them everywhere in that project.
 
 **Without a folder:** `{{files}}` steps and command steps fail, `{{diff}}` is empty, and files cannot be applied.
-If a step needs the project, the Task tab offers **Choose folder…** before starting.
+Set the folder on the project first (a factory never stores one).
 
 **What the model never sees:** dependency and build folders, lockfiles, binaries and credential files such as `.env`.
-The list is in **Settings → Context**. A factory can switch single entries off on its Context tab.
+The list is in **Settings → Context**. A project can switch single entries off on its **Files** tab.
 
-**On the Context tab you can:**
+**On the Files tab you can:**
 
-* search the file list (name, path or glob) and refresh it;
-* see exactly what the steps receive as `{{files}}`;
-* in the Git panel, pull (fast-forward) the current branch from a remote branch you choose, such as `origin/develop`.
+* include and exclude files with patterns, set the size limit and choose whether the directory tree is added;
+* browse the project's files;
+* see exactly what the steps receive as `{{files}}` in the context inspector.
+
+**On the Git tab** you can pull (fast-forward) the current branch from a remote branch you choose, such as
+`origin/develop`.
+
+---
 
 ---
 
@@ -376,6 +383,8 @@ issue (a debugging skill), Refactor safely (a design skill), Build test-first (a
 interview templates (an interviewing skill, and a domain-modelling skill). The app only suggests; you choose, and a
 template works the same with none.
 
+### Questions and interviews
+
 **Interview templates.** *Spec after an interview* and *Interview, then update the domain docs* start with an interview
 round. The model asks its questions and the run pauses: you see **one question at a time**, each with the model's
 suggested options (the recommended one is marked) and a last choice, **Other**, where you write your own answer. Picking
@@ -434,7 +443,7 @@ A factory can run **daily at a set time** or **every N minutes**.
 
 ## Workflows in the project
 
-* **Save into project** (Design tab, needs a project folder) writes `.factory/flows/<name>.flow.json`. The output is
+* **Save into project** (in the factory's ⚙ *Factory settings*; needs a project folder) writes `.factory/flows/<name>.flow.json`. The output is
   stable, so git diffs show only real changes.
 * **Import from project folder…** (import menu) lists those files, with any problems (line and path). Imports are
   always untrusted with the schedule off.
