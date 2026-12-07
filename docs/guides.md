@@ -377,9 +377,18 @@ interview templates (an interviewing skill, and a domain-modelling skill). The a
 template works the same with none.
 
 **Interview templates.** *Spec after an interview* and *Interview, then update the domain docs* start with an interview
-round: numbered questions, each with a recommended answer, plus a list of what is already settled. A step runs once, so you
-answer by **rejecting the round with your answers** as feedback; the next round comes back with them, up to 5 times. When
-the model has nothing left to ask it ends with `NO MORE QUESTIONS`; approve, and the next steps write from what was settled.
+round. The model asks its questions and the run pauses: you see **one question at a time**, each with the model's
+suggested options (the recommended one is marked) and a last choice, **Other**, where you write your own answer. Picking
+an answer moves on to the next question (keys `1` to `9` pick an option, **Back** goes a question back, **Use suggested for
+the rest** takes the suggestions). After the last question the answers go straight back to the model, which asks about
+what depends on them, round after round, until it ends with `NO MORE QUESTIONS`. Approve, and the next steps write from
+what was settled. **Go on without answering** skips the questions. The questions and your answers are kept in the run's
+history.
+
+**Questions in any step.** In a model step's settings, **Questions → May ask me** lets the model stop and ask when it is
+unsure instead of guessing. The run only pauses when it asked something. For a scheduled or CI run, with nobody there,
+choose **Use its suggestions** (the default: the model's suggested answers are taken and the history says so) or **Wait
+for me**.
 
 **The Claude CLI and skills.** The app starts the Claude CLI with `--disable-slash-commands`, so it does not load skills
 from your own folder or the project on its own. The skills of a factory or step reach it as text in the prompt, after the

@@ -5,6 +5,7 @@ import {
   branchSummary,
   conditionSummary,
   modelSummary,
+  questionsSummary,
   rememberSummary,
   reviewSummary,
   runsOnSummary,
@@ -16,6 +17,15 @@ import {
 import { createStep } from '../src/renderer/src/lib/steps'
 
 describe('step summaries', () => {
+  it('says whether a step may ask questions and what happens when nobody is there (ADR-0061)', () => {
+    expect(questionsSummary(undefined, undefined)).toBe('Off')
+    expect(questionsSummary(true, undefined)).toMatch(/uses its suggestions/)
+    expect(questionsSummary(true, 'wait')).toMatch(/waits for you/)
+    const asking = createStep('plan')
+    expect(stepFacts({ ...asking, askQuestions: true })).toContain('may ask questions')
+    expect(stepFacts(asking)).not.toContain('may ask questions')
+  })
+
   it('describes the model choice', () => {
     expect(modelSummary({})).toBe('Automatic · model strategy')
     expect(modelSummary({ tier: 'balanced', providerId: 'p1', model: 'qwen3' }, 'Local')).toBe('Always qwen3 · Local')

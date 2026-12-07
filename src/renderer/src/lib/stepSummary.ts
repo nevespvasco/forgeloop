@@ -56,6 +56,12 @@ export function afterOpenSummary(pr: Pick<PullRequest, 'afterOpen'>): string {
   return after.autoFix ? 'Follows its checks and proposes a fix when they fail' : 'Follows its checks'
 }
 
+/** What the Questions setting does, in a few words. */
+export function questionsSummary(ask: boolean | undefined, whenNobody: 'wait' | 'recommended' | undefined): string {
+  if (!ask) return 'Off'
+  return whenNobody === 'wait' ? 'May ask · waits for you when unattended' : 'May ask · uses its suggestions when unattended'
+}
+
 export function rememberSummary(remember: boolean): string {
   return remember ? 'Saves a copy of the output to the factory memory' : 'Off'
 }
@@ -68,6 +74,7 @@ export function stepFacts(step: Step, providerName?: string): string[] {
   if (step.kind === 'pull-request') facts.push('asks before writing')
   else if (step.gate === 'before') facts.push('pauses before')
   else if (step.gate === 'after') facts.push('pauses after')
+  if (step.askQuestions && modelRun) facts.push('may ask questions')
   if (step.when) facts.push('conditional')
   if (step.remember) facts.push('remembers output')
   return facts

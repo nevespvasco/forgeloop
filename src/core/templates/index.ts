@@ -20,13 +20,13 @@ const DEBUG_KEYWORDS = ['diagnos', 'debug', 'regression']
 const DESIGN_KEYWORDS = ['codebase-design', 'deep module', 'seam', 'interface']
 
 /**
- * One round of an interview, for a step that runs once per round: the person answers by rejecting the step with their
- * answers, and the engine hands the answers and the previous round back (feedback and rejected text).
+ * One round of an interview, for a step that runs once per round (`askQuestions`, ADR-0061): the questions go to the person
+ * one at a time, with the suggested answers as options, and the answers come back as the next round's `{{feedback}}`.
  */
 const INTERVIEW_ROUND =
   `Interview me until we share one understanding. Treat the task as a tree of decisions: every decision branches into the ones that hang off it. ` +
   `Each round, write "Settled so far" (one line per decision already answered, taken from the feedback, keeping everything settled in earlier rounds), ` +
-  `then ask every question whose prerequisites are already settled, numbered, each with your recommended answer and worded so that "yes" accepts it. ` +
+  `then ask every question whose prerequisites are already settled, each with your recommended answer among its options. ` +
   `Never ask what you can read in the project context or the work item. Do not ask about a decision that depends on an answer still open in this round. ` +
   `When nothing is left to ask, write "Settled so far" only, and end with the exact line "NO MORE QUESTIONS".`
 
@@ -366,12 +366,12 @@ export const TEMPLATES: FactoryTemplate[] = [
     description: 'Get interviewed about a task until nothing is left unsettled, then turn the answers into a spec and check it.',
     category: 'docs',
     inputHint: 'Describe the idea or the work item, even roughly. The interview fills in the rest…',
-    outline: ['Interview round: numbered questions with a recommended answer (you answer by rejecting with feedback)', 'Write the spec from what was settled (you approve)', 'Check the spec for gaps'],
+    outline: ['Interview round: questions one at a time, each with suggested answers (you pick one or write your own)', 'Write the spec from what was settled (you approve)', 'Check the spec for gaps'],
     context: { includeTree: true, include: [] },
     skillHints: [{ label: 'Use an interviewing skill for the questions if one is available', keywords: GRILL_KEYWORDS, stepIds: ['grill'] }],
     steps: [
       step({
-        id: 'grill', title: 'Interview round', kind: 'plan', gate: 'after', system: ENGINEER,
+        id: 'grill', title: 'Interview round', kind: 'plan', gate: 'after', askQuestions: true, system: ENGINEER,
         prompt: `Task:\n{{input}}\n\nWork item (empty when there is none):\n{{item}}\n\nProject context:\n{{files}}\n\nNotes from memory:\n{{memory}}\n\n${INTERVIEW_ROUND}`
       }),
       step({
@@ -390,7 +390,7 @@ export const TEMPLATES: FactoryTemplate[] = [
     description: 'Get interviewed about a plan against the words and decisions the project already has, then propose glossary and decision-record changes.',
     category: 'docs',
     inputHint: 'Describe the plan or design to sharpen…',
-    outline: ['Interview round using the project’s own terms (you answer by rejecting with feedback)', 'Propose glossary and decision-record files (you approve)'],
+    outline: ['Interview round using the project’s own terms: questions one at a time with suggested answers', 'Propose glossary and decision-record files (you approve)'],
     context: { includeTree: true, include: [] },
     skillHints: [
       { label: 'Use an interviewing skill for the questions if one is available', keywords: GRILL_KEYWORDS, stepIds: ['grill'] },
@@ -398,7 +398,7 @@ export const TEMPLATES: FactoryTemplate[] = [
     ],
     steps: [
       step({
-        id: 'grill', title: 'Interview round', kind: 'plan', gate: 'after', system: ENGINEER,
+        id: 'grill', title: 'Interview round', kind: 'plan', gate: 'after', askQuestions: true, system: ENGINEER,
         prompt: `Plan or design:\n{{input}}\n\nWork item (empty when there is none):\n{{item}}\n\nProject context, including any glossary and decision records:\n{{files}}\n\nUse the project's own terms. When my words clash with a term or a recorded decision, ask which one wins.\n\n${INTERVIEW_ROUND}`
       }),
       step({

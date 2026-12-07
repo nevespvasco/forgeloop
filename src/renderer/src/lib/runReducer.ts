@@ -108,10 +108,16 @@ export function reduceRunEvent(live: LiveRun | undefined, event: RunEvent): Live
         if (s.path !== event.path || s.status !== 'awaiting-approval') return s
         return retried
           ? { ...s, status: 'running' as const, output: '', error: undefined, gate: undefined, retries: (s.retries ?? 0) + 1 }
-          : { ...s, status: 'running' as const, pendingCommand: undefined }
+          : { ...s, status: 'running' as const, pendingCommand: undefined, questions: undefined }
       })
       const status: RunStatus = Object.keys(nextGates).length === 0 ? 'running' : 'awaiting-approval'
       return { run: { ...run, status, stepRuns }, gates: nextGates }
+    }
+
+    case 'questions.answered': {
+      // The answers go back to the model, which writes the next round: the old answer is dropped until `step.started` brings the fresh one.
+      const stepRuns = run.stepRuns.map((s) => (s.path === event.path ? { ...s, output: '', questions: undefined, questionRounds: event.round } : s))
+      return { run: { ...run, stepRuns }, gates }
     }
 
     case 'run.finished':
