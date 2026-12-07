@@ -327,9 +327,15 @@ re-run reuse them.
 
 **Presets** (`src/shared/model-presets.ts`) only write tiers: `applyPresetTiers` sets `Step.tier` on every model step, loop
 and group bodies included, and which preset a factory is on is derived by `matchingPreset`, never stored as truth.
-A saved preset can also name the model of each tier (`SavedPreset.tierModels`): `withPresetModels` puts them in the factory's tier
+A preset can also name the provider and model of each level, so one preset can mix every connected provider: a saved preset in
+`SavedPreset.tierModels`, a built-in one in `settings.builtInPresetModels`. `withPresetModels` puts them in the factory's tier
 rows wherever a run starts, spend is checked or a factory is exported, so factories follow their preset
-([ADR-0059](adr/0059-presets-carry-models.md)).
+([ADR-0059](adr/0059-presets-carry-models.md), [ADR-0060](adr/0060-model-levels-and-built-in-preset-models.md)).
+The levels are data (`settings.modelLevels`): the three built-in ones can be renamed, the user can add more (`level-…`, local to
+the machine and dropped from exports, flow files and templates), and a step on a level that no longer exists runs as Auto with a note.
+A provider that was deleted or switched off stays named where it was chosen; `shared/provider-usage.ts` lists what deleting one
+affects and which of a factory's choices are blocked, and the renderer refuses to save such a preset or start such a run until
+another provider is chosen (unattended runs keep skipping a stale preset row with a note).
 Each `StepRun` records `providerId`, `providerName`, `model` and `modelSource` (`{ provider, model, tier?, escalated?,
 tierFromKind?, notes? }`). `plannedProviders` (spend guard and forecast) resolves an escalating loop's body both ways.
 

@@ -32,7 +32,7 @@ import {
   type WorkOrigin
 } from '@shared/domain'
 import type { ApprovalDecision } from '@shared/api'
-import { deviceStepNeedsProject, describeDeviceStep, describeTarget } from '@shared/domain-helpers'
+import { deviceStepNeedsProject, describeDeviceStep, describeTarget, isBuiltInTier } from '@shared/domain-helpers'
 import { conditionRegexProblem } from '@shared/condition-helpers'
 import { runLimitExceeded } from '@shared/spend'
 import { renderTemplate } from '@shared/template'
@@ -806,7 +806,9 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     usedProviders.add(resolved.provider)
     const sharing = resolved.asksPermission && (factory.sessions === 'shared' || (factory.sessions === 'by-kind' && stepRun.kind !== 'review' && stepRun.kind !== 'test'))
     const resumeId = sharing ? [...run.stepRuns].reverse().find((s) => s.agentSessionId && s.providerId === resolved.providerId)?.agentSessionId : undefined
-    const thoughtLevel = stepRun.modelSource?.tier
+    // Agents know the three built-in levels only; a level the user made says nothing to them.
+    const tier = stepRun.modelSource?.tier
+    const thoughtLevel = isBuiltInTier(tier) ? tier : undefined
     const sessionConfig = {
       ...(resolved.model ? { model: resolved.model } : {}),
       ...(thoughtLevel ? { thoughtLevel } : {}),

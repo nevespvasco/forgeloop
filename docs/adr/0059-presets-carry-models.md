@@ -2,7 +2,7 @@
 
 * Status: Accepted
 * Date: 2026-12-07
-* Amends: [ADR-0051](0051-model-presets-and-provider-tier-tables.md)
+* Amends: [ADR-0051](0051-model-presets-and-provider-tier-tables.md). Built-in presets carry models too: [ADR-0060](0060-model-levels-and-built-in-preset-models.md)
 
 ## Context
 
@@ -38,7 +38,7 @@ setups in Settings and pick one per factory, with a simple way to make a differe
 * A run started before an edit keeps its models; the next one uses the edit. Tested in `tests/backend.test.ts`.
 * A factory's own `tierModels` remain in the data model (templates, imports, e2e) but have no editor: that is deliberate, and
   the way to get different models for one factory is Customize….
-* Built-in presets still name no models, so a factory on one uses the provider defaults unless it carries its own rows.
+* Built-in presets name no models until the user gives them some (ADR-0060), so a factory on one uses the provider defaults unless it carries its own rows.
 
 ## Alternatives considered
 

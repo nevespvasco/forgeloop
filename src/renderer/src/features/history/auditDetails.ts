@@ -1,6 +1,7 @@
 import type { DeviceActionName, RunEvent, StepRun } from '@shared/domain'
 import { explainModelSource } from '@shared/model-strategy'
 import { formatBytes, formatCost, formatUsage } from '../../lib/format'
+import { currentLevels } from '../../lib/levels'
 
 /** What a CLI provider asked to run (ADR-0034): `$ pnpm test` for the shell, `Tool: summary` for anything else. Capped for a one-line list. */
 function commandLine(command: { tool: string; text: string }): string {
@@ -105,7 +106,7 @@ export function describeEvent(event: RunEvent): string {
 function stepModel(step: StepRun): string {
   const label = [step.providerName ?? step.providerId, step.model].filter(Boolean).join(' · ')
   if (!label) return ''
-  return ` · ${label}${step.modelSource ? ` (${explainModelSource(step.modelSource)})` : ''}`
+  return ` · ${label}${step.modelSource ? ` (${explainModelSource(step.modelSource, currentLevels())})` : ''}`
 }
 
 function costSuffix(usage: { costUsd?: number }): string {

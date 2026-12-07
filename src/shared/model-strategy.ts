@@ -15,7 +15,7 @@
  * that points at a provider that no longer exists or is disabled is skipped (with a note), so a stale entry never breaks a
  * run; an explicit step or run override that does so still fails the step, as before.
  */
-import { MODEL_STEP_KINDS, MODEL_TIERS, type ModelTier, isCommandProvider } from './domain-helpers'
+import { BUILT_IN_TIERS, MODEL_STEP_KINDS, isBuiltInTier, isCommandProvider, levelLabel, type BuiltInTier, type ModelLevel, type ModelTier } from './domain-helpers'
 import { PRESET_TIERS } from './model-presets'
 import type { Factory, ModelChoice, ModelLayer, ModelSourceInfo, ModelStepKind, ProviderConfig, ProviderTierModels, StepKind, TierModels } from './domain'
 
@@ -35,6 +35,11 @@ export interface ModelResolutionInput {
   factory: Pick<Factory, 'providerId' | 'model' | 'modelStrategy'> & Partial<Pick<Factory, 'tierModels'>>
   /** Every provider's model per tier (Settings, or the copy frozen on a run). */
   providerTierModels?: ProviderTierModels
+  /**
+   * The levels that exist (Settings, or the copy frozen on a run). A step whose tier is not among them resolves as "Auto", with a
+   * note, so a deleted level never breaks a run. Absent = every tier is accepted as it is.
+   */
+  levels?: readonly ModelLevel[]
   /** The provider to use when nothing names one: the first ready provider. Absent = the caller picks at run time. */
   autoProviderId?: string
   /** Settings → default provider. */
@@ -74,7 +79,7 @@ const clean = (value: string | undefined): string | undefined => (value && value
 export function cleanTierModels(mapping: TierModels | undefined): TierModels | undefined {
   if (!mapping) return undefined
   const out: TierModels = {}
-  for (const tier of MODEL_TIERS) {
+  for (const tier of Object.keys(mapping)) {
     const entry = mapping[tier]
     const providerId = clean(entry?.providerId)
     const model = clean(entry?.model)
@@ -123,8 +128,13 @@ export function resolveStepModel(input: ModelResolutionInput): ModelResolution {
   const { step, override, factory, providers } = input
   const notes: string[] = []
   const mapped = factory.modelStrategy !== 'single' && isModelStepKind(step?.kind)
-  const wanted = effectiveTier(step, input.escalate)
-  if (wanted && !mapped) notes.push(`The model strategy is Single model, so the ${TIER_LABELS[wanted]} tier is not used.`)
+  const wantedRaw = effectiveTier(step, input.escalate)
+  // A level that was deleted (or came from another machine) no longer decides anything: the step goes back to "Auto".
+  const unknownLevel = !!wantedRaw && !!input.levels && !input.levels.some((l) => l.id === wantedRaw)
+  const wanted = unknownLevel ? undefined : wantedRaw
+  const nameOf = (tier: string): string => levelLabel(tier, input.levels).toLowerCase()
+  if (unknownLevel && mapped) notes.push(`This step's level "${wantedRaw}" no longer exists, so it uses the level its kind usually needs.`)
+  if (wanted && !mapped) notes.push(`The model strategy is Single model, so the ${nameOf(wanted)} tier is not used.`)
   // "Auto": a step with no tier of its own uses the tier its kind usually needs.
   const ownTier = mapped ? wanted : undefined
   const kindTier = mapped && !ownTier ? RECOMMENDED_TIERS[step?.kind as ModelStepKind] : undefined
@@ -140,8 +150,8 @@ export function resolveStepModel(input: ModelResolutionInput): ModelResolution {
   const rowProviderId = clean(row?.providerId)
   if (tier && rowProviderId) {
     const provider = providers.find((p) => p.id === rowProviderId)
-    if (!provider) notes.push(`The ${TIER_LABELS[tier]} tier row of this factory names provider "${rowProviderId}", which no longer exists, so it was skipped.`)
-    else if (!provider.enabled) notes.push(`The ${TIER_LABELS[tier]} tier row of this factory uses ${provider.name}, which is disabled, so it was skipped.`)
+    if (!provider) notes.push(`The ${nameOf(tier)} tier row of this factory names provider "${rowProviderId}", which no longer exists, so it was skipped.`)
+    else if (!provider.enabled) notes.push(`The ${nameOf(tier)} tier row of this factory uses ${provider.name}, which is disabled, so it was skipped.`)
     else factoryTier = { layer: 'factory-tier', providerId: rowProviderId, model: clean(row?.model) }
   } else if (tier && clean(row?.model)) {
     factoryTier = { layer: 'factory-tier', model: clean(row?.model) }
@@ -180,7 +190,7 @@ export function resolveStepModel(input: ModelResolutionInput): ModelResolution {
         model = current.model
         modelLayer = 'factory'
       } else if (!overridden && provider) {
-        notes.push(`No model is set for the ${TIER_LABELS[tier]} tier of ${provider.name} (Settings → Models), so it uses its default model.`)
+        notes.push(`No model is set for the ${nameOf(tier)} tier of ${provider.name} (Settings → Models), so it uses its default model.`)
       }
     }
     const fallback = clean(provider?.defaultModel)
@@ -200,13 +210,13 @@ const tierDecided = (source: ModelSourceInfo): boolean =>
   [source.provider, source.model].some((layer) => layer === 'factory-tier' || layer === 'provider-tier' || layer === 'tier-suggested')
 
 /** "this factory's tier row; model from the provider's model for this tier" style explanation for the UI and the audit trail. */
-export function explainModelSource(source: ModelSourceInfo): string {
+export function explainModelSource(source: ModelSourceInfo, levels?: readonly ModelLevel[]): string {
   const base =
     source.provider === source.model || source.model === 'provider-default'
       ? layerLabel(source.provider)
       : `${layerLabel(source.provider)}; model from ${layerLabel(source.model)}`
   if (!source.tier || !tierDecided(source)) return base
-  return `${base} (${TIER_LABELS[source.tier]}${source.escalated ? ', escalated by the loop' : source.tierFromKind ? ', usual for this kind' : ''})`
+  return `${base} (${levelLabel(source.tier, levels).toLowerCase()}${source.escalated ? ', escalated by the loop' : source.tierFromKind ? ', usual for this kind' : ''})`
 }
 
 /* ------------------------------ recommended ------------------------------ */
@@ -214,15 +224,15 @@ export function explainModelSource(source: ModelSourceInfo): string {
 /** The Balanced preset: most capable to plan and review, balanced to write, refine and test, fast for docs (ADR-0051). */
 export const RECOMMENDED_TIERS: Record<ModelStepKind, ModelTier> = PRESET_TIERS.balanced
 
-export const TIER_LABELS: Record<ModelTier, string> = {
+export const TIER_LABELS: Record<BuiltInTier, string> = {
   strong: 'most capable',
   balanced: 'balanced',
   fast: 'fast and cheap'
 }
 
-const CLAUDE_FAMILY: Record<ModelTier, string> = { strong: 'opus', balanced: 'sonnet', fast: 'haiku' }
+const CLAUDE_FAMILY: Record<BuiltInTier, string> = { strong: 'opus', balanced: 'sonnet', fast: 'haiku' }
 /** Full ids used when an API provider's model list does not name one of the family. */
-const CLAUDE_API_IDS: Record<ModelTier, string> = {
+const CLAUDE_API_IDS: Record<BuiltInTier, string> = {
   strong: 'claude-opus-5-5',
   balanced: 'claude-sonnet-5-5',
   fast: 'claude-haiku-5-5'
@@ -230,7 +240,7 @@ const CLAUDE_API_IDS: Record<ModelTier, string> = {
 
 const commandName = (command: string | undefined): string => (command ?? '').split(/[\\/]/).pop()?.replace(/\.(exe|cmd)$/i, '') ?? ''
 
-const TIER_ORDER: readonly ModelTier[] = MODEL_TIERS
+const TIER_ORDER: readonly string[] = BUILT_IN_TIERS
 
 /**
  * Which tier a model id belongs to, judged by its name alone: `mini`, `lite`, `haiku` and the like are fast; `opus`, `pro`,
@@ -239,7 +249,7 @@ const TIER_ORDER: readonly ModelTier[] = MODEL_TIERS
  * `terra`, `luna` fast; `sol`, `hydrogen` fall through to balanced). A name heuristic, not a catalogue: it keeps working
  * as vendors rename models, and an id it misreads is still editable in the row.
  */
-export function modelTier(model: string): ModelTier {
+export function modelTier(model: string): BuiltInTier {
   const id = model.toLowerCase()
   if (/(^|[^a-z])(mini|nano|lite|haiku|small|tiny|instant|terra|luna)([^a-z]|$)/.test(id)) return 'fast'
   if (/(^|[^a-z])(opus|pro|ultra|large|max|astra|carbon)([^a-z]|$)|(^|[^a-z0-9])o\d/.test(id)) return 'strong'
@@ -259,6 +269,8 @@ export interface TierFit {
  * vendor or the user chose for general work, so it fits every tier equally.
  */
 export function tierFit(provider: ProviderLike, tier: ModelTier): TierFit {
+  // A level the user made has no known fit: its model is the provider's table row, or the provider's default.
+  if (!isBuiltInTier(tier)) return { score: 0 }
   const family = CLAUDE_FAMILY[tier]
   if (provider.kind === 'cli' && commandName(provider.command) === 'claude') return { model: family, score: 3 } // the CLI takes aliases
   if (provider.kind === 'anthropic-api') {
@@ -288,9 +300,9 @@ export interface RecommendedTierPreset {
 export const isReadyProvider = (p: ProviderLike): boolean => p.added !== false && p.enabled && !(!isCommandProvider(p) && p.requiresKey !== false && p.hasSecret === false)
 
 /**
- * The recommended mapping: for every step kind the ready provider with the best-fitting model for its tier. Ties go to the app
- * default provider, then a CLI (a subscription), then an API, then list order. One ready provider therefore takes every kind.
- * Only providers the user has added and enabled are considered. Never applied by itself: the UI shows it and the user confirms.
+ * For a tier, the ready provider with the best-fitting model. Ties go to the app default provider, then a CLI (a subscription),
+ * then an API, then list order. Only providers the user has added and enabled are considered. Never applied by itself: the UI
+ * shows the mapping and the user confirms.
  */
 function bestForTier(providers: readonly ProviderLike[], preferredProviderId: string | undefined): (tier: ModelTier) => { provider: ProviderLike; choice: ModelChoice } | undefined {
   const candidates = providers.filter(isReadyProvider)
@@ -305,21 +317,20 @@ function bestForTier(providers: readonly ProviderLike[], preferredProviderId: st
 
 const presetMessage = (used: readonly ProviderLike[], what: 'tier'): string => {
   const names = used.map((p) => p.name).join(', ')
-  const tail = ''
   return used.length === 0
     ? 'No provider is ready, so nothing was mapped. Turn one on or add one in Settings → Providers.'
     : used.length === 1
-      ? `Uses ${names} for every ${what}.${tail}`
-      : `Uses ${names}, the best fit for each ${what}.${tail}`
+      ? `Uses ${names} for every ${what}.`
+      : `Uses ${names}, the best fit for each ${what}.`
 }
 
-/** The recommended tier mapping: for each tier the ready provider with the best-fitting model, ranked like the kind preset. */
+/** The recommended tier mapping: for each built-in tier the ready provider with the best-fitting model. */
 export function recommendedTierModels(providers: readonly ProviderLike[], preferredProviderId?: string): RecommendedTierPreset {
   const best = bestForTier(providers, preferredProviderId)
   const mapping: TierModels = {}
   const unset: ModelTier[] = []
   const used: ProviderLike[] = []
-  for (const tier of MODEL_TIERS) {
+  for (const tier of BUILT_IN_TIERS) {
     const found = best(tier)
     if (!found) {
       unset.push(tier)

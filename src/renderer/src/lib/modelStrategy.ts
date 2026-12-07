@@ -1,13 +1,14 @@
 import type { TierSuggestion } from '@shared/api'
+import { providerAvailability } from '@shared/provider-usage'
+import { currentLevels } from './levels'
 import type { Factory, ModelStepKind, ProviderTierModels, ProviderView, SavedPreset, Step } from '@shared/domain'
-import { MODEL_TIERS, type ModelTier } from '@shared/domain-helpers'
+import { MODEL_TIERS, levelLabel, type ModelLevel, type ModelTier } from '@shared/domain-helpers'
 import {
   explainModelSource,
   isModelStepKind,
   loopEscalates,
   RECOMMENDED_TIERS,
   resolveStepModel,
-  TIER_LABELS,
   type ModelResolution,
   type RecommendedTierPreset
 } from '@shared/model-strategy'
@@ -41,6 +42,8 @@ interface PlanInput {
   autoProviderId?: string | undefined
   defaultProviderId: string | undefined
   providers: readonly ProviderView[]
+  /** The levels that exist; a step on one that does not is planned as Auto. Absent = the ones in Settings now. */
+  levels?: readonly ModelLevel[] | undefined
 }
 
 /** `Provider · model` for a resolution, and the problem it will hit at run time, if any. */
@@ -61,7 +64,7 @@ function describeResolution(resolution: ModelResolution, providers: readonly Pro
 }
 
 /** What every model step of a factory will use and why: the same resolver the engine runs. */
-export function stepModelPlan({ factory, providerTierModels, autoProviderId, defaultProviderId, providers }: PlanInput): StepModelRow[] {
+export function stepModelPlan({ factory, providerTierModels, autoProviderId, defaultProviderId, providers, levels = currentLevels() }: PlanInput): StepModelRow[] {
   const rows: StepModelRow[] = []
   const visit = (steps: readonly Step[], parent?: Step): void => {
     for (const step of steps) {
@@ -71,7 +74,7 @@ export function stepModelPlan({ factory, providerTierModels, autoProviderId, def
       }
       if (!isModelStepKind(step.kind)) continue
       const resolve = (escalate: boolean): ModelResolution =>
-        resolveStepModel({ step, ...(escalate ? { escalate } : {}), factory, providerTierModels, ...(autoProviderId ? { autoProviderId } : {}), defaultProviderId, providers })
+        resolveStepModel({ step, ...(escalate ? { escalate } : {}), factory, providerTierModels, levels, ...(autoProviderId ? { autoProviderId } : {}), defaultProviderId, providers })
       const resolution = resolve(false)
       const { label, problem } = describeResolution(resolution, providers)
       let escalation: StepModelRow['escalation']
@@ -81,7 +84,7 @@ export function stepModelPlan({ factory, providerTierModels, autoProviderId, def
         escalation = {
           after: parent.escalateAfter,
           label: described.label,
-          reason: explainModelSource(escalated.source),
+          reason: explainModelSource(escalated.source, levels),
           notes: escalated.source.notes ?? [],
           ...(described.problem ? { problem: described.problem } : {})
         }
@@ -93,7 +96,7 @@ export function stepModelPlan({ factory, providerTierModels, autoProviderId, def
         ...(parent ? { parent: parent.title } : {}),
         kind: step.kind,
         label,
-        reason: explainModelSource(resolution.source),
+        reason: explainModelSource(resolution.source, levels),
         notes: resolution.source.notes ?? [],
         ...(problem ? { problem } : {}),
         resolution,
@@ -147,8 +150,8 @@ export function applyTierChanges(steps: readonly Step[], changes: readonly TierC
   return changes.reduce<Step[]>((acc, change) => setStepTier(acc, change.id, change.to, change.why), [...steps])
 }
 
-/** "Most capable", "Balanced"… with a capital, for a select. */
-export const tierOptionLabel = (tier: ModelTier): string => TIER_LABELS[tier].charAt(0).toUpperCase() + TIER_LABELS[tier].slice(1)
+/** The name of a level as the user wrote it ("Most capable", "Balanced"…), for a select. */
+export const tierOptionLabel = (tier: ModelTier, levels: readonly ModelLevel[] = currentLevels()): string => levelLabel(tier, levels)
 
 /** The text of the confirmation shown before applying the recommended tier mapping. */
 export function describeTierPreset(preset: RecommendedTierPreset, providers: readonly ProviderView[]): string {
@@ -192,12 +195,15 @@ export function factoriesFollowing(factories: readonly Factory[], presetId: stri
 }
 
 /** "Most capable Claude CLI · opus; Fast and cheap default": the models a preset names, or undefined when it names none. */
-export function describeTierModels(tierModels: SavedPreset['tierModels'], providers: readonly ProviderView[]): string | undefined {
-  const parts = MODEL_TIERS.flatMap((tier) => {
+export function describeTierModels(tierModels: SavedPreset['tierModels'], providers: readonly ProviderView[], levels: readonly ModelLevel[] = currentLevels()): string | undefined {
+  // Levels in their own order; a row for a level that no longer exists is not shown.
+  const parts = levels.map((l) => l.id).flatMap((tier) => {
     const choice = tierModels?.[tier]
     if (!choice?.providerId && !choice?.model) return []
-    const provider = choice.providerId ? (providers.find((p) => p.id === choice.providerId)?.name ?? choice.providerId) : undefined
-    return [`${tierOptionLabel(tier)}: ${[provider, choice.model].filter(Boolean).join(' · ')}`]
+    const found = choice.providerId ? providers.find((p) => p.id === choice.providerId) : undefined
+    const state = choice.providerId ? providerAvailability(choice.providerId, providers) : 'available'
+    const provider = choice.providerId ? `${found?.name ?? choice.providerId}${state === 'removed' ? ' (deleted)' : state === 'disabled' ? ' (disabled)' : ''}` : undefined
+    return [`${tierOptionLabel(tier, levels)}: ${[provider, choice.model].filter(Boolean).join(' · ')}`]
   })
   return parts.length ? parts.join('; ') : undefined
 }

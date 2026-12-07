@@ -2,7 +2,7 @@ import { DEFAULT_ASK_COMMANDS, FactoryExportSchema, FactorySchema, SCHEMA_VERSIO
 import { stripSecretDefaults } from '@shared/context-defaults'
 import { supervisedPolicy } from '@shared/autonomy-helpers'
 import { cleanTierModels } from '@shared/model-strategy'
-import { isBuiltInPreset } from '@shared/model-presets'
+import { isBuiltInPreset, stripLocalLevelRows, stripLocalLevels } from '@shared/model-presets'
 import { AppError } from './errors'
 
 /** Serialize a factory for sharing. Project paths are machine-specific and removed; secrets never live here. */
@@ -15,6 +15,9 @@ export function exportFactory(factory: Factory): string {
     // A preset the user saved lives in this machine's Settings (ADR-0051); only the built-in ones travel.
     modelPreset: isBuiltInPreset(factory.modelPreset) ? factory.modelPreset : undefined,
     ...(factory.workspace ? { workspace: { ...factory.workspace, worktreeRoot: undefined } } : {}),
+    // A level the user made lives in this machine's Settings (ADR-0060): steps on one go back to Auto and its rows stay home.
+    steps: stripLocalLevels(factory.steps),
+    tierModels: stripLocalLevelRows(factory.tierModels),
     pinned: false,
     // Archiving is this machine's own tidy-up, so a shared factory is never archived (ADR-0044).
     archivedAt: undefined,
@@ -94,7 +97,7 @@ function rekey(factory: Factory, options: ImportOptions): Factory {
   // A tier row that names a provider this machine does not have is dropped whole (its model belongs to that provider).
   const knownOnly = <M extends Partial<Record<string, { providerId?: string }>>>(mapping: M | undefined): M | undefined =>
     mapping && known ? (Object.fromEntries(Object.entries(mapping).filter(([, choice]) => !choice?.providerId || known.has(choice.providerId))) as M) : mapping
-  const tierModels = cleanTierModels(knownOnly(factory.tierModels))
+  const tierModels = cleanTierModels(knownOnly(stripLocalLevelRows(factory.tierModels)))
   const now = Date.now()
   const providerUnknown = !!factory.providerId && !!known && !known.has(factory.providerId)
   return {
@@ -115,7 +118,7 @@ function rekey(factory: Factory, options: ImportOptions): Factory {
       ...(factory.context.disabledDefaults ? { disabledDefaults: stripSecretDefaults(factory.context.disabledDefaults) } : {})
     },
     ...(factory.workspace ? { workspace: { ...factory.workspace, worktreeRoot: undefined } } : {}),
-    steps: stripAfterOpenAutoFix(scrubStepProviders(factory.steps, known)),
+    steps: stripAfterOpenAutoFix(scrubStepProviders(stripLocalLevels(factory.steps), known)),
     tierModels,
     // An imported file is untrusted: its commands must ask first and it must never start running by itself.
     trustCommands: false,

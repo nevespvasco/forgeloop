@@ -1,5 +1,6 @@
 import type { ProviderView, Run, Step, StepKind, StepRun, StepRunStatus } from '@shared/domain'
 import { isModelStepKind, resolveStepModel } from '@shared/model-strategy'
+import { currentLevels } from './levels'
 import { modelLabel, stepDurationMs } from './runs'
 import { summarizeGroup, type TimelineNode } from './timeline'
 
@@ -66,6 +67,8 @@ export function expectedModel(step: Step, run: Pick<Run, 'factory' | 'stepRuns'>
     ...(override ? { override } : {}),
     // The tier tables frozen on the run (absent = there were none), never today's Settings.
     ...(run.providerTierModels ? { providerTierModels: run.providerTierModels } : {}),
+    // A step on a level that was deleted runs as Auto, as in the engine (ADR-0060).
+    levels: currentLevels(),
     ...(ctx.defaultProviderId ? { defaultProviderId: ctx.defaultProviderId } : {})
   })
   if (!resolution.providerId) return undefined

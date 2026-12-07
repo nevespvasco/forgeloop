@@ -1,11 +1,12 @@
 import { useMemo } from 'react'
 import type { Factory } from '@shared/domain'
-import { MODEL_TIERS, type ModelTier } from '@shared/domain-helpers'
+import type { ModelTier } from '@shared/domain-helpers'
 import { firstReadyProvider } from '@shared/model-strategy'
 import { Select } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { stepModelPlan, tierOptionLabel } from '@/lib/modelStrategy'
+import { useLevels } from '@/lib/useLevels'
 import { KIND_META } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import './models.css'
@@ -23,6 +24,7 @@ interface Props {
 export function StepModelTable({ factory, labelledBy, onTierChange }: Props) {
   const providers = useCatalog((s) => s.providers)
   const settings = useCatalog((s) => s.settings)
+  const levels = useLevels()
   const rows = useMemo(
     () =>
       stepModelPlan({
@@ -30,9 +32,10 @@ export function StepModelTable({ factory, labelledBy, onTierChange }: Props) {
         providerTierModels: settings.data?.providerTierModels,
         autoProviderId: firstReadyProvider(providers.data)?.id,
         defaultProviderId: settings.data?.defaultProviderId,
-        providers: providers.data
+        providers: providers.data,
+        levels
       }),
-    [factory, settings.data, providers.data]
+    [factory, settings.data, providers.data, levels]
   )
 
   if ((providers.state === 'loading' || providers.state === 'idle') && providers.data.length === 0) return <SkeletonBlock rows={3} label="Loading providers" />
@@ -52,7 +55,7 @@ export function StepModelTable({ factory, labelledBy, onTierChange }: Props) {
       </thead>
       <tbody>
         {rows.map((row) => {
-          const auto = row.kindTier ? `Auto (${KIND_META[row.kind].label}: ${tierOptionLabel(row.kindTier).toLowerCase()})` : 'Auto (kind mapping)'
+          const auto = row.kindTier ? `Auto (${KIND_META[row.kind].label}: ${tierOptionLabel(row.kindTier, levels).toLowerCase()})` : 'Auto (kind mapping)'
           return (
             <tr key={`${row.parent ?? ''}/${row.id}`}>
               <th scope="row" className="step-models__step">
@@ -68,12 +71,12 @@ export function StepModelTable({ factory, labelledBy, onTierChange }: Props) {
                     onChange={(e) => onTierChange(row.id, (e.target.value || undefined) as ModelTier | undefined)}
                   >
                     <option value="">{auto}</option>
-                    {MODEL_TIERS.map((tier) => (
-                      <option key={tier} value={tier}>{tierOptionLabel(tier)}</option>
+                    {levels.map((level) => (
+                      <option key={level.id} value={level.id}>{level.label}</option>
                     ))}
                   </Select>
                 ) : (
-                  <span className={row.tier ? '' : 'faint'}>{row.tier ? tierOptionLabel(row.tier) : 'Auto'}</span>
+                  <span className={row.tier ? '' : 'faint'}>{row.tier ? tierOptionLabel(row.tier, levels) : 'Auto'}</span>
                 )}
                 {row.tierReason ? <span className="faint step-models__note">{row.tierReason}</span> : null}
                 </div>

@@ -19,9 +19,60 @@ export const listedProviders = <T extends { added?: boolean }>(providers: readon
 /** Step kinds that call a model, and so can be mapped to a provider and model by a model strategy. */
 export const MODEL_STEP_KINDS = ['plan', 'generate', 'review', 'refine', 'test', 'document', 'custom'] as const satisfies readonly StepKind[]
 
-/** How hard a model step is, most capable first (ADR-0037). The tier mapping turns a tier into a provider and model. */
-export const MODEL_TIERS = ['strong', 'balanced', 'fast'] as const
-export type ModelTier = (typeof MODEL_TIERS)[number]
+/** The levels every install has, most capable first. Their ids never change; their names and descriptions can (ADR-0060). */
+export const BUILT_IN_TIERS = ['strong', 'balanced', 'fast'] as const
+export type BuiltInTier = (typeof BUILT_IN_TIERS)[number]
+/** The built-in levels (the old name, kept for the code that means exactly these three). */
+export const MODEL_TIERS = BUILT_IN_TIERS
+/**
+ * How hard a model step is (ADR-0037): a built-in id (`strong`, `balanced`, `fast`) or the id of a level the user made
+ * (`level-…`, local to this machine). The tier mapping turns a level into a provider and model.
+ */
+export type ModelTier = string
+/** Most levels in all (built-in included), and the longest name and description of one. */
+export const MAX_MODEL_LEVELS = 8
+export const MAX_LEVEL_LABEL_CHARS = 40
+export const MAX_LEVEL_DESCRIPTION_CHARS = 120
+/** Ids of the levels a user makes start with this; they are local to the machine and never leave it in an export. */
+export const LOCAL_LEVEL_PREFIX = 'level-'
+
+export const isBuiltInTier = (tier: string | undefined): tier is BuiltInTier => !!tier && (BUILT_IN_TIERS as readonly string[]).includes(tier)
+export const isLocalLevel = (tier: string | undefined): boolean => !!tier && tier.startsWith(LOCAL_LEVEL_PREFIX)
+
+/** A level as it is stored and shown. */
+export interface ModelLevel {
+  id: string
+  label: string
+  description?: string | undefined
+}
+
+/** What the built-in levels are called, and what they are for, until the user renames them. */
+export const BUILT_IN_LEVELS: Record<BuiltInTier, { label: string; description: string }> = {
+  strong: { label: 'Most capable', description: 'Plans, specs, hard reviews; loops escalate here' },
+  balanced: { label: 'Balanced', description: 'Code that follows a plan, tests, fixes' },
+  fast: { label: 'Fast and cheap', description: 'Docs, summaries, mechanical edits' }
+}
+
+/**
+ * Every level in order: the three built-in ones (with the name and description the user gave them, if any), then the ones
+ * the user made. `saved` is `settings.modelLevels`; an entry of it whose id is neither built-in nor a local level is ignored.
+ */
+export function modelLevels(saved?: readonly ModelLevel[]): ModelLevel[] {
+  const own = new Map((saved ?? []).map((l) => [l.id, l]))
+  const builtIn = BUILT_IN_TIERS.map((id): ModelLevel => {
+    const set = own.get(id)
+    const base = BUILT_IN_LEVELS[id]
+    return { id, label: set?.label.trim() || base.label, description: set?.description?.trim() || base.description }
+  })
+  const mine = (saved ?? []).filter((l) => isLocalLevel(l.id)).map((l): ModelLevel => ({ id: l.id, label: l.label, ...(l.description ? { description: l.description } : {}) }))
+  return [...builtIn, ...mine].slice(0, MAX_MODEL_LEVELS)
+}
+
+/** The name of a level (as written); an id nobody knows shows as it is. */
+export function levelLabel(tier: string, levels?: readonly ModelLevel[]): string {
+  return levels?.find((l) => l.id === tier)?.label ?? (isBuiltInTier(tier) ? BUILT_IN_LEVELS[tier].label : tier)
+}
+
 /** Longest `Step.tierReason`: one or two sentences, shown as plain text. */
 export const MAX_TIER_REASON_CHARS = 300
 /** Highest `escalateAfter` on a loop (a loop runs at most 10 passes). */

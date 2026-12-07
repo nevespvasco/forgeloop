@@ -55,4 +55,29 @@ describe('providerStatus', () => {
     const cli = provider({ kind: 'cli', command: '  ', requiresKey: false })
     expect(providerStatus(cli, [])).toEqual({ ready: false, label: 'No command set' })
   })
+
+  describe('after a connection test', () => {
+    const cli = provider({ id: 'claude-cli', kind: 'cli', command: 'claude', requiresKey: false })
+    const now = 1_000_000_000_000
+
+    it('says a CLI that passed the test is connected, replacing the login warning', () => {
+      const status = providerStatus(cli, [cliCheck('claude-cli', 'ok')], { 'claude-cli': { ok: true, at: now - 5 * 60_000, command: 'claude' } }, now)
+      expect(status).toEqual({ ready: true, label: 'Connected · tested 5m ago' })
+    })
+
+    it('says a CLI that failed the test failed it', () => {
+      const status = providerStatus(cli, [cliCheck('claude-cli', 'ok')], { 'claude-cli': { ok: false, at: now, command: 'claude' } }, now)
+      expect(status).toEqual({ ready: false, label: 'Test failed just now' })
+    })
+
+    it('ignores a result about a different command', () => {
+      const status = providerStatus(cli, [cliCheck('claude-cli', 'ok')], { 'claude-cli': { ok: true, at: now, command: '/old/claude' } }, now)
+      expect(status.label).toBe('Installed (login not checked)')
+    })
+
+    it('still says not installed when the command has vanished since the test', () => {
+      const status = providerStatus(cli, [cliCheck('claude-cli', 'warn')], { 'claude-cli': { ok: true, at: now, command: 'claude' } }, now)
+      expect(status).toEqual({ ready: false, label: 'Not installed' })
+    })
+  })
 })

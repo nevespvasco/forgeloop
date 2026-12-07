@@ -9,6 +9,7 @@ import { errorMessage } from '@/lib/errors'
 import { CI_BADGE, checkBadge, fixSummary, shortSha, sortChecks } from '@/lib/ci'
 import { navigate } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
+import { assertProvidersAvailable } from '@/lib/runGuard'
 import { toast } from '@/state/toasts'
 
 const REFRESH_MS = 15_000
@@ -21,6 +22,7 @@ async function startDescriptionRun(pr: PrRef): Promise<void> {
   const project = existing ? undefined : (await api.projects.list()).find((p) => p.archivedAt === undefined)
   if (!existing && !project) throw new Error('Add a project first: every factory belongs to one.')
   const factory = existing ?? (await api.factories.createFromTemplate('pr-description-sync', undefined, project?.id ?? ''))
+  assertProvidersAvailable(factory)
   const { runId } = await api.runs.start({
     factoryId: factory.id,
     input: 'Describe the pull request as it is now.',

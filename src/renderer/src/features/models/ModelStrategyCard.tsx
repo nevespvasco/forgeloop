@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { BUILT_IN_PRESETS } from '@shared/domain-helpers'
+import { BUILT_IN_PRESETS, modelLevels } from '@shared/domain-helpers'
 import type { Factory, SavedPreset } from '@shared/domain'
 import {
   deriveKindTiers,
@@ -18,6 +18,8 @@ import { Field, Select } from '@/components/Fields'
 import { InfoTip } from '@/components/InfoTip'
 import { Link } from '@/components/Link'
 import { applyPresetToFactory, tierOptionLabel } from '@/lib/modelStrategy'
+import { describeBlocker, runBlockers } from '@/lib/factoryFlow'
+import { Icon } from '@/components/Icon'
 import { prefKey, readPref } from '@/lib/storageKeys'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
@@ -66,9 +68,13 @@ export function ModelStrategyCard({ factory, update }: Props) {
   const matched = useMemo(() => matchingPreset(factory.steps, factory.modelPreset, saved), [factory.steps, factory.modelPreset, saved])
   const value = single ? 'single' : matched
   // What a run will use: the models of the saved preset the factory follows replace the factory's own rows.
-  const effective = useMemo(() => withPresetModels(factory, saved), [factory, saved])
+  const builtInModels = settings?.builtInPresetModels
+  const effective = useMemo(() => withPresetModels(factory, saved, builtInModels), [factory, saved, builtInModels])
   const presetNamesModels = effective !== factory
   const ownRows = !presetNamesModels && !!factory.tierModels && Object.keys(factory.tierModels).length > 0
+  // A provider this factory's runs would call that was deleted or switched off: said here, and the run waits for another one.
+  const blockers = useMemo(() => runBlockers(factory, providers, settings), [factory, providers, settings])
+  const levels = useMemo(() => modelLevels(settings?.modelLevels), [settings])
 
   const toggleAdvanced = (): void => {
     const next = !advanced
@@ -113,7 +119,7 @@ export function ModelStrategyCard({ factory, update }: Props) {
       ? 'The models come from this preset.'
       : ownRows
         ? undefined
-        : 'Each level uses the provider’s default model (Settings → Models).'
+        : 'Each level uses the factory’s or app’s provider, with its model for the level (Settings → Models).'
 
   return (
     <section className="card model-strategy" aria-labelledby="model-strategy-heading">
@@ -149,6 +155,14 @@ export function ModelStrategyCard({ factory, update }: Props) {
           text="A preset sets each step's tier (most capable, balanced or fast) and, when it names them, the model of each tier. Editing a step's tier by hand switches this to Custom. Choosing a preset again replaces those edits after you confirm. New steps start with the preset's tier for their kind. A factory follows its preset: change the preset in Settings and every factory on it changes."
         />
       </p>
+      {blockers.length > 0 ? (
+        <div className="callout callout--error" role="alert">
+          <Icon name="alert" size={16} />
+          <div className="callout__body">
+            {blockers.map((b) => describeBlocker(b, providers, levels)).join(' ')} Runs wait until then.
+          </div>
+        </div>
+      ) : null}
       {ownRows ? (
         <p className="faint" role="note">
           This factory has its own model for some levels (from a template or an import).{' '}

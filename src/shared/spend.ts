@@ -10,7 +10,7 @@
  * provider (Settings → Providers). A run is refused at start only when a limit it would draw on is already reached;
  * a limit one more run is likely to pass is a warning the user can run through.
  */
-import { formatUsd } from './domain-helpers'
+import { formatUsd, type ModelLevel } from './domain-helpers'
 import type { Budget, Factory, ModelChoice, ProviderConfig, ProviderTierModels, Run, RunDailyLimits, Settings, Step, StepRun } from './domain'
 import { isModelStepKind, loopEscalates, resolveStepModel, type ProviderLike } from './model-strategy'
 
@@ -326,6 +326,8 @@ export function plannedProviders(input: {
   factory: Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy'> & Partial<Pick<Factory, 'tierModels'>>
   override?: ModelChoice
   providerTierModels?: ProviderTierModels
+  /** The levels that exist; a step on a level that does not resolves as Auto, as in a run. */
+  levels?: readonly ModelLevel[]
   defaultProviderId?: string
   providers: readonly ProviderLike[]
 }): { providerIds: string[]; auto: boolean } {
@@ -334,7 +336,7 @@ export function plannedProviders(input: {
   const resolve = (step: Step, escalate: boolean): void => {
     const resolution = resolveStepModel({
       step, ...(escalate ? { escalate } : {}), override: input.override, factory: input.factory,
-      providerTierModels: input.providerTierModels, defaultProviderId: input.defaultProviderId, providers: input.providers
+      providerTierModels: input.providerTierModels, ...(input.levels ? { levels: input.levels } : {}), defaultProviderId: input.defaultProviderId, providers: input.providers
     })
     if (resolution.providerId) ids.add(resolution.providerId)
     else auto = true

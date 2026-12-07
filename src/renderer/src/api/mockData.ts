@@ -404,7 +404,8 @@ export function seedProviders(): ProviderView[] {
       id: 'claude-cli',
       name: 'Claude CLI',
       kind: 'cli',
-      enabled: false,
+      // On, so dev:ui shows more than one provider (a preset can mix them).
+      enabled: true,
       description: 'Uses the `claude` command already signed in on this machine',
       defaultModel: '',
       models: ['sonnet', 'opus'],

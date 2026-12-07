@@ -146,6 +146,51 @@ describe('presets that carry models (ADR-0059)', () => {
   })
 })
 
+describe('built-in presets that carry models, and levels the user made (ADR-0060)', () => {
+  it('uses the models of the built-in preset a factory follows and freezes them on the run', async () => {
+    const { api, finished, withModel } = await setup()
+    await api.settings.set({ builtInPresetModels: { balanced: { strong: { providerId: 'ollama', model: 'first-model' } } } })
+    const { factory } = await withModel((p) => `out(${p})`, [mk({ id: 'a', prompt: 'A {{input}}', tier: 'strong' })], { modelPreset: 'balanced' })
+    const one = await api.runs.start({ factoryId: factory.id, input: 'x' })
+    await finished(one.runId)
+    const run = (await api.runs.get(one.runId))!
+    expect(run.factory.tierModels?.strong?.model).toBe('first-model')
+    expect(run.stepRuns.find((s) => s.stepId === 'a')?.model).toBe('first-model')
+    // Editing the preset's models afterwards changes the next run only, and never the stored factory.
+    await api.settings.set({ builtInPresetModels: { balanced: { strong: { providerId: 'ollama', model: 'second-model' } } } })
+    const two = await api.runs.start({ factoryId: factory.id, input: 'x' })
+    await finished(two.runId)
+    expect((await api.runs.get(two.runId))!.factory.tierModels?.strong?.model).toBe('second-model')
+    expect((await api.runs.get(one.runId))!.factory.tierModels?.strong?.model).toBe('first-model')
+    expect((await api.factories.get(factory.id))?.tierModels?.strong).toBeUndefined()
+  })
+
+  it('runs a step on a level the user made with the provider and model its preset names', async () => {
+    const { api, finished, withModel } = await setup()
+    await api.settings.set({
+      modelLevels: [{ id: 'level-deep', label: 'Deep reasoning' }],
+      savedPresets: [{ id: 'preset_deep', name: 'Deep', kindTiers: { custom: 'level-deep' }, tierModels: { 'level-deep': { providerId: 'ollama', model: 'deep-model' } }, createdAt: 1 }]
+    })
+    const { factory } = await withModel((p) => `out(${p})`, [mk({ id: 'a', prompt: 'A {{input}}', tier: 'level-deep' })], { modelPreset: 'preset_deep' })
+    const { runId } = await api.runs.start({ factoryId: factory.id, input: 'x' })
+    await finished(runId)
+    const step = (await api.runs.get(runId))!.stepRuns.find((s) => s.stepId === 'a')!
+    expect(step.providerId).toBe('ollama')
+    expect(step.model).toBe('deep-model')
+    expect(step.modelSource?.tier).toBe('level-deep')
+  })
+
+  it('runs a step whose level was deleted as Automatic instead of failing', async () => {
+    const { api, finished, withModel } = await setup()
+    const { factory } = await withModel((p) => `out(${p})`, [mk({ id: 'a', prompt: 'A {{input}}', tier: 'level-gone' })])
+    const { runId } = await api.runs.start({ factoryId: factory.id, input: 'x' })
+    await finished(runId)
+    const run = (await api.runs.get(runId))!
+    expect(run.status).toBe('succeeded')
+    expect(run.stepRuns.find((s) => s.stepId === 'a')?.modelSource?.notes?.join(' ')).toContain('level-gone')
+  })
+})
+
 describe('resume, triggers and summaries', () => {
   it('resumes a failed run: reuses finished steps, records provenance, keeps the audit trail gap-free', async () => {
     const { api, finished, withModel, events } = await setup()
