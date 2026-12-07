@@ -36,6 +36,7 @@ export function QuestionsPanel({ runId, step }: Props) {
   const [busy, setBusy] = useState<Busy>()
   const [error, setError] = useState<string>()
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const otherRef = useRef<HTMLTextAreaElement>(null)
 
   const total = questions.length
   const question = questions[Math.min(index, Math.max(0, total - 1))]
@@ -52,6 +53,11 @@ export function QuestionsPanel({ runId, step }: Props) {
     headingRef.current?.focus()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, question?.id])
+
+  // Choosing "Other" moves focus into the box so the person can type at once (set by hand, not with `autoFocus`).
+  useEffect(() => {
+    if (writing) otherRef.current?.focus()
+  }, [writing, question?.id])
 
   if (!question) return null
 
@@ -215,8 +221,8 @@ export function QuestionsPanel({ runId, step }: Props) {
           <div className="questions__other">
             <textarea
               className="input"
+              ref={otherRef}
               rows={3}
-              autoFocus
               maxLength={MAX_OTHER_CHARS}
               aria-label="Your own answer"
               placeholder="Write the answer you think is best"
