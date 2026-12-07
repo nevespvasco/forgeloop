@@ -1,4 +1,6 @@
-import type { CommandAccess, Usage } from '@shared/domain'
+import type { AgentPlanEntry, AgentToolCall, CommandAccess, Usage } from '@shared/domain'
+import type { McpServerSpec } from '../mcp/host'
+import type { ToolKind } from '../policy/decide'
 
 /** A tool call a CLI provider wants permission for. Everything in it comes from the model, so it is untrusted. */
 export interface PermissionAsk {
@@ -6,10 +8,26 @@ export interface PermissionAsk {
   tool: string
   /** One readable line: the shell command for `Bash`, a short summary of the input for other tools. Capped. */
   text: string
+  /** What the agent says the call does (ACP). Unset for the Claude CLI, whose tool names the app maps itself. */
+  toolKind?: ToolKind
 }
 
 /** The user's answer. A refusal goes back to the tool as an ordinary denial; the step carries on. */
 export type PermissionAnswer = { allow: true } | { allow: false; reason?: string }
+
+/** What the app offers an ACP agent that asks to use files and terminals through it (ADR-0054). */
+export interface AgentWorkspace {
+  readFile(path: string, opts: { line?: number | null; limit?: number | null }): Promise<string>
+  writeFile(path: string, content: string): Promise<void>
+  /** Present only when the policy runs terminals in the app. */
+  terminals?: {
+    create(request: { command: string; args?: string[]; cwd?: string | null; outputByteLimit?: number | null }): Promise<string>
+    output(id: string): { output: string; truncated: boolean; exitStatus?: { exitCode: number | null; signal: string | null } }
+    waitForExit(id: string): Promise<{ exitCode: number | null; signal: string | null }>
+    kill(id: string): void
+    release(id: string): void
+  }
+}
 
 export interface GenerateRequest {
   system?: string
@@ -30,10 +48,39 @@ export interface GenerateRequest {
   commandAccess?: CommandAccess
   /** Asked for each tool call the CLI needs a person's answer for. Without it such calls are refused, as before. */
   onPermission?: (ask: PermissionAsk) => Promise<PermissionAnswer>
+  /** ACP only: files and terminals through the app. Without it the client declares neither and the agent uses its own. */
+  workspace?: AgentWorkspace
+  /** ACP only: MCP servers the agent may start, Forgeloop's own among them (ADR-0056). */
+  mcpServers?: McpServerSpec[]
+  /** ACP only: images that go with the prompt when the agent takes them (the previous device step's screenshots). */
+  images?: { mimeType: string; data: string }[]
+  /** ACP only: the agent asks the person for a value. `undefined` declines. Without it the client does not offer elicitation. */
+  onElicit?: (ask: { message: string; field: string }) => Promise<string | undefined>
+  /** ACP only: a session that outlives this call, and what the step wants set on it (ADR-0055). */
+  session?: {
+    /** Calls with the same key share one agent session; the engine closes them when the run ends. */
+    key?: string
+    /** The agent's own id of an earlier session to continue, when it can (a resumed run). */
+    resume?: string
+    config?: { model?: string; thoughtLevel?: 'fast' | 'balanced' | 'strong'; mode?: string }
+  }
   signal: AbortSignal
 }
 
-export type Chunk = { type: 'text'; text: string } | { type: 'usage'; usage: Partial<Usage> }
+export type Chunk =
+  | { type: 'text'; text: string }
+  /** Usage to add to what was already reported. `costUsd` is the provider's own figure and beats the price table. */
+  | { type: 'usage'; usage: Partial<Usage> }
+  /** The agent's reasoning (ACP): audit trail only, never part of the answer. */
+  | { type: 'thought'; text: string }
+  /** How the agent's session started, and anything the app could not set on it (ACP). Once per call. */
+  | { type: 'session'; sessionId: string; how: 'new' | 'resume' | 'load'; notes: string[] }
+  /** The agent's plan, whole, each time it changes (ACP). */
+  | { type: 'plan'; entries: AgentPlanEntry[] }
+  /** How full the agent's context window is (ACP). */
+  | { type: 'context'; used: number; size: number }
+  /** An agent's tool call or an update to one (ACP). */
+  | { type: 'tool'; call: AgentToolCall }
 
 /** A model backend. Implementations stream text and may report usage (possibly estimated). */
 export interface ModelProvider {
@@ -42,4 +89,6 @@ export interface ModelProvider {
   generate(request: GenerateRequest): AsyncIterable<Chunk>
   /** Asks the configured endpoint which models it offers. Optional: CLI providers have no endpoint to ask. */
   listModels?(signal: AbortSignal): Promise<string[]>
+  /** Closes sessions kept open for a run (ACP). `prefix` is `<runId>:`. */
+  closeSessions?(prefix: string): Promise<void>
 }

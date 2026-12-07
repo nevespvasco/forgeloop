@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { isProviderAdded } from '@shared/domain-helpers'
+import { isProviderAdded, isCommandProvider } from '@shared/domain-helpers'
 import type { ProposeSetupRequest, SetupProposal } from '@shared/api'
 import type { Factory, ModelStrategy, Step } from '@shared/domain'
 import { applyPresetTiers, presetKindTiers, presetName } from '@shared/model-presets'
@@ -77,7 +77,7 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', onClose, on
   const provider = providers.find((p) => p.id === providerId)
   const model = choice.model ?? (choice.providerId ? undefined : factory.model) ?? provider?.defaultModel
   // A local or compatible provider ships with no model: asking it would only fail, so ask for one first.
-  const needsModel = !!provider && provider.kind !== 'cli' && !model
+  const needsModel = !!provider && !isCommandProvider(provider) && !model
   const usable = providers.filter((p) => p.enabled && isProviderAdded(p))
 
   const run = async (text: string): Promise<void> => {

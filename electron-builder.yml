@@ -14,6 +14,8 @@ asar: true
 # The approval script is run by the Claude CLI as a separate process, which cannot read inside the archive (ADR-0034).
 asarUnpack:
   - out/main/approval-bridge.mjs
+  - out/main/forgeloop-mcp.mjs
+  - out/main/forgeloop-acp.mjs
 # The UI is English-only, so the other Chromium locale packs (~7 MB) are dead weight.
 electronLanguages:
   - en-US

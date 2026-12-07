@@ -45,6 +45,18 @@ function approvalBridgeLauncher(): { execPath: string; script: string } {
   return { execPath: process.execPath, script }
 }
 
+/** The script an ACP agent starts to reach the app's tools (ADR-0056), unpacked from the archive like the approval script. */
+function forgeloopMcpLauncher(): { execPath: string; script: string } {
+  const script = join(import.meta.dirname, 'forgeloop-mcp.mjs').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1')
+  return { execPath: process.execPath, script }
+}
+
+/** The relay an editor starts to use Forgeloop as an ACP agent (ADR-0057), unpacked from the archive like the others. */
+function acpRelayLauncher(): { execPath: string; script: string } {
+  const script = join(import.meta.dirname, 'forgeloop-acp.mjs').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1')
+  return { execPath: process.execPath, script }
+}
+
 function focusedWindow(): BrowserWindow | undefined {
   return BrowserWindow.getFocusedWindow() ?? mainWindow ?? undefined
 }
@@ -61,6 +73,8 @@ function createHost(): Host {
     backgroundStartDelayMs: 2000,
     platform: process.platform,
     approvalBridge: approvalBridgeLauncher(),
+    forgeloopMcp: forgeloopMcpLauncher(),
+    acpRelay: acpRelayLauncher(),
     updater: createHostUpdater(),
     publishUpdateStatus(status) {
       for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(IPC.update, status)
