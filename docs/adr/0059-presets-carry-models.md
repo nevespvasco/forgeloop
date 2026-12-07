@@ -1,4 +1,4 @@
-# ADR-0053: A preset carries the models too; a factory picks one and follows it
+# ADR-0059: A preset carries the models too; a factory picks one and follows it
 
 * Status: Accepted
 * Date: 2026-12-07

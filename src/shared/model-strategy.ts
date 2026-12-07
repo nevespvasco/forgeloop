@@ -15,7 +15,7 @@
  * that points at a provider that no longer exists or is disabled is skipped (with a note), so a stale entry never breaks a
  * run; an explicit step or run override that does so still fails the step, as before.
  */
-import { MODEL_STEP_KINDS, MODEL_TIERS, type ModelTier } from './domain-helpers'
+import { MODEL_STEP_KINDS, MODEL_TIERS, type ModelTier, isCommandProvider } from './domain-helpers'
 import { PRESET_TIERS } from './model-presets'
 import type { Factory, ModelChoice, ModelLayer, ModelSourceInfo, ModelStepKind, ProviderConfig, ProviderTierModels, StepKind, TierModels } from './domain'
 
@@ -285,7 +285,7 @@ export interface RecommendedTierPreset {
 }
 
 /** A provider the user could actually run: in the list, enabled and, for keyed APIs, with a key stored (when known). */
-export const isReadyProvider = (p: ProviderLike): boolean => p.added !== false && p.enabled && !(p.kind !== 'cli' && p.requiresKey !== false && p.hasSecret === false)
+export const isReadyProvider = (p: ProviderLike): boolean => p.added !== false && p.enabled && !(!isCommandProvider(p) && p.requiresKey !== false && p.hasSecret === false)
 
 /**
  * The recommended mapping: for every step kind the ready provider with the best-fitting model for its tier. Ties go to the app
@@ -294,7 +294,7 @@ export const isReadyProvider = (p: ProviderLike): boolean => p.added !== false &
  */
 function bestForTier(providers: readonly ProviderLike[], preferredProviderId: string | undefined): (tier: ModelTier) => { provider: ProviderLike; choice: ModelChoice } | undefined {
   const candidates = providers.filter(isReadyProvider)
-  const rank = (p: ProviderLike): number => (p.id === preferredProviderId ? 0 : p.kind === 'cli' ? 1 : 2)
+  const rank = (p: ProviderLike): number => (p.id === preferredProviderId ? 0 : isCommandProvider(p) ? 1 : 2)
   return (tier) => {
     const best = candidates
       .map((provider) => ({ provider, fit: tierFit(provider, tier) }))

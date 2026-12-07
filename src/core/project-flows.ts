@@ -31,6 +31,7 @@ export function stableFlowJson(factory: Factory): string {
     context: { ...factory.context, projectPath: undefined },
     commandAccess: undefined,
     unattendedCommandAccess: undefined,
+    autonomy: undefined,
     // A saved preset lives in this machine's Settings (ADR-0051); only the built-in ones are committed.
     modelPreset: isBuiltInPreset(factory.modelPreset) ? factory.modelPreset : undefined,
     pinned: false,

@@ -59,5 +59,11 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0049](0049-the-claude-cli-gets-skills-only-through-the-app.md) | The Claude CLI gets skills only through the app; the planner asks for open questions only when there are some | Accepted |
 | [0050](0050-step-kind-colours-and-animated-open-close.md) | Step kinds get their own colours; things that open and close slide | Accepted |
 | [0051](0051-model-presets-and-provider-tier-tables.md) | Model presets and one tier table per provider; the per-kind mapping is gone | Accepted |
-| [0052](0052-narrower-limits-never-above-wider-ones.md) | A narrower limit is never above a wider one, and a run stops at a daily limit | Accepted |
-| [0053](0053-presets-carry-models.md) | A preset carries the models too; a factory picks one and follows it | Accepted |
+| [0052](0052-autonomy-policies.md) | Autonomy policies: one configurable policy replaces the fixed approval rules; supervised stays the default | Accepted |
+| [0053](0053-acp-client-provider.md) | ACP agents as a provider: the app is the client, one approval engine, cost read live | Accepted |
+| [0054](0054-agent-files-and-terminals-through-the-app.md) | An agent's files and terminals go through the app, with a staging layer | Accepted |
+| [0055](0055-agent-sessions-across-steps.md) | Agent sessions across steps, configuration options and resume | Accepted |
+| [0056](0056-forgeloop-tools-plans-and-questions-for-acp-agents.md) | Forgeloop's tools, plans, questions and screenshots for ACP agents | Accepted |
+| [0057](0057-forgeloop-as-an-acp-agent.md) | Forgeloop as an ACP agent: editors run a project's factories through a private relay | Accepted |
+| [0058](0058-narrower-limits-never-above-wider-ones.md) | A narrower limit is never above a wider one, and a run stops at a daily limit | Accepted |
+| [0059](0059-presets-carry-models.md) | A preset carries the models too; a factory picks one and follows it | Accepted |

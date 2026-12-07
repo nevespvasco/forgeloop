@@ -3,7 +3,7 @@
 * Status: Accepted
 * Date: 2026-12-06
 * Supersedes: the per-kind mapping and the resolver order of [ADR-0025](0025-model-strategy-per-step-kind.md)
-* Amended by: [ADR-0053](0053-presets-carry-models.md) (a saved preset also carries the models)
+* Amended by: [ADR-0059](0059-presets-carry-models.md) (a saved preset also carries the models)
 * Amends: [ADR-0037](0037-step-difficulty-tiers-and-loop-escalation.md), [ADR-0042](0042-defaults-for-new-factories.md), [ADR-0045](0045-editable-templates-and-the-two-creation-flows.md)
 
 ## Context

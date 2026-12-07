@@ -1,4 +1,4 @@
-# ADR-0052: A narrower limit is never above a wider one, and a run stops at a daily limit
+# ADR-0058: A narrower limit is never above a wider one, and a run stops at a daily limit
 
 * Status: Accepted
 * Date: 2026-12-07

@@ -224,7 +224,7 @@ describe('daily limits in the app services', () => {
   })
 })
 
-describe('limits inside wider limits (ADR-0052)', () => {
+describe('limits inside wider limits (ADR-0058)', () => {
   const ceilings = globalCeilings({ dailyBudgetUsd: 5, dailyMaxTokens: 10_000 })
 
   it('refuses a narrower limit above the daily limit for all providers, and notes one saved before it was lowered', () => {

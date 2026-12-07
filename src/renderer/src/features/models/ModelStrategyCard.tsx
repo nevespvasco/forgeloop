@@ -53,7 +53,7 @@ export function describePresetChanges(changes: readonly PresetChange[], name: st
 /**
  * Task tab: pick a preset (or one model for every step). A preset holds the tier of each kind of step and the model of each
  * tier; it is made and edited in Settings → Models, or here with "Customize…", which saves a new preset and switches to it.
- * Behind "What each step will use" the plan of models is read-only (ADR-0053).
+ * Behind "What each step will use" the plan of models is read-only (ADR-0059).
  */
 export function ModelStrategyCard({ factory, update }: Props) {
   const providers = useCatalog((s) => s.providers.data)

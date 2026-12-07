@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { DoctorCheck, ProviderConfig, Settings } from '@shared/domain'
+import { isCommandProvider } from '@shared/domain-helpers'
 import { findExecutable } from './providers/executable'
 import type { Cipher } from './store/secrets'
 
@@ -56,15 +57,15 @@ export async function runDoctor(deps: DoctorDeps): Promise<DoctorCheck[]> {
   const cliChecks: DoctorCheck[] = []
   for (const provider of providers) {
     if (!provider.enabled) continue
-    if (provider.kind === 'cli') {
+    if (isCommandProvider(provider)) {
       const found = provider.command ? find(provider.command) : null
       if (found) usable.push(provider)
       cliChecks.push(
         found
-          ? { id: `cli:${provider.id}`, label: `${provider.name} (CLI)`, status: 'ok', detail: `Found at ${found}.` }
+          ? { id: `cli:${provider.id}`, label: `${provider.name} (${provider.kind === 'acp' ? 'ACP agent' : 'CLI'})`, status: 'ok', detail: `Found at ${found}.` }
           : {
               id: `cli:${provider.id}`,
-              label: `${provider.name} (CLI)`,
+              label: `${provider.name} (${provider.kind === 'acp' ? 'ACP agent' : 'CLI'})`,
               status: 'warn',
               detail: `The command "${provider.command ?? ''}" was not found on PATH or in the usual install folders.`,
               fix: `Install it and log in once in a terminal, set its absolute path in Settings → Providers → ${provider.name}, or disable this provider.`

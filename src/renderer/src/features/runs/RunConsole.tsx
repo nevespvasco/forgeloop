@@ -65,7 +65,7 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
   const usage = totalUsage(run)
   const models = modelLabelsUsed(run)
   const trigger = triggerBadge(run.trigger)
-  // The factory budget, lowered by the daily limit for all providers the run froze at start (ADR-0052).
+  // The factory budget, lowered by the daily limit for all providers the run froze at start (ADR-0058).
   const budget = budgetProgress(effectiveRunBudget(run.factory.budget, run.dailyLimits), usage)
   const budgetFailed = isBudgetExceeded(run)
   // Re-run and Resume replay the factory as it was when this run started. Say so when it has been edited since.

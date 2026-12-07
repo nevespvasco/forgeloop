@@ -80,7 +80,7 @@ export interface EngineDeps {
   /** Settings → model strategy, frozen on each new run. */
   /** Settings → tier mapping, frozen on each new run. */
   appProviderTierModels(): ProviderTierModels | undefined
-  /** The daily limits as they are now, frozen on every run (ADR-0052). Optional so older seeding code keeps working. */
+  /** The daily limits as they are now, frozen on every run (ADR-0058). Optional so older seeding code keeps working. */
   appDailyLimits?(): RunDailyLimits | undefined
   /** Price per million tokens for a provider/model, if the provider has pricing. */
   price(id: string | undefined, model: string | undefined): Price | undefined

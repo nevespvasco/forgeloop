@@ -353,7 +353,7 @@ export function plannedProviders(input: {
   return { providerIds: [...ids], auto }
 }
 
-/* ------------------------- limits inside wider limits (ADR-0052) ------------------------- */
+/* ------------------------- limits inside wider limits (ADR-0058) ------------------------- */
 
 /**
  * A narrower limit can never be looser than the wider one it sits in: a provider's daily limit and a factory's run budget
