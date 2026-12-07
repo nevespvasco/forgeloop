@@ -611,7 +611,7 @@ folder, file settings and workspace live; it stores none of them. A factory neve
 `factories.duplicate`), and `factories.save` refuses one without a project. `createAppServices` reads factories through `resolveFactory` (`shared/project-helpers.ts`) and stores
 them through `toStoredFactory`, so the engine, scheduler and CI service only ever see a complete factory. The task a run
 is given is `factory.task`; `planner.proposeSetup` suggests a name, model strategy, steps (tier, skills, remember and a condition on an earlier step each) and skill
-names from it, and the renderer applies only what the user ticks.
+names from it, and the renderer applies only what the user ticks. A proposed `plan` step gets `askQuestions` from code (ADR-0061); the model's text never sets it.
 
 Archiving and cleaning up ([ADR-0044](adr/0044-archiving-and-cleaning-up.md)): a project, a factory and a run can carry
 `archivedAt`. `runs.list` hides archived runs unless `archived` says otherwise, and a run summary keeps the `projectId` of
