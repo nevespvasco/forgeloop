@@ -5,6 +5,60 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-07
+
+### Added
+- **Questions with suggested answers.** A model step can now ask you instead of guessing. The questions appear one at a time,
+  each with suggested answers (the model's pick is marked) and **Other** for your own words; the next question follows as soon
+  as you choose, and after the last one the answers go straight back to the model, which asks more or settles. Interview
+  (grill) templates use it, so they work like a real interview. Any model step gets a **Questions** row: never ask, or may ask
+  me, and for a scheduled or CI run with nobody there, use its suggestions (the default, recorded in the history) or wait for
+  you. Plan steps proposed by the AI come with it switched on. Your answers are written by the app from the stored questions,
+  and the autonomy policy never answers for you
+  ([ADR-0061](docs/adr/0061-questions-with-suggested-answers.md)).
+- **Model presets and levels.** A preset (Economy, Balanced, Quality, or one you save) sets each step's level and each
+  provider has its own table of models per level. Presets can mix providers, the built-in presets have editable models, and
+  you can rename the three built-in levels or add up to eight of your own. A narrower limit is never allowed above a wider
+  one. Deleting a provider lists what uses it and clears only the defaults; places that still name it show it as deleted and
+  an attended run does not start until you pick another provider
+  ([ADR-0051](docs/adr/0051-model-presets-and-provider-tier-tables.md),
+  [ADR-0058](docs/adr/0058-narrower-limits-never-above-wider-ones.md),
+  [ADR-0059](docs/adr/0059-presets-carry-models.md),
+  [ADR-0060](docs/adr/0060-model-levels-and-built-in-preset-models.md)).
+- **Agents that speak the Agent Client Protocol.** Add any such agent as a provider. Permissions go through one autonomy
+  policy (supervised stays the default and is machine-local, never exported); files and terminals an agent asks for go
+  through the app, with credential files refused and writes staged for you to apply; steps can share one agent session; and
+  the step shows the agent's tool calls, reasoning, live cost and context use. Agents also get Forgeloop's own tools
+  (plans, questions, memory, skills), and Forgeloop itself can be used as an ACP agent from an editor (off by default)
+  ([ADR-0052](docs/adr/0052-autonomy-policies.md),
+  [ADR-0053](docs/adr/0053-acp-client-provider.md),
+  [ADR-0054](docs/adr/0054-agent-files-and-terminals-through-the-app.md),
+  [ADR-0055](docs/adr/0055-agent-sessions-across-steps.md),
+  [ADR-0056](docs/adr/0056-forgeloop-tools-plans-and-questions-for-acp-agents.md),
+  [ADR-0057](docs/adr/0057-forgeloop-as-an-acp-agent.md)).
+- **Setting up a factory is a guided flow.** Every factory belongs to a project, chosen when it is created, and a setup wizard
+  with recent project folders gets a first one going. The factory's setup sections are tabs you can follow in order or jump
+  between, new factories start from defaults you can save from a factory or in Settings, steps can be dragged to reorder
+  and added from the Flow view, and the project picker copes with many projects
+  ([ADR-0046](docs/adr/0046-every-factory-belongs-to-a-project.md)).
+- **Settings.** A providers overview with grouped cards, the models a provider offers detected from its own endpoint, and
+  the result of the last connection test remembered per provider.
+
+### Changed
+- The model per step kind is gone: a preset's levels and each provider's table decide which model a step uses
+  ([ADR-0051](docs/adr/0051-model-presets-and-provider-tier-tables.md)).
+- Step kinds have their own colours, and sections open and close with an animation
+  ([ADR-0050](docs/adr/0050-step-kind-colours-and-animated-open-close.md)).
+- Data written by versions from before the rename to Forgeloop is no longer read: the old `AI Factory` data folder, the
+  `ai-factory.*` settings keys, old export tags and factories that had no project
+  ([ADR-0048](docs/adr/0048-no-compatibility-with-pre-release-data.md)).
+
+### Fixed
+- A wide code preview (for example a diff with a long line) no longer pushes its step past the edge of the window; it scrolls
+  inside itself.
+- The check that rejects a step condition with a nested repetition (which could run for a very long time) no longer backtracks
+  on long input.
+
 ## [0.9.0] - 2026-12-04
 
 ### Added
