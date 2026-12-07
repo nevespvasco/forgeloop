@@ -10,7 +10,7 @@ interface LimitProps {
   placeholder: string
   prefix?: string
   onCommit(value: number | undefined): void
-  /** A wider limit this one sits in (ADR-0052): a higher value is refused, and a saved one above it shows what applies. */
+  /** A wider limit this one sits in (ADR-0058): a higher value is refused, and a saved one above it shows what applies. */
   ceilings?: LimitCeilings
 }
 

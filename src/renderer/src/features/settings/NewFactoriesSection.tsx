@@ -43,7 +43,7 @@ export function NewFactoriesSection() {
   const remember = (section: DefaultsSection, from: Parameters<typeof withSection>[2]): void => void save(withSection(defaults, section, from))
 
   const workspace: WorkspaceConfig = defaults.workspace ?? { mode: 'folder' }
-  // A run budget cannot be looser than the daily limits for all providers (ADR-0052).
+  // A run budget cannot be looser than the daily limits for all providers (ADR-0058).
   const ceilings = globalCeilings(settings)
   const context = { exclude: defaults.context?.exclude ?? [], maxBytes: defaults.context?.maxBytes ?? 60_000, includeTree: defaults.context?.includeTree ?? true }
 

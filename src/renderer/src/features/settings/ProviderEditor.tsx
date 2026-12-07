@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ProviderConfig, ProviderTestResult, ProviderView } from '@shared/domain'
-import { isClaudeCli, newCommandAccess } from '@shared/domain-helpers'
+import { isClaudeCli, isCommandProvider, newCommandAccess } from '@shared/domain-helpers'
 import { globalCeilings, providerLimit, type SpendLine } from '@shared/spend'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
@@ -286,7 +286,7 @@ function TestSection({ config, models, ensureSaved, unsaved }: { config: Provide
 
   return (
     <section className="provider-section" aria-labelledby="test-heading">
-      <SectionHeading id="test-heading" className="provider-section__title" topic="the connection test" tip={`Sends a tiny prompt with the saved settings${config.kind === 'cli' ? ' after probing the command' : ''}.`}>Test connection</SectionHeading>
+      <SectionHeading id="test-heading" className="provider-section__title" topic="the connection test" tip={`Sends a tiny prompt with the saved settings${isCommandProvider(config) ? ' after probing the command' : ''}.`}>Test connection</SectionHeading>
       <div className="row">
         <div className="provider-section__model">
           <Combobox value={model} onChange={setModel} options={models.options} loading={models.loading} placeholder="Model (optional)" aria-label="Model to test" />
@@ -319,7 +319,7 @@ function DailyLimitsSection({ draft, isNew, onChange }: { draft: ProviderConfig;
   const today = useAsync(() => (isNew ? Promise.resolve(undefined) : api.spend.today()), [finished, isNew, draft.id])
   const used = today.data?.providers.find((p) => p.providerId === draft.id)
   const line: SpendLine = { ...(used ?? { costUsd: 0, tokens: 0, unpricedTokens: 0, runs: 0 }), scope: 'provider', providerId: draft.id, name: draft.name, limit: providerLimit(draft) }
-  // A provider's own limit cannot be looser than the one for all providers (ADR-0052).
+  // A provider's own limit cannot be looser than the one for all providers (ADR-0058).
   const settings = useCatalog((st) => st.settings.data)
   const ceilings = globalCeilings(settings)
   return (
@@ -357,7 +357,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
   const [editArgsText, setEditArgsText] = useState((draft.editArgs ?? []).join('\n'))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string>()
-  const [tab, setTab] = useState<ProviderTab>(draft.kind === 'cli' ? 'command' : 'connection')
+  const [tab, setTab] = useState<ProviderTab>(isCommandProvider(draft) ? 'command' : 'connection')
 
   // `draft.pricing` is whatever the (validated) table currently says; an empty table means "unpriced".
   const effective: ProviderConfig = { ...draft, pricing: priced.pricing }
@@ -369,14 +369,15 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
     onDirtyChange?.(dirty)
     return () => onDirtyChange?.(false)
   }, [dirty, onDirtyChange])
-  const isCli = draft.kind === 'cli'
+  const isCli = isCommandProvider(draft)
+  const isAcp = draft.kind === 'acp'
   const view = provider as ProviderView
   const discovered = useModelOptions(isNew ? undefined : view, !isNew)
   const priceProblems = priced.valid ? 0 : Math.max(1, Object.keys(priced.errors).length)
   const tabs: readonly TabItem<ProviderTab>[] = isCli
     ? [
         { id: 'command', label: 'Command' },
-        ...(isClaudeCli(draft) ? [{ id: 'access' as const, label: 'Command access' }] : []),
+        ...(isClaudeCli(draft) || isAcp ? [{ id: 'access' as const, label: 'Command access' }] : []),
         { id: 'cost', label: 'Cost & limits', badge: priceProblems || undefined }
       ]
     : [
@@ -444,7 +445,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
         <Icon name={isCli ? 'terminal' : 'cloud'} size={20} />
         <div>
           <h2 className="provider-editor__title">{draft.name || 'Untitled provider'}</h2>
-          <p className="muted">{draft.kind === 'anthropic-api' ? 'Anthropic API' : draft.kind === 'openai-compatible' ? 'OpenAI-compatible API' : 'CLI tool'}{draft.builtin ? ' · built in' : ''}</p>
+          <p className="muted">{draft.kind === 'anthropic-api' ? 'Anthropic API' : draft.kind === 'openai-compatible' ? 'OpenAI-compatible API' : isAcp ? 'ACP agent' : 'CLI tool'}{draft.builtin ? ' · built in' : ''}</p>
         </div>
         <span className="spacer" />
         {!isNew ? (
@@ -484,11 +485,11 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
             {isCli ? (
               <>
                 <Field label="Command" hint="Executable name on your PATH, or an absolute path.">
-                  {(id) => <input id={id} className="input input--mono" value={draft.command ?? ''} placeholder="claude" spellCheck={false} onChange={(e) => set({ command: e.target.value })} />}
+                  {(id) => <input id={id} className="input input--mono" value={draft.command ?? ''} placeholder={isAcp ? 'claude-agent-acp' : 'claude'} spellCheck={false} onChange={(e) => set({ command: e.target.value })} />}
                 </Field>
                 <Field
                   label="Arguments (one per line)"
-                  hint="Use {model} where the chosen model goes."
+                  hint={isAcp ? 'Only if the agent needs them to speak ACP over stdio, for example --acp.' : 'Use {model} where the chosen model goes.'}
                   info="Leave {model} out and use the model flag below instead if the tool prefers that."
                 >
                   {(id) => (
@@ -506,6 +507,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
                     />
                   )}
                 </Field>
+                {!isAcp ? (
                 <Field
                   label="Arguments that allow editing (one per line)"
                   hint="Added only to runs you start yourself in a factory with a project folder. Leave empty to keep the tool read-only: it then proposes files you apply."
@@ -526,6 +528,8 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
                     />
                   )}
                 </Field>
+                ) : null}
+                {!isAcp ? (
                 <div className="form-row">
                   <Field label="Model flag" hint="e.g. --model. Omitted when no model is chosen.">
                     {(id) => <input id={id} className="input input--mono" value={draft.modelFlag ?? ''} placeholder="--model" spellCheck={false} onChange={(e) => set({ modelFlag: e.target.value || undefined })} />}
@@ -541,6 +545,11 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
                     {(id) => <NumberField id={id} min={0} max={86_400} step={30} value={draft.timeoutSec} onCommit={(timeoutSec) => set({ timeoutSec })} />}
                   </Field>
                 </div>
+                ) : (
+                  <Field label="Timeout (seconds)" hint="0 means no timeout. Time spent waiting for your answer to a permission request does not count.">
+                    {(id) => <NumberField id={id} min={0} max={86_400} step={30} value={draft.timeoutSec} onCommit={(timeoutSec) => set({ timeoutSec })} />}
+                  </Field>
+                )}
               </>
             ) : null}
 
@@ -592,7 +601,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
               <span className="field__label">Command access</span>
               <InfoTip
                 topic="command access"
-                text={`The default for factories that do not choose their own (a factory can change it under Safety and budget on its Safety and budget tab). Lets the tool run shell commands such as your tests, and pauses for your answer on the ask-first list.${draft.editArgs?.length ? '' : ' It needs the arguments that allow editing on the Command tab: without them the tool stays read-only.'}`}
+                text={`The default for factories that do not choose their own (a factory can change it under Safety and budget on its Safety and budget tab). Lets the tool run shell commands such as your tests, and pauses for your answer on the ask-first list.${isAcp || draft.editArgs?.length ? '' : ' It needs the arguments that allow editing on the Command tab: without them the tool stays read-only.'}`}
               />
             </div>
             <CommandAccessEditor value={draft.commandAccess ?? newCommandAccess()} onChange={(commandAccess) => set({ commandAccess })} />

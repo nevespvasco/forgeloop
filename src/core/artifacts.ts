@@ -1,8 +1,8 @@
 import { lstat, mkdir, realpath, writeFile } from 'node:fs/promises'
 import { dirname, join, sep } from 'node:path'
-import type { Artifact } from '@shared/domain'
+import type { Artifact, StepRun } from '@shared/domain'
 import { extractArtifacts } from '@shared/artifacts'
-import { isSafeRelativePath } from '@shared/paths'
+import { isSafeRelativePath, languageFromPath } from '@shared/paths'
 import { AppError } from './errors'
 
 const MAX_ARTIFACT_BYTES = 2 * 1024 * 1024
@@ -62,4 +62,24 @@ export async function writeArtifact(
   const created = !existing
   await writeFile(target, artifact.content, 'utf8')
   return { file: artifact.file, created, bytes }
+}
+
+/**
+ * Everything a step proposes: files in its answer, and files an ACP agent staged through the app (ADR-0054). Both are
+ * re-derived from what the run stored, never from what the UI sends back. A staged file wins over an answer file of the same name.
+ */
+export async function proposedArtifacts(runId: string, path: string, step: Pick<StepRun, 'output' | 'staged'> | undefined, projectPath: string | undefined): Promise<Artifact[]> {
+  const fromAnswer = await artifactsFromOutput(runId, path, step?.output ?? '', projectPath)
+  const staged = step?.staged ?? []
+  if (staged.length === 0) return fromAnswer
+  const names = new Set(staged.map((f) => f.file))
+  const fromAgent = await Promise.all(
+    staged
+      .filter((f) => isSafeRelativePath(f.file))
+      .map(async (f): Promise<Artifact> => {
+        const exists = projectPath ? await lstat(join(projectPath, ...f.file.split('/'))).then(() => true, () => false) : undefined
+        return { runId, path, file: f.file, language: languageFromPath(f.file), content: f.content, ...(exists === undefined ? {} : { exists }) }
+      })
+  )
+  return [...fromAnswer.filter((a) => !names.has(a.file)), ...fromAgent]
 }

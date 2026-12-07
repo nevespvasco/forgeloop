@@ -157,7 +157,7 @@ describe('new factories and exports', () => {
     expect(SettingsSchema.parse({ providerTierModels: { 'bad id!': { strong: 'x' } } }).providerTierModels).toBeUndefined()
   })
 
-  describe('models carried by a saved preset (ADR-0053)', () => {
+  describe('models carried by a saved preset (ADR-0059)', () => {
     const careful: SavedPreset = { id: 'preset_c', name: 'Careful', kindTiers: {}, tierModels: { strong: { providerId: 'cli', model: 'opus' } }, createdAt: 1 }
     const plain: SavedPreset = { id: 'preset_p', name: 'Plain', kindTiers: {}, createdAt: 1 }
     const base = FactorySchema.parse({ id: 'f', name: 'F', createdAt: 1, updatedAt: 1, tierModels: { fast: { model: 'own' } } })

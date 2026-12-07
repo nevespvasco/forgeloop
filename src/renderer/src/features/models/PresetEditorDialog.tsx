@@ -38,7 +38,7 @@ const TITLES = { new: 'New preset', edit: 'Edit preset', customize: 'Customize a
 const SUBMIT = { new: 'Create preset', edit: 'Save changes', customize: 'Save as new preset' } as const
 
 /**
- * One editor for a preset (ADR-0053): the tier of each kind of step, and which provider and model each tier means. Used by
+ * One editor for a preset (ADR-0059): the tier of each kind of step, and which provider and model each tier means. Used by
  * Settings → Models (new, edit) and by a factory's "Customize…", which saves a new preset and switches the factory to it.
  */
 export function PresetEditorDialog({ open, mode, initial, taken, count, onClose, onSave }: Props) {

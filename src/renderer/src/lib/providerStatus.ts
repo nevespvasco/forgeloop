@@ -1,3 +1,4 @@
+import { isCommandProvider } from '@shared/domain-helpers'
 import type { DoctorCheck, ProviderView } from '@shared/domain'
 
 export interface ProviderStatus {
@@ -14,7 +15,7 @@ export interface ProviderStatus {
  */
 export function providerStatus(provider: ProviderView, checks: readonly DoctorCheck[]): ProviderStatus {
   if (!provider.enabled) return { ready: false, label: 'Disabled' }
-  if (provider.kind === 'cli') {
+  if (isCommandProvider(provider)) {
     if (!provider.command?.trim()) return { ready: false, label: 'No command set' }
     const check = checks.find((c) => c.id === `cli:${provider.id}`)
     if (check?.status === 'ok') return { ready: true, label: 'Installed (login not checked)' }

@@ -15,6 +15,9 @@ import { countCommandSteps, countDeviceSteps } from '@/lib/steps'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 import { SaveAsDefault } from './SaveAsDefault'
+import { AutonomyEditor } from './AutonomyEditor'
+import { PauseAutonomy } from './PauseAutonomy'
+import { supervisedPolicy } from '@shared/autonomy-helpers'
 import type { FactoryDraft } from './useFactoryDraft'
 import { InfoTip } from '@/components/InfoTip'
 
@@ -49,7 +52,7 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
     })
 
   const providers = useCatalog((s) => s.providers.data)
-  // A run budget cannot be looser than the daily limits for all providers (ADR-0052).
+  // A run budget cannot be looser than the daily limits for all providers (ADR-0058).
   const ceilings = globalCeilings(useCatalog((s) => s.settings.data))
   const claude = providers.find((p) => isProviderAdded(p) && isClaudeCli(p))
   const claudeDefault = claude?.commandAccess
@@ -211,6 +214,70 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
             ) : null}
           </div>
         ) : null}
+
+        <div className="factory-settings__block">
+          <h3 className="factory-settings__title">Autonomy</h3>
+          <p className="muted">
+            How much this factory's runs may do without you.{' '}
+            <InfoTip topic="autonomy" text="Supervised is how the app always worked. A policy stays on this computer: exporting never includes it, and importing always resets it to Supervised." />
+          </p>
+          <Field label="Policy" hint={factory.autonomy ? 'This factory has its own.' : 'Following the default in Settings → General (Supervised unless you changed it).'}>
+            {(id) => (
+              <Select
+                id={id}
+                value={factory.autonomy ? 'own' : 'inherit'}
+                onChange={(e) =>
+                  update((f) => {
+                    const { autonomy: _old, ...rest } = f
+                    return e.target.value === 'own' ? { ...rest, autonomy: supervisedPolicy() } : rest
+                  })
+                }
+              >
+                <option value="inherit">Use the app default</option>
+                <option value="own">Choose for this factory</option>
+              </Select>
+            )}
+          </Field>
+          {factory.autonomy ? <AutonomyEditor value={factory.autonomy} onChange={(autonomy) => update((f) => ({ ...f, autonomy }))} /> : null}
+          <PauseAutonomy />
+        </div>
+
+        <div className="factory-settings__block">
+          <h3 className="factory-settings__title">Agent sessions</h3>
+          <p className="muted">
+            For providers that speak the Agent Client Protocol: whether the steps share one conversation with the agent.{' '}
+            <InfoTip topic="agent sessions" text="One session per step is how it always worked. Sharing lets a later step build on what the agent already read and did, and a resumed run can continue the agent's own session when it supports that. Other providers ignore this." />
+          </p>
+          <Field label="Sessions">
+            {(id) => (
+              <Select
+                id={id}
+                value={factory.sessions ?? 'per-step'}
+                onChange={(e) =>
+                  update((f) => {
+                    const { sessions: _old, ...rest } = f
+                    return e.target.value === 'per-step' ? rest : { ...rest, sessions: e.target.value as 'shared' | 'by-kind' }
+                  })
+                }
+              >
+                <option value="per-step">One per step</option>
+                <option value="shared">One for the whole run</option>
+                <option value="by-kind">Shared, but review and test steps start fresh</option>
+              </Select>
+            )}
+          </Field>
+          <Switch
+            label="Send device screenshots to the agent"
+            checked={factory.attachScreenshots === true}
+            onChange={(on) =>
+              update((f) => {
+                const { attachScreenshots: _old, ...rest } = f
+                return on ? { ...rest, attachScreenshots: true } : rest
+              })
+            }
+          />
+          <p className="faint">When a device step took screenshots, an agent that accepts images gets the latest ones (up to three) with its next prompt.</p>
+        </div>
 
         <div className="factory-settings__block">
           <h3 className="factory-settings__title">Project file</h3>

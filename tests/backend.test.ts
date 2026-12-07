@@ -110,7 +110,7 @@ async function gitProject(): Promise<string> {
   return dir
 }
 
-describe('presets that carry models (ADR-0053)', () => {
+describe('presets that carry models (ADR-0059)', () => {
   const preset = (model: string) => ({
     id: 'preset_careful',
     name: 'Careful',
@@ -224,7 +224,7 @@ describe('resume, triggers and summaries', () => {
 })
 
 describe('cost and budget through the services', () => {
-  it('freezes the daily limits on a run and stops it there, whatever the factory budget (ADR-0052)', async () => {
+  it('freezes the daily limits on a run and stops it there, whatever the factory budget (ADR-0058)', async () => {
     const { api, finished, withModel } = await setup()
     const { factory } = await withModel(() => 'x'.repeat(400), [mk({ id: 'a', prompt: 'a' }), mk({ id: 'b', prompt: 'b' })])
     await api.settings.set({ dailyMaxTokens: 50 })

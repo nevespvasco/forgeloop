@@ -1,5 +1,5 @@
 import type { Factory, ModelStrategy, ProviderView, Settings, Step } from '@shared/domain'
-import { isProviderAdded } from '@shared/domain-helpers'
+import { isCommandProvider, isProviderAdded } from '@shared/domain-helpers'
 import { plannedProviders } from '@shared/spend'
 import { SETUP_TABS, type FactoryTab, type SetupTab } from './router'
 
@@ -45,7 +45,7 @@ export function providerProblems(
     const factoryDefault = factory.providerId === id
     if (!provider) return [{ id, name: id, reason: 'removed', factoryDefault }]
     if (isUsable(provider)) return []
-    const reason = !provider.enabled ? 'disabled' : provider.kind === 'cli' ? 'no command set' : 'no API key stored'
+    const reason = !provider.enabled ? 'disabled' : isCommandProvider(provider) ? 'no command set' : 'no API key stored'
     return [{ id, name: provider.name, reason, factoryDefault }]
   })
   const noneReady = planned.auto && !providers.some((p) => isProviderAdded(p) && isUsable(p))

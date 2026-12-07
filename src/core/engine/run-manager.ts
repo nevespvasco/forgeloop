@@ -1,6 +1,7 @@
+import { startForgeloopMcp, type McpLauncher } from '../mcp/host'
 import type { ApprovalDecision, StartRunOptions } from '@shared/api'
 import { stat } from 'node:fs/promises'
-import type { Factory, ModelChoice, ProviderTierModels, Run, RunDailyLimits, RunEvent, RunSummary, RunTrigger, RunWorkspace, StepRun, WorkOrigin } from '@shared/domain'
+import type { AutonomyPolicy, Factory, ModelChoice, ProviderTierModels, Run, RunDailyLimits, RunEvent, RunSummary, RunTrigger, RunWorkspace, StepRun, WorkOrigin } from '@shared/domain'
 import type { DeviceProvider } from '../devices/types'
 import { AppError } from '../errors'
 import type { DistributiveOmit } from '../store/stores'
@@ -9,6 +10,8 @@ import { createRun, executeRun, type EngineEvent, type EngineHost, type Resolved
 
 export interface RunManagerDeps {
   runs: RunStore
+  /** How to start Forgeloop's own MCP script for ACP agents (ADR-0056). */
+  forgeloopMcp?: McpLauncher
   getFactory(id: string): Promise<Factory | null>
   resolveProvider: EngineHost['resolveProvider']
   buildFiles: EngineHost['buildFiles']
@@ -18,8 +21,12 @@ export interface RunManagerDeps {
   resolveOrigin(ref: NonNullable<StartRunOptions['origin']>): Promise<WorkOrigin>
   /** The providers' tier tables (Settings → Models), frozen on every new run (ADR-0051). */
   appProviderTierModels?(): Promise<ProviderTierModels | undefined>
-  /** The daily limits as they are now, frozen on every run that starts, resumes included (ADR-0052). */
+  /** The daily limits as they are now, frozen on every run that starts, resumes included (ADR-0058). */
   appDailyLimits?(): Promise<RunDailyLimits | undefined>
+  /** The app's default autonomy policy (Settings), used by a factory that sets none; frozen on every new run (ADR-0052). */
+  appAutonomy?(): Promise<AutonomyPolicy | undefined>
+  /** The kill switch and the checks runner the policy needs (ADR-0052). */
+  autonomy?: EngineHost['autonomy']
   /**
    * Daily limits start guard (ADR-0017, ADR-0028): throws when a limit the run would draw on is already reached.
    * Gets the factory, the run's provider / model override and the tier tables the run will freeze.
@@ -106,7 +113,8 @@ export class RunManager {
     const providerTierModels = await this.deps.appProviderTierModels?.()
     await this.deps.assertDailyLimits?.(factory, override, providerTierModels)
     const origin = options.origin ? await this.deps.resolveOrigin(options.origin) : undefined
-    return this.launch(factory, options.input, override, { trigger, origin, requestId, providerTierModels })
+    const autonomy = factory.autonomy ?? (await this.deps.appAutonomy?.())
+    return this.launch(factory, options.input, override, { trigger, origin, requestId, providerTierModels, autonomy })
   }
 
   async rerun(runId: string): Promise<{ runId: string }> {
@@ -116,7 +124,7 @@ export class RunManager {
     // The old run's branch or worktree is not reused: start again from the folder the user chose and make a new one.
     const factory = structuredClone(previous.factory)
     if (previous.workspace) factory.context.projectPath = previous.workspace.sourcePath
-    return this.launch(factory, previous.input, {}, { trigger: 'rerun', origin: previous.origin, providerTierModels: previous.providerTierModels })
+    return this.launch(factory, previous.input, {}, { trigger: 'rerun', origin: previous.origin, providerTierModels: previous.providerTierModels, autonomy: previous.autonomy })
   }
 
   /**
@@ -135,7 +143,7 @@ export class RunManager {
       if (!usable) throw new AppError(`This run worked in ${previous.workspace.path}, which no longer exists, so it cannot be resumed. Run it again instead.`, 'invalid')
     }
     return this.launch(previous.factory, previous.input, {}, {
-      trigger: 'resume', resumedFrom: previous.id, seed: previous.stepRuns, origin: previous.origin, providerTierModels: previous.providerTierModels,
+      trigger: 'resume', resumedFrom: previous.id, seed: previous.stepRuns, origin: previous.origin, providerTierModels: previous.providerTierModels, autonomy: previous.autonomy,
       ...(previous.workspace ? { workspace: previous.workspace } : {})
     })
   }
@@ -144,7 +152,7 @@ export class RunManager {
     factory: Factory,
     input: string,
     override: { providerId?: string; model?: string },
-    extra: { trigger: RunTrigger; resumedFrom?: string; seed?: StepRun[]; origin?: WorkOrigin; requestId?: string; providerTierModels?: ProviderTierModels; workspace?: RunWorkspace }
+    extra: { trigger: RunTrigger; resumedFrom?: string; seed?: StepRun[]; origin?: WorkOrigin; requestId?: string; providerTierModels?: ProviderTierModels; autonomy?: AutonomyPolicy; workspace?: RunWorkspace }
   ): Promise<{ runId: string }> {
     const run = createRun(factory, input, {
       trigger: extra.trigger,
@@ -152,7 +160,8 @@ export class RunManager {
       origin: extra.origin,
       requestId: extra.requestId,
       providerTierModels: extra.providerTierModels,
-      dailyLimits: await this.deps.appDailyLimits?.()
+      dailyLimits: await this.deps.appDailyLimits?.(),
+      autonomy: extra.autonomy
     })
     // The branch or worktree is made before anything is saved, so a failure here leaves no half-started run behind.
     let created = false
@@ -190,7 +199,9 @@ export class RunManager {
       ...(this.deps.devices ? { devices: { acquire: (target, signal) => (this.deps.devices as DeviceProvider).acquire(target, { runId: run.id, signal }) } } : {}),
       buildMemory: (f) => this.deps.buildMemory(f),
       ...(this.deps.pullRequests ? { pullRequests: this.deps.pullRequests } : {}),
-      screenshots: { save: (runId, name, png) => this.deps.runs.saveScreenshot(runId, name, png) },
+      ...(this.deps.autonomy ? { autonomy: this.deps.autonomy } : {}),
+      screenshots: { save: (runId, name, png) => this.deps.runs.saveScreenshot(runId, name, png), read: (runId, name) => this.deps.runs.readScreenshot(runId, name) },
+      ...(this.deps.forgeloopMcp ? { agentTools: { start: (handler) => startForgeloopMcp(this.deps.forgeloopMcp as McpLauncher, handler) } } : {}),
       ...(this.deps.resolveSkills ? { resolveSkills: (f, names) => (this.deps.resolveSkills as NonNullable<EngineHost['resolveSkills']>)(f, names) } : {}),
       remember: (f, step: StepRun, text) => this.deps.remember(f, step, text),
       requestApproval: (path, gate, signal) =>

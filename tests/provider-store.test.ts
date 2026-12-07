@@ -11,7 +11,7 @@ const byId = (list: { id: string; added?: boolean }[]) => Object.fromEntries(lis
 describe('providers in the list and in the Add menu', () => {
   it('ships Claude in the list and the other presets for the Add menu', async () => {
     const store = new ProviderStore(join(await tempDir('aif-prov-'), 'providers.json'))
-    expect(byId(await store.list())).toEqual({ anthropic: true, 'claude-cli': true, 'codex-cli': false, 'gemini-cli': false, openai: false, ollama: false })
+    expect(byId(await store.list())).toEqual({ anthropic: true, 'claude-cli': true, 'codex-cli': false, 'gemini-cli': false, 'claude-acp': false, 'codex-acp': false, openai: false, ollama: false })
   })
 
   it('adds a preset when it is saved with added, removes it again, and always lists custom providers', async () => {

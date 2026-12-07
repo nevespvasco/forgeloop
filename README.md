@@ -101,7 +101,17 @@ The AppImage needs FUSE 2, which recent Ubuntu releases do not ship. Pick one:
 | **Claude CLI** | Install `claude` and log in once in a terminal. That's it. ([What it may edit and run](docs/guides.md#claude-cli-edits-and-commands)) |
 | **OpenAI / local model** | **Add provider**, set the base URL and model (no key for local servers) |
 
-More (Codex CLI, Gemini CLI, custom API or CLI) are under **Add provider**.
+More (Codex CLI, Gemini CLI, Claude and Codex over ACP, custom API, CLI or ACP agent) are under **Add provider**.
+
+### Use Forgeloop from your editor (ACP)
+
+Turn on **Settings → General → Use Forgeloop from editors (ACP)**. An ACP client (an editor, or any program that speaks the Agent Client Protocol) then
+starts the relay `forgeloop-acp` and opens a session on a folder that is a saved project. The project's factories appear as a configuration option and as
+slash commands (`/review-pr fix the login bug`); each run is the same run you would start in the app, with its gates shown to the editor as permission
+requests. The command to give the editor (the Forgeloop binary run as Node, the `forgeloop-acp.mjs` script and `--endpoint <data folder>/acp-agent.json`)
+is saved in `acp-agent.json` while the setting is on. Forgeloop must be open.
+
+An ACP agent also gets Forgeloop's own tools (run context, memory, trusted skills, and a way to ask you a question), shows its plan on the step, and can be sent the previous device step's screenshots when the factory turns that on.
 
 **2. Add a project:** *Projects → Add project…*
 

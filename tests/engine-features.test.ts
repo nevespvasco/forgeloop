@@ -69,7 +69,7 @@ describe('cost and budget', () => {
     expect(provider.requests).toHaveLength(1)
   })
 
-  it('stops a run at a daily limit frozen on it, even when the factory budget is higher (ADR-0052)', async () => {
+  it('stops a run at a daily limit frozen on it, even when the factory budget is higher (ADR-0058)', async () => {
     const provider = scripted(() => 'x')
     const r = { ...run(factory([step({ id: 'a', prompt: 'a' }), step({ id: 'b', prompt: 'b' })], { budget: { maxTokens: 1000 } })), dailyLimits: { all: { maxTokens: 20 } } }
     await go(r, host(provider).h)

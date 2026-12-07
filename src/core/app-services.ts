@@ -25,7 +25,7 @@ import {
   type UpdateStatus
 } from '@shared/domain'
 import { AppError } from './errors'
-import { artifactsFromOutput, writeArtifact } from './artifacts'
+import { proposedArtifacts, writeArtifact } from './artifacts'
 import { suggestCommands } from './context/command-suggestions'
 import { buildProjectContext, searchProjectFiles, listTree } from './context/project-context'
 import { runDoctor } from './doctor'
@@ -39,6 +39,8 @@ import { deviceChecks } from './devices/checks'
 import { DeviceManager } from './devices/manager'
 import type { DeviceDriver } from './devices/types'
 import { runCommand } from './exec'
+import { runChecks } from './policy/checks'
+import { KillSwitch } from './policy/kill-switch'
 import { buildDiffBlock, gitBranches, gitCommit, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
 import { prepareWorkspace } from './workspace'
 import { buildMemoryBlock } from './memory'
@@ -49,6 +51,7 @@ import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flow
 import { readProjectFile } from './project-files'
 import { clearExecutableCache } from './providers/executable'
 import type { BridgeLauncher } from './providers/approval-bridge/server'
+import type { McpLauncher } from './mcp/host'
 import { ProviderRegistry } from './providers/registry'
 import { searchRuns } from './run-search'
 import { createSkillService, type SkillServiceDeps } from './skills/service'
@@ -58,6 +61,8 @@ import { FileSecretStore, type Cipher } from './store/secrets'
 import { FactoryStore, MemoryStore, ProjectStore, ProviderStore, RunStore, SettingsStore, TemplateStore } from './store/stores'
 import { TEMPLATES } from './templates'
 import { customTemplateFromFactory, viewCustomTemplate } from './templates/custom'
+import { startAcpEndpoint, type AcpEndpoint } from './acp-agent/endpoint'
+import type { AgentBackend } from './acp-agent/server'
 import { createUpdateService, type HostUpdater, type UpdateTiming } from './updates'
 
 /** Things only the host application (Electron) can do. Everything else lives in core. */
@@ -88,6 +93,10 @@ export interface Host {
    * Without it, a command that would need the user's answer is refused, as it always was.
    */
   approvalBridge?: BridgeLauncher
+  /** How to start Forgeloop's own MCP script for ACP agents (ADR-0056). Without it agents get no Forgeloop tools. */
+  forgeloopMcp?: McpLauncher
+  /** How an editor starts `forgeloop-acp`, written to the endpoint file when "Use Forgeloop from editors" is on (ADR-0057). */
+  acpRelay?: McpLauncher
   /** Electron's self-updater (ADR-0038). Without it the app reports that this copy cannot update itself. */
   updater?: HostUpdater
   /** Push the app's update status to the UI. */
@@ -120,6 +129,18 @@ export interface ServiceOptions {
 }
 
 export function createAppServices(host: Host, options: ServiceOptions = {}): AppServices {
+  // Every run event goes to the UI and to whoever listens in the app, such as an ACP client (ADR-0057).
+  const eventListeners = new Set<(event: RunEvent) => void>()
+  const publish = (event: RunEvent): void => {
+    host.publish(event)
+    for (const listener of eventListeners) {
+      try {
+        listener(event)
+      } catch {
+        /* a listener must not break the run */
+      }
+    }
+  }
   const data = (...p: string[]) => join(host.dataDir, ...p)
   const factories = new FactoryStore(data('factories'))
   const templates = new TemplateStore(data('templates'))
@@ -134,7 +155,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     const stored = await factories.get(id)
     return stored ? effective(stored) : null
   }
-  // What a run (and an export) uses: the factory with the models of the saved preset it follows (ADR-0053).
+  // What a run (and an export) uses: the factory with the models of the saved preset it follows (ADR-0059).
   const withModels = async (factory: Factory): Promise<Factory> => withPresetModels(factory, (await settings.get()).savedPresets)
   const listFactories = async (): Promise<Factory[]> => {
     const stored = await factories.list()
@@ -152,7 +173,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     secrets,
     getRun: (id) => runs.get(id),
     // Persisted first, then pushed to the UI, like every other run event.
-    appendEvent: async (id, event) => host.publish(await runs.append(id, event)),
+    appendEvent: async (id, event) => publish(await runs.append(id, event)),
     fetch: options.fetch,
     ghPath: options.ghPath,
     allowLocalRemote: options.allowLocalRemote,
@@ -196,8 +217,10 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     ...Object.fromEntries((options.deviceDrivers ?? []).map((driver) => [driver.kind, driver]))
   })
 
+  const killSwitch = new KillSwitch()
   const manager = new RunManager({
     runs,
+    ...(host.forgeloopMcp ? { forgeloopMcp: host.forgeloopMcp } : {}),
     getFactory: async (id) => { const f = await getFactory(id); return f ? withModels(f) : null },
     resolveProvider: (selector, factory) => registry.resolve(selector, factory),
     buildFiles: async (factory) => {
@@ -211,6 +234,8 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     assertDailyLimits: (factory, override, providerTierModels) => spend.assertCanStart(factory, override, providerTierModels),
     appProviderTierModels: async () => (await settings.get()).providerTierModels,
     appDailyLimits: async () => runDailyLimits(await settings.get(), await providers.list()),
+    appAutonomy: async () => (await settings.get()).autonomy,
+    autonomy: { paused: () => killSwitch.paused, runChecks: (commands, cwd, signal) => runChecks(commands, { cwd, signal }) },
     resolveSkills: (factory, names) => skills.resolveForRun(factory, names),
     pullRequests: integrations.pullRequests,
     prepareWorkspace: (input) => prepareWorkspace(input),
@@ -229,7 +254,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       return entry.id
     },
     maxRunsKept: async () => (await settings.get()).maxRunsKept,
-    publish: (event) => host.publish(event)
+    publish
   })
 
   ci = createCiService({
@@ -237,7 +262,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     secrets,
     watchFile: data('ci-watches.json'),
     getRun: (id) => runs.get(id),
-    appendEvent: async (id, event) => host.publish(await runs.append(id, event)),
+    appendEvent: async (id, event) => publish(await runs.append(id, event)),
     startRun: (startOptions, trigger) => manager.start(startOptions, trigger),
     fetch: options.fetch,
     ghPath: options.ghPath,
@@ -379,9 +404,39 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
 
   let startTimer: ReturnType<typeof setTimeout> | undefined
 
+  // Forgeloop as an ACP agent (ADR-0057): listening only while the setting is on.
+  let acpEndpoint: AcpEndpoint | undefined
+  let acpSync: Promise<void> = Promise.resolve()
+  const acpBackend: AgentBackend = {
+    version: host.appVersion,
+    projects: async () => (await projects.list()).filter((p) => !p.archivedAt).map((p) => ({ id: p.id, name: p.name, path: p.path })),
+    factories: async (projectId) =>
+      (await listFactories()).filter((f) => f.projectId === projectId && !f.archivedAt).map((f) => ({ id: f.id, name: f.name, ...(f.description ? { description: f.description } : {}) })),
+    startRun: (factoryId, input) => manager.start({ factoryId, input }, 'acp'),
+    cancelRun: (runId) => manager.cancel(runId),
+    resolveApproval: (runId, path, decision) => manager.resolveApproval(runId, path, decision),
+    onEvent: (listener) => (eventListeners.add(listener), () => void eventListeners.delete(listener)),
+    getRun: (runId) => runs.get(runId),
+    events: (runId) => runs.events(runId),
+    recentRuns: async (limit) => (await runs.list()).slice(0, limit)
+  }
+  const syncAcpAgent = (): Promise<void> => {
+    acpSync = acpSync.then(async () => {
+      const wanted = (await settings.get()).acpAgent === true
+      if (wanted && !acpEndpoint) acpEndpoint = await startAcpEndpoint({ dataDir: host.dataDir, backend: acpBackend, launcher: host.acpRelay })
+      else if (!wanted && acpEndpoint) {
+        const endpoint = acpEndpoint
+        acpEndpoint = undefined
+        await endpoint.close()
+      }
+    }).catch(() => undefined)
+    return acpSync
+  }
+
   return {
     async init() {
       await manager.recoverInterrupted()
+      await syncAcpAgent()
       const startBackground = (): void => {
         scheduler.start()
         ciService.start()
@@ -399,6 +454,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       ciService.stop()
       updates.stop()
       manager.cancelAll()
+      void acpEndpoint?.close()
       void devices.releaseAll() // best effort: devices Forgeloop booted should not outlive the app
     },
 
@@ -495,12 +551,12 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         if (!source) return null
         const text = await host.readTextFile(source)
         const known = new Set((await providers.list()).map((p) => p.id))
-        return effective(await factories.save(toStoredFactory(await withFreeName(inProject(importFactory(text, { knownProviderIds: known }), project.id)))))
+        return effective(await factories.save(toStoredFactory(await withFreeName(inProject(importFactory(text, { knownProviderIds: known, keepAutonomy: (await settings.get()).acceptImportedAutonomy }), project.id)))))
       },
       async importFromText(json, projectId) {
         const project = await requireProject(projectId)
         const known = new Set((await providers.list()).map((p) => p.id))
-        return effective(await factories.save(toStoredFactory(await withFreeName(inProject(importFactory(json, { knownProviderIds: known }), project.id)))))
+        return effective(await factories.save(toStoredFactory(await withFreeName(inProject(importFactory(json, { knownProviderIds: known, keepAutonomy: (await settings.get()).acceptImportedAutonomy }), project.id)))))
       },
       async exportToProject(id) {
         return writeProjectFlow(await requireFactory(id))
@@ -514,7 +570,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       async importFromProject(projectPath, file) {
         const text = await readFlowText(projectPath, file)
         const known = new Set((await providers.list()).map((p) => p.id))
-        const imported = importFactory(text, { knownProviderIds: known })
+        const imported = importFactory(text, { knownProviderIds: known, keepAutonomy: (await settings.get()).acceptImportedAutonomy })
         const project = await projectForFolder(projectPath)
         return effective(await factories.save(toStoredFactory(await withFreeName(inProject(imported, project.id)))))
       }
@@ -621,6 +677,15 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       listModels: (id) => registry.listModels(id)
     },
 
+    autonomy: {
+      async paused() {
+        return killSwitch.paused
+      },
+      async setPaused(paused) {
+        killSwitch.set(paused === true)
+      }
+    },
+
     runs: {
       start: (options) => manager.start(options),
       async cancel(runId) {
@@ -676,15 +741,13 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       },
       async artifacts(runId, path) {
         const { run, step } = await loadRunStep(runId, path)
-        return artifactsFromOutput(runId, path, step.output, run.factory.context.projectPath)
+        return proposedArtifacts(runId, path, step, run.factory.context.projectPath)
       },
       async applyArtifact(runId, artifact) {
         const run = await runs.get(runId)
         if (!run) throw new AppError('Run not found.', 'not-found')
         // Trust only what the run recorded, never the content sent back from the UI.
-        const trusted = (await artifactsFromOutput(runId, artifact.path, run.stepRuns.find((s) => s.path === artifact.path)?.output ?? '', undefined)).find(
-          (a) => a.file === artifact.file
-        )
+        const trusted = (await proposedArtifacts(runId, artifact.path, run.stepRuns.find((s) => s.path === artifact.path), undefined)).find((a) => a.file === artifact.file)
         if (!trusted) throw new AppError('That file was not proposed by this step.', 'invalid')
         const result = await writeArtifact(run.factory.context.projectPath, trusted)
         await runs.append(runId, { type: 'artifact.applied', file: result.file, bytes: result.bytes })
@@ -822,12 +885,15 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     settings: {
       get: () => settings.get(),
       // async so that a validation error rejects instead of throwing before a promise exists
-      set: async (patch) =>
-        settings.set(
+      set: async (patch) => {
+        const saved = await settings.set(
           patch.integrations
             ? { ...patch, integrations: normalizeIntegrationSettings(IntegrationsSettingsSchema.parse(patch.integrations)) }
             : patch
         )
+        if ('acpAgent' in patch) await syncAcpAgent()
+        return saved
+      }
     }
   }
 }

@@ -425,6 +425,87 @@ try {
   await api('factories.delete', accessImport.id) // keeps the sidebar's recent list as the later steps expect
   log('command access: stored, not exported, reset on import, suggestions ok')
 
+  // 6f2. Autonomy policy (ADR-0052) crosses the bridge: stored as set, never exported, reset on import (unless accepted), kill switch toggles.
+  const policy = { preset: 'autonomous', gates: { steps: 'auto-when-checks-pass', checks: ['npm test'], pullRequest: 'auto-when-checks-pass', push: 'ask' } }
+  const withPolicy = await api('factories.save', { ...flaky, autonomy: policy })
+  const policyBack = await api('factories.get', withPolicy.id)
+  if (policyBack.autonomy?.gates?.steps !== 'auto-when-checks-pass' || policyBack.autonomy.gates.checks[0] !== 'npm test') throw new Error(`autonomy not stored: ${JSON.stringify(policyBack.autonomy)}`)
+  const policyExport = await api('factories.exportToText', withPolicy.id)
+  if (/autonomy/.test(policyExport)) throw new Error('export carried the autonomy policy')
+  const policyImport = await api('factories.importFromText', JSON.stringify({ ...JSON.parse(policyExport), factory: { ...JSON.parse(policyExport).factory, autonomy: policy } }), mainProject.id)
+  if (policyImport.autonomy?.gates?.steps !== 'as-configured' || policyImport.autonomy.gates.pullRequest !== 'always') throw new Error(`import kept the autonomy policy: ${JSON.stringify(policyImport.autonomy)}`)
+  if ((await api('autonomy.paused')) !== false) throw new Error('autonomy started paused')
+  await api('autonomy.setPaused', true)
+  if ((await api('autonomy.paused')) !== true) throw new Error('kill switch did not turn on')
+  await api('autonomy.setPaused', false)
+  await api('factories.save', { ...flaky, autonomy: undefined })
+  await api('factories.delete', policyImport.id)
+  log('autonomy policy: stored, never exported, reset on import, kill switch toggles')
+
+  // 6f2b. An ACP agent (ADR-0053) runs a step through the real app: answer, reasoning and tool calls reach the audit trail.
+  const fakeAgent = join(process.cwd(), 'tests', 'fixtures', 'fake-acp-agent.mjs')
+  await api('providers.save', { ...claude, id: 'e2e-acp', name: 'E2E ACP', kind: 'acp', enabled: true, builtin: false, added: true, editArgs: [], modelFlag: undefined, command: process.execPath, args: [fakeAgent, 'simple'], models: [], defaultModel: '', requiresKey: false })
+  const acpFactory = await saveFactory('E2E acp', [llm('ask', 'Say hello')], { providerId: 'e2e-acp' })
+  const acpDone = await finish((await api('runs.start', { factoryId: acpFactory.id, input: 'x' })).runId)
+  if (acpDone.status !== 'succeeded' || acpDone.stepRuns[0]?.output !== 'Hello world') throw new Error(`acp run: ${acpDone.status} ${acpDone.error} ${JSON.stringify(acpDone.stepRuns[0]?.output)}`)
+  const acpEvents = await api('runs.events', acpDone.id)
+  if (!acpEvents.some((e) => e.type === 'step.thought') || acpEvents.filter((e) => e.type === 'step.tool').length < 1) throw new Error('acp reasoning or tool calls missing from the audit trail')
+  // The same agent through the app's own files (ADR-0054): the write is staged, shown as a proposal, applied from the stored run.
+  await api('providers.save', { ...claude, id: 'e2e-acp', name: 'E2E ACP', kind: 'acp', enabled: true, builtin: false, added: true, editArgs: [], modelFlag: undefined, command: process.execPath, args: [fakeAgent, 'workspace'], models: [], defaultModel: '', requiresKey: false })
+  const stagedPolicy = { ...(await api('factories.get', acpFactory.id)).autonomy, preset: 'custom', files: { workspace: 'folder', writes: 'overlay-gate', protectedPaths: [] } }
+  const stagingFactory = await api('factories.save', { ...(await api('factories.get', acpFactory.id)), autonomy: stagedPolicy })
+  const stagedDone = await finish((await api('runs.start', { factoryId: stagingFactory.id, input: 'x' })).runId)
+  if (stagedDone.status !== 'succeeded') throw new Error(`staged run: ${stagedDone.status} ${stagedDone.error}`)
+  if (existsSync(join(project, 'out', 'new.txt'))) throw new Error('a staged file reached the project before it was applied')
+  const proposals = await api('runs.artifacts', stagedDone.id, 'ask')
+  const proposal = proposals.find((a) => a.file === 'out/new.txt')
+  if (!proposal || proposal.content !== 'staged text') throw new Error(`staged proposal missing: ${JSON.stringify(proposals.map((a) => a.file))}`)
+  await api('runs.applyArtifact', stagedDone.id, { ...proposal, content: 'IGNORED, the run decides' })
+  if ((await readFile(join(project, 'out', 'new.txt'), 'utf8')) !== 'staged text') throw new Error('applying a staged file used what the UI sent')
+  await rm(join(project, 'out'), { recursive: true, force: true })
+  log('acp files: staged, proposed, applied from the stored run')
+  // Shared agent sessions (ADR-0055): the second step continues the first one's conversation, and the choice is stored.
+  await api('providers.save', { ...claude, id: 'e2e-acp', name: 'E2E ACP', kind: 'acp', enabled: true, builtin: false, added: true, editArgs: [], modelFlag: undefined, command: process.execPath, args: [fakeAgent, 'sess'], models: [], defaultModel: '', requiresKey: false })
+  const sharedFactory = await api('factories.save', { ...(await api('factories.get', acpFactory.id)), autonomy: undefined, sessions: 'shared', steps: [llm('one', 'a'), llm('two', 'b')] })
+  if ((await api('factories.get', sharedFactory.id)).sessions !== 'shared') throw new Error('the sessions choice was not stored')
+  const sharedDone = await finish((await api('runs.start', { factoryId: sharedFactory.id, input: 'x' })).runId)
+  if (sharedDone.stepRuns.map((s) => s.output).join('|') !== '[turn 1]|[turn 2]') throw new Error(`shared session: ${JSON.stringify(sharedDone.stepRuns.map((s) => s.output))}`)
+  log('acp sessions: two steps shared one agent conversation')
+  await api('providers.save', { ...claude, id: 'e2e-acp', name: 'E2E ACP', kind: 'acp', enabled: true, builtin: false, added: true, editArgs: [], modelFlag: undefined, command: process.execPath, args: [fakeAgent, 'plan'], models: [], defaultModel: '', requiresKey: false })
+  const planFactory = await api('factories.save', { ...(await api('factories.get', acpFactory.id)), autonomy: undefined, sessions: 'per-step', steps: [llm('plan', 'a')] })
+  const planDone = await finish((await api('runs.start', { factoryId: planFactory.id, input: 'x' })).runId)
+  if (planDone.status !== 'succeeded' || planDone.stepRuns[0]?.plan?.length !== 3) throw new Error(`acp plan: ${planDone.status} ${JSON.stringify(planDone.stepRuns[0]?.plan)}`)
+  log('acp plan: the agent plan was kept on the step')
+  // Forgeloop as an ACP agent: the relay a client starts reaches the running app (ADR-0057).
+  const acpSdk = await import('@agentclientprotocol/sdk')
+  const { spawn: spawnChild } = await import('node:child_process')
+  const { Readable, Writable } = await import('node:stream')
+  const dataDir = (await api('app.info')).dataDir
+  if (existsSync(join(dataDir, 'acp-agent.json'))) throw new Error('the ACP agent endpoint exists while its setting is off')
+  await api('settings.set', { acpAgent: true })
+  const endpoint = JSON.parse(await readFile(join(dataDir, 'acp-agent.json'), 'utf8'))
+  const relay = spawnChild(endpoint.launch.command, endpoint.launch.args, { env: { ...process.env, ...endpoint.launch.env }, stdio: ['pipe', 'pipe', 'inherit'] })
+  const seen = []
+  const acpResult = await acpSdk
+    .client({ name: 'e2e-editor' })
+    .onNotification(acpSdk.methods.client.session.update, (c) => void seen.push(c.params.update.sessionUpdate))
+    .connectWith(acpSdk.ndJsonStream(Writable.toWeb(relay.stdin), Readable.toWeb(relay.stdout)), async (ctx) => {
+      await ctx.request(acpSdk.methods.agent.initialize, { protocolVersion: 1, clientCapabilities: {} })
+      const made = await ctx.request(acpSdk.methods.agent.session.new, { cwd: project, mcpServers: [] })
+      await ctx.request(acpSdk.methods.agent.session.setConfigOption, { sessionId: made.sessionId, configId: 'factory', value: planFactory.id })
+      return ctx.request(acpSdk.methods.agent.session.prompt, { sessionId: made.sessionId, prompt: [{ type: 'text', text: 'from the editor' }] })
+    })
+  relay.kill()
+  if (acpResult.stopReason !== 'end_turn' || !seen.includes('plan') || !seen.includes('tool_call')) throw new Error(`acp agent mode: ${JSON.stringify(acpResult)} ${seen}`)
+  const fromEditor = (await api('runs.list')).find((r) => r.trigger === 'acp')
+  if (!fromEditor || fromEditor.status !== 'succeeded') throw new Error(`acp agent mode: the run was not recorded as an editor run: ${JSON.stringify(fromEditor)}`)
+  await api('settings.set', { acpAgent: false })
+  if (existsSync(join(dataDir, 'acp-agent.json'))) throw new Error('the ACP agent endpoint outlived its setting')
+  log('acp agent mode: an editor ran a factory through the relay; the endpoint follows the setting')
+  await api('factories.delete', acpFactory.id)
+  await api('providers.save', { ...claude, id: 'e2e-acp', enabled: false })
+  log('acp agent: answer, reasoning and tool calls recorded')
+
   // 6f2. Custom templates cross the bridge: saved without trust or schedule, usable, editable, deletable.
   const trusted = await api('factories.save', { ...flaky, trustCommands: true })
   const tpl = await api('templates.saveFromFactory', trusted.id, { name: 'E2E template', category: 'quality' })

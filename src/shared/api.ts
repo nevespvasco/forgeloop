@@ -63,7 +63,8 @@ import type {
 } from './skills'
 
 export type ApprovalDecision =
-  | { action: 'approve'; editedOutput?: string }
+  /** `always`: the policy may remember this answer for the rest of the run when it allows that (ADR-0052). Ignored otherwise. */
+  | { action: 'approve'; editedOutput?: string; always?: boolean }
   /**
    * `retry` (after-gates only): instead of stopping the run, re-run the step with the reviewer's
    * `reason` as `{{feedback}}` and the rejected output as `{{rejected}}` (max 5 retries per step).
@@ -232,6 +233,12 @@ export interface FactoryApi {
     saveFromShape(shape: Factory, target: { mode: 'update'; id: string } | { mode: 'copy' }, details?: CustomTemplatePatch): Promise<FactoryTemplate>
     /** Deletes your edited copy of a shipped template, so the shipped one shows again. */
     restoreShipped(shippedId: string): Promise<void>
+  }
+
+  /** The "pause autonomy" kill switch (ADR-0052): while on, no policy decides anything by itself. Lives for this app session. */
+  autonomy: {
+    paused(): Promise<boolean>
+    setPaused(paused: boolean): Promise<void>
   }
 
   providers: {
