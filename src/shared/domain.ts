@@ -13,6 +13,7 @@ export * from './ci'
 export * from './domain-helpers'
 export * from './context-defaults'
 import {
+  AUTONOMY_PRESET_IDS,
   COMMAND_ACCESS_LEVELS,
   DEFAULT_ASK_COMMANDS,
   MAX_COMMAND_PATTERNS,
@@ -37,7 +38,7 @@ z.config({ jitless: true })
 /* Providers                                                                  */
 /* -------------------------------------------------------------------------- */
 
-export const ProviderKindSchema = z.enum(['anthropic-api', 'openai-compatible', 'cli'])
+export const ProviderKindSchema = z.enum(['anthropic-api', 'openai-compatible', 'cli', 'acp'])
 export type ProviderKind = z.infer<typeof ProviderKindSchema>
 
 export const PriceSchema = z.object({
@@ -59,6 +60,79 @@ export const CommandAccessSchema = z.object({
   ask: z.array(CommandPatternSchema).max(MAX_COMMAND_PATTERNS).default(() => [...DEFAULT_ASK_COMMANDS])
 })
 export type CommandAccess = z.infer<typeof CommandAccessSchema>
+
+/**
+ * How much a run may do without a person (ADR-0052). Every group defaults to what the app did before the policy
+ * existed (the `supervised` preset), so a stored factory without one behaves as it always did. Local to this machine:
+ * never exported, never in a flow file or template, and reset to `supervised` on import.
+ */
+const PolicyPatternSchema = z.string().trim().min(1).max(200)
+export const AutonomyPolicySchema = z.object({
+  /** Which preset this was made from; `custom` once a switch was changed. Display only, `decide` reads the groups. */
+  preset: z.enum(AUTONOMY_PRESET_IDS).default('supervised'),
+  permissions: z
+    .object({
+      /** Command prefixes that always wait for the user. An empty list asks about nothing. */
+      askFirst: z.array(CommandPatternSchema).max(MAX_COMMAND_PATTERNS).default(() => [...DEFAULT_ASK_COMMANDS]),
+      /** A command the access level does not settle: ask a person, refuse, or allow. Used at the `allowed` level. */
+      unmatched: z.enum(['ask', 'deny', 'allow']).default('ask'),
+      /** Fetching a URL or searching the web. */
+      network: z.enum(['ask', 'deny', 'allow']).default('ask'),
+      /** What "always allow" remembers: nothing, the rest of the run, or (stored) this factory. */
+      allowAlways: z.enum(['off', 'run']).default('off')
+    })
+    .default({ askFirst: [...DEFAULT_ASK_COMMANDS], unmatched: 'ask', network: 'ask', allowAlways: 'off' }),
+  files: z
+    .object({
+      /** Where a run works: the project folder as it is, or an isolated worktree made for the run. */
+      workspace: z.enum(['folder', 'worktree']).default('folder'),
+      /** How an agent's file changes reach the project: shown first, applied by the app, or written directly. */
+      writes: z.enum(['overlay-gate', 'overlay-auto', 'direct']).default('direct'),
+      /** Paths (simple globs) whose changes always wait for a person. */
+      protectedPaths: z.array(PolicyPatternSchema).max(100).default([]),
+      maxFilesPerStep: z.number().int().positive().optional()
+    })
+    .default({ workspace: 'folder', writes: 'direct', protectedPaths: [] }),
+  terminals: z
+    .object({
+      /** Who runs an agent's terminal commands: the agent itself, or the app (with its allow-listed environment). */
+      via: z.enum(['agent', 'app']).default('agent'),
+      envAllow: z.array(z.string().regex(/^[A-Z_][A-Z0-9_]*$/i)).max(50).default([]),
+      timeoutSec: z.number().int().min(1).max(86_400).default(300),
+      outputLimitBytes: z.number().int().min(1024).max(10_000_000).default(1_000_000)
+    })
+    .default({ via: 'agent', envAllow: [], timeoutSec: 300, outputLimitBytes: 1_000_000 }),
+  gates: z
+    .object({
+      /** `as-configured`: each step's own gate. `auto-when-checks-pass`: approve by itself once `checks` pass. `skip`: no gate. */
+      steps: z.enum(['as-configured', 'auto-when-checks-pass', 'skip']).default('as-configured'),
+      /** Commands (run as given, no shell) that must all succeed before an automatic approval. */
+      checks: z.array(CommandPatternSchema).max(20).default([]),
+      /** A pull-request step: always wait (ADR-0033), approve by itself when the checks pass, or never wait. */
+      pullRequest: z.enum(['always', 'auto-when-checks-pass', 'off']).default('always'),
+      /** Pushing the branch of a pull request: ask first (ADR-0021) or push by itself. */
+      push: z.enum(['ask', 'auto']).default('ask')
+    })
+    .default({ steps: 'as-configured', checks: [], pullRequest: 'always', push: 'ask' }),
+  budget: z
+    .object({
+      /** Stop one step once it has cost this much. Needs the provider to report cost or pricing. */
+      perStepUsd: z.number().positive().optional(),
+      /** Check the budget while an answer streams, not only between steps. */
+      midStream: z.boolean().default(false),
+      /** What an exceeded budget does: fail the run or pause it for a person. */
+      onExceed: z.enum(['fail', 'pause']).default('fail')
+    })
+    .default({ midStream: false, onExceed: 'fail' }),
+  unattended: z
+    .object({
+      /** A question nobody is there to answer (scheduled, CI): refuse it, or leave the run waiting for a person. What the policy allows still happens. */
+      whenNobody: z.enum(['deny', 'wait']).default('deny')
+    })
+    .default({ whenNobody: 'deny' }),
+  loops: z.object({ maxIterations: z.number().int().min(1).max(1000).optional() }).default({})
+})
+export type AutonomyPolicy = z.infer<typeof AutonomyPolicySchema>
 
 /**
  * A configured AI backend. Secrets (API keys) are NEVER part of this object; they live in the
@@ -523,6 +597,10 @@ export const FactorySchema = z.object({
   modelPreset: ModelPresetIdSchema.optional(),
   /** This factory's provider / model per difficulty tier; wins over the provider's tier table in Settings (ADR-0037). */
   tierModels: TierModelsSchema.optional(),
+  /** ACP agents: one session per step (default), one for the whole run, or shared except for review and test steps (ADR-0055). */
+  sessions: z.enum(['per-step', 'shared', 'by-kind']).optional(),
+  /** ACP agents that take images get the screenshots of the previous device step with their prompt (ADR-0056). */
+  attachScreenshots: z.boolean().optional(),
   context: ContextConfigSchema.default({
     include: [],
     exclude: [],
@@ -539,6 +617,8 @@ export const FactorySchema = z.object({
   commandAccess: CommandAccessSchema.optional(),
   /** CI-started and scheduled runs get the same command access as attended ones. Off unless the user turns it on; never imported or exported. */
   unattendedCommandAccess: z.boolean().optional(),
+  /** What this factory's runs may do without a person (ADR-0052); unset = the app's default, then `supervised`. Never imported or exported. */
+  autonomy: AutonomyPolicySchema.optional(),
   /** Runs while the app is open. Imports always start with the schedule disabled. */
   schedule: ScheduleSchema.optional(),
   /** Skills used by every model step that does not set its own `skills`. Names only. */
@@ -681,6 +761,8 @@ export interface ApprovalCommand {
   tool: string
   /** What it wants to run: the shell command, or a short summary of the other input. Capped. */
   text: string
+  /** The policy would remember an "always allow" answer for the rest of the run (ADR-0052): the UI offers the button. */
+  canAlways?: boolean
 }
 
 export interface LoopEnd {
@@ -703,6 +785,18 @@ export interface StepRun {
   gate?: 'before' | 'after' | 'command'
   /** Set while a `command` gate is open: what the CLI provider asked to run (ADR-0034). */
   pendingCommand?: ApprovalCommand
+  /** The plan an ACP agent last reported for this step. */
+  plan?: AgentPlanEntry[]
+  /** An ACP agent's own id of the session this step used, so a resumed run can continue it (ADR-0055). */
+  agentSessionId?: string
+  /** Things the app could not set on the agent's session, or how the session started. Shown on the step. */
+  agentNotes?: string[]
+  /** How full the agent's context window was at its last report. */
+  context?: { used: number; size: number }
+  /** An ACP agent's tool calls in this step, last known state of each (ADR-0054). */
+  toolCalls?: AgentToolCall[]
+  /** Files an ACP agent wrote through the app, kept as proposals: applied through the same path as answer files (ADR-0009). */
+  staged?: StagedFile[]
   providerId?: string
   providerName?: string
   model?: string
@@ -822,7 +916,8 @@ export interface DeviceInfo {
   note?: string
 }
 
-export type RunTrigger = 'manual' | 'rerun' | 'resume' | 'schedule' | 'ci'
+/** `acp`: started by an editor or another ACP client talking to Forgeloop as an agent (ADR-0057). Attended. */
+export type RunTrigger = 'manual' | 'rerun' | 'resume' | 'schedule' | 'ci' | 'acp'
 
 export interface Run {
   id: string
@@ -851,6 +946,11 @@ export interface Run {
    * way. The factory's own overrides are in the frozen `factory`. Absent = none.
    */
   providerTierModels?: ProviderTierModels
+  /**
+   * The autonomy policy the run started under, frozen like the tier tables so a resume or re-run behaves the same (ADR-0052).
+   * Absent = `supervised`, the behaviour before policies existed.
+   */
+  autonomy?: AutonomyPolicy
   /** Set when the user archived this run: it stays in History, marked, and is hidden from the default list (ADR-0044). */
   archivedAt?: number
 }
@@ -899,8 +999,45 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   | { type: 'ci.watch.added'; repo: string; number: number; autoFix: boolean; factoryId?: string; path: string }
   /** A step's output was sent to GitHub or Notion after the user confirmed the preview. */
   | { type: 'integration.published'; destination: string; url?: string; bytes: number; path: string }
+  /** The autonomy policy answered a question without a person (ADR-0052). Rule ids and short text only; never a secret. */
+  /** An agent's reasoning for a step (ACP), kept in the audit trail only. Capped; may be hostile text. */
+  | { type: 'step.thought'; path: string; text: string }
+  /** An ACP agent reported or changed its plan (ADR-0056). */
+  | { type: 'step.plan'; path: string; entries: AgentPlanEntry[] }
+  /** An agent's tool call and where it stands (ACP), as the agent reported it. Raw and capped; never shown as trusted. */
+  | { type: 'step.tool'; path: string; call: AgentToolCall }
+  | { type: 'policy.decision'; path: string; request: string; verdict: 'allow' | 'deny' | 'ask'; ruleId: string }
   | { type: 'run.finished'; status: RunStatus; error?: string; usage: Usage }
 )
+
+/** One tool call an agent made during a step, as it reported it (ACP). Every string is capped and untrusted. */
+export interface AgentToolCall {
+  id: string
+  title: string
+  kind?: string
+  status?: 'pending' | 'in_progress' | 'completed' | 'failed'
+  /** Project-relative or absolute paths the agent said it touched. */
+  locations?: string[]
+  /** The command or input, one capped line. */
+  input?: string
+  /** Edits the call made, as the agent described them (capped). */
+  diffs?: { path: string; oldText?: string; newText: string }[]
+  /** The tail of a terminal's output the call ran, when the app ran it (ADR-0054). */
+  output?: string
+}
+
+/** One entry of the plan an agent reported (ACP). Text is the agent's own, capped. */
+export interface AgentPlanEntry {
+  content: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
+
+/** A file an agent staged through the app during a step; it reaches the project the way the policy says (ADR-0054). */
+export interface StagedFile {
+  /** Project-relative path. */
+  file: string
+  content: string
+}
 
 /** A file the model proposed, extracted from fenced code blocks. */
 export interface Artifact {
@@ -1145,6 +1282,8 @@ export const SettingsSchema = z.object({
   uiScale: z.number().min(0.8).max(1.5).default(1),
   /** Master switch for scheduled runs (they only fire while the app is open). */
   schedulerEnabled: z.boolean().default(true),
+  /** Let an editor or another ACP client start factory runs through `forgeloop-acp` (ADR-0057). Off by default; machine-local. */
+  acpAgent: z.boolean().optional(),
   /** Look for a new Forgeloop release at launch and once a day while the app is open (ADR-0038). "Check now" works either way. */
   checkForUpdates: z.boolean().default(true),
   /** New runs are refused once today's estimated cost (local midnight to midnight) reaches this. Needs provider pricing. */
@@ -1164,7 +1303,11 @@ export const SettingsSchema = z.object({
   /** Project folders used lately, most recent first, at most 12. Machine-specific: never exported, never in templates or flow files. */
   recentProjects: z.array(RecentProjectSchema).max(12).optional(),
   /** What a new factory starts with (provider, model, where a run works, budget, skills, context). Machine-specific: never exported. */
-  factoryDefaults: FactoryDefaultsSchema.optional()
+  factoryDefaults: FactoryDefaultsSchema.optional(),
+  /** The autonomy policy factories use unless they set their own (ADR-0052). Unset = `supervised`. Machine-specific: never exported. */
+  autonomy: AutonomyPolicySchema.optional(),
+  /** Keep an autonomy policy that arrives in an imported file. Off: imports always start `supervised`. Itself a safeguard the user may turn off. */
+  acceptImportedAutonomy: z.boolean().default(false)
 })
 export type Settings = z.infer<typeof SettingsSchema>
 

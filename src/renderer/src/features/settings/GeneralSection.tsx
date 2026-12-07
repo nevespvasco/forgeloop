@@ -5,6 +5,10 @@ import { SkeletonBlock } from '@/components/Skeleton'
 import { useDebounced } from '@/lib/hooks'
 import { useCatalog } from '@/state/catalog'
 import { saveSettings } from '@/state/theme'
+import { supervisedPolicy } from '@shared/autonomy-helpers'
+import { Switch } from '@/components/Fields'
+import { AutonomyEditor } from '@/features/factories/AutonomyEditor'
+import { PauseAutonomy } from '@/features/factories/PauseAutonomy'
 
 function UiScale({ value }: { value: number }) {
   const [local, setLocal] = useState(value)
@@ -57,6 +61,30 @@ export function GeneralSection() {
           <label className="field__label" htmlFor="ui-scale">Interface scale</label>
           <UiScale value={settings.uiScale} />
         </div>
+      </section>
+
+      <section className="card" aria-labelledby="autonomy-heading">
+        <h2 id="autonomy-heading" className="design__heading">Autonomy</h2>
+        <p className="muted">The default for every factory that does not choose its own: how much a run may do without you. It stays on this computer and is never exported.</p>
+        <AutonomyEditor value={settings.autonomy ?? supervisedPolicy()} onChange={(autonomy) => void saveSettings({ autonomy })} />
+        <Switch
+          checked={settings.acceptImportedAutonomy}
+          onChange={(on) => void saveSettings({ acceptImportedAutonomy: on })}
+          label="Keep the autonomy policy of imported factories"
+          description="Off by default: an imported factory always starts Supervised, whatever its file says. Turn this on only for files you wrote yourself."
+        />
+        <PauseAutonomy />
+      </section>
+
+      <section className="card" aria-labelledby="acp-agent-heading">
+        <h2 id="acp-agent-heading" className="design__heading">Editors</h2>
+        <p className="muted">Let an editor or another ACP client run your factories. Each session is a project folder; its factories run here, with the same gates, and the editor answers the questions.</p>
+        <Switch
+          checked={settings.acpAgent === true}
+          onChange={(on) => void saveSettings({ acpAgent: on })}
+          label="Use Forgeloop from editors (ACP)"
+          description="Off by default. While on, the app listens on a private socket that only a program holding a random token can use. The command to give the editor is saved in acp-agent.json in the app’s data folder."
+        />
       </section>
     </div>
   )

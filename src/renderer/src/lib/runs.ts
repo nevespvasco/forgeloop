@@ -43,7 +43,8 @@ export const TRIGGER_LABEL: Record<RunTrigger, string> = {
   rerun: 'Re-run',
   resume: 'Resumed',
   schedule: 'Scheduled',
-  ci: 'Failing checks'
+  ci: 'Failing checks',
+  acp: 'Editor'
 }
 
 /** Triggers worth a badge (a plain manual start is the default and stays quiet). */

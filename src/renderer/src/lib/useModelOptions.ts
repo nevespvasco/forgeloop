@@ -1,3 +1,4 @@
+import { isCommandProvider } from '@shared/domain-helpers'
 import { useCallback, useEffect } from 'react'
 import { useProviderModels } from '@/state/providerModels'
 import { mergeModels, modelListKey } from './providerModels'
@@ -31,7 +32,7 @@ export function useModelOptions(provider: Source | undefined, saved = true): Mod
   const entry = useProviderModels((s) => (key ? s.entries[key] : undefined))
   const load = useProviderModels((s) => s.load)
   const providerId = provider?.id
-  const asks = !!provider && saved && provider.kind !== 'cli'
+  const asks = !!provider && saved && !isCommandProvider(provider)
 
   useEffect(() => {
     if (asks && providerId) void load(key, providerId)

@@ -1,4 +1,5 @@
 import type { Factory, ModelListResult, ProviderConfig, ProviderTestResult, ProviderView } from '@shared/domain'
+import { isCommandProvider } from '@shared/domain-helpers'
 import { resolveStepModel } from '@shared/model-strategy'
 import type { ModelSelector, ResolvedProvider } from '../engine/engine'
 import { AppError, errorMessage } from '../errors'
@@ -9,6 +10,7 @@ import type { BridgeLauncher } from './approval-bridge/server'
 import { CliProvider } from './cli'
 import { isClaudeCli } from './command-access'
 import { findExecutable } from './executable'
+import { AcpProvider } from './acp/provider'
 import { OpenAICompatibleProvider } from './openai'
 import type { ModelProvider } from './types'
 
@@ -20,6 +22,8 @@ export function createProvider(config: ProviderConfig, secret: string | undefine
       return new OpenAICompatibleProvider(config, secret, fetchImpl)
     case 'cli':
       return new CliProvider(config, bridge)
+    case 'acp':
+      return new AcpProvider(config)
   }
 }
 
@@ -50,7 +54,7 @@ export class ProviderRegistry {
 
   async isUsable(config: ProviderConfig): Promise<boolean> {
     if (!config.enabled) return false
-    if (config.kind === 'cli') return !!config.command && findExecutable(config.command) !== null
+    if (isCommandProvider(config)) return !!config.command && findExecutable(config.command) !== null
     return !config.requiresKey || (await this.secrets.has(config.id))
   }
 
@@ -93,7 +97,8 @@ export class ProviderRegistry {
     const secret = await this.secrets.get(config.id)
     // `auto` picked its provider only now, so the provider default model is known only now as well.
     const model = resolution.model ?? (config.defaultModel || undefined)
-    const canEditProject = config.kind === 'cli' && !!config.editArgs?.length
+    // An ACP agent edits through its own tools, and the run's policy says whether it may (ADR-0053).
+    const canEditProject = config.kind === 'acp' || (config.kind === 'cli' && !!config.editArgs?.length)
     const supportsCommandAccess = canEditProject && isClaudeCli(config)
     return {
       provider: createProvider(config, secret, this.fetchImpl, this.bridge),
@@ -103,6 +108,7 @@ export class ProviderRegistry {
       source: resolution.source,
       ...(config.pricing ? { pricing: config.pricing } : {}),
       ...(canEditProject ? { canEditProject: true } : {}),
+      ...(config.kind === 'acp' ? { asksPermission: true, ...(config.commandAccess ? { commandAccess: config.commandAccess } : {}), supportsCommandAccess: true } : {}),
       ...(supportsCommandAccess ? { supportsCommandAccess: true, ...(config.commandAccess ? { commandAccess: config.commandAccess } : {}) } : {})
     }
   }
@@ -110,7 +116,7 @@ export class ProviderRegistry {
   async test(id: string, model?: string): Promise<ProviderTestResult> {
     const config = await this.store.get(id)
     if (!config) return { ok: false, message: 'Provider not found.' }
-    if (config.kind === 'cli') {
+    if (isCommandProvider(config)) {
       const found = config.command ? findExecutable(config.command) : null
       if (!found) return { ok: false, message: `Command "${config.command ?? ''}" was not found on this machine.` }
     } else if (config.requiresKey && !(await this.secrets.has(id))) {
@@ -147,7 +153,7 @@ export class ProviderRegistry {
     const config = await this.store.get(id)
     if (!config) return { ok: false, models: [], source: 'stored', message: 'Provider not found.' }
     const stored = [...config.models]
-    if (config.kind === 'cli') return { ok: true, models: stored, source: 'stored' }
+    if (isCommandProvider(config)) return { ok: true, models: stored, source: 'stored' }
     if (config.requiresKey && !(await this.secrets.has(id)))
       return { ok: false, models: stored, source: 'stored', message: 'Add an API key to detect models.' }
     const provider = createProvider(config, await this.secrets.get(id), this.fetchImpl)

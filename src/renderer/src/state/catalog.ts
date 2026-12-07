@@ -1,3 +1,4 @@
+import { isCommandProvider } from '@shared/domain-helpers'
 import type { AppInfo, Factory, Project, ProviderView, Settings } from '@shared/domain'
 import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
@@ -97,7 +98,7 @@ export const useCatalog = hotStore<CatalogState>(import.meta.hot, 'catalog', (se
 /** A provider can run work when it is enabled and has what it needs (a key, or a command). */
 export function isProviderUsable(provider: ProviderView): boolean {
   if (!provider.enabled) return false
-  if (provider.kind === 'cli') return !!provider.command?.trim()
+  if (isCommandProvider(provider)) return !!provider.command?.trim()
   return !provider.requiresKey || provider.hasSecret
 }
 
@@ -105,7 +106,7 @@ export function isProviderUsable(provider: ProviderView): boolean {
 export function providerStatusSuffix(provider: ProviderView): string {
   if (isProviderUsable(provider)) return ''
   if (!provider.enabled) return ' (off)'
-  return provider.kind === 'cli' ? ' (no command)' : ' (needs a key)'
+  return isCommandProvider(provider) ? ' (no command)' : ' (needs a key)'
 }
 
 export function providerLabel(providers: readonly ProviderView[], id: string | undefined): string {

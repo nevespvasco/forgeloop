@@ -274,6 +274,18 @@ present, so a new step has none and only gets the device ready.
   `devices.list()` through `state/devices.ts`. A target is stored by name (`DeviceInfo.name`, and `runtime` for iOS), built by
   `lib/deviceStep.ts`. The run view's `DeviceOutput.tsx` shows the device, the actions and the screenshots.
 
+### 5b. Autonomy policy (ADR-0052)
+
+Every question a run would put to a person goes through one pure function, `core/policy/decide.ts`:
+`decide(request, { policy, commandAccess, attended, allowEdits, allowAlways, paused, checksPassed })` returns `allow`, `deny`,
+`ask` or `inherit` (no opinion: the configured gate stays) with a stable rule id. The policy (`AutonomyPolicySchema`) belongs to the
+factory or, failing that, to the app settings; the run freezes it (`run.autonomy`), and a `supervised` run stores nothing.
+
+Callers: `gate()` for step gates and the pull-request approval, and `commandGate()` for a CLI provider's tool questions. Each
+automatic answer is a persisted `policy.decision` event. `auto-when-checks-pass` runs the policy's `checks` (`core/policy/checks.ts`,
+argv without a shell). The kill switch (`core/policy/kill-switch.ts`, `api.autonomy`) turns every answer into `ask`.
+The policy never leaves the machine: it is not exported, not in flow files, and an import resets it to `supervised`.
+
 ## 6. Providers
 
 ```ts
@@ -284,7 +296,10 @@ interface ModelProvider { generate(req): AsyncIterable<{type:'text'|'usage'}> }
 | --- | --- | --- |
 | `anthropic-api` | `fetch` + SSE | Bring your own key; custom base URL for gateways. |
 | `openai-compatible` | `fetch` + SSE | OpenAI, Ollama, LM Studio, vLLM, OpenRouter… key optional. |
+| `acp` | `spawn` + JSON-RPC | An agent speaking the Agent Client Protocol v1 over stdio (`claude-agent-acp`, `codex-acp`…): reasoning, tool calls, permission questions answered by the autonomy policy or a person, cost as it happens, `session/cancel` ([ADR-0053](adr/0053-acp-client-provider.md)). When the policy asks, its files and terminals go through the app: a staging overlay, policy-checked writes, argv-only terminals ([ADR-0054](adr/0054-agent-files-and-terminals-through-the-app.md)). A factory may share one agent session across steps; the model, thinking level and mode are set from the agent's own options, and a resumed run continues the agent's session ([ADR-0055](adr/0055-agent-sessions-across-steps.md)). The app offers the agent its own MCP tools (run context, memory, trusted skills, ask the person) over a token-guarded `0700` socket, keeps its plan, answers single-value questions, and can attach device screenshots ([ADR-0056](adr/0056-forgeloop-tools-plans-and-questions-for-acp-agents.md)). |
 | `cli` | `spawn` | Claude CLI, Codex CLI, Gemini CLI or any script. Prompt via stdin or argv, `{model}`/`{prompt}` placeholders, own process group (cancel kills children), timeout, PATH augmented for GUI launches. |
+
+**Forgeloop as an ACP agent** ([ADR-0057](adr/0057-forgeloop-as-an-acp-agent.md)). With *Use Forgeloop from editors* on, the app serves ACP on a private unix socket (`core/acp-agent/`); `forgeloop-acp` is a pipe from an editor's stdio to it. A session is a project folder, its factories are a configuration option and slash commands, a prompt is a run (trigger `acp`), steps are the plan and tool calls, and gates are permission requests that only an explicit approval answers.
 
 Model pickers show what the provider's own endpoint reports (`ProviderRegistry.listModels`, `GET {baseUrl}/models`),
 merged with the models saved on the provider, so a local server needs no typing ([ADR-0040](adr/0040-model-discovery-from-the-configured-endpoint.md)).

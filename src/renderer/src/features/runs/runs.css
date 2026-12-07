@@ -1302,3 +1302,32 @@ button.device-run__shot--zoom {
   flex: none;
   align-self: center;
 }
+
+/* An ACP agent's tool calls inside a step (ADR-0054) */
+.toolcalls { display: grid; gap: var(--space-2); }
+.toolcalls__title { margin: 0; font-size: var(--text-2xs); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--text-faint); }
+.toolcalls__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.toolcall { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-sunken); }
+.toolcall--failed { border-color: color-mix(in srgb, var(--error) 45%, var(--border)); }
+.toolcall__head { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: var(--space-2) var(--space-3); background: none; border: 0; color: var(--text); font-size: var(--text-sm); text-align: left; cursor: pointer; }
+.toolcall__head:disabled { cursor: default; }
+.toolcall__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toolcall__status { font-size: var(--text-2xs); color: var(--text-muted); }
+.toolcall__status--completed { color: var(--success); }
+.toolcall__status--failed { color: var(--error); }
+.toolcall__status--in_progress { color: var(--info); }
+.toolcall__body { display: grid; gap: var(--space-2); padding: 0 var(--space-3) var(--space-3); }
+.toolcall__text { margin: 0; max-height: 14rem; overflow: auto; font-size: var(--text-sm); white-space: pre-wrap; word-break: break-word; }
+.toolcall__locations { margin: 0; }
+
+/* How full an ACP agent's context window is (ADR-0055) */
+.context-meter { width: 100%; height: 4px; appearance: none; border: 0; border-radius: 2px; background: var(--bg-sunken); overflow: hidden; }
+.context-meter::-webkit-progress-bar { background: var(--bg-sunken); }
+.context-meter::-webkit-progress-value { background: var(--info); }
+
+/* An ACP agent's plan (ADR-0056) */
+.plan { display: grid; gap: var(--space-2); }
+.plan__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.plan__item { display: flex; align-items: flex-start; gap: var(--space-2); font-size: var(--text-sm); color: var(--text); }
+.plan__item--completed { color: var(--text-muted); }
+.plan__item--in_progress { color: var(--info); }
