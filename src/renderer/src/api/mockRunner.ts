@@ -1,8 +1,9 @@
 import type { ApprovalDecision } from '@shared/api'
 import type { UsedSkill } from '@shared/skills'
 import { costOf, describeDeviceStep, describeDeviceTest, describeTarget, deviceActionsOf, deviceConfigIssues, estimateTokens, formatUsd, newId } from '@shared/domain-helpers'
-import type { Artifact, Condition, DeviceUse, Factory, ProviderTierModels, Price, PrRef, PullRequestPlan, Run, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, RunWorkspace, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
+import type { Artifact, Condition, DeviceUse, Factory, ProviderTierModels, Price, PrRef, PullRequestPlan, Run, RunDailyLimits, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, RunWorkspace, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
 import { resolveStepModel, type ProviderLike } from '@shared/model-strategy'
+import { runLimitExceeded } from '@shared/spend'
 import { branchNameFor, itemLabel, splitTitleAndBody } from '@shared/workspace-helpers'
 import { describeCondition } from '../lib/condition'
 import { modelLabel } from '../lib/runs'
@@ -79,6 +80,8 @@ export interface EngineDeps {
   /** Settings → model strategy, frozen on each new run. */
   /** Settings → tier mapping, frozen on each new run. */
   appProviderTierModels(): ProviderTierModels | undefined
+  /** The daily limits as they are now, frozen on every run (ADR-0052). Optional so older seeding code keeps working. */
+  appDailyLimits?(): RunDailyLimits | undefined
   /** Price per million tokens for a provider/model, if the provider has pricing. */
   price(id: string | undefined, model: string | undefined): Price | undefined
   memoryText(factoryId: string): string
@@ -251,6 +254,8 @@ export class MockRunEngine {
     if (run.workspace) run.factory.context.projectPath = run.workspace.path
     const providerTierModels = overrides.providerTierModels === undefined ? this.deps.appProviderTierModels() : (overrides.providerTierModels ?? undefined)
     if (providerTierModels && Object.keys(providerTierModels).length) run.providerTierModels = structuredClone(providerTierModels)
+    const dailyLimits = fast ? undefined : this.deps.appDailyLimits?.()
+    if (dailyLimits) run.dailyLimits = structuredClone(dailyLimits)
     const live: LiveRun = { run, events: [], seq: 0, cancelled: false, fast: fast !== undefined, clock, pending: new Map() }
     this.runs.set(run.id, live)
     this.emit(live, { type: 'run.started', run: structuredClone(run) })
@@ -622,6 +627,8 @@ export class MockRunEngine {
 
   /** Fails the run once the factory budget is passed (checked after every finished step, like the engine). */
   private checkBudget(live: LiveRun): void {
+    const daily = runLimitExceeded(live.run)
+    if (daily) throw new RunAbort('failed', daily)
     const budget = live.run.factory.budget
     if (!budget) return
     const used = this.sumUsage(live.run)

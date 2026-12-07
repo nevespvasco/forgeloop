@@ -2,6 +2,7 @@ import type { FactoryDefaults, WorkspaceConfig } from '@shared/domain'
 import { BUILT_IN_PRESETS } from '@shared/domain-helpers'
 import { PRESET_LABELS } from '@shared/model-presets'
 import { hasAnyDefault, withSection, type DefaultsSection } from '@shared/factory-defaults-helpers'
+import { globalCeilings } from '@shared/spend'
 import { Button } from '@/components/Button'
 import { ErrorState } from '@/components/EmptyState'
 import { Field, NumberField, Select, Switch } from '@/components/Fields'
@@ -9,6 +10,7 @@ import { LimitInput } from '@/components/LimitInput'
 import { ProviderModelPicker } from '@/components/ProviderModelPicker'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { PatternList } from '@/features/factories/PatternList'
+import { StandardExcludes } from '@/features/factories/StandardExcludes'
 import { WorkspaceFields } from '@/features/factories/WorkspaceSection'
 import { SkillPicker } from '@/features/skills/SkillPicker'
 import { errorMessage } from '@/lib/errors'
@@ -41,6 +43,8 @@ export function NewFactoriesSection() {
   const remember = (section: DefaultsSection, from: Parameters<typeof withSection>[2]): void => void save(withSection(defaults, section, from))
 
   const workspace: WorkspaceConfig = defaults.workspace ?? { mode: 'folder' }
+  // A run budget cannot be looser than the daily limits for all providers (ADR-0052).
+  const ceilings = globalCeilings(settings)
   const context = { exclude: defaults.context?.exclude ?? [], maxBytes: defaults.context?.maxBytes ?? 60_000, includeTree: defaults.context?.includeTree ?? true }
 
   const reset = async (): Promise<void> => {
@@ -68,6 +72,8 @@ export function NewFactoriesSection() {
         <h2 id="newf-model" className="design__heading">Provider and model</h2>
         <ProviderModelPicker
           inheritLabel="App default"
+          // A model is named here only for “One model for every step”; a preset takes it from the provider's table (Settings → Models).
+          hideModel={defaults.modelStrategy !== 'single'}
           value={{ providerId: defaults.providerId, model: defaults.model }}
           onChange={(choice) => remember('model', { ...defaults, providerId: choice.providerId, model: choice.model })}
         />
@@ -78,8 +84,10 @@ export function NewFactoriesSection() {
               value={defaults.modelStrategy === 'single' ? 'single' : (defaults.modelPreset ?? '')}
               onChange={(e) => {
                 const choice = e.target.value
-                const { modelStrategy: _strategy, modelPreset: _preset, ...rest } = defaults
-                remember('model', choice === '' ? rest : choice === 'single' ? { ...rest, modelStrategy: 'single' } : { ...rest, modelPreset: choice })
+                const { modelStrategy: _strategy, modelPreset: _preset, ...kept } = defaults
+                // The model only means something for one model on every step; a preset leaves it to the provider's tier table.
+                const { model: _model, ...rest } = kept
+                remember('model', choice === '' ? rest : choice === 'single' ? { ...kept, modelStrategy: 'single' } : { ...rest, modelPreset: choice })
               }}
             >
               <option value="">Not set (Balanced)</option>
@@ -113,12 +121,12 @@ export function NewFactoriesSection() {
         <div className="form-row">
           <Field label="Max cost per run (USD)" hint="Uses provider pricing. Empty means no limit.">
             {(id) => (
-              <LimitInput id={id} label="Max cost" prefix="$" value={defaults.budget?.maxCostUsd} placeholder="No limit" onCommit={(maxCostUsd) => remember('budget', { budget: { ...defaults.budget, maxCostUsd } })} />
+              <LimitInput id={id} label="Max cost" prefix="$" value={defaults.budget?.maxCostUsd} placeholder="No limit" ceilings={ceilings} onCommit={(maxCostUsd) => remember('budget', { budget: { ...defaults.budget, maxCostUsd } })} />
             )}
           </Field>
           <Field label="Max tokens per run" hint="Input and output together. Empty means no limit.">
             {(id) => (
-              <LimitInput id={id} label="Max tokens" integer value={defaults.budget?.maxTokens} placeholder="No limit" onCommit={(maxTokens) => remember('budget', { budget: { ...defaults.budget, maxTokens } })} />
+              <LimitInput id={id} label="Max tokens" integer value={defaults.budget?.maxTokens} placeholder="No limit" ceilings={ceilings} onCommit={(maxTokens) => remember('budget', { budget: { ...defaults.budget, maxTokens } })} />
             )}
           </Field>
         </div>
@@ -137,6 +145,7 @@ export function NewFactoriesSection() {
       <section className="card" aria-labelledby="newf-files">
         <h2 id="newf-files" className="design__heading">Files the model sees</h2>
         <PatternList multi label="Exclude" patterns={context.exclude} placeholder="**/*.test.ts, dist" onChange={(exclude) => remember('files', { context: { ...context, exclude } })} />
+        <StandardExcludes exclude={context.exclude} onChange={(exclude) => remember('files', { context: { ...context, exclude } })} />
         <Field label="Size limit (bytes)" hint={`Currently ${formatBytes(context.maxBytes)}. Larger limits cost more tokens.`}>
           {(id) => <NumberField id={id} min={1024} max={2_000_000} step={1024} value={context.maxBytes} onCommit={(maxBytes) => remember('files', { context: { ...context, maxBytes } })} />}
         </Field>

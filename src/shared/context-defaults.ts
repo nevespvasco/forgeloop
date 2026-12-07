@@ -35,6 +35,18 @@ export const BUILTIN_CONTEXT_IGNORE: readonly string[] = [
   ...SECRET_IGNORE_EXCEPTIONS
 ]
 
+/**
+ * Generated or boilerplate files that are noise for a model but not covered by the built-in ignore list: minified and
+ * source-map output, logs, test snapshots, build caches and licence texts. These are not hidden silently. They are the
+ * starting point of a project's own Exclude list, which the user can edit, and can be added again with one button.
+ */
+export const STANDARD_EXCLUDE: readonly string[] = [
+  '*.min.js', '*.min.css', '*.map', '*.log', '*.snap', '*.tsbuildinfo', '.eslintcache', 'LICENSE*'
+]
+
+/** The standard exclusions a list does not have yet, in order. */
+export const missingStandardExcludes = (current: readonly string[]): string[] => STANDARD_EXCLUDE.filter((pattern) => !current.includes(pattern))
+
 /** Patterns bound to the list sizes the schemas accept. */
 export const MAX_IGNORE_PATTERNS = 200
 export const MAX_IGNORE_PATTERN_CHARS = 200

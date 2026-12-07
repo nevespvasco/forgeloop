@@ -59,3 +59,5 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0049](0049-the-claude-cli-gets-skills-only-through-the-app.md) | The Claude CLI gets skills only through the app; the planner asks for open questions only when there are some | Accepted |
 | [0050](0050-step-kind-colours-and-animated-open-close.md) | Step kinds get their own colours; things that open and close slide | Accepted |
 | [0051](0051-model-presets-and-provider-tier-tables.md) | Model presets and one tier table per provider; the per-kind mapping is gone | Accepted |
+| [0052](0052-narrower-limits-never-above-wider-ones.md) | A narrower limit is never above a wider one, and a run stops at a daily limit | Accepted |
+| [0053](0053-presets-carry-models.md) | A preset carries the models too; a factory picks one and follows it | Accepted |

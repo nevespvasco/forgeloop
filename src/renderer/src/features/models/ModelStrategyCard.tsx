@@ -1,9 +1,7 @@
 import { useMemo, useState } from 'react'
-import { BUILT_IN_PRESETS, isProviderAdded, MAX_SAVED_PRESETS, newId, type ModelTier } from '@shared/domain-helpers'
+import { BUILT_IN_PRESETS } from '@shared/domain-helpers'
 import type { Factory, SavedPreset } from '@shared/domain'
-import { firstReadyProvider } from '@shared/model-strategy'
 import {
-  applyPresetTiers,
   deriveKindTiers,
   isBuiltInPreset,
   matchingPreset,
@@ -11,23 +9,23 @@ import {
   presetKindTiers,
   presetName,
   presetTierChanges,
+  withPresetModels,
   type PresetChange
 } from '@shared/model-presets'
 import { Button } from '@/components/Button'
 import { Collapse } from '@/components/Collapse'
 import { Field, Select } from '@/components/Fields'
 import { InfoTip } from '@/components/InfoTip'
-import { setStepTier, tierOptionLabel } from '@/lib/modelStrategy'
+import { Link } from '@/components/Link'
+import { applyPresetToFactory, tierOptionLabel } from '@/lib/modelStrategy'
 import { prefKey, readPref } from '@/lib/storageKeys'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
-import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
-import { ProviderTierTableEditor } from './ProviderTierTableEditor'
-import { SavePresetDialog } from './SavePresetDialog'
+import { addPreset } from './presetActions'
+import { PresetEditorDialog } from './PresetEditorDialog'
 import { StepModelTable } from './StepModelTable'
 import { SuggestTiersDialog } from './SuggestTiersDialog'
-import { TierModelsEditor } from './TierModelsEditor'
 
 interface Props {
   factory: Factory
@@ -53,22 +51,24 @@ export function describePresetChanges(changes: readonly PresetChange[], name: st
 }
 
 /**
- * Task tab: pick a preset (or one model for every step) and, behind "Advanced", see and change what each step will use,
- * the provider's model per tier and this factory's own overrides (ADR-0025, ADR-0037, ADR-0051).
+ * Task tab: pick a preset (or one model for every step). A preset holds the tier of each kind of step and the model of each
+ * tier; it is made and edited in Settings → Models, or here with "Customize…", which saves a new preset and switches to it.
+ * Behind "What each step will use" the plan of models is read-only (ADR-0053).
  */
 export function ModelStrategyCard({ factory, update }: Props) {
   const providers = useCatalog((s) => s.providers.data)
   const settings = useCatalog((s) => s.settings.data)
   const saved = settings?.savedPresets
   const [suggesting, setSuggesting] = useState(false)
-  const [saving, setSaving] = useState(false)
+  const [customizing, setCustomizing] = useState(false)
   const [advanced, setAdvanced] = useState(() => readPref(window.localStorage, ADVANCED) === '1')
   const single = factory.modelStrategy === 'single'
   const matched = useMemo(() => matchingPreset(factory.steps, factory.modelPreset, saved), [factory.steps, factory.modelPreset, saved])
   const value = single ? 'single' : matched
-  const usable = providers.filter((p) => p.enabled && isProviderAdded(p))
-  const firstReady = firstReadyProvider(providers)
-  const tableProvider = providers.find((p) => p.id === (factory.providerId ?? settings?.defaultProviderId) && p.enabled) ?? providers.find((p) => p.id === firstReady?.id)
+  // What a run will use: the models of the saved preset the factory follows replace the factory's own rows.
+  const effective = useMemo(() => withPresetModels(factory, saved), [factory, saved])
+  const presetNamesModels = effective !== factory
+  const ownRows = !presetNamesModels && !!factory.tierModels && Object.keys(factory.tierModels).length > 0
 
   const toggleAdvanced = (): void => {
     const next = !advanced
@@ -90,44 +90,41 @@ export function ModelStrategyCard({ factory, update }: Props) {
       const ok = await confirm({ title: `Use the ${name} preset?`, message: describePresetChanges(changes, name), confirmLabel: 'Use preset' })
       if (!ok) return
     }
-    const savedPreset = saved?.find((p) => p.id === next)
-    const providerId = savedPreset?.providerId && providers.some((p) => p.id === savedPreset.providerId && p.enabled) ? savedPreset.providerId : undefined
-    update((f) => {
-      const { modelStrategy: _strategy, ...rest } = f
-      const base = providerId ? { ...rest, providerId, model: undefined } : rest
-      return { ...base, modelPreset: next, steps: applyPresetTiers(f.steps, kindTiers, name) }
-    })
+    update((f) => applyPresetToFactory(f, next, saved, providers))
   }
 
-  const savePreset = (name: string): void => {
-    const preset: SavedPreset = {
-      id: newId('preset'),
-      name,
-      kindTiers: deriveKindTiers(factory.steps),
-      ...(factory.providerId ? { providerId: factory.providerId } : {}),
-      createdAt: Date.now()
-    }
-    setSaving(false)
-    void saveSettings({ savedPresets: [...(saved ?? []), preset].slice(0, MAX_SAVED_PRESETS) }).then((result) => {
-      if (!result) return
-      update((f) => ({ ...f, modelPreset: preset.id }))
-      toast.success('Preset saved', `${name} is now in the preset list of every factory.`)
+  const saveCustomized = (preset: SavedPreset): void => {
+    setCustomizing(false)
+    void addPreset(preset).then((ok) => {
+      if (!ok) return
+      // The new preset carries the models, so the factory's own rows are no longer needed.
+      update((f) => {
+        const { tierModels: _own, ...rest } = applyPresetToFactory(f, preset.id, [...(saved ?? []), preset], providers)
+        return rest
+      })
+      toast.success('Preset saved', `${preset.name} is now in the preset list of every factory.`)
     })
   }
 
   const hint = single ? PRESET_HINT.single : isBuiltInPreset(value) ? PRESET_HINT[value] : value === 'custom' ? PRESET_HINT.custom : PRESET_HINT.saved
-  const overrides = (!!factory.tierModels && Object.keys(factory.tierModels).length > 0) || factory.steps.some((s) => s.providerId || s.model)
+  const modelsLine = single
+    ? undefined
+    : presetNamesModels
+      ? 'The models come from this preset.'
+      : ownRows
+        ? undefined
+        : 'Each level uses the provider’s default model (Settings → Models).'
 
   return (
     <section className="card model-strategy" aria-labelledby="model-strategy-heading">
       <div className="model-strategy__head">
         <h2 id="model-strategy-heading" className="design__heading">Model strategy</h2>
         <Button size="sm" variant="ghost" icon={advanced ? 'chevronUp' : 'chevronDown'} aria-expanded={advanced} aria-controls="model-strategy-advanced" onClick={toggleAdvanced}>
-          Advanced
+          What each step will use
         </Button>
       </div>
 
-      <Field label="Preset" hint="Sets how demanding each kind of step is. Which model that means comes from the provider’s table in Settings → Models.">
+      <Field label="Preset" hint="Sets how demanding each kind of step is and which model each level uses. Make and edit presets in Settings → Models.">
         {(id) => (
           <Select id={id} value={value} onChange={(e) => void choose(e.target.value)}>
             <option value="single">One model for every step</option>
@@ -146,13 +143,23 @@ export function ModelStrategyCard({ factory, update }: Props) {
         )}
       </Field>
       <p className="muted">
-        {hint}{' '}
+        {hint}{modelsLine ? ` ${modelsLine}` : ''}{' '}
         <InfoTip
           topic="model presets"
-          text="A preset only sets each step's tier (most capable, balanced or fast). Editing a step's tier by hand switches this to Custom. Choosing a preset again replaces those edits after you confirm. New steps start with the preset's tier for their kind."
+          text="A preset sets each step's tier (most capable, balanced or fast) and, when it names them, the model of each tier. Editing a step's tier by hand switches this to Custom. Choosing a preset again replaces those edits after you confirm. New steps start with the preset's tier for their kind. A factory follows its preset: change the preset in Settings and every factory on it changes."
         />
       </p>
-      {overrides ? <p className="faint" role="note">This factory also has overrides of its own (see Advanced). They win over the preset’s model.</p> : null}
+      {ownRows ? (
+        <p className="faint" role="note">
+          This factory has its own model for some levels (from a template or an import).{' '}
+          <button type="button" className="link-button" onClick={() => update((f) => { const { tierModels: _own, ...rest } = f; return rest })}>Remove them</button>
+        </p>
+      ) : null}
+      {factory.steps.some((s) => s.providerId || s.model) ? <p className="faint" role="note">Some steps name a provider or model of their own (Steps tab). They win over the preset.</p> : null}
+      <div className="model-strategy__actions">
+        <Button size="sm" disabled={single} onClick={() => setCustomizing(true)}>Customize…</Button>
+        <Link to={{ page: 'settings', section: 'models' }}>Edit presets in Settings</Link>
+      </div>
 
       <Collapse open={advanced} id="model-strategy-advanced">
         <div className="model-strategy__advanced">
@@ -160,54 +167,22 @@ export function ModelStrategyCard({ factory, update }: Props) {
             <h3 id="step-models-heading" className="factory-settings__title">What each step will use</h3>
             <div className="model-strategy__actions">
               {single ? null : <Button size="sm" icon="sparkles" onClick={() => setSuggesting(true)}>Suggest tiers…</Button>}
-              <Button size="sm" disabled={single} onClick={() => setSaving(true)}>Save as preset…</Button>
             </div>
           </div>
-          <StepModelTable
-            factory={factory}
-            labelledBy="step-models-heading"
-            {...(single ? {} : { onTierChange: (id: string, tier: ModelTier | undefined) => update((f) => ({ ...f, steps: setStepTier(f.steps, id, tier) })) })}
-          />
-
-          {single ? null : (
-            <>
-              <h3 id="provider-tier-models-heading" className="factory-settings__title">
-                {tableProvider ? `${tableProvider.name}: model per tier` : 'Model per tier'}{' '}
-                <InfoTip topic="the provider's model per tier" text="Shared by every factory that uses this provider (also in Settings → Models). A row left empty uses a model suggested for the tier, or the provider's default." />
-              </h3>
-              {tableProvider ? (
-                <ProviderTierTableEditor
-                  provider={tableProvider}
-                  value={settings?.providerTierModels?.[tableProvider.id]}
-                  onChange={(table) => {
-                    const next = { ...(settings?.providerTierModels ?? {}) }
-                    if (table) next[tableProvider.id] = table
-                    else delete next[tableProvider.id]
-                    void saveSettings({ providerTierModels: Object.keys(next).length ? next : undefined })
-                  }}
-                />
-              ) : (
-                <p className="faint">{usable.length === 0 ? 'Add and enable a provider in Settings → Providers.' : 'Choose a provider above.'}</p>
-              )}
-              <h3 id="factory-tier-models-heading" className="factory-settings__title">This factory’s overrides per tier</h3>
-              <TierModelsEditor
-                labelledBy="factory-tier-models-heading"
-                inheritLabel="Provider’s model for the tier"
-                value={factory.tierModels}
-                onChange={(next) =>
-                  update((f) => {
-                    const { tierModels: _old, ...rest } = f
-                    return next ? { ...rest, tierModels: next } : rest
-                  })
-                }
-              />
-            </>
-          )}
+          <StepModelTable factory={effective} labelledBy="step-models-heading" />
         </div>
       </Collapse>
 
       <SuggestTiersDialog open={suggesting} factory={factory} onClose={() => setSuggesting(false)} onApply={(steps) => update((f) => ({ ...f, steps }))} />
-      <SavePresetDialog open={saving} taken={(saved ?? []).map((p) => p.name)} count={(saved ?? []).length} onClose={() => setSaving(false)} onSave={savePreset} />
+      <PresetEditorDialog
+        open={customizing}
+        mode="customize"
+        initial={{ name: '', kindTiers: deriveKindTiers(factory.steps), tierModels: effective.tierModels }}
+        taken={(saved ?? []).map((p) => p.name)}
+        count={(saved ?? []).length}
+        onClose={() => setCustomizing(false)}
+        onSave={saveCustomized}
+      />
     </section>
   )
 }

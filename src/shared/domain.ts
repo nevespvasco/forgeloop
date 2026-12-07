@@ -198,6 +198,8 @@ export const SavedPresetSchema = z.object({
   name: z.string().trim().min(1).max(MAX_PRESET_NAME_CHARS),
   kindTiers: z.partialRecord(ModelStepKindSchema, ModelTierSchema),
   providerId: z.string().min(1).max(200).optional(),
+  /** The provider and model of each tier. A factory on this preset follows it (the factory's own rows are ignored). */
+  tierModels: TierModelsSchema.optional(),
   createdAt: z.number()
 })
 export type SavedPreset = z.infer<typeof SavedPresetSchema>
@@ -822,6 +824,18 @@ export interface DeviceInfo {
   note?: string
 }
 
+/** A daily limit, in USD and / or tokens. */
+export interface DailyLimitValues {
+  maxCostUsd?: number
+  maxTokens?: number
+}
+
+/** What `Run.dailyLimits` holds: the all-providers limit and the limits of every provider that has one. */
+export interface RunDailyLimits {
+  all?: DailyLimitValues
+  providers?: Record<string, DailyLimitValues & { name: string }>
+}
+
 export type RunTrigger = 'manual' | 'rerun' | 'resume' | 'schedule' | 'ci'
 
 export interface Run {
@@ -851,6 +865,11 @@ export interface Run {
    * way. The factory's own overrides are in the frozen `factory`. Absent = none.
    */
   providerTierModels?: ProviderTierModels
+  /**
+   * The daily limits (all providers, and each provider's own) frozen when the run started (ADR-0052). A run never spends
+   * more than a whole day may, whatever its factory budget says. Absent = none set, or a run from before.
+   */
+  dailyLimits?: RunDailyLimits
   /** Set when the user archived this run: it stays in History, marked, and is hidden from the default list (ADR-0044). */
   archivedAt?: number
 }

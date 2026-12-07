@@ -11,7 +11,7 @@ import { SkeletonBlock } from '@/components/Skeleton'
 import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
 import { RunTab } from '@/features/runs/RunTab'
 import { useDocumentTitle } from '@/lib/hooks'
-import { doneTabs, readiness } from '@/lib/factoryFlow'
+import { doneTabs, providerProblems, readiness } from '@/lib/factoryFlow'
 import { navigate, type FactoryTab } from '@/lib/router'
 import { isProviderUsable, useCatalog } from '@/state/catalog'
 import { useUi } from '@/state/ui'
@@ -97,8 +97,8 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
   // The run button waits for the essentials and says what is missing (a provider that is not ready counts as missing).
   const ready = useMemo(() => {
     if (!factory) return undefined
-    const chosen = providers.find((p) => p.id === (factory.providerId ?? settings?.defaultProviderId))
-    return readiness(factory, chosen === undefined || isProviderUsable(chosen))
+    const problems = providerProblems(factory, providers, settings, isProviderUsable)
+    return readiness(factory, problems.notReady.length === 0 && !problems.noneReady)
   }, [factory, providers, settings])
   useDocumentTitle(factory ? `${factory.name} · Forgeloop` : 'Factory · Forgeloop')
 

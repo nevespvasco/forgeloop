@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Condition, Gate, Step } from '@shared/domain'
 import { MODEL_TIERS, type ModelTier } from '@shared/domain-helpers'
 import { isModelStepKind, RECOMMENDED_TIERS } from '@shared/model-strategy'
@@ -33,46 +33,87 @@ const ASKING_GATES: Choice<Gate>[] = [
   { value: 'after', label: 'Also check the result', description: 'Asks first as well, then pauses to read the result before it goes on.' }
 ]
 
-/** "Model": how hard the step is, and optionally which provider and model to force. */
+type ModelMode = 'tier' | 'fixed'
+
+const MODEL_MODES: Choice<ModelMode>[] = [
+  { value: 'tier', label: 'By how demanding it is', description: 'A tier picks the model: the provider’s table in Settings → Models says which one. Loops can escalate it.' },
+  { value: 'fixed', label: 'Always one model', description: 'This step always uses the model you name, whatever the preset or tier says.' }
+]
+
+/**
+ * "Model": either a tier (with, optionally, the provider to take that tier from) or one fixed model. Never both: with a
+ * model named, the tier would never be read, so choosing one clears the other.
+ */
 export function ModelRow({ step, onChange }: RowProps) {
   const providers = useCatalog((s) => s.providers.data)
   const providerName = step.providerId ? (providers.find((p) => p.id === step.providerId)?.name ?? step.providerId) : undefined
   const recommended = isModelStepKind(step.kind) ? RECOMMENDED_TIERS[step.kind] : undefined
   const overridden = Boolean(step.tier || step.providerId || step.model)
+  // Kept locally so "Always one model" stays chosen while its model box is still empty.
+  const [mode, setMode] = useState<ModelMode>(step.model?.trim() ? 'fixed' : 'tier')
+  useEffect(() => {
+    if (step.model?.trim()) setMode('fixed')
+  }, [step.model])
+
+  const choose = (next: ModelMode): void => {
+    setMode(next)
+    // Only the value the other mode would ignore is cleared; switching alone changes nothing that is saved.
+    if (next === 'fixed' && (step.tier || step.tierReason)) onChange(withoutKey(withoutKey(step, 'tier'), 'tierReason'))
+    else if (next === 'tier' && step.model) onChange(withoutKey(step, 'model'))
+  }
+
   return (
     <SettingRow icon="sparkles" label="Model" value={modelSummary(step, providerName)}>
-      <Field
-        label="How demanding is this step?"
-        hint={step.tierReason ?? 'Picks the model through the tier mapping (Task tab → Model strategy, or Settings → Models).'}
-      >
-        {(id) => (
-          <Select
-            id={id}
-            value={step.tier ?? ''}
-            onChange={(e) => {
-              const { tier: _tier, tierReason: _reason, ...rest } = step
-              onChange(e.target.value ? { ...rest, tier: e.target.value as ModelTier } : rest)
-            }}
+      <ChoiceCards label="How this step picks its model" value={mode} options={MODEL_MODES} onChange={choose} />
+      {mode === 'tier' ? (
+        <>
+          <Field
+            label="How demanding is this step?"
+            hint={step.tierReason ?? 'Picks the model through the tier mapping (Task tab → Model strategy, or Settings → Models).'}
           >
-            <option value="">Automatic{recommended ? ` (${tierOptionLabel(recommended as ModelTier).toLowerCase()}, from the step type)` : ''}</option>
-            {MODEL_TIERS.map((tier) => (
-              <option key={tier} value={tier}>{tierOptionLabel(tier)}</option>
-            ))}
-          </Select>
-        )}
-      </Field>
-      <div className="field">
-        <span className="field__label">Always use this provider and model</span>
+            {(id) => (
+              <Select
+                id={id}
+                value={step.tier ?? ''}
+                onChange={(e) => {
+                  const { tier: _tier, tierReason: _reason, ...rest } = step
+                  onChange(e.target.value ? { ...rest, tier: e.target.value as ModelTier } : rest)
+                }}
+              >
+                <option value="">Automatic{recommended ? ` (${tierOptionLabel(recommended as ModelTier).toLowerCase()}, from the step type)` : ''}</option>
+                {MODEL_TIERS.map((tier) => (
+                  <option key={tier} value={tier}>{tierOptionLabel(tier)}</option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <ProviderModelPicker
+            compact
+            hideModel
+            inheritLabel="The factory’s provider"
+            value={{ providerId: step.providerId }}
+            onChange={(choice) => onChange(choice.providerId ? { ...step, providerId: choice.providerId } : withoutKey(step, 'providerId'))}
+          />
+        </>
+      ) : (
         <ProviderModelPicker
           compact
-          inheritLabel="Let the model strategy choose"
+          inheritLabel="The factory’s provider"
           value={{ providerId: step.providerId, model: step.model }}
-          onChange={(choice) => onChange({ ...step, providerId: choice.providerId, model: choice.model })}
+          onChange={(choice) => onChange({ ...withoutKey(withoutKey(step, 'tier'), 'tierReason'), providerId: choice.providerId, model: choice.model })}
         />
-      </div>
+      )}
       {overridden ? (
         <div>
-          <Button size="sm" variant="ghost" icon="refresh" onClick={() => onChange({ ...withoutKey(withoutKey(withoutKey(withoutKey(step, 'tier'), 'tierReason'), 'providerId'), 'model') })}>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="refresh"
+            onClick={() => {
+              setMode('tier')
+              onChange({ ...withoutKey(withoutKey(withoutKey(withoutKey(step, 'tier'), 'tierReason'), 'providerId'), 'model') })
+            }}
+          >
             Back to the factory&apos;s model strategy
           </Button>
         </div>
@@ -106,8 +147,8 @@ export function RunsRow({ step, rootSteps, issue, onChange }: RowProps & { rootS
         label="When this step runs"
         value={when ? 'when' : 'always'}
         options={[
-          { value: 'always', label: 'Every time', description: 'The step always runs when its turn comes.' },
-          { value: 'when', label: 'Only when…', description: 'A false condition skips the step. It does not fail the run.' }
+          { value: 'always', label: 'Every time', description: 'This step always happens, right after the one before it.' },
+          { value: 'when', label: 'Only when…', description: 'This step happens only if an earlier step’s answer says so, for example if it contains a word you choose. If not, it is left out and the rest still runs.' }
         ]}
         onChange={(v) => set(v === 'when' ? (when ?? DEFAULT_CONDITION) : undefined)}
       />

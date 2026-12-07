@@ -28,6 +28,19 @@ const P = [provider('alpha'), provider('beta'), provider('gamma'), provider('off
 const F = { providerId: undefined, model: undefined, modelStrategy: undefined, tierModels: undefined }
 
 describe('resolveStepModel', () => {
+  it('needs no model on the factory: a tier decides from the provider, and without a tier the provider default is used', () => {
+    const claudeCli = provider('claude', { kind: 'cli', command: 'claude', defaultModel: '' })
+    const plain = { ...F, providerId: 'claude' }
+    // Tiered (a preset): the CLI takes the alias of the tier, nothing named on the factory.
+    expect(resolveStepModel({ step: { kind: 'plan' }, factory: plain, providers: [claudeCli] })).toMatchObject({ providerId: 'claude', model: 'opus', source: { model: 'tier-suggested' } })
+    expect(resolveStepModel({ step: { kind: 'generate' }, factory: plain, providers: [claudeCli] })).toMatchObject({ model: 'sonnet' })
+    // A provider with no models and no table row falls back to its own default, and with none the CLI picks (no model at all).
+    expect(resolveStepModel({ step: { kind: 'plan' }, factory: { ...F, providerId: 'alpha' }, providers: P })).toMatchObject({ model: 'alpha-default', source: { model: 'provider-default' } })
+    expect(resolveStepModel({ step: { kind: 'plan' }, factory: plain, providers: [{ ...claudeCli, kind: 'openai-compatible', command: undefined }] }).model).toBeUndefined()
+    // One model for every step: the factory's model is the one that applies.
+    expect(resolveStepModel({ step: { kind: 'plan' }, factory: { ...plain, modelStrategy: 'single', model: 'haiku' }, providers: [claudeCli] })).toMatchObject({ model: 'haiku', source: { model: 'factory' } })
+  })
+
   it('uses the step override first, with the provider default model when the step names no model', () => {
     const r = resolveStepModel({
       step: { kind: 'plan', providerId: 'beta' },

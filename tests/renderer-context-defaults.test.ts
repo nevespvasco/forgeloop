@@ -3,11 +3,22 @@ import {
   BUILTIN_CONTEXT_IGNORE,
   SECRET_IGNORE_PATTERNS,
   effectiveIgnore,
+  STANDARD_EXCLUDE,
   isSecretPattern,
+  missingStandardExcludes,
   missingSecretPatterns,
   stripSecretDefaults
 } from '../src/shared/context-defaults'
 import { SettingsSchema, ContextConfigSchema } from '../src/shared/domain'
+
+describe('standard exclusions', () => {
+  it('are not already covered by the built-in ignore list, and are reported when missing', () => {
+    for (const pattern of STANDARD_EXCLUDE) expect(BUILTIN_CONTEXT_IGNORE).not.toContain(pattern)
+    expect(missingStandardExcludes([])).toEqual([...STANDARD_EXCLUDE])
+    expect(missingStandardExcludes(['dist', ...STANDARD_EXCLUDE])).toEqual([])
+    expect(missingStandardExcludes(['*.map', 'x'])).not.toContain('*.map')
+  })
+})
 
 describe('context ignore defaults', () => {
   it('uses the built-in list until the app list is edited, minus what a factory switched off', () => {
