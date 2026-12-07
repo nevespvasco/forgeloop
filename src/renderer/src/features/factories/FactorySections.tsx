@@ -30,9 +30,11 @@ export function ModelSectionBody({ draft }: { draft: FactoryDraft }) {
     <>
       <section className="card design__meta" aria-label="Default model">
         <div className="field">
-          <span className="field__label">Default provider and model</span>
+          <span className="field__label">{factory.modelStrategy === 'single' ? 'Default provider and model' : 'Default provider'}</span>
           <ProviderModelPicker
             inheritLabel="App default"
+            // One model for every step names it here; a preset leaves the model to the provider's tier table (Settings → Models).
+            hideModel={factory.modelStrategy !== 'single'}
             value={{ providerId: factory.providerId, model: factory.model }}
             onChange={(choice) => update((f) => ({ ...f, providerId: choice.providerId, model: choice.model }))}
           />

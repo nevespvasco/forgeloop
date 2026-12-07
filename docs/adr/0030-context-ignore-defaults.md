@@ -29,6 +29,9 @@ pattern such as `**` sent them to the configured model. Model input is the one p
   cannot re-enable a default; only `disabledDefaults` can.
 * What did not come from this user's own UI never switches a credential pattern off: workflow imports, project flow files
   and custom templates drop those entries (`stripSecretDefaults`), as imports already reset `trustCommands`.
+* A second, shorter list, `STANDARD_EXCLUDE` (minified output, source maps, logs, snapshots, build caches, licence texts), is not an ignore default: it
+  is the starting **Exclude** of a new project, and an “Add standard files to exclude” button puts it back on any Exclude list.
+  It is ordinary, editable content of that list, so removing an entry sticks.
 * Binary file types stay a fixed rule in core; the Settings screen says so.
 * The matcher (`shared/context-ignore.ts`) is shared, so the mock API used by `dev:ui` applies the same rules as the app.
 

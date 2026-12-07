@@ -12,6 +12,7 @@ import { Link } from '@/components/Link'
 import { workItemLabel } from '@shared/work'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { budgetProgress } from '@/lib/budget'
+import { effectiveRunBudget } from '@shared/spend'
 import { errorMessage } from '@/lib/errors'
 import { formatDateTime, formatDuration, formatUsage } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
@@ -64,7 +65,8 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
   const usage = totalUsage(run)
   const models = modelLabelsUsed(run)
   const trigger = triggerBadge(run.trigger)
-  const budget = budgetProgress(run.factory.budget, usage)
+  // The factory budget, lowered by the daily limit for all providers the run froze at start (ADR-0058).
+  const budget = budgetProgress(effectiveRunBudget(run.factory.budget, run.dailyLimits), usage)
   const budgetFailed = isBudgetExceeded(run)
   // Re-run and Resume replay the factory as it was when this run started. Say so when it has been edited since.
   const designChanged = !!currentFactory && JSON.stringify([currentFactory.steps, currentFactory.budget]) !== JSON.stringify([run.factory.steps, run.factory.budget])
@@ -269,7 +271,7 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
           <div className="callout__body">
             <div className="callout__title">{budgetFailed ? 'Budget exceeded' : `Run ${run.status === 'cancelled' ? 'cancelled' : 'failed'}`}</div>
             {budgetFailed ? run.error.replace(/^budget exceeded:?\s*/i, '') : run.error}
-            {budgetFailed ? <p className="faint">The run stopped to keep spending under the factory budget. Resume keeps this run's budget, so raising it on the Safety and budget tab only helps a new run: use Run with current design.</p> : null}
+            {budgetFailed ? <p className="faint">The run stopped to keep spending under the factory budget, or under a daily limit, which no run budget can go above. Resume keeps this run's factory budget, so raising it on the Safety and budget tab only helps a new run: use Run with current design.</p> : null}
           </div>
         </div>
       ) : null}

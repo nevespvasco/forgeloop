@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Factory, ProviderConfig, Run, StepRun } from '../src/shared/domain'
-import { checkDailyLimits, estimateNextRun, plannedProviders, spendReport, tallyRun, type SpendReport } from '../src/shared/spend'
+import { cappedNote, ceilingProblem, checkDailyLimits, effectiveRunBudget, estimateNextRun, globalCeilings, plannedProviders, runDailyLimits, runLimitExceeded, spendReport, tallyRun, type SpendReport } from '../src/shared/spend'
 import type { ProviderLike } from '../src/shared/model-strategy'
 import { fakeModel, harness, type Harness } from './service-harness'
 import { testProject } from './helpers'
@@ -221,5 +221,39 @@ describe('daily limits in the app services', () => {
     await expect(h.api.spend.forecast({ factoryId: 'nope' })).rejects.toThrow(/Factory not found/)
     await expect(h.api.spend.forecast({ factoryId: 42 as unknown as string })).rejects.toThrow(/Invalid factory id/)
     await expect(h.api.spend.forecast(null as unknown as { factoryId: string })).rejects.toThrow(/Invalid request/)
+  })
+})
+
+describe('limits inside wider limits (ADR-0058)', () => {
+  const ceilings = globalCeilings({ dailyBudgetUsd: 5, dailyMaxTokens: 10_000 })
+
+  it('refuses a narrower limit above the daily limit for all providers, and notes one saved before it was lowered', () => {
+    expect(ceilingProblem('cost', 5, ceilings)).toBeUndefined()
+    expect(ceilingProblem('cost', 6, ceilings)).toBe('At most USD 5.00: the daily budget for all providers (Settings → Providers) is lower.')
+    expect(ceilingProblem('tokens', 20_000, ceilings)).toMatch(/^At most 10,000 tokens: the daily token limit/)
+    expect(ceilingProblem('cost', 999, globalCeilings({}))).toBeUndefined()
+    expect(ceilingProblem('cost', undefined, ceilings)).toBeUndefined()
+    expect(cappedNote('cost', 6, ceilings)).toBe('Capped at USD 5.00 by the daily budget for all providers.')
+    expect(cappedNote('tokens', 100, ceilings)).toBeUndefined()
+  })
+
+  it('freezes only the limits that are set, and applies the lower of factory budget and daily limit', () => {
+    expect(runDailyLimits({}, [{ id: 'a', name: 'A' }])).toBeUndefined()
+    expect(runDailyLimits({ dailyBudgetUsd: 5 }, [{ id: 'a', name: 'A', dailyMaxTokens: 100 }, { id: 'b', name: 'B' }])).toEqual({
+      all: { maxCostUsd: 5 },
+      providers: { a: { name: 'A', maxTokens: 100 } }
+    })
+    expect(effectiveRunBudget({ maxCostUsd: 50, maxTokens: 10 }, { all: { maxCostUsd: 5 } })).toEqual({ maxCostUsd: 5, maxTokens: 10 })
+    expect(effectiveRunBudget(undefined, { all: { maxTokens: 7 } })).toEqual({ maxTokens: 7 })
+    expect(effectiveRunBudget(undefined, undefined)).toBeUndefined()
+  })
+
+  it("counts only this run's own steps against the frozen limits", () => {
+    const limits = { all: { maxTokens: 100 } }
+    expect(runLimitExceeded({ startedAt: TODAY, stepRuns: [step('a', 80)], dailyLimits: limits })).toBeUndefined()
+    expect(runLimitExceeded({ startedAt: TODAY, stepRuns: [step('a', 80), step('a', 40)], dailyLimits: limits })).toMatch(/^Budget exceeded: 120 tokens/)
+    // A resumed step was spent by the earlier run.
+    expect(runLimitExceeded({ startedAt: TODAY, stepRuns: [step('a', 500, undefined, YESTERDAY), step('a', 40)], dailyLimits: limits })).toBeUndefined()
+    expect(runLimitExceeded({ startedAt: TODAY, stepRuns: [step('a', 500)] })).toBeUndefined()
   })
 })

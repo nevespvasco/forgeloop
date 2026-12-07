@@ -22,10 +22,12 @@ interface Props {
   /** Prefix for the field labels ("Plan provider"); with `hideLabels` they are read by screen readers only. */
   labelPrefix?: string
   hideLabels?: boolean
+  /** Provider only. For when the model comes from somewhere else (a preset and the provider's tier table), so naming one here would compete with it. */
+  hideModel?: boolean
 }
 
 /** Provider dropdown plus a model combobox seeded with the provider's suggested models. */
-export function ProviderModelPicker({ value, onChange, inheritLabel, fallbackProviderId, compact, labelPrefix, hideLabels }: Props) {
+export function ProviderModelPicker({ value, onChange, inheritLabel, fallbackProviderId, compact, labelPrefix, hideLabels, hideModel }: Props) {
   const providers = useCatalog((s) => s.providers.data)
   const settings = useCatalog((s) => s.settings.data)
   const providerId = useId()
@@ -57,6 +59,7 @@ export function ProviderModelPicker({ value, onChange, inheritLabel, fallbackPro
           ) : null}
         </Select>
       </div>
+      {hideModel ? null : (
       <div className="field">
         <label className={labelClass} htmlFor={modelId}>{label('Model')}</label>
         <Combobox
@@ -69,6 +72,7 @@ export function ProviderModelPicker({ value, onChange, inheritLabel, fallbackPro
         />
         {models.loading ? <p className="field__hint" role="status">Detecting models…</p> : null}
       </div>
+      )}
     </div>
   )
 }

@@ -11,7 +11,7 @@
  * a limit one more run is likely to pass is a warning the user can run through.
  */
 import { formatUsd } from './domain-helpers'
-import type { Factory, ModelChoice, ProviderConfig, ProviderTierModels, Run, Settings, Step, StepRun } from './domain'
+import type { Budget, Factory, ModelChoice, ProviderConfig, ProviderTierModels, Run, RunDailyLimits, Settings, Step, StepRun } from './domain'
 import { isModelStepKind, loopEscalates, resolveStepModel, type ProviderLike } from './model-strategy'
 
 export interface DailyLimit {
@@ -351,4 +351,97 @@ export function plannedProviders(input: {
   }
   visit(input.factory.steps)
   return { providerIds: [...ids], auto }
+}
+
+/* ------------------------- limits inside wider limits (ADR-0058) ------------------------- */
+
+/**
+ * A narrower limit can never be looser than the wider one it sits in: a provider's daily limit and a factory's run budget
+ * are capped by the daily limit for all providers. The UI refuses a higher value, and a run is stopped at the lower one.
+ */
+export interface LimitCeiling {
+  value: number
+  /** Names the wider limit, safe to show: "the daily budget for all providers". */
+  from: string
+}
+
+export interface LimitCeilings {
+  cost?: LimitCeiling
+  tokens?: LimitCeiling
+}
+
+const ALL_FROM = { cost: 'the daily budget for all providers', tokens: 'the daily token limit for all providers' } as const
+const LIMITS_WHERE = 'Settings → Providers'
+
+/** What caps a provider's daily limits and a factory's run budget: the daily limits for all providers. */
+export function globalCeilings(settings: Pick<Settings, 'dailyBudgetUsd' | 'dailyMaxTokens'> | null | undefined): LimitCeilings {
+  return {
+    ...(settings?.dailyBudgetUsd !== undefined ? { cost: { value: settings.dailyBudgetUsd, from: ALL_FROM.cost } } : {}),
+    ...(settings?.dailyMaxTokens !== undefined ? { tokens: { value: settings.dailyMaxTokens, from: ALL_FROM.tokens } } : {})
+  }
+}
+
+const formatMeasure = (measure: 'cost' | 'tokens', value: number): string => (measure === 'cost' ? usd(value) : tokenText(value))
+
+/** Why a value cannot be saved under its ceiling, or undefined when it can. */
+export function ceilingProblem(measure: 'cost' | 'tokens', value: number | undefined, ceilings: LimitCeilings): string | undefined {
+  const ceiling = ceilings[measure]
+  if (value === undefined || !ceiling || value <= ceiling.value) return undefined
+  return `At most ${formatMeasure(measure, ceiling.value)}: ${ceiling.from} (${LIMITS_WHERE}) is lower.`
+}
+
+/** For a value saved before the wider limit was lowered: what actually applies. Undefined when the value is within it. */
+export function cappedNote(measure: 'cost' | 'tokens', value: number | undefined, ceilings: LimitCeilings): string | undefined {
+  const ceiling = ceilings[measure]
+  if (value === undefined || !ceiling || value <= ceiling.value) return undefined
+  return `Capped at ${formatMeasure(measure, ceiling.value)} by ${ceiling.from}.`
+}
+
+/** The daily limits a new run freezes: all providers, and every provider that has its own. Undefined when none is set. */
+export function runDailyLimits(
+  settings: Pick<Settings, 'dailyBudgetUsd' | 'dailyMaxTokens'>,
+  providers: readonly Pick<ProviderConfig, 'id' | 'name' | 'dailyBudgetUsd' | 'dailyMaxTokens'>[]
+): RunDailyLimits | undefined {
+  const all = settingsLimit(settings)
+  const limited = providers.filter((p) => hasLimit(providerLimit(p)))
+  if (!hasLimit(all) && limited.length === 0) return undefined
+  return {
+    ...(hasLimit(all) ? { all } : {}),
+    ...(limited.length ? { providers: Object.fromEntries(limited.map((p) => [p.id, { name: p.name, ...providerLimit(p) }])) } : {})
+  }
+}
+
+/** The run budget that applies: each measure the lower of the factory's budget and the daily limit for all providers. */
+export function effectiveRunBudget(budget: Budget | undefined, limits: RunDailyLimits | undefined): Budget | undefined {
+  const lower = (a: number | undefined, b: number | undefined): number | undefined => (a === undefined ? b : b === undefined ? a : Math.min(a, b))
+  const maxCostUsd = lower(budget?.maxCostUsd, limits?.all?.maxCostUsd)
+  const maxTokens = lower(budget?.maxTokens, limits?.all?.maxTokens)
+  if (maxCostUsd === undefined && maxTokens === undefined) return undefined
+  return { ...(maxCostUsd !== undefined ? { maxCostUsd } : {}), ...(maxTokens !== undefined ? { maxTokens } : {}) }
+}
+
+/**
+ * Whether this run's own spending (resumed steps are the earlier run's) passed a daily limit it froze at start: one run
+ * never spends more than a whole day may. Returns the reason, starting with "Budget exceeded" like the factory budget.
+ */
+export function runLimitExceeded(run: Pick<Run, 'startedAt' | 'stepRuns' | 'dailyLimits'>): string | undefined {
+  const limits = run.dailyLimits
+  if (!limits) return undefined
+  const tally = tallyRun(run)
+  const over = (spent: SpendTally, limit: DailyLimit | undefined, name: (measure: 'cost' | 'tokens') => string): string | undefined => {
+    if (limit?.maxCostUsd !== undefined && spent.costUsd > limit.maxCostUsd)
+      return `Budget exceeded: ${usd(spent.costUsd)} is over ${name('cost')} of ${usd(limit.maxCostUsd)}`
+    if (limit?.maxTokens !== undefined && spent.tokens > limit.maxTokens)
+      return `Budget exceeded: ${tokenText(spent.tokens)} is over ${name('tokens')} of ${tokenText(limit.maxTokens)}`
+    return undefined
+  }
+  const all = over(tally.all, limits.all, (m) => ALL_FROM[m])
+  if (all) return all
+  for (const [id, limit] of Object.entries(limits.providers ?? {})) {
+    const spent = tally.byProvider.get(id)
+    if (!spent) continue
+    const reason = over(spent, limit, (m) => `${limit.name}'s daily ${m === 'cost' ? 'budget' : 'token limit'}`)
+    if (reason) return reason
+  }
+  return undefined
 }

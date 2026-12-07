@@ -69,6 +69,25 @@ describe('cost and budget', () => {
     expect(provider.requests).toHaveLength(1)
   })
 
+  it('stops a run at a daily limit frozen on it, even when the factory budget is higher (ADR-0058)', async () => {
+    const provider = scripted(() => 'x')
+    const r = { ...run(factory([step({ id: 'a', prompt: 'a' }), step({ id: 'b', prompt: 'b' })], { budget: { maxTokens: 1000 } })), dailyLimits: { all: { maxTokens: 20 } } }
+    await go(r, host(provider).h)
+    expect(r.status).toBe('failed')
+    expect(r.error).toBe('Budget exceeded: 30 tokens is over the daily token limit for all providers of 20 tokens')
+    expect(provider.requests).toHaveLength(2)
+  })
+
+  it("stops a run at a provider's daily limit, counting only that provider's steps", async () => {
+    const provider = scripted(() => 'x')
+    const limited = { ...run(factory([step({ id: 'a', prompt: 'a' }), step({ id: 'b', prompt: 'b' })])), dailyLimits: { providers: { fake: { name: 'Fake', maxCostUsd: 2 } } } }
+    await go(limited, withPricing(host(provider).h))
+    expect(limited.error).toBe("Budget exceeded: USD 3.00 is over Fake's daily budget of USD 2.00")
+    const other = { ...run(factory([step({ id: 'a', prompt: 'a' }), step({ id: 'b', prompt: 'b' })])), dailyLimits: { providers: { elsewhere: { name: 'Elsewhere', maxCostUsd: 0.01 } } } }
+    await go(other, withPricing(host(scripted(() => 'x')).h))
+    expect(other.status).toBe('succeeded')
+  })
+
   it('enforces a token budget', async () => {
     const provider = scripted(() => 'x')
     const r = run(factory([step({ id: 'a', prompt: 'a' }), step({ id: 'b', prompt: 'b' })], { budget: { maxTokens: 20 } }))

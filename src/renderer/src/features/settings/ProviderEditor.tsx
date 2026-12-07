@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ProviderConfig, ProviderTestResult, ProviderView } from '@shared/domain'
 import { isClaudeCli, isCommandProvider, newCommandAccess } from '@shared/domain-helpers'
-import { providerLimit, type SpendLine } from '@shared/spend'
+import { globalCeilings, providerLimit, type SpendLine } from '@shared/spend'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button, IconButton } from '@/components/Button'
@@ -319,6 +319,9 @@ function DailyLimitsSection({ draft, isNew, onChange }: { draft: ProviderConfig;
   const today = useAsync(() => (isNew ? Promise.resolve(undefined) : api.spend.today()), [finished, isNew, draft.id])
   const used = today.data?.providers.find((p) => p.providerId === draft.id)
   const line: SpendLine = { ...(used ?? { costUsd: 0, tokens: 0, unpricedTokens: 0, runs: 0 }), scope: 'provider', providerId: draft.id, name: draft.name, limit: providerLimit(draft) }
+  // A provider's own limit cannot be looser than the one for all providers (ADR-0058).
+  const settings = useCatalog((st) => st.settings.data)
+  const ceilings = globalCeilings(settings)
   return (
     <section className="provider-section" aria-labelledby="provider-daily-heading">
       <SectionHeading id="provider-daily-heading" className="provider-section__title" topic="this provider's daily limits" tip="Counted from local midnight for this provider alone. These come on top of the limits for all providers in the overview at the top of Settings → Providers. A run that would call this provider is refused once one is reached. The token limit also works without prices, for example for a CLI on a subscription.">Daily limits</SectionHeading>
@@ -326,13 +329,13 @@ function DailyLimitsSection({ draft, isNew, onChange }: { draft: ProviderConfig;
         <Field label="Daily budget (USD)" hint="Estimated cost today. Empty means no limit.">
           {(id) => (
             <>
-              <LimitInput id={id} label="The daily budget" prefix="$" value={draft.dailyBudgetUsd} placeholder="No limit" onCommit={(dailyBudgetUsd) => onChange({ dailyBudgetUsd })} />
+              <LimitInput id={id} label="The daily budget" prefix="$" value={draft.dailyBudgetUsd} placeholder="No limit" ceilings={ceilings} onCommit={(dailyBudgetUsd) => onChange({ dailyBudgetUsd })} />
               {draft.pricing ? null : <Badge tone="warning" icon="alert">Add prices first: nothing is counted without them</Badge>}
             </>
           )}
         </Field>
         <Field label="Daily tokens" hint="Input and output tokens today. Empty means no limit.">
-          {(id) => <LimitInput id={id} label="The daily token limit" integer value={draft.dailyMaxTokens} placeholder="No limit" onCommit={(dailyMaxTokens) => onChange({ dailyMaxTokens })} />}
+          {(id) => <LimitInput id={id} label="The daily token limit" integer value={draft.dailyMaxTokens} placeholder="No limit" ceilings={ceilings} onCommit={(dailyMaxTokens) => onChange({ dailyMaxTokens })} />}
         </Field>
       </div>
       {!isNew && today.data ? <SpendMeters line={line} /> : null}

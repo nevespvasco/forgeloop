@@ -65,3 +65,5 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0055](0055-agent-sessions-across-steps.md) | Agent sessions across steps, configuration options and resume | Accepted |
 | [0056](0056-forgeloop-tools-plans-and-questions-for-acp-agents.md) | Forgeloop's tools, plans, questions and screenshots for ACP agents | Accepted |
 | [0057](0057-forgeloop-as-an-acp-agent.md) | Forgeloop as an ACP agent: editors run a project's factories through a private relay | Accepted |
+| [0058](0058-narrower-limits-never-above-wider-ones.md) | A narrower limit is never above a wider one, and a run stops at a daily limit | Accepted |
+| [0059](0059-presets-carry-models.md) | A preset carries the models too; a factory picks one and follows it | Accepted |

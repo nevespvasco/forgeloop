@@ -1,5 +1,5 @@
 import type { TierSuggestion } from '@shared/api'
-import type { Factory, ModelStepKind, ProviderTierModels, ProviderView, Step } from '@shared/domain'
+import type { Factory, ModelStepKind, ProviderTierModels, ProviderView, SavedPreset, Step } from '@shared/domain'
 import { MODEL_TIERS, type ModelTier } from '@shared/domain-helpers'
 import {
   explainModelSource,
@@ -11,6 +11,7 @@ import {
   type ModelResolution,
   type RecommendedTierPreset
 } from '@shared/model-strategy'
+import { applyPresetTiers, matchingPreset, presetKindTiers, presetName } from '@shared/model-presets'
 
 export interface StepModelRow {
   id: string
@@ -157,4 +158,46 @@ export function describeTierPreset(preset: RecommendedTierPreset, providers: rea
     return choice ? `• ${tierOptionLabel(tier)}: ${name} · ${choice.model ?? 'default'}` : `• ${tierOptionLabel(tier)}: left unset (no enabled provider for it)`
   })
   return `${preset.message}\n\n${lines.join('\n')}\n\nThis replaces the current tier mapping. You can change any row afterwards.`
+}
+
+/**
+ * The factory with a preset applied (ADR-0051): every model step gets the preset's tier for its kind, the strategy goes
+ * back to per step, and a model named for "one model for every step" is dropped. A saved preset made for a provider
+ * that still exists and is enabled also sets the factory's provider.
+ */
+export function applyPresetToFactory(factory: Factory, presetId: string, saved: readonly SavedPreset[] | undefined, providers: readonly ProviderView[]): Factory {
+  const kindTiers = presetKindTiers(presetId, saved)
+  const name = presetName(presetId, saved)
+  const savedPreset = saved?.find((p) => p.id === presetId)
+  const providerId = savedPreset?.providerId && providers.some((p) => p.id === savedPreset.providerId && p.enabled) ? savedPreset.providerId : undefined
+  const { modelStrategy: _strategy, model: _model, ...rest } = factory
+  return { ...rest, ...(providerId ? { providerId } : {}), modelPreset: presetId, steps: applyPresetTiers(factory.steps, kindTiers, name) }
+}
+
+export type PresetUse = 'uses' | 'custom' | 'other'
+
+/** Whether a factory already uses a preset, has tiers set by hand (which applying replaces), or uses another preset or one model. */
+export function presetUse(factory: Pick<Factory, 'steps' | 'modelPreset' | 'modelStrategy'>, presetId: string, saved: readonly SavedPreset[] | undefined): PresetUse {
+  if (factory.modelStrategy === 'single') return 'other'
+  const matched = matchingPreset(factory.steps, factory.modelPreset, saved)
+  return matched === presetId ? 'uses' : matched === 'custom' ? 'custom' : 'other'
+}
+
+/**
+ * The factories that follow a saved preset when it is edited: they are on it and their steps still match the version before
+ * the edit. A factory whose tiers were set by hand keeps them (it shows as Custom).
+ */
+export function factoriesFollowing(factories: readonly Factory[], presetId: string, before: readonly SavedPreset[] | undefined): Factory[] {
+  return factories.filter((f) => f.archivedAt === undefined && f.modelPreset === presetId && presetUse(f, presetId, before) === 'uses')
+}
+
+/** "Most capable Claude CLI · opus; Fast and cheap default": the models a preset names, or undefined when it names none. */
+export function describeTierModels(tierModels: SavedPreset['tierModels'], providers: readonly ProviderView[]): string | undefined {
+  const parts = MODEL_TIERS.flatMap((tier) => {
+    const choice = tierModels?.[tier]
+    if (!choice?.providerId && !choice?.model) return []
+    const provider = choice.providerId ? (providers.find((p) => p.id === choice.providerId)?.name ?? choice.providerId) : undefined
+    return [`${tierOptionLabel(tier)}: ${[provider, choice.model].filter(Boolean).join(' · ')}`]
+  })
+  return parts.length ? parts.join('; ') : undefined
 }

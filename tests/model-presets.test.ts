@@ -5,6 +5,7 @@ import {
   applyPresetTiers,
   deriveKindTiers,
   effectiveStepTier,
+  hasFixedModel,
   isBuiltInPreset,
   matchingPreset,
   PRESET_TIERS,
@@ -12,6 +13,7 @@ import {
   presetName,
   presetTierChanges,
   tierForKind,
+  withPresetModels,
   withPresetTier
 } from '../src/shared/model-presets'
 import { RECOMMENDED_TIERS } from '../src/shared/model-strategy'
@@ -153,5 +155,49 @@ describe('new factories and exports', () => {
     expect(SettingsSchema.parse({ savedPresets: [{ ...saved, name: 'x'.repeat(41) }] }).savedPresets).toBeUndefined()
     expect(SettingsSchema.parse({ savedPresets: Array.from({ length: 21 }, (_, i) => ({ ...saved, id: `p${i}` })) }).savedPresets).toBeUndefined()
     expect(SettingsSchema.parse({ providerTierModels: { 'bad id!': { strong: 'x' } } }).providerTierModels).toBeUndefined()
+  })
+
+  describe('models carried by a saved preset (ADR-0059)', () => {
+    const careful: SavedPreset = { id: 'preset_c', name: 'Careful', kindTiers: {}, tierModels: { strong: { providerId: 'cli', model: 'opus' } }, createdAt: 1 }
+    const plain: SavedPreset = { id: 'preset_p', name: 'Plain', kindTiers: {}, createdAt: 1 }
+    const base = FactorySchema.parse({ id: 'f', name: 'F', createdAt: 1, updatedAt: 1, tierModels: { fast: { model: 'own' } } })
+
+    it('replaces the factory’s own rows with the preset’s when the factory is on that preset', () => {
+      const out = withPresetModels({ ...base, modelPreset: 'preset_c' }, [careful, plain])
+      expect(out.tierModels).toEqual({ strong: { providerId: 'cli', model: 'opus' } })
+    })
+
+    it('does not share the preset’s object with the factory', () => {
+      const out = withPresetModels({ ...base, modelPreset: 'preset_c' }, [careful])
+      out.tierModels!.strong!.model = 'changed'
+      expect(careful.tierModels?.strong?.model).toBe('opus')
+    })
+
+    it('leaves the factory alone for a preset without models, a built-in, an unknown id or no preset', () => {
+      for (const modelPreset of ['preset_p', 'economy', 'preset_gone', undefined]) {
+        const f = { ...base, modelPreset }
+        expect(withPresetModels(f, [careful, plain])).toBe(f)
+      }
+      expect(withPresetModels({ ...base, modelPreset: 'preset_c' }, undefined).tierModels).toEqual(base.tierModels)
+    })
+
+    it('keeps a saved preset’s models through Settings parsing', () => {
+      expect(SettingsSchema.parse({ savedPresets: [careful] }).savedPresets?.[0]?.tierModels).toEqual(careful.tierModels)
+    })
+  })
+})
+
+describe('steps with a fixed model', () => {
+  const fixed = (): Step[] => [step({ id: 'p', kind: 'plan', prompt: 'p', providerId: 'cli', model: 'haiku' }), step({ id: 'g', kind: 'generate', prompt: 'g' })]
+
+  it('are left out of presets: no tier written, no change listed, not counted for the match', () => {
+    expect(hasFixedModel({ model: ' haiku ' })).toBe(true)
+    expect(hasFixedModel({ model: '  ' })).toBe(false)
+    const applied = applyPresetTiers(fixed(), PRESET_TIERS.economy, 'Economy')
+    expect(applied[0]?.tier).toBeUndefined()
+    expect(applied[1]?.tier).toBe('fast')
+    expect(presetTierChanges(fixed(), PRESET_TIERS.quality).map((c) => c.id)).toEqual(['g'])
+    // Plan would be "strong" under Balanced and "balanced" under Economy; the fixed one does not decide.
+    expect(matchingPreset(applyPresetTiers(fixed(), PRESET_TIERS.economy, 'Economy'), 'economy')).toBe('economy')
   })
 })

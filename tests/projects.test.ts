@@ -3,6 +3,7 @@ import { FactorySchema, ProjectSchema, type Factory, type Project } from '../src
 import { projectTemplatesFirst, projectsForTemplate, resolveFactory, toStoredFactory } from '../src/shared/project-helpers'
 import { exportFactory, importFactory } from '../src/core/portability'
 import { customTemplateFromFactory } from '../src/core/templates/custom'
+import { STANDARD_EXCLUDE } from '../src/shared/context-defaults'
 import { harness } from './service-harness'
 
 const project = (patch: Partial<Project> = {}): Project =>
@@ -131,6 +132,12 @@ describe('projects in core', () => {
     await expect(h.api.projects.createFromFolder('shop')).rejects.toThrow(/full path/)
     expect((await h.api.settings.get()).recentProjects?.[0]?.path).toBe('/work/shop')
     expect((await h.api.projects.createFromFolder('/work/named', ' Billing ')).name).toBe('Billing')
+  })
+
+  it('starts a new project with the standard files excluded', async () => {
+    const h = await harness()
+    const p = await h.api.projects.createFromFolder('/work/shop')
+    expect(p.context.exclude).toEqual([...STANDARD_EXCLUDE])
   })
 
   it('shows a factory the project settings, and a later project change reaches it', async () => {

@@ -8,6 +8,7 @@ import { useCatalog } from '@/state/catalog'
 import { CommandAccessEditor } from './CommandAccessEditor'
 import { Icon } from '@/components/Icon'
 import { cleanBudget } from '@/lib/budget'
+import { globalCeilings } from '@shared/spend'
 import { LimitInput } from '@/components/LimitInput'
 import { errorMessage } from '@/lib/errors'
 import { countCommandSteps, countDeviceSteps } from '@/lib/steps'
@@ -51,6 +52,8 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
     })
 
   const providers = useCatalog((s) => s.providers.data)
+  // A run budget cannot be looser than the daily limits for all providers (ADR-0058).
+  const ceilings = globalCeilings(useCatalog((s) => s.settings.data))
   const claude = providers.find((p) => isProviderAdded(p) && isClaudeCli(p))
   const claudeDefault = claude?.commandAccess
   // Shown when the Claude CLI is in the user's list, or the factory already carries a setting that would otherwise be hidden.
@@ -129,12 +132,12 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
           <div className="form-row">
             <Field label="Max cost (USD)" hint="Uses provider pricing from Settings. Steps without pricing are not counted.">
               {(id) => (
-                <LimitInput id={id} label="Max cost" prefix="$" value={budget?.maxCostUsd} placeholder="No limit" onCommit={(maxCostUsd) => setBudget({ maxCostUsd })} />
+                <LimitInput id={id} label="Max cost" prefix="$" value={budget?.maxCostUsd} placeholder="No limit" ceilings={ceilings} onCommit={(maxCostUsd) => setBudget({ maxCostUsd })} />
               )}
             </Field>
             <Field label="Max tokens" hint="Input and output tokens of the whole run.">
               {(id) => (
-                <LimitInput id={id} label="Max tokens" integer value={budget?.maxTokens} placeholder="No limit" onCommit={(maxTokens) => setBudget({ maxTokens })} />
+                <LimitInput id={id} label="Max tokens" integer value={budget?.maxTokens} placeholder="No limit" ceilings={ceilings} onCommit={(maxTokens) => setBudget({ maxTokens })} />
               )}
             </Field>
           </div>

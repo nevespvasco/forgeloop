@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { ProviderView, RunEvent, StepRun } from '@shared/domain'
+import type { ProviderView, RunEvent, SavedPreset, StepRun } from '@shared/domain'
 import { recommendedTierModels } from '@shared/model-strategy'
 import { describeEvent } from '../src/renderer/src/features/history/auditDetails'
-import { describeTierPreset, stepModelPlan } from '../src/renderer/src/lib/modelStrategy'
+import { applyPresetToFactory, describeTierModels, describeTierPreset, factoriesFollowing, presetUse, stepModelPlan } from '../src/renderer/src/lib/modelStrategy'
 import { factory, step } from './engine-helpers'
 
 const view = (id: string, extra: Partial<ProviderView> = {}): ProviderView => ({
@@ -80,5 +80,61 @@ describe('audit trail', () => {
     } as unknown as StepRun
     const event = { seq: 1, ts: 1, runId: 'r', type: 'step.started', step: stepRun } as RunEvent
     expect(describeEvent(event)).not.toContain('undefined')
+  })
+})
+
+describe('using a saved preset in factories', () => {
+  const careful: SavedPreset = { id: 'preset_careful', name: 'Careful', kindTiers: { generate: 'strong', document: 'strong' }, providerId: 'api', createdAt: 1 }
+  const providers = [view('cli'), view('api', { kind: 'anthropic-api' })]
+
+  it('writes the tier of every model step, loop bodies included, and leaves commands alone', () => {
+    const f = factory(
+      [
+        step({ id: 'plan', kind: 'plan', prompt: 'p', tier: 'fast' }),
+        step({ id: 'cmd', kind: 'command', prompt: '', command: 'npm test' }),
+        step({ id: 'loop', kind: 'loop', prompt: '', steps: [step({ id: 'gen', kind: 'generate', prompt: 'g' })] }),
+        step({ id: 'docs', kind: 'document', prompt: 'd' })
+      ],
+      { modelStrategy: 'single', model: 'opus', providerId: 'cli' }
+    )
+    const out = applyPresetToFactory(f, careful.id, [careful], providers)
+    expect(out.modelPreset).toBe('preset_careful')
+    expect(out.modelStrategy).toBeUndefined()
+    expect(out.model).toBeUndefined()
+    expect(out.providerId).toBe('api')
+    expect(out.steps.map((s) => s.tier)).toEqual(['strong', undefined, undefined, 'strong'])
+    expect(out.steps[2]?.steps?.[0]?.tier).toBe('strong')
+    expect(out.steps[0]?.tierReason).toBe('From the Careful preset.')
+  })
+
+  it("keeps the factory's provider when the preset's provider is gone or disabled", () => {
+    const f = factory([step({ id: 'plan', kind: 'plan', prompt: 'p' })], { providerId: 'cli' })
+    expect(applyPresetToFactory(f, careful.id, [careful], [view('cli'), view('api', { enabled: false })]).providerId).toBe('cli')
+    expect(applyPresetToFactory(f, careful.id, [careful], [view('cli')]).providerId).toBe('cli')
+  })
+
+  it('tells which factories use the preset, which have tiers set by hand, and which use something else', () => {
+    const using = applyPresetToFactory(factory([step({ id: 'g', kind: 'generate', prompt: 'g' })]), careful.id, [careful], providers)
+    expect(presetUse(using, careful.id, [careful])).toBe('uses')
+    expect(presetUse(factory([step({ id: 'g', kind: 'generate', prompt: 'g', tier: 'fast' }), step({ id: 'p', kind: 'plan', prompt: 'p', tier: 'fast' })]), careful.id, [careful])).toBe('custom')
+    expect(presetUse(factory([step({ id: 'g', kind: 'generate', prompt: 'g' })]), careful.id, [careful])).toBe('other')
+    expect(presetUse({ ...using, modelStrategy: 'single' }, careful.id, [careful])).toBe('other')
+  })
+
+  it('finds the factories that follow a preset when it is edited, and skips hand-edited ones', () => {
+    const before: SavedPreset[] = [{ id: 'p1', name: 'One', kindTiers: { generate: 'strong' }, createdAt: 1 }]
+    const on = (id: string, tier: 'strong' | 'fast', extra = {}) => factory([step({ id: 'g', kind: 'generate', prompt: 'g', tier })], { id, modelPreset: 'p1', ...extra })
+    const following = on('a', 'strong')
+    const handEdited = on('b', 'fast')
+    const archived = on('c', 'strong', { archivedAt: 5 })
+    const elsewhere = factory([step({ id: 'g', kind: 'generate', prompt: 'g', tier: 'strong' })], { id: 'd', modelPreset: 'economy' })
+    expect(factoriesFollowing([following, handEdited, archived, elsewhere], 'p1', before).map((f) => f.id)).toEqual(['a'])
+  })
+
+  it('names the models a preset sets, level by level', () => {
+    const providers = [view('cli')]
+    expect(describeTierModels({ strong: { providerId: 'cli', model: 'opus' }, fast: { model: 'haiku' } }, providers)).toBe('Most capable: Claude CLI · opus; Fast and cheap: haiku')
+    expect(describeTierModels(undefined, providers)).toBeUndefined()
+    expect(describeTierModels({ balanced: {} }, providers)).toBeUndefined()
   })
 })

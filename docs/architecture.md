@@ -88,8 +88,9 @@ IPC details:
 * **ProviderConfig** — a backend; secrets are stored elsewhere.
 * **Model strategy** — `Step.tier` / `tierReason`, a loop's `escalateAfter`, the factory's `modelPreset` (Economy, Balanced,
   Quality or a saved preset id) and `modelStrategy` (`single` | `by-kind`, "tiers apply"), the factory's own `tierModels`, and in
-  Settings `providerTierModels` (provider → tier → model) and `savedPresets`. See section 6 and
-  [ADR-0051](adr/0051-model-presets-and-provider-tier-tables.md).
+  Settings `providerTierModels` (provider → tier → model) and `savedPresets` (tiers and, optionally, a model per tier that
+  the factories on that preset follow). See section 6, [ADR-0051](adr/0051-model-presets-and-provider-tier-tables.md) and
+  [ADR-0059](adr/0059-presets-carry-models.md).
 
 ### Template variables
 
@@ -326,6 +327,9 @@ re-run reuse them.
 
 **Presets** (`src/shared/model-presets.ts`) only write tiers: `applyPresetTiers` sets `Step.tier` on every model step, loop
 and group bodies included, and which preset a factory is on is derived by `matchingPreset`, never stored as truth.
+A saved preset can also name the model of each tier (`SavedPreset.tierModels`): `withPresetModels` puts them in the factory's tier
+rows wherever a run starts, spend is checked or a factory is exported, so factories follow their preset
+([ADR-0059](adr/0059-presets-carry-models.md)).
 Each `StepRun` records `providerId`, `providerName`, `model` and `modelSource` (`{ provider, model, tier?, escalated?,
 tierFromKind?, notes? }`). `plannedProviders` (spend guard and forecast) resolves an escalating loop's body both ways.
 
@@ -562,6 +566,10 @@ pure `src/shared/spend.ts`:
 * `checkDailyLimits` reports `reached` limits (blocking: the all-providers limit, and those of the planned providers)
   and, given an estimate, `will-exceed` (mean of recent runs passes it) and `may-exceed` (the costliest one would).
 * `estimateNextRun` takes the factory's last 10 successful runs (else finished ones that used a model).
+* Limits nest ([ADR-0058](adr/0058-narrower-limits-never-above-wider-ones.md)): `globalCeilings` / `ceilingProblem` keep a
+  provider's daily limit and a run budget at or under the all-providers daily limit in the UI, and every run freezes
+  `runDailyLimits` as `Run.dailyLimits`. The engine's budget check calls `runLimitExceeded` (this run's own spending
+  against them) before the factory budget, so a run stops at a daily limit as well.
 
 The bridge exposes `spend.today()` and `spend.forecast({ factoryId, providerId?, model? })`; the Task tab shows the
 forecast and confirms on `will-exceed`, and Settings → General and the provider editor show today's use per limit.

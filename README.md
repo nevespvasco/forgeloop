@@ -154,7 +154,7 @@ Stage cards across the top show each step: done, running or waiting for you. Cli
 | **Pull request step** | Commits the run's changes, pushes the branch and opens a pull request. Always asks first. Can follow the new pull request's checks and propose a fix when they fail (chosen per factory). |
 | **Workspace** | Where a run works: the project folder, a new branch, or a new git worktree. |
 | **Condition** | Skip a step unless an earlier output contains (or matches) some text. |
-| **Model strategy** | Pick a preset (Economy, Balanced, Quality, or one you saved) or one model for every step. A preset sets how demanding each step is; Settings → Models says which model that means for each provider. Advanced shows and changes it per step. |
+| **Model strategy** | Pick a preset (Economy, Balanced, Quality, or one you made) or one model for every step. A preset sets how demanding each step is and, if you choose, which model each level uses. Make and edit presets in Settings → Models; a factory follows its preset. *Customize…* makes a new preset from the factory's current setup. *What each step will use* shows the result. |
 | **Tier** | How hard a step is: most capable, balanced, or fast and cheap. The planner suggests one per step; each provider's three rows in Settings → Models turn tiers into models. |
 | **Escalation** | A loop can switch its later passes to the most capable tier when the first passes did not settle it. |
 | **Run** | One execution, saved with prompts, outputs, cost and audit log. |
