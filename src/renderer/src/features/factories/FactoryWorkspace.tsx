@@ -11,7 +11,7 @@ import { SkeletonBlock } from '@/components/Skeleton'
 import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
 import { RunTab } from '@/features/runs/RunTab'
 import { useDocumentTitle } from '@/lib/hooks'
-import { doneTabs, providerProblems, readiness } from '@/lib/factoryFlow'
+import { doneTabs, providerProblems, readiness, runBlockers } from '@/lib/factoryFlow'
 import { navigate, type FactoryTab } from '@/lib/router'
 import { isProviderUsable, useCatalog } from '@/state/catalog'
 import { useUi } from '@/state/ui'
@@ -98,7 +98,7 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
   const ready = useMemo(() => {
     if (!factory) return undefined
     const problems = providerProblems(factory, providers, settings, isProviderUsable)
-    return readiness(factory, problems.notReady.length === 0 && !problems.noneReady)
+    return readiness(factory, problems.notReady.length === 0 && !problems.noneReady, runBlockers(factory, providers, settings).length > 0)
   }, [factory, providers, settings])
   useDocumentTitle(factory ? `${factory.name} · Forgeloop` : 'Factory · Forgeloop')
 

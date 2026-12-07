@@ -155,8 +155,11 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     const stored = await factories.get(id)
     return stored ? effective(stored) : null
   }
-  // What a run (and an export) uses: the factory with the models of the saved preset it follows (ADR-0059).
-  const withModels = async (factory: Factory): Promise<Factory> => withPresetModels(factory, (await settings.get()).savedPresets)
+  // What a run (and an export) uses: the factory with the models of the preset it follows, saved or built-in (ADR-0059, ADR-0060).
+  const withModels = async (factory: Factory): Promise<Factory> => {
+    const current = await settings.get()
+    return withPresetModels(factory, current.savedPresets, current.builtInPresetModels)
+  }
   const listFactories = async (): Promise<Factory[]> => {
     const stored = await factories.list()
     if (!stored.some((f) => f.projectId)) return stored

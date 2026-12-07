@@ -14,6 +14,7 @@ import { providerStatus } from '@/lib/providerStatus'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { useDoctor } from '@/state/doctor'
+import { useProviderTests } from '@/state/providerTests'
 import { toast } from '@/state/toasts'
 import { ProvidersOverview } from './ProvidersOverview'
 import { ProviderEditor } from './ProviderEditor'
@@ -64,6 +65,7 @@ export function ProvidersSection() {
   const listRef = useRef<HTMLDivElement>(null)
   const checks = useDoctor((s) => s.checks)
   const loadChecks = useDoctor((s) => s.load)
+  const tests = useProviderTests((s) => s.records)
   useEffect(() => {
     void loadChecks()
   }, [loadChecks])
@@ -176,7 +178,7 @@ export function ProvidersSection() {
                 <h3 className="providers__group-title">{title} <span className="faint">{group.length}</span></h3>
                 <ul>
                   {group.map((provider) => {
-                    const { ready: usable, label: status } = providerStatus(provider, checks)
+                    const { ready: usable, label: status } = providerStatus(provider, checks, tests)
                     const active = !created && provider.id === selected?.id
                     const tone = !provider.enabled ? 'off' : usable ? 'ready' : 'warn'
                     return (

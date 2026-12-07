@@ -1,3 +1,4 @@
+import { modelLevels } from '@shared/domain-helpers'
 import type { Factory, ModelChoice, ProviderConfig, ProviderTierModels, Run, RunSummary, Settings } from '@shared/domain'
 import {
   ESTIMATE_SAMPLE,
@@ -83,7 +84,7 @@ export function createSpendService(deps: SpendServiceDeps): SpendService {
   const providerIdsFor = async (
     factory: Factory, override: ModelChoice, providerTierModels: ProviderTierModels | undefined, providers: ProviderConfig[], settings: Settings
   ): Promise<string[]> => {
-    const planned = plannedProviders({ factory, override, providerTierModels, defaultProviderId: settings.defaultProviderId, providers })
+    const planned = plannedProviders({ factory, override, providerTierModels, levels: modelLevels(settings.modelLevels), defaultProviderId: settings.defaultProviderId, providers })
     if (!planned.auto) return planned.providerIds
     const first = await deps.firstUsableProvider()
     return first ? [...new Set([...planned.providerIds, first])] : planned.providerIds

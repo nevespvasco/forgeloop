@@ -2,6 +2,7 @@ import { isCommandProvider } from '@shared/domain-helpers'
 import type { AppInfo, Factory, Project, ProviderView, Settings } from '@shared/domain'
 import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
+import { registerLevelsSource } from '@/lib/levels'
 import { hotStore } from './hot'
 
 export type LoadState = 'idle' | 'loading' | 'ready' | 'error'
@@ -94,6 +95,9 @@ export const useCatalog = hotStore<CatalogState>(import.meta.hot, 'catalog', (se
     setSettings: (settings) => set((s) => ({ settings: { ...s.settings, data: settings, state: 'ready' } }))
   }
 })
+
+// Plain functions (labels, summaries) read the levels through this, so they need no hook and no import of the store.
+registerLevelsSource(() => useCatalog.getState().settings.data?.modelLevels)
 
 /** A provider can run work when it is enabled and has what it needs (a key, or a command). */
 export function isProviderUsable(provider: ProviderView): boolean {

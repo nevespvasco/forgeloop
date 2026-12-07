@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Factory } from '@shared/domain'
-import { applySetupChange, providerProblems } from '@/lib/factoryFlow'
+import { applySetupChange, describeBlocker, providerProblems, runBlockers } from '@/lib/factoryFlow'
+import { modelLevels } from '@shared/domain-helpers'
 import { ProposeSetupDialog, type SetupChange } from '@/features/factories/ProposeSetupDialog'
 import type { FactoryDraft } from '@/features/factories/useFactoryDraft'
 import type { SpendForecast } from '@shared/spend'
@@ -120,11 +121,19 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
 
   // The providers this run would really call (same resolver as the engine): a disabled app default is skipped for a ready one.
   const problems = useMemo(() => providerProblems(factory, providers, settings, isProviderUsable), [factory, providers, settings])
+  // A provider the run would call that was deleted or switched off: the run waits until another one is chosen.
+  const blockers = useMemo(() => runBlockers(factory, providers, settings), [factory, providers, settings])
+  const levels = useMemo(() => modelLevels(settings?.modelLevels), [settings])
+  const notReady = problems.notReady.filter((p) => !blockers.some((b) => b.providerId === p.id))
 
   const start = async (): Promise<void> => {
     if ((factory.task ?? '').trim() === '') {
       inputRef.current?.focus()
       toast.info('Write a task first', 'Describe what this run should do.')
+      return
+    }
+    if (blockers.length > 0) {
+      toast.error('Choose another provider first', blockers.map((b) => describeBlocker(b, providers, levels)).join(' '))
       return
     }
     const uses = missingFolderUses(factory)
@@ -218,7 +227,20 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
               Run
             </Button>
           </div>
-          {problems.notReady.map((p) => (
+          {blockers.map((b) => (
+            <div key={`${b.where}:${b.providerId}:${b.tier ?? ''}`} className="callout callout--error" role="alert">
+              <Icon name="alert" size={16} />
+              <div className="callout__body">
+                {describeBlocker(b, providers, levels)}{' '}
+                {b.where === 'level' ? (
+                  <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'models' })}>Open Settings → Models</button>
+                ) : (
+                  <button type="button" className="link-button" onClick={() => navigate({ page: 'factory', id: factory.id, tab: b.where === 'factory' ? 'model' : 'steps' })}>Choose another provider</button>
+                )}
+              </div>
+            </div>
+          ))}
+          {notReady.map((p) => (
             <div key={p.id} className="callout callout--warning" role="status">
               <Icon name="alert" size={16} />
               <div className="callout__body">

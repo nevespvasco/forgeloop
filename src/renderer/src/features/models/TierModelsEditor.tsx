@@ -1,9 +1,10 @@
 import type { ModelChoice, TierModels } from '@shared/domain'
-import { MODEL_TIERS, type ModelTier } from '@shared/domain-helpers'
+import type { ModelTier } from '@shared/domain-helpers'
 import { cleanTierModels, recommendedTierModels } from '@shared/model-strategy'
 import { Button } from '@/components/Button'
 import { ProviderModelPicker } from '@/components/ProviderModelPicker'
-import { describeTierPreset, tierOptionLabel } from '@/lib/modelStrategy'
+import { describeTierPreset } from '@/lib/modelStrategy'
+import { useLevels } from '@/lib/useLevels'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
@@ -18,17 +19,12 @@ interface Props {
   labelledBy: string
 }
 
-const TIER_HINT: Record<ModelTier, string> = {
-  strong: 'Plans, specs, hard reviews; loops escalate here',
-  balanced: 'Code that follows a plan, tests, fixes',
-  fast: 'Docs, summaries, mechanical edits'
-}
-
-/** One provider + model row per difficulty tier (ADR-0037), with the recommended preset (applied only after confirmation). */
+/** One provider + model row per level (ADR-0037, ADR-0060): each level can use a different provider. The recommended mapping is applied only after confirmation. */
 export function TierModelsEditor({ value, onChange, inheritLabel, labelledBy }: Props) {
   const providers = useCatalog((s) => s.providers.data)
   const defaultProviderId = useCatalog((s) => s.settings.data?.defaultProviderId)
-  const mapped = MODEL_TIERS.filter((t) => value?.[t]?.providerId || value?.[t]?.model).length
+  const levels = useLevels()
+  const mapped = levels.filter((l) => value?.[l.id]?.providerId || value?.[l.id]?.model).length
 
   const setRow = (tier: ModelTier, choice: ModelChoice): void => onChange(cleanTierModels({ ...(value ?? {}), [tier]: choice }))
 
@@ -54,19 +50,20 @@ export function TierModelsEditor({ value, onChange, inheritLabel, labelledBy }: 
         <Button size="sm" variant="ghost" disabled={mapped === 0} onClick={() => void clearAll()}>Clear all</Button>
       </div>
       <ul className="kind-models__rows" aria-labelledby={labelledBy}>
-        {MODEL_TIERS.map((tier) => (
-          <li key={tier} className="kind-models__row">
+        {levels.map((level) => (
+          <li key={level.id} className="kind-models__row">
             <div className="kind-models__kind">
-              <span className="kind-models__name">{tierOptionLabel(tier)}</span>
-              <span className="faint kind-models__tier">{TIER_HINT[tier]}</span>
+              <span className="kind-models__name">{level.label}</span>
+              {level.description ? <span className="faint kind-models__tier">{level.description}</span> : null}
             </div>
             <ProviderModelPicker
               compact
               hideLabels
-              labelPrefix={tierOptionLabel(tier)}
+              labelPrefix={level.label}
+              level={level.id}
               inheritLabel={inheritLabel}
-              value={value?.[tier] ?? {}}
-              onChange={(choice) => setRow(tier, choice)}
+              value={value?.[level.id] ?? {}}
+              onChange={(choice) => setRow(level.id, choice)}
             />
           </li>
         ))}
