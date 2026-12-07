@@ -390,6 +390,10 @@ unsure instead of guessing. The run only pauses when it asked something. For a s
 choose **Use its suggestions** (the default: the model's suggested answers are taken and the history says so) or **Wait
 for me**.
 
+Steps proposed by **Add steps with AI** and by **Propose setup from task**: a *plan* step comes with **May ask me** already on, so it
+asks about what the task leaves open instead of ending with a list of questions you answer in the feedback box. You can switch it off
+in the step's settings.
+
 **The Claude CLI and skills.** The app starts the Claude CLI with `--disable-slash-commands`, so it does not load skills
 from your own folder or the project on its own. The skills of a factory or step reach it as text in the prompt, after the
 trust check above.
