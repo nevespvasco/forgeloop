@@ -2,6 +2,8 @@ import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join } from 'node:path'
 import type { BreakdownRequest, BulkRunResult, FactoryApi, ProposeSetupRequest, RunListFilter, TierSuggestionRequest } from '@shared/api'
+import { STANDARD_EXCLUDE } from '@shared/context-defaults'
+import { runDailyLimits } from '@shared/spend'
 import { applyFactoryDefaults } from '@shared/factory-defaults-helpers'
 import { touchRecentProject } from '@shared/recent-projects-helpers'
 import { resolveFactory, toStoredFactory } from '@shared/project-helpers'
@@ -43,6 +45,7 @@ import { buildDiffBlock, gitBranches, gitCommit, gitCreateBranch, gitDiff, gitFe
 import { prepareWorkspace } from './workspace'
 import { buildMemoryBlock } from './memory'
 import { ProposeSetupRequestSchema, TierSuggestionRequestSchema, breakdownGoal, proposeSetupFromTask, suggestStepTiers } from './planner'
+import { withPresetModels } from '@shared/model-presets'
 import { exportFactory, importFactory, scrubStepProviders, stripAfterOpenAutoFix } from './portability'
 import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flows'
 import { readProjectFile } from './project-files'
@@ -152,6 +155,8 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     const stored = await factories.get(id)
     return stored ? effective(stored) : null
   }
+  // What a run (and an export) uses: the factory with the models of the saved preset it follows (ADR-0059).
+  const withModels = async (factory: Factory): Promise<Factory> => withPresetModels(factory, (await settings.get()).savedPresets)
   const listFactories = async (): Promise<Factory[]> => {
     const stored = await factories.list()
     if (!stored.some((f) => f.projectId)) return stored
@@ -198,7 +203,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     runs,
     providers: () => providers.list(),
     settings: () => settings.get(),
-    getFactory: (id) => getFactory(id),
+    getFactory: async (id) => { const f = await getFactory(id); return f ? withModels(f) : null },
     firstUsableProvider: async () => {
       for (const candidate of await providers.list()) if (await registry.isUsable(candidate)) return candidate.id
       return undefined
@@ -216,7 +221,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
   const manager = new RunManager({
     runs,
     ...(host.forgeloopMcp ? { forgeloopMcp: host.forgeloopMcp } : {}),
-    getFactory: (id) => getFactory(id),
+    getFactory: async (id) => { const f = await getFactory(id); return f ? withModels(f) : null },
     resolveProvider: (selector, factory) => registry.resolve(selector, factory),
     buildFiles: async (factory) => {
       const projectPath = factory.context.projectPath
@@ -228,6 +233,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     resolveOrigin: async (ref) => (await integrations.resolveOrigin(ref)).origin,
     assertDailyLimits: (factory, override, providerTierModels) => spend.assertCanStart(factory, override, providerTierModels),
     appProviderTierModels: async () => (await settings.get()).providerTierModels,
+    appDailyLimits: async () => runDailyLimits(await settings.get(), await providers.list()),
     appAutonomy: async () => (await settings.get()).autonomy,
     autonomy: { paused: () => killSwitch.paused, runChecks: (commands, cwd, signal) => runChecks(commands, { cwd, signal }) },
     resolveSkills: (factory, names) => skills.resolveForRun(factory, names),
@@ -344,7 +350,14 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     if (existing) return existing
     const now = Date.now()
     const saved = await projects.save(
-      ProjectSchema.parse({ id: newId('prj'), name: name?.trim() || basename(path) || path, path, createdAt: now, updatedAt: now })
+      ProjectSchema.parse({
+        id: newId('prj'),
+        name: name?.trim() || basename(path) || path,
+        path,
+        context: { include: [], exclude: [...STANDARD_EXCLUDE], maxBytes: 60_000, includeTree: true },
+        createdAt: now,
+        updatedAt: now
+      })
     )
     await settings.set({ recentProjects: touchRecentProject((await settings.get()).recentProjects, path, now) })
     return saved
@@ -526,11 +539,11 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         const factory = await requireFactory(id)
         const target = await host.chooseSavePath(`${factory.name.replace(/[^\w.-]+/g, '-').toLowerCase()}.factory.json`)
         if (!target) return null
-        await host.writeTextFile(target, exportFactory(factory))
+        await host.writeTextFile(target, exportFactory(await withModels(factory)))
         return target
       },
       async exportToText(id) {
-        return exportFactory(await requireFactory(id))
+        return exportFactory(await withModels(await requireFactory(id)))
       },
       async importFromFile(projectId) {
         const project = await requireProject(projectId)
@@ -610,7 +623,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       async saveFromFactory(factoryId, details) {
         const patch = CustomTemplatePatchSchema.safeParse(details ?? {})
         if (!patch.success) throw new AppError('Those template details are not valid.', 'invalid', { cause: patch.error })
-        const source = await requireFactory(factoryId)
+        const source = await withModels(await requireFactory(factoryId))
         return viewCustomTemplate(await templates.save(customTemplateFromFactory(source, patch.data)))
       },
       async update(id, details) {

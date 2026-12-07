@@ -3,6 +3,7 @@
 * Status: Accepted
 * Date: 2026-12-06
 * Supersedes: the per-kind mapping and the resolver order of [ADR-0025](0025-model-strategy-per-step-kind.md)
+* Amended by: [ADR-0059](0059-presets-carry-models.md) (a saved preset also carries the models)
 * Amends: [ADR-0037](0037-step-difficulty-tiers-and-loop-escalation.md), [ADR-0042](0042-defaults-for-new-factories.md), [ADR-0045](0045-editable-templates-and-the-two-creation-flows.md)
 
 ## Context
@@ -25,10 +26,11 @@ model that means for the provider they use.
   gets the preset's tier for its kind. Which preset a factory is on is *derived* from its steps (`matchingPreset`): a hand edit
   shows as **Custom**, and choosing a preset over a Custom setup lists what changes and asks first.
 * **Presets can be saved and reused.** Settings keeps up to 20 (`settings.savedPresets`: name, a tier per kind, an optional
-  provider). "Save as preset…" takes the most common tier per kind. Saved presets live only in Settings: an export or flow file
+  provider). "Save as preset…" takes the most common tier per kind; Settings → Models can also make one from scratch
+  ("New preset…") and apply it to factories the user ticks ("Use in factories…"), the same write as picking it in each factory. Saved presets live only in Settings: an export or flow file
   keeps `modelPreset` only when it is a built-in id, and an import never gets a machine's saved presets.
 * **Each provider has its own tier table** (`settings.providerTierModels`: provider → tier → model), edited in Settings →
-  Models and, for the factory's provider, under Advanced. Frozen on each run as `run.providerTierModels`.
+  Models (the default for a level when a preset names none). Frozen on each run as `run.providerTierModels`.
 * **The per-kind mapping is removed everywhere** (factory, Settings, template, run, resolver). The factory's own
   `tierModels` stays as "this factory's overrides per tier".
 * **One resolver, new order** (`resolveStepModel`):

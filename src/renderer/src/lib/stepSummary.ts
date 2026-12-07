@@ -12,9 +12,11 @@ import { tierOptionLabel } from './modelStrategy'
 type PullRequest = NonNullable<Step['pullRequest']>
 
 export function modelSummary(step: Pick<Step, 'tier' | 'providerId' | 'model'>, providerName?: string): string {
+  // A fixed model is used as it is: no tier applies, so none is shown.
+  if (step.model?.trim()) return `Always ${step.model}${step.providerId ? ` · ${providerName ?? step.providerId}` : ''}`
   const level = step.tier ? tierOptionLabel(step.tier) : 'Automatic'
   if (!step.providerId) return `${level} · model strategy`
-  return `${level} · ${providerName ?? step.providerId}${step.model ? ` · ${step.model}` : ''}`
+  return `${level} · ${providerName ?? step.providerId}`
 }
 
 /** What the approval gate means for this step. `asks` is a step that asks before it runs unless the factory trusts commands. */

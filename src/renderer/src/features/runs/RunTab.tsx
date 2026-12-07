@@ -1,7 +1,6 @@
-import { isCommandProvider } from '@shared/domain-helpers'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Factory } from '@shared/domain'
-import { applySetupChange } from '@/lib/factoryFlow'
+import { applySetupChange, providerProblems } from '@/lib/factoryFlow'
 import { ProposeSetupDialog, type SetupChange } from '@/features/factories/ProposeSetupDialog'
 import type { FactoryDraft } from '@/features/factories/useFactoryDraft'
 import type { SpendForecast } from '@shared/spend'
@@ -119,8 +118,8 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
     [factory, finished, settings, providers]
   )
 
-  const effective = providers.find((p) => p.id === (factory.providerId ?? settings?.defaultProviderId))
-  const unusable = effective !== undefined && !isProviderUsable(effective)
+  // The providers this run would really call (same resolver as the engine): a disabled app default is skipped for a ready one.
+  const problems = useMemo(() => providerProblems(factory, providers, settings, isProviderUsable), [factory, providers, settings])
 
   const start = async (): Promise<void> => {
     if ((factory.task ?? '').trim() === '') {
@@ -219,13 +218,28 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
               Run
             </Button>
           </div>
-          {unusable ? (
+          {problems.notReady.map((p) => (
+            <div key={p.id} className="callout callout--warning" role="status">
+              <Icon name="alert" size={16} />
+              <div className="callout__body">
+                {p.name} is not ready ({p.reason}).{' '}
+                {p.factoryDefault ? 'This factory names it as its provider' : 'A step or a tier row of this factory names it'}, so the run will fail until it is set up or another provider is chosen.{' '}
+                <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Open settings</button>
+                {p.factoryDefault ? (
+                  <>
+                    {' · '}
+                    <button type="button" className="link-button" onClick={() => navigate({ page: 'factory', id: factory.id, tab: 'model' })}>Choose another provider</button>
+                  </>
+                ) : null}
+              </div>
+            </div>
+          ))}
+          {problems.noneReady ? (
             <div className="callout callout--warning" role="status">
               <Icon name="alert" size={16} />
               <div className="callout__body">
-                {effective?.name} is not ready (
-                {!effective?.enabled ? 'disabled' : isCommandProvider(effective) ? 'no command set' : 'no API key stored'}). The run will fail until it is configured.{' '}
-                <button type="button" className="link-button" onClick={() => navigate({ page: 'settings' })}>Open settings</button>
+                No provider is ready, so the run will fail. Turn one on or add one.{' '}
+                <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Open settings</button>
               </div>
             </div>
           ) : null}

@@ -1,4 +1,6 @@
-import type { Factory, ModelStrategy, Step } from '@shared/domain'
+import type { Factory, ModelStrategy, ProviderView, Settings, Step } from '@shared/domain'
+import { isCommandProvider, isProviderAdded } from '@shared/domain-helpers'
+import { plannedProviders } from '@shared/spend'
 import { SETUP_TABS, type FactoryTab, type SetupTab } from './router'
 
 /** The order a factory is walked through. Schedule is outside the flow. */
@@ -11,6 +13,43 @@ export function neighbours(tab: FactoryTab): { previous?: FactoryTab; next?: Fac
   const previous = FLOW[i - 1]
   const next = FLOW[i + 1]
   return { ...(previous ? { previous } : {}), ...(next ? { next } : {}) }
+}
+
+/** The providers a run of this factory would call that cannot run work, and why. */
+export interface ProviderProblems {
+  /** Providers the steps resolve to (factory, app default, a tier row or a step) that are off, keyless or without a command. */
+  notReady: { id: string; name: string; reason: string; factoryDefault: boolean }[]
+  /** A step has no provider at any layer and no provider is ready to take it. */
+  noneReady: boolean
+}
+
+/**
+ * Which providers stand in the way of a run, worked out with the same resolver the engine uses (`plannedProviders`). A
+ * disabled app default is skipped by the resolver in favour of the first ready provider, so it is not a problem; a
+ * provider the factory, a tier row or a step names is used as named, so it is.
+ */
+export function providerProblems(
+  factory: Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy'> & Partial<Pick<Factory, 'tierModels'>>,
+  providers: readonly ProviderView[],
+  settings: Pick<Settings, 'defaultProviderId' | 'providerTierModels'> | null | undefined,
+  isUsable: (provider: ProviderView) => boolean
+): ProviderProblems {
+  const planned = plannedProviders({
+    factory,
+    providers,
+    ...(settings?.defaultProviderId ? { defaultProviderId: settings.defaultProviderId } : {}),
+    ...(settings?.providerTierModels ? { providerTierModels: settings.providerTierModels } : {})
+  })
+  const notReady = planned.providerIds.flatMap((id) => {
+    const provider = providers.find((p) => p.id === id)
+    const factoryDefault = factory.providerId === id
+    if (!provider) return [{ id, name: id, reason: 'removed', factoryDefault }]
+    if (isUsable(provider)) return []
+    const reason = !provider.enabled ? 'disabled' : isCommandProvider(provider) ? 'no command set' : 'no API key stored'
+    return [{ id, name: provider.name, reason, factoryDefault }]
+  })
+  const noneReady = planned.auto && !providers.some((p) => isProviderAdded(p) && isUsable(p))
+  return { notReady, noneReady }
 }
 
 /** What a factory still lacks before it can run. Some of it is only a warning: the Run button never lies about why it waits. */

@@ -754,6 +754,9 @@
   font-size: var(--text-xs);
   color: var(--text-faint);
 }
+.field__hint--warning {
+  color: var(--warning);
+}
 .field__error {
   font-size: var(--text-xs);
   color: var(--error);

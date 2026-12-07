@@ -8,7 +8,7 @@
  * comparison here a step's effective tier is `step.tier ?? PRESET_TIERS.balanced[kind]`.
  */
 import { BUILT_IN_PRESETS, MODEL_STEP_KINDS, type BuiltInPreset, type ModelTier } from './domain-helpers'
-import type { ModelStepKind, SavedPreset, Step } from './domain'
+import type { Factory, ModelStepKind, SavedPreset, Step } from './domain'
 
 export type KindTiers = Record<ModelStepKind, ModelTier>
 
@@ -41,6 +41,12 @@ export function presetName(id: string | undefined, saved?: Saved): string {
   return (id ? saved?.find((p) => p.id === id)?.name : undefined) ?? PRESET_LABELS.balanced
 }
 
+/**
+ * A step that always uses one model (its own `model`) is outside the tiers: its tier would never be read, so a preset
+ * neither writes one on it nor counts it when telling which preset the steps match.
+ */
+export const hasFixedModel = (step: Pick<Step, 'model'>): boolean => !!step.model?.trim()
+
 /** The tier a step resolves with, whether it names one or leaves it to its kind. Undefined for steps that call no model. */
 export const effectiveStepTier = (step: Pick<Step, 'kind' | 'tier'>): ModelTier | undefined =>
   isModelKind(step.kind) ? (step.tier ?? PRESET_TIERS.balanced[step.kind]) : undefined
@@ -59,7 +65,7 @@ export function applyPresetTiers(steps: readonly Step[], kindTiers: KindTiers, p
   return steps.map((step) => {
     const body = step.steps ? { ...step, steps: applyPresetTiers(step.steps, kindTiers, presetLabel, options) } : step
     const tier = tierForKind(step.kind, kindTiers)
-    if (!tier || step.steps?.length) return body
+    if (!tier || step.steps?.length || hasFixedModel(step)) return body
     if (options.onlyUntiered && step.tier) return body
     return withTier(body, tier, reason)
   })
@@ -84,6 +90,7 @@ export interface PresetChange {
 export function presetTierChanges(steps: readonly Step[], kindTiers: KindTiers, parent?: string): PresetChange[] {
   return steps.flatMap((step) => {
     if (step.steps?.length) return presetTierChanges(step.steps, kindTiers, step.title)
+    if (hasFixedModel(step)) return []
     const to = tierForKind(step.kind, kindTiers)
     const from = effectiveStepTier(step)
     return to && from && to !== from ? [{ id: step.id, title: step.title, ...(parent ? { parent } : {}), from, to }] : []
@@ -93,6 +100,7 @@ export function presetTierChanges(steps: readonly Step[], kindTiers: KindTiers, 
 function leafTiers(steps: readonly Step[]): { kind: ModelStepKind; tier: ModelTier }[] {
   return steps.flatMap((step) => {
     if (step.steps?.length) return leafTiers(step.steps)
+    if (hasFixedModel(step)) return []
     const tier = effectiveStepTier(step)
     return tier && isModelKind(step.kind) ? [{ kind: step.kind, tier }] : []
   })
@@ -136,4 +144,14 @@ export function deriveKindTiers(steps: readonly Step[]): KindTiers {
     out[kind] = tied.includes(PRESET_TIERS.balanced[kind]) ? PRESET_TIERS.balanced[kind] : tied.sort((a, b) => TIER_RANK[a] - TIER_RANK[b])[0]!
   }
   return out
+}
+
+/**
+ * The factory as a run sees it: on a saved preset that names models, the preset's model per tier replaces the factory's own
+ * rows, so editing the preset in Settings changes every factory that follows it. Anything else is returned as it is.
+ */
+export function withPresetModels<F extends Pick<Factory, 'modelPreset' | 'tierModels'>>(factory: F, saved: readonly Pick<SavedPreset, 'id' | 'tierModels'>[] | undefined): F {
+  const preset = factory.modelPreset ? saved?.find((p) => p.id === factory.modelPreset) : undefined
+  if (!preset?.tierModels || Object.keys(preset.tierModels).length === 0) return factory
+  return { ...factory, tierModels: structuredClone(preset.tierModels) }
 }

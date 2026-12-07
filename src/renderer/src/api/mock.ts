@@ -3,10 +3,12 @@ import { DEFAULT_ASK_COMMANDS, SCHEMA_VERSION, WORKFLOW_FORMAT, isFactoryNameTak
 import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type Project, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type ModelChoice, type ModelTier, type ProviderTierModels, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
 import { contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { workItemKey } from '@shared/work'
+import { STANDARD_EXCLUDE } from '@shared/context-defaults'
 import { applyFactoryDefaults } from '@shared/factory-defaults-helpers'
+import { withPresetModels } from '@shared/model-presets'
 import { resolveFactory, toStoredFactory } from '@shared/project-helpers'
 import { touchRecentProject } from '@shared/recent-projects-helpers'
-import { ESTIMATE_SAMPLE, checkDailyLimits, estimateNextRun, plannedProviders, spendReport, type SpendForecast, type SpendReport } from '@shared/spend'
+import { ESTIMATE_SAMPLE, checkDailyLimits, estimateNextRun, plannedProviders, runDailyLimits, spendReport, type SpendForecast, type SpendReport } from '@shared/spend'
 import { apiUrlProblem } from '../lib/work'
 import { nextRunTime } from '../lib/schedule'
 import { flattenTree, MOCK_BINARY_FILES, MOCK_PROJECT_PATH, MOCK_TEMPLATES, mockFileContent, markIgnored, mockTree, pruneTree, seedFactories, seedMemory, seedProjects, seedProviders } from './mockData'
@@ -192,6 +194,7 @@ export function createMockApi(): FactoryApi {
     fileExists: (file) => appliedFiles.has(file) || treeFiles().includes(file),
     providers: () => [...providers.values()],
     appProviderTierModels: () => settings.providerTierModels,
+    appDailyLimits: () => runDailyLimits(settings, [...providers.values()]),
     price: (id, model) => priceFor(id ? providers.get(id)?.pricing : undefined, model),
     followChecks: async (ref, autoFix, factoryId) => {
       const ci = settings.integrations.github.ci
@@ -721,7 +724,7 @@ export function createMockApi(): FactoryApi {
         const existing = [...projects.values()].find((p) => p.path === path)
         if (existing) return latency(clone(existing))
         const now = Date.now()
-        const created: Project = { id: newId('project'), name: name?.trim() || path.split('/').filter(Boolean).pop() || path, path, context: { include: [], exclude: [], maxBytes: 60_000, includeTree: true }, templateIds: [], createdAt: now, updatedAt: now }
+        const created: Project = { id: newId('project'), name: name?.trim() || path.split('/').filter(Boolean).pop() || path, path, context: { include: [], exclude: [...STANDARD_EXCLUDE], maxBytes: 60_000, includeTree: true }, templateIds: [], createdAt: now, updatedAt: now }
         projects.set(created.id, created)
         settings = { ...settings, recentProjects: touchRecentProject(settings.recentProjects, path, now) }
         return latency(clone(created))
@@ -857,7 +860,8 @@ export function createMockApi(): FactoryApi {
 
     runs: {
       start: async ({ factoryId, input, providerId, model, origin, requestId }) => {
-        const factory = requireFactory(factoryId)
+        // A run uses the models of the saved preset the factory follows (ADR-0059).
+        const factory = withPresetModels(requireFactory(factoryId), settings.savedPresets)
         if (factory.archivedAt) throw new Error('Restore this factory before running it.')
         if (!input.trim()) throw new Error('The task is empty.')
         if (requestId !== undefined && !/^[\w.:#/@-]{1,100}$/.test(requestId)) throw new Error('The request id may only contain letters, digits and . _ : # / @ - (max 100 characters).')

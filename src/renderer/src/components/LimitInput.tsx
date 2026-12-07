@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { cappedNote, ceilingProblem, type LimitCeilings } from '@shared/spend'
 import { parseOptionalPositive } from '@/lib/budget'
 
 interface LimitProps {
@@ -9,12 +10,24 @@ interface LimitProps {
   placeholder: string
   prefix?: string
   onCommit(value: number | undefined): void
+  /** A wider limit this one sits in (ADR-0058): a higher value is refused, and a saved one above it shows what applies. */
+  ceilings?: LimitCeilings
+}
+
+/** Parses the box and refuses a value above the wider limit, with a message that names it. */
+function parseWithin(text: string, options: { label: string; integer?: boolean; prefix?: string; ceilings?: LimitCeilings }): { ok: true; value: number | undefined } | { ok: false; error: string } {
+  const parsed = parseOptionalPositive(text, options)
+  if (!parsed.ok || !options.ceilings) return parsed
+  const problem = ceilingProblem(options.integer && !options.prefix ? 'tokens' : 'cost', parsed.value, options.ceilings)
+  return problem ? { ok: false, error: problem } : parsed
 }
 
 /** Optional positive number. Only a valid value (or an empty box = no limit) is saved; otherwise the message explains why not. */
-export function LimitInput({ id, label, value, integer, placeholder, prefix, onCommit }: LimitProps) {
+export function LimitInput({ id, label, value, integer, placeholder, prefix, onCommit, ceilings }: LimitProps) {
   const [text, setText] = useState(value === undefined ? '' : String(value))
   const [error, setError] = useState<string>()
+  const measure = integer && !prefix ? 'tokens' : 'cost'
+  const note = ceilings ? cappedNote(measure, value, ceilings) : undefined
 
   useEffect(() => {
     const parsed = parseOptionalPositive(text, { label, integer })
@@ -39,7 +52,7 @@ export function LimitInput({ id, label, value, integer, placeholder, prefix, onC
           aria-describedby={error ? `${id}-error` : undefined}
           onChange={(e) => {
             setText(e.target.value)
-            const parsed = parseOptionalPositive(e.target.value, { label, integer })
+            const parsed = parseWithin(e.target.value, { label, integer, prefix, ceilings })
             if (parsed.ok) {
               setError(undefined)
               if (parsed.value !== value) onCommit(parsed.value)
@@ -50,6 +63,7 @@ export function LimitInput({ id, label, value, integer, placeholder, prefix, onC
         />
       </div>
       {error ? <p id={`${id}-error`} className="field__error" role="alert">{error}</p> : null}
+      {!error && note ? <p className="field__hint field__hint--warning" role="note">{note}</p> : null}
     </div>
   )
 }
