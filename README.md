@@ -27,7 +27,7 @@
 
 * 🏭 Build reusable **factories**: multi-step AI workflows you point at a project folder.
 * 🧠 Run each step on the model you want: Claude API, Claude CLI, OpenAI-compatible or a local model.
-* 🛂 **You stay in charge**: approval gates and review loops stop for you on every step that matters.
+* 🛂 **You stay in charge**: approval gates and review loops stop for you on every step that matters, and a step can ask you questions, one at a time, with a suggested answer to accept.
 * 🔐 **Local-first**: no server, no account, no telemetry.
 
 ## ✦ How it works
@@ -193,6 +193,7 @@ Stage cards across the top show each step: done, running or waiting for you. Cli
 | [Project context](docs/guides.md#project-context) | Control which files the model sees |
 | [Templates](docs/guides.md#templates) | Start fast and save your own |
 | [Archive and clean up](docs/guides.md#archive-and-clean-up) | Delete or archive factories, projects and old runs |
+| [Questions and interviews](docs/guides.md#questions-and-interviews) | Let a step ask you, with suggested answers |
 | [Skills](docs/guides.md#skills) | Add expert instructions to a step |
 | [Costs and budgets](docs/guides.md#costs-and-budgets) | Track spend and set limits |
 | [Schedules](docs/guides.md#schedules) | Run a factory on a timer |
@@ -207,9 +208,10 @@ Stage cards across the top show each step: done, running or waiting for you. Cli
 | <kbd>Ctrl/⌘</kbd>+<kbd>K</kbd> | Command palette |
 | <kbd>Ctrl/⌘</kbd>+<kbd>N</kbd> | New factory |
 | <kbd>Ctrl/⌘</kbd>+<kbd>Enter</kbd> | Run |
-| <kbd>Ctrl/⌘</kbd>+<kbd>1</kbd>…<kbd>6</kbd> | Factories · History · Templates · Memory · Settings · Work |
+| <kbd>Ctrl/⌘</kbd>+<kbd>1</kbd>…<kbd>7</kbd> | Factories · History · Templates · Memory · Settings · Work · Projects |
 | <kbd>Ctrl/⌘</kbd>+<kbd>,</kbd> | Settings |
 | <kbd>Ctrl/⌘</kbd>+<kbd>B</kbd> | Toggle sidebar |
+| <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Move the focused step up or down |
 | <kbd>/</kbd> | Search |
 | <kbd>?</kbd> | All shortcuts |
 | <kbd>Esc</kbd> | Close dialog |
