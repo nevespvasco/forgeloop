@@ -387,9 +387,11 @@ template works the same with none.
 
 **Interview templates.** *Spec after an interview* and *Interview, then update the domain docs* start with an interview
 round. The model asks its questions and the run pauses: you see **one question at a time**, each with the model's
-suggested options (the recommended one is marked) and a last choice, **Other**, where you write your own answer. Picking
-an answer moves on to the next question (keys `1` to `9` pick an option, **Back** goes a question back, **Use suggested for
-the rest** takes the suggestions). After the last question the answers go straight back to the model, which asks about
+suggested options (the recommended one is always the first, and marked) and a last choice, **Other**, where you write your own
+answer. Picking an answer moves on to the next question (keys `1` to `9` pick an option, **Back** goes a question back,
+**Use suggested for the rest** takes the suggestions). Questions adapt to what you chose: if you pick Vue, a question about
+React component libraries is skipped, and the progress count follows. An answer in your own words keeps the questions that
+depend on it, since the app cannot read what it means. After the last question the answers go straight back to the model, which asks about
 what depends on them, round after round, until it ends with `NO MORE QUESTIONS`. Approve, and the next steps write from
 what was settled. **Go on without answering** skips the questions. The questions and your answers are kept in the run's
 history.

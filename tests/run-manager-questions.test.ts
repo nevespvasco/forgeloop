@@ -7,10 +7,10 @@ import { tempDir } from './helpers'
 
 const QUESTIONS = '```questions\n[{"id":"where","question":"Where?","options":["here","there"],"recommended":0}]\n```'
 
-async function setup(steps = [step({ id: 'grill', prompt: 'p', askQuestions: true })]) {
+async function setup(steps = [step({ id: 'grill', prompt: 'p', askQuestions: true })], asked = QUESTIONS) {
   const runs = new RunStore(await tempDir('aif-rmq-'))
   const f = factory(steps)
-  const provider = scripted((_req, n) => (n === 1 ? QUESTIONS : 'done'))
+  const provider = scripted((_req, n) => (n === 1 ? asked : 'done'))
   const events: RunEvent[] = []
   const deps: RunManagerDeps = {
     runs,
@@ -55,6 +55,22 @@ describe('answering a step’s questions through the run manager', () => {
     expect(run?.status).toBe('succeeded')
     expect(provider.requests[1]?.prompt).toContain('Answer: there')
     expect(events.some((e) => e.type === 'questions.answered')).toBe(true)
+  })
+
+  it('refuses an answer to a question the earlier answers rule out', async () => {
+    const conditional =
+      '```questions\n[{"id":"fw","question":"Framework?","options":["React","Vue"],"recommended":0},' +
+      '{"id":"react-ui","question":"React library?","options":["a","b"],"when":{"fw":[0]}},' +
+      '{"id":"vue-ui","question":"Vue library?","options":["c","d"],"when":{"fw":[1]}}]\n```'
+    const { manager, runId, events, provider, waitFor } = await setup(undefined, conditional)
+    await waitFor(() => events.some((e) => e.type === 'approval.requested'))
+    const answer = (answers: { id: string; option: number }[]) => () => manager.resolveApproval(runId, 'grill', { action: 'answer', answers })
+    expect(answer([{ id: 'fw', option: 1 }, { id: 'react-ui', option: 0 }])).toThrow(/does not apply/)
+    expect(answer([{ id: 'fw', option: 1 }])).toThrow(/needs an answer/)
+    expect(manager.isActive(runId)).toBe(true)
+    answer([{ id: 'fw', option: 1 }, { id: 'vue-ui', option: 1 }])()
+    expect((await manager.wait(runId))?.status).toBe('succeeded')
+    expect(provider.requests[1]?.prompt).toContain('Answer: d')
   })
 
   it('refuses answers for a gate that asked no questions', async () => {
