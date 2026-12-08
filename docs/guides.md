@@ -367,7 +367,7 @@ method.
 | --- | --- |
 | Your project | `.factory/skills`, plus `.claude/skills` and `.agents/skills` |
 | `~/.claude/skills` | **Off by default.** Allow in Settings → Skills or per factory. |
-| A GitHub link | Settings → Skills. Paste a repository or folder link; if it holds several skills, pick one from the list. Pinned to a commit, previewed first, never auto-updated. Needs the GitHub connection. |
+| A GitHub link | Settings → Skills. Paste a repository or folder link; if it holds several skills, each row has **Preview** (opens a dialog over the list) and **Save**, and **Save all** imports the whole list one by one. Saved skills are untrusted until you review them. Pinned to a commit, never auto-updated. Needs the GitHub connection. |
 
 **Safety rules**
 

@@ -43,7 +43,9 @@ scripts that a careless implementation would run.
   accepted) and keeps it in memory; when the link holds several skills it returns their folders as links pinned to the
   same commit, built from the parsed URL, and downloads none until one is picked;
   `commitImport(token)` saves exactly what was previewed, untrusted, even when the same name or content was trusted
-  before. Each blob is checked against its git object id in that commit's tree. There is no auto-update.
+  before. Each blob is checked against its git object id in that commit's tree. There is no auto-update. Saving several
+  skills from the list ("Save all") is the same `previewImport` then `commitImport` for each one, one at a time and
+  untrusted; the renderer does it, so the core's pending-preview cap is never exceeded and nothing new crosses the bridge.
 * **Audit.** A `skill.used` run event (`name`, `source`, `sha256`, file count, truncated, `trusted`) is recorded for
   every skill inlined into a step, through the normal `RunManager.record` path, so `seq` stays gap-free. `StepRun.skills`
   carries the same metadata for the approval panel.
