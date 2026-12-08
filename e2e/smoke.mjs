@@ -108,6 +108,8 @@ try {
   const info = await page.evaluate(() => window.factory.app.info())
   log(`app ${info.version} on ${info.platform}, secrets: ${info.secretBackend}`)
   if (!info.dataDir.startsWith(userData)) throw new Error('not using the isolated data dir')
+  // "Start over" must cross the bridge. It is not called here: it would restart the app under the test.
+  if ((await page.evaluate(() => typeof window.factory.app.resetAll)) !== 'function') throw new Error('app.resetAll is not on the bridge')
   const update = await page.evaluate(() => window.factory.updates.status())
   if (update.mode !== 'unsupported' || update.currentVersion !== info.version || update.state.kind !== 'idle') throw new Error(`unexpected update status: ${JSON.stringify(update)}`)
   if ((await page.evaluate(() => window.factory.updates.check())).state.kind !== 'idle') throw new Error('a disabled updater checked anyway')
