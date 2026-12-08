@@ -161,13 +161,15 @@ export function createMockSkills(getSettings: () => { userSkillsEnabled: boolean
           repo: `${match[1]}/${match[2]}`,
           commit,
           truncated: false,
-          choices: ['skills/engineering/code-review', 'skills/engineering/diagnosing-bugs', 'skills/security/security-audit', 'skills/writing/release-notes'].map((path) => ({
+          choices: ['skills/engineering/code-review', 'skills/engineering/diagnosing-bugs', 'skills/security/security-audit', 'skills/writing/release-notes', 'skills/writing/flaky-skill'].map((path) => ({
             path,
             url: `https://github.com/${match[1]}/${match[2]}/tree/${commit}/${path}`
           }))
         }
         return latency(choices, 500)
       }
+      // One skill in the list always fails, so the partial-failure path can be seen in `dev:ui`.
+      if (folder.endsWith('flaky-skill')) return fail('GitHub did not answer (503). Try again.')
       const name = (folder.split('/').pop() ?? 'skill').replace(/-skill$/, '')
       const existing = skills.find((s) => s.source === 'imported' && s.name === name)
       const preview: SkillImportPreview = {
