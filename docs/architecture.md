@@ -136,6 +136,9 @@ start ─► RunManager.launch
   The answers become the next attempt's `{{feedback}}` as one *round* (`questionRounds`, at most 10, separate from the five
   retries) and `questions.answered` is added to the audit trail. The autonomy policy never answers; with nobody there
   (`schedule`, `ci`) the step's `whenNobodyAnswers` takes the suggestions (`auto: true`) or waits.
+  The suggestion is always moved to the first option, and a question may carry `when` conditions on earlier questions
+  ([ADR-0064](adr/0064-suggested-first-and-conditional-questions.md)): the panel skips what the earlier answers rule
+  out, and `resolveAnswers` refuses an answer to a skipped question.
 * **Conditions** (`step.when`): `{source: 'previous' | <step id>, op: contains | not-contains | matches, value}`.
   `contains` is case-insensitive; `matches` is a case-insensitive regular expression (an invalid or
   catastrophic-looking pattern fails the step with a clear message; a source that has no output is simply

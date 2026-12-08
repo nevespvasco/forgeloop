@@ -4,7 +4,7 @@ import { executeRun } from '../src/core/engine/engine'
 import { MAX_QUESTION_ROUNDS } from '../src/shared/questions'
 import { factory, host, run, scripted, step, type ApprovalDecision, type EngineEvent } from './engine-helpers'
 
-const ask = (...questions: { id: string; question: string; options: string[]; recommended?: number }[]): string =>
+const ask = (...questions: { id: string; question: string; options: string[]; recommended?: number; when?: Record<string, number[]> }[]): string =>
   `Settled so far: nothing.\n\`\`\`questions\n${JSON.stringify(questions)}\n\`\`\``
 const QUESTION = { id: 'where', question: 'Where do tasks live?', options: ['localStorage', 'a server'], recommended: 0 }
 const signal = () => new AbortController().signal
@@ -121,6 +121,38 @@ describe('questions with suggested answers (ADR-0061)', () => {
     expect(provider.requests[1]?.prompt).toContain('Answer: localStorage (your recommendation)')
     expect(provider.requests[1]?.prompt).toContain('Answer: p')
     expect(events.find((e) => e.type === 'questions.answered')).toMatchObject({ auto: true, round: 1 })
+  })
+
+  describe('conditional questions', () => {
+    const FRAMEWORK = { id: 'fw', question: 'Which framework?', options: ['React', 'Vue'], recommended: 1 }
+    const REACT_UI = { id: 'react-ui', question: 'Which React component library?', options: ['A', 'B'], when: { fw: [0] } }
+    const VUE_UI = { id: 'vue-ui', question: 'Which Vue component library?', options: ['C', 'D'], when: { fw: [1] } }
+    const scriptFor = () => scripted((_req, n) => (n === 1 ? ask(FRAMEWORK, REACT_UI, VUE_UI) : 'done'))
+
+    it('shows the suggestion first, refuses an answer to a skipped question, and tells the model only what applies', async () => {
+      const provider = scriptFor()
+      const r = run(factory([step({ id: 'grill', prompt: 'p', askQuestions: true })]))
+      // The suggestion (Vue) is shown first, so option 0 is Vue. The React library question then does not apply.
+      const { requestApproval, seen } = answering([{ action: 'answer', answers: [{ id: 'fw', option: 0 }, { id: 'react-ui', option: 0 }] }, { action: 'answer', answers: [{ id: 'fw', option: 0 }, { id: 'vue-ui', option: 1 }] }], r)
+      await executeRun({ run: r, host: host(provider, { requestApproval }).h, signal: signal() })
+      expect((seen[0]?.questions as { options: string[] }[])[0]?.options).toEqual(['Vue', 'React'])
+      expect(seen).toHaveLength(2) // the first answer was refused and the gate stayed open
+      const prompt = provider.requests[1]?.prompt ?? ''
+      expect(prompt).toContain('Which framework?\n   Answer: Vue (your recommendation)')
+      expect(prompt).toContain('Which Vue component library?\n   Answer: D')
+      expect(prompt).not.toContain('Which React component library?\n   Answer:')
+    })
+
+    it('takes only the applicable suggestions when nobody is there', async () => {
+      const provider = scriptFor()
+      const r = run(factory([step({ id: 'grill', prompt: 'p', askQuestions: true })]))
+      r.trigger = 'schedule'
+      const { h, events } = host(provider)
+      await executeRun({ run: r, host: h, signal: signal() })
+      const answered = events.find((e): e is Extract<EngineEvent, { type: 'questions.answered' }> => e.type === 'questions.answered')
+      expect(answered?.auto).toBe(true)
+      expect(answered?.answers.map((a) => a.answer)).toEqual(['Vue', 'C'])
+    })
   })
 
   it('waits for the person when nobody is there but the step says to wait', async () => {
