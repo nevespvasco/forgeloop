@@ -70,3 +70,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0060](0060-model-levels-and-built-in-preset-models.md) | Model levels are configurable, and every preset can mix providers | Accepted |
 | [0061](0061-questions-with-suggested-answers.md) | Questions with suggested answers, one at a time, for any model step | Accepted |
 | [0062](0062-start-over-erases-the-data-folder-and-restarts.md) | Start over erases the data folder and restarts the app; refused during a run | Accepted |
+| [0063](0063-recommendations-spread-across-providers.md) | Recommended models are chosen together and spread across providers that fit equally | Accepted |
