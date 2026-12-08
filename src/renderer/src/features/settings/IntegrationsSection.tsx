@@ -62,7 +62,7 @@ function GithubPanel({ github, status, setGithub }: GithubPanelProps) {
             {tab === 'connection' ? (
               <>
                 <Field label="API address" hint="https://api.github.com, or your GitHub Enterprise Server API." info="For GitHub Enterprise Server use https://your-host/api/v3. Only https is accepted (http only for localhost).">
-                  {(id) => <CommitField id={id} mono value={github.apiUrl} validate={apiUrlProblem} onCommit={(apiUrl) => void setGithub({ apiUrl: apiUrl.trim().replace(/\/+$/, '') })} />}
+                  {(id) => <CommitField id={id} mono value={github.apiUrl} validate={apiUrlProblem} onCommit={(apiUrl) => void setGithub({ apiUrl: trimTrailingSlashes(apiUrl.trim()) })} />}
                 </Field>
                 <div className="field">
                   <div className="field__head">
@@ -235,6 +235,13 @@ function NotionPanel({ notion, status, setNotion }: NotionPanelProps) {
       )}
     </div>
   )
+}
+
+/** Removes trailing slashes without a backtracking pattern. */
+function trimTrailingSlashes(text: string): string {
+  let end = text.length
+  while (end > 0 && text[end - 1] === '/') end--
+  return text.slice(0, end)
 }
 
 interface TypesafePanelProps {
