@@ -1,6 +1,6 @@
 import { useMemo, type KeyboardEvent, type ReactNode } from 'react'
 import type { Step, StepKind } from '@shared/domain'
-import { describeDeviceStep } from '@shared/domain-helpers'
+import { appRunOf, describeAppRun } from '@shared/domain-helpers'
 import { Badge } from '@/components/Badge'
 import { Collapse } from '@/components/Collapse'
 import { Icon, type IconName } from '@/components/Icon'
@@ -49,7 +49,10 @@ interface Props {
   renderNested: BodyProps['renderNested']
 }
 
-const describeDevice = (step: Step): string => (step.device ? describeDeviceStep(step.device).join(' → ') : 'No device chosen')
+const describeDevice = (step: Step): string => {
+  const app = appRunOf(step)
+  return app ? describeAppRun(app).join(' → ') : 'Nothing chosen to run'
+}
 
 /**
  * One step. Closed: a headline and a few facts. Open: the one main thing the step is about, then its other settings as lines

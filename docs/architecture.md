@@ -255,10 +255,9 @@ the command text; a model step with a target fails the run.
   down only what it booted. Tools run through `execFile`/`spawn` (`core/devices/tools.ts`), never a shell.
   `devices.list()` reports each device with `available` and a `reason`.
 
-### 5e. Device steps
+### 5e. Device steps and Run the app
 
-A `device` step (`Step.device`, `DeviceStepConfigSchema`; [ADR-0036](adr/0036-device-steps-for-emulators-and-simulators.md)) prepares
-an Android emulator or iOS simulator and runs the optional actions switched on in it. An action is on when its setting is
+A `device` step (`Step.app`, or the older `Step.device`; [ADR-0036](adr/0036-device-steps-for-emulators-and-simulators.md), [ADR-0065](adr/0065-running-the-app-web-several-platforms-on-demand.md)) runs the app on one or more platforms. `appRunOf` (`shared/domain-helpers.ts`) turns either shape into `{ web?, android?, ios? }`; `produceDevice` runs them web, Android, iOS and a failing platform does not skip the others. The **web** platform is `AppRunManager` (`core/app-run/`): `startProcess` spawns the literal command as an argument vector, `waitForReady` probes the loopback URL, servers are kept per project and released by `keep` (`step`, `run`, `until-stopped`), and `Host.openExternal` / `Host.capturePage` (`main/capture-page.ts`, a hidden sandboxed window limited to loopback) open and capture it. The same manager serves the project's *Run app* button (`appRun.*`, status pushed on `factory:app-run`, `Project.runApp`). The rest of this section describes the mobile part: an Android emulator or iOS simulator with the optional actions switched on in it. An action is on when its setting is
 present, so a new step has none and only gets the device ready.
 
 * **Checks before the gate.** `checkDeviceStep` (`core/devices/device-step.ts`) fails a half-filled step in `runLeaf`, before
@@ -282,7 +281,7 @@ present, so a new step has none and only gets the device ready.
 * **Record.** `device.ready`, then one `device.action` per action (`StepRun.deviceActions`), the output (one line per action,
   the tests' output, `exit code: N`) and `StepRun.screenshots`. A screenshot is a PNG kept by `RunStore.saveScreenshot` in
   `runs/<id>/screenshots/` (signature and 20 MB checked, atomic write) and read back by `runs.screenshot` as a `data:` URL.
-* **Editor.** `features/factories/DeviceFields.tsx` (the step) and `CommandTarget.tsx` (the command step's *Run on*) read
+* **Editor.** `features/factories/steps/DeviceStepBody.tsx` (the step; `WebRunFields.tsx` for the web part) and `CommandTarget.tsx` (the command step's *Run on*) read
   `devices.list()` through `state/devices.ts`. A target is stored by name (`DeviceInfo.name`, and `runtime` for iOS), built by
   `lib/deviceStep.ts`. The run view's `DeviceOutput.tsx` shows the device, the actions and the screenshots.
 

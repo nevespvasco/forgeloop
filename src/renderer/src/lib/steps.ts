@@ -1,5 +1,5 @@
 import { newId } from '@shared/domain-helpers'
-import type { DeviceStepConfig, Step, StepKind } from '@shared/domain'
+import type { AppRunConfig, DeviceStepConfig, Step, StepKind, WebRunConfig } from '@shared/domain'
 import type { LintContext } from './templateLint'
 
 const FENCE = '```'
@@ -90,8 +90,8 @@ export const KIND_META: Record<StepKind, KindMeta> = {
       'Write the pull request for the change below. The first line is the title (under 70 characters, no markdown). Then a blank line and the description: what changed, why, and how it was checked.\n\n## Task\n{{input}}\n\n## Change\n{{previous}}\n\n## Diff\n{{diff}}'
   },
   device: {
-    label: 'Device',
-    description: 'Start an Android emulator or iOS simulator, then install, launch, test or take a screenshot (asks first)',
+    label: 'Run the app',
+    description: 'Run your app on the web, an Android emulator or an iOS simulator, then open it, test it or take a screenshot (asks first)',
     prompt: ''
   }
 }
@@ -140,8 +140,13 @@ export function createStep(kind: StepKind): Step {
   }
   if (kind === 'command') return { ...base, title: 'Run command', command: '' }
   if (kind === 'pull-request') return { ...base, title: 'Open pull request', pullRequest: { writer: 'template', draft: true } }
-  if (kind === 'device') return { ...base, title: 'Run on device', device: newDeviceConfig() }
+  if (kind === 'device') return { ...base, title: 'Run the app', app: { web: newWebConfig() } }
   return base
+}
+
+/** The web part of a "Run the app" step before anything is filled in: the dev server's command and address are the user's to give. */
+export function newWebConfig(): WebRunConfig {
+  return { command: '', url: 'http://localhost:3000', readyTimeoutSec: 60, keep: 'until-stopped', open: true, screenshot: false }
 }
 
 /** A device step with nothing chosen and no action on: every action is something the user switches on. */
@@ -155,11 +160,11 @@ export function newDeviceConfig(platform: DeviceStepConfig['platform'] = 'androi
  */
 export function changeLeafKind(step: Step, kind: StepKind): Step {
   if (kind === step.kind) return step
-  const { command: _command, allowFailure: _allow, timeoutSec: _timeout, pullRequest: _pullRequest, target: _target, device: _device, ...rest } = step
+  const { command: _command, allowFailure: _allow, timeoutSec: _timeout, pullRequest: _pullRequest, target: _target, device: _device, app: _app, ...rest } = step
   // A tier only means something for a step that calls a model (ADR-0037).
   const { tier: _tier, tierReason: _reason, ...noTier } = rest
   if (kind === 'command') return { ...noTier, kind, command: step.command ?? '' }
-  if (kind === 'device') return { ...noTier, kind, device: step.device ?? newDeviceConfig() }
+  if (kind === 'device') return { ...noTier, kind, ...(step.device && !step.app ? { device: step.device } : { app: step.app ?? { web: newWebConfig() } }) }
   if (kind === 'pull-request') return { ...rest, kind, pullRequest: step.pullRequest ?? { writer: 'template', draft: true } }
   const prompt = (step.kind === 'command' || step.kind === 'device') && rest.prompt.trim() === '' ? KIND_META[kind].prompt : rest.prompt
   return { ...rest, kind, prompt }
@@ -176,7 +181,7 @@ export function lostByKindChange(step: Step, kind: StepKind): string[] {
     if (kind !== 'command' && step.command?.trim()) lost.push('its command')
     if (step.allowFailure || (step.timeoutSec !== undefined && step.timeoutSec !== DEFAULT_COMMAND_TIMEOUT_SEC)) lost.push('its "allow failure" and time limit')
   }
-  if (step.device && kind !== 'device') lost.push('its device setup')
+  if ((step.device || step.app) && kind !== 'device') lost.push('its run settings')
   if (step.pullRequest && kind !== 'pull-request') lost.push('its pull request settings')
   return lost
 }

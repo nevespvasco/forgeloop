@@ -183,3 +183,88 @@ export async function runCommand(command: string, request: CommandRequest): Prom
     killTree()
   }
 }
+
+/** A program that keeps running after `startProcess` returns (a dev server). */
+export interface StartedProcess {
+  readonly pid: number | undefined
+  /** True until the process has closed. */
+  readonly running: boolean
+  /** The tail of what it printed (stdout and stderr merged), capped at `COMMAND_OUTPUT_LIMIT`. */
+  output(): string
+  /** Settles when it closes. `code` is `null` when a signal ended it; `error` is set when it could not start. Never rejects. */
+  readonly exited: Promise<{ code: number | null; error?: string }>
+  /** Ends it and everything it started: SIGTERM to the group, SIGKILL two seconds later. Resolves once it has closed. */
+  stop(): Promise<void>
+}
+
+export interface StartRequest {
+  cwd: string
+  /** Called with new output as it arrives (not capped; the caller keeps only what it needs). */
+  onData?: (text: string) => void
+}
+
+/**
+ * Starts a long-running program, in its own process group, as an argument vector (no shell). Unlike `runCommand`, nothing
+ * ends it but the caller: `stop()`, which the owner must call. Its environment is the same allow-list a command gets, minus
+ * `CI` (a dev server is not a CI job) and with `BROWSER=none`, so it does not open a browser by itself.
+ */
+export async function startProcess(argv: { file: string; args: string[] }, request: StartRequest): Promise<StartedProcess> {
+  if (!argv.file || argv.file.startsWith('-') || [argv.file, ...argv.args].some((a) => a.includes('\0'))) throw new AppError('The program to run is not valid.', 'invalid')
+  const cwd = await resolveCommandCwd(request.cwd)
+  const env = commandEnv()
+  delete env.CI
+  env.BROWSER = 'none'
+  const child = spawn(argv.file, argv.args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+
+  let closed = false
+  let spawnError: string | undefined
+  let kept = ''
+  child.on('error', (e) => (spawnError = e.message))
+  const exited = new Promise<{ code: number | null; error?: string }>((resolve) => {
+    child.on('close', (code) => {
+      closed = true
+      resolve(spawnError ? { code, error: spawnError } : { code })
+    })
+    // A program that cannot start never emits `close` in some Node versions: `error` is then the only signal.
+    child.on('error', (e) => {
+      if (closed) return
+      closed = true
+      resolve({ code: null, error: e.message })
+    })
+  })
+
+  const signalGroup = (signal: NodeJS.Signals) => {
+    if (closed) return // never signal a pid that may have been recycled
+    try {
+      if (child.pid !== undefined) process.kill(-child.pid, signal)
+    } catch {
+      /* group already gone */
+    }
+  }
+  const append = (text: string) => {
+    kept += text
+    if (kept.length > COMMAND_OUTPUT_LIMIT * 2) kept = kept.slice(-COMMAND_OUTPUT_LIMIT)
+    request.onData?.(text)
+  }
+  child.stdout.setEncoding('utf8')
+  child.stderr.setEncoding('utf8')
+  child.stdout.on('data', append)
+  child.stderr.on('data', append)
+
+  return {
+    pid: child.pid,
+    get running() {
+      return !closed
+    },
+    output: () => (kept.length > COMMAND_OUTPUT_LIMIT ? kept.slice(-COMMAND_OUTPUT_LIMIT) : kept),
+    exited,
+    async stop() {
+      if (closed) return
+      signalGroup('SIGTERM')
+      const force = setTimeout(() => signalGroup('SIGKILL'), 2000)
+      force.unref()
+      await exited
+      clearTimeout(force)
+    }
+  }
+}

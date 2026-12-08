@@ -1,39 +1,118 @@
 import { useEffect, useMemo, type ReactNode } from 'react'
-import type { DeviceStepConfig } from '@shared/domain'
-import { describeDeviceStep, deviceConfigIssues } from '@shared/domain-helpers'
+import type { AppPlatform, AppRunConfig, DeviceStepConfig } from '@shared/domain'
+import { appPlatformsOf, appRunOf, describeAppRun, deviceConfigIssues, deviceStepNeedsProject } from '@shared/domain-helpers'
 import { Button } from '@/components/Button'
-import { Field, NumberField, Segmented, Select } from '@/components/Fields'
+import { Field, NumberField, Select } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
-import { deviceForTarget, deviceOptionLabel, pickableDevices, targetForDevice, withPlatform, withTests, withoutSetting, withoutTests } from '@/lib/deviceStep'
+import { deviceForTarget, deviceOptionLabel, pickableDevices, targetForDevice, withApp, withPlatformOn, withTests, withoutSetting, withoutTests } from '@/lib/deviceStep'
 import { isMac } from '@/lib/platform'
-import { newDeviceConfig } from '@/lib/steps'
+import { newWebConfig } from '@/lib/steps'
 import { useDevices } from '@/state/devices'
 import type { BodyProps } from './bodies'
 import { RememberRow, ReviewRow, RunsRow } from './commonRows'
 import { Check } from './Check'
 import { FolderCallout } from './FolderCallout'
 import { SettingRow, SettingsGroup } from './SettingRow'
+import { WebFields } from './WebRunFields'
 
 const MISSING = '__missing__'
 const DEFAULT_TEST_TIMEOUT_SEC = 1200
 /** What a newly switched-on screenshot waits: enough for most splash screens. */
 const DEFAULT_SCREENSHOT_DELAY_SEC = 3
 
-const PLATFORMS: { value: DeviceStepConfig['platform']; label: string }[] = [
-  { value: 'android', label: 'Android' },
-  { value: 'ios', label: 'iOS' }
+const PLATFORMS: { value: AppPlatform; label: string; description: string }[] = [
+  { value: 'web', label: 'Web', description: 'Start the dev server, open the page in your browser, and take a screenshot.' },
+  { value: 'android', label: 'Android', description: 'Start an emulator, then install, launch, test or take a screenshot.' },
+  { value: 'ios', label: 'iOS', description: 'Start a simulator (Mac only), then install, launch, test or take a screenshot.' }
 ]
 
 type AndroidTest = NonNullable<NonNullable<DeviceStepConfig['test']>['android']>
 type IosTest = NonNullable<NonNullable<DeviceStepConfig['test']>['ios']>
 
 /**
- * The editor of a Device step (ADR-0036): choose the device, then tick what it should do. Every action starts off; a step
- * with none just gets the device ready for the steps after it.
+ * The editor of a "Run the app" step (ADR-0036, ADR-0065): tick where it runs (web, Android, iOS), then set up each one.
+ * Every action starts off; a mobile platform with none just gets the device ready for the steps after it.
  */
 export function DeviceStepBody({ step, rootSteps, projectPath, issues, onChange }: BodyProps) {
-  const config = step.device ?? newDeviceConfig()
-  const set = (next: DeviceStepConfig): void => onChange({ ...step, device: next })
+  const app = appRunOf(step) ?? { web: newWebConfig() }
+  const platforms = appPlatformsOf(app)
+  const wantsFolder = Boolean(app.web) || (['android', 'ios'] as const).some((platform) => app[platform] && deviceStepNeedsProject({ ...(app[platform] as DeviceStepConfig), platform }))
+  const anyTests = (['android', 'ios'] as const).some((platform) => (platform === 'android' ? app.android?.test?.android : app.ios?.test?.ios))
+  const summary = describeAppRun(app)
+
+  return (
+    <>
+      {wantsFolder && !projectPath ? <FolderCallout>Starting the web app and installing or testing a mobile app use the project folder. Set it on the project.</FolderCallout> : null}
+
+      <RunAppEditor app={app} projectPath={projectPath} tests onChange={(next) => onChange(withApp(step, next))} />
+
+      {anyTests ? (
+        <section className="block" aria-label="Tests">
+          <h4 className="block__title">Tests</h4>
+          <Field label="Time limit (seconds)" hint={`The tests are stopped after this long. Default ${DEFAULT_TEST_TIMEOUT_SEC}.`}>
+            {(id) => <NumberField id={id} min={1} max={3600} value={step.timeoutSec ?? DEFAULT_TEST_TIMEOUT_SEC} onCommit={(timeoutSec) => onChange({ ...step, timeoutSec: timeoutSec === DEFAULT_TEST_TIMEOUT_SEC ? undefined : timeoutSec })} />}
+          </Field>
+          <Check label="Failing tests do not stop the run" description="A later step can read the result, for a test and fix loop." checked={step.allowFailure ?? false} onChange={(allowFailure) => onChange({ ...step, allowFailure: allowFailure || undefined })} />
+        </section>
+      ) : null}
+
+      {summary.length > 0 ? (
+        <section className="block" aria-label="What this step will do">
+          <ol className="plan" aria-label="What this step will do">
+            {summary.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}
+          </ol>
+        </section>
+      ) : null}
+
+      <SettingsGroup>
+        <ReviewRow step={step} asks onChange={onChange} />
+        <RunsRow step={step} rootSteps={rootSteps} issue={issues.condition} onChange={onChange} />
+        <RememberRow step={step} onChange={onChange} />
+      </SettingsGroup>
+    </>
+  )
+}
+
+/** Where the app runs and how each platform is set up. The step editor and the project's Run app dialog share it. */
+export function RunAppEditor({ app, projectPath, tests, onChange }: { app: AppRunConfig; projectPath: string | undefined; tests: boolean; onChange(next: AppRunConfig): void }) {
+  const platforms = appPlatformsOf(app)
+  return (
+    <>
+      <section className="block" aria-label="Where it runs">
+        <h4 className="block__title">Where should it run?</h4>
+        <p className="block__lead">Choose one or more. They run one after the other: web, then Android, then iOS.</p>
+        <ul className="actions">
+          {PLATFORMS.map((platform) => (
+            <li key={platform.value} className={`action${app[platform.value] ? ' action--on' : ''}`}>
+              <Check label={platform.label} description={platform.description} checked={Boolean(app[platform.value])} onChange={(on) => onChange(withPlatformOn(app, platform.value, on))} />
+            </li>
+          ))}
+        </ul>
+        {platforms.length === 0 ? <p className="field__hint" role="status">Nothing is ticked, so this step has nothing to run.</p> : null}
+      </section>
+
+      {app.web ? <WebFields config={app.web} projectPath={projectPath} onChange={(web) => onChange({ ...app, web })} /> : null}
+      {(['android', 'ios'] as const).map((platform) => {
+        const config = app[platform]
+        if (!config) return null
+        return <MobileFields key={platform} platform={platform} config={{ ...config, platform }} onConfig={(next) => onChange({ ...app, [platform]: next })} tests={tests} />
+      })}
+
+    </>
+  )
+}
+
+interface MobileProps {
+  platform: 'android' | 'ios'
+  config: DeviceStepConfig
+  /** Offer "Run UI tests". The project's Run app does not run tests. */
+  tests: boolean
+  onConfig(next: DeviceStepConfig): void
+}
+
+/** The emulator or simulator of one mobile platform, and what to do on it. */
+function MobileFields({ config, tests: offerTests, onConfig }: MobileProps) {
+  const set = onConfig
   const patch = (changes: Partial<DeviceStepConfig>): void => set({ ...config, ...changes })
 
   const { devices, state, error, load } = useDevices()
@@ -48,8 +127,6 @@ export function DeviceStepBody({ step, rootSteps, projectPath, issues, onChange 
   const current = deviceForTarget(config.target, devices)
   const target = config.target
   const tests = config.platform === 'android' ? config.test?.android : config.test?.ios
-  const needsProject = Boolean(config.install || tests)
-  const summary = describeDeviceStep(config)
   const android = config.platform === 'android'
 
   const pick = (id: string): void => {
@@ -64,15 +141,9 @@ export function DeviceStepBody({ step, rootSteps, projectPath, issues, onChange 
 
   return (
     <>
-      {needsProject && !projectPath ? <FolderCallout>Installing an app and running tests use files in the project folder. Set it on the project.</FolderCallout> : null}
-
-      <section className="block" aria-label="Device">
-        <h4 className="block__title">Device</h4>
-        <div className="field">
-          <span className="field__label">Platform</span>
-          <Segmented label="Platform" value={config.platform} options={PLATFORMS} onChange={(platform) => set(withPlatform(config, platform))} />
-          {config.platform === 'ios' && !isMac ? <p className="field__hint">iOS simulators only run on a Mac. You can set this step up here; it runs on a Mac.</p> : null}
-        </div>
+      <section className="block" aria-label={android ? 'Android' : 'iOS'}>
+        <h4 className="block__title">{android ? 'Android' : 'iOS'}</h4>
+        {config.platform === 'ios' && !isMac ? <p className="field__hint">iOS simulators only run on a Mac. You can set this step up here; it runs on a Mac.</p> : null}
         <Field
           label={config.platform === 'ios' ? 'Simulator' : 'Emulator'}
           hint="Only emulators and simulators that already exist are listed. Forgeloop starts it if it is not running, and stops it afterwards only if it started it."
@@ -146,43 +217,37 @@ export function DeviceStepBody({ step, rootSteps, projectPath, issues, onChange 
               </Field>
             ) : null}
           </Action>
+          {offerTests ? (
           <Action label="Run UI tests" description={config.platform === 'ios' ? 'Runs xcodebuild test on this simulator.' : 'Runs your Gradle connected tests on this emulator.'} on={Boolean(tests)} onToggle={(on) => set(on ? withTests(config) : withoutTests(config))}>
-            {android && config.test?.android ? (
-              <div className="pair">
-                <Field label="Gradle module" error={problems.module}>{(id) => <TextInput id={id} value={config.test?.android?.module ?? ''} placeholder="app" invalid={Boolean(problems.module)} onChange={(module) => setAndroidTest({ module })} />}</Field>
-                <Field label="Gradle task" error={problems.task}>{(id) => <TextInput id={id} value={config.test?.android?.task ?? ''} placeholder="connectedDebugAndroidTest" invalid={Boolean(problems.task)} onChange={(task) => setAndroidTest({ task })} />}</Field>
-              </div>
-            ) : null}
-            {!android && config.test?.ios ? (
-              <>
-                <Field label="Xcode workspace or project (inside the project)" error={problems.container}>{(id) => <TextInput id={id} value={config.test?.ios?.container ?? ''} placeholder="MyApp.xcworkspace" invalid={Boolean(problems.container)} onChange={(container) => setIosTest({ container })} />}</Field>
+              {android && config.test?.android ? (
                 <div className="pair">
-                  <Field label="Scheme" error={problems.scheme}>{(id) => <TextInput id={id} value={config.test?.ios?.scheme ?? ''} placeholder="MyApp" invalid={Boolean(problems.scheme)} onChange={(scheme) => setIosTest({ scheme })} />}</Field>
-                  <Field label="Test plan (optional)" error={problems.testPlan}>
-                    {(id) => (
-                      <TextInput
-                        id={id}
-                        value={config.test?.ios?.testPlan ?? ''}
-                        invalid={Boolean(problems.testPlan)}
-                        onChange={(testPlan) => {
-                          const { testPlan: _old, ...rest } = config.test?.ios as IosTest
-                          patch({ test: { ...config.test, ios: testPlan ? { ...rest, testPlan } : rest } })
-                        }}
-                      />
-                    )}
-                  </Field>
+                  <Field label="Gradle module" error={problems.module}>{(id) => <TextInput id={id} value={config.test?.android?.module ?? ''} placeholder="app" invalid={Boolean(problems.module)} onChange={(module) => setAndroidTest({ module })} />}</Field>
+                  <Field label="Gradle task" error={problems.task}>{(id) => <TextInput id={id} value={config.test?.android?.task ?? ''} placeholder="connectedDebugAndroidTest" invalid={Boolean(problems.task)} onChange={(task) => setAndroidTest({ task })} />}</Field>
                 </div>
-              </>
-            ) : null}
-            {tests ? (
-              <>
-                <Field label="Time limit (seconds)" hint={`The tests are stopped after this long. Default ${DEFAULT_TEST_TIMEOUT_SEC}.`}>
-                  {(id) => <NumberField id={id} min={1} max={3600} value={step.timeoutSec ?? DEFAULT_TEST_TIMEOUT_SEC} onCommit={(timeoutSec) => onChange({ ...step, timeoutSec: timeoutSec === DEFAULT_TEST_TIMEOUT_SEC ? undefined : timeoutSec })} />}
-                </Field>
-                <Check label="Failing tests do not stop the run" description="A later step can read the result, for a test and fix loop." checked={step.allowFailure ?? false} onChange={(allowFailure) => onChange({ ...step, allowFailure: allowFailure || undefined })} />
-              </>
-            ) : null}
-          </Action>
+              ) : null}
+              {!android && config.test?.ios ? (
+                <>
+                  <Field label="Xcode workspace or project (inside the project)" error={problems.container}>{(id) => <TextInput id={id} value={config.test?.ios?.container ?? ''} placeholder="MyApp.xcworkspace" invalid={Boolean(problems.container)} onChange={(container) => setIosTest({ container })} />}</Field>
+                  <div className="pair">
+                    <Field label="Scheme" error={problems.scheme}>{(id) => <TextInput id={id} value={config.test?.ios?.scheme ?? ''} placeholder="MyApp" invalid={Boolean(problems.scheme)} onChange={(scheme) => setIosTest({ scheme })} />}</Field>
+                    <Field label="Test plan (optional)" error={problems.testPlan}>
+                      {(id) => (
+                        <TextInput
+                          id={id}
+                          value={config.test?.ios?.testPlan ?? ''}
+                          invalid={Boolean(problems.testPlan)}
+                          onChange={(testPlan) => {
+                            const { testPlan: _old, ...rest } = config.test?.ios as IosTest
+                            patch({ test: { ...config.test, ios: testPlan ? { ...rest, testPlan } : rest } })
+                          }}
+                        />
+                      )}
+                    </Field>
+                  </div>
+                </>
+              ) : null}
+            </Action>
+          ) : null}
           <Action
             label="Take a screenshot"
             description="Saved with the run, also when something failed, so you can see the screen."
@@ -197,9 +262,6 @@ export function DeviceStepBody({ step, rootSteps, projectPath, issues, onChange 
             ) : null}
           </Action>
         </ul>
-        <ol className="plan" aria-label="What this step will do">
-          {summary.map((line) => <li key={line}>{line}</li>)}
-        </ol>
       </section>
 
       <SettingsGroup>
@@ -217,9 +279,6 @@ export function DeviceStepBody({ step, rootSteps, projectPath, issues, onChange 
             <p className="field__hint">Pick an emulator or simulator above to set its window, lifetime and start-up options.</p>
           )}
         </SettingRow>
-        <ReviewRow step={step} asks onChange={onChange} />
-        <RunsRow step={step} rootSteps={rootSteps} issue={issues.condition} onChange={onChange} />
-        <RememberRow step={step} onChange={onChange} />
       </SettingsGroup>
     </>
   )
