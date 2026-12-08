@@ -14,6 +14,13 @@ import { createHostUpdater } from './updater'
 import { loadWindowState, trackWindowState } from './window-state'
 
 const isDev = !app.isPackaged && !!process.env.ELECTRON_RENDERER_URL
+
+/** Linux only: the window's own icon, used by docks when no launcher matches it (dev runs, a loose AppImage).
+ * macOS takes the bundle's icon. A missing file just leaves the window without one. */
+function linuxWindowIcon(): string | undefined {
+  if (process.platform !== 'linux') return undefined
+  return app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(app.getAppPath(), 'build/icons/256x256.png')
+}
 const APP_NAME = 'Forgeloop'
 
 // A second launch focuses the existing window instead of opening a competing data directory.
@@ -164,6 +171,7 @@ async function createWindow(): Promise<void> {
     minHeight: 640,
     show: false,
     title: APP_NAME,
+    icon: linuxWindowIcon(),
     backgroundColor: '#141312',
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
