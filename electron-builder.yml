@@ -40,7 +40,14 @@ linux:
       StartupWMClass: forgeloop
   maintainer: Forgeloop contributors
   synopsis: Plan, delegate and review AI-assisted development work
-  icon: build/icon.png
+  # One PNG per size: the hicolor theme has no 1024x1024 folder, so a single large icon is never found and the
+  # dock falls back to a generic one. They are build/icon.png cropped to a ~2% margin (the macOS 10% margin
+  # makes the mark look small next to Linux icons, which fill their canvas).
+  icon: build/icons
+  # The window sets its own icon too, for when no launcher matches it (an AppImage that was not integrated).
+  extraResources:
+    - from: build/icons/256x256.png
+      to: icon.png
 mac:
   target:
     - target: dmg
