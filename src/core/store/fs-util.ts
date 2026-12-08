@@ -1,5 +1,6 @@
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { dirname, isAbsolute, parse, resolve } from 'node:path'
 
 /** Per-file write chain so concurrent saves never interleave. */
 const chains = new Map<string, Promise<unknown>>()
@@ -38,4 +39,19 @@ export async function readJson<T>(file: string): Promise<T | undefined> {
 
 export async function writeJson(file: string, value: unknown): Promise<void> {
   await atomicWrite(file, JSON.stringify(value, null, 2) + '\n')
+}
+
+/**
+ * Empty the app's data folder, keeping the folder itself (ADR-0062). It deletes what is inside, never follows a link out of
+ * the folder, and refuses a path that could be a whole disk or a home folder, whatever the caller passed.
+ */
+export async function resetDataDir(dir: string): Promise<void> {
+  const target = resolve(dir)
+  if (!isAbsolute(dir) || target === parse(target).root || target === resolve(homedir())) {
+    throw new Error(`Refusing to erase ${dir}: it is not the app's own data folder.`)
+  }
+  for (const entry of await readdir(target).catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? [] : Promise.reject(error)))) {
+    await rm(resolve(target, entry), { recursive: true, force: true })
+  }
+  await mkdir(target, { recursive: true })
 }

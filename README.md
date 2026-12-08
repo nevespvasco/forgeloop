@@ -218,7 +218,8 @@ Stage cards across the top show each step: done, running or waiting for you. Cli
 
 ## 🔒 Privacy
 
-* Everything is stored **on your machine** (*Settings → About* shows where).
+* Everything is stored **on your machine** (*Settings → About* shows where). *Settings → About → Start over* erases all of it
+  (factories, runs, projects, memory, providers and their keys, skills, settings) and restarts the app as new; your project folders are not touched.
 * **No telemetry, no account.**
 * The app only talks to the model endpoints you set up, GitHub and Notion if you switch them on, and GitHub's release
   page for this project to look for updates (switch that off in *Settings → About*).
