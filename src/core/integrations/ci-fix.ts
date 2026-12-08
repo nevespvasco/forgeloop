@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { isSettledRed, type CiWatch, type PrRef, type PrStatus } from '@shared/ci'
 import { AppError, errorMessage } from '../errors'
 import { failedChecks, renderCiFailureReport, type FailedCheckLog } from './ci-logs'
+import { failureSuggestion, type FailureClassification } from './ci-classify'
 import type { RedOutcome } from './ci-watch'
 
 /**
@@ -38,6 +39,8 @@ export interface CiFixDeps {
   fetchLogs(status: PrStatus): Promise<FailedCheckLog[]>
   /** Literal secrets (the token) that must never reach a prompt. */
   secrets?(): string[]
+  /** Optional (ADR-0068): reads the scrubbed report and says whether a re-run is likelier than a fix. Failure means "no opinion". */
+  classify?(report: string): Promise<FailureClassification | undefined>
   /** Starts the run and returns its id. Rejects with a readable `AppError` when the budget or a rule forbids it. */
   startRun(request: CiFixRunRequest): Promise<{ runId: string }>
 }
@@ -93,16 +96,31 @@ export function createCiFix(deps: CiFixDeps) {
       return { lastSkip: `Could not read the failing logs: ${errorMessage(error)}`.slice(0, 300) }
     }
 
+    const input = renderCiFailureReport(status, logs, deps.secrets?.() ?? [])
+
+    // A suggestion, never a decision: an automatic fix waits (no attempt used) when the failure looks like flakiness or
+    // infrastructure, and the person can still press "Fix now". Any failure here just means the fix goes ahead as before.
+    let failure = watch.lastFailure?.sha === status.headSha ? watch.lastFailure : undefined
+    if (!failure && deps.classify && !manual) {
+      try {
+        const c = await deps.classify(input)
+        if (c) failure = { sha: status.headSha, kind: c.kind, probability: c.probability }
+      } catch {
+        /* no opinion */
+      }
+    }
+    if (failure && failure.kind !== 'code' && !manual) return { lastFailure: failure, lastSkip: failureSuggestion(failure) }
+
     const request: CiFixRunRequest = {
       factoryId,
-      input: renderCiFailureReport(status, logs, deps.secrets?.() ?? []),
+      input,
       origin: status.ref,
       requestId: ciFixRequestId(status.ref, status.headSha)
     }
     try {
       const { runId } = await deps.startRun(request)
       // Counted only once a run exists, and keyed by SHA, so retrying the same commit can never use a second attempt.
-      return { fixedShas: [...watch.fixedShas, status.headSha], lastFixRunId: runId, lastSkip: undefined }
+      return { fixedShas: [...watch.fixedShas, status.headSha], lastFixRunId: runId, lastSkip: undefined, ...(failure ? { lastFailure: failure } : {}) }
     } catch (error) {
       if (error instanceof AppError && error.retryable) throw error
       return { lastSkip: errorMessage(error).slice(0, 300) }

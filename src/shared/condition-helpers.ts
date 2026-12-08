@@ -54,3 +54,37 @@ export function conditionRegexProblem(source: string): string | undefined {
   }
   return undefined
 }
+
+/* ------------------------- judged conditions (ADR-0066) ------------------------- */
+
+/** The longest question a judged condition may ask. */
+export const MAX_JUDGED_QUESTION = 500
+export const DEFAULT_YES_ABOVE = 0.7
+export const DEFAULT_NO_BELOW = 0.3
+
+export type JudgeOutcome = 'yes' | 'no' | 'unsure'
+
+/**
+ * Why a judged condition cannot be used, or `undefined` when it is fine. Checks the question and that the two thresholds
+ * are probabilities with `noBelow` not above `yesAbove`. Shared by the editor, the engine and the schema.
+ */
+export function judgedConditionProblem(question: string | undefined, yesAbove: number, noBelow: number): string | undefined {
+  const q = (question ?? '').trim()
+  if (!q) return 'Write the question the AI should answer yes or no.'
+  if (q.length > MAX_JUDGED_QUESTION) return `The question is too long (max ${MAX_JUDGED_QUESTION} characters).`
+  if (!Number.isFinite(yesAbove) || !Number.isFinite(noBelow) || yesAbove < 0 || yesAbove > 1 || noBelow < 0 || noBelow > 1)
+    return 'The limits must be between 0 and 1.'
+  if (noBelow > yesAbove) return '"No" limit cannot be above the "yes" limit.'
+  return undefined
+}
+
+/** Compares a probability of "yes" with the two limits. A value that is not a probability is never a yes or a no. */
+export function judgeOutcome(probability: number, yesAbove: number, noBelow: number): JudgeOutcome {
+  if (!Number.isFinite(probability) || probability < 0 || probability > 1) return 'unsure'
+  if (probability >= yesAbove) return 'yes'
+  if (probability <= noBelow) return 'no'
+  return 'unsure'
+}
+
+/** "82%" for a probability, for messages and the audit trail. */
+export const formatProbability = (p: number): string => `${Math.round(p * 100)}%`

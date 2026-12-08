@@ -329,3 +329,62 @@ export async function proposeSetupFromTask(
   }
   return parseSetupProposal(extractJsonObject(text), names)
 }
+
+/**
+ * TypeSafe for the planner (ADR-0067). Optional and only offered when its own switch is on: otherwise the planner above runs
+ * unchanged. Answers are numbers, mapped to a tier or a yes/no in code; nothing the service sends becomes text anywhere.
+ */
+export interface PlannerAssist {
+  score(input: { state: unknown; question: string; criteria: readonly string[]; signal?: AbortSignal }): Promise<number | undefined>
+  noulMany(input: { state: unknown; questions: Record<string, string>; signal?: AbortSignal }): Promise<Record<string, number>>
+}
+
+export const DIFFICULTY_QUESTION = 'How demanding is this step for the AI model that carries it out?'
+/** Ordered low to high; level 0 is "fast", 1 "balanced", 2 "strong". The model sees only these descriptions. */
+export const DIFFICULTY_LEVELS = [
+  'Mechanical work with an obvious result: renaming, formatting, summarising, a changelog or a commit message.',
+  'Carrying out clear instructions or a detailed plan: writing code or tests that follow it, applying review feedback.',
+  'Deep reasoning that later steps rely on: architecture, a plan or spec others follow, security- or concurrency-sensitive code, a review that must catch subtle bugs.'
+] as const
+
+/** Score thresholds: below 2/3 of a level is fast, above 4/3 is strong. */
+export function tierFromScore(score: number): ModelTier {
+  return score < 2 / 3 ? 'fast' : score > 4 / 3 ? 'strong' : 'balanced'
+}
+
+/** Rates each model step with one Score. A step TypeSafe cannot rate is left out, so the caller can fall back for it. */
+export async function suggestStepTiersJudged(
+  assist: PlannerAssist,
+  request: z.infer<typeof TierSuggestionRequestSchema>,
+  signal: AbortSignal
+): Promise<TierSuggestion[]> {
+  const modelKinds = new Set<string>(MODEL_STEP_KINDS)
+  const steps = request.steps.filter((s) => modelKinds.has(s.kind))
+  if (steps.length === 0) throw new AppError('There are no model steps to rate.', 'invalid')
+  const rated = await Promise.all(
+    steps.map(async (s): Promise<TierSuggestion | undefined> => {
+      const prompt = s.prompt.length > TIER_PROMPT_CHARS ? `${s.prompt.slice(0, TIER_PROMPT_CHARS)}\n[… prompt shortened]` : s.prompt
+      const score = await assist.score({
+        state: { workflow_purpose: request.description?.trim() ?? '', step: { kind: s.kind, title: s.title, prompt } },
+        question: DIFFICULTY_QUESTION,
+        criteria: DIFFICULTY_LEVELS,
+        signal
+      })
+      if (score === undefined || !Number.isFinite(score)) return undefined
+      return { id: s.id, tier: tierFromScore(score), why: `Rated ${score.toFixed(1)} of ${DIFFICULTY_LEVELS.length - 1} for difficulty by TypeSafe.` }
+    })
+  )
+  return rated.filter((r): r is TierSuggestion => !!r)
+}
+
+/** Skills must be at least this likely to help before TypeSafe's judgment keeps them. */
+export const SKILL_KEEP_ABOVE = 0.6
+
+/** Which of the available skills help the task, one Noul each, from the names only. Unanswered names are left out. */
+export async function suggestSkillsJudged(assist: PlannerAssist, task: string, skillNames: readonly string[], signal: AbortSignal): Promise<string[]> {
+  const names = skillNamesForPrompt(skillNames)
+  if (names.length === 0) return []
+  const questions = Object.fromEntries(names.map((n, i) => [`s${i}`, `Would a skill named "${n}" clearly help with this task? Judge from its name only.`]))
+  const answers = await assist.noulMany({ state: { task }, questions, signal })
+  return names.filter((_, i) => (answers[`s${i}`] ?? 0) >= SKILL_KEEP_ABOVE)
+}

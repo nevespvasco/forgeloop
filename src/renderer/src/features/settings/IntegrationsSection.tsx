@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { GithubSettings, IntegrationStatus, NotionSettings } from '@shared/domain'
+import type { GithubSettings, IntegrationStatus, NotionSettings, TypesafeSettings } from '@shared/domain'
 import { extractNotionId } from '@shared/work'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
@@ -62,7 +62,7 @@ function GithubPanel({ github, status, setGithub }: GithubPanelProps) {
             {tab === 'connection' ? (
               <>
                 <Field label="API address" hint="https://api.github.com, or your GitHub Enterprise Server API." info="For GitHub Enterprise Server use https://your-host/api/v3. Only https is accepted (http only for localhost).">
-                  {(id) => <CommitField id={id} mono value={github.apiUrl} validate={apiUrlProblem} onCommit={(apiUrl) => void setGithub({ apiUrl: apiUrl.trim().replace(/\/+$/, '') })} />}
+                  {(id) => <CommitField id={id} mono value={github.apiUrl} validate={apiUrlProblem} onCommit={(apiUrl) => void setGithub({ apiUrl: trimTrailingSlashes(apiUrl.trim()) })} />}
                 </Field>
                 <div className="field">
                   <div className="field__head">
@@ -237,6 +237,65 @@ function NotionPanel({ notion, status, setNotion }: NotionPanelProps) {
   )
 }
 
+/** Removes trailing slashes without a backtracking pattern. */
+function trimTrailingSlashes(text: string): string {
+  let end = text.length
+  while (end > 0 && text[end - 1] === '/') end--
+  return text.slice(0, end)
+}
+
+interface TypesafePanelProps {
+  typesafe: TypesafeSettings
+  status: IntegrationStatus | undefined
+  setTypesafe(patch: Partial<TypesafeSettings>): Promise<void>
+}
+
+/** TypeSafe answers the yes/no questions of judged conditions (ADR-0066). It never sees project files, only the one output asked about. */
+function TypesafePanel({ typesafe, status, setTypesafe }: TypesafePanelProps) {
+  return (
+    <div className="stack">
+      <Switch
+        checked={typesafe.enabled}
+        onChange={(enabled) => void setTypesafe({ enabled })}
+        label="Use TypeSafe"
+        description="Lets a step or a loop ask an AI a yes or no question about an output, instead of looking for a word."
+      />
+      {typesafe.enabled ? (
+        <>
+          <div className="callout callout--info" role="note">
+            <Icon name="shield" size={16} />
+            <div className="callout__body">
+              Only the question you wrote and the one output it is about are sent (long outputs keep their end). No files, no memory, no keys. When TypeSafe is not sure or cannot answer, you are asked.
+            </div>
+          </div>
+          <Field label="API address" hint="Leave the default unless you run a compatible service." info="Only https is accepted (http only for localhost).">
+            {(id) => <CommitField id={id} mono value={typesafe.apiUrl} validate={apiUrlProblem} onCommit={(apiUrl) => void setTypesafe({ apiUrl: trimTrailingSlashes(apiUrl.trim()) })} />}
+          </Field>
+          <Field label="Model" hint="The model that answers. “jev-latest” follows the newest version.">
+            {(id) => <CommitField id={id} mono value={typesafe.model} validate={(text) => (text.trim() === '' ? 'Enter a model name.' : undefined)} onCommit={(model) => void setTypesafe({ model: model.trim() })} />}
+          </Field>
+          <Switch
+            checked={typesafe.planner}
+            onChange={(planner) => void setTypesafe({ planner })}
+            label="Also help the planner"
+            description="Rates how hard each step is and picks skills with TypeSafe instead of asking a model. Sends the task text and the step prompts (shortened), never project files."
+          />
+          <Switch
+            checked={typesafe.ci}
+            onChange={(ci) => void setTypesafe({ ci })}
+            label="Also read failing checks"
+            description="When a followed pull request turns red, TypeSafe reads the scrubbed logs and says if a re-run is likelier than a fix. It only suggests; an automatic fix waits and “Fix now” still works."
+          />
+          <TokenField kind="typesafe" status={status} />
+          <Connection kind="typesafe" status={status} />
+        </>
+      ) : (
+        <p className="faint">Switch it on to set it up.</p>
+      )}
+    </div>
+  )
+}
+
 function IntegrationCard({ entry, state, account, onOpen, onToggle }: { entry: IntegrationEntry; state: IntegrationCardState; account?: string; onOpen(): void; onToggle?(on: boolean): void }) {
   const badge = STATE_BADGE[state]
   const planned = state === 'planned'
@@ -286,15 +345,16 @@ export function IntegrationsSection() {
   if (state === 'error' && !settings) return <ErrorState title="Could not load settings" message={error ?? 'Unknown error'} onRetry={() => void loadSettings()} />
   if (!settings) return <SkeletonBlock rows={6} label="Loading settings" />
 
-  const { github, notion } = settings.integrations
+  const { github, notion, typesafe } = settings.integrations
   const statusOf = (kind: IntegrationEntry['kind']): IntegrationStatus | undefined => statuses.find((s) => s.kind === kind)
 
-  const save = async (next: Partial<{ github: GithubSettings; notion: NotionSettings }>): Promise<void> => {
+  const save = async (next: Partial<{ github: GithubSettings; notion: NotionSettings; typesafe: TypesafeSettings }>): Promise<void> => {
     const saved = await saveSettings({ integrations: { ...settings.integrations, ...next } })
     if (saved) void loadStatuses()
   }
   const setGithub = (patch: Partial<GithubSettings>): Promise<void> => save({ github: { ...github, ...patch } })
   const setNotion = (patch: Partial<NotionSettings>): Promise<void> => save({ notion: { ...notion, ...patch } })
+  const setTypesafe = (patch: Partial<TypesafeSettings>): Promise<void> => save({ typesafe: { ...typesafe, ...patch } })
 
   const shown = filterIntegrations(INTEGRATIONS, statuses, filter, query)
   const open = INTEGRATIONS.find((e) => e.id === openId)
@@ -331,7 +391,7 @@ export function IntegrationsSection() {
                 state={cardState(entry, status)}
                 account={status?.account}
                 onOpen={() => setOpenId(entry.id)}
-                onToggle={entry.kind === 'github' ? (enabled) => void setGithub({ enabled }) : entry.kind === 'notion' ? (enabled) => void setNotion({ enabled }) : undefined}
+                onToggle={entry.kind === 'github' ? (enabled) => void setGithub({ enabled }) : entry.kind === 'notion' ? (enabled) => void setNotion({ enabled }) : entry.kind === 'typesafe' ? (enabled) => void setTypesafe({ enabled }) : undefined}
               />
             )
           })}
@@ -341,6 +401,7 @@ export function IntegrationsSection() {
       <Modal open={!!open} onClose={() => setOpenId(undefined)} title={open?.name ?? ''} description={open ? STATE_BADGE[cardState(open, statusOf(open.kind))].label : undefined} size="lg" variant="drawer">
         {open?.kind === 'github' ? <GithubPanel github={github} status={statusOf('github')} setGithub={setGithub} /> : null}
         {open?.kind === 'notion' ? <NotionPanel notion={notion} status={statusOf('notion')} setNotion={setNotion} /> : null}
+        {open?.kind === 'typesafe' ? <TypesafePanel typesafe={typesafe} status={statusOf('typesafe')} setTypesafe={setTypesafe} /> : null}
       </Modal>
     </div>
   )

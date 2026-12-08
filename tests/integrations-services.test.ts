@@ -2,7 +2,7 @@ import { mkdir, readFile, readdir, stat, symlink, writeFile } from 'node:fs/prom
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Factory, Run } from '../src/shared/domain'
-import { DB_ID, GH_TOKEN, NOTION_TOKEN, PAGE_ID, PARENT_ID, connect, fakeGithub, fakeModel, fakeNotion, harness, type Harness } from './service-harness'
+import { DB_ID, GH_TOKEN, NOTION_TOKEN, PAGE_ID, PARENT_ID, TYPESAFE_KEY, connect, fakeGithub, fakeModel, fakeNotion, fakeTypesafe, harness, type Harness } from './service-harness'
 import { tempDir, testProject } from './helpers'
 
 const PR42 = { source: 'github', repo: 'acme/api', number: 42, kind: 'pr' } as const
@@ -32,20 +32,23 @@ describe('integration settings', () => {
     const settings = await h.api.settings.get()
     expect(settings.integrations.github.enabled).toBe(false)
     expect(settings.integrations.notion.enabled).toBe(false)
+    expect(settings.integrations.typesafe).toEqual({ enabled: false, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false })
     const status = await h.api.integrations.status()
-    expect(status.map((s) => [s.kind, s.enabled, s.configured])).toEqual([['github', false, false], ['notion', false, false]])
+    expect(status.map((s) => [s.kind, s.enabled, s.configured])).toEqual([['github', false, false], ['notion', false, false], ['typesafe', false, false]])
     expect(await h.api.integrations.listWork()).toMatchObject({ items: [], errors: [] })
   })
 
   it('validates URLs and ids before storing them, and normalises Notion links', async () => {
     const h = await harness()
     const base = (await h.api.settings.get()).integrations
-    const set = (patch: object) => h.api.settings.set({ integrations: { github: { ...base.github, ...((patch as { github?: object }).github ?? {}) }, notion: { ...base.notion, ...((patch as { notion?: object }).notion ?? {}) } } })
+    const set = (patch: object) => h.api.settings.set({ integrations: { github: { ...base.github, ...((patch as { github?: object }).github ?? {}) }, notion: { ...base.notion, ...((patch as { notion?: object }).notion ?? {}) }, typesafe: { ...base.typesafe, ...((patch as { typesafe?: object }).typesafe ?? {}) } } })
 
     await expect(set({ github: { apiUrl: 'http://evil.example' } })).rejects.toThrow(/https/)
     await expect(set({ notion: { apiUrl: 'https://user:pw@api.notion.com/v1' } })).rejects.toThrow(/user name/)
     await expect(set({ github: { owners: ['ok-org', 'bad owner!'] } })).rejects.toThrow(/not a valid GitHub/)
     await expect(set({ notion: { databaseId: 'hello' } })).rejects.toThrow(/link or id/)
+    await expect(set({ typesafe: { apiUrl: 'http://evil.example' } })).rejects.toThrow(/https/)
+    await expect(set({ typesafe: { apiUrl: 'https://user:pw@api.typesafe.ai' } })).rejects.toThrow(/user name/)
 
     const saved = await set({ github: { enabled: true, apiUrl: 'https://ghe.corp.example/api/v3/', owners: ['acme', 'acme', ' '] }, notion: { databaseId: `https://www.notion.so/Board-${DB_ID}?v=1`, parentPageId: '' } })
     expect(saved.integrations.github).toMatchObject({ enabled: true, apiUrl: 'https://ghe.corp.example/api/v3', owners: ['acme'] })
@@ -59,11 +62,13 @@ describe('tokens', () => {
     const notion = await fakeNotion()
     const model = await fakeModel()
     const h = await harness()
-    await connect(h, { github: gh.url, notion: notion.url })
+    const ts = await fakeTypesafe()
+    await connect(h, { github: gh.url, notion: notion.url, typesafe: ts.url })
     const factory = await factoryWith(h, model.url, 'Review {{item}}')
     const run = await runToEnd(h, { factoryId: factory.id, input: 'go', origin: PR42 })
     await h.api.integrations.test('github')
     await h.api.integrations.test('notion')
+    expect(await h.api.integrations.test('typesafe')).toMatchObject({ account: 'TypeSafe · 1 model' })
 
     const everything = JSON.stringify([
       await h.api.integrations.status(),
@@ -76,7 +81,8 @@ describe('tokens', () => {
     ])
     expect(everything).not.toContain(GH_TOKEN)
     expect(everything).not.toContain(NOTION_TOKEN)
-    expect((await h.api.integrations.status()).map((s) => s.hasSecret)).toEqual([true, true])
+    expect(everything).not.toContain(TYPESAFE_KEY)
+    expect((await h.api.integrations.status()).map((s) => s.hasSecret)).toEqual([true, true, true])
 
     const walk = async (dir: string): Promise<string[]> =>
       (await Promise.all((await readdir(dir)).map(async (n) => ((await stat(join(dir, n))).isDirectory() ? walk(join(dir, n)) : [join(dir, n)])))).flat()
@@ -85,6 +91,7 @@ describe('tokens', () => {
       const text = await readFile(file, 'utf8')
       expect(text, file).not.toContain(GH_TOKEN)
       expect(text, file).not.toContain(NOTION_TOKEN)
+      expect(text, file).not.toContain(TYPESAFE_KEY)
     }
   })
 
@@ -93,6 +100,7 @@ describe('tokens', () => {
     await expect(h.api.integrations.setSecret('github', '   ')).rejects.toThrow(/empty/)
     await expect(h.api.integrations.setSecret('github', 'two words')).rejects.toThrow(/does not look like a token/)
     await expect(h.api.integrations.setSecret('notion', 'x'.repeat(700))).rejects.toThrow(/does not look like a token/)
+    await expect(h.api.integrations.setSecret('typesafe', '   ')).rejects.toThrow(/API key is empty/)
     expect((await h.api.integrations.setSecret('github', 'ghp_abcdefghij')).hasSecret).toBe(true)
     expect((await h.api.integrations.clearSecret('github')).hasSecret).toBe(false)
   })
@@ -119,7 +127,7 @@ describe('connection test', () => {
 
   it('says what is missing when a switched-on integration has no credential', async () => {
     const h = await harness()
-    await h.api.settings.set({ integrations: { github: { enabled: true, apiUrl: 'https://api.github.com', auth: 'token', owners: [] }, notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' } } })
+    await h.api.settings.set({ integrations: { github: { enabled: true, apiUrl: 'https://api.github.com', auth: 'token', owners: [] }, notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }, typesafe: { enabled: false, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false } } })
     const status = (await h.api.integrations.test('github'))
     expect(status).toMatchObject({ enabled: true, configured: false, detail: expect.stringMatching(/No GitHub token/) })
     const checks = await h.api.app.doctor()

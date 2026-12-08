@@ -54,13 +54,15 @@ export interface HttpResponse {
 
 export interface ApiHttpOptions {
   base: string
-  service: 'GitHub' | 'Notion'
+  service: 'GitHub' | 'Notion' | 'TypeSafe'
   /** Authorization and friends, resolved per request so a rotated token is picked up. */
   headers(): Promise<Record<string, string>>
   /** Strings (the token) that must never appear in an error message. */
   secrets?: () => string[]
   fetch?: typeof fetch
   timeoutMs?: number
+  /** Cancels the request from outside (the run was stopped). A cancelled request is reported as `cancelled`, not as a timeout. */
+  signal?: AbortSignal
 }
 
 async function readLimited(response: Response, maxBytes: number): Promise<{ text: string; truncated: boolean }> {
@@ -93,6 +95,11 @@ export class ApiHttp {
     this.origin = new URL(options.base).origin
   }
 
+  private signal(): AbortSignal {
+    const timeout = AbortSignal.timeout(this.options.timeoutMs ?? 20_000)
+    return this.options.signal ? AbortSignal.any([timeout, this.options.signal]) : timeout
+  }
+
   private scrub(text: string): string {
     let out = text
     for (const secret of this.options.secrets?.() ?? []) if (secret.length >= 8) out = out.split(secret).join('***')
@@ -121,11 +128,12 @@ export class ApiHttp {
           },
           ...(request.json !== undefined ? { body: JSON.stringify(request.json) } : {}),
           redirect: 'manual',
-          signal: AbortSignal.timeout(this.options.timeoutMs ?? 20_000)
+          signal: this.signal()
         })
       } catch (error) {
+        if (this.options.signal?.aborted) throw new AppError(`The request to ${this.options.service} was cancelled.`, 'cancelled')
         const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
-        const reason = timedOut ? 'it did not answer within 20 seconds' : this.scrub(describeNetworkError(error))
+        const reason = timedOut ? `it did not answer within ${Math.round((this.options.timeoutMs ?? 20_000) / 1000)} seconds` : this.scrub(describeNetworkError(error))
         throw new AppError(`Could not reach ${this.options.service} at ${url.host}: ${reason}.`, timedOut ? 'timeout' : 'network', { retryable: true })
       }
 
@@ -177,8 +185,9 @@ export class ApiHttp {
     const service = this.options.service
     let detail = ''
     try {
-      const parsed = JSON.parse(response.text) as { message?: unknown }
-      detail = typeof parsed.message === 'string' ? parsed.message : ''
+      const parsed = JSON.parse(response.text) as { message?: unknown; detail?: unknown }
+      // GitHub and Notion send `message`; TypeSafe sends `detail` (a string, or a list of validation problems we do not echo).
+      detail = typeof parsed.message === 'string' ? parsed.message : typeof parsed.detail === 'string' ? parsed.detail : ''
     } catch {
       detail = response.text.slice(0, 200)
     }
@@ -186,6 +195,12 @@ export class ApiHttp {
     const suffix = detail ? `: ${detail}` : ''
     const { status, headers } = response
 
+    if (service === 'TypeSafe') {
+      if (status === 401 || status === 403) return new AppError(`TypeSafe rejected the API key (HTTP ${status})${suffix}. Replace it in Settings → Integrations.`, 'auth')
+      if (status === 429) return new AppError(`TypeSafe rate limit reached${suffix}. Try again in a few minutes.`, 'rate-limit', { retryable: true })
+      if (status === 529 || status >= 500) return new AppError(`TypeSafe is unavailable (HTTP ${status})${suffix}`, 'overloaded', { retryable: true })
+      return new AppError(`TypeSafe did not accept the request (HTTP ${status})${suffix}`, 'bad-request')
+    }
     if (status === 401) return new AppError(`${service} rejected the token (HTTP 401)${suffix}. Replace it in Settings → Integrations.`, 'auth')
     if (status === 403 || status === 429) {
       if (headers.get('x-ratelimit-remaining') === '0' || /rate limit/i.test(detail) || status === 429)

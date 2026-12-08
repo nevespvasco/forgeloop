@@ -108,15 +108,17 @@ export function latestPerFile<T extends { file: string }>(items: readonly T[]): 
 export function describeLoopEnd(end: LoopEnd): { tone: 'success' | 'warning' | 'neutral'; text: string } {
   const passes = (n: number): string => `${n} ${n === 1 ? 'pass' : 'passes'}`
   if (end.reason === 'stop-text') return { tone: 'success', text: `Stopped after pass ${end.iterations}: "${end.stopText}" appeared in the output.` }
+  if (end.reason === 'judged') return { tone: 'success', text: `Stopped after pass ${end.iterations}: the AI said yes to “${end.stopQuestion ?? ''}”.` }
   if (end.reason === 'limit') {
-    return { tone: 'warning', text: `Reached the limit of ${passes(end.iterations)} without "${end.stopText}" appearing, so the loop may not have finished its job.` }
+    const waitedFor = [end.stopText ? `"${end.stopText}" appearing` : '', end.stopQuestion ? `the AI saying yes to “${end.stopQuestion}”` : ''].filter(Boolean).join(' or ')
+    return { tone: 'warning', text: `Reached the limit of ${passes(end.iterations)} without ${waitedFor || 'a stop'}, so the loop may not have finished its job.` }
   }
   return { tone: 'neutral', text: end.iterations === 1 ? 'Ran 1 pass.' : `Ran all ${passes(end.iterations)}.` }
 }
 
 /** The short form for a loop's header, where the full sentence does not fit. Nothing for a loop that simply ran every pass. */
 export function loopEndBadge(end: LoopEnd): { tone: 'success' | 'warning'; text: string } | undefined {
-  if (end.reason === 'stop-text') return { tone: 'success', text: `Stopped at pass ${end.iterations}` }
+  if (end.reason === 'stop-text' || end.reason === 'judged') return { tone: 'success', text: `Stopped at pass ${end.iterations}` }
   if (end.reason === 'limit') return { tone: 'warning', text: 'Limit reached' }
   return undefined
 }

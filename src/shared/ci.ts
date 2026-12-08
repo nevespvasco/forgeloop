@@ -77,6 +77,10 @@ export const CiSettingsSchema = z.object({
 })
 export type CiSettings = z.infer<typeof CiSettingsSchema>
 
+/** What TypeSafe thinks a red build is (ADR-0068): a flaky check, an infrastructure problem, or something the code must fix. */
+export const FailureKindSchema = z.enum(['flaky', 'infra', 'code'])
+export type FailureKind = z.infer<typeof FailureKindSchema>
+
 /** A pull request the user chose to follow. Persisted in `ci-watches.json`. */
 export const CiWatchSchema = z.object({
   ref: PrRefSchema,
@@ -97,6 +101,8 @@ export const CiWatchSchema = z.object({
   lastFixRunId: z.string().max(100).optional(),
   /** Why the last auto-fix was skipped (budget, attempt cap, switched off…). Shown in the UI. */
   lastSkip: z.string().max(300).optional(),
+  /** What TypeSafe made of the failing logs of `sha`, when the user switched that on. A suggestion, never a decision. */
+  lastFailure: z.object({ sha: HeadShaSchema, kind: FailureKindSchema, probability: z.number().min(0).max(1) }).optional(),
   addedAt: z.number()
 })
 export type CiWatch = z.infer<typeof CiWatchSchema>

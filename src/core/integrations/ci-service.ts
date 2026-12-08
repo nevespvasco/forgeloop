@@ -5,6 +5,7 @@ import { AppError } from '../errors'
 import { gitPush } from '../git'
 import type { SecretStore } from '../store/secrets'
 import type { DistributiveOmit } from '../store/stores'
+import type { FailureClassification } from './ci-classify'
 import { createCiFix } from './ci-fix'
 import { CiWatchStore } from './ci-store'
 import { CiWatcher, type CiWatcherDeps } from './ci-watch'
@@ -19,6 +20,8 @@ export interface CiServiceDeps {
   getRun(runId: string): Promise<Run | null>
   appendEvent(runId: string, event: DistributiveOmit<RunEvent, 'seq' | 'ts' | 'runId'>): Promise<unknown>
   startRun(options: StartRunOptions, trigger: RunTrigger): Promise<{ runId: string }>
+  /** Reads a failure report with TypeSafe when the user switched that on (ADR-0068). */
+  classify?(report: string): Promise<FailureClassification | undefined>
   /** Same seams as the rest of the integration: a fake HTTP layer, a fake `gh`, and where logs may come from. */
   fetch?: typeof fetch
   ghPath?: string
@@ -75,6 +78,7 @@ export function createCiService(deps: CiServiceDeps): CiService {
       defaultFactoryId: async () => (await githubSettings()).ci?.factoryId,
       fetchLogs: (status) => github.failureLogs(status),
       secrets: () => secrets,
+      classify: deps.classify,
       startRun: ({ factoryId, input, origin, requestId }) =>
         deps.startRun({ factoryId, input, origin: { source: 'github', repo: origin.repo, number: origin.number, kind: 'pr' }, requestId }, 'ci')
     })

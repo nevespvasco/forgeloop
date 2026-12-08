@@ -31,6 +31,7 @@ import { proposedArtifacts, writeArtifact } from './artifacts'
 import { suggestCommands } from './context/command-suggestions'
 import { buildProjectContext, searchProjectFiles, listTree } from './context/project-context'
 import { runDoctor } from './doctor'
+import { classifyCiFailure } from './integrations/ci-classify'
 import { createCiService, type CiService } from './integrations/ci-service'
 import { createIntegrationService, normalizeIntegrationSettings } from './integrations/service'
 import { RunManager } from './engine/run-manager'
@@ -49,7 +50,7 @@ import { KillSwitch } from './policy/kill-switch'
 import { buildDiffBlock, gitBranches, gitCommit, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
 import { prepareWorkspace } from './workspace'
 import { buildMemoryBlock } from './memory'
-import { ProposeSetupRequestSchema, TierSuggestionRequestSchema, breakdownGoal, proposeSetupFromTask, suggestStepTiers } from './planner'
+import { ProposeSetupRequestSchema, TierSuggestionRequestSchema, breakdownGoal, proposeSetupFromTask, suggestSkillsJudged, suggestStepTiers, suggestStepTiersJudged } from './planner'
 import { withPresetModels } from '@shared/model-presets'
 import { exportFactory, importFactory, scrubStepProviders, stripAfterOpenAutoFix } from './portability'
 import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flows'
@@ -268,6 +269,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     autonomy: { paused: () => killSwitch.paused, runChecks: (commands, cwd, signal) => runChecks(commands, { cwd, signal }) },
     resolveSkills: (factory, names) => skills.resolveForRun(factory, names),
     pullRequests: integrations.pullRequests,
+    judge: { noul: (input) => integrations.judge.noul(input) },
     prepareWorkspace: (input) => prepareWorkspace(input),
     runCommand,
     devices,
@@ -294,6 +296,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     getRun: (id) => runs.get(id),
     appendEvent: async (id, event) => publish(await runs.append(id, event)),
     startRun: (startOptions, trigger) => manager.start(startOptions, trigger),
+    classify: (report) => classifyCiFailure(integrations.ciAssist, report),
     fetch: options.fetch,
     ghPath: options.ghPath,
     logHostAllowed: options.logHostAllowed,
@@ -860,7 +863,17 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         const controller = new AbortController()
         const timer = setTimeout(() => controller.abort(), 120_000)
         try {
-          return await proposeSetupFromTask(resolved.provider, request.task, resolved.model, overview, listing?.skills.map((s) => s.name) ?? [], controller.signal)
+          const names = listing?.skills.map((s) => s.name) ?? []
+          const proposal = await proposeSetupFromTask(resolved.provider, request.task, resolved.model, overview, names, controller.signal)
+          // With TypeSafe on for the planner, its yes/no judgments choose the skills; any failure keeps the model's list (ADR-0067).
+          if (await integrations.assist.available()) {
+            try {
+              return { ...proposal, skills: await suggestSkillsJudged(integrations.assist, request.task, names, controller.signal) }
+            } catch {
+              return proposal
+            }
+          }
+          return proposal
         } finally {
           clearTimeout(timer)
         }
@@ -873,6 +886,19 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         const controller = new AbortController()
         const timer = setTimeout(() => controller.abort(), 120_000)
         try {
+          // With TypeSafe on for the planner, each step is rated with a Score; steps it cannot rate, or any failure, use the model.
+          if (await integrations.assist.available()) {
+            try {
+              const judged = await suggestStepTiersJudged(integrations.assist, request, controller.signal)
+              const rated = new Set(judged.map((j) => j.id))
+              const rest = request.steps.filter((s) => !rated.has(s.id))
+              if (rest.length === 0) return judged
+              const more = await suggestStepTiers(resolved.provider, { ...request, steps: rest }, resolved.model, controller.signal).catch(() => [])
+              return [...judged, ...more]
+            } catch {
+              /* fall back to the model below */
+            }
+          }
           return await suggestStepTiers(resolved.provider, request, resolved.model, controller.signal)
         } finally {
           clearTimeout(timer)

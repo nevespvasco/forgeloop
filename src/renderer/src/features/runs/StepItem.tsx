@@ -11,6 +11,7 @@ import { describeLoopEnd, exitLabel, loopEndBadge, retryLabel, STEP_STATUS_LABEL
 import { KIND_META, KIND_TONE } from '@/lib/steps'
 import { summarizeGroup, type TimelineNode } from '@/lib/timeline'
 import { ApprovalPanel } from './ApprovalPanel'
+import { ConditionPanel } from './ConditionPanel'
 import { QuestionsPanel } from './QuestionsPanel'
 import { ToolRequestPanel } from './ToolRequestPanel'
 import { StepOutput } from './StepOutput'
@@ -112,7 +113,9 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
                 </div>
               </div>
             ) : null}
-            {step.status === 'awaiting-approval' && gate === 'command' ? (
+            {step.status === 'awaiting-approval' && gate === 'condition' ? (
+              <ConditionPanel key={`${step.path}:condition`} runId={runId} step={step} />
+            ) : step.status === 'awaiting-approval' && gate === 'command' ? (
               <ToolRequestPanel key={`${step.path}:ask`} runId={runId} step={step} projectPath={projectPath} />
             ) : step.status === 'awaiting-approval' && step.questions?.length ? (
               <QuestionsPanel key={`${step.path}:questions:${step.questionRounds ?? 0}`} runId={runId} step={step} />

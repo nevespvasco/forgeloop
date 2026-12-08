@@ -64,7 +64,7 @@ export function InboxTab() {
     void loadStatuses()
   }, [loadStatuses])
 
-  const usable = useMemo(() => statuses.filter(isIntegrationUsable).map((s) => s.kind), [statuses])
+  const usable = useMemo(() => statuses.filter(isIntegrationUsable).map((s) => s.kind).filter((k): k is WorkSource => k !== 'typesafe'), [statuses])
   const usableKey = usable.join(',')
   const listing = useAsync(
     () => (usable.length === 0 ? Promise.resolve(undefined) : api.integrations.listWork({ sources: usable })),

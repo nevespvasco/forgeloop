@@ -30,10 +30,12 @@ import { GithubClient, ghHostFor } from './github'
 import { buildDescriptionPreview } from './pr-description-publish'
 import { createPullRequestService, type PullRequestDeps, type PullRequestService } from './pull-request'
 import { NotionClient } from './notion'
+import { TypesafeClient } from './typesafe'
 import { NOTION_MAX_BLOCKS, markdownToNotionBlocks } from './notion-blocks'
 import { ApiHttp, validateApiUrl } from './net'
 
-const SECRET_KEY: Record<IntegrationKind, string> = { github: 'integration:github', notion: 'integration:notion' }
+const SECRET_KEY: Record<IntegrationKind, string> = { github: 'integration:github', notion: 'integration:notion', typesafe: 'integration:typesafe' }
+const LABEL: Record<IntegrationKind, string> = { github: 'GitHub', notion: 'Notion', typesafe: 'TypeSafe' }
 const ITEM_CACHE_MS = 2 * 60_000
 const GITHUB_COMMENT_LIMIT = 60_000
 const FOOTER = (runId: string) => `\n\n---\n_Sent from Forgeloop · run ${runId}_`
@@ -45,6 +47,8 @@ export interface IntegrationDeps {
   appendEvent(runId: string, event: DistributiveOmit<RunEvent, 'seq' | 'ts' | 'runId'>): Promise<unknown>
   /** Tests inject a fake HTTP layer and a fake `gh`. */
   fetch?: typeof fetch
+  /** Tests only: no wait before TypeSafe's single retry. */
+  retryDelayMs?: number
   ghPath?: string
   /** Tests only: accept local paths as git remotes when a run opens a pull request. */
   allowLocalRemote?: boolean
@@ -71,6 +75,24 @@ export interface IntegrationService {
   githubHttp(): Promise<ApiHttp | undefined>
   /** Hosts whose web links may be imported from: the configured host (`github.com` for api.github.com). */
   githubWebHosts(): Promise<string[]>
+  /**
+   * The engine's way to ask TypeSafe a yes/no question about an output (ADR-0066). Rejects with an `AppError` when TypeSafe is
+   * off, has no key or cannot answer: the engine turns every rejection into a person's decision.
+   */
+  judge: { noul(input: { question: string; text: string; signal?: AbortSignal }): Promise<number> }
+  /**
+   * TypeSafe for the planner (ADR-0067): only when it is on, has a key AND the planner switch is on. `available` never throws;
+   * the other calls reject with an `AppError` and the planner falls back to the model it already used.
+   */
+  assist: TypesafeAssist
+  /** The same calls for reading failing CI logs, behind `typesafe.ci` (ADR-0068). */
+  ciAssist: TypesafeAssist
+}
+
+export interface TypesafeAssist {
+  available(): Promise<boolean>
+  score(input: { state: unknown; question: string; criteria: readonly string[]; signal?: AbortSignal }): Promise<number | undefined>
+  noulMany(input: { state: unknown; questions: Record<string, string>; signal?: AbortSignal }): Promise<Record<string, number>>
 }
 
 /** Validates what `settings.set` is about to store, and normalises Notion ids. Throws a readable error. */
@@ -90,7 +112,12 @@ export function normalizeIntegrationSettings(next: IntegrationsSettings): Integr
     databaseId: id(next.notion.databaseId, 'The board database'),
     parentPageId: id(next.notion.parentPageId, 'The parent page')
   }
-  return { github, notion }
+  const typesafe = {
+    ...next.typesafe,
+    apiUrl: validateApiUrl(next.typesafe.apiUrl, 'The TypeSafe API URL'),
+    model: next.typesafe.model.trim() || 'jev-latest'
+  }
+  return { github, notion, typesafe }
 }
 
 export function createIntegrationService(deps: IntegrationDeps): IntegrationService {
@@ -107,9 +134,15 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
     fetch: deps.fetch
   })
 
+  const typesafe = new TypesafeClient({
+    settings: async () => (await integrations()).typesafe,
+    key: () => deps.secrets.get(SECRET_KEY.typesafe),
+    fetch: deps.fetch,
+    retryDelayMs: deps.retryDelayMs
+  })
+
   const requireEnabled = async (kind: IntegrationKind): Promise<void> => {
-    if (!(await integrations())[kind].enabled)
-      throw new AppError(`${kind === 'github' ? 'GitHub' : 'Notion'} is switched off. Turn it on in Settings → Integrations.`, 'config')
+    if (!(await integrations())[kind].enabled) throw new AppError(`${LABEL[kind]} is switched off. Turn it on in Settings → Integrations.`, 'config')
   }
 
   const ghAvailable = (): boolean => (deps.ghPath ? true : findExecutable('gh') !== null)
@@ -117,7 +150,7 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
   const statusOf = async (kind: IntegrationKind): Promise<IntegrationStatus> => {
     const settings = (await integrations())[kind]
     const hasSecret = await deps.secrets.has(SECRET_KEY[kind])
-    const label = kind === 'github' ? 'GitHub' : 'Notion'
+    const label = LABEL[kind]
     const usesCli = kind === 'github' && (settings as IntegrationsSettings['github']).auth === 'gh'
     const configured = usesCli ? ghAvailable() : hasSecret
     if (!settings.enabled)
@@ -128,9 +161,9 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
         enabled: true,
         configured,
         hasSecret,
-        detail: usesCli ? 'The GitHub CLI (gh) was not found.' : `No ${label} token is saved yet.`,
+        detail: usesCli ? 'The GitHub CLI (gh) was not found.' : `No ${label} ${kind === 'typesafe' ? 'API key' : 'token'} is saved yet.`,
         warnings: [],
-        fix: usesCli ? 'Install gh and run `gh auth login`, or switch to a personal access token.' : `Paste a ${label} token in Settings → Integrations and press Test connection.`
+        fix: usesCli ? 'Install gh and run `gh auth login`, or switch to a personal access token.' : `Paste a ${label} ${kind === 'typesafe' ? 'API key' : 'token'} in Settings → Integrations and press Test connection.`
       }
     }
     return {
@@ -138,7 +171,7 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
       enabled: true,
       configured,
       hasSecret,
-      detail: usesCli ? 'Using the GitHub CLI login. Press Test connection to verify it.' : 'A token is saved. Press Test connection to verify it.',
+      detail: usesCli ? 'Using the GitHub CLI login. Press Test connection to verify it.' : `${kind === 'typesafe' ? 'An API key' : 'A token'} is saved. Press Test connection to verify it.`,
       warnings: []
     }
   }
@@ -235,11 +268,11 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
   /* ---------------------------------- api ---------------------------------- */
 
   const api: IntegrationsApi = {
-    status: async () => Promise.all((['github', 'notion'] as const).map(statusOf)),
+    status: async () => Promise.all((['github', 'notion', 'typesafe'] as const).map(statusOf)),
 
     async setSecret(kind, secret) {
       const value = secret.trim()
-      if (!value) throw new AppError('The token is empty.', 'invalid')
+      if (!value) throw new AppError(`The ${kind === 'typesafe' ? 'API key' : 'token'} is empty.`, 'invalid')
       if (value.length > 600 || /\s/.test(value)) throw new AppError('That does not look like a token (it contains spaces or is far too long).', 'invalid')
       await deps.secrets.set(SECRET_KEY[kind], value)
       return statusOf(kind)
@@ -252,17 +285,17 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
 
     async test(kind) {
       const base = await statusOf(kind)
-      if (!base.enabled) return { ...base, fix: `Switch ${kind === 'github' ? 'GitHub' : 'Notion'} on first.` }
+      if (!base.enabled) return { ...base, fix: `Switch ${LABEL[kind]} on first.` }
       if (!base.configured) return base
       try {
-        const who = kind === 'github' ? await github.whoami() : await notion.whoami()
+        const who = kind === 'github' ? await github.whoami() : kind === 'notion' ? await notion.whoami() : await typesafe.whoami()
         return { ...base, account: who.account, detail: `Connected as ${who.account}.`, warnings: who.warnings }
       } catch (error) {
         const code = error instanceof AppError ? error.code : 'unknown'
         return {
           ...base,
           detail: errorMessage(error),
-          fix: code === 'auth' ? 'Create a new token and save it here.' : code === 'network' || code === 'timeout' ? 'Check the API URL and your connection.' : undefined
+          fix: code === 'auth' ? `Create a new ${kind === 'typesafe' ? 'API key' : 'token'} and save it here.` : code === 'network' || code === 'timeout' ? 'Check the API URL and your connection.' : undefined
         }
       }
     },
@@ -324,6 +357,24 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
     ...(deps.allowLocalRemote ? { allowLocalRemote: true } : {})
   })
 
+  const assistFor = (flag: 'planner' | 'ci') => {
+    const ready = async (): Promise<boolean> => {
+      const settings = (await integrations()).typesafe
+      return settings.enabled && settings[flag] && (await deps.secrets.has(SECRET_KEY.typesafe))
+    }
+    return {
+      available: ready,
+      async score(input: { state: unknown; question: string; criteria: readonly string[]; signal?: AbortSignal }) {
+        if (!(await ready())) throw new AppError(`TypeSafe is not available for the ${flag === 'ci' ? 'CI checks' : 'planner'}.`, 'config')
+        return typesafe.score(input)
+      },
+      async noulMany(input: { state: unknown; questions: Record<string, string>; signal?: AbortSignal }) {
+        if (!(await ready())) throw new AppError(`TypeSafe is not available for the ${flag === 'ci' ? 'CI checks' : 'planner'}.`, 'config')
+        return typesafe.noulMany(input)
+      }
+    }
+  }
+
   return {
     api,
     pullRequests,
@@ -349,12 +400,24 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
       return [ghHostFor((await integrations()).github.apiUrl).toLowerCase()]
     },
 
+    judge: {
+      async noul(input) {
+        await requireEnabled('typesafe')
+        if (!(await deps.secrets.has(SECRET_KEY.typesafe)))
+          throw new AppError('No TypeSafe API key is saved. Add one in Settings → Integrations.', 'config')
+        return typesafe.noul(input)
+      }
+    },
+
+    assist: assistFor('planner'),
+    ciAssist: assistFor('ci'),
+
     async doctorChecks() {
       const checks: DoctorCheck[] = []
-      for (const kind of ['github', 'notion'] as const) {
+      for (const kind of ['github', 'notion', 'typesafe'] as const) {
         const s = await statusOf(kind)
         if (!s.enabled) continue
-        const label = kind === 'github' ? 'GitHub' : 'Notion'
+        const label = LABEL[kind]
         checks.push({
           // The Setup tab keys its "Open integrations" button on these ids.
           id: kind,

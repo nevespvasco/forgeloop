@@ -38,6 +38,9 @@ describe('describeLoopEnd', () => {
 
   it('is plain for a loop with no stop text', () => {
     expect(describeLoopEnd({ reason: 'completed', iterations: 2 })).toEqual({ tone: 'neutral', text: 'Ran all 2 passes.' })
+    expect(describeLoopEnd({ reason: 'judged', iterations: 2, stopQuestion: 'Is it done?' })).toEqual({ tone: 'success', text: 'Stopped after pass 2: the AI said yes to “Is it done?”.' })
+    expect(describeLoopEnd({ reason: 'limit', iterations: 3, stopQuestion: 'Is it done?' }).text).toMatch(/without the AI saying yes to “Is it done\?”/)
+    expect(describeLoopEnd({ reason: 'limit', iterations: 3, stopText: 'LGTM', stopQuestion: 'Is it done?' }).text).toMatch(/"LGTM" appearing or the AI saying yes/)
   })
 
   it('uses the singular for one pass', () => {

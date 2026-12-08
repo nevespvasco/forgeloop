@@ -460,6 +460,25 @@ try {
   if (budgetRun.status !== 'failed' || !/budget exceeded/i.test(budgetRun.error ?? '')) throw new Error(`budget: ${budgetRun.status} ${budgetRun.error}`)
   log('budget stops the run')
 
+  // 6e2. Judged condition (ADR-0066): TypeSafe starts switched off and is never contacted, so the condition asks a person.
+  const stillOff = (await api('settings.get')).integrations.typesafe
+  if (stillOff.enabled) throw new Error('TypeSafe must start switched off')
+  const judged = await saveFactory('E2E judged', [
+    llm('a', 'Make code A {{input}}'),
+    { ...llm('b', 'Fix {{previous}}'), when: { source: 'previous', op: 'judged', value: '', question: 'Did the previous step produce code?' } }
+  ])
+  const { runId: judgedRun } = await api('runs.start', { factoryId: judged.id, input: 'j' })
+  await waitFor('the condition gate', async () => (await api('runs.get', judgedRun))?.stepRuns.some((s) => s.path === 'b' && s.status === 'awaiting-approval' && s.gate === 'condition'))
+  await api('runs.resolveApproval', judgedRun, 'b', { action: 'reject' })
+  const judgedDone = await finish(judgedRun)
+  const judgedStates = Object.fromEntries(judgedDone.stepRuns.map((s) => [s.path, s.status]))
+  if (judgedDone.status !== 'succeeded' || judgedStates.a !== 'succeeded' || judgedStates.b !== 'skipped') throw new Error(`judged condition: ${judgedDone.status} ${JSON.stringify(judgedStates)}`)
+  const judgedEvents = await api('runs.events', judgedRun)
+  const answer = judgedEvents.find((e) => e.type === 'condition.judged')
+  if (answer?.outcome !== 'unavailable' || !/switched off/.test(answer.reason ?? '')) throw new Error(`condition.judged: ${JSON.stringify(answer)}`)
+  if (!judgedEvents.some((e) => e.type === 'approval.requested' && e.gate === 'condition')) throw new Error('no condition gate in the audit trail')
+  log('a judged condition with TypeSafe off asks a person at a condition gate; rejecting skips the step')
+
   // 6f. Scheduler lists schedules; doctor reports a usable provider; imports start untrusted.
   await api('factories.save', { ...flaky, schedule: { enabled: true, kind: 'daily', at: '03:30', input: 'nightly' } })
   const schedules = await api('scheduler.list')
@@ -957,7 +976,9 @@ try {
   try {
     // Off by default: nothing is contacted until the user switches an integration on.
     const fresh = await api('settings.get')
-    if (fresh.integrations.github.enabled || fresh.integrations.notion.enabled) throw new Error('integrations must start switched off')
+    if (fresh.integrations.github.enabled || fresh.integrations.notion.enabled || fresh.integrations.typesafe.enabled) throw new Error('integrations must start switched off')
+    if (fresh.integrations.typesafe.ci) throw new Error('TypeSafe must not read CI logs until the user switches that on')
+    if (fresh.integrations.typesafe.planner) throw new Error('TypeSafe must not help the planner until the user switches that on')
     const off = await api('integrations.listWork')
     if (off.items.length || off.errors.length) throw new Error('a switched-off integration must list nothing')
 
@@ -969,11 +990,14 @@ try {
     })
     await api('integrations.setSecret', 'github', GH_TOKEN)
     await api('integrations.setSecret', 'notion', NOTION_TOKEN)
+    const TYPESAFE_KEY = 'tsk_e2e_typesafe_key_1234567890'
+    await api('integrations.setSecret', 'typesafe', TYPESAFE_KEY)
     const gh = await api('integrations.test', 'github')
     const nt = await api('integrations.test', 'notion')
     if (gh.account !== 'e2e-user' || !/E2E bot/.test(nt.account ?? '')) throw new Error(`integration test: ${JSON.stringify([gh, nt])}`)
     const settingsText = JSON.stringify(await api('settings.get')) + JSON.stringify(await api('integrations.status'))
-    if (settingsText.includes(GH_TOKEN) || settingsText.includes(NOTION_TOKEN)) throw new Error('a token reached the renderer')
+    if (settingsText.includes(GH_TOKEN) || settingsText.includes(NOTION_TOKEN) || settingsText.includes(TYPESAFE_KEY)) throw new Error('a token reached the renderer')
+    if (!(await api('integrations.status')).find((s) => s.kind === 'typesafe')?.hasSecret) throw new Error('the TypeSafe key was not stored')
     log('GitHub and Notion connect; tokens never reach the renderer')
 
     const work = await api('integrations.listWork', { sources: ['github'] })
