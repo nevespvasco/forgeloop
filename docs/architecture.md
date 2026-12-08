@@ -354,9 +354,11 @@ it asked about. Both prompts say the step after a strong plan is normally balanc
 the user picks which to keep.
 
 `recommendedTierModels` fills the three tier rows of a provider: it scores each ready provider's models with `tierFit` (Claude CLI
-aliases, Claude API ids, any other provider by `modelTier(name)` over its model list, or its own default when it lists none)
-and takes the best, ties going to the app default provider, then a CLI, then an API
-([ADR-0029](adr/0029-recommended-models-across-provider-families.md)). The UI applies it only on confirm.
+aliases, Claude API ids, any other provider by `modelTier(name)` over its model list, by model size when the names carry no tier
+word, or its own default when it lists none) and chooses the three levels together: best total fit first, then hosted for the most
+capable level and free local for the fast one, then as many different providers as fit equally, then the app default provider on
+the most capable level ([ADR-0029](adr/0029-recommended-models-across-provider-families.md),
+[ADR-0063](adr/0063-recommendations-spread-across-providers.md)). The UI applies it only on confirm.
 
 Shipped providers live in `src/shared/provider-presets.ts` (the renderer mock seeds from the same list). Each has
 `added`; `ProviderStore.list` merges them in, and the UI lists only `isProviderAdded` ones in Settings → Providers and

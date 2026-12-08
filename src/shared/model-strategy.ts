@@ -23,7 +23,7 @@ export type { ModelTier }
 
 /** The fields of a provider the resolver and the preset look at. */
 export type ProviderLike = Pick<ProviderConfig, 'id' | 'name' | 'kind' | 'enabled' | 'defaultModel' | 'models'> &
-  Partial<Pick<ProviderConfig, 'command' | 'requiresKey' | 'added'>> & { hasSecret?: boolean }
+  Partial<Pick<ProviderConfig, 'command' | 'requiresKey' | 'added' | 'baseUrl' | 'pricing'>> & { hasSecret?: boolean }
 
 export interface ModelResolutionInput {
   /** The step's kind, tier and its own override (absent for calls that are not a step, such as the planner). */
@@ -259,14 +259,27 @@ export function modelTier(model: string): BuiltInTier {
 export interface TierFit {
   /** Undefined = let the provider use its own default model. */
   model?: string
-  /** 3 = a model of exactly this tier, or no known models (its own default is assumed to suit any tier); 2 or 1 = the closest other tier it has. */
+  /** 3 = a model of exactly this tier; 2 or 1 = the closest other tier it has, or 2 for a provider that lists no model (its own default is assumed to suit any tier, but is not known to); 0 = a level the user made. */
   score: number
 }
 
 /**
+ * The size in billions of parameters a model id states (`qwen3:8b`, `llama3.1:70b`, `gemma-2-9b-it`, `mixtral:8x7b` = 56), or
+ * undefined. Used only to rank the models of one provider against each other when their names carry no tier word (ADR-0063).
+ */
+export function modelSize(model: string): number | undefined {
+  const id = model.toLowerCase()
+  const experts = /(?:^|[^a-z0-9.])(\d+)x(\d+(?:\.\d+)?)b(?![a-z])/.exec(id)
+  if (experts) return Number(experts[1]) * Number(experts[2])
+  const plain = /(?:^|[^a-z0-9.])(\d+(?:\.\d+)?)b(?![a-z])/.exec(id)
+  return plain ? Number(plain[1]) : undefined
+}
+
+/**
  * How well a provider serves a tier, from its own models: the Claude CLI takes aliases, the Claude API its known ids, any other
- * provider is judged by its model list (and default model). With no models at all it uses its own default model, which the
- * vendor or the user chose for general work, so it fits every tier equally.
+ * provider is judged by its model list (and default model). A list whose names say nothing about tiers but whose sizes differ
+ * (`8b`, `32b`, `70b`) is ranked by size: the largest is the most capable, the smallest the fast one. A provider with no models
+ * at all uses its own default model, which fits every tier but is not known to fit any, so it scores 2.
  */
 export function tierFit(provider: ProviderLike, tier: ModelTier): TierFit {
   // A level the user made has no known fit: its model is the provider's table row, or the provider's default.
@@ -278,41 +291,113 @@ export function tierFit(provider: ProviderLike, tier: ModelTier): TierFit {
     return { model: listed ?? CLAUDE_API_IDS[tier], score: 3 }
   }
   const known = [...new Set([...provider.models, provider.defaultModel].filter((m) => m.trim() !== ''))]
-  if (known.length === 0) return { score: 3 }
-  const want = TIER_ORDER.indexOf(tier)
-  let best: { model: string; distance: number } | undefined
-  for (const model of known) {
-    const distance = Math.abs(TIER_ORDER.indexOf(modelTier(model)) - want)
-    if (!best || distance < best.distance) best = { model, distance }
+  if (known.length === 0) return { score: 2 }
+  // Names with a tier word keep it. The rest are ranked by size when at least two of them state one.
+  const sized = known.filter((m) => modelTier(m) === 'balanced' && modelSize(m) !== undefined).sort((a, b) => modelSize(a)! - modelSize(b)!)
+  const bySize = new Map<string, BuiltInTier>()
+  if (sized.length >= 2 && new Set(sized.map(modelSize)).size >= 2) {
+    sized.forEach((m, i) => bySize.set(m, i === 0 ? 'fast' : i === sized.length - 1 ? 'strong' : 'balanced'))
   }
-  return { model: best!.model, score: 3 - best!.distance }
+  const tierOf = (m: string): BuiltInTier => bySize.get(m) ?? modelTier(m)
+  const want = TIER_ORDER.indexOf(tier)
+  const scored = known.map((model, order) => ({ model, order, distance: Math.abs(TIER_ORDER.indexOf(tierOf(model)) - want) }))
+  const closest = Math.min(...scored.map((c) => c.distance))
+  const ties = scored.filter((c) => c.distance === closest)
+  // Several models of the tier (e.g. three "balanced" ones): the largest for strong, the smallest for fast, else the first listed.
+  const size = (m: string): number => modelSize(m) ?? -1
+  const smallFirst = (m: string): number => modelSize(m) ?? Number.MAX_SAFE_INTEGER
+  const best = tier === 'strong' ? [...ties].sort((a, b) => size(b.model) - size(a.model) || a.order - b.order)[0]!
+    : tier === 'fast' ? [...ties].sort((a, b) => smallFirst(a.model) - smallFirst(b.model) || a.order - b.order)[0]!
+    : ties[0]!
+  return { model: best.model, score: 3 - best.distance }
 }
 
-/** The recommended tier mapping (ADR-0037): one row per tier. */
+/** The recommended tier mapping (ADR-0037, ADR-0063): one row per tier. */
 export interface RecommendedTierPreset {
   mapping: TierModels
   providers: { id: string; name: string }[]
   unset: ModelTier[]
   message: string
+  /** Why each level got its provider, in a few words (shown in the preview). */
+  reasons: Partial<Record<ModelTier, string>>
 }
 
 /** A provider the user could actually run: in the list, enabled and, for keyed APIs, with a key stored (when known). */
 export const isReadyProvider = (p: ProviderLike): boolean => p.added !== false && p.enabled && !(!isCommandProvider(p) && p.requiresKey !== false && p.hasSecret === false)
 
+/** A model that runs on this machine and costs nothing per token: an OpenAI-compatible server on localhost, or one priced at zero. */
+export function isLocalProvider(p: ProviderLike): boolean {
+  if (p.kind !== 'openai-compatible') return false
+  const free = p.pricing?.['*']
+  if (free && free.inputPerMTok === 0 && free.outputPerMTok === 0) return true
+  if (!p.baseUrl) return false
+  try {
+    const host = new URL(p.baseUrl).hostname
+    return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1' || host.endsWith('.localhost')
+  } catch {
+    return false
+  }
+}
+
+/** Between providers that fit equally, the most capable level goes to a hosted one and the fast and cheap level to a free local one. */
+const suitability = (p: ProviderLike, tier: BuiltInTier): number => {
+  const local = isLocalProvider(p)
+  return tier === 'strong' ? (local ? 0 : 1) : tier === 'fast' ? (local ? 1 : 0) : 0
+}
+
+/** Whether `a` sorts before `b`, comparing number by number. */
+const lexLess = (a: readonly number[], b: readonly number[]): boolean => {
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! < b[i]!
+  return false
+}
+
+interface Offer {
+  provider: ProviderLike
+  fit: TierFit
+  suit: number
+}
+
 /**
- * For a tier, the ready provider with the best-fitting model. Ties go to the app default provider, then a CLI (a subscription),
- * then an API, then list order. Only providers the user has added and enabled are considered. Never applied by itself: the UI
- * shows the mapping and the user confirms.
+ * The provider and model for each built-in level, chosen together (ADR-0063). Every ready provider offers its best model per
+ * level (`tierFit`); all combinations are compared by, in order: the total fit (so spreading never costs quality), how well each
+ * level suits hosted or local, the number of different providers (the spread), the most capable level on the app default
+ * provider, then default, CLI, API and list order. Providers that fit equally are therefore shared out instead of one taking
+ * every level. Only providers the user has added and enabled are considered. Never applied by itself: the UI shows the mapping
+ * and the user confirms.
  */
-function bestForTier(providers: readonly ProviderLike[], preferredProviderId: string | undefined): (tier: ModelTier) => { provider: ProviderLike; choice: ModelChoice } | undefined {
+function bestAssignment(providers: readonly ProviderLike[], preferredProviderId: string | undefined): { offers: Partial<Record<BuiltInTier, Offer>>; candidates: readonly ProviderLike[]; fitsAsWell: Partial<Record<BuiltInTier, ProviderLike[]>> } {
   const candidates = providers.filter(isReadyProvider)
   const rank = (p: ProviderLike): number => (p.id === preferredProviderId ? 0 : isCommandProvider(p) ? 1 : 2)
-  return (tier) => {
-    const best = candidates
-      .map((provider) => ({ provider, fit: tierFit(provider, tier) }))
-      .sort((a, b) => b.fit.score - a.fit.score || rank(a.provider) - rank(b.provider) || providers.indexOf(a.provider) - providers.indexOf(b.provider))[0]
-    return best ? { provider: best.provider, choice: { providerId: best.provider.id, ...(best.fit.model ? { model: best.fit.model } : {}) } } : undefined
+  const offersFor = (tier: BuiltInTier): Offer[] => candidates.map((provider) => ({ provider, fit: tierFit(provider, tier), suit: suitability(provider, tier) }))
+  const perTier = BUILT_IN_TIERS.map(offersFor)
+  if (candidates.length === 0) return { offers: {}, candidates, fitsAsWell: {} }
+
+  let best: { combo: Offer[]; key: number[] } | undefined
+  const pick = (level: number, combo: Offer[]): void => {
+    if (level === BUILT_IN_TIERS.length) {
+      const key = [
+        -combo.reduce((n, o) => n + o.fit.score, 0),
+        -combo.reduce((n, o) => n + o.suit, 0),
+        -new Set(combo.map((o) => o.provider.id)).size,
+        combo[0]!.provider.id === preferredProviderId ? 0 : 1,
+        ...combo.map((o) => rank(o.provider)),
+        ...combo.map((o) => providers.indexOf(o.provider))
+      ]
+      if (!best || lexLess(key, best.key)) best = { combo, key }
+      return
+    }
+    for (const offer of perTier[level]!) pick(level + 1, [...combo, offer])
   }
+  pick(0, [])
+
+  const offers: Partial<Record<BuiltInTier, Offer>> = {}
+  const fitsAsWell: Partial<Record<BuiltInTier, ProviderLike[]>> = {}
+  BUILT_IN_TIERS.forEach((tier, i) => {
+    const chosen = best!.combo[i]!
+    offers[tier] = chosen
+    fitsAsWell[tier] = perTier[i]!.filter((o) => o.provider.id !== chosen.provider.id && o.fit.score === chosen.fit.score).map((o) => o.provider)
+  })
+  return { offers, candidates, fitsAsWell }
 }
 
 const presetMessage = (used: readonly ProviderLike[], what: 'tier'): string => {
@@ -321,25 +406,31 @@ const presetMessage = (used: readonly ProviderLike[], what: 'tier'): string => {
     ? 'No provider is ready, so nothing was mapped. Turn one on or add one in Settings → Providers.'
     : used.length === 1
       ? `Uses ${names} for every ${what}.`
-      : `Uses ${names}, the best fit for each ${what}.`
+      : `Spreads the ${what}s over ${names}, the best fit for each.`
 }
 
-/** The recommended tier mapping: for each built-in tier the ready provider with the best-fitting model. */
+/** The recommended tier mapping: for each built-in tier the ready provider with the best-fitting model, spread over equals (ADR-0063). */
 export function recommendedTierModels(providers: readonly ProviderLike[], preferredProviderId?: string): RecommendedTierPreset {
-  const best = bestForTier(providers, preferredProviderId)
+  const { offers, candidates, fitsAsWell } = bestAssignment(providers, preferredProviderId)
   const mapping: TierModels = {}
   const unset: ModelTier[] = []
   const used: ProviderLike[] = []
+  const reasons: Partial<Record<ModelTier, string>> = {}
   for (const tier of BUILT_IN_TIERS) {
-    const found = best(tier)
-    if (!found) {
+    const offer = offers[tier]
+    if (!offer) {
       unset.push(tier)
       continue
     }
-    if (!used.includes(found.provider)) used.push(found.provider)
-    mapping[tier] = found.choice
+    if (!used.includes(offer.provider)) used.push(offer.provider)
+    mapping[tier] = { providerId: offer.provider.id, ...(offer.fit.model ? { model: offer.fit.model } : {}) }
+    const parts: string[] = [offer.fit.model ? (offer.fit.score === 3 ? 'a model of this level' : 'closest model it has') : 'its own default model']
+    if (isLocalProvider(offer.provider)) parts.push('free, runs here')
+    const equal = fitsAsWell[tier] ?? []
+    if (candidates.length > 1 && equal.length > 0) parts.push(`fits as well as ${equal.map((p) => p.name).join(', ')}`)
+    reasons[tier] = parts.join('; ')
   }
-  return { mapping, providers: used.map((p) => ({ id: p.id, name: p.name })), unset, message: presetMessage(used, 'tier') }
+  return { mapping, providers: used.map((p) => ({ id: p.id, name: p.name })), unset, message: presetMessage(used, 'tier'), reasons }
 }
 
 /** The first provider a run could use: added, enabled and, for keyed APIs, with a key stored (when known). */
