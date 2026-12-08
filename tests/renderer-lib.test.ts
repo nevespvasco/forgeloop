@@ -115,12 +115,21 @@ describe('conditions', () => {
     expect(validateCondition({ op: 'matches', value: '(' })).toMatch(/Invalid regular expression/)
     // `(` is a perfectly good plain-text search for contains.
     expect(validateCondition({ op: 'contains', value: '(' })).toBeUndefined()
+    // The editor now refuses what the engine would refuse at run time.
+    expect(validateCondition({ op: 'matches', value: '(a+)+' })).toMatch(/nested repetition/)
+  })
+
+  it('validates a judged condition by its question and limits, not its text', () => {
+    expect(validateCondition({ op: 'judged', value: '', question: 'Is it done?' })).toBeUndefined()
+    expect(validateCondition({ op: 'judged', value: 'ignored' })).toMatch(/Write the question/)
+    expect(validateCondition({ op: 'judged', value: '', question: 'q', yesAbove: 0.2, noBelow: 0.6 })).toMatch(/cannot be above/)
   })
 
   it('describes a condition', () => {
     expect(describeCondition({ source: 'previous', op: 'contains', value: 'LGTM' })).toBe('Previous output contains “LGTM”')
     expect(describeCondition({ source: 'a', op: 'matches', value: '^x' }, () => 'Plan')).toBe('Plan matches regex /^x/')
     expect(describeCondition({ source: 'a', op: 'not-contains', value: 'x' })).toBe('a does not contain “x”')
+    expect(describeCondition({ source: 'previous', op: 'judged', value: '', question: ' Did it pass? ' })).toBe('Previous output: AI says yes to “Did it pass?”')
   })
 
   it('lists previous output plus earlier outputs, excluding containers and parallel siblings', () => {

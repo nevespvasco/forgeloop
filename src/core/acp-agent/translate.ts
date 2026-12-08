@@ -3,7 +3,7 @@
  * words as message chunks. Pure: events in, ACP updates out. Everything the client receives is capped; everything in a run is
  * already data, so nothing here executes or renders it.
  */
-import type { Run, RunEvent, StepKind, StepRun } from '@shared/domain'
+import type { ApprovalGateKind, Run, RunEvent, StepKind, StepRun } from '@shared/domain'
 
 export const MAX_TEXT_CHARS = 64 * 1024
 export const MAX_TITLE_CHARS = 200
@@ -83,13 +83,20 @@ export function translateEvent(event: RunEvent, state: TranslateState): AgentUpd
 }
 
 /** The question a person sees when a run waits at a gate. Text a model or a command produced is shown as data, capped. */
-export function gateTitle(step: StepRun, gate: 'before' | 'after' | 'command'): string {
-  const what = gate === 'command' ? `Run a command in “${step.title}”` : gate === 'before' ? `Start “${step.title}”` : `Accept the result of “${step.title}”`
+export function gateTitle(step: StepRun, gate: ApprovalGateKind): string {
+  const what =
+    gate === 'command'
+      ? `Run a command in “${step.title}”`
+      : gate === 'condition'
+        ? `Settle a condition for “${step.title}”`
+        : gate === 'before'
+          ? `Start “${step.title}”`
+          : `Accept the result of “${step.title}”`
   return oneLine(what, MAX_TITLE_CHARS)
 }
 
-export function gateDetail(step: StepRun, gate: 'before' | 'after' | 'command'): string {
-  const raw = gate === 'command' ? (step.pendingCommand?.text ?? '') : gate === 'after' ? step.output : (step.prompt ?? '')
+export function gateDetail(step: StepRun, gate: ApprovalGateKind): string {
+  const raw = gate === 'command' || gate === 'condition' ? (step.pendingCommand?.text ?? '') : gate === 'after' ? step.output : (step.prompt ?? '')
   return cap(raw ?? '', 4000)
 }
 

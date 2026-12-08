@@ -523,3 +523,24 @@ button.setting__head:hover {
     padding-left: var(--space-4);
   }
 }
+
+/* ---- judged conditions (ADR-0066) ---- */
+.judged-limits {
+  display: grid;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.judged-limits > summary {
+  cursor: pointer;
+}
+.judged-limits__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+}
+.judged-limits__row .input--number {
+  width: 4.5rem;
+}

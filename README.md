@@ -221,7 +221,7 @@ Stage cards across the top show each step: done, running or waiting for you. Cli
 * Everything is stored **on your machine** (*Settings → About* shows where). *Settings → About → Start over* erases all of it
   (factories, runs, projects, memory, providers and their keys, skills, settings) and restarts the app as new; your project folders are not touched.
 * **No telemetry, no account.**
-* The app only talks to the model endpoints you set up, GitHub and Notion if you switch them on, and GitHub's release
+* The app only talks to the model endpoints you set up, GitHub, Notion and TypeSafe if you switch them on (TypeSafe only receives the question and the one output a *judged* condition looks at, plus the task and step prompts if you also switch on “Also help the planner”, and scrubbed failing-check logs if you switch on “Also read failing checks”), and GitHub's release
   page for this project to look for updates (switch that off in *Settings → About*).
 * It writes to GitHub or Notion **only after you confirm a preview**.
 

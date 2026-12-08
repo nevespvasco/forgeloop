@@ -117,6 +117,8 @@ const BROKEN_FLOW = { file: `${MOCK_FLOW_DIR}/broken.flow.json`, error: 'factory
 
 let mockPaused = false
 
+const INTEGRATION_LABELS: Record<IntegrationKind, string> = { github: 'GitHub', notion: 'Notion', typesafe: 'TypeSafe' }
+
 export function createMockApi(): FactoryApi {
   const fresh = freshStart()
   const factories = new Map((fresh ? [] : seedFactories()).map((f) => [f.id, f]))
@@ -154,7 +156,7 @@ export function createMockApi(): FactoryApi {
       notion: { enabled: !notionOff, databaseId: MOCK_NOTION_DATABASE_ID, parentPageId: MOCK_NOTION_PARENT_ID }
     }
   })
-  const secrets: Record<IntegrationKind, string | undefined> = { github: githubOff ? undefined : 'github_pat_mock', notion: notionOff ? undefined : 'secret_mock' }
+  const secrets: Record<IntegrationKind, string | undefined> = { github: githubOff ? undefined : 'github_pat_mock', notion: notionOff ? undefined : 'secret_mock', typesafe: undefined }
   const tested: Partial<Record<IntegrationKind, { account: string; warnings: string[] }>> = {}
   const seeds = seedWork()
   const seedFor = (ref: WorkItemRef) => seeds.find((s) => workItemKey(s.item.ref) === workItemKey(ref)) ?? syntheticSeed(ref)
@@ -364,7 +366,8 @@ export function createMockApi(): FactoryApi {
     const viaCli = kind === 'github' && settings.integrations.github.auth === 'gh'
     const hasSecret = secrets[kind] !== undefined
     const configured = hasSecret || viaCli
-    const label = kind === 'github' ? 'GitHub' : 'Notion'
+    const label = INTEGRATION_LABELS[kind]
+    const secretWord = kind === 'typesafe' ? 'API key' : 'token'
     const known = tested[kind]
     return {
       kind,
@@ -375,23 +378,23 @@ export function createMockApi(): FactoryApi {
       detail: !config.enabled
         ? `${label} is off. Nothing is sent to it.`
         : !configured
-          ? `${label} is on, but no token is stored yet.`
+          ? `${label} is on, but no ${secretWord} is stored yet.`
           : viaCli
             ? 'Uses the login of the GitHub CLI (`gh`). Nothing is stored here.'
             : known
               ? `Connected as ${known.account}.`
-              : 'A token is stored. Use Test connection to check it.',
+              : `${kind === 'typesafe' ? 'An API key' : 'A token'} is stored. Use Test connection to check it.`,
       warnings: configured && known ? known.warnings : [],
-      ...(config.enabled && !configured ? { fix: `Paste a ${label} token below, then test the connection.` } : {})
+      ...(config.enabled && !configured ? { fix: `Paste a ${label} ${secretWord} below, then test the connection.` } : {})
     }
   }
 
   const requireIntegration = (kind: IntegrationKind): void => {
-    const label = kind === 'github' ? 'GitHub' : 'Notion'
+    const label = INTEGRATION_LABELS[kind]
     const status = integrationStatus(kind)
     if (!status.enabled) throw new Error(`${label} is turned off. Turn it on in Settings → Integrations.`)
-    if (!status.configured) throw new Error(`No ${label} token is stored. Add one in Settings → Integrations.`)
-    if (sourceMode(kind) === 'error') {
+    if (!status.configured) throw new Error(`No ${label} ${kind === 'typesafe' ? 'API key' : 'token'} is stored. Add one in Settings → Integrations.`)
+    if (kind !== 'typesafe' && sourceMode(kind) === 'error') {
       throw new Error(
         kind === 'github'
           ? 'GitHub rejected the token (HTTP 401: Bad credentials). Create a new token and paste it in Settings → Integrations.'
@@ -1190,7 +1193,7 @@ export function createMockApi(): FactoryApi {
       status: () => latency(IntegrationKindSchema.options.map(integrationStatus), 80),
       setSecret: (kind, secret) => {
         if (!IntegrationKindSchema.safeParse(kind).success) return Promise.reject(new Error('Unknown integration.'))
-        if (!secret.trim()) return Promise.reject(new Error('The token is empty.'))
+        if (!secret.trim()) return Promise.reject(new Error(`The ${kind === 'typesafe' ? 'API key' : 'token'} is empty.`))
         if (secretBackend() === 'unavailable') return Promise.reject(new Error('Secure storage is unavailable on this machine.'))
         secrets[kind] = secret.trim()
         delete tested[kind]
@@ -1207,7 +1210,7 @@ export function createMockApi(): FactoryApi {
         requireIntegration(kind)
         const token = secrets[kind] ?? ''
         tested[kind] = {
-          account: kind === 'github' ? 'dev-user' : 'Acme workspace',
+          account: kind === 'github' ? 'dev-user' : kind === 'typesafe' ? 'TypeSafe · 3 models' : 'Acme workspace',
           warnings:
             kind === 'github' && token.startsWith('ghp_')
               ? ['This is a classic token: it can reach every repository you can. Prefer a fine-grained token limited to Issues and Pull requests on the repositories you use.']
@@ -1269,7 +1272,7 @@ export function createMockApi(): FactoryApi {
         if (!parsed.success) return Promise.reject(new Error(parsed.error.issues[0]?.message ?? 'Invalid settings'))
         for (const kind of IntegrationKindSchema.options) {
           const problem = apiUrlProblem(parsed.data.integrations[kind].apiUrl)
-          if (problem) return Promise.reject(new Error(`${kind === 'github' ? 'GitHub' : 'Notion'} address: ${problem}`))
+          if (problem) return Promise.reject(new Error(`${INTEGRATION_LABELS[kind]} address: ${problem}`))
         }
         settings = parsed.data
         return latency(clone(settings))

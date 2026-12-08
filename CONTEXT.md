@@ -35,6 +35,7 @@ running steps in isolated git worktrees, Windows.
 | **Reject & retry** | Rejecting an `after` gate with feedback re-runs the step with `{{feedback}}` and `{{rejected}}` (max 5). |
 | **Question round** | A model step with `askQuestions` pauses at its `after` gate with questions, each with the suggested option first and an "Other" answer, and a question may apply only to certain earlier answers (ADR-0064); the answers go back to the model as `{{feedback}}` and it asks again or finishes (ADR-0061). Not a retry. |
 | **Condition (`when`)** | Skips a step unless a previous output contains / does not contain / matches text. A skipped step does not fail the run. |
+| **Judged condition** | A condition written as a question (`when.op = 'judged'`, or a loop's `stopWhenJudged`), answered with a probability by TypeSafe when the user switched it on. At or above `yesAbove` it is yes, at or below `noBelow` it is no, between is unsure. Unsure or unavailable opens the `condition` gate for a human ([ADR-0066](docs/adr/0066-typesafe-judged-conditions.md)). |
 | **Trusted factory** | `trustCommands: true`: command steps run without asking. Never imported, always opt-in. |
 | **Run** | One execution of a factory: a frozen copy of the factory, the input, step runs, usage, status. Persisted as `run.json`. |
 | **Step run** | The record of one step execution; `path` is unique within the run (`step`, `loop#2/step`, `group/child`). |

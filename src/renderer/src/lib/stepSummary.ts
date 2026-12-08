@@ -92,7 +92,7 @@ export function stepHeadline(step: Step, describeDevice: (step: Step) => string)
     case 'pull-request':
       return `${step.pullRequest?.writer === 'model' ? 'A model writes the title and description' : excerpt(step.pullRequest?.title ?? '', 100) || 'Title from the item or the factory name'} · ${step.pullRequest?.draft === false ? 'ready for review' : 'draft'}`
     case 'loop':
-      return `Repeats ${plural}, up to ${step.maxIterations ?? 3} times${step.stopWhen ? `, stops at “${step.stopWhen}”` : ''}`
+      return `Repeats ${plural}, up to ${step.maxIterations ?? 3} times${step.stopWhen ? `, stops at “${step.stopWhen}”` : ''}${step.stopWhenJudged ? `${step.stopWhen ? ' or' : ','} stops when the AI says yes to “${step.stopWhenJudged.question}”` : ''}`
     case 'parallel':
       return `${plural} at the same time`
     default:
