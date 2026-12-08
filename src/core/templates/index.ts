@@ -27,7 +27,7 @@ const INTERVIEW_ROUND =
   `Interview me until we share one understanding. Treat the task as a tree of decisions: every decision branches into the ones that hang off it. ` +
   `Each round, write "Settled so far" (one line per decision already answered, taken from the feedback, keeping everything settled in earlier rounds), ` +
   `then ask every question whose prerequisites are already settled, each with your recommended answer among its options. ` +
-  `Never ask what you can read in the project context or the work item. Do not ask about a decision that depends on an answer still open in this round. ` +
+  `Never ask what you can read in the project context or the work item. A decision that depends on an answer still open in this round may be asked now only with a "when" condition on that earlier question (one variant per branch); otherwise leave it for the next round. ` +
   `When nothing is left to ask, write "Settled so far" only, and end with the exact line "NO MORE QUESTIONS".`
 
 /** What a review looks at: the selected files, or, when none are selected, the working-tree diff. */

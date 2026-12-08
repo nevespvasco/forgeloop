@@ -32,7 +32,7 @@ running steps in isolated git worktrees, Windows.
 | **Parallel group** | A step whose child steps run concurrently; outputs are merged under `### title` headings. Does not nest. |
 | **Gate** | A human checkpoint on a step: `before` (approve before it runs) or `after` (approve or edit the output). Command steps get an implicit `before` gate unless the factory is trusted. |
 | **Reject & retry** | Rejecting an `after` gate with feedback re-runs the step with `{{feedback}}` and `{{rejected}}` (max 5). |
-| **Question round** | A model step with `askQuestions` pauses at its `after` gate with questions, each with suggested options and an "Other" answer; the answers go back to the model as `{{feedback}}` and it asks again or finishes (ADR-0061). Not a retry. |
+| **Question round** | A model step with `askQuestions` pauses at its `after` gate with questions, each with the suggested option first and an "Other" answer, and a question may apply only to certain earlier answers (ADR-0064); the answers go back to the model as `{{feedback}}` and it asks again or finishes (ADR-0061). Not a retry. |
 | **Condition (`when`)** | Skips a step unless a previous output contains / does not contain / matches text. A skipped step does not fail the run. |
 | **Trusted factory** | `trustCommands: true`: command steps run without asking. Never imported, always opt-in. |
 | **Run** | One execution of a factory: a frozen copy of the factory, the input, step runs, usage, status. Persisted as `run.json`. |

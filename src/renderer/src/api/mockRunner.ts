@@ -140,17 +140,21 @@ function generateOutput(step: Step, input: string, iteration: number | undefined
 }
 
 /**
- * What a step that may ask questions says (ADR-0061). An interview step (its id or title says grill or interview) asks three questions,
+ * What a step that may ask questions says (ADR-0061). An interview step (its id or title says grill or interview) asks four to five questions (some only for certain answers),
  * then one follow-up, then closes with `NO MORE QUESTIONS`; any other step asks one doubt first and then gives its usual answer.
  */
 function askingOutput(step: Step, input: string, round: number, settled: readonly string[], usual: string): string {
   const topic = input.trim().split('\n')[0]?.slice(0, 80) || 'the task'
-  const block = (questions: StepQuestion[]): string => `${FENCE}questions\n${JSON.stringify(questions, null, 2)}\n${FENCE}`
+  /** As the model writes it: `when` is an object of earlier ids to option indexes, which the parser turns into conditions. */
+  const block = (questions: Array<Omit<StepQuestion, 'when'> & { when?: Record<string, number[]> }>): string => `${FENCE}questions\n${JSON.stringify(questions, null, 2)}\n${FENCE}`
   const settledText = settled.length > 0 ? `**Settled so far**\n\n${settled.map((line) => `- ${line}`).join('\n')}\n\n` : ''
   if (/grill|interview/i.test(`${step.id} ${step.title}`)) {
     if (round === 0)
       return `${settledText}I read the project context, so I will only ask what it cannot tell me about **${topic}**.\n\n${block([
-        { id: 'persist', question: 'Where should the tasks be stored between visits?', options: ['In localStorage, in this browser only', 'In a small JSON file on a server', 'Nowhere: a reload starts empty'], recommended: 0 },
+        // The suggestion is written second on purpose: the app moves it to the top, and the "when" indexes below follow the options as written here.
+        { id: 'persist', question: 'Where should the tasks be stored between visits?', options: ['In localStorage, in this browser only', 'In a small JSON file on a server', 'Nowhere: a reload starts empty'], recommended: 1 },
+        { id: 'quota', question: 'What should happen when localStorage is full?', options: ['Tell the person and keep working in memory', 'Drop the oldest finished tasks', 'Stop saving silently'], recommended: 0, when: { persist: [0] } },
+        { id: 'server', question: 'Which kind of server should hold the JSON file?', options: ['A tiny Node server in this repository', 'An existing backend the team already runs'], recommended: 0, when: { persist: [1] } },
         { id: 'filter', question: 'Should the selected filter (All / Active / Done) survive a reload?', options: ['Yes, remember it with the tasks', 'No, always start on All', 'Keep it in the URL so it can be shared'], recommended: 1 },
         { id: 'counter', question: 'What does the “items left” counter count?', options: ['Only tasks that are not done', 'Every task in the list', 'Only the tasks the current filter shows'], recommended: 0 }
       ])}`

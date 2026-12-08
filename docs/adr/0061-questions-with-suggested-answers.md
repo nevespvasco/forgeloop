@@ -2,6 +2,7 @@
 
 * Status: Accepted
 * Date: 2026-12-07
+* Amended by [ADR-0064](0064-suggested-first-and-conditional-questions.md): the suggestion is always the first option, and a question can depend on earlier answers.
 
 ## Context
 
