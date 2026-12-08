@@ -1,13 +1,19 @@
 import { Field, NumberField, Select } from '@/components/Fields'
 import { InfoTip } from '@/components/InfoTip'
 import { withoutKey } from '@/lib/steps'
+import { useTypesafeStatus } from '@/state/integrations'
 import type { BodyProps } from './bodies'
+import { ChoiceCards } from './ChoiceCards'
 import { RunsRow } from './commonRows'
+import { JudgedFields } from './JudgedFields'
 import { SettingRow, SettingsGroup } from './SettingRow'
 
 export function LoopBody({ step, rootSteps, issues, onChange, renderNested }: BodyProps) {
   const max = step.maxIterations ?? 3
   const escalates = step.escalateAfter !== undefined && step.escalateAfter < max
+  const typesafe = useTypesafeStatus()
+  const aiStop = step.stopWhenJudged
+  const aiStopError = issues.stopRule
   return (
     <>
       <p className="sentence-line">
@@ -38,6 +44,28 @@ export function LoopBody({ step, rootSteps, issues, onChange, renderNested }: Bo
         {renderNested(step.steps ?? [], (steps) => onChange({ ...step, steps }))}
       </div>
       <SettingsGroup>
+        {typesafe.usable || aiStop ? (
+          <SettingRow icon="diamond" label="AI stop rule" value={aiStop ? `Stops when the AI says yes to “${aiStop.question.trim() || '…'}”` : 'Off'} issue={aiStopError}>
+            <ChoiceCards
+              label="Stop early when an AI says so"
+              value={aiStop ? 'on' : 'off'}
+              options={[
+                { value: 'off', label: 'Only the text above', description: 'The loop stops when the text appears, or after the last pass.' },
+                { value: 'on', label: 'Ask the AI after each pass', description: 'After each pass TypeSafe answers a yes or no question about the last output. When it is not sure, you are asked.' }
+              ]}
+              onChange={(v) => onChange(v === 'on' ? { ...step, stopWhenJudged: aiStop ?? { question: '' } } : withoutKey(step, 'stopWhenJudged'))}
+            />
+            {aiStop ? (
+              <JudgedFields
+                label="Stop when the answer is yes to"
+                value={aiStop}
+                about="the last output of the pass"
+                error={aiStopError}
+                onChange={(next) => onChange({ ...step, stopWhenJudged: { question: next.question ?? '', yesAbove: next.yesAbove, noBelow: next.noBelow } })}
+              />
+            ) : null}
+          </SettingRow>
+        ) : null}
         <SettingRow icon="arrowUp" label="Escalation" value={escalates ? `From pass ${(step.escalateAfter ?? 0) + 1}, the most capable model` : 'Never'}>
           <Field label="Switch to the most capable model" hint="When the first passes do not settle it, the remaining ones use the Most capable tier (Settings → Models, or this factory's model per tier).">
             {(id) => (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { QuestionAnswersSchema } from '../src/shared/domain'
+import { QuestionAnswersSchema, type ApprovalGateKind } from '../src/shared/domain'
 import { executeRun } from '../src/core/engine/engine'
 import { MAX_QUESTION_ROUNDS } from '../src/shared/questions'
 import { factory, host, run, scripted, step, type ApprovalDecision, type EngineEvent } from './engine-helpers'
@@ -12,7 +12,7 @@ const signal = () => new AbortController().signal
 /** Answers each gate in turn, remembering what the step looked like while it waited. */
 function answering(decisions: ApprovalDecision[], r: ReturnType<typeof run>) {
   const seen: { gate: string; questions: unknown; status: string }[] = []
-  const requestApproval = async (path: string, gate: 'before' | 'after' | 'command'): Promise<ApprovalDecision> => {
+  const requestApproval = async (path: string, gate: ApprovalGateKind): Promise<ApprovalDecision> => {
     const s = r.stepRuns.find((x) => x.path === path)
     seen.push({ gate, questions: s?.questions, status: s?.status ?? '' })
     return decisions.shift() as ApprovalDecision

@@ -5,15 +5,17 @@ import { isModelStepKind, RECOMMENDED_TIERS } from '@shared/model-strategy'
 import { Button } from '@/components/Button'
 import { Field, Select } from '@/components/Fields'
 import { ProviderModelPicker } from '@/components/ProviderModelPicker'
-import { CONDITION_OPS, validateCondition } from '@/lib/condition'
+import { CONDITION_OPS, TEXT_CONDITION_OPS, validateCondition } from '@/lib/condition'
 import { tierOptionLabel } from '@/lib/modelStrategy'
 import { useLevels } from '@/lib/useLevels'
 import { conditionSources, withoutKey } from '@/lib/steps'
 import { conditionSummary, modelSummary, questionsSummary, rememberSummary, reviewSummary, skillsSummary } from '@/lib/stepSummary'
 import { useCatalog } from '@/state/catalog'
+import { useTypesafeStatus } from '@/state/integrations'
 import { SkillPicker } from '@/features/skills/SkillPicker'
 import { useSkillScope } from '@/features/skills/SkillScope'
 import { ChoiceCards, type Choice } from './ChoiceCards'
+import { JudgedFields } from './JudgedFields'
 import { SettingRow, SettingSwitch } from './SettingRow'
 
 interface RowProps {
@@ -142,6 +144,10 @@ const DEFAULT_CONDITION: Condition = { source: 'previous', op: 'contains', value
 export function RunsRow({ step, rootSteps, issue, onChange }: RowProps & { rootSteps: readonly Step[]; issue?: string }) {
   const sources = useMemo(() => conditionSources(rootSteps, step.id), [rootSteps, step.id])
   const when = step.when
+  const typesafe = useTypesafeStatus()
+  // "Judged by AI" is offered once TypeSafe is usable, and stays visible on a step that already uses it (an imported factory).
+  const ops = typesafe.usable || when?.op === 'judged' ? CONDITION_OPS : TEXT_CONDITION_OPS
+  const judged = when?.op === 'judged'
   const valueError = when ? validateCondition(when) : undefined
   const sourceMissing = when ? !sources.some((s) => s.id === when.source) : false
   const titleOf = (id: string): string => sources.find((s) => s.id === id)?.label ?? id
@@ -170,23 +176,33 @@ export function RunsRow({ step, rootSteps, issue, onChange }: RowProps & { rootS
           <Field label="Which">
             {(id) => (
               <Select id={id} value={when.op} onChange={(e) => set({ ...when, op: e.target.value as Condition['op'] })}>
-                {CONDITION_OPS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                {ops.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </Select>
             )}
           </Field>
-          <Field label={when.op === 'matches' ? 'Pattern' : 'Text'} error={valueError} hint={when.op === 'matches' ? 'Case-insensitive, e.g. ^(ok|LGTM)' : 'Case-insensitive.'}>
-            {(id) => (
-              <input
-                id={id}
-                className={`input${when.op === 'matches' ? ' input--mono' : ''}`}
-                value={when.value}
-                spellCheck={false}
-                placeholder={when.op === 'matches' ? 'LGTM|approved' : 'e.g. LGTM'}
-                onChange={(e) => set({ ...when, value: e.target.value })}
-              />
-            )}
-          </Field>
+          {judged ? null : (
+            <Field label={when.op === 'matches' ? 'Pattern' : 'Text'} error={valueError} hint={when.op === 'matches' ? 'Case-insensitive, e.g. ^(ok|LGTM)' : 'Case-insensitive.'}>
+              {(id) => (
+                <input
+                  id={id}
+                  className={`input${when.op === 'matches' ? ' input--mono' : ''}`}
+                  value={when.value}
+                  spellCheck={false}
+                  placeholder={when.op === 'matches' ? 'LGTM|approved' : 'e.g. LGTM'}
+                  onChange={(e) => set({ ...when, value: e.target.value })}
+                />
+              )}
+            </Field>
+          )}
         </div>
+      ) : null}
+      {when && judged ? (
+        <JudgedFields
+          value={when}
+          about="the output chosen above"
+          error={valueError}
+          onChange={(next) => set({ ...when, question: next.question, yesAbove: next.yesAbove, noBelow: next.noBelow })}
+        />
       ) : null}
     </SettingRow>
   )

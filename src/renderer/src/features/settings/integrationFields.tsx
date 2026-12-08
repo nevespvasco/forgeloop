@@ -74,6 +74,8 @@ export function TokenField({ kind, status }: { kind: IntegrationKind; status: In
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState<'save' | 'remove'>()
   const label = INTEGRATION_LABEL[kind]
+  const word = kind === 'typesafe' ? 'API key' : 'token'
+  const aWord = kind === 'typesafe' ? 'an API key' : 'a token'
   const backend = useCatalog((s) => s.appInfo?.secretBackend)
   const real = backend === undefined || backend === 'os-keychain'
 
@@ -82,27 +84,27 @@ export function TokenField({ kind, status }: { kind: IntegrationKind; status: In
     try {
       replace(await api.integrations.setSecret(kind, token))
       setToken('')
-      toast.success(`${label} token saved`, `${real ? 'It is stored in your keychain.' : describeSecretBackend(backend).where} Use Test connection to check it.`)
+      toast.success(`${label} ${word} saved`, `${real ? 'It is stored in your keychain.' : describeSecretBackend(backend).where} Use Test connection to check it.`)
     } catch (error) {
-      toast.error('Could not save the token', errorMessage(error))
+      toast.error(`Could not save the ${word}`, errorMessage(error))
     } finally {
       setBusy(undefined)
     }
   }
   const remove = async (): Promise<void> => {
     const ok = await confirm({
-      title: `Remove the ${label} token?`,
-      message: `${label} stops working in Forgeloop until you add a token again. The token itself stays valid in ${label}; revoke it there if you no longer need it.`,
-      confirmLabel: 'Remove token',
+      title: `Remove the ${label} ${word}?`,
+      message: `${label} stops working in Forgeloop until you add a ${word} again. The ${word} itself stays valid in ${label}; revoke it there if you no longer need it.`,
+      confirmLabel: `Remove ${word}`,
       danger: true
     })
     if (!ok) return
     setBusy('remove')
     try {
       replace(await api.integrations.clearSecret(kind))
-      toast.success(`${label} token removed`)
+      toast.success(`${label} ${word} removed`)
     } catch (error) {
-      toast.error('Could not remove the token', errorMessage(error))
+      toast.error(`Could not remove the ${word}`, errorMessage(error))
     } finally {
       setBusy(undefined)
     }
@@ -110,14 +112,14 @@ export function TokenField({ kind, status }: { kind: IntegrationKind; status: In
 
   return (
     <Field
-      label={`${label} token`}
-      hint={status?.hasSecret ? `A token is stored${real ? ' in your keychain' : ' (weak protection: no OS keychain found)'}. Paste a new one to replace it.` : real ? 'Paste a token. It is encrypted with your keychain and never shown again.' : `Paste a token. ${describeSecretBackend(backend).where}`}
+      label={`${label} ${word}`}
+      hint={status?.hasSecret ? `${kind === 'typesafe' ? 'An API key is' : 'A token is'} stored${real ? ' in your keychain' : ' (weak protection: no OS keychain found)'}. Paste a new one to replace it.` : real ? `Paste ${aWord}. It is encrypted with your keychain and never shown again.` : `Paste ${aWord}. ${describeSecretBackend(backend).where}`}
     >
       {(id) => (
         <div className="token-row">
           <SecretInput
             id={id}
-            placeholder={status?.hasSecret ? '•••••••••••• (stored)' : 'Paste token'}
+            placeholder={status?.hasSecret ? '•••••••••••• (stored)' : `Paste ${word}`}
             value={token}
             onChange={(e) => setToken(e.target.value)}
             onKeyDown={(e) => {
@@ -158,7 +160,7 @@ export function Connection({ kind, status }: { kind: IntegrationKind; status: In
         <Button icon="refresh" loading={busy} disabled={!status?.enabled || !status.configured} onClick={() => void test()}>Test connection</Button>
         {status ? (
           <span className="connection__state">
-            {status.account ? <Badge tone="success" icon="checkCircle">Connected as {status.account}</Badge> : status.configured ? <Badge icon="key">Token stored</Badge> : <Badge tone="warning" icon="alert">No token</Badge>}
+            {status.account ? <Badge tone="success" icon="checkCircle">Connected as {status.account}</Badge> : status.configured ? <Badge icon="key">{kind === 'typesafe' ? 'Key stored' : 'Token stored'}</Badge> : <Badge tone="warning" icon="alert">{kind === 'typesafe' ? 'No key' : 'No token'}</Badge>}
           </span>
         ) : null}
       </div>

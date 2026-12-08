@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { Step } from '@shared/domain'
 import { appPlatformsOf, appRunIssues, appRunOf } from '@shared/domain-helpers'
+import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, judgedConditionProblem } from '@shared/condition-helpers'
 import { validateCondition } from '@/lib/condition'
 import { conditionSources, lintContextFor } from '@/lib/steps'
 import { lintTemplate, type LintContext } from '@/lib/templateLint'
@@ -14,6 +15,8 @@ export interface StepIssues {
   prTitle: LintIssues
   prBody: LintIssues
   condition?: string
+  /** A loop's AI stop rule that cannot be used (no question, bad limits). */
+  stopRule?: string
   command?: string
   /** Problems the device editor shows next to its own fields. */
   device: number
@@ -39,6 +42,8 @@ export function useStepIssues(step: Step, rootSteps: readonly Step[], projectPat
   const prTitle = useMemo(() => (prTemplates && step.pullRequest?.title ? lintTemplate(step.pullRequest.title, ctx) : []), [prTemplates, step.pullRequest?.title, ctx])
   const prBody = useMemo(() => (prTemplates && step.pullRequest?.body ? lintTemplate(step.pullRequest.body, ctx) : []), [prTemplates, step.pullRequest?.body, ctx])
   const condition = useMemo(() => conditionProblem(step, rootSteps), [step, rootSteps])
+  const judgedStop = step.stopWhenJudged
+  const stopRule = judgedStop ? judgedConditionProblem(judgedStop.question, judgedStop.yesAbove ?? DEFAULT_YES_ABOVE, judgedStop.noBelow ?? DEFAULT_NO_BELOW) : undefined
   const command = step.kind === 'command' && (step.command ?? '').trim() === '' ? 'Enter the command to run.' : undefined
   const device = useMemo(
     () => {
@@ -51,6 +56,6 @@ export function useStepIssues(step: Step, rootSteps: readonly Step[], projectPat
     [step.kind, step.device, step.app]
   )
   const needsFolder = (step.kind === 'command' || step.kind === 'pull-request') && !projectPath
-  const count = prompt.length + system.length + prTitle.length + prBody.length + (condition ? 1 : 0) + (command ? 1 : 0) + device + (needsFolder ? 1 : 0)
-  return { ctx, prompt, system, prTitle, prBody, condition, command, device, needsFolder, count }
+  const count = prompt.length + system.length + prTitle.length + prBody.length + (condition ? 1 : 0) + (stopRule ? 1 : 0) + (command ? 1 : 0) + device + (needsFolder ? 1 : 0)
+  return { ctx, prompt, system, prTitle, prBody, condition, stopRule, command, device, needsFolder, count }
 }

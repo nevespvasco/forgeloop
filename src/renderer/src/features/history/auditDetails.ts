@@ -46,6 +46,7 @@ const EVENT_LABELS: Partial<Record<RunEvent['type'], string>> = {
   'ci.watch.added': 'Following its checks',
   'integration.published': 'Sent to GitHub or Notion',
   'policy.decision': 'Decided by policy',
+  'condition.judged': 'AI answered a condition',
   'step.thought': 'Agent reasoning',
   'step.plan': 'Agent plan',
   'step.tool': 'Agent tool call'
@@ -72,6 +73,8 @@ export function describeEvent(event: RunEvent): string {
       return `${event.path} · plan · ${event.entries.length} ${event.entries.length === 1 ? 'entry' : 'entries'}`
     case 'step.tool':
       return `${event.path} · ${event.call.kind} · ${event.call.title} · ${event.call.status}`
+    case 'condition.judged':
+      return `${event.path} · “${event.question}” → ${event.outcome === 'unavailable' ? `no answer${event.reason ? ` (${event.reason})` : ''}` : `${event.outcome}${event.probability !== undefined ? ` · ${Math.round(event.probability * 100)}% yes` : ''}`}`
     case 'policy.decision':
       return `${event.path} · ${event.request} → ${event.verdict} (${event.ruleId})`
     case 'approval.requested':
@@ -137,6 +140,8 @@ export function eventTone(event: RunEvent): 'neutral' | 'info' | 'success' | 'wa
       return event.call.status === 'failed' ? 'warning' : 'neutral'
     case 'step.finished':
       return event.step.status === 'failed' ? 'error' : 'success'
+    case 'condition.judged':
+      return event.outcome === 'yes' ? 'success' : event.outcome === 'no' ? 'neutral' : 'warning'
     case 'policy.decision':
       return event.verdict === 'deny' ? 'warning' : event.verdict === 'allow' ? 'success' : 'info'
     case 'approval.requested':

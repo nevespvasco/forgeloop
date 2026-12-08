@@ -24,7 +24,7 @@ export const MAX_WATCHES = 20
 export type StatusFetch = { notModified: true } | { notModified: false; status: PrStatus; etag?: string }
 
 /** What the red-build hook changed on the watch (merged into it and saved). Throw to have the poll retried. */
-export type RedOutcome = Partial<Pick<CiWatch, 'fixedShas' | 'lastSkip' | 'lastFixRunId'>>
+export type RedOutcome = Partial<Pick<CiWatch, 'fixedShas' | 'lastSkip' | 'lastFixRunId' | 'lastFailure'>>
 
 type TimerHandle = unknown
 

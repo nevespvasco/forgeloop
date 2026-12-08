@@ -235,6 +235,46 @@ export async function fakeNotion(options: FakeNotionOptions = {}) {
   return { ...server, created, appended, token: NOTION_TOKEN }
 }
 
+/* -------------------------------- TypeSafe -------------------------------- */
+
+export const TYPESAFE_KEY = 'tsk_faketoken1234567890'
+
+export interface FakeTypesafeOptions {
+  key?: string
+  /** The probability of yes to answer with, or a function of the question and the text. */
+  noul?: number | ((question: string, text: string, n: number) => number)
+  /** Answer `POST /v1/systemone` with this status first, this many times, then normally. */
+  failWith?: { status: number; times: number }
+  /** Answer with this raw body instead of a valid answer. */
+  rawBody?: unknown
+  models?: string[]
+}
+
+/** A fake TypeSafe: records every question and answers with a probability. */
+export async function fakeTypesafe(options: FakeTypesafeOptions = {}) {
+  const key = options.key ?? TYPESAFE_KEY
+  const asked: { question: string; text: string; model: string; auth: string | undefined }[] = []
+  let failures = 0
+  const server = await startServer((req, res, body) => {
+    if (req.headers.authorization !== `Bearer ${key}`) return json(res, 401, { detail: 'Invalid API key.' })
+    if (req.url?.startsWith('/v1/models')) return json(res, 200, { models: (options.models ?? ['jev-latest']).map((name) => ({ name })) })
+    if (req.url?.startsWith('/v1/systemone') && req.method === 'POST') {
+      if (options.failWith && failures < options.failWith.times) {
+        failures++
+        return json(res, options.failWith.status, { detail: 'busy' })
+      }
+      const payload = JSON.parse(body) as { model: string; state: { output: string }; questions: { condition: { type: string; instructions: string } } }
+      const question = payload.questions.condition.instructions
+      asked.push({ question, text: payload.state.output, model: payload.model, auth: req.headers.authorization })
+      if (options.rawBody !== undefined) return json(res, 200, options.rawBody)
+      const p = typeof options.noul === 'function' ? options.noul(question, payload.state.output, asked.length) : (options.noul ?? 0.9)
+      return json(res, 200, { model: 'jev-1.0.0', answers: { condition: { type: 'noul', noul: p } }, usage: { input_tokens: 1, output_tokens: 1 } })
+    }
+    json(res, 404, { detail: 'not found' })
+  })
+  return { url: server.url, requests: server.requests, asked }
+}
+
 /* ------------------------------ model + app ------------------------------- */
 
 /** A fake OpenAI-compatible server: records every prompt and answers with `answer(prompt)`. */
@@ -279,14 +319,16 @@ export async function harness(options: ServiceOptions = {}) {
 
 export type Harness = Awaited<ReturnType<typeof harness>>
 
-/** Turns GitHub and Notion on against the fake servers and stores their tokens. */
-export async function connect(h: Harness, urls: { github?: string; notion?: string }): Promise<void> {
+/** Turns GitHub, Notion and TypeSafe on against the fake servers and stores their tokens. */
+export async function connect(h: Harness, urls: { github?: string; notion?: string; typesafe?: string; typesafePlanner?: boolean; typesafeCi?: boolean }): Promise<void> {
   await h.api.settings.set({
     integrations: {
       github: { enabled: !!urls.github, apiUrl: urls.github ?? 'https://api.github.com', auth: 'token', owners: [] },
-      notion: { enabled: !!urls.notion, apiUrl: urls.notion ?? 'https://api.notion.com/v1', databaseId: DB_ID, parentPageId: PARENT_ID }
+      notion: { enabled: !!urls.notion, apiUrl: urls.notion ?? 'https://api.notion.com/v1', databaseId: DB_ID, parentPageId: PARENT_ID },
+      typesafe: { enabled: !!urls.typesafe, apiUrl: urls.typesafe ?? 'https://api.typesafe.ai', model: 'jev-latest', planner: !!urls.typesafePlanner, ci: !!urls.typesafeCi }
     }
   })
   if (urls.github) await h.api.integrations.setSecret('github', GH_TOKEN)
   if (urls.notion) await h.api.integrations.setSecret('notion', NOTION_TOKEN)
+  if (urls.typesafe) await h.api.integrations.setSecret('typesafe', TYPESAFE_KEY)
 }
