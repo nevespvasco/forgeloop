@@ -36,7 +36,7 @@ export function ConditionPanel({ runId, step }: Props) {
         <strong>{isLoop ? 'The AI is not sure the loop is done' : 'The AI is not sure this step should run'}</strong>
         <span className="muted">The run is paused until you decide. Neither choice stops the run.</span>
       </div>
-      <pre className="approval__command-text" tabIndex={0} aria-label="What the AI was asked">
+      <pre className="approval__command-text" role="region" tabIndex={0} aria-label="What the AI was asked">
         {step.pendingCommand?.text || '(nothing shown)'}
       </pre>
       <div className="approval__actions">
