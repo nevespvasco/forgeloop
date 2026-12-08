@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { StepRun } from '@shared/domain'
-import { MAX_OTHER_CHARS, recommendedAnswers, stripQuestions, type QuestionAnswer } from '@shared/questions'
+import { MAX_OTHER_CHARS, completeAnswers, nextQuestionIndex, recommendedOption, stripQuestions, type QuestionAnswer } from '@shared/questions'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
@@ -18,6 +18,10 @@ type Busy = 'answer' | 'approve' | 'stop'
 
 /** What was picked for one question: an option, or the person's own words (`other`). */
 type Pick = { option: number } | { other: string }
+
+/** The picks as answers, for the helpers that decide which questions apply. */
+const toPicks = (all: Record<string, Pick>): QuestionAnswer[] =>
+  Object.entries(all).map(([id, pick]) => ('other' in pick ? { id, other: pick.other } : { id, option: pick.option }))
 
 /**
  * A model step paused to ask questions (ADR-0061). One question at a time: each has the model's suggested options, the
@@ -38,8 +42,13 @@ export function QuestionsPanel({ runId, step }: Props) {
   const headingRef = useRef<HTMLHeadingElement>(null)
   const otherRef = useRef<HTMLTextAreaElement>(null)
 
-  const total = questions.length
-  const question = questions[Math.min(index, Math.max(0, total - 1))]
+  const question = questions[Math.min(index, Math.max(0, questions.length - 1))]
+  // Questions that do not apply to the answers given so far are skipped; an unvisited one counts with its suggestion.
+  const current = toPicks(picks)
+  const applicableIds = new Set(completeAnswers(questions, current).map((a) => a.id))
+  const applicable = questions.filter((q) => applicableIds.has(q.id))
+  const total = applicable.length
+  const position = Math.max(0, applicable.findIndex((q) => q.id === question?.id)) + 1
   const settled = stripQuestions(step.output).trim()
   const round = (step.questionRounds ?? 0) + 1
 
@@ -61,11 +70,7 @@ export function QuestionsPanel({ runId, step }: Props) {
 
   if (!question) return null
 
-  const toAnswers = (all: Record<string, Pick>): QuestionAnswer[] =>
-    questions.map((q) => {
-      const pick = all[q.id]
-      return pick === undefined ? { id: q.id, option: q.recommended ?? 0 } : 'other' in pick ? { id: q.id, other: pick.other } : { id: q.id, option: pick.option }
-    })
+  const toAnswers = (all: Record<string, Pick>): QuestionAnswer[] => completeAnswers(questions, toPicks(all))
 
   const send = async (answers: QuestionAnswer[]): Promise<void> => {
     setBusy('answer')
@@ -82,15 +87,15 @@ export function QuestionsPanel({ runId, step }: Props) {
   const choose = (pick: Pick): void => {
     const next = { ...picks, [question.id]: pick }
     setPicks(next)
-    if (index + 1 < total) setIndex(index + 1)
+    const nextIndex = nextQuestionIndex(questions, toPicks(next), index)
+    if (nextIndex >= 0) setIndex(nextIndex)
     else void send(toAnswers(next))
   }
 
   const useSuggestedForRest = (): void => {
-    const suggested = recommendedAnswers(questions)
     const next: Record<string, Pick> = { ...picks }
     questions.forEach((q, i) => {
-      if (i >= index) next[q.id] = { option: suggested[i]?.option ?? 0 }
+      if (i >= index) next[q.id] = { option: recommendedOption(q) }
     })
     setPicks(next)
     void send(toAnswers(next))
@@ -132,7 +137,8 @@ export function QuestionsPanel({ runId, step }: Props) {
   const picked = picks[question.id]
   const selectedOption = writing ? -1 : (marked ?? (picked && 'option' in picked ? picked.option : -1))
   const locked = busy !== undefined
-  const last = index + 1 === total
+  const last = nextQuestionIndex(questions, current, index) < 0
+  const previous = nextQuestionIndex(questions, current, index, -1)
 
   return (
     <section
@@ -172,10 +178,10 @@ export function QuestionsPanel({ runId, step }: Props) {
       ) : null}
 
       <div className="questions__progress" role="status" aria-live="polite">
-        Question {index + 1} of {total}
+        Question {position} of {total}
         <span className="questions__dots" aria-hidden="true">
-          {questions.map((q, i) => (
-            <span key={q.id} className={`questions__dot${i === index ? ' questions__dot--now' : i < index ? ' questions__dot--done' : ''}`} />
+          {applicable.map((q, i) => (
+            <span key={q.id} className={`questions__dot${i + 1 === position ? ' questions__dot--now' : i + 1 < position ? ' questions__dot--done' : ''}`} />
           ))}
         </span>
       </div>
@@ -258,13 +264,13 @@ export function QuestionsPanel({ runId, step }: Props) {
         <button type="button" className="link-button" disabled={locked} onClick={() => void approveWithoutAnswering()}>
           Go on without answering
         </button>
-        {index > 0 ? (
-          <Button variant="secondary" icon="chevronLeft" disabled={locked} onClick={() => setIndex(index - 1)}>
+        {previous >= 0 ? (
+          <Button variant="secondary" icon="chevronLeft" disabled={locked} onClick={() => setIndex(previous)}>
             Back
           </Button>
         ) : null}
         <Button variant="secondary" icon="sparkles" disabled={locked} loading={busy === 'answer' && !writing} onClick={useSuggestedForRest}>
-          {index === 0 ? 'Use all suggested answers' : 'Use suggested for the rest'}
+          {previous < 0 ? 'Use all suggested answers' : 'Use suggested for the rest'}
         </Button>
       </div>
     </section>
