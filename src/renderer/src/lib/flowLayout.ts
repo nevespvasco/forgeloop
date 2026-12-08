@@ -1,5 +1,5 @@
 import type { Step, StepKind } from '@shared/domain'
-import { describeTarget } from '@shared/domain-helpers'
+import { appPlatformsOf, appRunOf, describeTarget } from '@shared/domain-helpers'
 import { describeCondition } from './condition'
 
 /**
@@ -215,7 +215,7 @@ export function layoutFlow(steps: readonly Step[], options: FlowOptions = {}): F
         : step.kind === 'pull-request'
           ? `Pull request · asks first${step.pullRequest?.writer === 'model' ? ' · model writes it' : ''}`
           : step.kind === 'device'
-            ? `Device · ${step.device?.target ? truncateText(describeTarget(step.device.target), 24) : 'none chosen'}`
+            ? runAppSubtitle(step)
             : `${KIND_LABEL[step.kind]}${step.gate !== 'none' ? ` · gate ${step.gate}` : ''}`
     return {
       id: `n:${step.id}`,
@@ -448,4 +448,16 @@ export function layoutFlow(steps: readonly Step[], options: FlowOptions = {}): F
   )
   const width = right + FLOW.pad
   return { width, height: end.y + end.h + FLOW.pad, nodes, edges, boxes, badges, addSlot }
+}
+
+/** The second line of a "Run the app" node: the platforms it runs, or the one device it uses. */
+function runAppSubtitle(step: Step): string {
+  const app = appRunOf(step)
+  const platforms = appPlatformsOf(app)
+  const only = platforms[0]
+  if (!only) return 'Run the app · none chosen'
+  if (platforms.length > 1) return `Run the app · ${platforms.map((p) => (p === 'ios' ? 'iOS' : p === 'web' ? 'Web' : 'Android')).join(' + ')}`
+  if (only === 'web') return 'Run the app · Web'
+  const target = app?.[only]?.target
+  return `Device · ${target ? truncateText(describeTarget(target), 24) : 'none chosen'}`
 }

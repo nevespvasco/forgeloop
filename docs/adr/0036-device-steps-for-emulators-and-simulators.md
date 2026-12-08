@@ -1,5 +1,7 @@
 # ADR-0036: Device steps for emulators and simulators: a step with optional actions, no shell
 
+> Amended by [ADR-0065](0065-running-the-app-web-several-platforms-on-demand.md): the step is now "Run the app", with a web platform and several platforms per step.
+
 * Status: Accepted
 * Date: 2026-12-04
 

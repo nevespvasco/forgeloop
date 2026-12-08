@@ -7,6 +7,8 @@
  */
 import type {
   AppInfo,
+  AppRunConfig,
+  AppRunStatus,
   Artifact,
   ContextConfig,
   ContextPreview,
@@ -176,6 +178,21 @@ export interface FactoryApi {
   devices: {
     /** Browsers, Android emulators and iOS simulators Forgeloop could run a command step on, with why one is unavailable. */
     list(): Promise<DeviceInfo[]>
+  }
+
+  appRun: {
+    /** Where each project's app stands: what is starting, running, stopped or failed. Changes also arrive through `onAppRunStatus`. */
+    status(): Promise<AppRunStatus[]>
+    /** What a project would run, judged by its files (a dev script, a Gradle wrapper, an Xcode project). Only a suggestion; nothing runs. */
+    suggest(projectId: string): Promise<AppRunConfig>
+    /** Starts what the project's saved "Run app" settings say, on every platform they have on, until `stop`. Resolves when each has settled. */
+    start(projectId: string): Promise<AppRunStatus[]>
+    /** Stops everything the project has running or starting, including a server a step left up. */
+    stop(projectId: string): Promise<void>
+    /** Opens the address of the project's running web app in the browser. The address comes from the running server, never from the caller. */
+    open(projectId: string): Promise<void>
+    /** What the running app printed (the tail). */
+    output(projectId: string): Promise<string>
   }
 
   factories: {
@@ -437,6 +454,8 @@ export interface FactoryApi {
   onMenuCommand(listener: (command: MenuCommand) => void): () => void
   /** Push channel: the update status whenever it changes. */
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
+  /** Push channel: a project's app changed state (starting, ready, stopped, failed). */
+  onAppRunStatus(listener: (status: AppRunStatus) => void): () => void
 }
 
 export type MenuCommand =
@@ -457,5 +476,6 @@ export const IPC = {
   invoke: 'factory:invoke',
   runEvent: 'factory:run-event',
   menu: 'factory:menu',
-  update: 'factory:update'
+  update: 'factory:update',
+  appRun: 'factory:app-run'
 } as const

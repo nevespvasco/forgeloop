@@ -80,7 +80,11 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   `ios.ts`; tests through `runCommand`'s `argv`); the only shell is `adb shell` on the phone, fed through `quoteForDeviceShell`.
   Free-text fields are length-capped in the schema so a draft saves, and checked strictly by `deviceConfigIssues` before the
   approval and again in the drivers, so keep both in step when you add an action. A device step asks like a command, and
-  project files are found with `resolveProjectPath` before anything boots.
+  project files are found with `resolveProjectPath` before anything boots. **Run the app** ([ADR-0065](docs/adr/0065-running-the-app-web-several-platforms-on-demand.md)):
+  a web platform's command is literal text split into an argument vector and spawned by `startProcess`, never a shell or a
+  template; its URL is loopback `http(s)` only (`isLoopbackHttpUrl`, re-checked in `main` before `openExternal` and
+  `capturePage`); a server that already answered is the user's own and is never stopped by us; unattended runs never leave a
+  server running past the run; `Project.runApp` is machine-local and never exported.
 * **Files**: everything that touches the user's project goes through `core/artifacts.ts`,
   `core/project-files.ts` or `core/context/project-context.ts` (relative-path check, realpath-inside-root,
   no symlink following, size caps). Applying an artifact re-derives its content from the stored run and ignores
@@ -136,7 +140,8 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
 * Do not add network calls other than the model endpoints the user configured and the GitHub / Notion hosts the user
   switched on, plus a fetch from one of the project's own https/ssh git remotes that the user asks for by pressing a button
   ([ADR-0032](docs/adr/0032-pulling-from-a-git-remote.md)), plus the app's own update check against its GitHub releases
-  (on by default, one switch, never mid-run; [ADR-0038](docs/adr/0038-the-app-updates-itself-from-github-releases.md)).
+  (on by default, one switch, never mid-run; [ADR-0038](docs/adr/0038-the-app-updates-itself-from-github-releases.md)),
+  plus the readiness probe and capture of the user's own dev server, on loopback only ([ADR-0065](docs/adr/0065-running-the-app-web-several-platforms-on-demand.md)).
   No telemetry. Background polling exists only for pull requests the user follows
   ([ADR-0022](docs/adr/0022-following-pull-request-checks-and-proposing-fixes.md)) and the daily update check, only while
   the app is open; never poll for anything else or write

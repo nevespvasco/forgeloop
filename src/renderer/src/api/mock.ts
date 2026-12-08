@@ -13,6 +13,7 @@ import { apiUrlProblem } from '../lib/work'
 import { nextRunTime } from '../lib/schedule'
 import { flattenTree, MOCK_BINARY_FILES, MOCK_PROJECT_PATH, MOCK_TEMPLATES, mockFileContent, markIgnored, mockTree, pruneTree, seedFactories, seedMemory, seedProjects, seedProviders } from './mockData'
 import { createMockCi } from './mockCi'
+import { mockAppRun } from './mockAppRun'
 import { MockRunEngine } from './mockRunner'
 import { detailFrom, MOCK_NOTION_DATABASE_ID, MOCK_NOTION_PARENT_ID, seedWork, syntheticSeed } from './mockWork'
 import { createMockSkills } from './mockSkills'
@@ -528,6 +529,21 @@ export function createMockApi(): FactoryApi {
         await latency(undefined, 600)
         window.location.reload()
       }
+    },
+
+    appRun: {
+      status: () => latency(mockAppRun.list()),
+      suggest: (projectId) => (projects.has(projectId) ? latency(mockAppRun.suggest()) : Promise.reject(new Error('Project not found.'))),
+      start: async (projectId) => {
+        const project = projects.get(projectId)
+        if (!project) throw new Error('Project not found.')
+        return mockAppRun.start(project)
+      },
+      stop: async (projectId) => mockAppRun.stop(projectId),
+      open: async (projectId) => {
+        if (!mockAppRun.list().some((s) => s.projectId === projectId && s.platform === 'web' && s.state === 'ready')) throw new Error('The web app is not running.')
+      },
+      output: async (projectId) => (mockAppRun.list().some((s) => s.projectId === projectId) ? '# web\n\n  VITE ready in 312 ms\n  ➜  Local:   http://localhost:5173/\n' : '')
     },
 
     devices: {
@@ -1266,7 +1282,8 @@ export function createMockApi(): FactoryApi {
     },
     onMenuCommand: () => () => undefined,
     updates: selfUpdate.updates,
-    onUpdateStatus: selfUpdate.onUpdateStatus
+    onUpdateStatus: selfUpdate.onUpdateStatus,
+    onAppRunStatus: (listener) => mockAppRun.subscribe(listener)
   }
   return api
 }

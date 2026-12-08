@@ -21,6 +21,7 @@ import { ModelSectionBody, StepsSectionBody } from './FactorySections'
 import { FactorySettings } from './FactorySettings'
 import { FactorySkills } from './FactorySkills'
 import { MissingProjectNotice } from '@/features/projects/ProjectChoice'
+import { RunAppButton } from '@/features/projects/RunAppButton'
 import { FlowFooter, NewFactoryNote, TAB_LABEL } from './FlowGuide'
 import { deleteFactory, duplicateFactory, exportFactory, renameFactory } from './factoryActions'
 import { useSaveAsTemplate } from '@/features/templates/useSaveAsTemplate'
@@ -94,6 +95,7 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
   const requestRun = useUi((s) => s.requestRun)
   const providers = useCatalog((s) => s.providers.data)
   const settings = useCatalog((s) => s.settings.data)
+  const project = useCatalog((s) => s.projects.data.find((p) => p.id === factory?.projectId))
   // The run button waits for the essentials and says what is missing (a provider that is not ready counts as missing).
   const ready = useMemo(() => {
     if (!factory) return undefined
@@ -146,6 +148,7 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
           <SaveIndicator draft={draft} />
           <span className="spacer" />
           <IconButton icon="sliders" size="sm" label="Factory settings: safety, budget and schedule" active={drawer !== null} onClick={() => navigate({ page: 'factory', id, tab: 'safety' })} />
+          {project ? <RunAppButton project={project} /> : null}
           <span className="workspace__run" title={ready && !ready.ready ? `Not ready: ${ready.missing.join(', ')}` : undefined}>
             <Button
               size="sm"

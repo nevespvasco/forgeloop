@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { Step } from '@shared/domain'
-import { deviceConfigIssues } from '@shared/domain-helpers'
+import { appPlatformsOf, appRunIssues, appRunOf } from '@shared/domain-helpers'
 import { validateCondition } from '@/lib/condition'
 import { conditionSources, lintContextFor } from '@/lib/steps'
 import { lintTemplate, type LintContext } from '@/lib/templateLint'
@@ -41,8 +41,14 @@ export function useStepIssues(step: Step, rootSteps: readonly Step[], projectPat
   const condition = useMemo(() => conditionProblem(step, rootSteps), [step, rootSteps])
   const command = step.kind === 'command' && (step.command ?? '').trim() === '' ? 'Enter the command to run.' : undefined
   const device = useMemo(
-    () => (step.kind === 'device' && step.device ? Object.keys(deviceConfigIssues(step.device)).length + (step.device.target ? 0 : 1) : 0),
-    [step.kind, step.device]
+    () => {
+      const app = step.kind === 'device' ? appRunOf(step) : undefined
+      if (!app) return 0
+      // A phone or emulator that has not been picked yet counts too: the step cannot run without one.
+      const unpicked = (['android', 'ios'] as const).filter((platform) => app[platform] && !app[platform]?.target).length
+      return Object.keys(appRunIssues(app)).length + unpicked
+    },
+    [step.kind, step.device, step.app]
   )
   const needsFolder = (step.kind === 'command' || step.kind === 'pull-request') && !projectPath
   const count = prompt.length + system.length + prTitle.length + prBody.length + (condition ? 1 : 0) + (command ? 1 : 0) + device + (needsFolder ? 1 : 0)

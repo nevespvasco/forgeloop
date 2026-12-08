@@ -2,6 +2,7 @@ import { startForgeloopMcp, type McpLauncher } from '../mcp/host'
 import type { ApprovalDecision, StartRunOptions } from '@shared/api'
 import { stat } from 'node:fs/promises'
 import type { AutonomyPolicy, Factory, ModelChoice, ProviderTierModels, Run, RunDailyLimits, RunEvent, RunSummary, RunTrigger, RunWorkspace, StepRun, WorkOrigin } from '@shared/domain'
+import type { AppRunProvider, WebBrowser } from '../app-run/types'
 import type { DeviceProvider } from '../devices/types'
 import { AppError } from '../errors'
 import { QuestionAnswersSchema } from '@shared/domain'
@@ -37,6 +38,10 @@ export interface RunManagerDeps {
   runCommand: EngineHost['runCommand']
   /** Browsers, emulators and simulators for command steps with a device target. Absent = such steps fail with a clear message. */
   devices?: DeviceProvider
+  /** Starts and tracks the dev servers of "Run the app" steps; a run's own servers are stopped when it ends (ADR-0065). */
+  appRuns?: AppRunProvider
+  /** Opens a step's address in the browser and takes its screenshot. */
+  webBrowser?: WebBrowser
   buildMemory: EngineHost['buildMemory']
   resolveSkills?: EngineHost['resolveSkills']
   /** Opens pull requests for pull-request steps (ADR-0033). */
@@ -199,6 +204,14 @@ export class RunManager {
       buildItem: (o) => this.deps.buildItem(o),
       runCommand: (command, options) => this.deps.runCommand(command, options),
       ...(this.deps.devices ? { devices: { acquire: (target, signal) => (this.deps.devices as DeviceProvider).acquire(target, { runId: run.id, signal }) } } : {}),
+      ...(this.deps.appRuns
+        ? {
+            web: {
+              start: (input) => (this.deps.appRuns as AppRunProvider).startWeb({ projectId: input.key, cwd: input.cwd, config: input.config, owner: { kind: 'run', runId: run.id }, signal: input.signal }),
+              ...(this.deps.webBrowser ? { open: (url: string) => (this.deps.webBrowser as WebBrowser).open(url), capture: (url: string, delayMs: number, signal: AbortSignal) => (this.deps.webBrowser as WebBrowser).capture(url, delayMs, signal) } : {})
+            }
+          }
+        : {}),
       buildMemory: (f) => this.deps.buildMemory(f),
       ...(this.deps.pullRequests ? { pullRequests: this.deps.pullRequests } : {}),
       ...(this.deps.autonomy ? { autonomy: this.deps.autonomy } : {}),
@@ -243,11 +256,14 @@ export class RunManager {
     active.done.catch(() => {
       this.active.delete(run.id)
       void this.deps.devices?.releaseRun(run.id).catch(() => undefined)
+      void this.deps.appRuns?.releaseRun(run.id).catch(() => undefined)
     })
     return { runId: run.id }
   }
 
   private async releaseDevices(active: ActiveRun): Promise<void> {
+    // The dev servers the run owned go with it; the ones the user keeps (`until-stopped`) stay.
+    await this.deps.appRuns?.releaseRun(active.run.id).catch(() => undefined)
     if (!this.deps.devices) return
     const released = await this.deps.devices.releaseRun(active.run.id).catch(() => [])
     for (const device of released) await this.record(active, { type: 'device.released', ...device })

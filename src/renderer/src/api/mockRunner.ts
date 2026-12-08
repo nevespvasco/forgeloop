@@ -1,6 +1,6 @@
 import type { ApprovalDecision } from '@shared/api'
 import type { UsedSkill } from '@shared/skills'
-import { costOf, describeDeviceStep, describeDeviceTest, describeTarget, deviceActionsOf, deviceConfigIssues, estimateTokens, formatUsd, newId } from '@shared/domain-helpers'
+import { appPlatformsOf, appRunIssues, appRunOf, costOf, describeAppRun, describeDeviceTest, describeTarget, deviceActionsOf, estimateTokens, formatUsd, newId } from '@shared/domain-helpers'
 import type { Artifact, Condition, DeviceUse, Factory, ProviderTierModels, Price, PrRef, PullRequestPlan, Run, RunDailyLimits, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, RunWorkspace, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
 import { resolveStepModel, type ProviderLike } from '@shared/model-strategy'
 import { currentLevels } from '../lib/levels'
@@ -8,6 +8,7 @@ import { runLimitExceeded } from '@shared/spend'
 import { branchNameFor, itemLabel, splitTitleAndBody } from '@shared/workspace-helpers'
 import { describeCondition } from '../lib/condition'
 import { modelLabel } from '../lib/runs'
+import { mockAppRun } from './mockAppRun'
 import { mockProposedIndex } from './mockData'
 import { MAX_QUESTION_ROUNDS, formatAnswers, parseQuestions, recommendedAnswers, resolveAnswers, stripQuestions, type AnsweredQuestion, type StepQuestion } from '@shared/questions'
 
@@ -715,44 +716,79 @@ export class MockRunEngine {
     }
   }
 
-  /** A device step: check it, ask first, get the pretend device ready, then each action the user switched on. */
+  /** A "Run the app" step: check it, ask first, then run each platform it has on, pretending (web, then Android, then iOS). */
   private async runDevice(live: LiveRun, step: Step, path: string, iteration: number | undefined, context: ExecContext): Promise<void> {
     const stepRun = this.begin(live, step, path, iteration, context, 'running')
-    const config = step.device
+    const app = appRunOf(step)
     try {
-      const problem = !config
+      const platforms = appPlatformsOf(app)
+      const unpicked = (['android', 'ios'] as const).find((platform) => app?.[platform] && !app[platform]?.target)
+      const problem = !app
         ? `Device step "${step.title}" has no settings.`
-        : !config.target
+        : unpicked
           ? `Choose an emulator or simulator for "${step.title}".`
-          : Object.values(deviceConfigIssues(config))[0]
-      if (!config || !config.target || problem) throw new RunAbort('failed', problem ?? 'The device step is not set up.')
-      stepRun.prompt = describeDeviceStep(config).join('\n')
+          : Object.values(appRunIssues(app))[0]
+      if (!app || problem) throw new RunAbort('failed', problem ?? 'The step is not set up.')
+      const several = platforms.length > 1
+      stepRun.prompt = describeAppRun(app).join('\n')
       if (!live.run.factory.trustCommands || step.gate === 'before') await this.awaitGate(live, stepRun, 'before', step)
       stepRun.deviceActions = []
       stepRun.screenshots = []
+      if (several) stepRun.devices = []
       const write = (text: string): void => {
         stepRun.output += text
         this.emit(live, { type: 'step.delta', path, text })
       }
-      const device: DeviceUse = { kind: config.target.kind, id: `${config.target.kind}:mock`, label: describeTarget(config.target), bootedByForgeloop: true, reused: false, bootMs: 6200 }
-      await this.pause(live, 500)
-      stepRun.device = device
-      this.emit(live, { type: 'device.ready', path, device })
-      write(`device: ${device.label} (started in 6.2s)\n`)
-      for (const action of deviceActionsOf(config)) {
-        this.assertActive(live)
-        if (action === 'test') write(`▶ ${describeDeviceTest(config) ?? 'tests'}\n`)
-        await this.pause(live, action === 'test' ? 600 : action === 'screenshot' && config.screenshotDelaySec ? 300 + config.screenshotDelaySec * 100 : 300)
-        if (action === 'test') write('> Task :app:connectedDebugAndroidTest\nStarting 4 tests on ' + device.label + '\nFinished 4 tests, 4 passed\n')
-        const ms = action === 'install' ? 3400 : action === 'test' ? 18200 : 900
-        const result = { action, ok: true, ms, ...(action === 'uninstall' ? { detail: 'It was not installed.' } : {}) }
-        stepRun.deviceActions = [...(stepRun.deviceActions ?? []), result]
-        this.emit(live, { type: 'device.action', path, ...result })
-        write(`✓ ${action} (${(ms / 1000).toFixed(1)}s)\n`)
-        if (action === 'screenshot') stepRun.screenshots = [...(stepRun.screenshots ?? []), { name: `${path.replace(/[^\w-]+/g, '_')}-1.png`, bytes: 48213 }]
-        if (action === 'test') {
-          write('exit code: 0\n')
-          stepRun.exitCode = 0
+      const record = (platform: 'web' | 'android' | 'ios', result: { action: NonNullable<StepRun['deviceActions']>[number]['action']; ok: boolean; ms: number; detail?: string }): void => {
+        const full = { ...result, ...(several ? { platform } : {}) }
+        stepRun.deviceActions = [...(stepRun.deviceActions ?? []), full]
+        this.emit(live, { type: 'device.action', path, ...full })
+        write(`${full.ok ? '✓' : '✗'} ${full.action} (${(full.ms / 1000).toFixed(1)}s)\n`)
+      }
+
+      if (app.web) {
+        const web = app.web
+        if (several) write('── Web ──\n')
+        await this.pause(live, 500)
+        record('web', { action: 'start-server', ok: true, ms: 400 })
+        await this.pause(live, 400)
+        record('web', { action: 'wait-ready', ok: true, ms: 2100 })
+        stepRun.web = { url: web.url, reused: false, keep: web.keep, readyMs: 2100 }
+        this.emit(live, { type: 'web.ready', path, web: stepRun.web })
+        write(`web: ${web.url} (started in 2.5s)\n`)
+        if (web.open) record('web', { action: 'open-browser', ok: true, ms: 120 })
+        if (web.screenshot) {
+          await this.pause(live, 300 + (web.screenshotDelaySec ?? 0) * 100)
+          record('web', { action: 'screenshot', ok: true, ms: 900 })
+          stepRun.screenshots = [...(stepRun.screenshots ?? []), { name: `${path.replace(/[^\w-]+/g, '_')}-${(stepRun.screenshots?.length ?? 0) + 1}.png`, bytes: 48213 }]
+        }
+        // A server left running stays up after the run, and the project's Run app button shows it.
+        if (web.keep === 'until-stopped' && live.run.factory.projectId) mockAppRun.leaveRunning(live.run.factory.projectId, web.url, live.run.id)
+      }
+
+      for (const platform of ['android', 'ios'] as const) {
+        const config = app[platform]
+        if (!config?.target) continue
+        const full = { ...config, platform }
+        if (several) write(`── ${platform === 'ios' ? 'iOS' : 'Android'} ──\n`)
+        const device: DeviceUse = { kind: config.target.kind, id: `${config.target.kind}:mock`, label: describeTarget(config.target), bootedByForgeloop: true, reused: false, bootMs: 6200 }
+        await this.pause(live, 500)
+        stepRun.device ??= device
+        if (several) stepRun.devices = [...(stepRun.devices ?? []), device]
+        this.emit(live, { type: 'device.ready', path, device })
+        write(`device: ${device.label} (started in 6.2s)\n`)
+        for (const action of deviceActionsOf(full)) {
+          this.assertActive(live)
+          if (action === 'test') write(`▶ ${describeDeviceTest(full) ?? 'tests'}\n`)
+          await this.pause(live, action === 'test' ? 600 : action === 'screenshot' && config.screenshotDelaySec ? 300 + config.screenshotDelaySec * 100 : 300)
+          if (action === 'test') write('> Task :app:connectedDebugAndroidTest\nStarting 4 tests on ' + device.label + '\nFinished 4 tests, 4 passed\n')
+          const ms = action === 'install' ? 3400 : action === 'test' ? 18200 : 900
+          record(platform, { action, ok: true, ms, ...(action === 'uninstall' ? { detail: 'It was not installed.' } : {}) })
+          if (action === 'screenshot') stepRun.screenshots = [...(stepRun.screenshots ?? []), { name: `${path.replace(/[^\w-]+/g, '_')}-${(stepRun.screenshots?.length ?? 0) + 1}.png`, bytes: 48213 }]
+          if (action === 'test') {
+            write('exit code: 0\n')
+            stepRun.exitCode = 0
+          }
         }
       }
       if (step.gate === 'after') await this.awaitGate(live, stepRun, 'after', step)
