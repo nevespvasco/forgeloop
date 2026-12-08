@@ -1,11 +1,9 @@
 import { mkdir, readdir, symlink, writeFile } from 'node:fs/promises'
-import { createServer, type Server } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { StepSchema } from '../src/shared/domain'
 import { resetDataDir } from '../src/core/store/fs-util'
-import { harness } from './service-harness'
+import { harness, startServer } from './service-harness'
 import { tempDir } from './helpers'
 
 /** Starting over (ADR-0062): the data folder is emptied, the app restarts, and nothing outside the folder is touched. */
@@ -29,9 +27,6 @@ describe('resetDataDir', () => {
     await expect(resetDataDir('relative/path')).rejects.toThrow(/Refusing/)
   })
 })
-
-const servers: Server[] = []
-afterEach(() => servers.splice(0).forEach((s) => s.closeAllConnections()))
 
 describe('app.resetAll', () => {
   it('erases what the app stored, restarts, and leaves the project folder alone', async () => {
@@ -59,23 +54,14 @@ describe('app.resetAll', () => {
     const h = await harness()
     let release: () => void = () => undefined
     const gate = new Promise<void>((r) => (release = r))
-    const server = createServer((req, res) => {
-      req.on('data', () => undefined)
-      req.on('end', () => {
-        void gate.then(() => {
-          res.writeHead(200)
-          res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'ok' } }] })}\n\ndata: [DONE]\n\n`)
-        })
+    // A model that does not answer until released, so the run stays active.
+    const model = await startServer((_req, res) => {
+      void gate.then(() => {
+        res.writeHead(200)
+        res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'ok' } }] })}\n\ndata: [DONE]\n\n`)
       })
     })
-    servers.push(server)
-    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-    await h.api.providers.save({
-      ...(await h.api.providers.list()).find((p) => p.id === 'ollama')!,
-      baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
-      enabled: true,
-      defaultModel: 'local'
-    })
+    await h.api.providers.save({ ...(await h.api.providers.list()).find((p) => p.id === 'ollama')!, baseUrl: `${model.url}/v1`, enabled: true, defaultModel: 'local' })
     const project = await h.api.projects.createFromFolder('/work/shop')
     const base = await h.api.factories.createFromTemplate('pr-description', undefined, project.id)
     const factory = await h.api.factories.save({ ...base, providerId: 'ollama', steps: [StepSchema.parse({ id: 'a', title: 'a', kind: 'custom', prompt: 'a' })] })
