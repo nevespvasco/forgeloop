@@ -24,6 +24,7 @@ import { navigate, type ProjectTab } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
 import { deleteProject, newFactoryFromTemplateInProject, newFactoryInProject } from './projectActions'
+import { RunAppButton } from './RunAppButton'
 import '@/features/factories/factories.css'
 import './projects.css'
 
@@ -146,6 +147,7 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
             {dirty ? 'Unsaved changes' : null}
           </span>
           <span className="spacer" />
+          <RunAppButton project={project} />
           <Button size="sm" icon="plus" onClick={() => void newFactoryInProject(project)}>New factory here</Button>
           <Button size="sm" variant="ghost" disabled={!dirty || saving} onClick={() => setDraft(project)}>Revert</Button>
           <Button size="sm" variant="primary" disabled={!dirty} loading={saving} onClick={() => void save()}>Save project</Button>

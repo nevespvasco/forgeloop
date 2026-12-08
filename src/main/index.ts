@@ -3,10 +3,12 @@ import { join } from 'node:path'
 import { BrowserWindow, Menu, app, dialog, ipcMain, safeStorage, session, shell, type WebContents } from 'electron'
 import { IPC } from '@shared/api'
 import type { RunEvent } from '@shared/domain'
+import { isLoopbackHttpUrl } from '@shared/domain-helpers'
 import { createAppServices, type AppServices, type Host } from '@core/app-services'
 import { errorMessage } from '@core/errors'
 import { createEventCoalescer } from '@core/engine/event-coalescer'
 import type { Cipher } from '@core/store/secrets'
+import { capturePage } from './capture-page'
 import { buildMenu } from './menu'
 import { createHostUpdater } from './updater'
 import { loadWindowState, trackWindowState } from './window-state'
@@ -79,6 +81,15 @@ function createHost(): Host {
     publishUpdateStatus(status) {
       for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(IPC.update, status)
     },
+    publishAppRunStatus(status) {
+      for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(IPC.appRun, status)
+    },
+    // Only an address on this computer (the dev server of a "Run the app" step or of a project); anything else is refused here too.
+    async openExternal(url) {
+      if (!isLoopbackHttpUrl(url)) throw new Error('Only a page on this computer can be opened from here.')
+      await shell.openExternal(url)
+    },
+    capturePage,
     async chooseSavePath(defaultName) {
       const win = focusedWindow()
       const options = { defaultPath: join(app.getPath('documents'), defaultName), filters: [{ name: 'JSON', extensions: ['json'] }] }

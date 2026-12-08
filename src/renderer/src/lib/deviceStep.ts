@@ -1,4 +1,5 @@
-import type { DeviceInfo, DeviceStepConfig, DeviceTarget, MobileTarget } from '@shared/domain'
+import type { AppPlatform, AppRunConfig, DeviceInfo, DeviceStepConfig, DeviceTarget, MobileTarget, Step } from '@shared/domain'
+import { newWebConfig } from './steps'
 
 /** `iOS-18-2`, `18.2` and `iOS 18.2` all name the same runtime (the driver reads them the same way). */
 export const normalizeIosRuntime = (value: string): string => `iOS-${value.replace(/^iOS[-\s]?/i, '').replace(/\./g, '-')}`
@@ -78,4 +79,18 @@ export function targetForChoice(value: string, devices: readonly DeviceInfo[], p
   }
   const device = devices.find((d) => d.id === value)
   return device ? targetForDevice(device, previous?.kind === 'browser' ? undefined : previous) : undefined
+}
+
+/** The step with its "Run the app" settings replaced. An older step's `device` is folded into `app`, so there is one place to read. */
+export function withApp(step: Step, app: AppRunConfig): Step {
+  const { device: _device, ...rest } = step
+  return { ...rest, app }
+}
+
+/** The settings with one platform switched on (with its starting point) or off. */
+export function withPlatformOn(app: AppRunConfig, platform: AppPlatform, on: boolean): AppRunConfig {
+  const { [platform]: _removed, ...rest } = app
+  if (!on) return rest
+  if (app[platform]) return app
+  return platform === 'web' ? { ...rest, web: newWebConfig() } : { ...rest, [platform]: { platform, screenshot: false } }
 }

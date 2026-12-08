@@ -389,6 +389,42 @@ try {
   await api('factories.delete', missingAvd.id)
   log('device step fails clearly without a device, and the screenshot bridge refuses paths')
 
+  // 6c4. Run the app (ADR-0065): a web step starts the project's own dev server as an argument vector, waits until it answers on
+  // loopback, records the address and leaves it running until the user stops it; the on-demand action refuses what has no server.
+  const serverDir = await mkdtemp(join(tmpdir(), 'forgeloop-e2e-app-'))
+  const serverScript = join(serverDir, 'serve.mjs')
+  await writeFile(serverScript, "import { createServer } from 'node:http'\ncreateServer((q, r) => r.end('e2e app')).listen(Number(process.argv[2]), '127.0.0.1')\n")
+  const appPort = await new Promise((resolve) => {
+    const probe = createServer().listen(0, '127.0.0.1', () => {
+      const port = probe.address().port
+      probe.close(() => resolve(port))
+    })
+  })
+  const appUrl = `http://127.0.0.1:${appPort}/`
+  const webFactory = await saveFactory(
+    'E2E run the app',
+    [{ ...llm('w', ''), title: 'Run the app', kind: 'device', app: { web: { command: `"${process.execPath}" "${serverScript}" ${appPort}`, url: appUrl, readyTimeoutSec: 30, keep: 'until-stopped', open: false, screenshot: false } } }],
+    { trustCommands: true }
+  )
+  const { runId: webRun } = await api('runs.start', { factoryId: webFactory.id, input: 'x' })
+  const webDone = await finish(webRun)
+  const webStep = webDone.stepRuns[0]
+  if (webDone.status !== 'succeeded' || webStep?.web?.url !== appUrl) throw new Error(`web step: ${webDone.status} ${webDone.error} ${JSON.stringify(webStep)}`)
+  const webEvents = await api('runs.events', webRun)
+  if (!webEvents.some((e) => e.type === 'device.action' && e.action === 'wait-ready' && e.ok)) throw new Error('no wait-ready action')
+  if (!webEvents.some((e) => e.type === 'web.ready' && e.web.url === appUrl)) throw new Error('no web.ready event')
+  const answering = await fetch(appUrl).then((r) => r.text(), () => '')
+  if (answering !== 'e2e app') throw new Error('the dev server did not stay up after the run')
+  const appStatus = (await api('appRun.status')).find((s) => s.projectId === mainProject.id && s.platform === 'web')
+  if (appStatus?.state !== 'ready' || appStatus.url !== appUrl) throw new Error(`appRun.status: ${JSON.stringify(appStatus)}`)
+  await api('appRun.stop', mainProject.id)
+  await waitFor('the dev server to stop', async () => !(await fetch(appUrl).then(() => true, () => false)))
+  const nothingToOpen = await api('appRun.open', mainProject.id).then(() => 'opened', (e) => String(e))
+  if (nothingToOpen === 'opened') throw new Error('appRun.open opened a server that is not running')
+  await api('factories.delete', webFactory.id)
+  await rm(serverDir, { recursive: true, force: true })
+  log('run the app: web step starts the dev server, records its address, leaves it up until stopped')
+
   // 6d. A trusted factory runs the command unattended; a failing command fails the run, and resume reuses finished steps.
   const flaky = await saveFactory(
     'E2E resume',

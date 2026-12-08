@@ -15,6 +15,7 @@ import {
   isFactoryNameTaken,
   uniqueFactoryName,
   type AppInfo,
+  type AppRunStatus,
   CustomTemplatePatchSchema,
   type Factory,
   type Project,
@@ -33,6 +34,9 @@ import { runDoctor } from './doctor'
 import { createCiService, type CiService } from './integrations/ci-service'
 import { createIntegrationService, normalizeIntegrationSettings } from './integrations/service'
 import { RunManager } from './engine/run-manager'
+import { AppRunManager } from './app-run/manager'
+import { suggestAppRun } from './app-run/detect'
+import { requireLoopbackUrl } from './app-run/web'
 import { createAndroidDriver } from './devices/android'
 import { createBrowserDriver } from './devices/browser'
 import { createIosDriver } from './devices/ios'
@@ -102,12 +106,18 @@ export interface Host {
   updater?: HostUpdater
   /** Push the app's update status to the UI. */
   publishUpdateStatus?(status: UpdateStatus): void
+  /** Push a change in what a project's app is doing (ADR-0065). */
+  publishAppRunStatus?(status: AppRunStatus): void
+  /** Open an `http://localhost` address in the user's browser. The host checks the address again. Without it a web step reports that it cannot. */
+  openExternal?(url: string): Promise<void>
+  /** A PNG of the page at a local address, taken in a window with no access to anything else. Without it the screenshot action reports that it cannot. */
+  capturePage?(url: string, delayMs: number, signal: AbortSignal): Promise<Buffer | undefined>
   /** Start the app again, once the reply to the caller has been sent. Used after "Erase everything" (ADR-0062). */
   restart?(): void
 }
 
 /** The service layer behind `window.factory`. Pure Node; fully testable without Electron. */
-export type AppServices = Omit<FactoryApi, 'onRunEvent' | 'onMenuCommand' | 'onUpdateStatus'> & {
+export type AppServices = Omit<FactoryApi, 'onRunEvent' | 'onMenuCommand' | 'onUpdateStatus' | 'onAppRunStatus'> & {
   /** Run once at startup. */
   init(): Promise<void>
   shutdown(): void
@@ -223,9 +233,23 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     ...Object.fromEntries((options.deviceDrivers ?? []).map((driver) => [driver.kind, driver]))
   })
 
+  const appRuns = new AppRunManager({ devices, publish: (status) => host.publishAppRunStatus?.(status) })
+
   const killSwitch = new KillSwitch()
   const manager = new RunManager({
     runs,
+    appRuns,
+    ...(host.openExternal || host.capturePage
+      ? {
+          webBrowser: {
+            open: async (url: string) => {
+              if (!host.openExternal) throw new AppError('This build cannot open the browser.', 'config')
+              await host.openExternal(requireLoopbackUrl(url))
+            },
+            capture: async (url: string, delayMs: number, signal: AbortSignal) => host.capturePage?.(requireLoopbackUrl(url), delayMs, signal)
+          }
+        }
+      : {}),
     ...(host.forgeloopMcp ? { forgeloopMcp: host.forgeloopMcp } : {}),
     getFactory: async (id) => { const f = await getFactory(id); return f ? withModels(f) : null },
     resolveProvider: (selector, factory) => registry.resolve(selector, factory),
@@ -461,6 +485,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       updates.stop()
       manager.cancelAll()
       void acpEndpoint?.close()
+      void appRuns.stopAll() // the dev servers it started end with it; the stop signal goes out before this returns
       void devices.releaseAll() // best effort: devices Forgeloop booted should not outlive the app
     },
 
@@ -478,6 +503,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         updates.stop()
         await acpEndpoint?.close()
         acpEndpoint = undefined
+        await appRuns.stopAll()
         await devices.releaseAll()
         await resetDataDir(host.dataDir)
         host.restart?.()
@@ -495,6 +521,28 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
           devices: async () => deviceChecks()
         })
       }
+    },
+
+    appRun: {
+      status: async () => appRuns.status(),
+      async suggest(projectId) {
+        return suggestAppRun((await requireProject(projectId)).path)
+      },
+      async start(projectId) {
+        const project = await requireProject(projectId)
+        if (project.archivedAt) throw new AppError('This project is archived. Restore it to run its app.', 'invalid')
+        if (!project.runApp) throw new AppError('Choose where to run the app first (web, Android or iOS).', 'config')
+        return appRuns.start(project.id, project.path, project.runApp)
+      },
+      stop: (projectId) => appRuns.stop(projectId),
+      async open(projectId) {
+        // The address is the one the running server answers on: nothing the caller sends can reach the browser.
+        const url = appRuns.runningUrl(projectId)
+        if (!url) throw new AppError('The web app is not running.', 'invalid')
+        if (!host.openExternal) throw new AppError('This build cannot open the browser.', 'config')
+        await host.openExternal(requireLoopbackUrl(url))
+      },
+      output: async (projectId) => appRuns.output(projectId)
     },
 
     devices: {
@@ -615,6 +663,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         const inside = (await factories.list()).filter((f) => f.projectId === id)
         for (const factory of inside) await removeFactory(factory.id, mode)
         await archiveOrDeleteRuns((await runs.list()).filter((r) => r.projectId === id).map((r) => r.id), mode)
+        await appRuns.forget(id)
         await projects.delete(id)
       },
       async archive(id, archived) {
@@ -623,6 +672,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         for (const factory of await factories.list()) {
           if (factory.projectId === id) await setFactoryArchived(factory, archived)
         }
+        if (archived) await appRuns.stop(id)
         const next = { ...project, updatedAt: Date.now() }
         if (archived) next.archivedAt = Date.now()
         else delete next.archivedAt

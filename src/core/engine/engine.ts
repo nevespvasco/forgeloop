@@ -6,6 +6,8 @@ import {
   type ApprovalCommand,
   type AgentPlanEntry,
   type AgentToolCall,
+  type AppPlatform,
+  type AppRunConfig,
   type StagedFile,
   type AutonomyPolicy,
   type CommandAccess,
@@ -29,10 +31,13 @@ import {
   type Step,
   type StepRun,
   type Usage,
+  type WebActionName,
+  type WebRunConfig,
+  type WebUse,
   type WorkOrigin
 } from '@shared/domain'
 import type { ApprovalDecision } from '@shared/api'
-import { deviceStepNeedsProject, describeDeviceStep, describeTarget, isBuiltInTier } from '@shared/domain-helpers'
+import { appPlatformsOf, appRunOf, deviceStepNeedsProject, describeAppRun, describeTarget, isBuiltInTier } from '@shared/domain-helpers'
 import { conditionRegexProblem } from '@shared/condition-helpers'
 import { runLimitExceeded } from '@shared/spend'
 import { renderTemplate } from '@shared/template'
@@ -40,6 +45,8 @@ import { MAX_QUESTION_ROUNDS, QUESTIONS_RULE, formatAnswers, parseQuestions, rec
 import { splitTitleAndBody } from '@shared/workspace-helpers'
 import type { ResolvedSkill, SkillSource } from '@shared/skills'
 import { AppError, errorMessage, isAbort } from '../errors'
+import { checkAppRunStep } from '../app-run/check'
+import { WebStartError, type WebHandle } from '../app-run/types'
 import { checkDeviceStep, resolveDevicePaths, runDeviceActions } from '../devices/device-step'
 import type { DeviceHandle } from '../devices/types'
 import type { CommandRequest, CommandResult } from '../exec'
@@ -99,7 +106,8 @@ export type EngineEvent =
   | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean; command?: ApprovalCommand }
   | { type: 'questions.answered'; path: string; round: number; auto: boolean; answers: AnsweredQuestion[] }
   | { type: 'device.ready'; path: string; device: DeviceUse }
-  | { type: 'device.action'; path: string; action: DeviceActionName; ok: boolean; ms: number; detail?: string }
+  | { type: 'device.action'; path: string; action: DeviceActionName | WebActionName; platform?: AppPlatform; ok: boolean; ms: number; detail?: string }
+  | { type: 'web.ready'; path: string; web: WebUse }
   | { type: 'artifact.applied'; file: string; bytes: number }
   | { type: 'memory.saved'; entryId: string; path: string }
   | { type: 'skill.used'; path: string; name: string; source: SkillSource; sha256: string; files: number; truncated: boolean; trusted: boolean }
@@ -148,6 +156,15 @@ export interface EngineHost {
    * a step that has a target then fails with a clear message. Called only after the step's approval.
    */
   devices?: { acquire(target: DeviceTarget, signal: AbortSignal): Promise<DeviceHandle> }
+  /**
+   * The web part of a "Run the app" step (ADR-0065): starts the project's dev server (or finds it), opens the address in the
+   * user's browser and takes a screenshot of the page. Optional: a step that has a web part then fails with a clear message.
+   */
+  web?: {
+    start(input: { key: string; cwd: string; config: WebRunConfig; signal: AbortSignal }): Promise<WebHandle>
+    open?(url: string): Promise<void>
+    capture?(url: string, delayMs: number, signal: AbortSignal): Promise<Buffer | undefined>
+  }
   /** Keeps a screenshot a Device step took with the run (ADR-0036). Optional; without it the screenshot action reports that it cannot. */
   screenshots?: { save(runId: string, name: string, png: Buffer): Promise<void>; read?(runId: string, name: string): Promise<Buffer | null> }
   /** Forgeloop's own MCP tools for ACP agents (ADR-0056). Optional: without it agents get none. */
@@ -569,13 +586,17 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       if (isPr && !host.pullRequests) throw new Stop('failed', 'This build cannot open pull requests.')
       if (isDevice) {
         // Half-filled steps fail now, before any approval is asked and before anything boots.
-        const problem = checkDeviceStep(step.title, step.device)
+        const app = appRunOf(step)
+        const problem = checkAppRunStep(step.title, app)
         if (problem) throw new Stop('failed', problem)
-        if (!host.devices) throw new Stop('failed', 'This build cannot run steps on an emulator or simulator.')
-        if (step.device && deviceStepNeedsProject(step.device) && !factory.context.projectPath) {
-          throw new Stop('failed', 'This device step installs an app or runs tests, so it needs a project folder. Choose one in Setup → Project.')
+        const platforms = appPlatformsOf(app)
+        if ((platforms.includes('android') || platforms.includes('ios')) && !host.devices) throw new Stop('failed', 'This build cannot run steps on an emulator or simulator.')
+        if (app?.web && !host.web) throw new Stop('failed', 'This build cannot start a web app.')
+        const needsFolder = Boolean(app?.web) || (['android', 'ios'] as const).some((platform) => app?.[platform] && deviceStepNeedsProject({ ...(app[platform] as DeviceStepConfig), platform }))
+        if (needsFolder && !factory.context.projectPath) {
+          throw new Stop('failed', app?.web ? 'This step starts the web app from the project folder. Choose one in Setup → Project.' : 'This device step installs an app or runs tests, so it needs a project folder. Choose one in Setup → Project.')
         }
-        stepRun.prompt = describeDeviceStep(step.device as DeviceStepConfig).join('\n')
+        stepRun.prompt = describeAppRun(app as AppRunConfig).join('\n')
       }
 
       /** Render prompt + system for the current attempt (files/memory/diff are computed lazily and cached). */
@@ -1172,17 +1193,22 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   }
 
   /**
-   * A device step: prepare the emulator or simulator, then run the actions the user switched on (ADR-0036). Like a command it
-   * runs only after the approval; the project files it needs are found before the device boots.
+   * A "Run the app" step (a device step, ADR-0036 and ADR-0065): for each platform it has on (web, then Android, then iOS)
+   * it gets the app running and does what the user switched on. Like a command it runs only after the approval; the project
+   * files it needs are found before anything starts. One platform failing does not stop the others: the step fails at the
+   * end with every reason.
    */
   const produceDevice = async (step: Step, stepRun: StepRun, ctx: Ctx): Promise<void> => {
-    const config = step.device as DeviceStepConfig
-    const target = config.target as MobileTarget
+    const app = appRunOf(step) as AppRunConfig
+    const platforms = appPlatformsOf(app)
+    // A step with one platform reports exactly what it always did; with several, each action says which platform it ran on.
+    const several = platforms.length > 1
     const timeoutSec = step.timeoutSec ?? DEFAULT_DEVICE_TEST_TIMEOUT_SEC
     stepRun.output = ''
     stepRun.exitCode = undefined
     stepRun.deviceActions = []
     stepRun.screenshots = []
+    if (several) stepRun.devices = []
 
     let deltas: Promise<void> = Promise.resolve()
     const write = (text: string) => {
@@ -1190,67 +1216,156 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       deltas = deltas.then(() => emit({ type: 'step.delta', path: stepRun.path, text }))
       deltas.catch(() => undefined) // surfaced when awaited below
     }
-
-    let paths
-    try {
-      paths = await resolveDevicePaths(config, factory.context.projectPath)
-    } catch (error) {
-      throw new Stop('failed', errorMessage(error))
+    const saveShot = async (png: Buffer) => {
+      if (!host.screenshots) return undefined
+      const taken = (stepRun.screenshots ?? []).length + 1
+      const name = `${stepRun.path.replace(/[^\w-]+/g, '_').replace(/^_+/, '') || 'step'}-${taken}.png`
+      await host.screenshots.save(run.id, name, png)
+      const ref = { name, bytes: png.length }
+      stepRun.screenshots = [...(stepRun.screenshots ?? []), ref]
+      return ref
+    }
+    const record = async (platform: AppPlatform, result: { action: DeviceActionName | WebActionName; ok: boolean; ms: number; detail?: string }) => {
+      const full = { ...result, ...(several ? { platform } : {}) }
+      stepRun.deviceActions = [...(stepRun.deviceActions ?? []), full]
+      await emit({ type: 'device.action', path: stepRun.path, ...full })
+    }
+    const failures: string[] = []
+    const heading = (title: string) => {
+      if (several) write(`── ${title} ──\n`)
     }
 
-    let device: DeviceHandle
-    try {
-      device = await (host.devices as NonNullable<EngineHost['devices']>).acquire(target, ctx.signal)
-    } catch (error) {
-      if (ctx.signal.aborted || isAbort(error)) throw cancelStop(ctx)
-      throw new Stop('failed', `Could not prepare ${describeTarget(target)}: ${errorMessage(error)}`)
+    // Web: the dev server, then the address in the browser, then a picture of the page.
+    const runWeb = async (config: WebRunConfig): Promise<void> => {
+      heading('Web')
+      const web = host.web as NonNullable<EngineHost['web']>
+      const cwd = factory.context.projectPath as string
+      // Nobody is there to stop a server a scheduled or CI run started, so it goes with the run.
+      const keep = !attended && config.keep === 'until-stopped' ? 'run' : config.keep
+      const line = async (action: DeviceActionName | WebActionName, label: string, ok: boolean, ms: number, detail?: string) => {
+        const first = detail?.split('\n')[0]
+        write(`${ok ? '✓' : '✗'} ${label} (${(ms / 1000).toFixed(1)}s)${first ? ` — ${first}` : ''}\n`)
+        const rest = ok ? [] : (detail ?? '').split('\n').slice(1).filter(Boolean)
+        if (rest.length > 0) write(rest.map((text) => `    ${text}\n`).join(''))
+        await record('web', { action, ok, ms, ...(detail ? { detail } : {}) })
+      }
+      let handle: WebHandle
+      try {
+        handle = await web.start({ key: factory.projectId ?? cwd, cwd, config: { ...config, keep }, signal: ctx.signal })
+      } catch (error) {
+        if (ctx.signal.aborted || isAbort(error)) throw cancelStop(ctx)
+        const message = errorMessage(error)
+        await line(error instanceof WebStartError ? error.phase : 'start-server', error instanceof WebStartError && error.phase === 'wait-ready' ? 'Wait for the server' : 'Start the server', false, 0, message)
+        failures.push(`Web: ${message.split('\n')[0]}`)
+        return
+      }
+      try {
+        const info: WebUse = { url: handle.url, reused: handle.reused, keep: handle.keep, readyMs: handle.readyMs }
+        stepRun.web = info
+        await emit({ type: 'web.ready', path: stepRun.path, web: info })
+        write(`web: ${handle.url} (${handle.reused ? 'already running' : `started in ${((handle.startMs + handle.readyMs) / 1000).toFixed(1)}s`}${handle.keep === 'until-stopped' ? ', stays up until you stop it' : ''})\n`)
+        await line('start-server', 'Start the server', true, handle.startMs, handle.reused ? 'It was already running.' : undefined)
+        await line('wait-ready', 'Wait for the server', true, handle.readyMs)
+        if (config.open) {
+          if (!attended || !web.open) await line('open-browser', 'Open in the browser', true, 0, 'Skipped: nobody is watching this run.')
+          else {
+            const started = Date.now()
+            try {
+              await web.open(handle.url)
+              await line('open-browser', 'Open in the browser', true, Date.now() - started)
+            } catch (error) {
+              // Not being able to open a window does not make the app any less up.
+              await line('open-browser', 'Open in the browser', false, Date.now() - started, errorMessage(error))
+            }
+          }
+        }
+        if (config.screenshot) {
+          const started = Date.now()
+          try {
+            if (!web.capture) throw new Error('This build cannot take a screenshot of a page.')
+            const png = await web.capture(handle.url, (config.screenshotDelaySec ?? 0) * 1000, ctx.signal)
+            if (ctx.signal.aborted) throw cancelStop(ctx)
+            const saved = png ? await saveShot(png) : undefined
+            if (!saved) throw new Error(png ? 'This build cannot keep screenshots.' : 'This build cannot take a screenshot of a page.')
+            await line('screenshot', 'Screenshot', true, Date.now() - started, `Saved ${saved.name}`)
+          } catch (error) {
+            if (ctx.signal.aborted || isAbort(error)) throw cancelStop(ctx)
+            await line('screenshot', 'Screenshot', false, Date.now() - started, errorMessage(error))
+            failures.push(`Web: screenshot failed: ${errorMessage(error).split('\n')[0]}`)
+          }
+        }
+      } finally {
+        await handle.release().catch(() => undefined)
+      }
     }
-    stepRun.device = device.device
-    await emit({ type: 'device.ready', path: stepRun.path, device: device.device })
-    write(`device: ${device.device.label} (${device.device.reused ? 'already prepared by an earlier step' : device.device.bootedByForgeloop ? `started in ${(device.device.bootMs / 1000).toFixed(1)}s` : 'was already running'})\n`)
 
-    const cwd = factory.context.projectPath
-    let outcome
-    try {
-      outcome = await runDeviceActions({
-        config,
-        device,
-        paths,
-        signal: ctx.signal,
-        allowFailure: step.allowFailure === true,
-        testTimeoutSec: timeoutSec,
-        runTests: (display, argv, onData) =>
-          host.runCommand(display, { cwd: cwd as string, timeoutMs: timeoutSec * 1000, signal: ctx.signal, onData, argv, extraEnv: device.env, extraPath: device.pathDirs }),
-        saveScreenshot: async (png) => {
-          if (!host.screenshots) return undefined
-          const taken = (stepRun.screenshots ?? []).length + 1
-          const name = `${stepRun.path.replace(/[^\w-]+/g, '_').replace(/^_+/, '') || 'step'}-${taken}.png`
-          await host.screenshots.save(run.id, name, png)
-          const ref = { name, bytes: png.length }
-          stepRun.screenshots = [...(stepRun.screenshots ?? []), ref]
-          return ref
-        },
-        record: async (result) => {
-          stepRun.deviceActions = [...(stepRun.deviceActions ?? []), result]
-          await emit({ type: 'device.action', path: stepRun.path, ...result })
-        },
-        write
-      })
-    } catch (error) {
-      if (ctx.signal.aborted || isAbort(error)) throw cancelStop(ctx)
-      throw new Stop('failed', errorMessage(error))
-    } finally {
-      await device.release().catch(() => undefined)
+    // Android and iOS: the emulator or simulator, then the actions switched on (ADR-0036).
+    const runMobile = async (platform: 'android' | 'ios', mobileConfig: DeviceStepConfig): Promise<void> => {
+      const config: DeviceStepConfig = { ...mobileConfig, platform }
+      const target = config.target as MobileTarget
+      heading(platform === 'ios' ? 'iOS' : 'Android')
+      let paths
+      try {
+        paths = await resolveDevicePaths(config, factory.context.projectPath)
+      } catch (error) {
+        if (several) return void failures.push(errorMessage(error))
+        throw new Stop('failed', errorMessage(error))
+      }
+
+      let device: DeviceHandle
+      try {
+        device = await (host.devices as NonNullable<EngineHost['devices']>).acquire(target, ctx.signal)
+      } catch (error) {
+        if (ctx.signal.aborted || isAbort(error)) throw cancelStop(ctx)
+        const message = `Could not prepare ${describeTarget(target)}: ${errorMessage(error)}`
+        if (several) return void failures.push(message)
+        throw new Stop('failed', message)
+      }
+      stepRun.device ??= device.device
+      if (several) stepRun.devices = [...(stepRun.devices ?? []), device.device]
+      await emit({ type: 'device.ready', path: stepRun.path, device: device.device })
+      write(`device: ${device.device.label} (${device.device.reused ? 'already prepared by an earlier step' : device.device.bootedByForgeloop ? `started in ${(device.device.bootMs / 1000).toFixed(1)}s` : 'was already running'})\n`)
+
+      const cwd = factory.context.projectPath
+      let outcome
+      try {
+        outcome = await runDeviceActions({
+          config,
+          device,
+          paths,
+          signal: ctx.signal,
+          allowFailure: step.allowFailure === true,
+          testTimeoutSec: timeoutSec,
+          runTests: (display, argv, onData) =>
+            host.runCommand(display, { cwd: cwd as string, timeoutMs: timeoutSec * 1000, signal: ctx.signal, onData, argv, extraEnv: device.env, extraPath: device.pathDirs }),
+          saveScreenshot: saveShot,
+          record: (result) => record(platform, result),
+          write
+        })
+      } catch (error) {
+        if (ctx.signal.aborted || isAbort(error)) throw cancelStop(ctx)
+        if (several) return void failures.push(errorMessage(error))
+        throw new Stop('failed', errorMessage(error))
+      } finally {
+        await device.release().catch(() => undefined)
+      }
+      await deltas
+      if (ctx.signal.aborted) throw cancelStop(ctx)
+
+      if (outcome.exitCode !== undefined) {
+        stepRun.exitCode = outcome.exitCode
+        write(`exit code: ${outcome.exitCode ?? 'none (terminated)'}\n`)
+        await deltas
+      }
+      if (outcome.failure) failures.push(outcome.failure)
     }
+
+    if (app.web) await runWeb(app.web)
+    if (app.android) await runMobile('android', app.android)
+    if (app.ios) await runMobile('ios', app.ios)
     await deltas
     if (ctx.signal.aborted) throw cancelStop(ctx)
-
-    if (outcome.exitCode !== undefined) {
-      stepRun.exitCode = outcome.exitCode
-      write(`exit code: ${outcome.exitCode ?? 'none (terminated)'}\n`)
-      await deltas
-    }
-    if (outcome.failure) throw new Stop('failed', outcome.failure)
+    if (failures.length > 0) throw new Stop('failed', failures.join('\n'))
   }
 
   /** A loop: its body, in order, up to `maxIterations` times or until `stopWhen` appears. */

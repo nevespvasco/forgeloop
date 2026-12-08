@@ -27,7 +27,7 @@ describe('lostByKindChange', () => {
 
   it('lists the device setup a device step would lose', () => {
     const device = { ...createStep('device'), device: { platform: 'ios' as const, screenshot: true } }
-    expect(lostByKindChange(device, 'plan')).toEqual(['its device setup'])
+    expect(lostByKindChange(device, 'plan')).toEqual(['its run settings'])
   })
 
   it('lists the pull request settings', () => {

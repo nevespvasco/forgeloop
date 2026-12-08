@@ -1,4 +1,4 @@
-import type { DeviceActionName, RunEvent, StepRun } from '@shared/domain'
+import type { DeviceActionName, RunEvent, StepRun, WebActionName } from '@shared/domain'
 import { explainModelSource } from '@shared/model-strategy'
 import { formatBytes, formatCost, formatUsage } from '../../lib/format'
 import { currentLevels } from '../../lib/levels'
@@ -10,7 +10,10 @@ function commandLine(command: { tool: string; text: string }): string {
   return command.tool === 'Bash' ? `$ ${short}` : `${command.tool}: ${short}`
 }
 
-const ACTION_NAMES: Record<DeviceActionName, string> = {
+const ACTION_NAMES: Record<DeviceActionName | WebActionName, string> = {
+  'start-server': 'Start the server',
+  'wait-ready': 'Wait for the server',
+  'open-browser': 'Open in the browser',
   uninstall: 'Uninstall',
   install: 'Install',
   'clear-data': 'Clear data',
@@ -34,6 +37,7 @@ const EVENT_LABELS: Partial<Record<RunEvent['type'], string>> = {
   'device.ready': 'Device ready',
   'device.action': 'Device action',
   'device.released': 'Device released',
+  'web.ready': 'Web app ready',
   'artifact.applied': 'File applied',
   'git.committed': 'Committed',
   'git.pushed': 'Pushed',
@@ -84,6 +88,8 @@ export function describeEvent(event: RunEvent): string {
       return `${event.device.label}${event.device.reused ? ' · already ready' : event.device.bootedByForgeloop ? ` · booted in ${Math.round(event.device.bootMs / 1000)}s` : ''} · ${event.path}`
     case 'device.action':
       return `${ACTION_NAMES[event.action]} · ${event.ok ? 'ok' : 'failed'} · ${(event.ms / 1000).toFixed(1)}s${event.detail ? ` · ${event.detail.split('\n')[0]}` : ''} · ${event.path}`
+    case 'web.ready':
+      return `${event.web.url} · ${event.web.reused ? 'already running' : `answered after ${(event.web.readyMs / 1000).toFixed(1)}s`} · ${event.path}`
     case 'device.released':
       return `${event.label}${event.shutDown ? ' · shut down' : ' · left running'}`
     case 'artifact.applied':
@@ -144,6 +150,7 @@ export function eventTone(event: RunEvent): 'neutral' | 'info' | 'success' | 'wa
     case 'device.released':
       return 'neutral'
     case 'device.ready':
+    case 'web.ready':
       return 'info'
     case 'device.action':
       return event.ok ? 'success' : 'warning'

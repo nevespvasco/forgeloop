@@ -2,31 +2,10 @@
  * The commands an autonomy policy runs before it approves something by itself (ADR-0052). Each is split into a program
  * and its arguments and started without a shell, so nothing in the text can become shell syntax.
  */
+import { splitCommandLine } from '@shared/domain-helpers'
 import { runCommand } from '../exec'
 
-/** Splits `npm run test -- --silent` into words. Single and double quotes group words; there is no escaping and no expansion. */
-export function splitCommandLine(line: string): string[] | null {
-  const words: string[] = []
-  let current = ''
-  let quote: '"' | "'" | undefined
-  let started = false
-  for (const ch of line.trim()) {
-    if (quote) {
-      if (ch === quote) quote = undefined
-      else current += ch
-    } else if (ch === '"' || ch === "'") {
-      quote = ch
-      started = true
-    } else if (/\s/.test(ch)) {
-      if (started || current) words.push(current)
-      current = ''
-      started = false
-    } else current += ch
-  }
-  if (quote) return null // an unclosed quote is a mistake, not something to guess at
-  if (started || current) words.push(current)
-  return words.length > 0 ? words : null
-}
+export { splitCommandLine }
 
 export interface ChecksOptions {
   cwd: string | undefined

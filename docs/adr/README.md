@@ -72,3 +72,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0062](0062-start-over-erases-the-data-folder-and-restarts.md) | Start over erases the data folder and restarts the app; refused during a run | Accepted |
 | [0063](0063-recommendations-spread-across-providers.md) | Recommended models are chosen together and spread across providers that fit equally | Accepted |
 | [0064](0064-suggested-first-and-conditional-questions.md) | The suggested answer comes first, and questions can depend on earlier answers | Accepted |
+| [0065](0065-running-the-app-web-several-platforms-on-demand.md) | Running the app: a web platform, several platforms per step, and a Run app button | Accepted |

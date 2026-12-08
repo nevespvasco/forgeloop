@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC, type FactoryApi, type MenuCommand } from '@shared/api'
-import type { RunEvent, UpdateStatus } from '@shared/domain'
+import type { AppRunStatus, RunEvent, UpdateStatus } from '@shared/domain'
 
 type Envelope = { ok: true; value: unknown } | { ok: false; message: string }
 
@@ -21,6 +21,14 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 const api: FactoryApi = {
   app: { info: () => call('app.info'), doctor: () => call('app.doctor'), resetAll: () => call('app.resetAll') },
   devices: { list: () => call('devices.list') },
+  appRun: {
+    status: () => call('appRun.status'),
+    suggest: (projectId) => call('appRun.suggest', projectId),
+    start: (projectId) => call('appRun.start', projectId),
+    stop: (projectId) => call('appRun.stop', projectId),
+    open: (projectId) => call('appRun.open', projectId),
+    output: (projectId) => call('appRun.output', projectId)
+  },
   factories: {
     list: () => call('factories.list'),
     get: (id) => call('factories.get', id),
@@ -157,7 +165,8 @@ const api: FactoryApi = {
   },
   onRunEvent: (listener) => subscribe<RunEvent>(IPC.runEvent, listener),
   onMenuCommand: (listener) => subscribe<MenuCommand>(IPC.menu, listener),
-  onUpdateStatus: (listener) => subscribe<UpdateStatus>(IPC.update, listener)
+  onUpdateStatus: (listener) => subscribe<UpdateStatus>(IPC.update, listener),
+  onAppRunStatus: (listener) => subscribe<AppRunStatus>(IPC.appRun, listener)
 }
 
 contextBridge.exposeInMainWorld('factory', api)

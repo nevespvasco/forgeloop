@@ -23,6 +23,7 @@ import { useRoute, type Route } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { startRunSync, useAwaitingCount } from '@/state/runs'
 import { startUpdateSync } from '@/state/updates'
+import { startAppRunSync } from '@/state/appRun'
 import { useApplyAppearance } from '@/state/theme'
 import { useUi, watchWindowWidth } from '@/state/ui'
 import type { MenuCommand } from '@shared/api'
@@ -84,9 +85,11 @@ export function App() {
     void catalog.loadAppInfo()
     const stopRuns = startRunSync()
     const stopUpdates = startUpdateSync()
+    const stopAppRun = startAppRunSync()
     return () => {
       stopRuns()
       stopUpdates()
+      stopAppRun()
     }
   }, [])
 
