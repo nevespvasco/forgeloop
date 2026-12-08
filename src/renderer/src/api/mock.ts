@@ -522,7 +522,12 @@ export function createMockApi(): FactoryApi {
   const api: FactoryApi = {
     app: {
       info: () => latency({ version: '0.1.0 (mock)', platform: 'linux', secretBackend: secretBackend(), dataDir: '/home/dev/.config/Forgeloop' }),
-      doctor: () => latency(doctor(), 450)
+      doctor: () => latency(doctor(), 450),
+      async resetAll() {
+        // The real app wipes its data folder and restarts; the browser preview does the same by reloading its in-memory state.
+        await latency(undefined, 600)
+        window.location.reload()
+      }
     },
 
     devices: {

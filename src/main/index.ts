@@ -109,7 +109,14 @@ function createHost(): Host {
       if (info.size > 5 * 1024 * 1024) throw new Error('That file is too large to be a workflow export.')
       return readFile(path, 'utf8')
     },
-    publish: (event: RunEvent) => events.publish(event)
+    publish: (event: RunEvent) => events.publish(event),
+    // After "Erase everything": leave the IPC reply time to arrive, then start again on the empty folder (ADR-0062).
+    restart() {
+      setImmediate(() => {
+        app.relaunch()
+        app.quit()
+      })
+    }
   }
 }
 

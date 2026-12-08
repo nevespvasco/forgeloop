@@ -166,6 +166,11 @@ export interface FactoryApi {
     info(): Promise<AppInfo>
     /** Setup checklist: providers, CLIs on PATH, git, secret storage. */
     doctor(): Promise<DoctorCheck[]>
+    /**
+     * Erase everything Forgeloop stored (factories, runs, projects, memory, providers and their keys, settings, skills)
+     * and restart the app on an empty data folder (ADR-0062). Refused while a run is active. Project folders are never touched.
+     */
+    resetAll(): Promise<void>
   }
 
   devices: {

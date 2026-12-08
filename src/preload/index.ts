@@ -19,7 +19,7 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 
 /** Explicitly typed against `FactoryApi`, so a missing or mistyped method fails the build. */
 const api: FactoryApi = {
-  app: { info: () => call('app.info'), doctor: () => call('app.doctor') },
+  app: { info: () => call('app.info'), doctor: () => call('app.doctor'), resetAll: () => call('app.resetAll') },
   devices: { list: () => call('devices.list') },
   factories: {
     list: () => call('factories.list'),

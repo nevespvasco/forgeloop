@@ -25,6 +25,7 @@ import {
   type UpdateStatus
 } from '@shared/domain'
 import { AppError } from './errors'
+import { resetDataDir } from './store/fs-util'
 import { proposedArtifacts, writeArtifact } from './artifacts'
 import { suggestCommands } from './context/command-suggestions'
 import { buildProjectContext, searchProjectFiles, listTree } from './context/project-context'
@@ -101,6 +102,8 @@ export interface Host {
   updater?: HostUpdater
   /** Push the app's update status to the UI. */
   publishUpdateStatus?(status: UpdateStatus): void
+  /** Start the app again, once the reply to the caller has been sent. Used after "Erase everything" (ADR-0062). */
+  restart?(): void
 }
 
 /** The service layer behind `window.factory`. Pure Node; fully testable without Electron. */
@@ -464,6 +467,20 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     app: {
       async info(): Promise<AppInfo> {
         return { version: host.appVersion, platform: host.platform, secretBackend: await secrets.backend(), dataDir: host.dataDir }
+      },
+      async resetAll() {
+        // Never under a run in flight: it would lose its history half way, and its command or model call keeps going.
+        if (manager.listActive().length > 0) throw new AppError('A run is still active. Stop it or wait for it to finish, then try again.', 'invalid')
+        // Nothing may write into the folder while it is emptied, and everything cached in memory is dropped by the restart.
+        if (startTimer) clearTimeout(startTimer)
+        scheduler.stop()
+        ciService.stop()
+        updates.stop()
+        await acpEndpoint?.close()
+        acpEndpoint = undefined
+        await devices.releaseAll()
+        await resetDataDir(host.dataDir)
+        host.restart?.()
       },
       doctor: () => {
         clearExecutableCache() // the user is checking their setup: look at the disk, not at the last answer

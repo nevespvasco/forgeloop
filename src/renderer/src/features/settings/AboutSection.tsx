@@ -7,7 +7,9 @@ import { errorMessage } from '@/lib/errors'
 import { formatRelative } from '@/lib/format'
 import { describeSecretBackend } from '@/lib/secretStorage'
 import { describeUpdate } from '@/lib/updates'
+import { useState } from 'react'
 import { useCatalog } from '@/state/catalog'
+import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
 import { checkForUpdates, installUpdate, useUpdates } from '@/state/updates'
@@ -70,6 +72,37 @@ function UpdatesCard() {
 }
 
 
+/** "Start over" (ADR-0062): erases the data folder and restarts the app. Never touches a project folder. */
+function StartOverCard() {
+  const [busy, setBusy] = useState(false)
+  const startOver = async () => {
+    const ok = await confirm({
+      title: 'Erase everything and start over?',
+      message:
+        'This deletes all factories, runs and their history, projects, templates, memory, providers and their saved keys, skills and settings, then restarts Forgeloop as if it were new. Your project folders and files are not touched. This cannot be undone.',
+      confirmLabel: 'Erase everything',
+      danger: true
+    })
+    if (!ok) return
+    setBusy(true)
+    try {
+      await api.app.resetAll()
+    } catch (e) {
+      setBusy(false)
+      toast.error('Could not start over', errorMessage(e))
+    }
+  }
+  return (
+    <section className="card" aria-labelledby="start-over-heading">
+      <h2 id="start-over-heading" className="design__heading">Start over</h2>
+      <p className="muted">Erase everything Forgeloop has stored on this computer and begin again from the first launch. Your project folders are left as they are.</p>
+      <div className="row">
+        <Button variant="danger" icon="trash" loading={busy} disabled={busy} onClick={() => void startOver()}>Erase everything…</Button>
+      </div>
+    </section>
+  )
+}
+
 export function AboutSection() {
   const info = useCatalog((s) => s.appInfo)
   if (!info) {
@@ -100,6 +133,7 @@ export function AboutSection() {
         </div>
       </section>
       <UpdatesCard />
+      <StartOverCard />
     </div>
   )
 }
