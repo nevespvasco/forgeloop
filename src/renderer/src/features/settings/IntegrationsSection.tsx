@@ -269,7 +269,7 @@ function TypesafePanel({ typesafe, status, setTypesafe }: TypesafePanelProps) {
             </div>
           </div>
           <Field label="API address" hint="Leave the default unless you run a compatible service." info="Only https is accepted (http only for localhost).">
-            {(id) => <CommitField id={id} mono value={typesafe.apiUrl} validate={apiUrlProblem} onCommit={(apiUrl) => void setTypesafe({ apiUrl: apiUrl.trim().replace(/\/+$/, '') })} />}
+            {(id) => <CommitField id={id} mono value={typesafe.apiUrl} validate={apiUrlProblem} onCommit={(apiUrl) => void setTypesafe({ apiUrl: trimTrailingSlashes(apiUrl.trim()) })} />}
           </Field>
           <Field label="Model" hint="The model that answers. “jev-latest” follows the newest version.">
             {(id) => <CommitField id={id} mono value={typesafe.model} validate={(text) => (text.trim() === '' ? 'Enter a model name.' : undefined)} onCommit={(model) => void setTypesafe({ model: model.trim() })} />}
