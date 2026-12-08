@@ -7,6 +7,8 @@ import {
   recommendedTierModels,
   resolveStepModel,
   firstReadyProvider,
+  isLocalProvider,
+  modelSize,
   modelTier,
   providerTierModel,
   tierFit,
@@ -219,9 +221,59 @@ describe('recommendedTierModels', () => {
     expect(r.mapping.fast).toEqual({ providerId: 'gemini-cli', model: 'gemini-3-flash-lite' })
   })
 
-  it('does not fall back to the Claude CLI when another ready provider is the default', () => {
-    expect(everyTierOn(recommendedTierModels([claudeCli, codex], 'codex-cli'), 'codex-cli')).toBe(true)
-    expect(everyTierOn(recommendedTierModels([claudeCli, codex], 'claude-cli'), 'claude-cli')).toBe(true)
+  const shipped = (id: string): ProviderLike => ({ ...PRESET_PROVIDERS.find((p) => p.id === id)!, added: true, enabled: true, hasSecret: true })
+  const ids = (r: ReturnType<typeof recommendedTierModels>): (string | undefined)[] => TIERS.map((t) => r.mapping[t]?.providerId)
+
+  it('gives the most capable level to the default provider and spreads the rest over providers that fit as well', () => {
+    expect(ids(recommendedTierModels([shipped('claude-cli'), shipped('codex-cli')], 'codex-cli'))[0]).toBe('codex-cli')
+    expect(ids(recommendedTierModels([shipped('claude-cli'), shipped('codex-cli')], 'claude-cli'))[0]).toBe('claude-cli')
+    const r = recommendedTierModels([shipped('claude-cli'), shipped('codex-cli'), shipped('gemini-cli')], 'claude-cli')
+    expect(r.mapping).toEqual({
+      strong: { providerId: 'claude-cli', model: 'opus' },
+      balanced: { providerId: 'codex-cli', model: 'gpt-6.2-sol' },
+      fast: { providerId: 'gemini-cli', model: 'gemini-3.5-flash-lite' }
+    })
+    expect(r.message).toContain('Spreads')
+    expect(r.reasons.balanced).toContain('fits as well as')
+  })
+
+  it('finds the best models without any Claude provider', () => {
+    const r = recommendedTierModels([shipped('codex-cli'), shipped('gemini-cli')], 'gemini-cli')
+    expect(r.mapping.strong).toEqual({ providerId: 'gemini-cli', model: 'gemini-3.1-pro-preview' })
+    expect(new Set(ids(r)).size).toBe(2)
+    expect(r.unset).toEqual([])
+  })
+
+  it('ranks local models by their size when their names say nothing else', () => {
+    const local = provider('ollama', { defaultModel: '', models: ['qwen3:8b', 'qwen3:32b', 'llama3.1:70b'], requiresKey: false })
+    expect(recommendedTierModels([local]).mapping).toEqual({
+      strong: { providerId: 'ollama', model: 'llama3.1:70b' },
+      balanced: { providerId: 'ollama', model: 'qwen3:32b' },
+      fast: { providerId: 'ollama', model: 'qwen3:8b' }
+    })
+    expect(modelSize('qwen3:8b')).toBe(8)
+    expect(modelSize('llama3.2:1.5b')).toBe(1.5)
+    expect(modelSize('gemma-2-9b-it')).toBe(9)
+    expect(modelSize('mixtral:8x7b')).toBe(56)
+    expect(modelSize('qwen3')).toBeUndefined()
+    expect(modelSize('gpt-4o')).toBeUndefined()
+  })
+
+  it('puts the cheap level on a free local model and the most capable one on a hosted provider when they fit equally', () => {
+    const hosted = provider('hosted', { defaultModel: '', models: ['big-pro', 'mid', 'tiny-mini'] })
+    const free = provider('free', { defaultModel: '', models: ['big-pro', 'mid', 'tiny-mini'], baseUrl: 'http://localhost:11434/v1' })
+    expect(isLocalProvider(free)).toBe(true)
+    expect(isLocalProvider(hosted)).toBe(false)
+    expect(isLocalProvider({ ...hosted, pricing: { '*': { inputPerMTok: 0, outputPerMTok: 0 } } })).toBe(true)
+    expect(ids(recommendedTierModels([free, hosted]))).toEqual(['hosted', expect.any(String), 'free'])
+  })
+
+  it('never trades fit for spread, and a provider with no model list does not beat one that lists the level', () => {
+    const lone = provider('lone', { defaultModel: '', models: ['gemini-pro'] }) // only a strong model
+    const r = recommendedTierModels([shipped('claude-cli'), lone], 'lone')
+    expect(r.mapping.strong?.providerId).toBe('lone')
+    expect(r.mapping.balanced?.providerId).toBe('claude-cli')
+    expect(ids(recommendedTierModels([shipped('claude-cli'), codex], 'codex-cli'))).toEqual(['claude-cli', 'claude-cli', 'claude-cli'])
   })
 
   it('lets the default win ties and the best fit win the rest', () => {
@@ -244,7 +296,7 @@ describe('recommendedTierModels', () => {
 
   it('recognises the claude command by path', () => {
     expect(tierFit(provider('c', { kind: 'cli', command: '/usr/local/bin/claude' }), 'fast').model).toBe('haiku')
-    expect(tierFit(provider('c', { kind: 'cli', command: 'codex', defaultModel: '' }), 'fast')).toEqual({ score: 3 })
+    expect(tierFit(provider('c', { kind: 'cli', command: 'codex', defaultModel: '' }), 'fast')).toEqual({ score: 2 })
   })
 })
 

@@ -158,7 +158,8 @@ export function describeTierPreset(preset: RecommendedTierPreset, providers: rea
   const lines = MODEL_TIERS.map((tier) => {
     const choice = preset.mapping[tier]
     const name = providers.find((p) => p.id === choice?.providerId)?.name ?? choice?.providerId
-    return choice ? `• ${tierOptionLabel(tier)}: ${name} · ${choice.model ?? 'default'}` : `• ${tierOptionLabel(tier)}: left unset (no enabled provider for it)`
+    const why = preset.reasons?.[tier]
+    return choice ? `• ${tierOptionLabel(tier)}: ${name} · ${choice.model ?? 'default'}${why ? ` (${why})` : ''}` : `• ${tierOptionLabel(tier)}: left unset (no enabled provider for it)`
   })
   return `${preset.message}\n\n${lines.join('\n')}\n\nThis replaces the current tier mapping. You can change any row afterwards.`
 }

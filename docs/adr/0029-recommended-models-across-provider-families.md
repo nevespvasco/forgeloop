@@ -2,7 +2,7 @@
 
 * Status: Accepted
 * Date: 2026-12-03
-* Amends: [ADR-0025](0025-model-strategy-per-step-kind.md) (the preset knew only the Claude family)
+* Amends: [ADR-0025](0025-model-strategy-per-step-kind.md) (the preset knew only the Claude family). Amended by [ADR-0063](0063-recommendations-spread-across-providers.md): the levels are chosen together and spread over equal fits
 
 ## Context
 

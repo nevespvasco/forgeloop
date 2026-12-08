@@ -60,6 +60,7 @@ describe('recommended tier preset in the UI', () => {
     expect(text).toContain('Claude CLI, Local')
     expect(text).toContain('Balanced: Local · qwen3:8b')
     expect(text).toContain('Most capable: Claude CLI · opus')
+    expect(text).toContain('(a model of this level; fits as well as Claude CLI)')
   })
 })
 
