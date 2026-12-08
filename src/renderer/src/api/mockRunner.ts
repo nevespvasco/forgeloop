@@ -5,6 +5,7 @@ import type { Artifact, Condition, DeviceUse, Factory, ProviderTierModels, Price
 import { resolveStepModel, type ProviderLike } from '@shared/model-strategy'
 import { currentLevels } from '../lib/levels'
 import { runLimitExceeded } from '@shared/spend'
+import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, judgeOutcome } from '@shared/condition-helpers'
 import { branchNameFor, itemLabel, splitTitleAndBody } from '@shared/workspace-helpers'
 import { describeCondition } from '../lib/condition'
 import { modelLabel } from '../lib/runs'
@@ -204,6 +205,18 @@ export function extractArtifacts(
   return found
 }
 
+/**
+ * A stand-in for TypeSafe's answer (ADR-0066): a probability that depends only on the question and the text, so the same
+ * run reads the same twice. The real service is not contacted from the mock; the "ask a person" gate is not simulated either,
+ * so an answer in between is treated as a no here.
+ */
+export function mockJudged(question: string, text: string): { probability: number; outcome: 'yes' | 'no' | 'unsure' } {
+  let hash = 7
+  for (const c of `${question}\n${text}`) hash = (hash * 31 + c.charCodeAt(0)) >>> 0
+  const probability = Math.round((hash % 101)) / 100
+  return { probability, outcome: judgeOutcome(probability, DEFAULT_YES_ABOVE, DEFAULT_NO_BELOW) }
+}
+
 function evaluate(condition: Condition, text: string): boolean {
   switch (condition.op) {
     case 'contains':
@@ -216,6 +229,8 @@ function evaluate(condition: Condition, text: string): boolean {
       } catch {
         return false
       }
+    case 'judged':
+      return mockJudged(condition.question ?? '', text).outcome === 'yes'
   }
 }
 
@@ -480,12 +495,21 @@ export class MockRunEngine {
     }
     if (step.when) {
       const source = step.when.source === 'previous' ? context.state.previous : (context.outputs.get(step.when.source) ?? '')
-      if (!evaluate(step.when, source)) {
+      let judgedWhy: string | undefined
+      let pass: boolean
+      if (step.when.op === 'judged') {
+        const question = (step.when.question ?? '').trim()
+        const j = mockJudged(question, source)
+        this.emit(live, { type: 'condition.judged', path, question, probability: j.probability, outcome: j.outcome })
+        pass = j.outcome === 'yes'
+        if (!pass) judgedWhy = `the AI ${j.outcome === 'no' ? 'answered no' : 'was not sure'} to “${question}” (${Math.round(j.probability * 100)}% yes)`
+      } else pass = evaluate(step.when, source)
+      if (!pass) {
         const label = (id: string): string => {
           const found = live.run.factory.steps.flatMap((s) => [s, ...(s.steps ?? [])]).find((s) => s.id === id)
           return found ? `${found.title} output` : id
         }
-        const reason = `Condition not met: ${describeCondition(step.when, label)}`
+        const reason = `Condition not met: ${judgedWhy ?? describeCondition(step.when, label)}`
         this.finishStep(live, this.begin(live, step, path, iteration, context, 'skipped', { skipReason: reason }), 'skipped')
         return
       }
@@ -519,7 +543,9 @@ export class MockRunEngine {
     const max = step.maxIterations ?? 3
     let done = 0
     let stoppedOnText = false
+    let stoppedJudged = false
     const stopLabel = step.stopWhen?.trim()
+    const judgedQuestion = step.stopWhenJudged?.question.trim() || undefined
     try {
       for (let iteration = 1; iteration <= max; iteration++) {
         const before = live.run.stepRuns.length
@@ -531,6 +557,15 @@ export class MockRunEngine {
           stoppedOnText = true
           break
         }
+        const last = live.run.stepRuns.slice(before).filter((s) => s.status === 'succeeded').map((s) => s.output).pop()
+        if (judgedQuestion && last) {
+          const j = mockJudged(judgedQuestion, last)
+          this.emit(live, { type: 'condition.judged', path: step.id, question: judgedQuestion, probability: j.probability, outcome: j.outcome })
+          if (j.outcome === 'yes') {
+            stoppedJudged = true
+            break
+          }
+        }
       }
     } catch (caught) {
       loopRun.output = `Stopped during iteration ${done + 1} of up to ${max}.`
@@ -539,7 +574,13 @@ export class MockRunEngine {
     }
     loopRun.output = `Ran ${done} of up to ${max} iteration${max === 1 ? '' : 's'}.`
     // Same record the real engine writes, so the loop result shows in dev:ui too.
-    loopRun.loopEnd = stoppedOnText ? { reason: 'stop-text', iterations: done, stopText: stopLabel } : stopLabel ? { reason: 'limit', iterations: done, stopText: stopLabel } : { reason: 'completed', iterations: done }
+    loopRun.loopEnd = stoppedOnText
+      ? { reason: 'stop-text', iterations: done, stopText: stopLabel }
+      : stoppedJudged
+        ? { reason: 'judged', iterations: done, ...(judgedQuestion ? { stopQuestion: judgedQuestion } : {}) }
+        : stopLabel || judgedQuestion
+          ? { reason: 'limit', iterations: done, ...(stopLabel ? { stopText: stopLabel } : {}), ...(judgedQuestion ? { stopQuestion: judgedQuestion } : {}) }
+          : { reason: 'completed', iterations: done }
     context.outputs.set(step.id, loopRun.output)
     this.finishStep(live, loopRun, 'succeeded')
   }

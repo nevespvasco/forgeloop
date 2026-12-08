@@ -17,6 +17,7 @@ export interface IntegrationEntry {
 export const INTEGRATIONS: readonly IntegrationEntry[] = [
   { id: 'github', kind: 'github', name: 'GitHub', icon: 'branch', description: 'Assigned issues, review requests and pull requests: start factories from them and post results back.' },
   { id: 'notion', kind: 'notion', name: 'Notion', icon: 'file', description: 'A Notion task board in the inbox; read pages as input and save results as pages.' },
+  { id: 'typesafe', kind: 'typesafe', name: 'TypeSafe', icon: 'diamond', description: 'Conditions written as questions: an AI answers yes or no about an output, so a step or a loop does not depend on a magic word.' },
   { id: 'gitlab', name: 'GitLab', icon: 'branch', description: 'Issues and merge requests as the start of a run.' },
   { id: 'jira', name: 'Jira', icon: 'file', description: 'Tickets as the start of a run, with results posted back.' },
   { id: 'linear', name: 'Linear', icon: 'loop', description: 'Issues as the start of a run.' },

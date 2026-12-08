@@ -129,6 +129,9 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   parsed with schemas; writes go `previewPublish` → `publish(request, digest)` with the body re-derived from the stored
   run and an `integration.published` event. Never let the UI supply what is posted. No background polling, no
   automatic writes.
+* **TypeSafe judgments** ([ADR-0066](docs/adr/0066-typesafe-judged-conditions.md)): off by default, through `ApiHttp`, key under `integration:typesafe`. Sends only the condition's question and one output (capped). The answer is a validated number compared with thresholds in code; it is never text in a prompt, command or template. Doubt or failure opens the `condition` gate; with nobody to answer, a step is skipped and a loop goes on.
+  The planner uses TypeSafe only behind its own switch (`typesafe.planner`, [ADR-0067](docs/adr/0067-typesafe-in-the-planner.md)): a Score per step becomes a tier and a Noul per skill name keeps or drops it, both as numbers mapped in code; any failure falls back to the model.
+  Reading failing checks is a third switch (`typesafe.ci`, [ADR-0068](docs/adr/0068-typesafe-reads-failing-checks.md)): it gets only the scrubbed `renderCiFailureReport`, only suggests (an automatic fix waits, "Fix now" always runs), and any failure means the fix goes ahead as before.
 * **Pull requests from a run** ([ADR-0033](docs/adr/0033-opening-a-pull-request-from-a-run.md)): a `pull-request` step always
   raises its approval gate (whatever `gate` or `trustCommands` say) and ignores text sent back with it. The plan
   (repository, branch, files, text) is built in `core/integrations/pull-request.ts` from the run, never from the UI;
@@ -137,7 +140,7 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   `afterOpen` ([ADR-0039](docs/adr/0039-following-checks-is-chosen-per-factory.md)): it needs the app-wide `ci.watch`, fix
   runs need `ci.autoFix` too, and imports, flow files and templates reset `afterOpen.autoFix` like `trustCommands`. `workspace.worktreeRoot` is machine-specific and never
   exported. Pushing stays `gitPush`; the pull request goes through `ApiHttp` with the existing token.
-* Do not add network calls other than the model endpoints the user configured and the GitHub / Notion hosts the user
+* Do not add network calls other than the model endpoints the user configured and the GitHub / Notion / TypeSafe hosts the user
   switched on, plus a fetch from one of the project's own https/ssh git remotes that the user asks for by pressing a button
   ([ADR-0032](docs/adr/0032-pulling-from-a-git-remote.md)), plus the app's own update check against its GitHub releases
   (on by default, one switch, never mid-run; [ADR-0038](docs/adr/0038-the-app-updates-itself-from-github-releases.md)),

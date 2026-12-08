@@ -13,7 +13,7 @@ This document explains how Forgeloop is built, why, and where to extend it.
 | Tests | **Vitest** | Core is plain Node, so ~all logic is tested without launching Electron. |
 | Packaging | **electron-builder** | AppImage + deb on Linux, dmg + zip (arm64/x64) on macOS. |
 
-No telemetry. The only network traffic is the model calls the user configures, if switched on GitHub and Notion
+No telemetry. The only network traffic is the model calls the user configures, if switched on GitHub, Notion and TypeSafe
 (section 8b), and the app's own update check (section 8d).
 
 ## 2. Layers
@@ -496,6 +496,16 @@ gh auth token (opt.) ──┘   │             └─ NotionClient ─┘
 
 * **`ApiHttp`** is the only network door: validated API root, same-origin redirects only, timeout, size cap, readable
   error mapping, token scrubbed. Clients receive a token per operation (`gh` is asked once per operation).
+* **TypeSafe** ([ADR-0066](adr/0066-typesafe-judged-conditions.md)) is the third client behind the same `ApiHttp`, but it only
+  answers questions: `judge.noul(question, text)` returns a probability. The engine compares it with the condition's
+  two thresholds (`judgeOutcome`), records a `condition.judged` event, and on doubt or failure opens the `condition`
+  gate (a step is run or skipped, a loop is stopped or continued). With nobody to answer, a step is skipped and a loop
+  goes on. A judged condition is a step's `when.op = 'judged'` or a loop's `stopWhenJudged`.
+  For the planner ([ADR-0067](adr/0067-typesafe-in-the-planner.md)) `IntegrationService.assist` offers `score` and `noulMany`, only
+  when the integration, a key and `typesafe.planner` are all on; `suggestStepTiersJudged` and `suggestSkillsJudged` map the numbers
+  in code and `app-services` falls back to the model on any failure.
+  For CI ([ADR-0068](adr/0068-typesafe-reads-failing-checks.md)) `classifyCiFailure` asks two Noul questions about the scrubbed failure
+  report behind `typesafe.ci`; `ci-fix` then holds an automatic fix for a flaky or infrastructure verdict and records `lastFailure`.
 * **Reading.** `listWork` runs four GitHub searches (review requested, assigned, authored pull requests, mentions) and
   one Notion database query; a failing source is reported in `WorkListing.errors` and does not hide the other.
   `getItem` builds `WorkItemDetail`; `describe.ts` renders its `text` with caps (description 20k, comment 4k, 30

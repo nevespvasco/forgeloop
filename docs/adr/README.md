@@ -73,3 +73,6 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0063](0063-recommendations-spread-across-providers.md) | Recommended models are chosen together and spread across providers that fit equally | Accepted |
 | [0064](0064-suggested-first-and-conditional-questions.md) | The suggested answer comes first, and questions can depend on earlier answers | Accepted |
 | [0065](0065-running-the-app-web-several-platforms-on-demand.md) | Running the app: a web platform, several platforms per step, and a Run app button | Accepted |
+| [0066](0066-typesafe-judged-conditions.md) | TypeSafe judgments for step and loop conditions: opt-in, and doubt goes to a human | Accepted |
+| [0067](0067-typesafe-in-the-planner.md) | TypeSafe in the planner: step difficulty as a Score and skills as Noul, behind its own switch | Accepted |
+| [0068](0068-typesafe-reads-failing-checks.md) | TypeSafe reads a failing pull request's logs and suggests a re-run, behind its own switch | Accepted |

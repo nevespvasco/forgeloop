@@ -260,7 +260,7 @@ export function layoutFlow(steps: readonly Step[], options: FlowOptions = {}): F
       left: FLOW.nodeW / 2 + FLOW.boxPad,
       place: (cx, y) => {
         const left = cx - FLOW.nodeW / 2 - FLOW.boxPad
-        const subtitle = `up to ${step.maxIterations ?? 3}×${step.stopWhen ? ` · until “${truncateText(step.stopWhen, 16)}”` : ''}`
+        const subtitle = `up to ${step.maxIterations ?? 3}×${step.stopWhen ? ` · until “${truncateText(step.stopWhen, 16)}”` : step.stopWhenJudged ? ' · until the AI says yes' : ''}`
         let cursor = y + FLOW.headerH + 24
         const bodyNodes: FlowNode[] = []
         const innerGap = 34
@@ -303,8 +303,8 @@ export function layoutFlow(steps: readonly Step[], options: FlowOptions = {}): F
             [{ x: right, y: startY }, { x: farX, y: startY }, { x: farX, y: endY }, { x: right, y: endY }],
             'back',
             {
-              label: [`up to ${step.maxIterations ?? 3}×`, ...(step.stopWhen ? [`stop: ${truncateText(step.stopWhen, 14)}`] : [])],
-              labelAt: { x: farX + 8, y: (startY + endY) / 2 - (step.stopWhen ? 4 : 0) }
+              label: [`up to ${step.maxIterations ?? 3}×`, ...(step.stopWhen ? [`stop: ${truncateText(step.stopWhen, 14)}`] : step.stopWhenJudged ? ['stop: AI'] : [])],
+              labelAt: { x: farX + 8, y: (startY + endY) / 2 - (step.stopWhen || step.stopWhenJudged ? 4 : 0) }
             }
           )
         }

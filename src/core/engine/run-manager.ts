@@ -1,7 +1,7 @@
 import { startForgeloopMcp, type McpLauncher } from '../mcp/host'
 import type { ApprovalDecision, StartRunOptions } from '@shared/api'
 import { stat } from 'node:fs/promises'
-import type { AutonomyPolicy, Factory, ModelChoice, ProviderTierModels, Run, RunDailyLimits, RunEvent, RunSummary, RunTrigger, RunWorkspace, StepRun, WorkOrigin } from '@shared/domain'
+import type { ApprovalGateKind, AutonomyPolicy, Factory, ModelChoice, ProviderTierModels, Run, RunDailyLimits, RunEvent, RunSummary, RunTrigger, RunWorkspace, StepRun, WorkOrigin } from '@shared/domain'
 import type { AppRunProvider, WebBrowser } from '../app-run/types'
 import type { DeviceProvider } from '../devices/types'
 import { AppError } from '../errors'
@@ -46,6 +46,8 @@ export interface RunManagerDeps {
   resolveSkills?: EngineHost['resolveSkills']
   /** Opens pull requests for pull-request steps (ADR-0033). */
   pullRequests?: EngineHost['pullRequests']
+  /** TypeSafe's yes/no answers for judged conditions (ADR-0066). */
+  judge?: EngineHost['judge']
   /**
    * Makes the branch or worktree a factory asks for (`factory.workspace`), before the run exists. Throws when it
    * cannot, so a run never starts in the wrong folder. Returns undefined when the factory works in its project folder.
@@ -60,7 +62,7 @@ export interface RunManagerDeps {
 interface ActiveRun {
   run: Run
   controller: AbortController
-  pending: Map<string, { gate: 'before' | 'after' | 'command'; resolve: (d: ApprovalDecision) => void }>
+  pending: Map<string, { gate: ApprovalGateKind; resolve: (d: ApprovalDecision) => void }>
   chain: Promise<unknown>
   done: Promise<Run>
 }
@@ -214,6 +216,7 @@ export class RunManager {
         : {}),
       buildMemory: (f) => this.deps.buildMemory(f),
       ...(this.deps.pullRequests ? { pullRequests: this.deps.pullRequests } : {}),
+      ...(this.deps.judge ? { judge: this.deps.judge } : {}),
       ...(this.deps.autonomy ? { autonomy: this.deps.autonomy } : {}),
       screenshots: { save: (runId, name, png) => this.deps.runs.saveScreenshot(runId, name, png), read: (runId, name) => this.deps.runs.readScreenshot(runId, name) },
       ...(this.deps.forgeloopMcp ? { agentTools: { start: (handler) => startForgeloopMcp(this.deps.forgeloopMcp as McpLauncher, handler) } } : {}),

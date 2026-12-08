@@ -8,6 +8,7 @@ import {
   type AgentToolCall,
   type AppPlatform,
   type AppRunConfig,
+  type ApprovalGateKind,
   type StagedFile,
   type AutonomyPolicy,
   type CommandAccess,
@@ -38,7 +39,7 @@ import {
 } from '@shared/domain'
 import type { ApprovalDecision } from '@shared/api'
 import { appPlatformsOf, appRunOf, deviceStepNeedsProject, describeAppRun, describeTarget, isBuiltInTier } from '@shared/domain-helpers'
-import { conditionRegexProblem } from '@shared/condition-helpers'
+import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, conditionRegexProblem, formatProbability, judgeOutcome, judgedConditionProblem } from '@shared/condition-helpers'
 import { runLimitExceeded } from '@shared/spend'
 import { renderTemplate } from '@shared/template'
 import { MAX_QUESTION_ROUNDS, QUESTIONS_RULE, formatAnswers, parseQuestions, recommendedAnswers, resolveAnswers, stripQuestions, type AnsweredQuestion, type StepQuestion } from '@shared/questions'
@@ -102,7 +103,8 @@ export type EngineEvent =
   | { type: 'step.started'; step: StepRun }
   | { type: 'step.delta'; path: string; text: string }
   | { type: 'step.finished'; step: StepRun }
-  | { type: 'approval.requested'; path: string; gate: 'before' | 'after' | 'command'; step: StepRun }
+  | { type: 'condition.judged'; path: string; question: string; probability?: number; outcome: 'yes' | 'no' | 'unsure' | 'unavailable'; reason?: string }
+  | { type: 'approval.requested'; path: string; gate: ApprovalGateKind; step: StepRun }
   | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean; command?: ApprovalCommand }
   | { type: 'questions.answered'; path: string; round: number; auto: boolean; answers: AnsweredQuestion[] }
   | { type: 'device.ready'; path: string; device: DeviceUse }
@@ -140,7 +142,12 @@ export interface EngineHost {
    * Resolves when a human decides. `signal` aborts just this wait (a parallel sibling failed);
    * the run-level cancellation must reject it too.
    */
-  requestApproval(path: string, gate: 'before' | 'after' | 'command', signal?: AbortSignal): Promise<ApprovalDecision>
+  requestApproval(path: string, gate: ApprovalGateKind, signal?: AbortSignal): Promise<ApprovalDecision>
+  /**
+   * TypeSafe's answer to a yes/no question about an output: the probability of yes (ADR-0066). Optional so hosts without it keep
+   * working; a judged condition then asks a person. Rejects when the service is off, has no key or cannot answer.
+   */
+  judge?: { noul(input: { question: string; text: string; signal: AbortSignal }): Promise<number> }
   /** Runs a shell command for a `command` step. The text is exactly what the user approved. */
   runCommand(command: string, options: CommandRequest): Promise<CommandResult>
   /**
@@ -380,7 +387,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   }
 
   /** Opens a gate and waits for the human's decision. Several gates can be open at once (parallel steps), so the run is "awaiting" until the last one closes. */
-  const awaitDecision = async (step: StepRun, which: 'before' | 'after' | 'command', ctx: Ctx, command?: ApprovalCommand, questions?: StepQuestion[]): Promise<ApprovalDecision> => {
+  const awaitDecision = async (step: StepRun, which: ApprovalGateKind, ctx: Ctx, command?: ApprovalCommand, questions?: StepQuestion[]): Promise<ApprovalDecision> => {
     step.status = 'awaiting-approval'
     step.gate = which
     step.pendingCommand = command
@@ -514,6 +521,82 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     throw new Stop('cancelled', `Rejected at "${step.title}"${reason}`)
   }
 
+  /* ---------------------------- judged conditions ---------------------------- */
+
+  interface Judgement {
+    outcome: 'yes' | 'no' | 'unsure' | 'unavailable'
+    probability?: number
+    reason?: string
+  }
+
+  /** Asks TypeSafe and records the answer. A failure is not an error here: it becomes `unavailable`, which asks a person (ADR-0066). */
+  const judge = async (path: string, question: string, text: string, limits: { yesAbove: number; noBelow: number }, ctx: Ctx): Promise<Judgement> => {
+    let judgement: Judgement
+    if (!host.judge) judgement = { outcome: 'unavailable', reason: 'TypeSafe is not available here.' }
+    else {
+      try {
+        const probability = await host.judge.noul({ question, text, signal: ctx.signal })
+        // Only a number between 0 and 1 counts; anything else is "no answer", never a yes or a no.
+        judgement =
+          Number.isFinite(probability) && probability >= 0 && probability <= 1
+            ? { outcome: judgeOutcome(probability, limits.yesAbove, limits.noBelow), probability }
+            : { outcome: 'unavailable', reason: 'TypeSafe sent an answer that is not a probability.' }
+      } catch (error) {
+        checkAbort(ctx)
+        judgement = { outcome: 'unavailable', reason: errorMessage(error) }
+      }
+    }
+    await emit({
+      type: 'condition.judged',
+      path,
+      question,
+      outcome: judgement.outcome,
+      ...(judgement.probability !== undefined ? { probability: judgement.probability } : {}),
+      ...(judgement.reason ? { reason: judgement.reason } : {})
+    })
+    return judgement
+  }
+
+  /** Why a judgement needs a person, in the words of the gate. */
+  const doubtText = (question: string, j: Judgement, what: string): string =>
+    `${j.outcome === 'unsure' ? `TypeSafe is not sure (${formatProbability(j.probability ?? 0.5)} yes)` : `TypeSafe could not answer${j.reason ? ` (${clip(j.reason, 160)})` : ''}`}.\nQuestion: ${clip(question, 300)}\n${what}`
+
+  /**
+   * Opens the `condition` gate for a judgement nobody could settle. `undefined` means nobody was there to answer (a scheduled or
+   * CI run, unless the policy waits); otherwise whether the person approved.
+   */
+  const askAboutCondition = async (stepRun: StepRun, ctx: Ctx, question: string, j: Judgement, what: string): Promise<boolean | undefined> => {
+    if (!attended && policy?.unattended.whenNobody !== 'wait') return undefined
+    upsert(stepRun)
+    const decision = await awaitDecision(stepRun, 'condition', ctx, { tool: 'condition', text: doubtText(question, j, what) })
+    const approved = decision.action === 'approve'
+    await emit({ type: 'approval.resolved', path: stepRun.path, action: approved ? 'approve' : 'reject', edited: false, ...(decision.action === 'reject' && decision.reason ? { reason: decision.reason } : {}) })
+    return approved
+  }
+
+  const judgedLimits = (limits: { question?: string; yesAbove?: number; noBelow?: number }): { question: string; yesAbove: number; noBelow: number } => {
+    const yesAbove = limits.yesAbove ?? DEFAULT_YES_ABOVE
+    const noBelow = limits.noBelow ?? DEFAULT_NO_BELOW
+    const problem = judgedConditionProblem(limits.question, yesAbove, noBelow)
+    if (problem) throw new Stop('failed', problem)
+    return { question: (limits.question ?? '').trim(), yesAbove, noBelow }
+  }
+
+  /** A step's judged `when`. Yes runs the step, no skips it, doubt asks a person; with nobody there the step is skipped. */
+  const evaluateJudged = async (step: Step, when: Condition, path: string, iteration: number | undefined, previous: string, ctx: Ctx): Promise<{ pass: boolean; reason?: string }> => {
+    const source = when.source || 'previous'
+    const text = source === 'previous' ? previous : outputs.get(source)
+    if (text === undefined) return { pass: false, reason: `Condition not met: step "${source}" has no output.` }
+    const { question, yesAbove, noBelow } = judgedLimits(when)
+    const j = await judge(path, question, text, { yesAbove, noBelow }, ctx)
+    if (j.outcome === 'yes') return { pass: true }
+    if (j.outcome === 'no') return { pass: false, reason: `Condition not met: the AI answered no to "${clip(question)}" (${formatProbability(j.probability ?? 0)} yes).` }
+    const waiting: StepRun = { path, stepId: step.id, title: step.title, kind: step.kind, iteration, status: 'running', output: '', startedAt: Date.now() }
+    const approved = await askAboutCondition(waiting, ctx, question, j, 'Run this step?')
+    if (approved === undefined) return { pass: false, reason: `Skipped: ${j.outcome === 'unsure' ? 'the AI was not sure' : 'the AI could not answer'} about "${clip(question)}" and nobody was there to decide.` }
+    return approved ? { pass: true } : { pass: false, reason: `Skipped by you: the AI ${j.outcome === 'unsure' ? 'was not sure' : 'could not answer'} about "${clip(question)}".` }
+  }
+
   /** Record a skipped step. */
   const skip = async (step: Step, path: string, iteration: number | undefined, reason: string) => {
     const skipped: StepRun = {
@@ -524,7 +607,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   }
 
   /** `disabled` and `when`. Returns true when the step must not run (and has been recorded as skipped). */
-  const skipIfNeeded = async (step: Step, path: string, iteration: number | undefined, previous: string): Promise<boolean> => {
+  const skipIfNeeded = async (step: Step, path: string, iteration: number | undefined, previous: string, ctx: Ctx): Promise<boolean> => {
     if (step.disabled) {
       await skip(step, path, iteration, 'Step is disabled.')
       return true
@@ -532,8 +615,9 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     if (!step.when) return false
     let verdict: { pass: boolean; reason?: string }
     try {
-      verdict = evaluateCondition(step.when, previous, outputs)
+      verdict = step.when.op === 'judged' ? await evaluateJudged(step, step.when, path, iteration, previous, ctx) : evaluateCondition(step.when, previous, outputs)
     } catch (error) {
+      if (error instanceof Stop && error.status === 'cancelled') throw error
       const message = errorMessage(error)
       const failed: StepRun = {
         path, stepId: step.id, title: step.title, kind: step.kind, iteration, status: 'failed', output: '',
@@ -1378,8 +1462,10 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     const body = step.steps ?? []
     const stopLabel = step.stopWhen?.trim()
     const stopText = stopLabel?.toLowerCase()
+    const judgedStop = step.stopWhenJudged
     let ran = 0
     let stoppedOnText = false
+    let stoppedJudged = false
     try {
       for (let i = 1; i <= max; i++) {
         const prefix = `${path}#${i}/`
@@ -1395,12 +1481,24 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           stoppedOnText = true
           break
         }
+        // The text check is free, so it goes first. Then TypeSafe is asked about the pass's last output; doubt asks a person, and
+        // with nobody there the loop simply goes on (`maxIterations` still ends it).
+        if (judgedStop && loopRun.output) {
+          const { question, yesAbove, noBelow } = judgedLimits(judgedStop)
+          const j = await judge(path, question, loopRun.output, { yesAbove, noBelow }, ctx)
+          if (j.outcome === 'yes') stoppedJudged = true
+          else if (j.outcome !== 'no') stoppedJudged = (await askAboutCondition(loopRun, ctx, question, j, `Stop the loop after pass ${i}?`)) === true
+          if (stoppedJudged) break
+        }
       }
+      const judgedQuestion = judgedStop?.question.trim() || undefined
       loopRun.loopEnd = stoppedOnText
         ? { reason: 'stop-text', iterations: ran, stopText: stopLabel }
-        : stopLabel
-          ? { reason: 'limit', iterations: ran, stopText: stopLabel }
-          : { reason: 'completed', iterations: ran }
+        : stoppedJudged
+          ? { reason: 'judged', iterations: ran, ...(judgedQuestion ? { stopQuestion: judgedQuestion } : {}) }
+          : stopLabel || judgedQuestion
+            ? { reason: 'limit', iterations: ran, ...(stopLabel ? { stopText: stopLabel } : {}), ...(judgedQuestion ? { stopQuestion: judgedQuestion } : {}) }
+            : { reason: 'completed', iterations: ran }
       loopRun.status = 'succeeded'
     } catch (error) {
       loopRun.status = error instanceof Stop && error.status === 'cancelled' ? 'cancelled' : 'failed'
@@ -1448,7 +1546,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
             return
           }
           checkAbort(childCtx)
-          if (await skipIfNeeded(child, childPath, iteration, previous)) return
+          if (await skipIfNeeded(child, childPath, iteration, previous, childCtx)) return
           ran[index] = await runLeaf(child, childPath, iteration, childCtx, previous)
         } catch (error) {
           if (!failed) {
@@ -1521,7 +1619,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
         }
         seeding = false // everything from the first unfinished step on runs for real
       }
-      if (await skipIfNeeded(step, path, iteration, previous)) continue
+      if (await skipIfNeeded(step, path, iteration, previous, ctx)) continue
       if (step.kind === 'loop') previous = await runLoop(step, path, iteration, ctx, previous)
       else if (step.kind === 'parallel') previous = await runParallel(step, path, iteration, ctx, previous)
       else previous = await runLeaf(step, path, iteration, ctx, previous)

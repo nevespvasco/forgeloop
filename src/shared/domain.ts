@@ -36,6 +36,7 @@ import {
   type ModelTier
 } from './domain-helpers'
 import { MAX_IGNORE_PATTERNS, MAX_IGNORE_PATTERN_CHARS } from './context-defaults'
+import { MAX_JUDGED_QUESTION } from './condition-helpers'
 
 // Schemas are tiny and the renderer's strict CSP forbids eval, which Zod's JIT probes for.
 z.config({ jitless: true })
@@ -310,11 +311,26 @@ export type Gate = z.infer<typeof GateSchema>
 export const ConditionSchema = z.object({
   /** `previous` or the id of an earlier step. */
   source: z.string().min(1).default('previous'),
-  op: z.enum(['contains', 'not-contains', 'matches']).default('contains'),
-  /** Plain text (case-insensitive) or, for `matches`, a regular expression source. */
-  value: z.string().default('')
+  /** `judged` asks TypeSafe a yes/no question about the output (ADR-0066); the others look at the text itself. */
+  op: z.enum(['contains', 'not-contains', 'matches', 'judged']).default('contains'),
+  /** Plain text (case-insensitive) or, for `matches`, a regular expression source. Unused by `judged`. */
+  value: z.string().default(''),
+  /** `judged` only: the question, answered yes or no about the output of `source`. */
+  question: z.string().max(MAX_JUDGED_QUESTION).optional(),
+  /** `judged` only: a probability of yes at or above this is a yes (default 0.7). */
+  yesAbove: z.number().min(0).max(1).optional(),
+  /** `judged` only: a probability of yes at or below this is a no (default 0.3). Between the two a person decides. */
+  noBelow: z.number().min(0).max(1).optional()
 })
 export type Condition = z.infer<typeof ConditionSchema>
+
+/** A loop stops when TypeSafe answers yes to this question about the last pass (ADR-0066). Same limits as a judged condition. */
+export const JudgedStopSchema = z.object({
+  question: z.string().max(MAX_JUDGED_QUESTION),
+  yesAbove: z.number().min(0).max(1).optional(),
+  noBelow: z.number().min(0).max(1).optional()
+})
+export type JudgedStop = z.infer<typeof JudgedStopSchema>
 
 /**
  * What a `pull-request` step does (ADR-0033). The text is either rendered from templates or written by a model step
@@ -559,6 +575,8 @@ export interface Step extends z.infer<typeof BaseStepSchema> {
   maxIterations?: number
   /** Loop steps only: stop early when any body output contains this text (case-insensitive). */
   stopWhen?: string
+  /** Loop steps only: stop when TypeSafe says yes to a question about the last pass; doubt asks a person (ADR-0066). */
+  stopWhenJudged?: JudgedStop
   /** Loop steps only: from pass `escalateAfter + 1` on, the body's model steps use the `strong` tier (ADR-0037). */
   escalateAfter?: number
   /** Loop steps: the body, run in order every iteration. Parallel steps: the children, run concurrently. Neither nests. */
@@ -569,6 +587,7 @@ export const StepSchema: z.ZodType<Step, z.input<typeof BaseStepSchema> & Record
   BaseStepSchema.extend({
     maxIterations: z.number().int().min(1).max(10).optional(),
     stopWhen: z.string().optional(),
+    stopWhenJudged: JudgedStopSchema.optional(),
     escalateAfter: z.number().int().min(1).max(MAX_ESCALATE_AFTER).optional(),
     steps: z.lazy(() => z.array(StepSchema)).optional()
   }) as never
@@ -831,12 +850,20 @@ export interface ApprovalCommand {
   canAlways?: boolean
 }
 
+/**
+ * The kinds of approval gate. `condition` (ADR-0066) asks a person about a judged condition TypeSafe was unsure about or
+ * could not answer: approving runs the step (or stops the loop), rejecting skips it (or lets the loop go on).
+ */
+export type ApprovalGateKind = 'before' | 'after' | 'command' | 'condition'
+
 export interface LoopEnd {
-  reason: 'stop-text' | 'limit' | 'completed'
+  reason: 'stop-text' | 'judged' | 'limit' | 'completed'
   /** Passes that ran. */
   iterations: number
   /** The stop text the loop was set to wait for, when there was one. */
   stopText?: string
+  /** The question a `judged` stop was set to wait for, when there was one. */
+  stopQuestion?: string
 }
 
 export interface StepRun {
@@ -848,7 +875,7 @@ export interface StepRun {
   iteration?: number
   status: StepRunStatus
   /** Set while `status` is `awaiting-approval`. */
-  gate?: 'before' | 'after' | 'command'
+  gate?: ApprovalGateKind
   /** Set while a `command` gate is open: what the CLI provider asked to run (ADR-0034). */
   pendingCommand?: ApprovalCommand
   /** Set while an `after` gate waits for answers: the questions the model asked (ADR-0061). */
@@ -1094,7 +1121,9 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   | { type: 'step.started'; step: StepRun }
   | { type: 'step.delta'; path: string; text: string }
   | { type: 'step.finished'; step: StepRun }
-  | { type: 'approval.requested'; path: string; gate: 'before' | 'after' | 'command'; step: StepRun }
+  | { type: 'approval.requested'; path: string; gate: ApprovalGateKind; step: StepRun }
+  /** TypeSafe's answer to a judged condition (ADR-0066). `unavailable` means no answer: switched off, no key, or the call failed. */
+  | { type: 'condition.judged'; path: string; question: string; probability?: number; outcome: 'yes' | 'no' | 'unsure' | 'unavailable'; reason?: string }
   | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean; command?: ApprovalCommand }
   /** The person (or, with nobody there, the model's own suggestions: `auto`) answered the questions a step asked. */
   | { type: 'questions.answered'; path: string; round: number; auto: boolean; answers: AnsweredQuestion[] }
@@ -1192,7 +1221,7 @@ export type MemoryEntry = z.infer<typeof MemoryEntrySchema>
 /* Integrations (GitHub, Notion)                                              */
 /* -------------------------------------------------------------------------- */
 
-export const IntegrationKindSchema = z.enum(['github', 'notion'])
+export const IntegrationKindSchema = z.enum(['github', 'notion', 'typesafe'])
 export type IntegrationKind = z.infer<typeof IntegrationKindSchema>
 
 /** Connection settings only. Tokens are NEVER stored here: they live in the secret store (`hasSecret` in the status). */
@@ -1220,9 +1249,25 @@ export const NotionSettingsSchema = z.object({
 })
 export type NotionSettings = z.infer<typeof NotionSettingsSchema>
 
+/** TypeSafe answers yes/no questions for judged conditions (ADR-0066). Off by default; the key lives in the secret store. */
+export const TypesafeSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  /** REST API root. Must be https (http only for localhost). */
+  apiUrl: z.string().default('https://api.typesafe.ai'),
+  /** The model the questions go to. */
+  model: z.string().min(1).max(80).default('jev-latest'),
+  /** Also lets the planner rate step difficulty and pick skills (ADR-0067). Sends the task and step texts, so it is its own switch. */
+  planner: z.boolean().default(false),
+  /** Also lets TypeSafe read the scrubbed logs of a failing pull request check and say if a re-run is likelier than a fix (ADR-0068). */
+  ci: z.boolean().default(false)
+})
+export type TypesafeSettings = z.infer<typeof TypesafeSettingsSchema>
+export const DEFAULT_TYPESAFE_SETTINGS: TypesafeSettings = { enabled: false, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false }
+
 export const IntegrationsSettingsSchema = z.object({
   github: GithubSettingsSchema.default({ enabled: false, apiUrl: 'https://api.github.com', auth: 'token', owners: [] }),
-  notion: NotionSettingsSchema.default({ enabled: false, apiUrl: 'https://api.notion.com/v1' })
+  notion: NotionSettingsSchema.default({ enabled: false, apiUrl: 'https://api.notion.com/v1' }),
+  typesafe: TypesafeSettingsSchema.default(DEFAULT_TYPESAFE_SETTINGS)
 })
 export type IntegrationsSettings = z.infer<typeof IntegrationsSettingsSchema>
 
@@ -1428,7 +1473,8 @@ export const SettingsSchema = z.object({
   dailyMaxTokens: z.number().int().positive().optional(),
   integrations: IntegrationsSettingsSchema.default({
     github: { enabled: false, apiUrl: 'https://api.github.com', auth: 'token', owners: [] },
-    notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }
+    notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' },
+    typesafe: DEFAULT_TYPESAFE_SETTINGS
   }),
   /** Allow the user's own skills (`~/.claude/skills`) in every factory. Off by default; a factory can opt in on its own. */
   userSkillsEnabled: z.boolean().default(false),

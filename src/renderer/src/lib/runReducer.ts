@@ -1,7 +1,7 @@
-import type { Run, RunEvent, RunStatus, StepRun, Usage } from '@shared/domain'
+import type { ApprovalGateKind, Run, RunEvent, RunStatus, StepRun, Usage } from '@shared/domain'
 
 /** `command`: a CLI provider paused a model step to ask whether it may run something (ADR-0034). */
-export type ApprovalGate = 'before' | 'after' | 'command'
+export type ApprovalGate = ApprovalGateKind
 
 /** A run plus UI-only state that the domain model does not carry. */
 /** Finished runs kept in the live store (the newest by last touch); active runs are always kept. */
@@ -190,6 +190,7 @@ export function gatesFromEvents(events: readonly RunEvent[]): Record<string, App
 
 /** Fallback when the audit trail is unavailable: a step with no output yet is waiting before it runs. */
 export function inferGate(step: StepRun): ApprovalGate {
+  if (step.gate) return step.gate
   if (step.pendingCommand) return 'command'
   return step.output.trim() === '' ? 'before' : 'after'
 }
