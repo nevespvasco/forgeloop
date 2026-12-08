@@ -1,5 +1,5 @@
-import type { Factory, Step } from '@shared/domain'
-import { deviceStepNeedsProject } from '@shared/domain-helpers'
+import type { DeviceStepConfig, Factory, Step } from '@shared/domain'
+import { appRunOf, deviceStepNeedsProject } from '@shared/domain-helpers'
 import { flattenSteps, isContainer } from './steps'
 
 /** Why a step is worse off, or fails, without a project folder. */
@@ -22,7 +22,12 @@ export function stepFolderNeeds(step: Step): FolderNeed[] {
   if (step.kind === 'command') return ['command']
   if (step.kind === 'pull-request') return ['pull-request']
   // A device step only needs the folder for the actions that use project files (install, tests).
-  if (step.kind === 'device') return step.device && deviceStepNeedsProject(step.device) ? ['device'] : []
+  if (step.kind === 'device') {
+    const app = appRunOf(step)
+    // The web part starts the dev server in the folder; the mobile parts only need it for an install or tests.
+    const needs = Boolean(app?.web) || (['android', 'ios'] as const).some((platform) => app?.[platform] && deviceStepNeedsProject({ ...(app[platform] as DeviceStepConfig), platform }))
+    return needs ? ['device'] : []
+  }
   const text = `${step.system}\n${step.prompt}`
   const needs: FolderNeed[] = []
   if (FILES.test(text)) needs.push('files')

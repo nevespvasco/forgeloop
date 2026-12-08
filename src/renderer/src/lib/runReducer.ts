@@ -135,7 +135,15 @@ export function reduceRunEvent(live: LiveRun | undefined, event: RunEvent): Live
     case 'device.ready': {
       const existing = run.stepRuns.find((s) => s.path === event.path)
       if (!existing) return live
-      return { run: { ...run, stepRuns: upsertStep(run.stepRuns, { ...existing, device: event.device }) }, gates }
+      // The first device is the step's `device`; a step with several platforms lists the rest in `devices`.
+      const devices = existing.devices && !existing.devices.some((d) => d.id === event.device.id) ? [...existing.devices, event.device] : existing.devices
+      return { run: { ...run, stepRuns: upsertStep(run.stepRuns, { ...existing, device: existing.device ?? event.device, ...(devices ? { devices } : {}) }) }, gates }
+    }
+
+    case 'web.ready': {
+      const existing = run.stepRuns.find((s) => s.path === event.path)
+      if (!existing) return live
+      return { run: { ...run, stepRuns: upsertStep(run.stepRuns, { ...existing, web: event.web }) }, gates }
     }
 
     case 'device.action': {

@@ -31,6 +31,8 @@ import {
   WORKFLOW_FORMAT,
   DEVICE_ACTION_NAMES,
   isValidCommandPattern,
+  type AppPlatform,
+  type WebActionName,
   type ModelTier
 } from './domain-helpers'
 import { MAX_IGNORE_PATTERNS, MAX_IGNORE_PATTERN_CHARS } from './context-defaults'
@@ -450,9 +452,45 @@ export const DeviceStepConfigSchema = z.object({
 export type DeviceStepConfig = z.infer<typeof DeviceStepConfigSchema>
 export type DeviceActionName = (typeof DEVICE_ACTION_NAMES)[number]
 
+/**
+ * The web part of a "Run the app" step (ADR-0065): start the project's dev server, wait until it answers, open it and
+ * optionally take a screenshot. `command` is literal text split into a program and arguments; no shell ever sees it.
+ * Like the device fields it only has length caps here (a half-typed draft saves); `webConfigIssues` is the strict check.
+ */
+export const WebRunConfigSchema = z.object({
+  /** The dev server's command line, like `npm run dev`. Run in the project folder, as a program with arguments. */
+  command: Text(500).default(''),
+  /** Where the app answers. Only this computer (`localhost`, `127.0.0.1`): checked when the step runs and again before it opens. */
+  url: Text(2000).default('http://localhost:3000'),
+  /** How long to wait for the first answer before the step fails. */
+  readyTimeoutSec: z.number().int().min(5).max(600).default(60),
+  /** How long the server lives: until this step ends, until the run ends, or until the user stops it. */
+  keep: z.enum(['step', 'run', 'until-stopped']).default('until-stopped'),
+  /** Open the address in the user's browser once it answers (attended runs only). */
+  open: z.boolean().default(true),
+  /** Save a screenshot of the page with the run. */
+  screenshot: z.boolean().default(false),
+  /** Seconds to wait before the screenshot, so the page can finish drawing. */
+  screenshotDelaySec: z.number().int().min(0).max(120).optional()
+})
+export type WebRunConfig = z.infer<typeof WebRunConfigSchema>
+
+/**
+ * Where a step (or a project's Run app action) runs the app: any of the three. A platform is on when its key is present,
+ * like the device actions. The Android and iOS blocks are the Device step's settings; their `platform` is fixed by the key.
+ */
+export const AppRunConfigSchema = z.object({
+  web: WebRunConfigSchema.optional(),
+  android: DeviceStepConfigSchema.optional(),
+  ios: DeviceStepConfigSchema.optional()
+})
+export type AppRunConfig = z.infer<typeof AppRunConfigSchema>
+
 /** What one action of a Device step did (audit trail; also shown in the run view). */
 export interface DeviceActionResult {
-  action: DeviceActionName
+  action: DeviceActionName | WebActionName
+  /** Which platform of a "Run the app" step the action ran on. Unset on a step saved before steps could run several. */
+  platform?: AppPlatform
   ok: boolean
   ms: number
   /** A short note: what failed, or what was skipped and why. */
@@ -511,7 +549,9 @@ const BaseStepSchema = z.object({
   /** Pull-request steps only: how the pull request is written and what it is made from. */
   pullRequest: PullRequestConfigSchema.optional(),
   /** Device steps only: the emulator or simulator to prepare and what to do on it. */
-  device: DeviceStepConfigSchema.optional()
+  device: DeviceStepConfigSchema.optional(),
+  /** "Run the app" steps (device kind): the platforms to run on. Takes the place of `device`, which older steps still carry. */
+  app: AppRunConfigSchema.optional()
 })
 
 export interface Step extends z.infer<typeof BaseStepSchema> {
@@ -601,6 +641,8 @@ export const ProjectSchema = z.object({
   templateIds: z.array(z.string().min(1).max(120)).max(200).default([]),
   /** Set when the project is archived: hidden from the sidebar, its factories do not run. Never exported (ADR-0044). */
   archivedAt: z.number().optional(),
+  /** What the "Run app" action starts (ADR-0065). Holds a command, so it is machine-local like the path and never exported. */
+  runApp: AppRunConfigSchema.optional(),
   createdAt: z.number(),
   updatedAt: z.number()
 })
@@ -847,6 +889,10 @@ export interface StepRun {
   exitCode?: number | null
   /** Command and device steps: the device the step ran on. */
   device?: DeviceUse
+  /** "Run the app" steps: every device the step prepared (`device` is the first). */
+  devices?: DeviceUse[]
+  /** "Run the app" steps: the dev server the web part started or found. */
+  web?: WebUse
   /** Device steps: what each action did, in order. */
   deviceActions?: DeviceActionResult[]
   /** Device steps: the screenshots saved with the run. */
@@ -925,6 +971,31 @@ export interface DeviceUse {
   /** Another step of the same run already had it ready. */
   reused: boolean
   bootMs: number
+}
+
+/** The dev server a "Run the app" step ran against (audit trail; also shown in the run view). */
+export interface WebUse {
+  url: string
+  /** The server was already running (started by an earlier step or by the user), so this step did not start one. */
+  reused: boolean
+  keep: WebRunConfig['keep']
+  /** How long the server took to answer, in milliseconds (0 when it was reused). */
+  readyMs: number
+}
+
+/** Where the app a project runs stands, for the Run app button. One per project and platform. */
+export interface AppRunStatus {
+  projectId: string
+  platform: AppPlatform
+  state: 'starting' | 'ready' | 'stopped' | 'failed'
+  /** Web: the address the server answers on. */
+  url?: string
+  /** Who started it: a run (it stops with the run, unless the step kept it) or the user (from the project). */
+  startedBy: 'run' | 'user'
+  runId?: string
+  /** Why it failed or stopped, in words the user can act on. */
+  detail?: string
+  startedAt: number
 }
 
 /** What Settings and the step editor know about a device Forgeloop could run on. */
@@ -1032,7 +1103,9 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   /** A command step's device is ready (booted, or found already running). */
   | { type: 'device.ready'; path: string; device: DeviceUse }
   /** A Device step finished one of its actions. */
-  | { type: 'device.action'; path: string; action: DeviceActionName; ok: boolean; ms: number; detail?: string }
+  | { type: 'device.action'; path: string; action: DeviceActionName | WebActionName; platform?: AppPlatform; ok: boolean; ms: number; detail?: string }
+  /** A "Run the app" step's dev server answers (started now, or found already running). */
+  | { type: 'web.ready'; path: string; web: WebUse }
   /** A device was released at the end of a step or run; `shutDown` is true when Forgeloop stopped it. */
   | { type: 'device.released'; id: string; label: string; shutDown: boolean }
   | { type: 'artifact.applied'; file: string; bytes: number }

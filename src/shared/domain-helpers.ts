@@ -6,7 +6,7 @@
  * and main keep importing from one place. Types come from `domain.ts` with `import type`, which is erased.
  */
 import { isSafeRelativePath } from './paths'
-import type { DeviceStepConfig, DeviceTarget, Price, StepKind, Usage } from './domain'
+import type { AppRunConfig, DeviceStepConfig, DeviceTarget, Price, Step, StepKind, Usage, WebRunConfig } from './domain'
 
 export const SCHEMA_VERSION = 1
 
@@ -352,6 +352,142 @@ export function deviceConfigIssues(config: DeviceStepConfig): Record<string, str
     if (!ios.scheme.trim()) issues.scheme = 'Enter the Xcode scheme to test.'
     else if (!XCODE_NAME_PATTERN.test(ios.scheme)) issues.scheme = 'That scheme name has characters Forgeloop will not pass on.'
     if (ios.testPlan && !XCODE_NAME_PATTERN.test(ios.testPlan)) issues.testPlan = 'That test plan name has characters Forgeloop will not pass on.'
+  }
+  return issues
+}
+
+/* -------------------------------------------------------------------------- */
+/* Running the app: web, Android, iOS (ADR-0065)                              */
+/* -------------------------------------------------------------------------- */
+
+/** The platforms a "Run the app" step (or a project's Run app action) can start, in the order they run. */
+export const APP_PLATFORMS = ['web', 'android', 'ios'] as const
+export type AppPlatform = (typeof APP_PLATFORMS)[number]
+
+/** What the web part of a "Run the app" step reports, besides the `screenshot` it shares with devices. */
+export const WEB_ACTION_NAMES = ['start-server', 'wait-ready', 'open-browser'] as const
+export type WebActionName = (typeof WEB_ACTION_NAMES)[number]
+
+/** Where a web app's dev server answers: `http(s)` on this computer only, no user name, no password. */
+export function isLoopbackHttpUrl(value: string): boolean {
+  let url: URL
+  try {
+    url = new URL(value.trim())
+  } catch {
+    return false
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
+  if (url.username || url.password) return false
+  const host = url.hostname.toLowerCase()
+  return host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1' || host === '[::1]'
+}
+
+/**
+ * Splits `npm run dev -- --port 4000` into words. Single and double quotes group words; there is no escaping and no
+ * expansion, so nothing in the text can become shell syntax. `null` for an empty line or an unclosed quote.
+ */
+export function splitCommandLine(line: string): string[] | null {
+  const words: string[] = []
+  let current = ''
+  let quote: '"' | "'" | undefined
+  let started = false
+  for (const ch of line.trim()) {
+    if (quote) {
+      if (ch === quote) quote = undefined
+      else current += ch
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+      started = true
+    } else if (/\s/.test(ch)) {
+      if (started || current) words.push(current)
+      current = ''
+      started = false
+    } else current += ch
+  }
+  if (quote) return null // an unclosed quote is a mistake, not something to guess at
+  if (started || current) words.push(current)
+  return words.length > 0 ? words : null
+}
+
+/** The platforms a step or project has switched on, in running order. */
+export function appPlatformsOf(config: AppRunConfig | undefined): AppPlatform[] {
+  if (!config) return []
+  return APP_PLATFORMS.filter((platform) => config[platform] !== undefined)
+}
+
+/**
+ * What a step runs. `step.app` when it has one; an older Device step (`step.device`) reads as the same thing with its one
+ * platform switched on, so a saved factory keeps working. The mobile blocks always carry their own platform.
+ */
+export function appRunOf(step: Pick<Step, 'app' | 'device'>): AppRunConfig | undefined {
+  if (step.app) {
+    return {
+      ...(step.app.web ? { web: step.app.web } : {}),
+      ...(step.app.android ? { android: { ...step.app.android, platform: 'android' as const } } : {}),
+      ...(step.app.ios ? { ios: { ...step.app.ios, platform: 'ios' as const } } : {})
+    }
+  }
+  if (step.device) return { [step.device.platform]: step.device }
+  return undefined
+}
+
+/** The seconds a screenshot waits, as written in the plan lines. */
+const waitText = (seconds: number | undefined) => (seconds ? `Wait ${seconds} second${seconds === 1 ? '' : 's'}, then take a screenshot` : 'Take a screenshot')
+
+/** One plain-language line per thing the web part will do, for the approval panel and the step card. */
+export function describeWebRun(config: WebRunConfig): string[] {
+  const lines = [`Start the dev server: ${config.command.trim() || 'no command yet'}`, `Wait until ${config.url} answers (up to ${config.readyTimeoutSec} seconds)`]
+  if (config.open) lines.push(`Open ${config.url} in the browser`)
+  if (config.screenshot) lines.push(waitText(config.screenshotDelaySec))
+  lines.push(config.keep === 'step' ? 'Stop the server when this step ends' : config.keep === 'run' ? 'Stop the server when the run ends' : 'Keep the server running until you stop it')
+  return lines
+}
+
+/** The lines for every platform a step runs. With several on, each block is headed by its platform; with one there is no heading. */
+export function describeAppRun(config: AppRunConfig): string[] {
+  const lines: string[] = []
+  const several = appPlatformsOf(config).length > 1
+  const heading = (text: string) => {
+    if (several) lines.push(`— ${text}`)
+  }
+  if (config.web) {
+    heading('Web')
+    lines.push(...describeWebRun(config.web))
+  }
+  if (config.android) {
+    heading('Android')
+    lines.push(...describeDeviceStep({ ...config.android, platform: 'android' }))
+  }
+  if (config.ios) {
+    heading('iOS')
+    lines.push(...describeDeviceStep({ ...config.ios, platform: 'ios' }))
+  }
+  return lines
+}
+
+/** What is wrong with the web part, one message per field (`command`, `url`, `readyTimeoutSec`). */
+export function webConfigIssues(config: WebRunConfig): Record<string, string> {
+  const issues: Record<string, string> = {}
+  const command = config.command
+  if (!command.trim()) issues.command = 'Enter the command that starts the dev server, like npm run dev.'
+  else if (/[\0\r\n]/.test(command)) issues.command = 'Use one line, with no line breaks.'
+  else if (!splitCommandLine(command)) issues.command = 'Close the quote in the command.'
+  if (!config.url.trim()) issues.url = 'Enter the address the app answers on, like http://localhost:5173.'
+  else if (!isLoopbackHttpUrl(config.url)) issues.url = 'The address must be http:// or https:// on this computer (localhost or 127.0.0.1).'
+  return issues
+}
+
+/**
+ * Everything wrong in a step's or project's settings, keyed `web.command`, `android.appId`, `ios.scheme`…, so one list
+ * serves the editor, the approval and the engine. An empty config (no platform on) has its own key, `app`.
+ */
+export function appRunIssues(config: AppRunConfig): Record<string, string> {
+  const issues: Record<string, string> = {}
+  if (appPlatformsOf(config).length === 0) issues.app = 'Choose where to run the app: web, Android or iOS.'
+  if (config.web) for (const [key, text] of Object.entries(webConfigIssues(config.web))) issues[`web.${key}`] = text
+  for (const platform of ['android', 'ios'] as const) {
+    const block = config[platform]
+    if (block) for (const [key, text] of Object.entries(deviceConfigIssues({ ...block, platform }))) issues[`${platform}.${key}`] = text
   }
   return issues
 }
