@@ -126,6 +126,10 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   exist, and only suggests: the UI applies what the user ticked.
 * **Forgeloop's MCP server for agents** ([ADR-0056](docs/adr/0056-forgeloop-tools-plans-and-questions-for-acp-agents.md)): a `0700` folder, `0600` socket, a per-step token (timing-safe), serialised calls, capped lines and results, fail closed. Memory saves go through the autonomy policy, only trusted skills are served (text never rendered), and `human_ask` is refused when nobody can answer. Agent plans and questions are untrusted text: capped and validated.
 * **Forgeloop as an ACP agent** ([ADR-0057](docs/adr/0057-forgeloop-as-an-acp-agent.md)): off by default and machine-local. A `0600` socket in a `0700` folder, a random token checked first (timing-safe, short deadline, few connections), the endpoint file `0600` and removed with the setting. A session only opens on a folder that is a saved project; runs start through `RunManager` with trigger `acp`, never around it. Only an explicit *Approve* approves a gate; everything else, a lost client included, rejects. Client input is untrusted and capped.
+* **For each item** ([ADR-0072](docs/adr/0072-for-each-item-steps.md)): off by default (Settings default, factory `inherit`/`on`/`off`,
+  frozen on the run as `Run.forEach`); `Factory.forEach` resets on import. Items come from model output: parsed and capped by
+  `parseItemList`, used only as `{{each}}` (single-pass), never in a command. At most 50 items and 8 copies; the copies start only
+  after `decide({ kind: 'for-each' })`; the run budget is checked before each copy.
 * **Git**: `execFile` only (never a shell), `--` before paths, validated ref names, hardened flags
   ([ADR-0014](docs/adr/0014-git-via-execfile-hardened.md)).
 * **Electron**: contextIsolation, sandbox, strict CSP (no `eval`, hence Zod `jitless`), navigation and

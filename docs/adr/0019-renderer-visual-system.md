@@ -48,3 +48,12 @@ in the same yellow as an ordinary warning.
   next step" on screens with several buttons.
 * **Bundled web fonts.** Would add weight and a licence to track for a small gain; the system stack with Inter
   preferred when installed is kept.
+
+## Motion (addendum)
+
+* Durations and curves come from `tokens.css` (`--dur-instant`, `--dur-fast`, `--dur-base`, `--dur-slow`, `--dur-slower`, `--ease`, `--ease-out`, `--ease-exit`); a raw value in feature CSS is a review smell. Exits are shorter than enters.
+* No animation library: CSS, the Web Animations API and the existing FLIP helper cover it, and the CSP forbids `eval`.
+* Reduced motion is a mode: keyframes are cut and transforms stop, while colour and opacity feedback stays as a short fade.
+* Something waiting for the user may pulse twice and then stays still. Loops are for work in progress only (spinner, shimmer), never for decoration, and the streaming cursor is neutral.
+* Live timers read one shared clock (`lib/clock.ts`); model output is never animated per token.
+* Small feedback is one-shot and tokenised: a status icon pops in when it changes and a succeeded check draws itself; a copy button pops to a green check; a chevron turns instead of swapping; grids of cards and empty states arrive in a short stagger (the first dozen only); a step added to the editor rises into place. An empty state's heading may reveal word by word and sit on a faint drifting grid; both stay neutral and still under reduced motion. None of this runs on model output.

@@ -60,6 +60,10 @@ flowchart LR
 | 💰 **Budgets** | Tokens and cost per step and run, per-run caps and daily limits, and for the Claude CLI its own 5-hour and weekly allowance with when each resets. |
 | 🌿 **Git-aware** | Branch status, real diffs, commit applied files, pull from a remote, open a pull request from a run. |
 | 📬 **GitHub & Notion** *(opt-in)* | Work inbox, start runs from issues or PRs, follow CI, send results back after a preview. |
+| ✋ **Needs you** | Everything waiting on an approval or an answer in one list, answered in place with the keyboard. |
+| 📈 **Usage** | Tokens, cost and time per day, factory, model and project, from your local history. |
+| 🔀 **For each item** *(opt-in)* | One step reads a list and runs the same steps per item, a few at a time, with caps, a gate and a budget per item. |
+| 🕘 **Version history** | Restore an earlier shape of a factory without touching its trust or schedule. |
 | 🧠 **Any model per step** | Strong model to plan, fast model for docs. Claude, Codex, Gemini, OpenAI, Ollama, LM Studio… Local servers are detected: their installed models appear in every model picker, no key needed. |
 | 📜 **Full history** | Prompts, outputs, cost and an audit log for every run. Search, re-run, export. |
 | 🧩 **Templates** | Feature, refactor, debug, review, tests, docs, PR description… or save your own. Remember where a run works, the model, a budget and more as the start of every new factory (Settings → New factories). |
@@ -208,7 +212,8 @@ Stage cards across the top show each step: done, running or waiting for you. Cli
 | <kbd>Ctrl/⌘</kbd>+<kbd>K</kbd> | Command palette |
 | <kbd>Ctrl/⌘</kbd>+<kbd>N</kbd> | New factory |
 | <kbd>Ctrl/⌘</kbd>+<kbd>Enter</kbd> | Run |
-| <kbd>Ctrl/⌘</kbd>+<kbd>1</kbd>…<kbd>7</kbd> | Factories · History · Templates · Memory · Settings · Work · Projects |
+| <kbd>Ctrl/⌘</kbd>+<kbd>1</kbd>…<kbd>8</kbd> | Factories · History · Templates · Memory · Settings · Work · Projects · Usage |
+| <kbd>g</kbd> then <kbd>d</kbd> / <kbd>w</kbd> / <kbd>f</kbd> / <kbd>h</kbd> / <kbd>p</kbd> / <kbd>u</kbd> / <kbd>s</kbd> | Go to Needs you · Work · Factories · History · Projects · Usage · Settings |
 | <kbd>Ctrl/⌘</kbd>+<kbd>,</kbd> | Settings |
 | <kbd>Ctrl/⌘</kbd>+<kbd>B</kbd> | Toggle sidebar |
 | <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Move the focused step up or down |

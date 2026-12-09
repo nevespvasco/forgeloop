@@ -141,7 +141,9 @@ export const AutonomyPolicySchema = z.object({
       whenNobody: z.enum(['deny', 'wait']).default('deny')
     })
     .default({ whenNobody: 'deny' }),
-  loops: z.object({ maxIterations: z.number().int().min(1).max(1000).optional() }).default({})
+  loops: z.object({ maxIterations: z.number().int().min(1).max(1000).optional() }).default({}),
+  /** For-each steps (ADR-0072): up to this many copies start without asking; 0 asks every time. Unset = the preset's value. */
+  forEach: z.object({ askAbove: z.number().int().min(0).max(50) }).optional()
 })
 export type AutonomyPolicy = z.infer<typeof AutonomyPolicySchema>
 
@@ -248,7 +250,9 @@ export const StepKindSchema = z.enum([
   /** Commits the run's changes, pushes the branch and opens a GitHub pull request. Always waits for approval (ADR-0033). */
   'pull-request',
   /** Prepares an Android emulator or iOS simulator and runs the optional actions the user switched on (ADR-0036). */
-  'device'
+  'device',
+  /** Reads a list from an earlier output and runs its child `steps` once per item, a few at a time. Off by default (ADR-0072). */
+  'for-each'
 ])
 export type StepKind = z.infer<typeof StepKindSchema>
 
@@ -588,9 +592,27 @@ export interface Step extends z.infer<typeof BaseStepSchema> {
   stopWhenJudged?: JudgedStop
   /** Loop steps only: from pass `escalateAfter + 1` on, the body's model steps use the `strong` tier (ADR-0037). */
   escalateAfter?: number
-  /** Loop steps: the body, run in order every iteration. Parallel steps: the children, run concurrently. Neither nests. */
+  /** Loop steps: the body, run in order every iteration. Parallel steps: the children, run concurrently. For-each: the body, run per item. None nests. */
   steps?: Step[]
+  /** For-each steps only: where the list comes from and how many copies may run (ADR-0072). */
+  forEach?: ForEachConfig
 }
+
+/** Hard caps of a for-each step, whatever a file or the UI says. Settings may only lower them. */
+export const FOR_EACH_MAX_ITEMS = 50
+export const FOR_EACH_MAX_CONCURRENCY = 8
+
+export const ForEachConfigSchema = z.object({
+  /** `previous` (the output just before) or the id of an earlier step whose output holds the list. */
+  source: z.string().trim().min(1).max(120).default('previous'),
+  maxItems: z.number().int().min(1).max(FOR_EACH_MAX_ITEMS).default(10),
+  concurrency: z.number().int().min(1).max(FOR_EACH_MAX_CONCURRENCY).default(3),
+  /** `continue`: a failed item is recorded and the others go on. `stop`: the first failure stops the rest. */
+  onItemFail: z.enum(['continue', 'stop']).default('continue'),
+  /** Optional cost cap for one item's steps, in USD. */
+  perItemMaxUsd: z.number().positive().max(1000).optional()
+})
+export type ForEachConfig = z.infer<typeof ForEachConfigSchema>
 
 export const StepSchema: z.ZodType<Step, z.input<typeof BaseStepSchema> & Record<string, unknown>> =
   BaseStepSchema.extend({
@@ -598,7 +620,8 @@ export const StepSchema: z.ZodType<Step, z.input<typeof BaseStepSchema> & Record
     stopWhen: z.string().optional(),
     stopWhenJudged: JudgedStopSchema.optional(),
     escalateAfter: z.number().int().min(1).max(MAX_ESCALATE_AFTER).optional(),
-    steps: z.lazy(() => z.array(StepSchema)).optional()
+    steps: z.lazy(() => z.array(StepSchema)).optional(),
+    forEach: ForEachConfigSchema.optional()
   }) as never
 
 /** A list of ignore patterns: bounded, because it comes from settings, imports and the UI. */
@@ -711,6 +734,8 @@ export const FactorySchema = z.object({
   commandAccess: CommandAccessSchema.optional(),
   /** CI-started and scheduled runs get the same command access as attended ones. Off unless the user turns it on; never imported or exported. */
   unattendedCommandAccess: z.boolean().optional(),
+  /** For-each steps in this factory: `inherit` follows Settings (off by default). Imports always go back to `inherit` (ADR-0072). */
+  forEach: z.enum(['inherit', 'on', 'off']).optional(),
   /** What this factory's runs may do without a person (ADR-0052); unset = the app's default, then `supervised`. Never imported or exported. */
   autonomy: AutonomyPolicySchema.optional(),
   /** Runs while the app is open. Imports always start with the schedule disabled. */
@@ -920,10 +945,14 @@ export interface StepRun {
   startedAt?: number
   finishedAt?: number
   usage?: Usage
+  /** Model steps: what filled the prompt, in estimated tokens (the step's words, files, memory, diff, skills…). */
+  promptParts?: { source: 'instructions' | 'task' | 'files' | 'memory' | 'diff' | 'item' | 'previous' | 'earlier-steps' | 'feedback' | 'system' | 'skills'; tokens: number }[]
   /** Why a step was skipped (`when` was false, or it was disabled). */
   skipReason?: string
   /** Loops: why it stopped repeating. `limit` means the stop text never appeared, so the loop may not have converged. */
   loopEnd?: LoopEnd
+  /** For-each steps: how many items the list had, how many finished, failed, and were left out by the cap. */
+  forEach?: { total: number; done: number; failed: number; dropped: number }
   /** Command steps: the command that ran (audit trail). */
   command?: string
   /** Command steps: process exit code (null if killed). */
@@ -1108,6 +1137,8 @@ export interface Run {
    * Absent = `supervised`, the behaviour before policies existed.
    */
   autonomy?: AutonomyPolicy
+  /** For-each steps as the app allowed them when the run started (ADR-0072): on or off for this factory, and the caps. Absent = off. */
+  forEach?: { enabled: boolean; maxItems: number; maxConcurrency: number }
   /** Set when the user archived this run: it stays in History, marked, and is hidden from the default list (ADR-0044). */
   archivedAt?: number
 }
@@ -1506,7 +1537,15 @@ export const SettingsSchema = z.object({
   /** The autonomy policy factories use unless they set their own (ADR-0052). Unset = `supervised`. Machine-specific: never exported. */
   autonomy: AutonomyPolicySchema.optional(),
   /** Keep an autonomy policy that arrives in an imported file. Off: imports always start `supervised`. Itself a safeguard the user may turn off. */
-  acceptImportedAutonomy: z.boolean().default(false)
+  acceptImportedAutonomy: z.boolean().default(false),
+  /** For-each steps (ADR-0072): the default for factories that inherit it, and the caps every for-each step stays under. */
+  forEach: z
+    .object({
+      enabled: z.boolean().default(false),
+      maxItems: z.number().int().min(1).max(FOR_EACH_MAX_ITEMS).default(20),
+      maxConcurrency: z.number().int().min(1).max(FOR_EACH_MAX_CONCURRENCY).default(3)
+    })
+    .default({ enabled: false, maxItems: 20, maxConcurrency: 3 })
 })
 export type Settings = z.infer<typeof SettingsSchema>
 

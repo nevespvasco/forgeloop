@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { forEachEnabled } from '@shared/for-each'
+import { ForEachContext } from './forEachContext'
 import type { Factory, Step } from '@shared/domain'
 import { applyPresetTiers, presetKindTiers, presetName } from '@shared/model-presets'
 import { Button } from '@/components/Button'
@@ -55,6 +57,12 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
   const { factory, update } = draft
   const [breakdownOpen, setBreakdownOpen] = useState(false)
   const savedPresets = useCatalog((s) => s.settings.data?.savedPresets)
+  const appForEach = useCatalog((s) => s.settings.data?.forEach)
+  const forEachAvailability = {
+    enabled: factory ? forEachEnabled(factory, appForEach ? { forEach: appForEach } : undefined) : false,
+    maxItems: appForEach?.maxItems ?? 20,
+    maxConcurrency: appForEach?.maxConcurrency ?? 3
+  }
   // A new step starts with the tier its factory's preset gives its kind, so it never silently falls back to "Auto".
   const presetSteps = (f: Factory, step: Step): Step[] =>
     f.modelPreset ? applyPresetTiers([step], presetKindTiers(f.modelPreset, savedPresets), presetName(f.modelPreset, savedPresets), { onlyUntiered: true }) : [step]
@@ -98,6 +106,7 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
           <Button icon="sparkles" onClick={() => setBreakdownOpen(true)}>Add steps with AI</Button>
         </div>
       </div>
+      <ForEachContext.Provider value={forEachAvailability}>
       {view === 'flow' ? (
         <FlowGraph
           steps={factory.steps}
@@ -121,6 +130,7 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
           </SkillScopeContext.Provider>
         </StepFocusContext.Provider>
       )}
+      </ForEachContext.Provider>
       <ProposeSetupDialog
         open={breakdownOpen}
         factory={factory}

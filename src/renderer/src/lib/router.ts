@@ -5,7 +5,7 @@ export type SetupTab = 'task' | 'steps' | 'model' | 'skills'
 /** `safety` and `schedule` are not tabs: they open the factory settings drawer over the Task tab. */
 export type FactoryTab = SetupTab | 'safety' | 'schedule'
 export type SettingsSection = 'providers' | 'models' | 'integrations' | 'skills' | 'context' | 'new-factories' | 'general' | 'setup' | 'about'
-export type WorkTab = 'inbox' | 'board'
+export type WorkTab = 'decisions' | 'inbox' | 'board'
 /** The sections of a project, as tabs. Overview is the default. */
 export type ProjectTab = 'overview' | 'files' | 'workspace' | 'git'
 
@@ -20,6 +20,7 @@ export type Route =
   /** `id` is the project being edited, `tab` the section shown (overview when absent). */
   | { page: 'projects'; id?: string; tab?: ProjectTab }
   | { page: 'memory' }
+  | { page: 'usage' }
   | { page: 'settings'; section?: SettingsSection }
 
 export const SETUP_TABS: readonly SetupTab[] = ['task', 'steps', 'model', 'skills']
@@ -27,7 +28,7 @@ export const FACTORY_TABS: readonly FactoryTab[] = [...SETUP_TABS, 'safety', 'sc
 /** Links from the Design and Context tabs, and from the one Setup page that followed them, keep working. */
 const RETIRED_TABS: Readonly<Record<string, FactoryTab>> = { design: 'steps', context: 'task', project: 'task', setup: 'task', basics: 'task', run: 'task' }
 const SECTIONS: readonly SettingsSection[] = ['providers', 'models', 'integrations', 'skills', 'context', 'new-factories', 'general', 'setup', 'about']
-const WORK_TABS: readonly WorkTab[] = ['inbox', 'board']
+const WORK_TABS: readonly WorkTab[] = ['decisions', 'inbox', 'board']
 export const PROJECT_TABS: readonly ProjectTab[] = ['overview', 'files', 'workspace', 'git']
 
 export function parseHash(hash: string): Route {
@@ -57,6 +58,7 @@ export function parseHash(hash: string): Route {
     case 'templates':
       return { page, ...(a ? { id: a } : {}) }
     case 'memory':
+    case 'usage':
       return { page }
     default:
       return { page: 'factories' }
@@ -74,6 +76,8 @@ export function routePath(route: Route): string {
       return `/work${route.tab ? `/${route.tab}` : ''}`
     case 'projects':
       return `/projects${route.id ? `/${enc(route.id)}${route.tab && route.tab !== 'overview' ? `/${route.tab}` : ''}` : ''}`
+    case 'usage':
+      return '/usage'
     case 'templates':
       return `/${route.page}${route.id ? `/${enc(route.id)}` : ''}`
     case 'settings':

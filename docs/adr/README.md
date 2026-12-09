@@ -78,3 +78,5 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0068](0068-typesafe-reads-failing-checks.md) | TypeSafe reads a failing pull request's logs and suggests a re-run, behind its own switch | Accepted |
 | [0069](0069-reading-provider-allowance-windows.md) | Reading provider allowance windows: the Claude CLI's 5-hour and weekly limits, shown with their resets | Accepted |
 | [0070](0070-spending-fewer-tokens-per-run.md) | Spending fewer tokens per run: count cached input, fail cut-off answers, shorten long command output, cache only planned reads | Accepted |
+| [0071](0071-needs-you-usage-history-and-refine.md) | One list of what needs you, a usage page, factory version history and suggestion-only prompt help | Accepted |
+| [0072](0072-for-each-item-steps.md) | For each item: a controlled fan-out, off by default | Accepted |

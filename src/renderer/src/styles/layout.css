@@ -372,7 +372,7 @@
   border-radius: inherit;
   background: var(--success);
   transform-origin: left center;
-  transition: transform 240ms ease-out;
+  transition: transform var(--dur-slow) var(--ease-out);
 }
 .am--warn .am__fill {
   background: var(--warning);
@@ -776,3 +776,25 @@
   outline: none;
 }
 
+
+/* ---------- Setup ring on the Settings link ---------- */
+.setup-ring {
+  display: inline-flex;
+  margin-left: auto;
+}
+.setup-ring svg {
+  transform: rotate(-90deg);
+}
+.setup-ring__track,
+.setup-ring__fill {
+  fill: none;
+  stroke-width: 2;
+}
+.setup-ring__track {
+  stroke: var(--border-strong);
+}
+.setup-ring__fill {
+  stroke: var(--text-muted);
+  stroke-linecap: round;
+  transition: stroke-dashoffset var(--dur-slower) var(--ease-out);
+}

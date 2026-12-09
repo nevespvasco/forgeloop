@@ -356,6 +356,27 @@ export function seedFactories(): Factory[] {
       pinned: false
     },
     {
+      id: 'fac_each',
+      name: 'Fix failing tests one by one',
+      description: 'Lists the failing tests, then fixes each one in its own copy, three at a time. For each item is on for this factory only.',
+      providerId: 'anthropic',
+      context,
+      inputHint: 'Which test run to look at',
+      forEach: 'on',
+      projectId: 'prj_webshop',
+      steps: [
+        step('find-failing', { title: 'Find the failing tests', kind: 'custom', prompt: 'List the failing tests as a JSON array of names.\n\n{{input}}' }),
+        {
+          ...step('fix-each', { title: 'Fix each test', kind: 'for-each', prompt: '' }),
+          forEach: { source: 'previous', maxItems: 10, concurrency: 3, onItemFail: 'continue' },
+          steps: [step('fix-one', { title: 'Fix the test', kind: 'custom', prompt: 'Fix this failing test: {{each}} ({{each.index}} of {{each.total}}).' })]
+        }
+      ],
+      createdAt: NOW - 3 * HOUR,
+      updatedAt: NOW - 3 * HOUR,
+      pinned: false
+    },
+    {
       id: 'fac_budget',
       name: 'Budget demo',
       description: 'A tight cost budget: the run stops with "Budget exceeded" after a step or two.',

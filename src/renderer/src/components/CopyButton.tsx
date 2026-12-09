@@ -19,5 +19,5 @@ export function CopyButton({ text, label = 'Copy' }: { text: string | (() => str
     }
   }
 
-  return <IconButton icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : label} size="sm" onClick={() => void copy()} />
+  return <IconButton key={copied ? 'copied' : 'idle'} className={copied ? 'btn--confirmed' : undefined} icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : label} size="sm" onClick={() => void copy()} />
 }

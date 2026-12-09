@@ -23,6 +23,7 @@ import { AppError } from '../errors'
 import { PRESET_PROVIDERS } from '../providers/presets'
 import { isPng } from '../devices/tools'
 import { atomicWrite, readJson, writeJson } from './fs-util'
+import { MAX_FACTORY_VERSIONS, travelingFingerprint, versionOf, type FactoryVersion } from '@shared/factory-versions'
 import { JsonDirStore } from './json-dir-store'
 
 /** The largest screenshot kept with a run. A phone screen is a few hundred KB; this only stops a runaway tool. */
@@ -31,8 +32,58 @@ export const MAX_SCREENSHOT_BYTES = 20 * 1024 * 1024
 /* ------------------------------ factories -------------------------------- */
 
 export class FactoryStore extends JsonDirStore<Factory> {
-  constructor(dir: string) {
-    super(dir, { schema: FactorySchema, label: 'factory', compare: (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt })
+  private readonly versionsDir: string
+
+  constructor(private readonly root: string) {
+    super(root, { schema: FactorySchema, label: 'factory', compare: (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt })
+    // A folder inside the factories folder: the store only lists `*.json` files, so it never shows up as a factory.
+    this.versionsDir = join(root, '.versions')
+  }
+
+  private versionFolder(id: string): string {
+    if (!/^[\w-]+$/.test(id)) throw new AppError('Invalid factory id.', 'invalid')
+    return join(this.versionsDir, id)
+  }
+
+  /** Keeps the shape the factory had before a save that changes what travels with it, then saves. */
+  override async save(record: Factory): Promise<Factory> {
+    const previous = await this.get(record.id).catch(() => null)
+    if (previous && travelingFingerprint(previous) !== travelingFingerprint(record)) {
+      try {
+        const folder = this.versionFolder(record.id)
+        await mkdir(folder, { recursive: true })
+        await writeJson(join(folder, `${previous.updatedAt}.json`), previous)
+        const names = (await readdir(folder)).filter((n) => /^\d+\.json$/.test(n)).sort((a, b) => Number.parseInt(a, 10) - Number.parseInt(b, 10))
+        for (const old of names.slice(0, Math.max(0, names.length - MAX_FACTORY_VERSIONS))) await rm(join(folder, old), { force: true })
+      } catch {
+        // History is a convenience: a folder that cannot be written never blocks saving the factory itself.
+      }
+    }
+    return super.save(record)
+  }
+
+  /** Earlier versions, newest first. Files that no longer parse are skipped. */
+  async versions(id: string): Promise<FactoryVersion[]> {
+    const folder = this.versionFolder(id)
+    const names = await readdir(folder).catch(() => [] as string[])
+    const out: FactoryVersion[] = []
+    for (const name of names) {
+      if (!/^\d+\.json$/.test(name)) continue
+      const parsed = FactorySchema.safeParse(await readJson(join(folder, name)).catch(() => undefined))
+      if (parsed.success) out.push({ ...versionOf(parsed.data), id: name.slice(0, -5) })
+    }
+    return out.sort((a, b) => b.savedAt - a.savedAt)
+  }
+
+  async version(id: string, versionId: string): Promise<Factory | null> {
+    if (!/^\d+$/.test(versionId)) throw new AppError('Invalid version id.', 'invalid')
+    const parsed = FactorySchema.safeParse(await readJson(join(this.versionFolder(id), `${versionId}.json`)).catch(() => undefined))
+    return parsed.success ? parsed.data : null
+  }
+
+  override async delete(id: string): Promise<void> {
+    await super.delete(id)
+    await rm(this.versionFolder(id), { recursive: true, force: true })
   }
 }
 

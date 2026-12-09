@@ -175,7 +175,8 @@ const KIND_LABEL: Record<StepKind, string> = {
   command: 'Command',
   parallel: 'Parallel',
   'pull-request': 'Pull request',
-  device: 'Device'
+  device: 'Device',
+  'for-each': 'For each item'
 }
 
 interface Block {
@@ -260,7 +261,7 @@ export function layoutFlow(steps: readonly Step[], options: FlowOptions = {}): F
       left: FLOW.nodeW / 2 + FLOW.boxPad,
       place: (cx, y) => {
         const left = cx - FLOW.nodeW / 2 - FLOW.boxPad
-        const subtitle = `up to ${step.maxIterations ?? 3}×${step.stopWhen ? ` · until “${truncateText(step.stopWhen, 16)}”` : step.stopWhenJudged ? ' · until the AI says yes' : ''}`
+        const subtitle = step.kind === 'for-each' ? `each item · ${step.forEach?.concurrency ?? 3} at a time` : `up to ${step.maxIterations ?? 3}×${step.stopWhen ? ` · until “${truncateText(step.stopWhen, 16)}”` : step.stopWhenJudged ? ' · until the AI says yes' : ''}`
         let cursor = y + FLOW.headerH + 24
         const bodyNodes: FlowNode[] = []
         const innerGap = 34
@@ -393,7 +394,7 @@ export function layoutFlow(steps: readonly Step[], options: FlowOptions = {}): F
     }
   }
 
-  const blocks = steps.map((step, i) => (step.kind === 'loop' ? loopBlock(step, i) : step.kind === 'parallel' ? parallelBlock(step, i) : leafBlock(step, i)))
+  const blocks = steps.map((step, i) => (step.kind === 'loop' || step.kind === 'for-each' ? loopBlock(step, i) : step.kind === 'parallel' ? parallelBlock(step, i) : leafBlock(step, i)))
   // Loops reach further right than left (back-edge margin), so the shared centre line sits at the widest left extent.
   const cx = FLOW.pad + Math.max(FLOW.nodeW / 2, ...blocks.map((b) => b.left))
 

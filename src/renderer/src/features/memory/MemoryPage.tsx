@@ -14,6 +14,7 @@ import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
 import { formatDateTime, pluralize } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
+import { useBusy } from '@/lib/useBusy'
 import { stepsReadVariable } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
@@ -125,6 +126,7 @@ export function MemoryPage() {
   const upsert = (entry: MemoryEntry): void =>
     setData((current) => (current ?? []).some((e) => e.id === entry.id) ? (current ?? []).map((e) => (e.id === entry.id ? entry : e)) : [...(current ?? []), entry])
 
+  const entryBusy = useBusy()
   const togglePin = async (entry: MemoryEntry): Promise<void> => {
     try {
       upsert(await api.memory.save({ ...entry, pinned: !entry.pinned }))
@@ -202,7 +204,7 @@ export function MemoryPage() {
             ) : (
               <ul className="memory-list" aria-label="Memory entries">
                 {entries.map((entry) => (
-                  <li key={entry.id} className="card memory-entry">
+                  <li key={entry.id} className="card memory-entry" aria-busy={entryBusy.busy === entry.id || undefined}>
                     <div className="memory-entry__head">
                       <h3 className="memory-entry__title truncate">
                         <button type="button" className="memory-entry__open" data-nav-item onClick={() => setDraft({ ...entry })}>
@@ -212,9 +214,9 @@ export function MemoryPage() {
                       </h3>
                       <Badge tone={entry.scope === 'global' ? 'accent' : 'neutral'}>{scopeLabel(entry.scope)}</Badge>
                       <span className="spacer" />
-                      <IconButton icon="pin" size="sm" label={entry.pinned ? 'Unpin' : 'Pin'} active={entry.pinned} onClick={() => void togglePin(entry)} />
+                      <IconButton icon="pin" size="sm" label={entry.pinned ? 'Unpin' : 'Pin'} active={entry.pinned} disabled={entryBusy.busy === entry.id} onClick={() => void entryBusy.run(entry.id, () => togglePin(entry))} />
                       <IconButton icon="edit" size="sm" label="Edit" onClick={() => setDraft({ ...entry })} />
-                      <IconButton icon="trash" size="sm" label="Delete" onClick={() => void remove(entry)} />
+                      <IconButton icon="trash" size="sm" label="Delete" disabled={entryBusy.busy === entry.id} onClick={() => void entryBusy.run(entry.id, () => remove(entry))} />
                     </div>
                     <p className="memory-entry__text">{entry.text}</p>
                     <div className="memory-entry__meta faint">

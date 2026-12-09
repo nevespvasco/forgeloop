@@ -30,12 +30,14 @@ interface LastRun {
   startedAt: number
 }
 
-function useLastRuns(): Map<string, LastRun> {
+/** Undefined until run history has been read: a card must not say "Never run" about a factory whose runs could not be listed. */
+function useLastRuns(): Map<string, LastRun> | undefined {
   const finished = useRuns((s) => s.finishedTick)
   const started = useRuns((s) => s.startedTick)
   const live = useLiveSummaries()
   const { data } = useAsync(() => api.runs.list({ limit: 200 }), [finished, started])
   return useMemo(() => {
+    if (data === undefined) return undefined
     const byFactory = new Map<string, LastRun>()
     const consider = (factoryId: string, run: LastRun): void => {
       const current = byFactory.get(factoryId)
@@ -74,7 +76,7 @@ function useSchedules(): Map<string, ScheduleInfo> {
   return useMemo(() => new Map((data ?? []).map((info) => [info.factoryId, info])), [data])
 }
 
-function FactoryCard({ factory, lastRun, schedule }: { factory: Factory; lastRun: LastRun | undefined; schedule: ScheduleInfo | undefined }) {
+function FactoryCard({ factory, lastRun, runsKnown, schedule }: { factory: Factory; lastRun: LastRun | undefined; runsKnown: boolean; schedule: ScheduleInfo | undefined }) {
   const providers = useCatalog((s) => s.providers.data)
   const schedulerOn = useCatalog((s) => s.settings.data?.schedulerEnabled ?? true)
   const stepCount = countAllSteps(factory.steps)
@@ -142,9 +144,9 @@ function FactoryCard({ factory, lastRun, schedule }: { factory: Factory; lastRun
             <StatusPill status={lastRun.status} />
             <time className="faint" dateTime={new Date(lastRun.startedAt).toISOString()}>{formatRelative(lastRun.startedAt)}</time>
           </span>
-        ) : (
+        ) : runsKnown ? (
           <span className="factory-card__last faint">Never run</span>
-        )}
+        ) : null}
       </div>
     </li>
   )
@@ -214,7 +216,7 @@ export function FactoriesPage() {
             ) : (
               <ul className="card-grid factory-grid" aria-label="Factories">
                 {filtered.map((factory) => (
-                  <FactoryCard key={factory.id} factory={factory} lastRun={lastRuns.get(factory.id)} schedule={schedules.get(factory.id)} />
+                  <FactoryCard key={factory.id} factory={factory} lastRun={lastRuns?.get(factory.id)} runsKnown={lastRuns !== undefined} schedule={schedules.get(factory.id)} />
                 ))}
               </ul>
             )}

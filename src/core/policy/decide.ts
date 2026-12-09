@@ -5,6 +5,7 @@
  * `inherit` is "the policy has no opinion": the caller keeps its configured behaviour (a step's own gate, a pull-request
  * step's approval). It is what keeps the `supervised` preset identical to the app before policies existed.
  */
+import { forEachAskAbove } from '@shared/autonomy-helpers'
 import type { AutonomyPolicy, CommandAccess } from '@shared/domain'
 
 export type ToolKind = 'read' | 'edit' | 'delete' | 'move' | 'search' | 'execute' | 'think' | 'fetch' | 'switch_mode' | 'other'
@@ -19,6 +20,8 @@ export type PolicyRequest =
   | { kind: 'gate'; gate: 'before' | 'after' }
   | { kind: 'pull-request' }
   | { kind: 'push' }
+  /** A for-each step is about to start this many copies of its steps (ADR-0072). */
+  | { kind: 'for-each'; count: number; concurrency: number }
 
 export type Verdict = 'allow' | 'deny' | 'ask' | 'inherit'
 
@@ -126,6 +129,8 @@ function base(request: PolicyRequest, ctx: DecideContext): Decision {
       if (policy.gates.pullRequest === 'auto-when-checks-pass')
         return ctx.checksPassed === true ? { verdict: 'allow', ruleId: 'pull-request.checks-passed' } : { verdict: 'ask', ruleId: 'pull-request.checks-not-passed' }
       return { verdict: 'inherit', ruleId: 'pull-request.always' }
+    case 'for-each':
+      return request.count <= forEachAskAbove(policy) ? { verdict: 'allow', ruleId: 'for-each.within-limit' } : { verdict: 'ask', ruleId: 'for-each.above-limit' }
     case 'push':
       return policy.gates.push === 'auto' ? { verdict: 'allow', ruleId: 'push.auto' } : { verdict: 'inherit', ruleId: 'push.ask' }
     case 'fs.write': {
@@ -191,5 +196,7 @@ export function describeRequest(request: PolicyRequest): string {
       return 'pull request'
     case 'push':
       return 'push'
+    case 'for-each':
+      return `for-each ${request.count} items`
   }
 }

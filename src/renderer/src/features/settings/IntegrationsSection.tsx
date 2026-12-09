@@ -333,6 +333,8 @@ export function IntegrationsSection() {
   const loadSettings = useCatalog((s) => s.loadSettings)
   const statuses = useIntegrations((s) => s.statuses)
   const loadStatuses = useIntegrations((s) => s.load)
+  const statusState = useIntegrations((s) => s.state)
+  const statusError = useIntegrations((s) => s.error)
   const secretBackend = useCatalog((s) => s.appInfo?.secretBackend)
   const [filter, setFilter] = useState<IntegrationFilter>('all')
   const [query, setQuery] = useState('')
@@ -356,6 +358,11 @@ export function IntegrationsSection() {
   const setNotion = (patch: Partial<NotionSettings>): Promise<void> => save({ notion: { ...notion, ...patch } })
   const setTypesafe = (patch: Partial<TypesafeSettings>): Promise<void> => save({ typesafe: { ...typesafe, ...patch } })
 
+  // Without statuses every card would read "off" or "not configured" as if that were true: say they could not be read.
+  const statusFailure =
+    statusState === 'error' ? (
+      <ErrorState compact title="Could not check your integrations" message={statusError ?? 'Unknown error'} onRetry={() => void loadStatuses()} />
+    ) : null
   const shown = filterIntegrations(INTEGRATIONS, statuses, filter, query)
   const open = INTEGRATIONS.find((e) => e.id === openId)
   const keyNote = secretBackend === 'basic-text' ? ' This computer has no OS keychain, so tokens are only lightly protected.' : secretBackend === 'unavailable' ? ' Secure storage is unavailable, so tokens cannot be saved.' : ' Tokens are never shown again and stay in your keychain.'
@@ -367,6 +374,7 @@ export function IntegrationsSection() {
         <span>Off by default. Nothing is sent without your confirmation.</span>
         <InfoTip topic="what leaves your computer" text={`Forgeloop talks only to the addresses you set, and writes only after you confirm what will be sent.${keyNote}`} />
       </p>
+      {statusFailure}
 
       <div className="integrations__toolbar">
         <Segmented<IntegrationFilter>

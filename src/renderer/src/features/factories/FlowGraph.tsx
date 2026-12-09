@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useForEach } from './forEachContext'
 import type { Step, StepKind } from '@shared/domain'
 import { Menu } from '@/components/Menu'
 import { dropIndex, dropMarker, flowSiblings, layoutFlow, type FlowBadge, type FlowBox, type FlowEdge, type FlowNode, type FlowRect } from '@/lib/flowLayout'
@@ -178,6 +179,7 @@ function Badge({ badge }: { badge: FlowBadge }) {
  * The container scrolls, so long titles and many steps never squash the drawing.
  */
 export function FlowGraph({ steps, onSelect, onMove, onAdd }: Props) {
+  const forEachOn = useForEach().enabled
   const layout = useMemo(() => layoutFlow(steps, { addSlot: true }), [steps])
   const markerId = useId().replace(/:/g, '')
   const svgRef = useRef<SVGSVGElement>(null)
@@ -301,7 +303,7 @@ export function FlowGraph({ steps, onSelect, onMove, onAdd }: Props) {
           </svg>
           {layout.addSlot ? (
             <div className="flow-add" style={{ left: layout.addSlot.x, top: layout.addSlot.y, width: layout.addSlot.w, height: layout.addSlot.h }}>
-              <Menu label="Add step" icon="plus" variant="ghost" items={addStepItems(onAdd)} />
+              <Menu label="Add step" icon="plus" variant="ghost" items={addStepItems(onAdd, undefined, forEachOn)} />
             </div>
           ) : null}
         </div>

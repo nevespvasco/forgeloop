@@ -78,8 +78,8 @@ export function AssignPresetDialog({ preset, saved, onClose }: Props) {
       size="md"
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={chosen.size === 0 || busy} onClick={() => void apply()}>
+          <Button onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button variant="primary" disabled={chosen.size === 0} loading={busy} onClick={() => void apply()}>
             {chosen.size === 0 ? 'Apply' : `Apply to ${pluralize(chosen.size, 'factory', 'factories')}`}
           </Button>
         </>

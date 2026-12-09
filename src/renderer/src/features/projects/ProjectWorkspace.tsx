@@ -20,6 +20,7 @@ import { WorkspaceFields } from '@/features/factories/WorkspaceSection'
 import { errorMessage } from '@/lib/errors'
 import { formatBytes, pluralize } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
+import { useBusy } from '@/lib/useBusy'
 import { navigate, type ProjectTab } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
@@ -80,6 +81,7 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
   const [draft, setDraft] = useState(project)
   const [saving, setSaving] = useState(false)
   const [showAllStarts, setShowAllStarts] = useState(false)
+  const quickStart = useBusy()
   const factories = useCatalog((s) => s.factories.data)
   const using = useMemo(() => factories.filter((f) => f.projectId === project.id && f.archivedAt === undefined), [factories, project.id])
   const { data: templates } = useAsync(() => api.templates.list(), [])
@@ -180,7 +182,7 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
                     <h3 id="project-start-heading" className="design__heading">Start from a template</h3>
                     <div className="row row--wrap">
                       {(showAllStarts ? suggested : suggested.slice(0, START_LIMIT)).map((t) => (
-                        <Button key={t.id} icon="grid" onClick={() => void newFactoryFromTemplateInProject(t.id, project)}>{t.name}</Button>
+                        <Button key={t.id} icon="grid" loading={quickStart.busy === t.id} onClick={() => void quickStart.run(t.id, () => newFactoryFromTemplateInProject(t.id, project))}>{t.name}</Button>
                       ))}
                       {suggested.length > START_LIMIT ? (
                         <button type="button" className="link-button" aria-expanded={showAllStarts} onClick={() => setShowAllStarts((v) => !v)}>

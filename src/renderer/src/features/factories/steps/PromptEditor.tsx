@@ -1,4 +1,10 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import type { PromptRefineAction } from '@shared/api'
+import { api } from '@/api'
+import { Button } from '@/components/Button'
+import { errorMessage } from '@/lib/errors'
+import { applySuggestion } from '@/lib/promptRefine'
+import { toast } from '@/state/toasts'
 import type { Step } from '@shared/domain'
 import { Icon } from '@/components/Icon'
 import { Menu, type MenuItem } from '@/components/Menu'
@@ -25,13 +31,13 @@ export function LintList({ issues }: { issues: LintIssues }) {
 }
 
 /** The variables a step may use: the base ones, then the output of every step that runs before it. */
-function variableItems(rootSteps: readonly Step[], step: Step, field: Field, inLoop: boolean, onInsert: (token: string) => void): MenuItem[] {
+function variableItems(rootSteps: readonly Step[], step: Step, field: Field, inLoop: boolean, inEach: boolean, onInsert: (token: string) => void): MenuItem[] {
   const flat = flattenSteps(rootSteps)
   const index = flat.findIndex((f) => f.step.id === step.id)
   const current = flat[index]
   // Parallel siblings run at the same time, so their outputs are not available to each other.
   const earlier = flat.slice(0, Math.max(index, 0)).filter((f) => !isContainer(f.step) && !(current?.groupId !== undefined && f.groupId === current.groupId))
-  const base: MenuItem[] = BASE_VARIABLES.filter((v) => (!v.loopOnly || inLoop) && (!v.retryOnly || field === 'prompt')).map((v) => ({
+  const base: MenuItem[] = BASE_VARIABLES.filter((v) => (!v.loopOnly || inLoop) && (!v.eachOnly || inEach) && (!v.retryOnly || field === 'prompt')).map((v) => ({
     id: v.name,
     label: `{{${v.name}}}`,
     description: v.retryOnly && step.gate !== 'after' ? `${v.description}. Needs “Pause after the answer” to be filled.` : v.description,
@@ -62,6 +68,37 @@ export function PromptEditor({ step, rootSteps, issues, intro, onChange }: Props
   const ref = useRef<HTMLTextAreaElement>(null)
   const tabsId = useId()
   const value = step[field]
+  // Selected text can be worked on by a model; what comes back is a suggestion to accept or discard, shown as plain text.
+  const [selection, setSelection] = useState<{ start: number; end: number }>({ start: 0, end: 0 })
+  const [suggestion, setSuggestion] = useState<{ action: PromptRefineAction; original: string; start: number; end: number; text: string } | null>(null)
+  const [refining, setRefining] = useState(false)
+  const selected = value.slice(selection.start, selection.end)
+  const trackSelection = (): void => {
+    const el = ref.current
+    if (el) setSelection({ start: el.selectionStart, end: el.selectionEnd })
+  }
+  const refine = async (action: PromptRefineAction): Promise<void> => {
+    const { start, end } = selection
+    const original = value.slice(start, end)
+    if (!original.trim()) return
+    setRefining(true)
+    try {
+      const { text } = await api.planner.refinePrompt({ text: original, action })
+      setSuggestion({ action, original, start, end, text })
+    } catch (error) {
+      toast.error('Could not improve the text', errorMessage(error))
+    } finally {
+      setRefining(false)
+    }
+  }
+  const accept = (mode: 'replace' | 'append'): void => {
+    if (!suggestion) return
+    const before = value
+    const next = applySuggestion(value, suggestion, mode)
+    onChange({ ...step, [field]: next })
+    setSuggestion(null)
+    toast.undoable('Text updated', 'The suggestion was added to the step.', () => onChange({ ...step, [field]: before }))
+  }
   const lint = field === 'prompt' ? issues.prompt : issues.system
 
   const insert = (token: string): void => {
@@ -74,7 +111,7 @@ export function PromptEditor({ step, rootSteps, issues, intro, onChange }: Props
       el?.setSelectionRange(start + token.length, start + token.length)
     })
   }
-  const items = useMemo(() => variableItems(rootSteps, step, field, issues.ctx.inLoop, insert), [rootSteps, step, field, issues.ctx.inLoop]) // eslint-disable-line react-hooks/exhaustive-deps
+  const items = useMemo(() => variableItems(rootSteps, step, field, issues.ctx.inLoop, issues.ctx.inEach === true, insert), [rootSteps, step, field, issues.ctx.inLoop, issues.ctx.inEach]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const tabs: { id: Field; label: string; mark: boolean; warn: number }[] = [
     { id: 'prompt', label: 'Instructions', mark: false, warn: issues.prompt.length },
@@ -110,6 +147,20 @@ export function PromptEditor({ step, rootSteps, issues, intro, onChange }: Props
             </button>
           ))}
         </div>
+        <Menu
+          label={refining ? 'Working…' : 'Improve selection'}
+          icon="sparkles"
+          size="sm"
+          variant="ghost"
+          align="end"
+          items={(['tighten', 'acceptance', 'checklist', 'explain'] as const).map<MenuItem>((action) => ({
+            id: action,
+            label: { tighten: 'Tighten the wording', acceptance: 'Add acceptance criteria', checklist: 'Turn into a checklist', explain: 'Explain the variables' }[action],
+            description: selected.trim() ? undefined : 'Select some of the text first',
+            disabled: refining || !selected.trim(),
+            onSelect: () => void refine(action)
+          }))}
+        />
         <Menu label="Insert variable" icon="braces" size="sm" variant="ghost" align="end" items={items} />
       </div>
       <div id={`${tabsId}-panel`} role="tabpanel" aria-labelledby={`${tabsId}-${field}`}>
@@ -123,7 +174,20 @@ export function PromptEditor({ step, rootSteps, issues, intro, onChange }: Props
           value={value}
           placeholder={field === 'system' ? 'e.g. You are a careful reviewer. Prefer small changes.' : undefined}
           onChange={(e) => onChange({ ...step, [field]: e.target.value })}
+          onSelect={trackSelection}
+          onKeyUp={trackSelection}
+          onMouseUp={trackSelection}
         />
+        {suggestion ? (
+          <section className="prompt__suggestion" aria-label="Suggestion from the model">
+            <p className="prompt__suggestion-note faint">A suggestion. Nothing changes until you accept it.</p>
+            <pre className="prompt__suggestion-text" tabIndex={0}>{suggestion.text}</pre>
+            <div className="prompt__suggestion-actions">
+              {suggestion.action === 'explain' ? null : suggestion.action === 'tighten' ? <Button size="sm" variant="primary" onClick={() => accept('replace')}>Replace the selection</Button> : <Button size="sm" variant="primary" onClick={() => accept('append')}>Add below the selection</Button>}
+              <Button size="sm" variant="ghost" onClick={() => setSuggestion(null)}>Discard</Button>
+            </div>
+          </section>
+        ) : null}
         <LintList issues={lint} />
       </div>
     </div>

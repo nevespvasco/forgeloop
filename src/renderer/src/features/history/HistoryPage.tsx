@@ -27,6 +27,10 @@ import { useTree } from '@/state/tree'
 import { useLiveSummaries, useRuns } from '@/state/runs'
 import { toast } from '@/state/toasts'
 import { AuditTrail } from './AuditTrail'
+import { useSplitter } from '@/components/Splitter'
+import { useBusy } from '@/lib/useBusy'
+import { CompareRunsDialog } from './CompareRunsDialog'
+import { SavedViewsMenu } from './SavedViewsMenu'
 import { useRunSearch } from './useRunSearch'
 import './history.css'
 
@@ -66,6 +70,7 @@ function RunDetail({ runId, step, archived, onDeleted, onArchived }: { runId: st
   const [tab, setTab] = useState<DetailTab>('run')
   const status = useRuns((s) => s.live[runId]?.run.status ?? 'unknown')
   const active = status === 'running' || status === 'awaiting-approval'
+  const detailBusy = useBusy<'archive' | 'delete'>()
 
   const archive = async (): Promise<void> => {
     try {
@@ -107,8 +112,8 @@ function RunDetail({ runId, step, archived, onDeleted, onArchived }: { runId: st
           tabs={[{ id: 'run', label: 'Run' }, { id: 'audit', label: 'Audit trail' }]}
         />
         <span className="spacer" />
-        <Button variant="ghost" icon="archive" disabled={active} onClick={() => void archive()}>{archived ? 'Restore' : 'Archive'}</Button>
-        <Button variant="ghost" icon="trash" onClick={() => void remove()}>Delete</Button>
+        <Button variant="ghost" icon="archive" disabled={active || detailBusy.busy === 'delete'} loading={detailBusy.busy === 'archive'} onClick={() => void detailBusy.run('archive', archive)}>{archived ? 'Restore' : 'Archive'}</Button>
+        <Button variant="ghost" icon="trash" disabled={detailBusy.busy === 'archive'} loading={detailBusy.busy === 'delete'} onClick={() => void detailBusy.run('delete', remove)}>Delete</Button>
       </div>
       <div className="history__detail-body" {...tabPanelProps('history', tab)}>
         {tab === 'run' ? <RunConsole key={runId} runId={runId} origin="history" focusPath={step} /> : <AuditTrail runId={runId} refreshKey={status} />}
@@ -119,6 +124,8 @@ function RunDetail({ runId, step, archived, onDeleted, onArchived }: { runId: st
 
 export function HistoryPage({ runId, step }: { runId?: string; step?: string }) {
   useDocumentTitle('History · Forgeloop')
+  const split = useSplitter('history', { initial: 420, min: 304, max: 720 })
+  const [comparing, setComparing] = useState<readonly [string, string] | undefined>(undefined)
   const factories = useCatalog((s) => s.factories.data)
   const projects = useCatalog((s) => s.projects.data)
   const [query, setQuery] = useState('')
@@ -192,6 +199,7 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
     setSelected(toggleSelection(selected, ids, id, { shift, anchor: anchor.current }))
     anchor.current = id
   }
+  const bulk = useBusy<'archive' | 'delete'>()
   const archiveChosen = async (restore: boolean): Promise<void> => {
     try {
       const result = await api.runs.archive(chosen, !restore)
@@ -231,7 +239,8 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
   return (
     <div className={`page page--fill history${runId ? ' history--detail' : ''}`}>
       <PageHeader title="History" subtitle="Every run, with its prompts, output and audit trail." />
-      <div className="history__layout">
+      <CompareRunsDialog ids={comparing} onClose={() => setComparing(undefined)} />
+      <div className="history__layout" style={split.style}>
         <section className="history__list" aria-label="Runs">
           <div className="toolbar">
             <SearchInput aria-label="Search runs" placeholder="Search tasks, prompts and output" value={query} onChange={setQuery} hotkey data-search-input />
@@ -254,6 +263,19 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
               <option value="include">Include archived</option>
               <option value="only">Archived only</option>
             </Select>
+            <SavedViewsMenu
+              current={{ query, status, factoryId, projectId, archived }}
+              active={filtered}
+              factoryName={(id) => factories.find((f) => f.id === id)?.name}
+              projectName={(id) => projects.find((p) => p.id === id)?.name}
+              onApply={(v) => {
+                setQuery(v.query)
+                setStatus(v.status)
+                setFactoryId(v.factoryId)
+                setProjectId(v.projectId)
+                setArchived(v.archived)
+              }}
+            />
             <Button
               icon="check"
               aria-pressed={selecting}
@@ -272,12 +294,13 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
                 {chosen.length === ids.length && ids.length > 0 ? 'Clear selection' : `Select all shown (${ids.length})`}
               </Button>
               <span className="spacer" />
+              <Button size="sm" icon="layers" disabled={chosen.length !== 2} title={chosen.length === 2 ? 'Compare the two selected runs' : 'Select exactly two runs to compare'} onClick={() => chosen[0] && chosen[1] && setComparing([chosen[0], chosen[1]])}>Compare</Button>
               {archived === 'only' ? (
-                <Button size="sm" icon="refresh" disabled={chosen.length === 0} onClick={() => void archiveChosen(true)}>Restore</Button>
+                <Button size="sm" icon="refresh" disabled={chosen.length === 0 || bulk.busy === 'delete'} loading={bulk.busy === 'archive'} onClick={() => void bulk.run('archive', () => archiveChosen(true))}>Restore</Button>
               ) : (
-                <Button size="sm" icon="archive" disabled={chosen.length === 0} onClick={() => void archiveChosen(false)}>Archive</Button>
+                <Button size="sm" icon="archive" disabled={chosen.length === 0 || bulk.busy === 'delete'} loading={bulk.busy === 'archive'} onClick={() => void bulk.run('archive', () => archiveChosen(false))}>Archive</Button>
               )}
-              <Button size="sm" variant="danger" icon="trash" disabled={chosen.length === 0} onClick={() => void deleteChosen()}>Delete…</Button>
+              <Button size="sm" variant="danger" icon="trash" disabled={chosen.length === 0 || bulk.busy === 'archive'} loading={bulk.busy === 'delete'} onClick={() => void bulk.run('delete', deleteChosen)}>Delete…</Button>
             </div>
           ) : null}
 
@@ -407,6 +430,7 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
           )}
         </section>
 
+        {split.handle}
         <section className="history__pane" aria-label="Run details">
           {runId ? (
             <RunDetail

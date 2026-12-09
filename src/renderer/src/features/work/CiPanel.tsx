@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { CiWatchView, PrRef } from '@shared/domain'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
+import { Skeleton } from '@/components/Skeleton'
 import { Button } from '@/components/Button'
 import { Icon } from '@/components/Icon'
 import { Field, Select, Switch } from '@/components/Fields'
@@ -50,13 +51,18 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
   const [view, setView] = useState<CiWatchView>()
   const [busy, setBusy] = useState<string>()
   const [error, setError] = useState<string>()
+  // Until the first answer, "Follow checks" would be a guess: the pull request may already be followed.
+  const [loaded, setLoaded] = useState(false)
 
   const load = async (): Promise<void> => {
     try {
       const watches = await api.integrations.ciWatches()
       setView(watches.find((w) => w.watch.ref.repo.toLowerCase() === pr.repo.toLowerCase() && w.watch.ref.number === pr.number))
+      setError(undefined)
     } catch (e) {
       setError(errorMessage(e))
+    } finally {
+      setLoaded(true)
     }
   }
   useEffect(() => {
@@ -91,7 +97,9 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
         <Badge tone={ci.tone}>{ci.label}</Badge>
         {status ? <span className="faint mono" title="Head commit">{shortSha(status.headSha)}</span> : null}
         <span className="spacer" />
-        {watch ? (
+        {!loaded ? (
+          <Skeleton width="7rem" height={26} />
+        ) : watch ? (
           <>
             <Button size="sm" icon="refresh" loading={busy === 'refresh'} onClick={() => void run('refresh', async () => setView(await api.integrations.refreshWatch(pr)))}>Refresh</Button>
             <Button size="sm" variant="ghost" loading={busy === 'stop'} onClick={() => void run('stop', async () => { await api.integrations.unwatchPr(pr); setView(undefined) })}>Stop following</Button>

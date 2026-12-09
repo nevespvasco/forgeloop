@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { api } from '@/api'
 import { ArchivedDialog, CopyToProjectDialog } from '@/features/shell/ProjectDialogs'
 import { ConfirmHost } from '@/components/ConfirmHost'
@@ -18,7 +18,9 @@ import { useGlobalHotkeys } from '@/features/shell/useGlobalHotkeys'
 import { ProjectsPage } from '@/features/projects/ProjectsPage'
 import { TemplateEditorPage } from '@/features/templates/TemplateEditorPage'
 import { TemplatesPage } from '@/features/templates/TemplatesPage'
+import { UsagePage } from '@/features/usage/UsagePage'
 import { WorkPage } from '@/features/work/WorkPage'
+import { playPageEnter } from '@/lib/pageEnter'
 import { useRoute, type Route } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { startRunSync, useAwaitingCount } from '@/state/runs'
@@ -44,6 +46,8 @@ function Page({ route }: { route: Route }) {
       return route.id ? <TemplateEditorPage key={route.id} id={route.id} /> : <TemplatesPage />
     case 'memory':
       return <MemoryPage />
+    case 'usage':
+      return <UsagePage />
     case 'settings':
       return <SettingsPage section={route.section} />
   }
@@ -100,12 +104,22 @@ export function App() {
   }, [awaiting])
 
   const routeKey = route.page === 'factory' ? `factory/${route.id}` : route.page
+  const mainRef = useRef<HTMLElement>(null)
+  const firstRoute = useRef(true)
+  useEffect(() => {
+    // Not on first paint: startup should not animate, only navigation.
+    if (firstRoute.current) {
+      firstRoute.current = false
+      return
+    }
+    if (mainRef.current) playPageEnter(mainRef.current)
+  }, [routeKey])
 
   return (
     <div className={`app${collapsed ? ' app--collapsed' : ''}`}>
       <a className="skip-link" href="#main">Skip to content</a>
       <Sidebar />
-      <main id="main" className="main" tabIndex={-1}>
+      <main ref={mainRef} id="main" className="main" tabIndex={-1}>
         <ErrorBoundary resetKey={routeKey}>
           <Page route={route} />
         </ErrorBoundary>

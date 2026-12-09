@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '@/api'
 import { Icon } from '@/components/Icon'
 import { Kbd } from '@/components/Kbd'
@@ -7,10 +7,10 @@ import { excerpt, formatCost, formatRelative } from '@/lib/format'
 import { navigate } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { useUi } from '@/state/ui'
-import { scoreMatch, useStaticCommands, type PaletteGroup, type PaletteItem } from './commands'
+import { scoreMatch, useContextCommands, useStaticCommands, type PaletteGroup, type PaletteItem } from './commands'
 import './palette.css'
 
-const GROUP_ORDER: PaletteGroup[] = ['Actions', 'Factories', 'Runs', 'Go to']
+const GROUP_ORDER: PaletteGroup[] = ['Here', 'Actions', 'Factories', 'Runs', 'Go to']
 
 export function CommandPalette() {
   const open = useUi((s) => s.paletteOpen)
@@ -19,6 +19,7 @@ export function CommandPalette() {
   const allFactories = useCatalog((s) => s.factories.data)
   const factories = useMemo(() => allFactories.filter((f) => f.archivedAt === undefined), [allFactories])
   const staticCommands = useStaticCommands()
+  const contextCommands = useContextCommands()
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const [recentRuns, setRecentRuns] = useState<PaletteItem[]>([])
@@ -74,7 +75,7 @@ export function CommandPalette() {
             run: () => navigate({ page: 'factory', id: f.id, tab: 'task' })
           }
     )
-    const pool = mode === 'run-factory' ? factoryItems : [...staticCommands, ...factoryItems, ...recentRuns]
+    const pool = mode === 'run-factory' ? factoryItems : [...contextCommands, ...staticCommands, ...factoryItems, ...recentRuns]
     const scored = pool
       .map((item) => ({ item, score: query.trim() ? scoreMatch(query, `${item.title} ${item.keywords ?? ''} ${item.detail ?? ''}`) : 0 }))
       .filter((s) => s.score >= 0)
@@ -84,12 +85,18 @@ export function CommandPalette() {
         GROUP_ORDER.indexOf(a.item.group) - GROUP_ORDER.indexOf(b.item.group)
     )
     return scored.map((s) => s.item)
-  }, [factories, mode, query, recentRuns, staticCommands])
+  }, [contextCommands, factories, mode, query, recentRuns, staticCommands])
 
   useEffect(() => setActive(0), [query])
   useEffect(() => {
     listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
   }, [active])
+  // One highlight that slides to the active row; the row itself stays transparent once it is measured.
+  const [hl, setHl] = useState<{ top: number; height: number } | null>(null)
+  useLayoutEffect(() => {
+    const el = listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')
+    setHl(el ? { top: el.offsetTop + (el.offsetParent instanceof HTMLElement && el.offsetParent !== listRef.current ? el.offsetParent.offsetTop : 0), height: el.offsetHeight } : null)
+  }, [active, items])
 
   const execute = (item: PaletteItem | undefined): void => {
     if (!item) return
@@ -138,6 +145,7 @@ export function CommandPalette() {
               {query.trim() ? `No matches for “${query}”` : mode === 'run-factory' ? 'No factories yet. Create one first (Ctrl/⌘+N).' : 'Nothing to show yet.'}
             </li>
           ) : null}
+          {hl ? <li className="palette__hl" role="presentation" aria-hidden="true" style={{ transform: `translateY(${hl.top}px)`, height: hl.height }} /> : null}
           {items.map((item, i) => (
             <li key={item.id} role="presentation">
               {i === 0 || items[i - 1]?.group !== item.group ? <div className="palette__group" role="presentation">{item.group}</div> : null}

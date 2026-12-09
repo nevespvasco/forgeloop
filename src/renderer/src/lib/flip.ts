@@ -21,7 +21,7 @@ export function flipDeltas(prev: ReadonlyMap<string, Point>, next: ReadonlyMap<s
 export const prefersReducedMotion = (): boolean =>
   typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-const MOVE_MS = 260
+const MOVE_MS = 260 // a FLIP move; WAAPI cannot read CSS tokens cheaply
 const HIGHLIGHT_MS = 1100
 const MOVE_ID = 'flip-move'
 
@@ -29,7 +29,7 @@ const MOVE_ID = 'flip-move'
  * Slides the children of `containerRef` that carry `data-flip-key` from where they were to where they now are
  * (FLIP). Call it with a `signature` that changes whenever the order or grouping can change; the layout has already
  * happened by then, so the rows are put back with a transform and released to their real place. A moved row also gets a
- * brief accent wash so the eye can follow it. Does nothing when the user asks for reduced motion.
+ * brief neutral wash so the eye can follow it. Does nothing when the user asks for reduced motion.
  */
 export function useFlipList(containerRef: RefObject<HTMLElement | null>, signature: string): void {
   const positions = useRef(new Map<string, Point>())
@@ -58,7 +58,7 @@ export function useFlipList(containerRef: RefObject<HTMLElement | null>, signatu
           { id: MOVE_ID, duration: MOVE_MS, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' }
         )
         row.animate(
-          [{ boxShadow: 'inset 0 0 0 999px var(--accent-soft)' }, { boxShadow: 'inset 0 0 0 999px transparent' }],
+          [{ boxShadow: 'inset 0 0 0 999px var(--bg-active)' }, { boxShadow: 'inset 0 0 0 999px transparent' }],
           { duration: HIGHLIGHT_MS, easing: 'ease-out' }
         )
       }

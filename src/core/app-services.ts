@@ -61,6 +61,7 @@ import { Scheduler } from './scheduler'
 import { createQuotaService } from './quota'
 import { createSpendService } from './spend'
 import { FileSecretStore, type Cipher } from './store/secrets'
+import { restoreFromVersion } from '@shared/factory-versions'
 import { FactoryStore, MemoryStore, ProjectStore, ProviderStore, RunStore, SettingsStore, TemplateStore } from './store/stores'
 import { TEMPLATES } from './templates'
 import { customTemplateFromFactory, viewCustomTemplate } from './templates/custom'
@@ -265,6 +266,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     assertDailyLimits: (factory, override, providerTierModels) => spend.assertCanStart(factory, override, providerTierModels),
     appProviderTierModels: async () => (await settings.get()).providerTierModels,
     appDailyLimits: async () => runDailyLimits(await settings.get(), await providers.list()),
+    appForEach: async () => (await settings.get()).forEach,
     appAutonomy: async () => (await settings.get()).autonomy,
     autonomy: { paused: () => killSwitch.paused, runChecks: (commands, cwd, signal) => runChecks(commands, { cwd, signal }) },
     resolveSkills: (factory, names) => skills.resolveForRun(factory, names),
@@ -511,6 +513,17 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       save: (factory) => catalog.save(factory),
       async delete(id, options) {
         await removeFactory(id, options?.runs ?? 'archive')
+      },
+      versions: async (id) => {
+        await requireFactory(id)
+        return factories.versions(id)
+      },
+      async restoreVersion(id, versionId) {
+        const current = await requireFactory(id)
+        const snapshot = await factories.version(id, versionId)
+        if (!snapshot) throw new AppError('That version is no longer there.', 'not-found')
+        // Through the same save as an edit, so names stay unique and project-owned fields stay out of the stored copy.
+        return catalog.save(restoreFromVersion(snapshot, current, Date.now()))
       },
       archive: (id, archived) => catalog.archive(id, archived),
       duplicate: (id, projectId) => catalog.duplicate(id, projectId),
