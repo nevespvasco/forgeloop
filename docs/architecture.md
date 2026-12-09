@@ -60,8 +60,16 @@ importing from `domain`. The in-memory mock API is the one exception, and it is 
 ## 3. The contract
 
 [`src/shared/api.ts`](../src/shared/api.ts) defines `FactoryApi`, the entire surface the UI can use.
-`AppServices` (core) implements it; the preload implements it as IPC calls and is type-checked against the
-same interface, so a method added to one side and forgotten on the other fails the build.
+`AppServices` (core) implements it. [`src/shared/bridge-methods.ts`](../src/shared/bridge-methods.ts) lists its request methods
+by namespace (`BRIDGE_METHODS`); the preload builds `window.factory` from that table and the main process refuses any name
+that is not in it. A method added to `FactoryApi` and not listed, or listed and not in `FactoryApi`, fails the build.
+
+Inside the core, `createAppServices` only wires. The rules live in modules with their own interface and tests: `FactoryCatalog`
+(`core/factory-catalog.ts`: one project for life, unique names, one import pipeline, templates), `PlannerService`
+(`core/planner-service.ts`), and, for a run, `leaf-kinds.ts` (how a command, device, pull-request or model step is carried out).
+What travels with a factory is one table, `FACTORY_FIELD_POLICY` (`shared/factory-portability.ts`), applied by `toPortable`
+and `toImported`; the renderer's mock calls the same functions, and `tests/api-contract.test.ts` runs the same scenarios
+against the real services and the mock.
 
 IPC details:
 

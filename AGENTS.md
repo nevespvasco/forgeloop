@@ -53,9 +53,13 @@ tests/        vitest (renderer-*.test.ts cover pure renderer logic)      e2e/  E
 
 1. **Contract**: types in `src/shared/domain.ts` (Zod schema first, derive the type), methods in `src/shared/api.ts`.
 2. **Core**: implement in `src/core/**` and expose it in `createAppServices` (`src/core/app-services.ts`).
-3. **Bridge**: add the call in `src/preload/index.ts`. It is typed against `FactoryApi`, so a miss fails the build.
+3. **Bridge**: list the method in `BRIDGE_METHODS` (`src/shared/bridge-methods.ts`). The preload is built from that table and
+   main refuses any name not in it; a method missing from the table, or a name that is not in `FactoryApi`, fails the build.
    `src/main/index.ts` dispatches generically over the service object; it normally needs no change.
 4. **UI**: renderer feature code, plus the **mock API** (`src/renderer/src/api/mock*.ts`) so `dev:ui` keeps working.
+   A rule that both the core and the mock apply (import, conditions, what travels in an export) lives once in `src/shared`
+   (`factory-portability.ts`, `condition-helpers.ts`) and both call it; add a scenario to `tests/api-contract.test.ts`, which
+   runs the same calls against `createAppServices` and `createMockApi`.
 5. **Tests** for each layer you touched, then an e2e assertion if it crosses the bridge.
 6. **Docs**: README (user-facing), `docs/architecture.md` (design), an ADR if you made or changed a decision.
 
@@ -72,6 +76,9 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
 * **Secrets**: never in `ProviderConfig`, logs, events, exports or the renderer (it sees `hasSecret` only).
   Stored per provider via `safeStorage` ([ADR-0005](docs/adr/0005-credentials-in-os-keychain.md)).
 * **Model output, imported files and UI input are hostile.** Treat any string from them as untrusted.
+* **What leaves the machine with a factory** is one table: `FACTORY_FIELD_POLICY` in `src/shared/factory-portability.ts`, a
+  `Record` over every `Factory` field (`travels`, `local`, `reset-on-import`). Export, committed flow files and import all go
+  through `toPortable` / `toImported`. A new `Factory` field does not compile until it is classified there.
 * **Commands**: command steps run the literal text, never templated; they pause for approval unless the factory has
   `trustCommands`; imports always reset `trustCommands` and `schedule.enabled`; the child gets an allow-listed
   environment ([ADR-0010](docs/adr/0010-command-steps-approval-and-trust.md)).
