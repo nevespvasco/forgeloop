@@ -60,6 +60,7 @@ import type { ForgeloopMcp, ToolHandler } from '../mcp/host'
 import { createToolHandler } from '../mcp/tools'
 import { StagingOverlay } from '../acp/overlay'
 import { argvOf, TerminalManager } from '../acp/terminals'
+import { createHash } from 'node:crypto'
 import { commandOutputForPrompt } from '../prompt-output'
 import { planSlots, readsAhead, stablePrefix, type PlanSlot } from './cache-plan'
 import { writeArtifact } from '../artifacts'
@@ -520,13 +521,22 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     reason?: string
   }
 
+  /** Answers already received in this run, by question and text: asking the same thing about the same text again costs a request and changes nothing. */
+  const judged = new Map<string, number>()
+
   /** Asks TypeSafe and records the answer. A failure is not an error here: it becomes `unavailable`, which asks a person (ADR-0066). */
   const judge = async (path: string, question: string, text: string, limits: { yesAbove: number; noBelow: number }, ctx: Ctx): Promise<Judgement> => {
     let judgement: Judgement
     if (!host.judge) judgement = { outcome: 'unavailable', reason: 'TypeSafe is not available here.' }
     else {
       try {
-        const probability = await host.judge.noul({ question, text, signal: ctx.signal })
+        const memoKey = createHash('sha256').update(question).update('\0').update(text).digest('hex')
+        let probability = judged.get(memoKey)
+        if (probability === undefined) {
+          probability = await host.judge.noul({ question, text, signal: ctx.signal })
+          // Only a real answer is kept: a failure or a nonsense number is asked again next time.
+          if (Number.isFinite(probability) && probability >= 0 && probability <= 1) judged.set(memoKey, probability)
+        }
         // Only a number between 0 and 1 counts; anything else is "no answer", never a yes or a no.
         judgement =
           Number.isFinite(probability) && probability >= 0 && probability <= 1

@@ -25,6 +25,7 @@ export interface PlannerService {
 }
 
 const PLANNER_TIMEOUT_MS = 120_000
+const MAX_GOAL_CHARS = 20_000
 /** Bytes of project overview a planner call may carry. */
 const OVERVIEW_BYTES = 8000
 
@@ -61,6 +62,8 @@ export function createPlannerService(deps: PlannerServiceDeps): PlannerService {
   return {
     async breakdown(request) {
       if (!request.goal.trim()) throw new AppError('Describe the goal first.', 'invalid')
+      // The same limit as proposing a setup: a goal is sent to the model whole, so it must not be unbounded.
+      if (request.goal.length > MAX_GOAL_CHARS) throw new AppError(`The goal is too long (over ${MAX_GOAL_CHARS.toLocaleString('en-US')} characters). Shorten it.`, 'invalid')
       const resolved = await resolve(request)
       const overview = await overviewOf(request.projectPath)
       return withTimeout((signal) => breakdownGoal(resolved.provider, request.goal, resolved.model, overview, signal))
