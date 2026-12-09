@@ -45,7 +45,7 @@ export function cacheKey(step: Pick<Step, 'system' | 'prompt' | 'skills' | 'askQ
   const prefix = stablePrefix(step.prompt)
   const skills = step.skills ?? factorySkills ?? []
   if (!prefix.hasBlock && skills.length === 0) return undefined
-  return JSON.stringify([step.system, [...skills].sort(), step.askQuestions === true, prefix.hasBlock ? prefix.template : ''])
+  return JSON.stringify([step.system, [...skills].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), step.askQuestions === true, prefix.hasBlock ? prefix.template : ''])
 }
 
 export interface PlanSlot {
