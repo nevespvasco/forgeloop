@@ -77,3 +77,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0067](0067-typesafe-in-the-planner.md) | TypeSafe in the planner: step difficulty as a Score and skills as Noul, behind its own switch | Accepted |
 | [0068](0068-typesafe-reads-failing-checks.md) | TypeSafe reads a failing pull request's logs and suggests a re-run, behind its own switch | Accepted |
 | [0069](0069-reading-provider-allowance-windows.md) | Reading provider allowance windows: the Claude CLI's 5-hour and weekly limits, shown with their resets | Accepted |
+| [0070](0070-spending-fewer-tokens-per-run.md) | Spending fewer tokens per run: count cached input, fail cut-off answers, shorten long command output, cache only planned reads | Accepted |

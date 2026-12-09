@@ -158,6 +158,12 @@ start ─► RunManager.launch
   finishes (and before each reviewer retry): when the cost or the token total is exceeded the run stops as
   `failed` with `Budget exceeded: $0.52 of $0.50`. Finished steps keep their output. Only the local preset
   ships a price (zero); hosted prices are entered by the user.
+* **Tokens per run** ([ADR-0070](adr/0070-spending-fewer-tokens-per-run.md)): a command step keeps its whole output, but
+  `{{steps.x.output}}`, `{{previous}}` and conditions read `commandOutputForPrompt` (`core/prompt-output.ts`: first lines, failure
+  lines with context, always the end). `Usage` carries optional cache read/write parts of `inputTokens`; `costOf` prices them.
+  `engine/cache-plan.ts` decides, from the run's planned calls, whether a provider that takes cache hints
+  (`ModelProvider.supportsPromptCache`, the Anthropic API) should cache the stable start of a prompt; `GenerateRequest.stablePromptChars`
+  lets a shared ACP session leave out text the agent already holds. A reply cut off at the output limit fails with code `truncated`.
 * **Allowance** ([ADR-0069](adr/0069-reading-provider-allowance-windows.md)): the Claude CLI runs with `--output-format stream-json`;
   `core/providers/claude-stream.ts` turns it into the answer, real usage and `quota` chunks (its 5-hour and weekly windows).
   The engine hands those to `core/quota.ts`, which keeps the last report per provider in `quota.json` and merges it with the
