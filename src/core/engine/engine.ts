@@ -40,7 +40,7 @@ import {
 } from '@shared/domain'
 import type { ApprovalDecision } from '@shared/api'
 import { appPlatformsOf, appRunOf, deviceStepNeedsProject, describeAppRun, describeTarget, isBuiltInTier } from '@shared/domain-helpers'
-import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, conditionRegexProblem, formatProbability, judgeOutcome, judgedConditionProblem } from '@shared/condition-helpers'
+import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, ConditionError, evaluateTextCondition, formatProbability, judgeOutcome, judgedConditionProblem } from '@shared/condition-helpers'
 import { runLimitExceeded } from '@shared/spend'
 import { renderTemplate } from '@shared/template'
 import { MAX_QUESTION_ROUNDS, QUESTIONS_RULE, formatAnswers, parseQuestions, recommendedAnswers, resolveAnswers, stripQuestions, type AnsweredQuestion, type StepQuestion } from '@shared/questions'
@@ -243,29 +243,16 @@ function formatBudgetPair(spent: number, max: number): [string, string] {
 
 /* ------------------------------ conditions ------------------------------- */
 
-const MAX_REGEX_HAYSTACK = 200_000
-
-/** Compile a user-supplied pattern defensively (best effort; JS has no regex timeout). */
-function compileCondition(source: string): RegExp {
-  const problem = conditionRegexProblem(source)
-  if (problem) throw new Stop('failed', problem)
-  return new RegExp(source, 'i')
-}
-
 const clip = (s: string, n = 80) => (s.length > n ? `${s.slice(0, n)}…` : s)
 
-/** Evaluate a step's `when`. Unknown source ⇒ false (with a reason). An invalid regex throws a failing `Stop`. */
+/** Evaluate a step's text `when`. A source with no output is "not met" (with a reason). An unusable regex throws a failing `Stop`. */
 function evaluateCondition(when: Condition, previous: string, outputs: ReadonlyMap<string, string>): { pass: boolean; reason?: string } {
-  const source = when.source || 'previous'
-  const text = source === 'previous' ? previous : outputs.get(source)
-  if (text === undefined) return { pass: false, reason: `Condition not met: step "${source}" has no output.` }
-  let pass: boolean
-  if (when.op === 'matches') pass = compileCondition(when.value).test(text.slice(0, MAX_REGEX_HAYSTACK))
-  else {
-    const found = text.toLowerCase().includes(when.value.toLowerCase())
-    pass = when.op === 'contains' ? found : !found
+  try {
+    return evaluateTextCondition(when, previous, outputs)
+  } catch (error) {
+    if (error instanceof ConditionError) throw new Stop('failed', error.message)
+    throw error
   }
-  return pass ? { pass } : { pass, reason: `Condition not met: ${source} ${when.op.replace('-', ' ')} "${clip(when.value)}".` }
 }
 
 /** Whether `{{name}}` appears in `text`: the lazily computed blocks are only built when something uses them. */
