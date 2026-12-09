@@ -17,9 +17,16 @@ export interface Toast {
   durationMs?: number
   /** Bumped on every update, so the timer restarts and the text crossfades. */
   version: number
+  /**
+   * Toasts of the same kind and group are one toast that counts: the next one updates it in place (title from
+   * `groupTitle(count)`, message from the latest) instead of piling up, e.g. ten skills trusted in a row.
+   */
+  group?: string
+  groupTitle?: (count: number) => string
+  count?: number
 }
 
-type NewToast = Omit<Toast, 'id' | 'version' | 'durationMs'> & { durationMs?: number }
+type NewToast = Omit<Toast, 'id' | 'version' | 'durationMs' | 'count'> & { durationMs?: number }
 
 interface ToastState {
   toasts: Toast[]
@@ -47,13 +54,28 @@ export const useToasts = hotStore<ToastState>(import.meta.hot, 'toasts', (set, g
   toasts: [],
   push: (toast) => {
     // A repeated notification (e.g. the same validation hint) is not stacked: the one showing restarts instead.
+    if (toast.group) {
+      const grouped = get().toasts.find((t) => t.kind === toast.kind && t.group === toast.group)
+      if (grouped) {
+        const count = (grouped.count ?? 1) + 1
+        get().update(grouped.id, { ...toast, title: toast.groupTitle ? toast.groupTitle(count) : toast.title })
+        set((s) => ({ toasts: s.toasts.map((t) => (t.id === grouped.id ? { ...t, count } : t)) }))
+        return grouped.id
+      }
+    }
     const same = get().toasts.find((t) => t.kind === toast.kind && t.title === toast.title && t.message === toast.message)
     if (same) {
       get().update(same.id, {})
       return same.id
     }
     const id = counter.next++
-    const next: Toast = { ...toast, id, version: 0, durationMs: lifetime(toast.kind, toast.durationMs) }
+    const next: Toast = {
+      ...toast,
+      id,
+      version: 0,
+      durationMs: lifetime(toast.kind, toast.durationMs),
+      ...(toast.group ? { count: 1 } : {})
+    }
     set((s) => ({ toasts: [...s.toasts.slice(-(MAX_KEPT - 1)), next] }))
     return id
   },
@@ -79,6 +101,9 @@ const push = (toast: NewToast): number => useToasts.getState().push(toast)
 
 export const toast = {
   success: (title: string, message?: string) => push({ kind: 'success', title, message }),
+  /** A success that merges with the previous one of the same group: `title(1)` first, then `title(n)` with the latest message. */
+  successGrouped: (group: string, title: (count: number) => string, message?: string) =>
+    push({ kind: 'success', title: title(1), message, group, groupTitle: title }),
   error: (title: string, message?: string, action?: Toast['action']) => push({ kind: 'error', title, message, action }),
   warning: (title: string, message?: string, action?: Toast['action']) => push({ kind: 'warning', title, message, action }),
   info: (title: string, message?: string) => push({ kind: 'info', title, message }),
