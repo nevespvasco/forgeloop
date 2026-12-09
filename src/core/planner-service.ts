@@ -1,9 +1,9 @@
-import type { BreakdownRequest, ProposeSetupRequest, RefinePromptRequest, TierSuggestionRequest } from '@shared/api'
+import type { BreakdownRequest, EditStepsRequest, ProposeSetupRequest, RefinePromptRequest, TierSuggestionRequest } from '@shared/api'
 import { FactorySchema, newId, type Factory } from '@shared/domain'
 import { AppError } from './errors'
 import { buildProjectContext } from './context/project-context'
 import type { TypesafeAssist } from './integrations/service'
-import { ProposeSetupRequestSchema, RefinePromptRequestSchema, TierSuggestionRequestSchema, refinePassage, breakdownGoal, proposeSetupFromTask, suggestSkillsJudged, suggestStepTiers, suggestStepTiersJudged } from './planner'
+import { EditStepsRequestSchema, editStepsFromRequest, ProposeSetupRequestSchema, RefinePromptRequestSchema, TierSuggestionRequestSchema, refinePassage, breakdownGoal, proposeSetupFromTask, suggestSkillsJudged, suggestStepTiers, suggestStepTiersJudged } from './planner'
 import type { ProviderRegistry } from './providers/registry'
 import type { createSkillService } from './skills/service'
 import type { SettingsStore } from './store/stores'
@@ -21,6 +21,7 @@ export interface PlannerServiceDeps {
 export interface PlannerService {
   breakdown(request: BreakdownRequest): ReturnType<typeof breakdownGoal>
   proposeSetup(input: ProposeSetupRequest): ReturnType<typeof proposeSetupFromTask>
+  editSteps(input: EditStepsRequest): ReturnType<typeof editStepsFromRequest>
   suggestTiers(input: TierSuggestionRequest): ReturnType<typeof suggestStepTiers>
   refinePrompt(input: RefinePromptRequest): Promise<{ text: string }>
 }
@@ -99,6 +100,17 @@ export function createPlannerService(deps: PlannerServiceDeps): PlannerService {
         }
         return proposal
       })
+    },
+
+    async editSteps(input) {
+      const parsed = EditStepsRequestSchema.safeParse(input)
+      if (!parsed.success) throw new AppError('Say what you want changed, in text of a reasonable length, and pick a place that exists in the flow.', 'invalid')
+      const request = parsed.data
+      const resolved = await resolve(request)
+      const overview = await overviewOf(request.projectPath)
+      const listing = await skills.list({ projectPath: request.projectPath, allowUserSkills: false }).catch(() => undefined)
+      // The ids stay in the app: the model only sees positions (s1, s2, …); a condition it writes is mapped back to the real id.
+      return withTimeout((signal) => editStepsFromRequest(resolved.provider, request, request.steps.map((s) => s.id), resolved.model, overview, listing?.skills.map((s) => s.name) ?? [], signal))
     },
 
     async suggestTiers(input) {
