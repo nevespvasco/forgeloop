@@ -9,6 +9,7 @@ import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
 import { useAsync } from '@/lib/hooks'
 import { toast } from '@/state/toasts'
+import { DeepScanPanel } from './DeepScanPanel'
 import { ScanBadge } from './SkillFindings'
 import { SkillPreviewPane } from './SkillReviewDialog'
 import './skills.css'
@@ -121,7 +122,7 @@ function Body({ skills, title, onClose, onChanged }: { skills: SkillSummary[]; t
         </ul>
       </div>
       <div className="pack-review__main stack">
-        {error ? <ErrorState compact title="Could not read the skill" message={error} onRetry={reload} /> : loading || !data ? <SkeletonBlock rows={6} label="Loading skill" /> : <SkillPreviewPane data={data} />}
+        {error ? <ErrorState compact title="Could not read the skill" message={error} onRetry={reload} /> : loading || !data ? <SkeletonBlock rows={6} label="Loading skill" /> : <><SkillPreviewPane data={data} />{current ? <DeepScanPanel skill={{ name: current.name, source: current.source }} query={{}} /> : null}</>}
       </div>
       <div className="pack-review__actions">
         {problem ? <p className="field__error" role="alert">{problem}</p> : null}
