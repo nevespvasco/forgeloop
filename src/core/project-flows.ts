@@ -1,4 +1,4 @@
-import { isBuiltInPreset, stripLocalLevelRows, stripLocalLevels } from '@shared/model-presets'
+import { toPortable } from '@shared/factory-portability'
 import { lstat, readdir, realpath } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { FactoryExportSchema, SCHEMA_VERSION, WORKFLOW_FORMAT, type Factory } from '@shared/domain'
@@ -25,22 +25,9 @@ export function flowFileFor(factory: Pick<Factory, 'id' | 'name'>): string {
 
 /** A file that is stable across saves, so committing it twice does not produce a diff. */
 export function stableFlowJson(factory: Factory): string {
-  // Command access is a local decision (ADR-0034): a flow file that is committed and shared never carries it.
-  const portable: Factory = {
-    ...structuredClone(factory),
-    context: { ...factory.context, projectPath: undefined },
-    commandAccess: undefined,
-    unattendedCommandAccess: undefined,
-    autonomy: undefined,
-    // A level the user made lives in this machine's Settings (ADR-0060).
-    steps: stripLocalLevels(factory.steps),
-    tierModels: stripLocalLevelRows(factory.tierModels),
-    // A saved preset lives in this machine's Settings (ADR-0051); only the built-in ones are committed.
-    modelPreset: isBuiltInPreset(factory.modelPreset) ? factory.modelPreset : undefined,
-    pinned: false,
-    createdAt: 0,
-    updatedAt: 0
-  }
+  // The same copy an export makes: what is local to this machine or its owner (command access, autonomy, project,
+  // archive state, worktree folder, own skills, local levels, saved presets) never reaches a committed file.
+  const portable: Factory = { ...toPortable(factory), createdAt: 0, updatedAt: 0 }
   return JSON.stringify({ format: WORKFLOW_FORMAT, schemaVersion: SCHEMA_VERSION, exportedAt: 0, factory: portable }, null, 2) + '\n'
 }
 
