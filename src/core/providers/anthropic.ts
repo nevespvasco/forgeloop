@@ -73,7 +73,7 @@ export class AnthropicProvider implements ModelProvider {
       }
       switch (payload.type) {
         case 'message_start':
-          if (payload.message?.usage) yield { type: 'usage', usage: { inputTokens: payload.message.usage.input_tokens ?? 0 } }
+          if (payload.message?.usage) yield { type: 'usage', usage: inputUsage(payload.message.usage) }
           break
         case 'content_block_delta':
           if (payload.delta?.type === 'text_delta' && payload.delta.text) yield { type: 'text', text: payload.delta.text }
@@ -92,9 +92,29 @@ export class AnthropicProvider implements ModelProvider {
   }
 }
 
+/**
+ * `input_tokens` counts only what comes after the last cache breakpoint; cache reads and writes are reported next to it.
+ * The whole input is the sum of the three, and the cached parts are kept so the price can tell them apart.
+ */
+function inputUsage(u: AnthropicUsage): { inputTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number } {
+  const read = u.cache_read_input_tokens ?? 0
+  const write = u.cache_creation_input_tokens ?? 0
+  return {
+    inputTokens: (u.input_tokens ?? 0) + read + write,
+    ...(read > 0 ? { cacheReadTokens: read } : {}),
+    ...(write > 0 ? { cacheWriteTokens: write } : {})
+  }
+}
+
+interface AnthropicUsage {
+  input_tokens?: number
+  cache_creation_input_tokens?: number
+  cache_read_input_tokens?: number
+}
+
 interface AnthropicEvent {
   type: string
-  message?: { usage?: { input_tokens?: number } }
+  message?: { usage?: AnthropicUsage }
   delta?: { type?: string; text?: string }
   usage?: { output_tokens?: number }
   error?: { type?: string; message?: string }

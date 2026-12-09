@@ -79,6 +79,20 @@ describe('AnthropicProvider', () => {
     expect(seen?.body).toMatchObject({ model: 'claude-x', system: 'be brief', stream: true, messages: [{ role: 'user', content: 'question' }] })
   })
 
+  it('adds cache reads and writes to the input and reports them separately', async () => {
+    const base = await serve((_q, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(sse([
+        { type: 'message_start', message: { usage: { input_tokens: 20, cache_creation_input_tokens: 300, cache_read_input_tokens: 4000 } } },
+        { type: 'content_block_delta', delta: { type: 'text_delta', text: 'ok' } },
+        { type: 'message_delta', usage: { output_tokens: 3 } }
+      ]))
+    })
+    const provider = new AnthropicProvider(config({ kind: 'anthropic-api', baseUrl: base, defaultModel: 'claude-x' }), 'sk-test')
+    const { usage } = await collect(provider)
+    expect(usage[0]).toEqual({ type: 'usage', usage: { inputTokens: 4320, cacheReadTokens: 4000, cacheWriteTokens: 300 } })
+  })
+
   it('explains missing keys and auth failures', async () => {
     await expect(collect(new AnthropicProvider(config({ kind: 'anthropic-api' }), undefined))).rejects.toThrow(/no API key/)
     const base = await serve((_q, res) => (res.writeHead(401), res.end(JSON.stringify({ error: { message: 'invalid x-api-key' } }))))
@@ -126,6 +140,21 @@ describe('OpenAICompatibleProvider', () => {
     expect(text).toBe('ab')
     expect(usage).toEqual([{ type: 'usage', usage: { inputTokens: 4, outputTokens: 2 } }])
     expect(auth).toBeUndefined()
+  })
+
+  it('reads cached prompt tokens and never trusts a count above the prompt', async () => {
+    const reply = (usage: object) => async (_q: IncomingMessage, res: ServerResponse) => {
+      res.writeHead(200)
+      res.end(`data: ${JSON.stringify({ choices: [], usage })}\n\ndata: [DONE]\n\n`)
+    }
+    const a = await serve(reply({ prompt_tokens: 2000, completion_tokens: 5, prompt_tokens_details: { cached_tokens: 1500 } }))
+    expect((await collect(new OpenAICompatibleProvider(config({ baseUrl: a, requiresKey: false }), undefined))).usage).toEqual([
+      { type: 'usage', usage: { inputTokens: 2000, outputTokens: 5, cacheReadTokens: 1500 } }
+    ])
+    const b = await serve(reply({ prompt_tokens: 10, completion_tokens: 1, prompt_tokens_details: { cached_tokens: 99999 } }))
+    expect((await collect(new OpenAICompatibleProvider(config({ baseUrl: b, requiresKey: false }), undefined))).usage).toEqual([
+      { type: 'usage', usage: { inputTokens: 10, outputTokens: 1, cacheReadTokens: 10 } }
+    ])
   })
 
   it('sends the bearer token and requires a key when configured', async () => {

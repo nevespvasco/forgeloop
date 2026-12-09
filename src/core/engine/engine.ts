@@ -223,9 +223,14 @@ const ZERO: Usage = { inputTokens: 0, outputTokens: 0 }
 
 const addUsage = (a: Usage, b: Partial<Usage>): Usage => {
   const cost = a.costUsd === undefined && b.costUsd === undefined ? undefined : (a.costUsd ?? 0) + (b.costUsd ?? 0)
+  const sum = (x: number | undefined, y: number | undefined): number | undefined => (x === undefined && y === undefined ? undefined : (x ?? 0) + (y ?? 0))
+  const cacheRead = sum(a.cacheReadTokens, b.cacheReadTokens)
+  const cacheWrite = sum(a.cacheWriteTokens, b.cacheWriteTokens)
   return {
     inputTokens: a.inputTokens + (b.inputTokens ?? 0),
     outputTokens: a.outputTokens + (b.outputTokens ?? 0),
+    ...(cacheRead !== undefined ? { cacheReadTokens: cacheRead } : {}),
+    ...(cacheWrite !== undefined ? { cacheWriteTokens: cacheWrite } : {}),
     ...(cost !== undefined ? { costUsd: cost } : {})
   }
 }
@@ -1006,7 +1011,12 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     let anyReported = false
     let contextWarned = false
     const addLive = (delta: Partial<Usage>): void => {
-      const tokens: Usage = { inputTokens: delta.inputTokens ?? 0, outputTokens: delta.outputTokens ?? 0 }
+      const tokens: Usage = {
+        inputTokens: delta.inputTokens ?? 0,
+        outputTokens: delta.outputTokens ?? 0,
+        ...(delta.cacheReadTokens ? { cacheReadTokens: delta.cacheReadTokens } : {}),
+        ...(delta.cacheWriteTokens ? { cacheWriteTokens: delta.cacheWriteTokens } : {})
+      }
       const cost = delta.costUsd ?? costOf(tokens, price)
       const priced: Usage = cost === undefined ? tokens : { ...tokens, costUsd: cost }
       stepRun.usage = addUsage(stepRun.usage ?? ZERO, priced)

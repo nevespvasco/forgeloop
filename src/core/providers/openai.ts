@@ -72,14 +72,27 @@ export class OpenAICompatibleProvider implements ModelProvider {
       if (payload.usage)
         yield {
           type: 'usage',
-          usage: { inputTokens: payload.usage.prompt_tokens ?? 0, outputTokens: payload.usage.completion_tokens ?? 0 }
+          usage: {
+            inputTokens: payload.usage.prompt_tokens ?? 0,
+            outputTokens: payload.usage.completion_tokens ?? 0,
+            // `prompt_tokens` already includes the cached part; OpenAI-style servers that do not report it simply leave this out.
+            ...(cached(payload.usage) > 0 ? { cacheReadTokens: cached(payload.usage) } : {})
+          }
         }
     }
   }
 }
 
+type OpenAIUsage = { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } | null }
+
+/** Cached tokens, never more than the prompt had: a hostile or broken server cannot make the input negative. */
+const cached = (u: OpenAIUsage): number => {
+  const n = u.prompt_tokens_details?.cached_tokens
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.min(n, u.prompt_tokens ?? 0) : 0
+}
+
 interface OpenAIChunk {
   choices?: { delta?: { content?: string | null } }[]
-  usage?: { prompt_tokens?: number; completion_tokens?: number } | null
+  usage?: OpenAIUsage | null
   error?: { message?: string }
 }

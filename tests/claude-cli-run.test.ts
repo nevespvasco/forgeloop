@@ -29,7 +29,7 @@ describe('the Claude CLI provider reads stream-json', () => {
     const chunks = await run(claude(await fake(`cat ${FIXTURE}`)))
     expect(chunks.filter((c) => c.type === 'text')).toEqual([{ type: 'text', text: 'ok' }])
     // Real tokens, no estimate on top of them, and no dollar figure on a subscription.
-    expect(chunks.filter((c) => c.type === 'usage')).toEqual([{ type: 'usage', usage: { inputTokens: 52466, outputTokens: 4 } }])
+    expect(chunks.filter((c) => c.type === 'usage')).toEqual([{ type: 'usage', usage: { inputTokens: 52466, outputTokens: 4, cacheReadTokens: 34079, cacheWriteTokens: 18385 } }])
     const quota = chunks.find((c) => c.type === 'quota')
     expect(quota?.type === 'quota' && quota.windows.map((w) => w.kind)).toEqual(['five-hour', 'weekly'])
   })
