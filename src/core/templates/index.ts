@@ -65,13 +65,15 @@ export const TEMPLATES: FactoryTemplate[] = [
           step({
             id: 'refine', title: 'Refine', kind: 'refine',
             system: ENGINEER,
+            // An approved review has nothing to apply: skipping the step saves a full rewrite of the code, and the loop ends on that review.
+            when: { source: 'review', op: 'not-contains', value: 'VERDICT: APPROVED' },
             prompt: `Apply the review feedback. If the review says "VERDICT: APPROVED", return the latest implementation unchanged.\n\nOriginal implementation:\n{{steps.implement.output}}\n\nPrevious refinement (empty in the first round; if present, build on it instead of the original):\n{{steps.refine.output}}\n\nReview feedback:\n{{steps.review.output}}\n\n${FILE_RULE}`
           })
         ]
       }),
       step({
         id: 'summary', title: 'PR summary', kind: 'document', remember: true,
-        prompt: `Write a concise pull request description (what, why, how to test, risks) for this work.\n\nTask:\n{{input}}\n\nFinal implementation notes:\n{{steps.refine.output}}`
+        prompt: `Write a concise pull request description (what, why, how to test, risks) for this work.\n\nTask:\n{{input}}\n\nImplementation:\n{{steps.implement.output}}\n\nLatest refinement (empty when the review approved the implementation as it was):\n{{steps.refine.output}}`
       })
     ]
   },
@@ -178,7 +180,7 @@ export const TEMPLATES: FactoryTemplate[] = [
         steps: [
           step({
             id: 'fix', title: 'Fix the failures', kind: 'refine', system: ENGINEER,
-            prompt: `The tests failed. Fix the code so they pass, changing as little as possible.\n\nTask:\n{{input}}\n\nOriginal implementation:\n{{steps.generate.output}}\n\nYour previous fix (empty in the first round; if present, build on it):\n{{steps.fix.output}}\n\nTest output of the first run:\n{{steps.test.output}}\n\nTest output after your previous fix (empty in the first round):\n{{steps.retest.output}}\n\nProject context:\n{{files}}\n\n${FILE_RULE} Do not quote the words "exit code" in your answer.`
+            prompt: `Project context:\n{{files}}\n\nTask:\n{{input}}\n\nOriginal implementation:\n{{steps.generate.output}}\n\nYour previous fix (empty in the first round; if present, build on it):\n{{steps.fix.output}}\n\nTest output of the first run:\n{{steps.test.output}}\n\nTest output after your previous fix (empty in the first round):\n{{steps.retest.output}}\n\nThe tests failed. Fix the code so they pass, changing as little as possible.\n\n${FILE_RULE} Do not quote the words "exit code" in your answer.`
           }),
           step({
             id: 'retest', title: 'Re-run tests', kind: 'command', command: 'npm test', allowFailure: true, timeoutSec: 600,
@@ -440,7 +442,7 @@ export const TEMPLATES: FactoryTemplate[] = [
         steps: [
           step({
             id: 'fix', title: 'Fix the failures', kind: 'refine', system: ENGINEER,
-            prompt: `The tests failed. Fix the code so they pass, changing as little as possible. Do not weaken or delete a test.\n\nTask:\n{{input}}\n\nTests:\n{{steps.tests.output}}\n\nImplementation:\n{{steps.implement.output}}\n\nYour previous fix (empty in the first round; if present, build on it):\n{{steps.fix.output}}\n\nTest output of the first run:\n{{steps.test.output}}\n\nTest output after your previous fix (empty in the first round):\n{{steps.retest.output}}\n\nProject context:\n{{files}}\n\n${FILE_RULE} Do not quote the words "exit code" in your answer.`
+            prompt: `Project context:\n{{files}}\n\nTask:\n{{input}}\n\nTests:\n{{steps.tests.output}}\n\nImplementation:\n{{steps.implement.output}}\n\nYour previous fix (empty in the first round; if present, build on it):\n{{steps.fix.output}}\n\nTest output of the first run:\n{{steps.test.output}}\n\nTest output after your previous fix (empty in the first round):\n{{steps.retest.output}}\n\nThe tests failed. Fix the code so they pass, changing as little as possible. Do not weaken or delete a test.\n\n${FILE_RULE} Do not quote the words "exit code" in your answer.`
           }),
           step({
             id: 'retest', title: 'Re-run tests', kind: 'command', command: 'npm test', allowFailure: true, timeoutSec: 600,

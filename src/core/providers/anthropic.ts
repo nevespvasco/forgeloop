@@ -12,6 +12,7 @@ const DEFAULT_MAX_TOKENS = 8192
 export class AnthropicProvider implements ModelProvider {
   readonly id: string
   readonly name: string
+  readonly supportsPromptCache = true
 
   constructor(
     private readonly config: ProviderConfig,
@@ -39,6 +40,7 @@ export class AnthropicProvider implements ModelProvider {
     const model = request.model || this.config.defaultModel
     if (!model) throw new AppError(`${this.name} has no model selected.`, 'config')
 
+    const maxTokens = request.maxOutputTokens ?? DEFAULT_MAX_TOKENS
     const base = (this.config.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '')
     let response: Response
     try {
@@ -52,10 +54,9 @@ export class AnthropicProvider implements ModelProvider {
         },
         body: JSON.stringify({
           model,
-          max_tokens: DEFAULT_MAX_TOKENS,
+          max_tokens: maxTokens,
           stream: true,
-          ...(request.system ? { system: request.system } : {}),
-          messages: [{ role: 'user', content: request.prompt }]
+          ...cachedParts(request),
         })
       })
     } catch (error) {
@@ -64,6 +65,7 @@ export class AnthropicProvider implements ModelProvider {
     if (!response.ok) throw await httpError(response, this.name)
     if (!response.body) throw new AppError(`${this.name} returned an empty response.`, 'network')
 
+    let stopReason: string | undefined
     for await (const message of parseSse(response.body)) {
       let payload: AnthropicEvent
       try {
@@ -73,12 +75,13 @@ export class AnthropicProvider implements ModelProvider {
       }
       switch (payload.type) {
         case 'message_start':
-          if (payload.message?.usage) yield { type: 'usage', usage: { inputTokens: payload.message.usage.input_tokens ?? 0 } }
+          if (payload.message?.usage) yield { type: 'usage', usage: inputUsage(payload.message.usage) }
           break
         case 'content_block_delta':
           if (payload.delta?.type === 'text_delta' && payload.delta.text) yield { type: 'text', text: payload.delta.text }
           break
         case 'message_delta':
+          if (payload.delta?.stop_reason) stopReason = payload.delta.stop_reason
           if (payload.usage?.output_tokens !== undefined) yield { type: 'usage', usage: { outputTokens: payload.usage.output_tokens } }
           break
         case 'error':
@@ -89,13 +92,62 @@ export class AnthropicProvider implements ModelProvider {
           )
       }
     }
+    // A reply that hit the output limit is cut in the middle of a file or a sentence. Passing it on as finished
+    // would apply broken code, so the step fails and says why. Usage was already reported above.
+    if (stopReason === 'max_tokens' || stopReason === 'model_context_window_exceeded')
+      throw new AppError(
+        `${this.name}: the answer was cut off at the output limit (${maxTokens} tokens) and is incomplete. Split the step into smaller ones or ask for a shorter answer.`,
+        'truncated'
+      )
   }
+}
+
+const EPHEMERAL = { type: 'ephemeral' } as const
+
+/**
+ * `system` and `messages` for the request. With a cache hint, one breakpoint goes at the end of the part that stays the same; it
+ * also covers everything before it, because the cache works on the whole prefix (system, then messages). Text and order are
+ * exactly what they would be without the hint: the hint only splits the text into two blocks.
+ */
+function cachedParts(request: GenerateRequest): { system?: unknown; messages: unknown[] } {
+  const n = request.cache?.promptChars
+  if (n !== undefined && n > 0 && n <= request.prompt.length) {
+    const head = request.prompt.slice(0, n)
+    const rest = request.prompt.slice(n)
+    return {
+      ...(request.system ? { system: request.system } : {}),
+      messages: [{ role: 'user', content: rest ? [{ type: 'text', text: head, cache_control: EPHEMERAL }, { type: 'text', text: rest }] : [{ type: 'text', text: head, cache_control: EPHEMERAL }] }]
+    }
+  }
+  if (request.cache?.system && request.system)
+    return { system: [{ type: 'text', text: request.system, cache_control: EPHEMERAL }], messages: [{ role: 'user', content: request.prompt }] }
+  return { ...(request.system ? { system: request.system } : {}), messages: [{ role: 'user', content: request.prompt }] }
+}
+
+/**
+ * `input_tokens` counts only what comes after the last cache breakpoint; cache reads and writes are reported next to it.
+ * The whole input is the sum of the three, and the cached parts are kept so the price can tell them apart.
+ */
+function inputUsage(u: AnthropicUsage): { inputTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number } {
+  const read = u.cache_read_input_tokens ?? 0
+  const write = u.cache_creation_input_tokens ?? 0
+  return {
+    inputTokens: (u.input_tokens ?? 0) + read + write,
+    ...(read > 0 ? { cacheReadTokens: read } : {}),
+    ...(write > 0 ? { cacheWriteTokens: write } : {})
+  }
+}
+
+interface AnthropicUsage {
+  input_tokens?: number
+  cache_creation_input_tokens?: number
+  cache_read_input_tokens?: number
 }
 
 interface AnthropicEvent {
   type: string
-  message?: { usage?: { input_tokens?: number } }
-  delta?: { type?: string; text?: string }
+  message?: { usage?: AnthropicUsage }
+  delta?: { type?: string; text?: string; stop_reason?: string | null }
   usage?: { output_tokens?: number }
   error?: { type?: string; message?: string }
 }

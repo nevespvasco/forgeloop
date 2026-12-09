@@ -147,10 +147,12 @@ export class ClaudeStreamParser {
       if (r.is_error) this.error = r.result?.slice(0, 2000) || 'The CLI reported an error.'
       else if (r.result) out.push({ type: 'text', text: r.result })
       if (r.usage) {
-        const input = (r.usage.input_tokens ?? 0) + (r.usage.cache_creation_input_tokens ?? 0) + (r.usage.cache_read_input_tokens ?? 0)
+        const read = r.usage.cache_read_input_tokens ?? 0
+        const write = r.usage.cache_creation_input_tokens ?? 0
+        const input = (r.usage.input_tokens ?? 0) + write + read
         out.push({
           type: 'usage',
-          usage: { inputTokens: input, outputTokens: r.usage.output_tokens ?? 0, ...(this.options.reportCost && r.total_cost_usd !== undefined ? { costUsd: r.total_cost_usd } : {}) }
+          usage: { inputTokens: input, outputTokens: r.usage.output_tokens ?? 0, ...(read > 0 ? { cacheReadTokens: read } : {}), ...(write > 0 ? { cacheWriteTokens: write } : {}), ...(this.options.reportCost && r.total_cost_usd !== undefined ? { costUsd: r.total_cost_usd } : {}) }
         })
       }
     } else if (kind.data.type === 'rate_limit_event') {

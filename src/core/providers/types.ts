@@ -35,6 +35,19 @@ export interface GenerateRequest {
   prompt: string
   /** Resolved model; may be undefined for CLI providers that have their own default. */
   model?: string
+  /** Output tokens the answer may use. Only the Anthropic API takes it (it needs a limit); others ignore it. Unset: the provider's default. */
+  maxOutputTokens?: number
+  /**
+   * Where the provider may cache the start of the request: `promptChars` is how many characters from the start of `prompt` (after
+   * the system text) stay the same for the whole run, `system` marks a stable system text with no such prefix. Set only when the
+   * engine found a later call that reads the same start on the same model. Providers that cache by themselves, or not at all, ignore it.
+   */
+  cache?: { promptChars?: number; system?: boolean }
+  /**
+   * How many characters from the start of `prompt` are the same for the whole run (the task, the project files, notes). An ACP
+   * agent that keeps one conversation across steps uses it to avoid sending that text again when nothing in it changed.
+   */
+  stablePromptChars?: number
   /** Project folder; CLI providers run inside it. */
   cwd?: string
   /**
@@ -89,6 +102,8 @@ export type Chunk =
 export interface ModelProvider {
   readonly id: string
   readonly name: string
+  /** The provider takes cache hints (`GenerateRequest.cache`) and reports cache tokens. Only then does the engine plan for it. */
+  readonly supportsPromptCache?: boolean
   generate(request: GenerateRequest): AsyncIterable<Chunk>
   /** Asks the configured endpoint which models it offers. Optional: CLI providers have no endpoint to ask. */
   listModels?(signal: AbortSignal): Promise<string[]>

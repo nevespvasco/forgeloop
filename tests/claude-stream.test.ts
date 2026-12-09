@@ -20,7 +20,7 @@ describe('ClaudeStreamParser', () => {
     expect(chunks.find((c) => c.type === 'text')).toEqual({ type: 'text', text: 'ok' })
     expect(chunks.find((c) => c.type === 'usage')).toEqual({
       type: 'usage',
-      usage: { inputTokens: 2 + 18385 + 34079, outputTokens: 4, costUsd: expect.closeTo(0.00402, 5) }
+      usage: { inputTokens: 2 + 18385 + 34079, outputTokens: 4, cacheReadTokens: 34079, cacheWriteTokens: 18385, costUsd: expect.closeTo(0.00402, 5) }
     })
     const quota = chunks.find((c) => c.type === 'quota')
     expect(quota?.type === 'quota' && quota.windows.map((w) => [w.kind, w.usedFraction, w.status, w.source])).toEqual([

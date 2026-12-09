@@ -50,7 +50,11 @@ export type ProviderKind = z.infer<typeof ProviderKindSchema>
 
 export const PriceSchema = z.object({
   inputPerMTok: z.number().min(0),
-  outputPerMTok: z.number().min(0)
+  outputPerMTok: z.number().min(0),
+  /** USD per million input tokens read from the provider's prompt cache. Unset: priced like ordinary input (never under-reports). */
+  cacheReadPerMTok: z.number().min(0).optional(),
+  /** USD per million input tokens written to the cache. Unset: 1.25 × the input price. */
+  cacheWritePerMTok: z.number().min(0).optional()
 })
 export type Price = z.infer<typeof PriceSchema>
 
@@ -839,8 +843,13 @@ export interface ModelSourceInfo {
 }
 
 export interface Usage {
+  /** All input tokens, cached ones included. The cache fields below are parts of this number, never added to it. */
   inputTokens: number
   outputTokens: number
+  /** Of `inputTokens`, how many were read from the provider's prompt cache. Unset when the provider reported none. */
+  cacheReadTokens?: number
+  /** Of `inputTokens`, how many were written to the provider's prompt cache. Unset when the provider reported none. */
+  cacheWriteTokens?: number
   /** Estimated USD. Undefined when no step had pricing; steps without pricing are left out of the sum. */
   costUsd?: number
 }

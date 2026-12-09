@@ -49,7 +49,7 @@ import { WebStartError, type WebHandle } from '../app-run/types'
 import { resolveDevicePaths, runDeviceActions } from '../devices/device-step'
 import type { DeviceHandle } from '../devices/types'
 import type { CommandRequest, CommandResult } from '../exec'
-import type { ModelProvider, PermissionAnswer, PermissionAsk } from '../providers/types'
+import type { GenerateRequest, ModelProvider, PermissionAnswer, PermissionAsk } from '../providers/types'
 import { CONTEXT_WARNING } from '../providers/acp/limits'
 import { buildSkillSection } from '../skills/render'
 import { detectPreset, supervisedPolicy } from '@shared/autonomy-helpers'
@@ -60,6 +60,9 @@ import type { ForgeloopMcp, ToolHandler } from '../mcp/host'
 import { createToolHandler } from '../mcp/tools'
 import { StagingOverlay } from '../acp/overlay'
 import { argvOf, TerminalManager } from '../acp/terminals'
+import { createHash } from 'node:crypto'
+import { commandOutputForPrompt } from '../prompt-output'
+import { planSlots, readsAhead, stablePrefix, type PlanSlot } from './cache-plan'
 import { writeArtifact } from '../artifacts'
 import type { AgentWorkspace } from '../providers/types'
 
@@ -219,13 +222,28 @@ class Stop extends Error {
   }
 }
 
+/**
+ * Output tokens a model step may use on the Anthropic API. Steps that write whole files get room for them: a reply that hits
+ * the limit now fails the step (it used to be accepted half written), so the limit has to fit real answers. Short kinds keep the
+ * old limit. Nothing is spent unless the model writes that much.
+ */
+const OUTPUT_TOKENS_DEFAULT = 8192
+const OUTPUT_TOKENS_CODE = 16384
+const outputTokensFor = (kind: Step['kind']): number =>
+  kind === 'generate' || kind === 'refine' || kind === 'test' || kind === 'custom' ? OUTPUT_TOKENS_CODE : OUTPUT_TOKENS_DEFAULT
+
 const ZERO: Usage = { inputTokens: 0, outputTokens: 0 }
 
 const addUsage = (a: Usage, b: Partial<Usage>): Usage => {
   const cost = a.costUsd === undefined && b.costUsd === undefined ? undefined : (a.costUsd ?? 0) + (b.costUsd ?? 0)
+  const sum = (x: number | undefined, y: number | undefined): number | undefined => (x === undefined && y === undefined ? undefined : (x ?? 0) + (y ?? 0))
+  const cacheRead = sum(a.cacheReadTokens, b.cacheReadTokens)
+  const cacheWrite = sum(a.cacheWriteTokens, b.cacheWriteTokens)
   return {
     inputTokens: a.inputTokens + (b.inputTokens ?? 0),
     outputTokens: a.outputTokens + (b.outputTokens ?? 0),
+    ...(cacheRead !== undefined ? { cacheReadTokens: cacheRead } : {}),
+    ...(cacheWrite !== undefined ? { cacheWriteTokens: cacheWrite } : {}),
     ...(cost !== undefined ? { costUsd: cost } : {})
   }
 }
@@ -503,13 +521,22 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     reason?: string
   }
 
+  /** Answers already received in this run, by question and text: asking the same thing about the same text again costs a request and changes nothing. */
+  const judged = new Map<string, number>()
+
   /** Asks TypeSafe and records the answer. A failure is not an error here: it becomes `unavailable`, which asks a person (ADR-0066). */
   const judge = async (path: string, question: string, text: string, limits: { yesAbove: number; noBelow: number }, ctx: Ctx): Promise<Judgement> => {
     let judgement: Judgement
     if (!host.judge) judgement = { outcome: 'unavailable', reason: 'TypeSafe is not available here.' }
     else {
       try {
-        const probability = await host.judge.noul({ question, text, signal: ctx.signal })
+        const memoKey = createHash('sha256').update(question).update('\0').update(text).digest('hex')
+        let probability = judged.get(memoKey)
+        if (probability === undefined) {
+          probability = await host.judge.noul({ question, text, signal: ctx.signal })
+          // Only a real answer is kept: a failure or a nonsense number is asked again next time.
+          if (Number.isFinite(probability) && probability >= 0 && probability <= 1) judged.set(memoKey, probability)
+        }
         // Only a number between 0 and 1 counts; anything else is "no answer", never a yes or a no.
         judgement =
           Number.isFinite(probability) && probability >= 0 && probability <= 1
@@ -642,6 +669,8 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     checkBudget()
     const leaf = leafKindOf(step)
     const traits = LEAF_TRAITS[leaf]
+    /** What later steps read of this one: the output itself, or for a command its failure-focused version. */
+    let promptText: string | undefined
     // A pull-request step either renders its text from templates or has a model write it (ADR-0033).
     const usesModel = traits.usesModel(step)
     const stepRun: StepRun = {
@@ -673,6 +702,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       }
       if (leaf === 'device') stepRun.prompt = describeAppRun(appRunOf(step) as AppRunConfig).join('\n')
 
+      let promptPrefixChars = 0
       /** Render prompt + system for the current attempt (files/memory/diff are computed lazily and cached). */
       const render = async (): Promise<string> => {
         const vars: Record<string, string> = {
@@ -689,6 +719,10 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
         for (const [id, text] of outputs) vars[`steps.${id}.output`] = text
         const template = review && !mentionsFeedback ? step.prompt + FEEDBACK_SUFFIX : step.prompt
         stepRun.prompt = renderTemplate(template, vars).text
+        // How much of the prompt is the same for the whole run: where a cache breakpoint may go.
+        const sp = stablePrefix(step.prompt)
+        const head = sp.hasBlock ? renderTemplate(sp.template, vars).text : ''
+        promptPrefixChars = head && stepRun.prompt.startsWith(head) ? head.length : 0
         return renderTemplate(step.system, vars).text
       }
 
@@ -720,18 +754,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       let resolved: ResolvedProvider | undefined
       if (usesModel) {
         try {
-          resolved = await host.resolveProvider(
-            {
-              providerId: step.providerId,
-              model: step.model,
-              kind: step.kind,
-              ...(step.tier ? { tier: step.tier } : {}),
-              ...(ctx.escalate ? { escalate: true } : {}),
-              ...(options.override ? { override: options.override } : {}),
-              providerTierModels: run.providerTierModels ?? null
-            },
-            factory
-          )
+          resolved = await host.resolveProvider(selectorOf(step, ctx.escalate), factory)
         } catch (e) {
           throw new Stop('failed', errorMessage(e))
         }
@@ -763,6 +786,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           await emit({ type: 'step.started', step: { ...stepRun } }) // lets viewers reset the streamed text
         }
 
+        if (usesModel && resolved) await planCache(step, stepRun, resolved, promptPrefixChars)
         await producers[leaf]({ step, stepRun, command, resolved, system, skills, previous, iteration, ctx })
 
         // Questions the model asked come first: the answers go back to the model, which asks more or finishes (ADR-0061).
@@ -815,7 +839,9 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
 
       stepRun.status = 'succeeded'
       stepRun.finishedAt = Date.now()
-      outputs.set(step.id, stepRun.output)
+      // A command's whole output stays on the step; what later prompts and conditions read is the failure-focused version.
+      promptText = leaf === 'command' ? commandOutputForPrompt(stepRun.output) : stepRun.output
+      outputs.set(step.id, promptText)
       if (step.remember && stepRun.output.trim()) {
         const entryId = await host.remember(factory, stepRun, stepRun.output)
         await emit({ type: 'memory.saved', entryId, path })
@@ -837,7 +863,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       throw error
     }
     checkBudget()
-    return stepRun.output
+    return promptText ?? stepRun.output
   }
 
 
@@ -918,6 +944,44 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
         }
       }
     }
+  }
+
+  const selectorOf = (step: Step, escalate: boolean | undefined) => ({
+    providerId: step.providerId,
+    model: step.model,
+    kind: step.kind,
+    ...(step.tier ? { tier: step.tier } : {}),
+    ...(escalate ? { escalate: true } : {}),
+    ...(options.override ? { override: options.override } : {}),
+    providerTierModels: run.providerTierModels ?? null
+  })
+
+  /** Where a provider that takes cache hints may cache for each step, decided just before its call (see `cache-plan.ts`). */
+  const cacheHints = new Map<string, NonNullable<GenerateRequest['cache']>>()
+  const stableChars = new Map<string, number>()
+  let plannedSlots: PlanSlot[] | undefined
+  const planCache = async (step: Step, stepRun: StepRun, resolved: ResolvedProvider, promptChars: number): Promise<void> => {
+    cacheHints.delete(stepRun.path)
+    stableChars.set(stepRun.path, promptChars)
+    if (!resolved.provider.supportsPromptCache) return
+    const modelKey = (r: Pick<ResolvedProvider, 'providerId' | 'model'>): string => `${r.providerId}\u0000${r.model ?? ''}`
+    plannedSlots ??= planSlots(factory.steps)
+    const later = await readsAhead(stepRun.path, modelKey(resolved), {
+      slots: plannedSlots,
+      attended,
+      trustCommands: factory.trustCommands === true,
+      factorySkills: factory.skills,
+      modelOf: async (slot) => {
+        try {
+          return modelKey(await host.resolveProvider(selectorOf(slot.step, slot.escalate), factory))
+        } catch {
+          return undefined
+        }
+      }
+    }).catch(() => false)
+    if (!later) return
+    const hasBlock = stablePrefix(step.prompt).hasBlock
+    cacheHints.set(stepRun.path, hasBlock && promptChars > 0 ? { promptChars } : { system: true })
   }
 
   /** One model call with transient-error retries; adds usage and cost to the step and the run. */
@@ -1006,7 +1070,12 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     let anyReported = false
     let contextWarned = false
     const addLive = (delta: Partial<Usage>): void => {
-      const tokens: Usage = { inputTokens: delta.inputTokens ?? 0, outputTokens: delta.outputTokens ?? 0 }
+      const tokens: Usage = {
+        inputTokens: delta.inputTokens ?? 0,
+        outputTokens: delta.outputTokens ?? 0,
+        ...(delta.cacheReadTokens ? { cacheReadTokens: delta.cacheReadTokens } : {}),
+        ...(delta.cacheWriteTokens ? { cacheWriteTokens: delta.cacheWriteTokens } : {})
+      }
       const cost = delta.costUsd ?? costOf(tokens, price)
       const priced: Usage = cost === undefined ? tokens : { ...tokens, costUsd: cost }
       stepRun.usage = addUsage(stepRun.usage ?? ZERO, priced)
@@ -1043,6 +1112,9 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           system: system || undefined,
           prompt: stepRun.prompt as string,
           model: resolved.model,
+          maxOutputTokens: outputTokensFor(stepRun.kind),
+          ...(cacheHints.get(stepRun.path) ? { cache: cacheHints.get(stepRun.path) } : {}),
+          ...(stableChars.get(stepRun.path) ? { stablePromptChars: stableChars.get(stepRun.path) } : {}),
           cwd: projectPath,
           allowEdits,
           ...(files.workspace ? { workspace: files.workspace } : {}),
@@ -1577,7 +1649,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       upsert(copy)
       if (copy.status === 'succeeded') {
         if (copy.path !== path) lastChildOutput = copy.output
-        if (!(copy.path === path && copy.kind === 'loop')) outputs.set(copy.stepId, copy.output)
+        if (!(copy.path === path && copy.kind === 'loop')) outputs.set(copy.stepId, copy.kind === 'command' ? commandOutputForPrompt(copy.output) : copy.output)
       }
       await emit({ type: 'step.finished', step: { ...copy } })
     }
