@@ -2,6 +2,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BrowserWindow, Menu, app, dialog, ipcMain, safeStorage, session, shell, type WebContents } from 'electron'
 import { IPC } from '@shared/api'
+import { isBridgeMethod } from '@shared/bridge-methods'
 import type { RunEvent } from '@shared/domain'
 import { isLoopbackHttpUrl } from '@shared/domain-helpers'
 import { createAppServices, type AppServices, type Host } from '@core/app-services'
@@ -151,6 +152,8 @@ function registerIpc(api: AppServices, ready: Promise<void>): void {
       if (!isTrustedSender(event.sender, event.senderFrame?.url)) throw new Error('Untrusted sender.')
       await ready // crash recovery has finished, so the UI never sees an interrupted run as still running
       if (typeof method !== 'string' || !Array.isArray(args)) throw new Error('Malformed request.')
+      // Only the methods the bridge lists: the same table the preload is built from.
+      if (!isBridgeMethod(method)) throw new Error(`Unknown method ${method}`)
       const [namespace, name] = method.split('.')
       const group = namespace && Object.hasOwn(api, namespace) ? (api as unknown as Record<string, unknown>)[namespace] : undefined
       if (typeof group !== 'object' || group === null || !name || !Object.hasOwn(group, name)) throw new Error(`Unknown method ${method}`)
