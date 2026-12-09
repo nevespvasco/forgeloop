@@ -14,7 +14,7 @@ import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
 
 /**
- * The optional second opinion from an installed skill scanner (ADR-0076). Off by default. It runs on the user's computer on a
+ * The optional second opinion from an installed skill scanner (ADR-0077). Off by default. It runs on the user's computer on a
  * copy of one skill's text, only when they press "Deep scan" in a review; its cloud analyzer, if switched on, sends that text away.
  */
 export function ScannerSettings({ settings }: { settings: SkillScannerSettings }) {
