@@ -5,6 +5,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-09
+
+### Changed
+- Toasts no longer have a coloured left edge; the colour stays on the icon.
+
+### Fixed
+- Running the app from the desktop no longer fails with `spawn npm ENOENT` when Node comes from nvm, Volta, fnm, asdf, mise
+  or pnpm: those folders are now part of the program search path.
+
 ## [0.12.0] - 2026-12-09
 
 ### Added
