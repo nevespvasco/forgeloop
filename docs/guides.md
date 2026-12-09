@@ -381,6 +381,7 @@ progress toast; coming back shows where it is, and Stop still works.
 * Skill text is treated as untrusted. Nothing in a skill folder is ever run (scripts are listed as "not loaded").
 * A skill runs without asking only after you **trust its exact content**. Otherwise the step pauses for approval.
 * Changing any file in the skill, or importing it again, asks again.
+* A built-in **content scan** (offline, nothing runs) points at risky lines before you trust: hidden characters, "ignore previous instructions", `curl … | sh`, credential stores sent somewhere, long encoded blobs. Findings appear in Review and as a badge on the row; skills with a high finding start unticked in a pack review. It is a hint, not a verdict: a clean scan does not make a skill safe, and you decide.
 * Each use is logged in the audit trail (`skill.used`, with the content hash).
 * Exports carry skill names, never content.
 * The text added per step is capped (Settings → Skills → budget).

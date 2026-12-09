@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { describeCounts } from '@shared/skill-scan'
 import { SKILL_SOURCE_LABEL, MAX_SKILL_BUDGET_CHARS, MIN_SKILL_BUDGET_CHARS } from '@shared/skills-helpers'
 import type { SkillImportChoice, SkillImportPreview, SkillRef, SkillSummary } from '@shared/skills'
 import { api } from '@/api'
@@ -10,6 +11,7 @@ import { SearchInput } from '@/components/SearchInput'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { useImportJob } from '@/features/skills/importJob'
 import { groupPacks, reviewQueue } from '@/features/skills/packs'
+import { ScanBadge } from '@/features/skills/SkillFindings'
 import { PackReviewDialog } from '@/features/skills/PackReviewDialog'
 import { SkillImportDialog } from '@/features/skills/SkillImportDialog'
 import { SkillReviewDialog } from '@/features/skills/SkillReviewDialog'
@@ -35,6 +37,7 @@ function SkillLine({ skill, onReview, onTrust, onRemove }: { skill: SkillSummary
       </div>
       <span className="skill-row__badges">
         <Badge tone={skill.trusted ? 'success' : 'warning'} icon={skill.trusted ? 'checkCircle' : 'alert'}>{skill.trusted ? 'Trusted' : 'Needs review'}</Badge>
+        {skill.trusted ? null : <ScanBadge scan={skill.scan} />}
         {!skill.trusted && onTrust ? <Button size="sm" variant="primary" icon="shield" aria-label={`Trust skill ${skill.name}`} onClick={onTrust}>Trust</Button> : null}
         <Button size="sm" variant="ghost" icon="eye" aria-label={`Review skill ${skill.name}`} onClick={onReview}>Review</Button>
         {onRemove ? <Button size="sm" variant="ghost" icon="trash" aria-label={`Remove imported skill ${skill.name}`} onClick={onRemove}>Remove</Button> : null}
@@ -226,7 +229,7 @@ export function SkillsSection() {
   const trustNow = async (skill: SkillSummary): Promise<void> => {
     const ok = await confirm({
       title: `Trust “${skill.name}”?`,
-      message: `The model will follow this skill's text (sha256 ${skill.sha256.slice(0, 12)}). Nothing in it is ever run. If it changes, it needs review again. Use Review to read it first.`,
+      message: `The model will follow this skill's text (sha256 ${skill.sha256.slice(0, 12)}). Nothing in it is ever run. If it changes, it needs review again. Use Review to read it first.${skill.scan?.high ? ` The content scan found ${describeCounts(skill.scan)}: read those lines before trusting.` : ''}`,
       confirmLabel: 'Trust'
     })
     if (!ok) return

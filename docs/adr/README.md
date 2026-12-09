@@ -8,6 +8,7 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 
 | ADR | Decision | Status |
 | --- | --- | --- |
+<<<<<<< HEAD
 | [0001](0001-electron-desktop-shell.md) | Electron desktop shell | Accepted |
 | [0002](0002-layered-architecture-pure-core.md) | Layered architecture with a pure-Node core | Accepted |
 | [0003](0003-zod-schemas-as-source-of-truth.md) | Zod schemas as the single source of truth | Accepted |
@@ -82,3 +83,6 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0072](0072-for-each-item-steps.md) | For each item: a controlled fan-out, off by default | Accepted |
 | [0073](0073-trusting-skill-packs.md) | Trusting skill packs: a review queue, batch trust by hash and an import that outlives the screen | Accepted |
 | [0074](0074-resume-continues-from-answers-and-current-models.md) | Resume continues from the answers given and reads the model choice again | Accepted |
+| [0075](0075-scanning-skill-content.md) | Scanning skill content: a built-in, offline first look that points the reviewer at risky lines | Accepted |
+=======
+>>>>>>> feat/skill-packs

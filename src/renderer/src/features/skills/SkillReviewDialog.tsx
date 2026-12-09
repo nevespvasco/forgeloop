@@ -12,6 +12,7 @@ import { errorMessage } from '@/lib/errors'
 import { formatBytes } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { toast } from '@/state/toasts'
+import { SkillFindings } from './SkillFindings'
 import './skills.css'
 
 interface Props {
@@ -53,6 +54,8 @@ export function SkillPreviewPane({ data }: { data: SkillPreview }) {
       {data.origin ? (
         <p className="muted">Imported from <span className="mono">{data.origin.url}</span>, pinned to commit <span className="mono">{data.origin.commit.slice(0, 12)}</span>. It does not update by itself.</p>
       ) : null}
+
+      <SkillFindings findings={data.findings} />
 
       <div>
         <h3 className="skill-review__heading">Files that can be inlined ({loaded.length}, {formatBytes(data.bytes)})</h3>
