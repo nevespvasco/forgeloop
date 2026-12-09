@@ -242,7 +242,7 @@ export class RunManager {
             }
           })
         }),
-      emit: (event) => this.record(active, event as EngineEvent)
+      emit: (event) => this.record(active, event)
     }
 
     active.done = executeRun({ run, host, signal: active.controller.signal, override, seed: extra.seed }).then(async (finished) => {

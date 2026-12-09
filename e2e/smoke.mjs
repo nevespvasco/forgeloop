@@ -588,7 +588,7 @@ try {
   await api('providers.save', { ...claude, id: 'e2e-acp', enabled: false })
   log('acp agent: answer, reasoning and tool calls recorded')
 
-  // 6f2. Custom templates cross the bridge: saved without trust or schedule, usable, editable, deletable.
+  // 6f2d. Custom templates cross the bridge: saved without trust or schedule, usable, editable, deletable.
   const trusted = await api('factories.save', { ...flaky, trustCommands: true })
   const tpl = await api('templates.saveFromFactory', trusted.id, { name: 'E2E template', category: 'quality' })
   if (!tpl.custom || tpl.category !== 'quality') throw new Error(`template: ${JSON.stringify(tpl)}`)
@@ -618,7 +618,7 @@ try {
   for (const f of [shippedBase, again]) await api('factories.delete', f.id)
   log('templates: a built-in one is edited into your copy, saved as a separate copy, and restored')
 
-  // 6f2. Model strategy (ADR-0051): Settings gives each provider a model per tier, the factory can override a tier or opt out, runs record what they used.
+  // 6f2e. Model strategy (ADR-0051): Settings gives each provider a model per tier, the factory can override a tier or opt out, runs record what they used.
   await api('settings.set', { providerTierModels: { ollama: { strong: 'e2e-strong' } } })
   const strategic = await saveFactory('E2E strategy', [{ ...llm('pl', 'Plan {{input}}'), kind: 'plan' }, llm('gen', 'Make code'), { ...llm('doc', 'Docs'), kind: 'document' }], { tierModels: { fast: { providerId: 'missing-provider', model: 'x' } } })
   const askedBefore = modelsAsked.length
@@ -685,7 +685,7 @@ try {
   await api('factories.delete', strategic.id) // keeps the sidebar's recent list as the later steps expect
   log('model strategy: provider tier tables, factory tier rows, single model, frozen on the run, shown in the UI')
 
-  // 6f2b. Tiers (ADR-0037): a step's tier picks the model through the provider's tier table, a loop escalates its later passes to
+  // 6f2f. Tiers (ADR-0037): a step's tier picks the model through the provider's tier table, a loop escalates its later passes to
   // the strong tier, the run freezes the tier tables, and a model can rate steps through the bridge.
   await api('settings.set', { providerTierModels: { ollama: { strong: 'e2e-strong-tier' } } })
   const tiered = await saveFactory('E2E tiers', [
@@ -812,7 +812,7 @@ try {
   await api('runs.deleteMany', keptRuns)
   log('projects: used live and never moved, a setup is proposed from a task; archive, bulk delete and project deletion keep or remove runs as asked')
 
-  // 6f3. Daily limits (ADR-0028): today's use per provider, a forecast from the factory's history, the Run tab warning,
+  // 6f3b. Daily limits (ADR-0028): today's use per provider, a forecast from the factory's history, the Run tab warning,
   // and the refusal once a provider's limit is used up. Token limits, so it holds whether or not the provider is priced.
   const limited = await saveFactory('E2E limits', [llm('gen', 'Make code')])
   const limitedRun = await finish((await api('runs.start', { factoryId: limited.id, input: 'l' })).runId)
@@ -899,7 +899,7 @@ try {
   if (!skillExport.includes('sec-audit') || skillExport.includes('E2E-SKILL-TEXT')) throw new Error('export must carry the skill name, not its content')
   log('skills: untrusted gate, trust by hash, system prompt, skill.used event, no script executed, export by reference')
 
-  // 6h. GitHub and Notion through the real bridge, against local fake services: work inbox, a run that knows its
+  // 6h2. GitHub and Notion through the real bridge, against local fake services: work inbox, a run that knows its
   // item, previewed-then-confirmed publishing, and the audit trail. Nothing here touches the network.
   const GH_TOKEN = 'ghp_e2efaketoken123456'
   const NOTION_TOKEN = 'ntn_e2efaketoken123456'

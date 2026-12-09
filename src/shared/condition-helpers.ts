@@ -2,6 +2,7 @@
  * Checks for a step condition's regular expression, shared by the engine (which refuses a bad one at run time) and the
  * planner (which drops a bad one a model proposed). Pure and browser-safe.
  */
+import type { Condition } from './domain'
 
 export const MAX_REGEX_SOURCE = 500
 const BRACE_QUANTIFIER = /^\{\d+(?:,\d*)?\}/
@@ -53,6 +54,39 @@ export function conditionRegexProblem(source: string): string | undefined {
     return `Condition regex "${source}" is invalid: ${error instanceof Error ? error.message : String(error)}`
   }
   return undefined
+}
+
+/** A condition's pattern cannot be used. The engine turns it into a failed step; it never quietly skips one. */
+export class ConditionError extends Error {}
+
+/** A `matches` condition looks at no more than this many characters of the output. */
+export const MAX_REGEX_HAYSTACK = 200_000
+
+const clipValue = (s: string, n = 80): string => (s.length > n ? `${s.slice(0, n)}…` : s)
+
+/**
+ * Evaluate a step's text `when` (`contains`, `not-contains`, `matches`) against the previous output or a named step's output.
+ * A source with no output is "not met", with a reason. An unusable regex throws `ConditionError`.
+ * Judged conditions are answered elsewhere (ADR-0066).
+ */
+export function evaluateTextCondition(
+  when: Pick<Condition, 'source' | 'op' | 'value'>,
+  previous: string,
+  outputs: ReadonlyMap<string, string>
+): { pass: boolean; reason?: string } {
+  const source = when.source || 'previous'
+  const text = source === 'previous' ? previous : outputs.get(source)
+  if (text === undefined) return { pass: false, reason: `Condition not met: step "${source}" has no output.` }
+  let pass: boolean
+  if (when.op === 'matches') {
+    const problem = conditionRegexProblem(when.value)
+    if (problem) throw new ConditionError(problem)
+    pass = new RegExp(when.value, 'i').test(text.slice(0, MAX_REGEX_HAYSTACK))
+  } else {
+    const found = text.toLowerCase().includes(when.value.toLowerCase())
+    pass = when.op === 'contains' ? found : !found
+  }
+  return pass ? { pass } : { pass, reason: `Condition not met: ${source} ${when.op.replace('-', ' ')} "${clipValue(when.value)}".` }
 }
 
 /* ------------------------- judged conditions (ADR-0066) ------------------------- */

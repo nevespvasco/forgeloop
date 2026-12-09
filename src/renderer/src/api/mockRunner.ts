@@ -1,11 +1,11 @@
 import type { ApprovalDecision } from '@shared/api'
 import type { UsedSkill } from '@shared/skills'
 import { appPlatformsOf, appRunIssues, appRunOf, costOf, describeAppRun, describeDeviceTest, describeTarget, deviceActionsOf, estimateTokens, formatUsd, newId } from '@shared/domain-helpers'
-import type { Artifact, Condition, DeviceUse, Factory, ProviderTierModels, Price, PrRef, PullRequestPlan, Run, RunDailyLimits, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, RunWorkspace, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
+import type { Artifact, DeviceUse, Factory, ProviderTierModels, Price, PrRef, PullRequestPlan, Run, RunDailyLimits, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, RunWorkspace, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
 import { resolveStepModel, type ProviderLike } from '@shared/model-strategy'
 import { currentLevels } from '../lib/levels'
 import { runLimitExceeded } from '@shared/spend'
-import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, judgeOutcome } from '@shared/condition-helpers'
+import { ConditionError, DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, evaluateTextCondition, judgeOutcome } from '@shared/condition-helpers'
 import { branchNameFor, itemLabel, splitTitleAndBody } from '@shared/workspace-helpers'
 import { describeCondition } from '../lib/condition'
 import { modelLabel } from '../lib/runs'
@@ -215,23 +215,6 @@ export function mockJudged(question: string, text: string): { probability: numbe
   for (const c of `${question}\n${text}`) hash = (hash * 31 + c.charCodeAt(0)) >>> 0
   const probability = Math.round((hash % 101)) / 100
   return { probability, outcome: judgeOutcome(probability, DEFAULT_YES_ABOVE, DEFAULT_NO_BELOW) }
-}
-
-function evaluate(condition: Condition, text: string): boolean {
-  switch (condition.op) {
-    case 'contains':
-      return text.toLowerCase().includes(condition.value.toLowerCase())
-    case 'not-contains':
-      return !text.toLowerCase().includes(condition.value.toLowerCase())
-    case 'matches':
-      try {
-        return new RegExp(condition.value, 'i').test(text)
-      } catch {
-        return false
-      }
-    case 'judged':
-      return mockJudged(condition.question ?? '', text).outcome === 'yes'
-  }
 }
 
 function snippetAround(text: string, words: string[], radius = 70): string {
@@ -494,22 +477,34 @@ export class MockRunEngine {
       return
     }
     if (step.when) {
-      const source = step.when.source === 'previous' ? context.state.previous : (context.outputs.get(step.when.source) ?? '')
       let judgedWhy: string | undefined
+      let missingOutput: string | undefined
       let pass: boolean
       if (step.when.op === 'judged') {
+        const source = step.when.source === 'previous' ? context.state.previous : (context.outputs.get(step.when.source) ?? '')
         const question = (step.when.question ?? '').trim()
         const j = mockJudged(question, source)
         this.emit(live, { type: 'condition.judged', path, question, probability: j.probability, outcome: j.outcome })
         pass = j.outcome === 'yes'
         if (!pass) judgedWhy = `the AI ${j.outcome === 'no' ? 'answered no' : 'was not sure'} to “${question}” (${Math.round(j.probability * 100)}% yes)`
-      } else pass = evaluate(step.when, source)
+      } else {
+        // The same rule the engine applies; an unusable pattern fails the step instead of skipping it.
+        try {
+          const verdict = evaluateTextCondition(step.when, context.state.previous, context.outputs)
+          pass = verdict.pass
+          if (!pass && verdict.reason?.includes('has no output')) missingOutput = verdict.reason
+        } catch (caught) {
+          if (!(caught instanceof ConditionError)) throw caught
+          this.finishStep(live, this.begin(live, step, path, iteration, context, 'failed', { error: caught.message }), 'failed', caught.message)
+          throw new RunAbort('failed', caught.message)
+        }
+      }
       if (!pass) {
         const label = (id: string): string => {
           const found = live.run.factory.steps.flatMap((s) => [s, ...(s.steps ?? [])]).find((s) => s.id === id)
           return found ? `${found.title} output` : id
         }
-        const reason = `Condition not met: ${judgedWhy ?? describeCondition(step.when, label)}`
+        const reason = missingOutput ?? `Condition not met: ${judgedWhy ?? describeCondition(step.when, label)}`
         this.finishStep(live, this.begin(live, step, path, iteration, context, 'skipped', { skipReason: reason }), 'skipped')
         return
       }
