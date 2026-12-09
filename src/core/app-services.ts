@@ -210,6 +210,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     dataDir: host.dataDir,
     homeDir: host.homeDir ?? homedir(),
     settings: () => settings.get(),
+    secrets,
     // Import goes through the integration's host-pinned `ApiHttp`: only the configured GitHub host, caps, token scrubbing.
     http: options.skillHttp ?? (() => integrations.githubHttp()),
     webHosts: () => integrations.githubWebHosts()
@@ -807,6 +808,10 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       trust: (ref, sha256, query) => skills.trust(ref, sha256, query),
       untrust: (ref, query) => skills.untrust(ref, query),
       trustMany: (items, query) => skills.trustMany(items, query),
+      scannerStatus: () => skills.scannerStatus(),
+      setScannerToken: (token) => skills.setScannerToken(token),
+      clearScannerToken: () => skills.clearScannerToken(),
+      deepScan: (ref, query) => skills.deepScan(ref, query),
       previewImport: (url) => skills.previewImport(url),
       commitImport: (token) => skills.commitImport(token),
       removeImported: (name) => skills.removeImported(name)
