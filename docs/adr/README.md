@@ -8,7 +8,6 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 
 | ADR | Decision | Status |
 | --- | --- | --- |
-<<<<<<< HEAD
 | [0001](0001-electron-desktop-shell.md) | Electron desktop shell | Accepted |
 | [0002](0002-layered-architecture-pure-core.md) | Layered architecture with a pure-Node core | Accepted |
 | [0003](0003-zod-schemas-as-source-of-truth.md) | Zod schemas as the single source of truth | Accepted |
