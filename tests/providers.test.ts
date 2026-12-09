@@ -344,4 +344,13 @@ describe('CliProvider', () => {
     await expect(collect(new CliProvider(config({ kind: 'cli', command })), 'x', { signal: controller.signal })).rejects.toMatchObject({ code: 'cancelled' })
     await expect(collect(new CliProvider(config({ kind: 'cli', command, timeoutSec: 1 })))).rejects.toMatchObject({ code: 'timeout' })
   }, 20_000)
+
+  it('counts the time limit as silence: a tool that keeps writing is never cut off (ADR-0076)', async () => {
+    // Four seconds in all against a one second limit, but never a full second without a line.
+    const busy = await script('for i in 1 2 3 4 5 6 7 8; do echo "step $i"; sleep 0.5; done')
+    const { text } = await collect(new CliProvider(config({ kind: 'cli', command: busy, timeoutSec: 1 })))
+    expect(text).toContain('step 8')
+    const quiet = await script('echo start; sleep 30')
+    await expect(collect(new CliProvider(config({ kind: 'cli', command: quiet, timeoutSec: 1 })))).rejects.toThrow(/stopped responding: no output for 1s/)
+  }, 20_000)
 })

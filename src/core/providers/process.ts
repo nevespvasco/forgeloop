@@ -2,8 +2,8 @@ import type { ChildProcess } from 'node:child_process'
 
 /**
  * What a provider that runs a local tool as a child process needs to stay safe: the tool runs in its own process group (so
- * stopping it also stops whatever it started), it is stopped politely and then for good, and its time limit counts only the
- * time the tool itself spends, not the time a question waits for a person.
+ * stopping it also stops whatever it started), it is stopped politely and then for good, and its time limit is a limit on silence: it counts
+ * only the time the tool itself spends without showing any sign of life (`touch`), not the time a question waits for a person.
  */
 export class ProcessGuard {
   /** The exit code, once the process has closed; `null` when it was killed by a signal. */
@@ -52,6 +52,14 @@ export class ProcessGuard {
       this.timedOut = true
       this.killTree()
     }, Math.max(this.left, 1))
+  }
+
+  /** The process showed it is alive (it wrote something): the whole limit is available again. Does nothing while the clock is not running. */
+  touch = (): void => {
+    if (!this.timer) return
+    this.disarm()
+    this.left = this.limitMs
+    this.arm()
   }
 
   /** Stops the clock and remembers how much time was used. */

@@ -193,7 +193,7 @@ describe('a CLI provider with command access', () => {
 
   it('still stops a tool that runs too long on its own', async () => {
     const command = await fakeClaude([], { sleepMs: 20_000 })
-    await expect(run(command, { commandAccess: access('all'), onPermission: async () => ({ allow: true }) }, true, { timeoutSec: 1 })).rejects.toThrow(/timed out/)
+    await expect(run(command, { commandAccess: access('all'), onPermission: async () => ({ allow: true }) }, true, { timeoutSec: 1 })).rejects.toThrow(/stopped responding/)
   }, 15_000)
 
   it('removes its private folder when the call is over', async () => {

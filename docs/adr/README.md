@@ -83,5 +83,6 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0073](0073-trusting-skill-packs.md) | Trusting skill packs: a review queue, batch trust by hash and an import that outlives the screen | Accepted |
 | [0074](0074-resume-continues-from-answers-and-current-models.md) | Resume continues from the answers given and reads the model choice again | Accepted |
 | [0075](0075-scanning-skill-content.md) | Scanning skill content: a built-in, offline first look that points the reviewer at risky lines | Accepted |
+| [0076](0076-provider-time-limit-is-a-limit-on-silence.md) | The provider time limit is a limit on silence, not a total budget | Accepted |
 | [0077](0077-optional-external-skill-scanner.md) | An optional installed skill scanner (Cisco skill-scanner) as a second opinion, run only on request | Accepted |
 | [0078](0078-editing-steps-with-ai.md) | Editing steps with AI: add steps at a place, or rewrite one, without redrafting the flow | Accepted |
