@@ -60,6 +60,7 @@ import type { ForgeloopMcp, ToolHandler } from '../mcp/host'
 import { createToolHandler } from '../mcp/tools'
 import { StagingOverlay } from '../acp/overlay'
 import { argvOf, TerminalManager } from '../acp/terminals'
+import { commandOutputForPrompt } from '../prompt-output'
 import { writeArtifact } from '../artifacts'
 import type { AgentWorkspace } from '../providers/types'
 
@@ -647,6 +648,8 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     checkBudget()
     const leaf = leafKindOf(step)
     const traits = LEAF_TRAITS[leaf]
+    /** What later steps read of this one: the output itself, or for a command its failure-focused version. */
+    let promptText: string | undefined
     // A pull-request step either renders its text from templates or has a model write it (ADR-0033).
     const usesModel = traits.usesModel(step)
     const stepRun: StepRun = {
@@ -820,7 +823,9 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
 
       stepRun.status = 'succeeded'
       stepRun.finishedAt = Date.now()
-      outputs.set(step.id, stepRun.output)
+      // A command's whole output stays on the step; what later prompts and conditions read is the failure-focused version.
+      promptText = leaf === 'command' ? commandOutputForPrompt(stepRun.output) : stepRun.output
+      outputs.set(step.id, promptText)
       if (step.remember && stepRun.output.trim()) {
         const entryId = await host.remember(factory, stepRun, stepRun.output)
         await emit({ type: 'memory.saved', entryId, path })
@@ -842,7 +847,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       throw error
     }
     checkBudget()
-    return stepRun.output
+    return promptText ?? stepRun.output
   }
 
 
@@ -1587,7 +1592,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       upsert(copy)
       if (copy.status === 'succeeded') {
         if (copy.path !== path) lastChildOutput = copy.output
-        if (!(copy.path === path && copy.kind === 'loop')) outputs.set(copy.stepId, copy.output)
+        if (!(copy.path === path && copy.kind === 'loop')) outputs.set(copy.stepId, copy.kind === 'command' ? commandOutputForPrompt(copy.output) : copy.output)
       }
       await emit({ type: 'step.finished', step: { ...copy } })
     }
