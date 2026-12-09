@@ -837,6 +837,30 @@ try {
   await api('factories.delete', limited.id)
   log('daily limits: today per provider, forecast warning on the Task tab, refusal at the limit')
 
+  // 6f3c. Allowance (ADR-0069): a Claude CLI that prints stream-json (a transcript captured from the real one) reports its
+  // 5-hour and weekly windows and real token counts; they come back over the bridge and show in Settings → Providers.
+  const fakeClaude = join(userData, 'claude')
+  await writeFile(fakeClaude, `#!/bin/sh\ncat >/dev/null\ncat ${JSON.stringify(join(process.cwd(), 'tests/fixtures/claude-stream.jsonl'))}\n`, { mode: 0o755 })
+  const claudeNow = (await api('providers.list')).find((p) => p.id === 'claude-cli')
+  const { hasSecret: _claudeSecret, ...claudePlain } = claudeNow
+  await api('providers.save', { ...claudePlain, enabled: true, command: fakeClaude })
+  const subscribed = await saveFactory('E2E allowance', [llm('gen', 'Say ok')], { providerId: 'claude-cli' })
+  const subscribedRun = await finish((await api('runs.start', { factoryId: subscribed.id, input: 'a' })).runId)
+  if (subscribedRun.status !== 'succeeded' || subscribedRun.stepRuns[0]?.output !== 'ok') throw new Error(`claude run: ${subscribedRun.status} ${JSON.stringify(subscribedRun.stepRuns[0]?.output)}`)
+  if (subscribedRun.usage.inputTokens !== 52466 || subscribedRun.usage.outputTokens !== 4 || subscribedRun.usage.costUsd !== undefined) throw new Error(`claude usage: ${JSON.stringify(subscribedRun.usage)}`)
+  const allowance = (await api('spend.allowance')).find((a) => a.providerId === 'claude-cli')
+  const windowsOf = Object.fromEntries((allowance?.windows ?? []).map((w) => [w.kind, w]))
+  const near = (value, expected) => typeof value === 'number' && Math.abs(value - expected) < 1e-6
+  if (allowance?.billing !== 'subscription' || !near(windowsOf['five-hour']?.usedFraction, 0.16) || !near(windowsOf.weekly?.usedFraction, 0.12) || !windowsOf.weekly?.resetsAt)
+    throw new Error(`allowance: ${JSON.stringify(allowance)}`)
+  await page.evaluate(() => (location.hash = '#/settings/providers'))
+  await page.getByText('5-hour window').first().waitFor({ timeout: 5000 })
+  await page.getByText('16% used').first().waitFor({ timeout: 5000 })
+  await shot('09d-allowance')
+  await api('factories.delete', subscribed.id)
+  await api('providers.save', { ...claudePlain, enabled: false })
+  log('allowance: the Claude CLI’s 5-hour and weekly windows and real usage came over the bridge and show in Settings')
+
   // 6f4. Shipped providers are added, not always listed (ADR-0029): Codex is offered until added, and goes back when removed.
   const codexBefore = (await api('providers.list')).find((p) => p.id === 'codex-cli')
   if (codexBefore?.added !== false) throw new Error(`codex should start un-added: ${JSON.stringify(codexBefore?.added)}`)

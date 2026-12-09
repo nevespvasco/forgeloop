@@ -169,9 +169,11 @@ describe('CliProvider', () => {
 
   it('keeps the Claude CLI from loading its own skills, once, and leaves other CLIs alone', () => {
     const claude = config({ id: 'claude-cli', kind: 'cli', command: 'claude', args: ['-p', '--output-format', 'text'], modelFlag: '--model' })
-    expect(buildCliArgs(claude, 'opus', 'P')).toEqual(['-p', '--output-format', 'text', '--disable-slash-commands', '--model', 'opus'])
-    expect(buildCliArgs({ ...claude, args: ['-p', '-'] }, undefined, 'P')).toEqual(['-p', '--disable-slash-commands', '-'])
-    expect(buildCliArgs({ ...claude, args: ['-p', '--disable-slash-commands'] }, undefined, 'P')).toEqual(['-p', '--disable-slash-commands'])
+    expect(buildCliArgs(claude, 'opus', 'P')).toEqual(['-p', '--output-format', 'stream-json', '--disable-slash-commands', '--verbose', '--model', 'opus'])
+    expect(buildCliArgs({ ...claude, args: ['-p', '-'] }, undefined, 'P')).toEqual(['-p', '--disable-slash-commands', '--output-format', 'stream-json', '--verbose', '-'])
+    expect(buildCliArgs({ ...claude, args: ['-p', '--disable-slash-commands'] }, undefined, 'P')).toEqual(['-p', '--disable-slash-commands', '--output-format', 'stream-json', '--verbose'])
+    // The format is the app's to choose, whatever the saved provider says; a format the user already set to stream-json is kept once.
+    expect(buildCliArgs({ ...claude, args: ['-p', '--output-format', 'json', '--verbose'] }, undefined, 'P')).toEqual(['-p', '--output-format', 'stream-json', '--verbose', '--disable-slash-commands'])
     expect(buildCliArgs(config({ kind: 'cli', command: 'codex', args: ['exec'] }), undefined, 'P')).toEqual(['exec'])
   })
 

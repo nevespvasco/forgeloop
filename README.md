@@ -57,7 +57,7 @@ flowchart LR
 | 🔁 **Orchestrate** | Multi-step workflows, loops, parallel steps, conditions, retries, resume from a failed step. |
 | 🧪 **Tests in the loop** | Command steps run your tests, so *generate → test → fix* works end to end, even in a browser. A Device step does the same on an Android emulator or iOS simulator. |
 | 🛂 **Stay in control** | Approve prompts or outputs, approve commands, confirm every file write. |
-| 💰 **Budgets** | Tokens and cost per step and run, per-run caps and daily limits. |
+| 💰 **Budgets** | Tokens and cost per step and run, per-run caps and daily limits, and for the Claude CLI its own 5-hour and weekly allowance with when each resets. |
 | 🌿 **Git-aware** | Branch status, real diffs, commit applied files, pull from a remote, open a pull request from a run. |
 | 📬 **GitHub & Notion** *(opt-in)* | Work inbox, start runs from issues or PRs, follow CI, send results back after a preview. |
 | 🧠 **Any model per step** | Strong model to plan, fast model for docs. Claude, Codex, Gemini, OpenAI, Ollama, LM Studio… Local servers are detected: their installed models appear in every model picker, no key needed. |

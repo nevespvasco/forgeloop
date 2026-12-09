@@ -38,7 +38,7 @@ import {
 import type { ApprovalDecision } from '@shared/api'
 import { appPlatformsOf, appRunOf, describeAppRun, describeTarget, isBuiltInTier } from '@shared/domain-helpers'
 import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, ConditionError, evaluateTextCondition, formatProbability, judgeOutcome, judgedConditionProblem } from '@shared/condition-helpers'
-import { runLimitExceeded } from '@shared/spend'
+import { runLimitExceeded, type QuotaWindow } from '@shared/spend'
 import { renderTemplate } from '@shared/template'
 import { MAX_QUESTION_ROUNDS, QUESTIONS_RULE, formatAnswers, parseQuestions, recommendedAnswers, resolveAnswers, stripQuestions, type AnsweredQuestion, type StepQuestion } from '@shared/questions'
 import { splitTitleAndBody } from '@shared/workspace-helpers'
@@ -133,6 +133,8 @@ export interface EngineHost {
    * working; a judged condition then asks a person. Rejects when the service is off, has no key or cannot answer.
    */
   judge?: { noul(input: { question: string; text: string; signal: AbortSignal }): Promise<number> }
+  /** Told what a provider says about its own limits (the Claude CLI's 5-hour and weekly windows) as it answers. Optional: without it the report is dropped. */
+  quota?: { observe(providerId: string, windows: readonly QuotaWindow[]): void }
   /** Runs a shell command for a `command` step. The text is exactly what the user approved. */
   runCommand(command: string, options: CommandRequest): Promise<CommandResult>
   /**
@@ -1086,6 +1088,8 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
             }
           } else if (chunk.type === 'thought') {
             await emit({ type: 'step.thought', path: stepRun.path, text: chunk.text.slice(0, MAX_EVENT_TEXT) })
+          } else if (chunk.type === 'quota') {
+            host.quota?.observe(resolved.providerId, chunk.windows)
           } else {
             const calls = (stepRun.toolCalls ??= [])
             const at = calls.findIndex((c) => c.id === chunk.call.id)

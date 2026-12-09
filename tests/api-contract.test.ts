@@ -9,7 +9,7 @@ import { tempDir } from './helpers'
 vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), location: { search: '?fresh=1' } })
 const { createMockApi } = await import('../src/renderer/src/api/mock')
 
-type Api = Pick<FactoryApi, 'factories' | 'projects'>
+type Api = Pick<FactoryApi, 'factories' | 'projects' | 'spend'>
 
 /**
  * The renderer's mock (`npm run dev:ui`) and the real services are two adapters of one `FactoryApi`. The compiler
@@ -101,6 +101,19 @@ describe.each(Object.keys(adapters))('FactoryApi contract: %s adapter', (adapter
       const made = await api.factories.importFromText(untrustedFile('Tidy'), await projectIn(api))
       expect((await api.factories.archive(made.id, true)).archivedAt).toEqual(expect.any(Number))
       expect((await api.factories.archive(made.id, false)).archivedAt).toBeUndefined()
+    })
+  })
+
+  describe('allowance', () => {
+    it('lists the providers in use with how each is billed, and its windows in order of tightness', async () => {
+      const allowance = await (await make()).spend.allowance()
+      const byId = new Map(allowance.map((a) => [a.providerId, a]))
+      expect(byId.get('anthropic')?.billing).toBe('metered')
+      expect(byId.get('claude-cli')?.billing).toBe('subscription')
+      for (const a of allowance) {
+        expect(a.tightest).toEqual(a.windows.length ? expect.objectContaining({ status: expect.stringMatching(/ok|warning|blocked/) }) : undefined)
+        for (const w of a.windows) expect(['five-hour', 'weekly', 'weekly-model', 'per-minute', 'daily']).toContain(w.kind)
+      }
     })
   })
 })

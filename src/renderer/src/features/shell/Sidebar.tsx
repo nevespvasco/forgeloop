@@ -1,6 +1,7 @@
 import { Icon } from '@/components/Icon'
 import { LogoMark } from '@/components/LogoMark'
 import { IconButton } from '@/components/Button'
+import { AllowanceDock } from './AllowanceDock'
 import { ProjectTree } from './ProjectTree'
 import { Kbd } from '@/components/Kbd'
 import { Link } from '@/components/Link'
@@ -85,6 +86,8 @@ export function Sidebar() {
       </nav>
 
       {!collapsed ? <ProjectTree /> : null}
+
+      {!collapsed ? <AllowanceDock /> : null}
 
       <nav className="sidebar__footer" aria-label="App">
         {updateVersion ? (

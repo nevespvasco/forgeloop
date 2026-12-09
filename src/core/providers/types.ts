@@ -1,4 +1,5 @@
 import type { AgentPlanEntry, AgentToolCall, CommandAccess, Usage } from '@shared/domain'
+import type { QuotaWindow } from '@shared/spend'
 import type { McpServerSpec } from '../mcp/host'
 import type { ToolKind } from '../policy/decide'
 
@@ -81,6 +82,8 @@ export type Chunk =
   | { type: 'context'; used: number; size: number }
   /** An agent's tool call or an update to one (ACP). */
   | { type: 'tool'; call: AgentToolCall }
+  /** What the provider says about its own limits right now (Claude CLI: the 5-hour and weekly windows). Whole, replaces the last report. */
+  | { type: 'quota'; windows: QuotaWindow[] }
 
 /** A model backend. Implementations stream text and may report usage (possibly estimated). */
 export interface ModelProvider {
