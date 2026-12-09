@@ -15,7 +15,9 @@ import {
   type SkillQuery,
   type SkillRef,
   type SkillSource,
+  type SkillDeepScan,
   type SkillFinding,
+  type SkillScannerStatus,
   type SkillSummary,
   type SkillTrustResult
 } from '@shared/skills'
@@ -26,6 +28,8 @@ import { fetchGithubSkill, parseGithubUrl, SeveralSkillsError, type FetchedSkill
 import { listDir } from './safe-fs'
 import { renderSkill } from './render'
 import { countFindings, scanSkillFiles } from '@shared/skill-scan'
+import type { SkillScannerSettings } from '@shared/domain'
+import { runExternalScan } from './external-scan'
 import { SkillTrustStore, trustKey } from './trust'
 
 /** Folders searched inside a project, highest priority first. `.factory/skills` is ours; the others are read for compatibility. */
@@ -47,7 +51,11 @@ export interface SkillServiceDeps {
   /** The app data directory; imported skills live in `<dataDir>/skills`, trust in `<dataDir>/skill-trust.json`. */
   dataDir: string
   homeDir: string
-  settings(): Promise<{ userSkillsEnabled: boolean; skillBudgetChars: number }>
+  settings(): Promise<{ userSkillsEnabled: boolean; skillBudgetChars: number; skillScanner: SkillScannerSettings }>
+  /** Where the optional scanner's cloud key is kept (the secret store). Without it the scanner has no cloud analyzer. */
+  secrets?: { get(key: string): Promise<string | undefined>; has(key: string): Promise<boolean>; set(key: string, value: string): Promise<void>; delete(key: string): Promise<void> }
+  /** Replaces the runner of the external scanner (tests). */
+  runScanner?: typeof runExternalScan
   /** The integration's host-pinned HTTP layer. Resolves to undefined when GitHub is off or has no credential. */
   http?: () => Promise<SkillHttp | undefined>
   /** Hosts whose links may be imported (default `github.com`). */
@@ -69,6 +77,8 @@ interface Pending {
 }
 
 const MAX_TRUST_BATCH = 200
+/** The cloud analyzer's key, in the same secret store as the integrations' tokens. */
+const SCANNER_SECRET = 'integration:skill-scanner'
 /** Scan results by content hash: the same content is scanned once, however often it is listed. */
 const SCAN_CACHE_MAX = 300
 const PENDING_TTL_MS = 15 * 60_000
@@ -80,6 +90,10 @@ export interface SkillService {
   trust(ref: SkillRef, sha256: string, query?: SkillQuery): Promise<SkillSummary>
   untrust(ref: SkillRef, query?: SkillQuery): Promise<SkillSummary>
   trustMany(items: { ref: SkillRef; sha256: string }[], query?: SkillQuery): Promise<SkillTrustResult[]>
+  scannerStatus(): Promise<SkillScannerStatus>
+  setScannerToken(token: string): Promise<SkillScannerStatus>
+  clearScannerToken(): Promise<SkillScannerStatus>
+  deepScan(ref: SkillRef, query?: SkillQuery): Promise<SkillDeepScan>
   previewImport(url: string): Promise<SkillImportResult>
   commitImport(token: string): Promise<SkillSummary>
   removeImported(name: string): Promise<void>
@@ -144,6 +158,21 @@ export function createSkillService(deps: SkillServiceDeps): SkillService {
       else skill.shadowedBy = winner.ref.source
     }
     return { found: ordered, problems, userSkills }
+  }
+
+  let scanChain: Promise<void> = Promise.resolve()
+  const scannerStatus = async (): Promise<SkillScannerStatus> => {
+    const settings = (await deps.settings()).skillScanner
+    const hasToken = (await deps.secrets?.has(SCANNER_SECRET)) ?? false
+    const ready = settings.enabled && (!settings.cloud || hasToken)
+    const detail = !settings.enabled
+      ? 'The skill scanner is switched off. Nothing is run or sent.'
+      : settings.cloud && !hasToken
+        ? 'The cloud analyzer is on but has no key yet.'
+        : settings.cloud
+          ? 'On. A deep scan also sends the skill’s text to the cloud analyzer.'
+          : 'On, offline: a deep scan runs the installed scanner locally.'
+    return { enabled: settings.enabled, command: settings.command, cloud: settings.cloud, hasToken, ready, detail }
   }
 
   const scanCache = new Map<string, SkillFinding[]>()
@@ -240,6 +269,35 @@ export function createSkillService(deps: SkillServiceDeps): SkillService {
         if (prior) results[index] = { ref: prior.ref, skill: await summarize(skill, imports) }
       }
       return results
+    },
+
+    async scannerStatus() {
+      return scannerStatus()
+    },
+
+    async setScannerToken(token) {
+      const value = typeof token === 'string' ? token.trim() : ''
+      if (!deps.secrets) throw new AppError('There is no place to keep the key on this computer.', 'config')
+      if (!value || value.length > 600 || /\s/.test(value)) throw new AppError('That does not look like an API key (it is empty, has spaces or is far too long).', 'invalid')
+      await deps.secrets.set(SCANNER_SECRET, value)
+      return scannerStatus()
+    },
+
+    async clearScannerToken() {
+      await deps.secrets?.delete(SCANNER_SECRET)
+      return scannerStatus()
+    },
+
+    async deepScan(ref, query = {}) {
+      const settings = (await deps.settings()).skillScanner
+      if (!settings.enabled) throw new AppError('The skill scanner is switched off. Turn it on in Settings → Skills.', 'config')
+      const token = settings.cloud ? await deps.secrets?.get(SCANNER_SECRET) : undefined
+      const skill = await locate(ref, query)
+      // One at a time: the scanner is a heavy program, and a pack must not start dozens of them.
+      const run = scanChain.then(() => (deps.runScanner ?? runExternalScan)({ command: settings.command, files: skill.bundle.files, cloud: settings.cloud, token }))
+      scanChain = run.then(() => undefined, () => undefined)
+      const report = await run
+      return { ...report, cloud: settings.cloud }
     },
 
     async untrust(ref, query = {}) {

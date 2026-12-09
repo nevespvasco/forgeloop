@@ -1,4 +1,4 @@
-# ADR-0075: Editing steps with AI: add or change one place in a flow
+# ADR-0078: Editing steps with AI: add or change one place in a flow
 
 * Status: Accepted
 * Date: 2026-12-09
