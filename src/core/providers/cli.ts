@@ -4,6 +4,7 @@ import { FILE_PROPOSAL_RULE } from '@shared/artifacts'
 import { estimateTokens, type CommandAccess, type ProviderConfig } from '@shared/domain'
 import { AppError } from '../errors'
 import { startApprovalBridge, type ApprovalBridge, type BridgeLauncher } from './approval-bridge/server'
+import { ClaudeStreamParser } from './claude-stream'
 import { commandAccessArgs, describeToolCall, isClaudeCli } from './command-access'
 import { childEnv, findExecutable } from './executable'
 import type { Chunk, GenerateRequest, ModelProvider } from './types'
@@ -15,6 +16,9 @@ const STDERR_LIMIT = 8_000
 
 /** Claude CLI flag that stops it loading its own skills and slash commands. */
 const DISABLE_OWN_SKILLS = '--disable-slash-commands'
+
+/** Claude CLI output format that carries real usage and the subscription limits (ADR-0069). It needs `--verbose` in print mode. */
+const STREAM_JSON = 'stream-json'
 
 /** Told to a CLI that may not edit, so it proposes files the user applies instead of answering that its edits were refused. */
 export const READ_ONLY_RULE = `You cannot modify files in this run: do not try to edit or write them. Propose every change in your answer instead. ${FILE_PROPOSAL_RULE}`
@@ -42,6 +46,13 @@ export function buildCliArgs(config: ProviderConfig, model: string | undefined, 
   // (ADR-0020). Skills reach it only as text in the prompt, so its own loading is switched off. Done here, not in the preset,
   // because a saved provider keeps the arguments it was saved with.
   if (isClaudeCli(config) && !args.includes(DISABLE_OWN_SKILLS)) args.splice(args.at(-1) === '-' ? args.length - 1 : args.length, 0, DISABLE_OWN_SKILLS)
+  // The same for the output format: the app reads real usage and limits from stream-json, whatever format the saved provider names.
+  if (isClaudeCli(config)) {
+    const flag = args.indexOf('--output-format')
+    if (flag !== -1 && flag + 1 < args.length) args[flag + 1] = STREAM_JSON
+    else args.splice(args.at(-1) === '-' ? args.length - 1 : args.length, 0, '--output-format', STREAM_JSON)
+    if (!args.includes('--verbose')) args.splice(args.at(-1) === '-' ? args.length - 1 : args.length, 0, '--verbose')
+  }
   if (allowEdits && config.editArgs?.length) args.splice(args.at(-1) === '-' ? args.length - 1 : args.length, 0, ...config.editArgs, ...extraArgs)
   let usedModel = false
   let usedPrompt = false
@@ -149,11 +160,14 @@ export class CliProvider implements ModelProvider {
     else child.stdin.end()
 
     let produced = 0
+    // Claude CLI output is stream-json lines; every other CLI's stdout is the answer as it comes.
+    const stream = isClaudeCli(this.config) ? new ClaudeStreamParser({ reportCost: this.config.billing !== 'subscription' }) : undefined
     try {
       child.stdout.setEncoding('utf8')
       for await (const text of child.stdout as AsyncIterable<string>) {
         produced += text.length
-        yield { type: 'text', text }
+        if (stream) yield* stream.push(text)
+        else yield { type: 'text', text }
       }
       const code = await guard.exit
       if (request.signal.aborted) throw new AppError('Cancelled', 'cancelled')
@@ -162,6 +176,13 @@ export class CliProvider implements ModelProvider {
       if (code !== 0) {
         const tail = stderr.trim().split('\n').slice(-6).join('\n')
         throw new AppError(`${this.name} exited with code ${code}${tail ? `:\n${tail}` : ''}`, 'unknown')
+      }
+      if (stream) {
+        const rest = stream.end()
+        for (const chunk of rest) if (chunk.type === 'text') produced = chunk.text.length
+        yield* rest
+        if (stream.error) throw new AppError(`${this.name} reported an error: ${stream.error}`, 'unknown')
+        if (stream.sawResult) return // its usage came with the answer
       }
       yield { type: 'usage', usage: { inputTokens: estimateTokens(fullPrompt), outputTokens: Math.ceil(produced / 4) } }
     } finally {

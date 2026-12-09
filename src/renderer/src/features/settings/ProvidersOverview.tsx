@@ -6,6 +6,7 @@ import { ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
 import { SectionHeading } from '@/components/SectionHeading'
 import { SkeletonBlock } from '@/components/Skeleton'
+import { AllowanceMeter } from '@/components/AllowanceMeter'
 import { SpendMeters } from '@/components/SpendMeters'
 import { useAsync } from '@/lib/hooks'
 import { api } from '@/api'
@@ -49,6 +50,24 @@ function DailyLimitInput({ id, value, label, integer, prefix, onSave }: { id: st
   )
 }
 
+/** Each provider's allowance windows and when they reset, refreshed when a run finishes (a subscription reports its limits then). */
+function Allowances() {
+  const finished = useRuns((s) => s.finishedTick)
+  const providers = useCatalog((s) => s.providers.data)
+  const { data, error, loading, reload } = useAsync(() => api.spend.allowance(), [finished, providers])
+  if (error && !data) return <ErrorState title="Could not read the allowances" message={error} onRetry={reload} />
+  if (!data) return loading ? <SkeletonBlock rows={2} label="Loading allowances" /> : null
+  if (data.length === 0) return null
+  return (
+    <div className="overview__allowances" aria-live="polite">
+      <h3 className="overview__label">Allowance</h3>
+      {data.map((a) => (
+        <AllowanceMeter key={a.providerId} allowance={a} showName />
+      ))}
+    </div>
+  )
+}
+
 /** Today's use of all providers together against the limits, refreshed when a run finishes. */
 function TodaySpend() {
   const finished = useRuns((s) => s.finishedTick)
@@ -81,6 +100,7 @@ export function ProvidersOverview() {
       <SectionHeading as="h2" id="overview-heading" className="design__heading" topic="daily limits" tip="Counted from local midnight, all providers together. Limits for one provider are set on that provider. A run is refused when a limit it would use is already reached, and the Task tab warns when one more run of a factory is likely to pass one, judging by that factory's recent runs. Cost needs provider pricing; tokens are always counted.">Usage and daily limits</SectionHeading>
       <div className="overview__grid">
         <TodaySpend />
+        <Allowances />
         <div className="overview__limits">
           <h3 className="overview__label">Limits for all providers</h3>
           <div className="form-row">

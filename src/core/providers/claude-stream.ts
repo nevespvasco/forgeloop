@@ -1,0 +1,162 @@
+import { z } from 'zod'
+import type { QuotaWindow } from '@shared/spend'
+import type { Chunk } from './types'
+
+/**
+ * Reads the Claude CLI's `--output-format stream-json` output: one JSON object per line. From it the app takes the final
+ * answer, the real token counts and cost, and the subscription limits (`rate_limit_event`). Everything on these lines comes
+ * from another program, so each line is parsed against a schema, capped, and dropped when it does not fit: a bad line
+ * never fails the run (ADR-0069).
+ */
+
+/** A line longer than this is skipped whole (a huge tool result, say): the lines the app needs are small. */
+const MAX_LINE = 1_000_000
+/** What the app keeps of output that was not JSON at all (an older CLI, an error page), to show as the answer. */
+const MAX_RAW = 1_000_000
+
+const count = z.number().finite().nonnegative().optional().catch(undefined)
+const text = z.string().max(64).optional().catch(undefined)
+
+const ResultLine = z.object({
+  type: z.literal('result'),
+  is_error: z.boolean().optional().catch(undefined),
+  result: z.string().optional().catch(undefined),
+  total_cost_usd: count,
+  usage: z
+    .object({ input_tokens: count, output_tokens: count, cache_creation_input_tokens: count, cache_read_input_tokens: count })
+    .optional()
+    .catch(undefined)
+})
+
+const WindowInfo = z.object({ utilization: count, resetsAt: count, status: text })
+
+const RateLimitLine = z.object({
+  type: z.literal('rate_limit_event'),
+  rate_limit_info: z.object({
+    status: text,
+    resetsAt: count,
+    rateLimitType: text,
+    unifiedWindows: z.record(z.string().max(64), WindowInfo).optional().catch(undefined)
+  })
+})
+
+const TypeOnly = z.object({ type: z.string() })
+
+function statusOf(raw: string | undefined, used: number | undefined): QuotaWindow['status'] {
+  if (raw === 'rejected' || raw === 'blocked') return 'blocked'
+  if (raw === 'allowed_warning' || raw === 'warning') return 'warning'
+  if (used !== undefined) return used >= 1 ? 'blocked' : used >= 0.8 ? 'warning' : 'ok'
+  return 'ok'
+}
+
+/** The CLI names windows `five_hour`, `seven_day` and `seven_day_<model>`; anything else is not a limit the app shows. */
+function kindOf(name: string): Pick<QuotaWindow, 'kind' | 'label'> | undefined {
+  if (name === 'five_hour') return { kind: 'five-hour' }
+  if (name === 'seven_day') return { kind: 'weekly' }
+  const model = /^seven_day_([a-z0-9_]{1,32})$/.exec(name)?.[1]
+  return model ? { kind: 'weekly-model', label: model.replaceAll('_', ' ') } : undefined
+}
+
+/** Epoch seconds to an ISO time; undefined for anything that is not a plausible date. */
+function isoFromSeconds(seconds: number | undefined): string | undefined {
+  if (seconds === undefined) return undefined
+  const date = new Date(seconds * 1000)
+  return Number.isFinite(date.getTime()) && date.getFullYear() < 2200 ? date.toISOString() : undefined
+}
+
+function windowFrom(name: string, info: z.infer<typeof WindowInfo>): QuotaWindow | undefined {
+  const kind = kindOf(name)
+  if (!kind) return undefined
+  const usedFraction = info.utilization === undefined ? undefined : Math.min(info.utilization, 10)
+  const resetsAt = isoFromSeconds(info.resetsAt)
+  return { ...kind, ...(usedFraction !== undefined ? { usedFraction } : {}), ...(resetsAt ? { resetsAt } : {}), status: statusOf(info.status, usedFraction), source: 'provider' }
+}
+
+export function quotaWindows(line: z.infer<typeof RateLimitLine>): QuotaWindow[] {
+  const info = line.rate_limit_info
+  const windows = Object.entries(info.unifiedWindows ?? {}).flatMap(([name, w]) => {
+    const window = windowFrom(name, w)
+    return window ? [window] : []
+  })
+  if (windows.length || !info.rateLimitType) return windows
+  // An older CLI names only the window that matters now, without its utilization.
+  const only = windowFrom(info.rateLimitType, { resetsAt: info.resetsAt, status: info.status, utilization: undefined })
+  return only ? [only] : []
+}
+
+export interface ClaudeStreamOptions {
+  /** Whether the cost the CLI reports goes into the usage. Not on a subscription: it is what the tokens would cost on the API, not what was paid. */
+  reportCost: boolean
+}
+
+/** Turns the CLI's stdout, in the pieces it arrives in, into chunks. */
+export class ClaudeStreamParser {
+  private buffer = ''
+  private skipping = false
+  private raw = ''
+  /** The final answer arrived: usage came with it, so the caller has nothing to estimate. */
+  sawResult = false
+  /** The CLI said the run failed; set only when that came as a result line. */
+  error: string | undefined
+
+  constructor(private readonly options: ClaudeStreamOptions) {}
+
+  push(piece: string): Chunk[] {
+    const out: Chunk[] = []
+    this.buffer += piece
+    let at: number
+    while ((at = this.buffer.indexOf('\n')) !== -1) {
+      const line = this.buffer.slice(0, at)
+      this.buffer = this.buffer.slice(at + 1)
+      if (this.skipping) this.skipping = false
+      else this.line(line, out)
+    }
+    if (this.buffer.length > MAX_LINE) {
+      this.buffer = ''
+      this.skipping = true
+    }
+    return out
+  }
+
+  /** Call once stdout has ended. A last line without a newline is read; output that was not stream-json at all becomes the answer. */
+  end(): Chunk[] {
+    const out: Chunk[] = []
+    if (!this.skipping && this.buffer.trim()) this.line(this.buffer, out)
+    this.buffer = ''
+    if (!this.sawResult && this.raw.trim()) out.push({ type: 'text', text: this.raw })
+    return out
+  }
+
+  private line(line: string, out: Chunk[]): void {
+    const trimmed = line.trim()
+    if (!trimmed) return
+    let json: unknown
+    try {
+      json = JSON.parse(trimmed)
+    } catch {
+      if (this.raw.length < MAX_RAW) this.raw += `${line}\n`
+      return
+    }
+    const kind = TypeOnly.safeParse(json)
+    if (!kind.success) return
+    if (kind.data.type === 'result') {
+      const result = ResultLine.safeParse(json)
+      if (!result.success) return
+      this.sawResult = true
+      const r = result.data
+      if (r.is_error) this.error = r.result?.slice(0, 2000) || 'The CLI reported an error.'
+      else if (r.result) out.push({ type: 'text', text: r.result })
+      if (r.usage) {
+        const input = (r.usage.input_tokens ?? 0) + (r.usage.cache_creation_input_tokens ?? 0) + (r.usage.cache_read_input_tokens ?? 0)
+        out.push({
+          type: 'usage',
+          usage: { inputTokens: input, outputTokens: r.usage.output_tokens ?? 0, ...(this.options.reportCost && r.total_cost_usd !== undefined ? { costUsd: r.total_cost_usd } : {}) }
+        })
+      }
+    } else if (kind.data.type === 'rate_limit_event') {
+      const limit = RateLimitLine.safeParse(json)
+      const windows = limit.success ? quotaWindows(limit.data) : []
+      if (windows.length) out.push({ type: 'quota', windows })
+    }
+  }
+}

@@ -26,7 +26,7 @@ export const BRIDGE_METHODS = {
   project: ['pickDirectory', 'tree', 'search', 'previewContext', 'openInFileManager', 'readFile'],
   git: ['status', 'diff', 'createBranch', 'commit', 'branches', 'fetch', 'pull'],
   scheduler: ['list'],
-  spend: ['today', 'forecast'],
+  spend: ['today', 'forecast', 'allowance'],
   integrations: ['status', 'setSecret', 'clearSecret', 'test', 'listWork', 'getItem', 'previewPublish', 'publish', 'getPrStatus', 'ciWatches', 'watchPr', 'updateWatch', 'unwatchPr', 'refreshWatch', 'fixNow', 'pushFix'],
   skills: ['list', 'preview', 'trust', 'untrust', 'previewImport', 'commitImport', 'removeImported'],
   settings: ['get', 'set'],

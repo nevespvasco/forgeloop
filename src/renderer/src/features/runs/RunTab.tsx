@@ -94,7 +94,7 @@ function SpendForecastNotice({ forecast }: { forecast: SpendForecast | undefined
         <div className="row">
           {limited.map((line) => <SpendMeters key={line.providerId ?? 'all'} line={{ ...line, name: line.name }} showUsage={false} />)}
         </div>
-        <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'general' })}>Daily limits in Settings</button>
+        <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Daily limits in Settings</button>
       </div>
     </div>
   )

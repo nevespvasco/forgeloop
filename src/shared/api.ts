@@ -55,7 +55,7 @@ import type {
   WorkSource
 } from './domain'
 import type { QuestionAnswer } from './questions'
-import type { SpendForecast, SpendReport } from './spend'
+import type { ProviderAllowance, SpendForecast, SpendReport } from './spend'
 import type {
   SkillImportResult,
   SkillListing,
@@ -372,6 +372,11 @@ export interface FactoryApi {
      * reach or pass. Pass the same provider / model override the run would start with.
      */
     forecast(options: { factoryId: string; providerId?: string; model?: string }): Promise<SpendForecast>
+    /**
+     * How much of each provider's allowance is used and when it resets (ADR-0069): the windows the provider last reported
+     * (the Claude CLI's 5-hour and weekly limits) and the daily limit counted here. No network: it changes when a run talks to the provider.
+     */
+    allowance(): Promise<ProviderAllowance[]>
   }
 
   /**

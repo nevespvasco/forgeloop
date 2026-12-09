@@ -6,7 +6,7 @@
  * everywhere. Decision record: docs/adr/0028-daily-limits-per-provider-and-forecast.md.
  *
  * Two measures, two scopes: a limit can be set in USD (needs provider pricing, ADR-0011) and in tokens (works for
- * unpriced providers too, such as CLIs on a subscription), for all providers together (Settings → General) and for each
+ * unpriced providers too, such as CLIs on a subscription), for all providers together (Settings → Providers) and for each
  * provider (Settings → Providers). A run is refused at start only when a limit it would draw on is already reached;
  * a limit one more run is likely to pass is a warning the user can run through.
  */
@@ -302,7 +302,7 @@ export function checkDailyLimits(report: SpendReport, options: { providerIds: re
 /** One sentence per limit, the same in core errors, the Run tab and the mock API. */
 export function describeLimit(w: Pick<LimitWarning, 'scope' | 'name' | 'measure' | 'level' | 'spent' | 'limit' | 'estimate' | 'high'>, sampleSize = 0): string {
   const fmt = w.measure === 'cost' ? usd : tokenText
-  const where = w.scope === 'all' ? 'Settings → General' : `Settings → Providers → ${w.name}`
+  const where = w.scope === 'all' ? 'Settings → Providers' : `Settings → Providers → ${w.name}`
   const what = w.scope === 'all' ? `Today's ${w.measure === 'cost' ? 'budget' : 'token limit'}` : `${w.name}'s daily ${w.measure === 'cost' ? 'budget' : 'token limit'}`
   if (w.level === 'reached')
     return `${what} of ${fmt(w.limit)} is used up (${fmt(w.spent)} used). Raise it in ${where}, or try again tomorrow.`
@@ -446,4 +446,128 @@ export function runLimitExceeded(run: Pick<Run, 'startedAt' | 'stepRuns' | 'dail
     if (reason) return reason
   }
   return undefined
+}
+
+/* ------------------------- provider allowance windows ------------------------ */
+
+/**
+ * Allowance: how much of what a provider lets the user use is spent, and when each window resets. A window is one
+ * limit with its own clock: a subscription's rolling 5-hour and weekly limits (read from the provider), a daily limit the
+ * user set (counted here). Decision record: docs/adr/0069-reading-provider-allowance-windows.md.
+ */
+export type QuotaKind = 'five-hour' | 'weekly' | 'weekly-model' | 'per-minute' | 'daily'
+export type QuotaStatus = 'ok' | 'warning' | 'blocked'
+
+export interface QuotaWindow {
+  kind: QuotaKind
+  /** Narrows the kind, e.g. the model a `weekly-model` window belongs to. */
+  label?: string
+  /** 0..1 (may pass 1 when over). Absent when the provider only said allowed or not. */
+  usedFraction?: number
+  used?: { costUsd?: number; tokens?: number }
+  limit?: { costUsd?: number; tokens?: number }
+  /** ISO time the window resets. Absent when unknown. */
+  resetsAt?: string
+  status: QuotaStatus
+  /** `provider`: the provider said so. `local`: counted from this app's own runs. */
+  source: 'provider' | 'local'
+  /** The window's reset time had passed when it was read, so what it showed is out of date and counts as unused. */
+  stale?: boolean
+}
+
+export interface ProviderAllowance {
+  providerId: string
+  name: string
+  billing?: 'metered' | 'subscription'
+  windows: QuotaWindow[]
+  /** The window closest to its limit (a blocked one first). */
+  tightest?: QuotaWindow
+  /** Epoch ms the provider last reported anything; absent when only local windows exist. */
+  observedAt?: number
+}
+
+const STATUS_RANK: Record<QuotaStatus, number> = { ok: 0, warning: 1, blocked: 2 }
+
+/** The window closest to its limit: blocked first, then the highest used fraction. */
+export function tightestWindow(windows: readonly QuotaWindow[]): QuotaWindow | undefined {
+  let best: QuotaWindow | undefined
+  for (const w of windows) {
+    if (!best) best = w
+    else if (STATUS_RANK[w.status] > STATUS_RANK[best.status]) best = w
+    else if (STATUS_RANK[w.status] === STATUS_RANK[best.status] && (w.usedFraction ?? -1) > (best.usedFraction ?? -1)) best = w
+  }
+  return best
+}
+
+/** Milliseconds from `now` until `resetsAt` (never negative); undefined when there is no usable reset time. */
+export function timeUntil(resetsAt: string | undefined, now: number): number | undefined {
+  if (!resetsAt) return undefined
+  const at = Date.parse(resetsAt)
+  return Number.isFinite(at) ? Math.max(0, at - now) : undefined
+}
+
+/** "45s", "12m", "1h 48m", "2d 3h": the two largest units, enough to plan around. */
+export function formatDuration(ms: number): string {
+  const seconds = Math.round(ms / 1000)
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h ${minutes % 60}m`
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`
+}
+
+export function quotaTitle(window: Pick<QuotaWindow, 'kind' | 'label'>): string {
+  const base = { 'five-hour': '5-hour window', weekly: 'Weekly limit', 'weekly-model': 'Weekly limit', 'per-minute': 'Per-minute limit', daily: 'Daily limit' }[window.kind]
+  return window.label ? `${base} (${window.label})` : base
+}
+
+/** A window whose reset time has passed no longer holds what it held: show it as unused and say it was refreshed. */
+export function expireWindows(windows: readonly QuotaWindow[], now: number): QuotaWindow[] {
+  return windows.map((w) => {
+    const left = timeUntil(w.resetsAt, now)
+    if (w.source !== 'provider' || left === undefined || left > 0) return w
+    const { resetsAt: _gone, used: _used, ...rest } = w
+    return { ...rest, usedFraction: 0, status: 'ok', stale: true }
+  })
+}
+
+/** The daily limit as a window: the larger of the two shares, resetting at the next local midnight. */
+export function dailyWindow(line: SpendLine | undefined, now: number): QuotaWindow | undefined {
+  const { maxCostUsd, maxTokens } = line?.limit ?? {}
+  if (!line || (maxCostUsd === undefined && maxTokens === undefined)) return undefined
+  const shares = [maxCostUsd ? line.costUsd / maxCostUsd : undefined, maxTokens ? line.tokens / maxTokens : undefined].filter((n): n is number => n !== undefined)
+  const usedFraction = Math.max(...shares)
+  const next = new Date(startOfLocalDay(now))
+  next.setDate(next.getDate() + 1)
+  return {
+    kind: 'daily',
+    usedFraction,
+    used: { costUsd: line.costUsd, tokens: line.tokens },
+    limit: { ...(maxCostUsd ? { costUsd: maxCostUsd } : {}), ...(maxTokens ? { tokens: maxTokens } : {}) },
+    resetsAt: next.toISOString(),
+    status: usedFraction >= 1 ? 'blocked' : usedFraction >= 0.8 ? 'warning' : 'ok',
+    source: 'local'
+  }
+}
+
+/** One provider's allowance: what it last reported (expired windows refreshed) plus the daily limit counted here. */
+export function mergeAllowance(
+  provider: Pick<ProviderConfig, 'id' | 'name' | 'billing'>,
+  snapshot: { windows: readonly QuotaWindow[]; observedAt: number } | undefined,
+  line: SpendLine | undefined,
+  now: number
+): ProviderAllowance {
+  const windows = [...expireWindows(snapshot?.windows ?? [], now)]
+  const daily = dailyWindow(line, now)
+  if (daily) windows.push(daily)
+  const tightest = tightestWindow(windows)
+  return {
+    providerId: provider.id,
+    name: provider.name,
+    ...(provider.billing ? { billing: provider.billing } : {}),
+    windows,
+    ...(tightest ? { tightest } : {}),
+    ...(snapshot ? { observedAt: snapshot.observedAt } : {})
+  }
 }

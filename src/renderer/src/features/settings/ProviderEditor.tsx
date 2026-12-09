@@ -15,6 +15,7 @@ import { Field, NumberField, Segmented, Switch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { InfoTip } from '@/components/InfoTip'
 import { LimitInput } from '@/components/LimitInput'
+import { AllowanceMeter } from '@/components/AllowanceMeter'
 import { SpendMeters } from '@/components/SpendMeters'
 import { errorMessage } from '@/lib/errors'
 import { describeSecretBackend, keyStoredLabel } from '@/lib/secretStorage'
@@ -323,11 +324,28 @@ function DailyLimitsSection({ draft, isNew, onChange }: { draft: ProviderConfig;
   const finished = useRuns((s) => s.finishedTick)
   const today = useAsync(() => (isNew ? Promise.resolve(undefined) : api.spend.today()), [finished, isNew, draft.id])
   const used = today.data?.providers.find((p) => p.providerId === draft.id)
+  const allowance = useAsync(() => (isNew ? Promise.resolve(undefined) : api.spend.allowance()), [finished, isNew, draft.id])
+  const mine = allowance.data?.find((a) => a.providerId === draft.id)
   const line: SpendLine = { ...(used ?? { costUsd: 0, tokens: 0, unpricedTokens: 0, runs: 0 }), scope: 'provider', providerId: draft.id, name: draft.name, limit: providerLimit(draft) }
   // A provider's own limit cannot be looser than the one for all providers (ADR-0058).
   const settings = useCatalog((st) => st.settings.data)
   const ceilings = globalCeilings(settings)
   return (
+    <>
+    <section className="provider-section" aria-labelledby="provider-allowance-heading">
+      <SectionHeading id="provider-allowance-heading" className="provider-section__title" topic="this provider's allowance" tip="How much of what this provider lets you use is spent, and when it resets. A subscription (such as the Claude CLI) reports its own 5-hour and weekly limits when a run uses it, so the figures are as old as the last run. An API key has no balance a key can read: set a daily limit below instead.">Allowance</SectionHeading>
+      <Field label="Billed" hint="Per token (an API key), or by subscription with limits that reset. Decides whether a cost the provider reports counts against a dollar limit.">
+        {() => (
+          <Segmented
+            label="How this provider is billed"
+            value={draft.billing ?? 'unset'}
+            options={[{ value: 'unset', label: 'Not set' }, { value: 'metered', label: 'Per token' }, { value: 'subscription', label: 'Subscription' }]}
+            onChange={(billing) => onChange({ billing: billing === 'unset' ? undefined : billing })}
+          />
+        )}
+      </Field>
+      {mine ? <AllowanceMeter allowance={mine} /> : allowance.loading ? <span className="faint">Loading</span> : null}
+    </section>
     <section className="provider-section" aria-labelledby="provider-daily-heading">
       <SectionHeading id="provider-daily-heading" className="provider-section__title" topic="this provider's daily limits" tip="Counted from local midnight for this provider alone. These come on top of the limits for all providers in the overview at the top of Settings → Providers. A run that would call this provider is refused once one is reached. The token limit also works without prices, for example for a CLI on a subscription.">Daily limits</SectionHeading>
       <div className="form-row">
@@ -345,6 +363,7 @@ function DailyLimitsSection({ draft, isNew, onChange }: { draft: ProviderConfig;
       </div>
       {!isNew && today.data ? <SpendMeters line={line} /> : null}
     </section>
+    </>
   )
 }
 
