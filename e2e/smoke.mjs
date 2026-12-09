@@ -850,7 +850,8 @@ try {
   if (subscribedRun.usage.inputTokens !== 52466 || subscribedRun.usage.outputTokens !== 4 || subscribedRun.usage.costUsd !== undefined) throw new Error(`claude usage: ${JSON.stringify(subscribedRun.usage)}`)
   const allowance = (await api('spend.allowance')).find((a) => a.providerId === 'claude-cli')
   const windowsOf = Object.fromEntries((allowance?.windows ?? []).map((w) => [w.kind, w]))
-  if (allowance?.billing !== 'subscription' || windowsOf['five-hour']?.usedFraction !== 0.16 || windowsOf.weekly?.usedFraction !== 0.12 || !windowsOf.weekly?.resetsAt)
+  const near = (value, expected) => typeof value === 'number' && Math.abs(value - expected) < 1e-6
+  if (allowance?.billing !== 'subscription' || !near(windowsOf['five-hour']?.usedFraction, 0.16) || !near(windowsOf.weekly?.usedFraction, 0.12) || !windowsOf.weekly?.resetsAt)
     throw new Error(`allowance: ${JSON.stringify(allowance)}`)
   await page.evaluate(() => (location.hash = '#/settings/providers'))
   await page.getByText('5-hour window').first().waitFor({ timeout: 5000 })
