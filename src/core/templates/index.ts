@@ -180,7 +180,7 @@ export const TEMPLATES: FactoryTemplate[] = [
         steps: [
           step({
             id: 'fix', title: 'Fix the failures', kind: 'refine', system: ENGINEER,
-            prompt: `The tests failed. Fix the code so they pass, changing as little as possible.\n\nTask:\n{{input}}\n\nOriginal implementation:\n{{steps.generate.output}}\n\nYour previous fix (empty in the first round; if present, build on it):\n{{steps.fix.output}}\n\nTest output of the first run:\n{{steps.test.output}}\n\nTest output after your previous fix (empty in the first round):\n{{steps.retest.output}}\n\nProject context:\n{{files}}\n\n${FILE_RULE} Do not quote the words "exit code" in your answer.`
+            prompt: `Project context:\n{{files}}\n\nTask:\n{{input}}\n\nOriginal implementation:\n{{steps.generate.output}}\n\nYour previous fix (empty in the first round; if present, build on it):\n{{steps.fix.output}}\n\nTest output of the first run:\n{{steps.test.output}}\n\nTest output after your previous fix (empty in the first round):\n{{steps.retest.output}}\n\nThe tests failed. Fix the code so they pass, changing as little as possible.\n\n${FILE_RULE} Do not quote the words "exit code" in your answer.`
           }),
           step({
             id: 'retest', title: 'Re-run tests', kind: 'command', command: 'npm test', allowFailure: true, timeoutSec: 600,
@@ -442,7 +442,7 @@ export const TEMPLATES: FactoryTemplate[] = [
         steps: [
           step({
             id: 'fix', title: 'Fix the failures', kind: 'refine', system: ENGINEER,
-            prompt: `The tests failed. Fix the code so they pass, changing as little as possible. Do not weaken or delete a test.\n\nTask:\n{{input}}\n\nTests:\n{{steps.tests.output}}\n\nImplementation:\n{{steps.implement.output}}\n\nYour previous fix (empty in the first round; if present, build on it):\n{{steps.fix.output}}\n\nTest output of the first run:\n{{steps.test.output}}\n\nTest output after your previous fix (empty in the first round):\n{{steps.retest.output}}\n\nProject context:\n{{files}}\n\n${FILE_RULE} Do not quote the words "exit code" in your answer.`
+            prompt: `Project context:\n{{files}}\n\nTask:\n{{input}}\n\nTests:\n{{steps.tests.output}}\n\nImplementation:\n{{steps.implement.output}}\n\nYour previous fix (empty in the first round; if present, build on it):\n{{steps.fix.output}}\n\nTest output of the first run:\n{{steps.test.output}}\n\nTest output after your previous fix (empty in the first round):\n{{steps.retest.output}}\n\nThe tests failed. Fix the code so they pass, changing as little as possible. Do not weaken or delete a test.\n\n${FILE_RULE} Do not quote the words "exit code" in your answer.`
           }),
           step({
             id: 'retest', title: 'Re-run tests', kind: 'command', command: 'npm test', allowFailure: true, timeoutSec: 600,
