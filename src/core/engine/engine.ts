@@ -4,8 +4,6 @@ import {
   newId,
   priceFor,
   type ApprovalCommand,
-  type AgentPlanEntry,
-  type AgentToolCall,
   type AppPlatform,
   type AppRunConfig,
   type ApprovalGateKind,
@@ -16,7 +14,6 @@ import {
   type DeviceActionName,
   type DeviceStepConfig,
   type DeviceTarget,
-  type DeviceUse,
   type Factory,
   type ModelTier,
   type ProviderTierModels,
@@ -39,17 +36,17 @@ import {
   type WorkOrigin
 } from '@shared/domain'
 import type { ApprovalDecision } from '@shared/api'
-import { appPlatformsOf, appRunOf, deviceStepNeedsProject, describeAppRun, describeTarget, isBuiltInTier } from '@shared/domain-helpers'
+import { appPlatformsOf, appRunOf, describeAppRun, describeTarget, isBuiltInTier } from '@shared/domain-helpers'
 import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, ConditionError, evaluateTextCondition, formatProbability, judgeOutcome, judgedConditionProblem } from '@shared/condition-helpers'
 import { runLimitExceeded } from '@shared/spend'
 import { renderTemplate } from '@shared/template'
 import { MAX_QUESTION_ROUNDS, QUESTIONS_RULE, formatAnswers, parseQuestions, recommendedAnswers, resolveAnswers, stripQuestions, type AnsweredQuestion, type StepQuestion } from '@shared/questions'
 import { splitTitleAndBody } from '@shared/workspace-helpers'
-import type { ResolvedSkill, SkillSource } from '@shared/skills'
+import type { ResolvedSkill } from '@shared/skills'
 import { AppError, errorMessage, isAbort } from '../errors'
-import { checkAppRunStep } from '../app-run/check'
+import { LEAF_TRAITS, leafKindOf, leafProblem, type LeafKind } from './leaf-kinds'
 import { WebStartError, type WebHandle } from '../app-run/types'
-import { checkDeviceStep, resolveDevicePaths, runDeviceActions } from '../devices/device-step'
+import { resolveDevicePaths, runDeviceActions } from '../devices/device-step'
 import type { DeviceHandle } from '../devices/types'
 import type { CommandRequest, CommandResult } from '../exec'
 import type { ModelProvider, PermissionAnswer, PermissionAsk } from '../providers/types'
@@ -608,14 +605,43 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   }
 
   /** Runs one model or command step (including reviewer retries). Returns the new `previous`. */
+  /** What `runLeaf` has by the time a step is produced. */
+  interface ProduceCall {
+    step: Step
+    stepRun: StepRun
+    /** The literal command of a command step (never rendered). */
+    command: string | undefined
+    resolved: ResolvedProvider | undefined
+    system: string
+    skills: ResolvedSkill[]
+    previous: string
+    iteration: number | undefined
+    ctx: Ctx
+  }
+
+  /** One way of producing a step's output per leaf kind: a new kind does not compile until it is listed here. */
+  const producers: Record<LeafKind, (call: ProduceCall) => Promise<void>> = {
+    command: ({ step, stepRun, command, ctx }) => produceCommand(step, stepRun, command as string, ctx),
+    device: ({ step, stepRun, ctx }) => produceDevice(step, stepRun, ctx),
+    'pull-request': ({ step, stepRun, resolved, system, previous, iteration, ctx }) =>
+      producePullRequest(step, stepRun, LEAF_TRAITS['pull-request'].usesModel(step) ? resolved : undefined, system, previous, iteration, ctx),
+    model: async ({ stepRun, resolved, system, skills, previous, ctx }) => {
+      stepScope.set(stepRun.path, { skills, previous })
+      try {
+        await produceText(stepRun, resolved as ResolvedProvider, system, ctx)
+      } finally {
+        await closeStepMcp(stepRun.path)
+      }
+    }
+  }
+
   const runLeaf = async (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previous: string): Promise<string> => {
     checkAbort(ctx)
     checkBudget()
-    const isCommand = step.kind === 'command'
-    const isPr = step.kind === 'pull-request'
-    const isDevice = step.kind === 'device'
+    const leaf = leafKindOf(step)
+    const traits = LEAF_TRAITS[leaf]
     // A pull-request step either renders its text from templates or has a model write it (ADR-0033).
-    const usesModel = !isCommand && !isDevice && (!isPr || step.pullRequest?.writer === 'model')
+    const usesModel = traits.usesModel(step)
     const stepRun: StepRun = {
       path,
       stepId: step.id,
@@ -634,29 +660,16 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       let retries = 0
       let review: { feedback: string; rejected: string } | undefined
 
+      // Half-filled steps and builds that lack what the step needs fail now, before any approval is asked and before anything boots.
+      const problem = leafProblem(step, factory, { pullRequests: Boolean(host.pullRequests), devices: Boolean(host.devices), web: Boolean(host.web) })
+      if (problem) throw new Stop('failed', problem)
       // Command text is never rendered: it is exactly what was written (and approved), whatever earlier steps produced.
-      const command = isCommand ? step.command : undefined
-      if (!isCommand && step.target) throw new Stop('failed', `Step "${step.title}" has a device target, which only command steps can use.`)
-      if (isCommand) {
-        if (!command?.trim()) throw new Stop('failed', `Command step "${step.title}" has no command.`)
+      const command = leaf === 'command' ? step.command : undefined
+      if (command !== undefined) {
         stepRun.command = command
         stepRun.prompt = command
       }
-      if (isPr && !host.pullRequests) throw new Stop('failed', 'This build cannot open pull requests.')
-      if (isDevice) {
-        // Half-filled steps fail now, before any approval is asked and before anything boots.
-        const app = appRunOf(step)
-        const problem = checkAppRunStep(step.title, app)
-        if (problem) throw new Stop('failed', problem)
-        const platforms = appPlatformsOf(app)
-        if ((platforms.includes('android') || platforms.includes('ios')) && !host.devices) throw new Stop('failed', 'This build cannot run steps on an emulator or simulator.')
-        if (app?.web && !host.web) throw new Stop('failed', 'This build cannot start a web app.')
-        const needsFolder = Boolean(app?.web) || (['android', 'ios'] as const).some((platform) => app?.[platform] && deviceStepNeedsProject({ ...(app[platform] as DeviceStepConfig), platform }))
-        if (needsFolder && !factory.context.projectPath) {
-          throw new Stop('failed', app?.web ? 'This step starts the web app from the project folder. Choose one in Setup → Project.' : 'This device step installs an app or runs tests, so it needs a project folder. Choose one in Setup → Project.')
-        }
-        stepRun.prompt = describeAppRun(app as AppRunConfig).join('\n')
-      }
+      if (leaf === 'device') stepRun.prompt = describeAppRun(appRunOf(step) as AppRunConfig).join('\n')
 
       /** Render prompt + system for the current attempt (files/memory/diff are computed lazily and cached). */
       const render = async (): Promise<string> => {
@@ -693,7 +706,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
         }
       }
       /** Questions with suggested answers: a model step only, and never a pull request's own text (ADR-0061). */
-      const asking = step.askQuestions === true && usesModel && !isPr
+      const asking = step.askQuestions === true && usesModel && leaf !== 'pull-request'
       const withSkills = (rendered: string): string => {
         const section = [buildSkillSection(skills), asking ? QUESTIONS_RULE : ''].filter(Boolean).join('\n\n')
         return section ? (rendered ? `${rendered}\n\n${section}` : section) : rendered
@@ -731,7 +744,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       // Shell commands always need a human yes, unless the factory is explicitly trusted.
       // A skill whose exact content is not trusted yet also waits for a human, like an untrusted command.
       // A device step installs and runs the project's own code, so it asks like a command does.
-      const gateBefore = step.gate === 'before' || ((isCommand || isDevice) && factory.trustCommands !== true) || skills.some((k) => !k.trusted)
+      const gateBefore = step.gate === 'before' || (traits.asksBeforeUnlessTrusted && factory.trustCommands !== true) || skills.some((k) => !k.trusted)
       if (gateBefore) await gate(stepRun, 'before', ctx, 0, { kind: 'gate', gate: 'before' }, !skills.some((k) => !k.trusted))
       for (const skill of skills)
         await emit({ type: 'skill.used', path, name: skill.name, source: skill.source, sha256: skill.sha256, files: skill.fileCount, truncated: skill.truncated, trusted: skill.trusted })
@@ -748,17 +761,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           await emit({ type: 'step.started', step: { ...stepRun } }) // lets viewers reset the streamed text
         }
 
-        if (isCommand) await produceCommand(step, stepRun, command as string, ctx)
-        else if (isDevice) await produceDevice(step, stepRun, ctx)
-        else if (isPr) await producePullRequest(step, stepRun, usesModel ? (resolved as ResolvedProvider) : undefined, system, previous, iteration, ctx)
-        else {
-          stepScope.set(stepRun.path, { skills, previous })
-          try {
-            await produceText(stepRun, resolved as ResolvedProvider, system, ctx)
-          } finally {
-            await closeStepMcp(stepRun.path)
-          }
-        }
+        await producers[leaf]({ step, stepRun, command, resolved, system, skills, previous, iteration, ctx })
 
         // Questions the model asked come first: the answers go back to the model, which asks more or finishes (ADR-0061).
         const rounds = stepRun.questionRounds ?? 0
@@ -792,8 +795,8 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
         }
 
         // A pull request is always shown before anything is written, whatever the step's gate or the factory's trust say.
-        if (isPr || (step.gate === 'after' && asked.length === 0)) {
-          const verdict = await gate(stepRun, 'after', ctx, retries, isPr ? { kind: 'pull-request' } : { kind: 'gate', gate: 'after' })
+        if (traits.alwaysAsksAfter || (step.gate === 'after' && asked.length === 0)) {
+          const verdict = await gate(stepRun, 'after', ctx, retries, leaf === 'pull-request' ? { kind: 'pull-request' } : { kind: 'gate', gate: 'after' })
           if (verdict.retry) {
             retries++
             stepRun.retries = retries
@@ -802,11 +805,11 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
             continue
           }
           // What gets written is the plan core worked out, never text sent back with the approval.
-          if (!isPr && verdict.decision.editedOutput !== undefined) stepRun.output = verdict.decision.editedOutput
+          if (traits.outputEditable && verdict.decision.editedOutput !== undefined) stepRun.output = verdict.decision.editedOutput
         }
         break
       }
-      if (isPr) await openPullRequest(step, stepRun, ctx)
+      if (leaf === 'pull-request') await openPullRequest(step, stepRun, ctx)
 
       stepRun.status = 'succeeded'
       stepRun.finishedAt = Date.now()
