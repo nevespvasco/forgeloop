@@ -588,12 +588,12 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
                     </div>
                     <Segmented label="How the prompt is sent" value={draft.promptVia} options={[{ value: 'stdin', label: 'Piped (stdin)' }, { value: 'arg', label: 'Last argument' }]} onChange={(promptVia) => set({ promptVia })} />
                   </div>
-                  <Field label="Timeout (seconds)" hint="0 means no timeout.">
+                  <Field label="Time without output (seconds)" hint="The step stops only if the tool writes nothing for this long. 0 means never.">
                     {(id) => <NumberField id={id} min={0} max={86_400} step={30} value={draft.timeoutSec} onCommit={(timeoutSec) => set({ timeoutSec })} />}
                   </Field>
                 </div>
                 ) : (
-                  <Field label="Timeout (seconds)" hint="0 means no timeout. Time spent waiting for your answer to a permission request does not count.">
+                  <Field label="Time without output (seconds)" hint="The step stops only if the tool writes nothing for this long. 0 means never. Time spent waiting for your answer to a permission request does not count.">
                     {(id) => <NumberField id={id} min={0} max={86_400} step={30} value={draft.timeoutSec} onCommit={(timeoutSec) => set({ timeoutSec })} />}
                   </Field>
                 )}

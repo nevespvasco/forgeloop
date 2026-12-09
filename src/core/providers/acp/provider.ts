@@ -101,12 +101,15 @@ class AgentProcess {
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (d: string) => {
       agent.stderr = (agent.stderr + d).slice(-STDERR_LIMIT)
+      agent.guard.touch()
     })
     child.on('error', (e) => (agent.spawnError = e))
     child.stdin.on('error', () => undefined) // EPIPE when the agent exits first
     const stream = acp.ndJsonStream(Writable.toWeb(child.stdin) as WritableStream<Uint8Array>, Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>, {
       maxMessageBytes: MAX_MESSAGE_BYTES
     })
+    // Anything the agent writes shows it is alive: the time limit is a limit on silence (ADR-0075).
+    child.stdout.on('data', agent.guard.touch)
     const closed = new Promise<void>((resolve) => (agent.release = resolve))
     void agent.guard.exit.then(() => agent.release())
     const ready = new Promise<Ctx>((resolve, reject) => {
@@ -491,7 +494,7 @@ export class AcpProvider implements ModelProvider {
     if (request.signal.aborted) return new AppError('Cancelled', 'cancelled')
     if (error instanceof AppError) return error
     if (agent.spawnError) return new AppError(`Could not start "${command}": ${agent.spawnError.message}`, 'config')
-    if (agent.guard.timedOut) return new AppError(`${this.name} timed out after ${this.config.timeoutSec}s.`, 'timeout')
+    if (agent.guard.timedOut) return new AppError(`${this.name} stopped responding: no output for ${this.config.timeoutSec}s.`, 'timeout')
     const tail = agent.stderr.trim().split('\n').slice(-6).join('\n')
     const detail = error instanceof Error ? error.message : String(error)
     if (error instanceof acp.RequestError && /auth/i.test(`${error.message} ${error.code}`))
