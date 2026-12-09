@@ -949,6 +949,18 @@ try {
     (await api('skills.trustMany', [{ ref: secRef, sha256: reviewed.sha256 }], { projectPath: project }))[0]
   ]
   if (!stale?.error || stale.skill || fresh?.error || !fresh?.skill?.trusted) throw new Error(`skills.trustMany: ${JSON.stringify({ stale, fresh })}`)
+  // The optional scanner: off until switched on, a fake program's report comes back as hints, and trust is not touched.
+  if ((await api('skills.scannerStatus')).enabled) throw new Error('the skill scanner must be off by default')
+  let scanRefused = false
+  await api('skills.deepScan', secRef, { projectPath: project }).catch(() => (scanRefused = true))
+  if (!scanRefused) throw new Error('deepScan ran while the scanner was off')
+  const scannerDir = await mkdtemp(join(tmpdir(), 'aif-e2e-scanner-'))
+  const scannerBin = join(scannerDir, 'skill-scanner')
+  await writeFile(scannerBin, `#!/usr/bin/env node\nconsole.log(JSON.stringify({ findings: [{ rule_id: 'E2E', severity: 'HIGH', title: 'Looks risky', file_path: 'SKILL.md', line_number: 1, snippet: 'x' }], analyzers_used: ['static_analyzer'] }))\n`, { mode: 0o755 })
+  await api('settings.set', { skillScanner: { enabled: true, command: scannerBin, cloud: false } })
+  const deep = await api('skills.deepScan', secRef, { projectPath: project })
+  if (deep.cloud || deep.findings[0]?.rule !== 'scanner:E2E' || deep.findings[0].severity !== 'high') throw new Error(`deepScan: ${JSON.stringify(deep)}`)
+  await api('settings.set', { skillScanner: { enabled: false, command: 'skill-scanner', cloud: false } })
   const { runId: skillRun2 } = await api('runs.start', { factoryId: skilled.id, input: 'again' })
   const skillDone = await finish(skillRun2) // no gate this time: the content is trusted
   const trail = await api('runs.events', skillRun2)

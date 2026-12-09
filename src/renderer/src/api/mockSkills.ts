@@ -1,7 +1,8 @@
 import type { FactoryApi } from '@shared/api'
+import type { SkillScannerSettings } from '@shared/domain'
 import { countFindings, scanSkillFiles } from '@shared/skill-scan'
 import { SKILL_NAME_PATTERN } from '@shared/skills-helpers'
-import type { ResolvedSkill, SkillImportChoices, SkillImportPreview, SkillListing, SkillPreview, SkillProblem, SkillQuery, SkillRef, SkillSource, SkillFinding, SkillSummary, SkillTrustResult, UsedSkill } from '@shared/skills'
+import type { ResolvedSkill, SkillImportChoices, SkillImportPreview, SkillListing, SkillPreview, SkillProblem, SkillQuery, SkillRef, SkillSource, SkillDeepScan, SkillFinding, SkillScannerStatus, SkillSummary, SkillTrustResult, UsedSkill } from '@shared/skills'
 
 /**
  * In-memory skills for `npm run dev:ui`: a few project, user and imported skills, with trust by content hash,
@@ -35,7 +36,7 @@ dependencies. Read \`references/threat-model.md\` first and write findings that 
 ## Reporting
 Every finding has a severity, a file and line, evidence and a fix.`
 
-export function createMockSkills(getSettings: () => { userSkillsEnabled: boolean }): { api: FactoryApi['skills']; resolve(names: readonly string[], allowUser: boolean): ResolvedSkill[]; used(names: readonly string[], allowUser: boolean): UsedSkill[] } {
+export function createMockSkills(getSettings: () => { userSkillsEnabled: boolean; skillScanner: SkillScannerSettings }): { api: FactoryApi['skills']; resolve(names: readonly string[], allowUser: boolean): ResolvedSkill[]; used(names: readonly string[], allowUser: boolean): UsedSkill[] } {
   const skills: MockSkill[] = [
     {
       name: 'repo-conventions',
@@ -109,6 +110,20 @@ export function createMockSkills(getSettings: () => { userSkillsEnabled: boolean
     }
   }
 
+  let scannerToken = false
+  const scannerStatus = (): SkillScannerStatus => {
+    const settings = getSettings().skillScanner
+    const ready = settings.enabled && (!settings.cloud || scannerToken)
+    return {
+      enabled: settings.enabled,
+      command: settings.command,
+      cloud: settings.cloud,
+      hasToken: scannerToken,
+      ready,
+      detail: !settings.enabled ? 'The skill scanner is switched off. Nothing is run or sent.' : settings.cloud && !scannerToken ? 'The cloud analyzer is on but has no key yet.' : settings.cloud ? 'On. A deep scan also sends the skill’s text to the cloud analyzer.' : 'On, offline: a deep scan runs the installed scanner locally.'
+    }
+  }
+
   const findingsOf = (s: MockSkill): SkillFinding[] => scanSkillFiles([{ path: 'SKILL.md', text: s.body }])
 
   const find = (ref: SkillRef, query: SkillQuery): MockSkill => {
@@ -158,6 +173,34 @@ export function createMockSkills(getSettings: () => { userSkillsEnabled: boolean
         if (s) r.skill = summary(s, all)
       }
       return latency(structuredClone(results), 200)
+    },
+    scannerStatus() {
+      return latency(scannerStatus(), 80)
+    },
+    setScannerToken(token) {
+      if (!token.trim() || /\s/.test(token.trim())) return fail('That does not look like an API key (it is empty, has spaces or is far too long).')
+      scannerToken = true
+      return latency(scannerStatus(), 120)
+    },
+    clearScannerToken() {
+      scannerToken = false
+      return latency(scannerStatus(), 120)
+    },
+    deepScan(ref, query = {}) {
+      const settings = getSettings().skillScanner
+      if (!settings.enabled) return fail('The skill scanner is switched off. Turn it on in Settings → Skills.')
+      if (settings.cloud && !scannerToken) return fail('The cloud analyzer needs its API key. Add it in Settings → Skills.')
+      try {
+        const s = find(ref, query)
+        // A stand-in for the real scanner: one finding when the text mentions the network, plus a cloud one when that is on.
+        const found: SkillFinding[] = []
+        if (/https?:\/\//.test(s.body)) found.push({ rule: 'scanner:NETWORK_REQUEST', severity: 'medium', message: 'Text that may send data to an external address.', file: 'SKILL.md', line: 1, excerpt: 'https://…' })
+        if (settings.cloud) found.push({ rule: 'scanner:AIDEFENSE_CHECKED', severity: 'low', message: 'Checked by the cloud analyzer: nothing alarming found.', file: 'SKILL.md', line: 1, excerpt: '' })
+        const scan: SkillDeepScan = { findings: found, analyzers: settings.cloud ? ['static_analyzer', 'aidefense_analyzer'] : ['static_analyzer'], cloud: settings.cloud }
+        return latency(scan, 900)
+      } catch (e) {
+        return fail((e as Error).message)
+      }
     },
     untrust(ref, query = {}) {
       try {
