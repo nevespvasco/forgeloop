@@ -2,18 +2,9 @@ import type { AppRunConfig } from '@shared/domain'
 import { AppError } from '../errors'
 import { listTree } from '../context/project-context'
 import { readProjectFile } from '../project-files'
+import { packageManagerOf } from './dependencies'
 
 const SCRIPT_NAME = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,59}$/
-
-type PackageManager = 'pnpm' | 'yarn' | 'bun' | 'npm'
-
-const LOCKFILES: ReadonlyArray<readonly [string, PackageManager]> = [
-  ['pnpm-lock.yaml', 'pnpm'],
-  ['yarn.lock', 'yarn'],
-  ['bun.lockb', 'bun'],
-  ['bun.lock', 'bun'],
-  ['package-lock.json', 'npm']
-]
 
 /** The scripts a web project starts with, best first, and the port their tool listens on by default. */
 const DEV_SCRIPTS = ['dev', 'start', 'serve'] as const
@@ -58,12 +49,7 @@ export async function suggestAppRun(projectPath: string): Promise<AppRunConfig> 
       const scripts = pkg.scripts && typeof pkg.scripts === 'object' ? Object.keys(pkg.scripts as object).filter((name) => SCRIPT_NAME.test(name)) : []
       const script = DEV_SCRIPTS.find((name) => scripts.includes(name))
       if (script) {
-        let manager: PackageManager = 'npm'
-        for (const [lock, candidate] of LOCKFILES)
-          if (await exists(projectPath, lock)) {
-            manager = candidate
-            break
-          }
+        const manager = await packageManagerOf(projectPath)
         const deps = new Set([pkg.dependencies, pkg.devDependencies].flatMap((group) => (group && typeof group === 'object' ? Object.keys(group as object) : [])))
         const port = PORTS.find(([name]) => deps.has(name))?.[1] ?? 3000
         const command = script === 'start' && manager === 'npm' ? 'npm start' : `${manager} run ${script}`
