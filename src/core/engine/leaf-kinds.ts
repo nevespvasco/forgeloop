@@ -14,15 +14,28 @@ import { checkAppRunStep } from '../app-run/check'
 export type LeafKind = 'command' | 'device' | 'pull-request' | 'model'
 
 export function leafKindOf(step: Pick<Step, 'kind'>): LeafKind {
-  switch (step.kind) {
+  const kind = step.kind
+  switch (kind) {
     case 'command':
       return 'command'
     case 'device':
       return 'device'
     case 'pull-request':
       return 'pull-request'
-    default:
+    case 'plan':
+    case 'generate':
+    case 'review':
+    case 'refine':
+    case 'test':
+    case 'document':
+    case 'custom':
       return 'model'
+    case 'loop':
+    case 'parallel':
+      throw new Error(`A ${kind} step is not a leaf: it has no way of being carried out by itself.`)
+    default:
+      // A new step kind does not build until it is placed above.
+      return kind satisfies never
   }
 }
 
