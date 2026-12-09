@@ -43,6 +43,11 @@ export interface GenerateRequest {
    * engine found a later call that reads the same start on the same model. Providers that cache by themselves, or not at all, ignore it.
    */
   cache?: { promptChars?: number; system?: boolean }
+  /**
+   * How many characters from the start of `prompt` are the same for the whole run (the task, the project files, notes). An ACP
+   * agent that keeps one conversation across steps uses it to avoid sending that text again when nothing in it changed.
+   */
+  stablePromptChars?: number
   /** Project folder; CLI providers run inside it. */
   cwd?: string
   /**

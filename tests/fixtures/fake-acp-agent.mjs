@@ -81,6 +81,12 @@ async function prompt() {
       }
       return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
     }
+    case 'ctx':
+    case 'ctx-full': {
+      update({ sessionUpdate: 'usage_update', used: scenario === 'ctx-full' ? 900 : 100, size: 1000 })
+      say('.')
+      return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
+    }
     case 'cumulative': {
       // A real agent reports what the whole session has cost so far, and that total keeps growing across prompts.
       sessionCost += 1
@@ -235,6 +241,7 @@ rl.on('line', (line) => {
     const text = (m.params.prompt ?? []).map((b) => b.text ?? '').join('')
     imageBlocks = (m.params.prompt ?? []).filter((b) => b.type === 'image').length
     log(`prompt:${text.length}`)
+    if (scenario.startsWith('ctx')) log(`text:${JSON.stringify(text)}`)
     void prompt()
     return
   }

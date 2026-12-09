@@ -134,6 +134,71 @@ describe('AcpProvider against a fake agent (ADR-0053)', () => {
     expect(text).toBe('[1:ao][2:ao]')
   })
 
+  describe('shared sessions do not resend text the agent already holds (token-cost review G7)', () => {
+    const BLOCK = 'PROJECT-FILES-'.repeat(50)
+    const send = async (provider: AcpProvider, key: string | undefined, block = BLOCK, system = 'You are an engineer.') => {
+      const prompt = `${block}\n\nNow do step ${Math.random()}`
+      for await (const _ of provider.generate({ prompt, system, stablePromptChars: block.length, signal: new AbortController().signal, ...(key ? { session: { key } } : {}) })) void _
+    }
+    const texts = async (log: () => Promise<string[]>) => (await log()).filter((l) => l.startsWith('text:')).map((l) => JSON.parse(l.slice(5)) as string)
+
+    it('sends it once, then points back at it while nothing changed', async () => {
+      const { provider, log } = await setup('ctx')
+      const key = `dedupe:${Math.random()}`
+      try {
+        await send(provider, key)
+        await send(provider, key)
+        await send(provider, key)
+      } finally {
+        await closeAgentSessions(key)
+      }
+      const [first, second, third] = await texts(log)
+      expect(first).toContain(BLOCK)
+      expect(first).toContain('You are an engineer.')
+      for (const later of [second, third]) {
+        expect(later).not.toContain(BLOCK)
+        expect(later).not.toContain('You are an engineer.')
+        expect(later).toMatch(/unchanged since earlier in this conversation .* sha256 [0-9a-f]{12}/)
+        expect(later).toContain('Now do step') // the part that changes is always sent
+      }
+    })
+
+    it('sends everything again when the text changed, even by one character', async () => {
+      const { provider, log } = await setup('ctx')
+      const key = `dedupe:${Math.random()}`
+      try {
+        await send(provider, key)
+        await send(provider, key, `${BLOCK}!`)
+        await send(provider, key, BLOCK, 'You are a reviewer.')
+      } finally {
+        await closeAgentSessions(key)
+      }
+      const [, second, third] = await texts(log)
+      expect(second).toContain(`${BLOCK}!`)
+      expect(third).toContain(BLOCK)
+      expect(third).toContain('You are a reviewer.')
+    })
+
+    it('sends everything when the agent’s context is getting full', async () => {
+      const { provider, log } = await setup('ctx-full')
+      const key = `dedupe:${Math.random()}`
+      try {
+        await send(provider, key)
+        await send(provider, key)
+      } finally {
+        await closeAgentSessions(key)
+      }
+      expect((await texts(log))[1]).toContain(BLOCK)
+    })
+
+    it('never leaves text out of a call that has no shared session', async () => {
+      const { provider, log } = await setup('ctx')
+      await send(provider, undefined)
+      await send(provider, undefined)
+      for (const t of await texts(log)) expect(t).toContain(BLOCK)
+    })
+  })
+
   it('counts a pooled session’s cost once per step, not again for the earlier steps', async () => {
     const { provider } = await setup('cumulative')
     const key = `cost-test:${Math.random()}`
