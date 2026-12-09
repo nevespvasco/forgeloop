@@ -35,6 +35,31 @@ export function HoverCard({ content, children }: { content: ReactNode; children:
     setAt(placeBelow({ left: host.left, top: host.top, width: host.width, height: host.height }, card, { width: window.innerWidth, height: window.innerHeight }))
   }, [open])
 
+  // The card follows whatever control is inside (a button, a link): it listens on the wrapper, which is not itself a control.
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') hide()
+    }
+    host.addEventListener('mouseenter', show)
+    host.addEventListener('mouseleave', hide)
+    host.addEventListener('focusin', show)
+    host.addEventListener('focusout', hide)
+    host.addEventListener('pointerdown', hide)
+    host.addEventListener('keydown', onKey)
+    return () => {
+      host.removeEventListener('mouseenter', show)
+      host.removeEventListener('mouseleave', hide)
+      host.removeEventListener('focusin', show)
+      host.removeEventListener('focusout', hide)
+      host.removeEventListener('pointerdown', hide)
+      host.removeEventListener('keydown', onKey)
+    }
+    // show and hide only touch refs and state setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   useEffect(() => {
     if (!open) return
     window.addEventListener('scroll', hide, true)
@@ -46,18 +71,7 @@ export function HoverCard({ content, children }: { content: ReactNode; children:
   }, [open])
 
   return (
-    <span
-      ref={hostRef}
-      className="hovercard-host"
-      onMouseEnter={show}
-      onMouseLeave={hide}
-      onFocus={show}
-      onBlur={hide}
-      onPointerDown={hide}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') hide()
-      }}
-    >
+    <span ref={hostRef} className="hovercard-host">
       {children}
       {open
         ? createPortal(
