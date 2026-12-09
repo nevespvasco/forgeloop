@@ -1,7 +1,8 @@
-.usage {
+/* The page scrolls; its content sits in the standard centred column with the same side padding as every page. */
+.usage__body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-6);
 }
 .usage__controls {
   margin-top: var(--space-4);
@@ -379,4 +380,118 @@
   .usage-forecast {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---------- Data colours (this page only) ----------
+   A categorical palette for data: one colour per factory, kept the same in the bars, the legend, the day panel and the
+   table. Picked to stay clear of the accent (what you can act on) and of the status colours (good, warning, over), which
+   keep their own meaning here. */
+.usage {
+  --data-1: #6ea8fe;
+  --data-2: #45c4bf;
+  --data-3: #b39bf2;
+  --data-4: #e585c6;
+  --data-5: #d9b66a;
+  --data-other: #8f8a83;
+}
+:root[data-theme='light'] .usage {
+  --data-1: #2f6fd6;
+  --data-2: #0b7f7c;
+  --data-3: #6d4fc7;
+  --data-4: #b23a8a;
+  --data-5: #9a6b12;
+  --data-other: #8a857e;
+}
+.usage [data-slot='1'] { --slot: var(--data-1); }
+.usage [data-slot='2'] { --slot: var(--data-2); }
+.usage [data-slot='3'] { --slot: var(--data-3); }
+.usage [data-slot='4'] { --slot: var(--data-4); }
+.usage [data-slot='5'] { --slot: var(--data-5); }
+.usage [data-slot='other'] { --slot: var(--data-other); }
+
+.usage-dot {
+  display: inline-block;
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 2px;
+  background: var(--slot, var(--data-other));
+  vertical-align: 0.05em;
+}
+
+/* Stacked bars: each factory's part in its colour; past days a little quieter than today and the selected day. */
+.usage-chart__bar[data-slot] {
+  fill: var(--slot);
+  opacity: 0.78;
+}
+.usage-chart__day.is-today .usage-chart__bar[data-slot],
+.usage-chart__day.is-active .usage-chart__bar[data-slot],
+.usage-chart__day:hover .usage-chart__bar[data-slot] {
+  fill: var(--slot);
+  opacity: 1;
+}
+.usage-chart__plot svg:hover .usage-chart__day:not(:hover) .usage-chart__bar[data-slot] {
+  opacity: 0.45;
+}
+/* Over the daily limit: a red cap on the bar, next to the dashed line; the panel says it in words. */
+.usage-chart__cap {
+  fill: var(--error);
+}
+.usage-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.usage-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 14rem;
+}
+.usage-tag__bar[data-slot] {
+  background: var(--slot);
+}
+.usage-tag__shares li {
+  align-items: center;
+}
+.usage-table__fill[data-slot] {
+  background: var(--slot);
+}
+.usage-table th .usage-dot {
+  margin-right: var(--space-2);
+}
+
+/* Tiles: a coloured trend line of the period under the number. */
+.usage-tile {
+  position: relative;
+  overflow: hidden;
+}
+.usage-tile__spark {
+  display: block;
+  width: 100%;
+  height: 1.75rem;
+  margin-top: var(--space-2);
+}
+.usage-tile__line {
+  fill: none;
+  stroke: var(--slot);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.usage-tile__area {
+  fill: color-mix(in srgb, var(--slot) 16%, transparent);
+  stroke: none;
+}
+.usage-forecast__likely {
+  background: color-mix(in srgb, var(--data-1) 75%, transparent);
+}
+.usage-forecast__possible {
+  background: color-mix(in srgb, var(--data-1) 25%, transparent);
 }

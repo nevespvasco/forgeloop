@@ -7,7 +7,7 @@ import { NumberTicker } from '@/components/NumberTicker'
 import type { DayPoint } from '@/lib/analytics'
 import { formatCount } from '@/lib/format'
 import { navigate } from '@/lib/router'
-import { chartKey, dayBreakdown, forecastNext, meterLevel, shortNumber, type MeterLevel } from '@/lib/usageInsights'
+import { chartKey, dayBreakdown, forecastNext, meterLevel, shortNumber, stackedDays, type MeterLevel, type StackPart } from '@/lib/usageInsights'
 
 export type Metric = 'cost' | 'tokens' | 'runs'
 
@@ -80,8 +80,9 @@ export function TodayMeters({ report }: { report: SpendReport | undefined }) {
  * what it was made of, by factory. A daily limit, when one is set for this metric, is a dashed line; the part of a bar above
  * it turns to the error colour, and the tag says so in words.
  */
-export function DailyChart({ points, metric, runs, limit }: { points: readonly DayPoint[]; metric: Metric; runs: readonly RunSummary[]; limit?: number }) {
+export function DailyChart({ points, metric, runs, limit, keys, slots }: { points: readonly DayPoint[]; metric: Metric; runs: readonly RunSummary[]; limit?: number; keys: readonly string[]; slots: ReadonlyMap<string, number | 'other'> }) {
   const [active, setActive] = useState<number | undefined>(undefined)
+  const stacks = useMemo(() => stackedDays(runs, points.map((p) => p.day), (r) => valueOfRun(r, metric), keys), [runs, points, metric, keys])
   const tagId = useId()
   const values = points.map((p) => valueOfPoint(p, metric))
   const peak = Math.max(...values, limit ?? 0, 0)
@@ -124,17 +125,21 @@ export function DailyChart({ points, metric, runs, limit }: { points: readonly D
           <line x1="0" x2="100" y1="20" y2="20" className="usage-chart__grid" />
           {points.map((p, i) => {
             const v = values[i] ?? 0
-            const h = v === 0 ? 0 : Math.max(0.8, (v / top) * 40)
-            const under = limit !== undefined ? Math.min(v, limit) : v
-            const hUnder = v === 0 ? 0 : Math.max(0.8, (under / top) * 40)
             const isToday = i === points.length - 1
+            // One segment per factory, largest at the bottom, each in that factory's colour. A day the runs cannot be split
+            // for (no run summaries in range) is one plain bar.
+            const parts = stacks[i]?.length ? (stacks[i] as StackPart[]) : v > 0 ? [{ key: 'other', value: v }] : []
+            const scale = v > 0 ? v / parts.reduce((sum, s) => sum + s.value, 0) : 0
+            let base = 40
             return (
               <g key={p.day} className={`usage-chart__day${i === shown && active !== undefined ? ' is-active' : ''}${isToday ? ' is-today' : ''}`} onMouseEnter={() => setActive(i)}>
                 <rect x={i * width} y="0" width={width} height="40" className="usage-chart__hit" />
-                <rect x={i * width + width * 0.14} y={40 - hUnder} width={width * 0.72} height={hUnder} rx="0.4" className="usage-chart__bar" />
-                {limit !== undefined && v > limit ? (
-                  <rect x={i * width + width * 0.14} y={40 - h} width={width * 0.72} height={h - hUnder} rx="0.4" className="usage-chart__bar usage-chart__bar--over" />
-                ) : null}
+                {parts.map((part) => {
+                  const h = Math.max(0.6, ((part.value * scale) / top) * 40)
+                  base -= h
+                  return <rect key={part.key} x={i * width + width * 0.14} y={base} width={width * 0.72} height={h} className="usage-chart__bar" data-slot={slots.get(part.key) ?? 'other'} />
+                })}
+                {limit !== undefined && v > limit ? <rect x={i * width + width * 0.08} y={y(v) - 0.5} width={width * 0.84} height="1" className="usage-chart__cap" /> : null}
               </g>
             )
           })}
@@ -151,6 +156,23 @@ export function DailyChart({ points, metric, runs, limit }: { points: readonly D
         <span>{points[0] ? new Date(points[0].day).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''}</span>
         <span>today</span>
       </figcaption>
+      {/* Which colour is which factory: the same colours as the bars, the day panel and the table below. */}
+      {keys.length > 0 ? (
+        <ul className="usage-legend" aria-label="Colours by factory">
+          {keys.slice(0, 5).map((key) => (
+            <li key={key}>
+              <span className="usage-dot" data-slot={slots.get(key) ?? 'other'} aria-hidden="true" />
+              <span className="truncate">{key}</span>
+            </li>
+          ))}
+          {keys.length > 5 ? (
+            <li>
+              <span className="usage-dot" data-slot="other" aria-hidden="true" />
+              <span>Other</span>
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
       <div id={tagId} className={`usage-tag${over ? ' usage-tag--over' : ''}`} role="status" aria-live="polite">
         {point ? (
           <>
@@ -161,7 +183,8 @@ export function DailyChart({ points, metric, runs, limit }: { points: readonly D
               <ul className="usage-tag__shares" aria-label="By factory">
                 {shares.map((s) => (
                   <li key={s.label}>
-                    <span className="usage-tag__bar" style={{ width: `${Math.max(4, s.percent)}%` }} aria-hidden="true" />
+                    <span className="usage-tag__bar" data-slot={slots.get(s.label) ?? 'other'} style={{ width: `${Math.max(4, s.percent)}%` }} aria-hidden="true" />
+                    <span className="usage-dot" data-slot={slots.get(s.label) ?? 'other'} aria-hidden="true" />
                     <span className="truncate">{s.label}</span>
                     <span className="faint">{s.percent}%</span>
                   </li>
