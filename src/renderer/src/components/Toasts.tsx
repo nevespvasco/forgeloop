@@ -46,13 +46,28 @@ function useToastTimer(toast: Toast, paused: boolean, onExpire: () => void): voi
   }, [paused, toast.version, toast.durationMs])
 }
 
-function ToastItem({ toast: t, leaving, paused, onDismiss }: { toast: Toast; leaving: boolean; paused: boolean; onDismiss(): void }) {
+function ToastItem({
+  toast: t,
+  leaving,
+  paused,
+  depth,
+  onDismiss
+}: {
+  toast: Toast
+  leaving: boolean
+  paused: boolean
+  /** 0 for the newest; older ones sit behind it while the stack is closed. */
+  depth: number
+  onDismiss(): void
+}) {
   useToastTimer(t, paused || leaving, onDismiss)
   const timed = t.durationMs !== undefined
   return (
     <div
       className={`toast toast--${t.kind}`}
       data-closing={leaving || undefined}
+      data-depth={depth}
+      aria-hidden={depth > 0 || undefined}
       role={t.kind === 'error' ? 'alert' : 'status'}
       aria-busy={t.kind === 'loading' || undefined}
     >
@@ -90,7 +105,7 @@ function ToastItem({ toast: t, leaving, paused, onDismiss }: { toast: Toast; lea
 }
 
 /**
- * The notification stack. The newest three show; hovering or focusing it opens the rest and holds every timer, and F8
+ * The notification stack. The newest shows in full with the older ones piled behind it; hovering or focusing it opens the rest and holds every timer, and F8
  * moves focus into it from anywhere (Escape hands focus back). A thin line under each timed toast shows the time left.
  */
 export function Toasts() {
@@ -130,6 +145,7 @@ export function Toasts() {
       aria-label="Notifications (F8)"
       tabIndex={-1}
       data-open={open || undefined}
+      data-pile={(!open && toasts.length > 1) || undefined}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
       onFocus={() => setFocused(true)}
@@ -148,8 +164,15 @@ export function Toasts() {
           {folded} more
         </span>
       ) : null}
-      {shown.map(({ item: t, leaving }) => (
-        <ToastItem key={t.id} toast={t} leaving={leaving} paused={open || hidden} onDismiss={() => dismiss(t.id)} />
+      {shown.map(({ item: t, leaving }, index) => (
+        <ToastItem
+          key={t.id}
+          toast={t}
+          leaving={leaving}
+          paused={open || hidden}
+          depth={open ? 0 : shown.length - 1 - index}
+          onDismiss={() => dismiss(t.id)}
+        />
       ))}
     </div>,
     document.body
