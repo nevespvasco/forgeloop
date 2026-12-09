@@ -106,6 +106,22 @@ describe('AnthropicProvider', () => {
     await expect(collect(provider)).rejects.toMatchObject({ code: 'truncated', retryable: false })
   })
 
+  it('uses the step\'s output limit, and names it when the answer is cut off', async () => {
+    let seen: any
+    const base = await serve((_q, res, body) => {
+      seen = JSON.parse(body)
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(sse([{ type: 'message_delta', delta: { stop_reason: 'max_tokens' }, usage: { output_tokens: 16384 } }]))
+    })
+    const provider = new AnthropicProvider(config({ kind: 'anthropic-api', baseUrl: base }), 'k')
+    await expect(
+      (async () => {
+        for await (const _ of provider.generate({ prompt: 'x', maxOutputTokens: 16384, signal: new AbortController().signal })) void _
+      })()
+    ).rejects.toThrow(/16384 tokens/)
+    expect(seen.max_tokens).toBe(16384)
+  })
+
   it('accepts end_turn and tool_use stops as finished', async () => {
     const base = await serve((_q, res) => {
       res.writeHead(200, { 'content-type': 'text/event-stream' })
