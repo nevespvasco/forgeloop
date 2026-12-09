@@ -69,9 +69,9 @@ const provider = (extra: Partial<ProviderConfig> = {}): ProviderConfig =>
 describe('command access in a CLI run', () => {
   it('puts the command arguments after the edit arguments, ahead of a trailing stdin marker', () => {
     const extra = ['--settings', '{}']
-    expect(buildCliArgs(provider(), undefined, 'P', true, extra)).toEqual(['-p', '--disable-slash-commands', '--permission-mode', 'acceptEdits', '--settings', '{}'])
-    expect(buildCliArgs(provider({ args: ['exec', '-'] }), undefined, 'P', true, extra)).toEqual(['exec', '--disable-slash-commands', '--permission-mode', 'acceptEdits', '--settings', '{}', '-'])
-    expect(buildCliArgs(provider(), undefined, 'P', false, extra)).toEqual(['-p', '--disable-slash-commands'])
+    expect(buildCliArgs(provider(), undefined, 'P', true, extra)).toEqual(['-p', '--disable-slash-commands', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--settings', '{}'])
+    expect(buildCliArgs(provider({ args: ['exec', '-'] }), undefined, 'P', true, extra)).toEqual(['exec', '--disable-slash-commands', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits', '--settings', '{}', '-'])
+    expect(buildCliArgs(provider(), undefined, 'P', false, extra)).toEqual(['-p', '--disable-slash-commands', '--output-format', 'stream-json', '--verbose'])
   })
 
   it('applies only to the Claude CLI that may edit, above the edits level', () => {
@@ -134,9 +134,9 @@ describe('a CLI provider with command access', () => {
   it('starts the Claude CLI with the rules, but no bridge when the app has none to offer', async () => {
     const command = await fakeClaude()
     const { argv } = await run(command, { commandAccess: access('allowed', { allowed: ['pnpm test'], ask: ['git push'] }) })
-    expect(argv?.slice(0, 4)).toEqual(['-p', '--disable-slash-commands', '--permission-mode', 'acceptEdits'])
-    expect(argv?.[4]).toBe('--settings')
-    expect(JSON.parse(argv?.[5] ?? '{}')).toEqual({
+    expect(argv?.slice(0, 7)).toEqual(['-p', '--disable-slash-commands', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'acceptEdits'])
+    expect(argv?.[7]).toBe('--settings')
+    expect(JSON.parse(argv?.[8] ?? '{}')).toEqual({
       permissions: { allow: ['Bash(pnpm test)', 'Bash(pnpm test *)'], ask: ['Bash(git push)', 'Bash(git push *)'] }
     })
     expect(argv?.some((a) => a.startsWith('--mcp-config'))).toBe(false)

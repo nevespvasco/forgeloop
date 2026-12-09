@@ -158,6 +158,10 @@ start ─► RunManager.launch
   finishes (and before each reviewer retry): when the cost or the token total is exceeded the run stops as
   `failed` with `Budget exceeded: $0.52 of $0.50`. Finished steps keep their output. Only the local preset
   ships a price (zero); hosted prices are entered by the user.
+* **Allowance** ([ADR-0069](adr/0069-reading-provider-allowance-windows.md)): the Claude CLI runs with `--output-format stream-json`;
+  `core/providers/claude-stream.ts` turns it into the answer, real usage and `quota` chunks (its 5-hour and weekly windows).
+  The engine hands those to `core/quota.ts`, which keeps the last report per provider in `quota.json` and merges it with the
+  daily limits into `spend.allowance()`. Nothing polls: a window changes only when a run talks to the provider.
 * **Resume**: `runs.resume(id)` (failed or cancelled runs only) starts a *new* run with `trigger: 'resume'` and
   `resumedFrom`, the same frozen factory and input, and the old run's succeeded (or skipped) top-level steps
   seeded into the engine (`seed`). A seeded step, with its loop iterations or parallel children, is copied

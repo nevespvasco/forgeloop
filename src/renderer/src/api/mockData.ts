@@ -383,6 +383,7 @@ export function seedProviders(): ProviderView[] {
       kind: 'anthropic-api',
       enabled: true,
       description: 'Bring your own Anthropic key',
+      billing: 'metered',
       baseUrl: 'https://api.anthropic.com',
       defaultModel: 'claude-sonnet-4-5',
       models: ['claude-opus-4-1', 'claude-sonnet-4-5', 'claude-haiku-4-5'],
@@ -407,6 +408,7 @@ export function seedProviders(): ProviderView[] {
       // On, so dev:ui shows more than one provider (a preset can mix them).
       enabled: true,
       description: 'Uses the `claude` command already signed in on this machine',
+      billing: 'subscription',
       defaultModel: '',
       models: ['sonnet', 'opus'],
       requiresKey: false,

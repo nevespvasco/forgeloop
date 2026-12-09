@@ -1,0 +1,65 @@
+import { chmod, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { ProviderConfigSchema, type ProviderConfig } from '../src/shared/domain'
+import { CliProvider } from '../src/core/providers/cli'
+import type { Chunk } from '../src/core/providers/types'
+import { tempDir } from './helpers'
+
+const FIXTURE = new URL('./fixtures/claude-stream.jsonl', import.meta.url).pathname
+
+const claude = (command: string, extra: Partial<ProviderConfig> = {}): ProviderConfig =>
+  ProviderConfigSchema.parse({ id: 'claude-cli', name: 'Claude CLI', kind: 'cli', command, args: ['-p', '--output-format', 'text'], billing: 'subscription', ...extra })
+
+async function fake(body: string, name = 'claude'): Promise<string> {
+  const file = join(await tempDir(), name)
+  await writeFile(file, `#!/bin/sh\ncat >/dev/null\n${body}\n`)
+  await chmod(file, 0o755)
+  return file
+}
+
+async function run(config: ProviderConfig): Promise<Chunk[]> {
+  const chunks: Chunk[] = []
+  for await (const c of new CliProvider(config).generate({ prompt: 'hi', signal: new AbortController().signal })) chunks.push(c)
+  return chunks
+}
+
+describe('the Claude CLI provider reads stream-json', () => {
+  it('answers with the final text, real usage and the subscription windows', async () => {
+    const chunks = await run(claude(await fake(`cat ${FIXTURE}`)))
+    expect(chunks.filter((c) => c.type === 'text')).toEqual([{ type: 'text', text: 'ok' }])
+    // Real tokens, no estimate on top of them, and no dollar figure on a subscription.
+    expect(chunks.filter((c) => c.type === 'usage')).toEqual([{ type: 'usage', usage: { inputTokens: 52466, outputTokens: 4 } }])
+    const quota = chunks.find((c) => c.type === 'quota')
+    expect(quota?.type === 'quota' && quota.windows.map((w) => w.kind)).toEqual(['five-hour', 'weekly'])
+  })
+
+  it('reports the CLI’s own dollar figure when the provider is billed per token', async () => {
+    const chunks = await run(claude(await fake(`cat ${FIXTURE}`), { billing: 'metered' }))
+    const usage = chunks.find((c) => c.type === 'usage')
+    expect(usage?.type === 'usage' && usage.usage.costUsd).toBeCloseTo(0.00402, 5)
+  })
+
+  it('asks the CLI for stream-json whatever format the saved provider names', async () => {
+    const chunks = await run(claude(await fake('echo "{\\"type\\":\\"result\\",\\"result\\":\\"args=$*\\"}"')))
+    expect(chunks.find((c) => c.type === 'text')).toMatchObject({ text: expect.stringContaining('--output-format stream-json') })
+  })
+
+  it('fails the step when the CLI reports an error but exits cleanly', async () => {
+    const command = await fake(`echo '{"type":"result","is_error":true,"result":"Credit balance is too low"}'`)
+    await expect(run(claude(command))).rejects.toThrow(/Credit balance is too low/)
+  })
+
+  it('still answers, with an estimate, when an older CLI prints plain text', async () => {
+    const chunks = await run(claude(await fake('echo plain answer')))
+    expect(chunks.find((c) => c.type === 'text')).toEqual({ type: 'text', text: 'plain answer\n' })
+    expect(chunks.some((c) => c.type === 'usage')).toBe(true)
+    expect(chunks.some((c) => c.type === 'quota')).toBe(false)
+  })
+
+  it('leaves other CLIs’ output alone', async () => {
+    const command = await fake('echo \'{"type":"result","result":"not for you"}\'', 'codex')
+    const chunks = await run(ProviderConfigSchema.parse({ id: 'codex-cli', name: 'Codex', kind: 'cli', command, args: ['exec'] }))
+    expect(chunks.find((c) => c.type === 'text')).toMatchObject({ text: '{"type":"result","result":"not for you"}\n' })
+  })
+})

@@ -9,7 +9,7 @@ import { applyFactoryDefaults } from '@shared/factory-defaults-helpers'
 import { stripLocalLevelRows, stripLocalLevels, withPresetModels } from '@shared/model-presets'
 import { resolveFactory, toStoredFactory } from '@shared/project-helpers'
 import { touchRecentProject } from '@shared/recent-projects-helpers'
-import { ESTIMATE_SAMPLE, checkDailyLimits, estimateNextRun, plannedProviders, runDailyLimits, spendReport, type SpendForecast, type SpendReport } from '@shared/spend'
+import { ESTIMATE_SAMPLE, checkDailyLimits, estimateNextRun, mergeAllowance, plannedProviders, runDailyLimits, spendReport, type ProviderAllowance, type QuotaWindow, type SpendForecast, type SpendReport } from '@shared/spend'
 import { apiUrlProblem } from '../lib/work'
 import { nextRunTime } from '../lib/schedule'
 import { flattenTree, MOCK_BINARY_FILES, MOCK_PROJECT_PATH, MOCK_TEMPLATES, mockFileContent, markIgnored, mockTree, pruneTree, seedFactories, seedMemory, seedProjects, seedProviders } from './mockData'
@@ -34,7 +34,7 @@ import { createMockUpdates, mockUpdateScenario } from './mockUpdates'
  *  - links pasted on the Work page work for any repository: unknown items get a generic description
  *  - a token starting with `ghp_` is treated as a classic token (and gets the broad-scope warning on "Test connection")
  *  - daily limits (cost and tokens, all providers and per provider) count today's mock runs with the same code core uses;
- *    set one low in Settings → General or on a provider to see the Task tab warning, then the refusal
+ *    set one low in Settings → Providers or on a provider to see the Task tab warning, then the refusal
  *  - `?update=none|error|manual|unsupported` changes what "Check for updates" finds (default: a new version that downloads)
  *  - "Save into project" and "Import from project folder" use an in-memory `.factory/flows` folder with one valid and one broken file
  */
@@ -464,6 +464,73 @@ export function createMockApi(): FactoryApi {
   /* Daily limits: the same pure functions core uses (`@shared/spend`), over the mock's own runs. */
   const fullRuns = (summaries: { id: string }[]): Run[] => summaries.map((r) => engine.get(r.id)).filter((r): r is Run => r !== null)
   const mockToday = (): SpendReport => spendReport({ runs: fullRuns(engine.summaries()), providers: [...providers.values()], settings })
+  /** What the mock "Claude CLI" last reported: a 5-hour window part way through and a weekly limit, so dev:ui has something to show. */
+  const mockQuota = (id: string, now: number): QuotaWindow[] => {
+    if (id === 'claude-cli')
+      return [
+        { kind: 'five-hour', usedFraction: 0.62, resetsAt: new Date(now + 108 * 60_000).toISOString(), status: 'ok', source: 'provider' },
+        { kind: 'weekly', usedFraction: 0.3, resetsAt: new Date(now + 3 * 86_400_000).toISOString(), status: 'ok', source: 'provider' }
+      ]
+    // A stand-in so dev:ui shows several providers at once (a warning and a used-up window). The real Codex CLI is not read yet.
+    if (id === 'codex-cli')
+      return [
+        { kind: 'five-hour', usedFraction: 0.91, resetsAt: new Date(now + 25 * 60_000).toISOString(), status: 'warning', source: 'provider' },
+        { kind: 'weekly', usedFraction: 0.55, resetsAt: new Date(now + 5 * 86_400_000).toISOString(), status: 'ok', source: 'provider' }
+      ]
+    return []
+  }
+  /**
+   * `?allowance-demo=multi`: a handful of named providers in different states. Claude's figures are what the real CLI reported;
+   * the rest are stand-ins (Codex, Gemini and the API providers are not read like that yet), so dev:ui can show a mixed setup.
+   */
+  const namedDemoAllowance = (now: number): ProviderAllowance[] => {
+    const at = (minutes: number): string => new Date(now + minutes * 60_000).toISOString()
+    const entry = (providerId: string, name: string, billing: 'metered' | 'subscription', windows: QuotaWindow[]): ProviderAllowance => {
+      const tightest = windows.reduce<QuotaWindow | undefined>((a, w) => (!a || (w.status === 'blocked' && a.status !== 'blocked') || (w.usedFraction ?? 0) > (a.usedFraction ?? 0) ? w : a), undefined)
+      return { providerId, name, billing, windows, ...(tightest ? { tightest } : {}), observedAt: now - 2 * 60_000 }
+    }
+    const win = (kind: QuotaWindow['kind'], usedFraction: number, minutes: number, source: QuotaWindow['source'] = 'provider'): QuotaWindow => ({
+      kind,
+      usedFraction,
+      resetsAt: at(minutes),
+      status: usedFraction >= 1 ? 'blocked' : usedFraction >= 0.8 ? 'warning' : 'ok',
+      source
+    })
+    return [
+      entry('demo-claude', 'Claude CLI', 'subscription', [win('five-hour', 0.21, 96), win('weekly', 0.13, 7_320)]),
+      entry('demo-codex', 'Codex CLI', 'subscription', [win('five-hour', 0.91, 25), win('weekly', 0.55, 7_200)]),
+      entry('demo-gemini', 'Gemini CLI', 'subscription', [win('daily', 1, 400, 'local')]),
+      entry('demo-anthropic', 'Anthropic API', 'metered', [win('daily', 0.62, 400, 'local')]),
+      entry('demo-openai', 'OpenAI', 'metered', [win('daily', 0.35, 400, 'local')]),
+      entry('demo-local', 'Ollama (local)', 'metered', [win('daily', 0.04, 400, 'local')])
+    ]
+  }
+  /** `?allowance-demo=1000` in dev:ui adds that many made-up providers, to see the dock and its list at scale. */
+  const demoAllowance = (now: number): ProviderAllowance[] => {
+    const demo = new URLSearchParams(window.location.search).get('allowance-demo')
+    if (demo === 'multi') return namedDemoAllowance(now)
+    const count = Math.min(5000, Number(demo) || 0)
+    return Array.from({ length: count }, (_, i) => {
+      const usedFraction = ((i * 37) % 101) / 100
+      const window: QuotaWindow = {
+        kind: i % 3 === 0 ? 'weekly' : 'five-hour',
+        usedFraction,
+        resetsAt: new Date(now + (((i * 13) % 280) + 5) * 60_000).toISOString(),
+        status: usedFraction >= 1 ? 'blocked' : usedFraction >= 0.8 ? 'warning' : 'ok',
+        source: 'provider'
+      }
+      return { providerId: `demo-${i}`, name: `Provider ${i + 1}`, billing: 'subscription' as const, windows: [window], tightest: window, observedAt: now - 60_000 }
+    })
+  }
+  const mockAllowance = (): ProviderAllowance[] => {
+    const now = Date.now()
+    const report = mockToday()
+    const real = [...providers.values()]
+      .filter((p) => p.enabled && p.added !== false)
+      .map((p) => mergeAllowance(p, mockQuota(p.id, now).length ? { windows: mockQuota(p.id, now), observedAt: now - 5 * 60_000 } : undefined, report.providers.find((line) => line.providerId === p.id), now))
+      .filter((a) => a.windows.length > 0 || a.billing !== undefined)
+    return new URLSearchParams(window.location.search).get('allowance-demo') === 'multi' ? demoAllowance(now) : [...demoAllowance(now), ...real]
+  }
   const mockProviderIds = (factory: Factory, override: ModelChoice, providerTierModels: ProviderTierModels | undefined): string[] => {
     const all = [...providers.values()]
     const planned = plannedProviders({ factory, override, providerTierModels, levels: modelLevels(settings.modelLevels), defaultProviderId: settings.defaultProviderId, providers: all })
@@ -1145,6 +1212,7 @@ export function createMockApi(): FactoryApi {
 
     spend: {
       today: () => latency(mockToday(), 60),
+      allowance: () => latency(mockAllowance(), 60),
       forecast: ({ factoryId, providerId, model }) => {
         try {
           return latency(mockForecast(factoryId, { ...(providerId ? { providerId } : {}), ...(model ? { model } : {}) }), 80)
