@@ -23,126 +23,34 @@ import { AppError } from '../errors'
 import { PRESET_PROVIDERS } from '../providers/presets'
 import { isPng } from '../devices/tools'
 import { atomicWrite, readJson, writeJson } from './fs-util'
+import { JsonDirStore } from './json-dir-store'
 
 /** The largest screenshot kept with a run. A phone screen is a few hundred KB; this only stops a runaway tool. */
 export const MAX_SCREENSHOT_BYTES = 20 * 1024 * 1024
 
 /* ------------------------------ factories -------------------------------- */
 
-export class FactoryStore {
-  constructor(private readonly dir: string) {}
-
-  private file(id: string): string {
-    if (!/^[\w-]+$/.test(id)) throw new AppError('Invalid factory id.', 'invalid')
-    return join(this.dir, `${id}.json`)
-  }
-
-  async list(): Promise<Factory[]> {
-    await mkdir(this.dir, { recursive: true })
-    const result: Factory[] = []
-    for (const name of await readdir(this.dir)) {
-      if (!name.endsWith('.json')) continue
-      const parsed = FactorySchema.safeParse(await readJson(join(this.dir, name)).catch(() => undefined))
-      if (parsed.success) result.push(parsed.data)
-    }
-    return result.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt)
-  }
-
-  async get(id: string): Promise<Factory | null> {
-    const raw = await readJson(this.file(id))
-    if (raw === undefined) return null
-    const parsed = FactorySchema.safeParse(raw)
-    return parsed.success ? parsed.data : null
-  }
-
-  async save(factory: Factory): Promise<Factory> {
-    const parsed = FactorySchema.parse(factory)
-    await writeJson(this.file(parsed.id), parsed)
-    return parsed
-  }
-
-  async delete(id: string): Promise<void> {
-    await rm(this.file(id), { force: true })
+export class FactoryStore extends JsonDirStore<Factory> {
+  constructor(dir: string) {
+    super(dir, { schema: FactorySchema, label: 'factory', compare: (a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt })
   }
 }
 
 /* ------------------------------- templates ------------------------------- */
 
 /** The user's own templates, one file each. A file that no longer parses is skipped, never fatal. */
-export class TemplateStore {
-  constructor(private readonly dir: string) {}
-
-  private file(id: string): string {
-    if (!/^[\w-]+$/.test(id)) throw new AppError('Invalid template id.', 'invalid')
-    return join(this.dir, `${id}.json`)
-  }
-
-  async list(): Promise<CustomTemplate[]> {
-    await mkdir(this.dir, { recursive: true })
-    const result: CustomTemplate[] = []
-    for (const name of await readdir(this.dir)) {
-      if (!name.endsWith('.json')) continue
-      const parsed = CustomTemplateSchema.safeParse(await readJson(join(this.dir, name)).catch(() => undefined))
-      if (parsed.success) result.push(parsed.data)
-    }
-    return result.sort((a, b) => b.updatedAt - a.updatedAt)
-  }
-
-  async get(id: string): Promise<CustomTemplate | null> {
-    const raw = await readJson(this.file(id))
-    if (raw === undefined) return null
-    const parsed = CustomTemplateSchema.safeParse(raw)
-    return parsed.success ? parsed.data : null
-  }
-
-  async save(template: CustomTemplate): Promise<CustomTemplate> {
-    const parsed = CustomTemplateSchema.parse(template)
-    await writeJson(this.file(parsed.id), parsed)
-    return parsed
-  }
-
-  async delete(id: string): Promise<void> {
-    await rm(this.file(id), { force: true })
+export class TemplateStore extends JsonDirStore<CustomTemplate> {
+  constructor(dir: string) {
+    super(dir, { schema: CustomTemplateSchema, label: 'template', compare: (a, b) => b.updatedAt - a.updatedAt })
   }
 }
 
 /* ------------------------------- projects -------------------------------- */
 
 /** The user's saved projects, one file each (ADR-0043). A file that no longer parses is skipped, never fatal. */
-export class ProjectStore {
-  constructor(private readonly dir: string) {}
-
-  private file(id: string): string {
-    if (!/^[\w-]+$/.test(id)) throw new AppError('Invalid project id.', 'invalid')
-    return join(this.dir, `${id}.json`)
-  }
-
-  async list(): Promise<Project[]> {
-    await mkdir(this.dir, { recursive: true })
-    const result: Project[] = []
-    for (const name of await readdir(this.dir)) {
-      if (!name.endsWith('.json')) continue
-      const parsed = ProjectSchema.safeParse(await readJson(join(this.dir, name)).catch(() => undefined))
-      if (parsed.success) result.push(parsed.data)
-    }
-    return result.sort((a, b) => a.name.localeCompare(b.name))
-  }
-
-  async get(id: string): Promise<Project | null> {
-    const raw = await readJson(this.file(id))
-    if (raw === undefined) return null
-    const parsed = ProjectSchema.safeParse(raw)
-    return parsed.success ? parsed.data : null
-  }
-
-  async save(project: Project): Promise<Project> {
-    const parsed = ProjectSchema.parse(project)
-    await writeJson(this.file(parsed.id), parsed)
-    return parsed
-  }
-
-  async delete(id: string): Promise<void> {
-    await rm(this.file(id), { force: true })
+export class ProjectStore extends JsonDirStore<Project> {
+  constructor(dir: string) {
+    super(dir, { schema: ProjectSchema, label: 'project', compare: (a, b) => a.name.localeCompare(b.name) })
   }
 }
 
