@@ -5,7 +5,37 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-09
+
+### Added
+- **For each item.** A step can fan out over a list the model produced, one copy per item (`{{each}}`). Off by default; at most
+  50 items and 8 copies, asked through the autonomy policy and checked against the run budget before each copy
+  ([ADR-0072](docs/adr/0072-for-each-item-steps.md)).
+- **One list of what needs you, a Usage page and factory version history**, with run comparison, saved History views, a context
+  map, a timing waterfall, per-step ratings and suggestion-only prompt help
+  ([ADR-0071](docs/adr/0071-needs-you-usage-history-and-refine.md)).
+- **Provider allowance windows** are read and shown in the sidebar
+  ([ADR-0069](docs/adr/0069-reading-provider-allowance-windows.md)).
+- **Run the app** on web, Android and iOS from a step or a button.
+- **Optional TypeSafe judgments** for conditions, the planner and failing checks
+  ([ADR-0066](docs/adr/0066-typesafe-judged-conditions.md),
+  [ADR-0067](docs/adr/0067-typesafe-in-the-planner.md),
+  [ADR-0068](docs/adr/0068-typesafe-reads-failing-checks.md)).
+- Recommended models are spread across providers, skills can be saved one at a time or all at once from an import list, and
+  *Start over* erases the data folder and restarts.
+
+### Changed
+- **Runs spend fewer tokens** ([ADR-0070](docs/adr/0070-spending-fewer-tokens-per-run.md)): the Anthropic API is asked to cache
+  the stable start of a prompt, a shared agent session is not sent the same instructions twice, long command output is shown
+  to models in a failure-focused form, the refine pass is skipped after an approved review, and TypeSafe is asked once per run
+  about the same text. Cached input tokens are now counted.
+- Many pages show the error with a retry instead of loading forever or claiming there is nothing; busy buttons ignore repeat
+  clicks; toasts pause while read.
+
 ### Fixed
+- A reply cut off at the output limit now fails the step instead of passing as finished.
+- Shared ACP session cost is counted correctly.
+- The app icon shows in the Linux dock; the factory card footer no longer overlaps the status.
 - A workflow file committed to a project (`.factory/flows/*.flow.json`) no longer carries the project id, the archive time,
   the worktree folder or the opt-in to your own skills. They belong to this machine, and an export already left them out.
 
