@@ -150,6 +150,37 @@ export interface ProposeSetupRequest {
   projectPath?: string
 }
 
+/** What the planner is told about a step already in the flow: enough to judge where something fits, never more. */
+export interface StepDigest {
+  /** Stays in the app: the model sees positions only, and a condition it writes on an earlier step is mapped back to this id. */
+  id: string
+  title: string
+  kind: StepKind
+  prompt: string
+}
+
+/** Where an AI-written step goes: new steps after position `after` (null: first), or one step replaced. Positions are among the top-level steps. */
+export type StepEditTarget = { kind: 'insert'; after: number | null } | { kind: 'change'; index: number }
+
+/** Add or change a step of a flow that already exists, without redrafting it. */
+export interface EditStepsRequest {
+  /** What the user wants, in their own words. Sent as data. */
+  instruction: string
+  /** The top-level steps as they are now, in order, so the model can fit in. */
+  steps: StepDigest[]
+  target: StepEditTarget
+  /** The factory's task as background, when the user allows it. */
+  task?: string
+  providerId?: string
+  model?: string
+  projectPath?: string
+}
+
+/** One to three new steps for an insert, exactly one replacement for a change. Un-saved, with fresh ids. */
+export interface StepEditProposal {
+  steps: Step[]
+}
+
 /** What a model suggests for a task. Suggestions only: nothing is saved, and nothing is applied without the user's choice. */
 export interface SetupProposal {
   /** Only when the model gave a usable one; the UI offers it only while the factory still has no name of its own. */
@@ -335,6 +366,8 @@ export interface FactoryApi {
     suggestTiers(request: TierSuggestionRequest): Promise<TierSuggestion[]>
     /** Ask a model for a name, model strategy, steps and skills that suit a task. Suggestions only (ADR-0043). */
     proposeSetup(request: ProposeSetupRequest): Promise<SetupProposal>
+    /** Ask a model for steps to add at a place in an existing flow, or for one step rewritten. It sees the current steps; nothing is saved or applied (ADR-0078). */
+    editSteps(request: EditStepsRequest): Promise<StepEditProposal>
     /** Ask a model to tighten a passage of a prompt, add acceptance criteria or a checklist, or explain its variables. Returns text to accept or discard: nothing is applied or rendered. */
     refinePrompt(request: RefinePromptRequest): Promise<{ text: string }>
   }

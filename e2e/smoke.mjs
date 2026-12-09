@@ -16,6 +16,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 let modelCalls = 0
 const systems = []
+const editPrompts = []
 const modelsAsked = []
 const model = createServer((req, res) => {
   // Model discovery (ADR-0040): a listing request is not a model call.
@@ -51,6 +52,11 @@ const model = createServer((req, res) => {
           skills: ['not-installed']
         })
       : undefined
+    // Editing one place of a flow (ADR-0078): one new step; the prompt is kept so the test can check what the model was shown.
+    if (system.startsWith('You change a multi-step workflow')) editPrompts.push(last)
+    const edit = system.startsWith('You change a multi-step workflow')
+      ? JSON.stringify({ steps: [{ title: 'Review it', kind: 'review', prompt: 'Review {{previous}}', gate: 'none', tier: 'balanced', why: 'Catches mistakes.', when: { ref: 's1', op: 'contains', value: 'risky' } }] })
+      : undefined
     // Questions (ADR-0061): a step that may ask gets one `questions` block, then plain text once the answer is in.
     const asking = system.includes('whose info string is `questions`') && last.includes('ask-me')
     const questions = asking && !last.includes('Reviewer feedback')
@@ -58,7 +64,7 @@ const model = createServer((req, res) => {
       : asking
         ? `Settled: ${last.includes('Answer: SQLite') ? 'sqlite' : 'other'}`
         : undefined
-    const text = questions ?? rated ?? setup ?? (last.includes('Write a pull request') ? 'PR: adds greeting' : '```ts file=src/greet.ts\nexport const greet = () => "hi"\n```')
+    const text = questions ?? rated ?? setup ?? edit ?? (last.includes('Write a pull request') ? 'PR: adds greeting' : '```ts file=src/greet.ts\nexport const greet = () => "hi"\n```')
     res.writeHead(200)
     res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text.slice(0, 10) } }] })}\n\n`)
     setTimeout(() => {
@@ -783,6 +789,16 @@ try {
   let emptyTask = false
   await api('planner.proposeSetup', { task: '   ' }).catch(() => (emptyTask = true))
   if (!emptyTask) throw new Error('proposeSetup accepted an empty task')
+  // Editing one place of an existing flow: the same refusals go over the bridge, and a real answer is one to three steps.
+  const editFlow = [{ id: 'e1', title: 'Plan', kind: 'plan', prompt: 'Plan it' }]
+  let emptyWish = false
+  await api('planner.editSteps', { instruction: '  ', steps: editFlow, target: { kind: 'insert', after: 0 } }).catch(() => (emptyWish = true))
+  let badPlace = false
+  await api('planner.editSteps', { instruction: 'Add a review', steps: editFlow, target: { kind: 'change', index: 3 } }).catch(() => (badPlace = true))
+  if (!emptyWish || !badPlace) throw new Error('editSteps accepted an empty wish or a place that does not exist')
+  const stepEdit = await api('planner.editSteps', { instruction: 'Add a review step', steps: editFlow, target: { kind: 'insert', after: 0 }, providerId: 'ollama' })
+  if (!editPrompts[0]?.includes('s1 [plan] Plan') || editPrompts[0].includes('e1') || stepEdit.steps[0]?.when?.source !== 'e1') throw new Error(`editSteps prompt or condition: ${JSON.stringify({ prompt: editPrompts[0], stepEdit })}`)
+  if (!Array.isArray(stepEdit.steps) || stepEdit.steps.length < 1 || stepEdit.steps.length > 3 || stepEdit.steps.some((s) => !s.id || s.id === 'e1')) throw new Error(`editSteps: ${JSON.stringify(stepEdit)}`)
   // Archiving and cleaning up (ADR-0044): runs are archived and deleted in bulk, a project takes its factories with it, and
   // "keep the runs" leaves them in History, archived.
   // Its own project, so deleting it takes only the factories made for this scenario.
