@@ -95,3 +95,49 @@ export function chartKey(index: number, count: number, key: string): number | un
       return undefined
   }
 }
+
+/** How many named colours the data palette has; the rest share the "other" colour. */
+export const DATA_SLOTS = 5
+
+/**
+ * A colour slot (1…DATA_SLOTS) for each of the first labels, in the order given (largest first), and `other` for the
+ * rest. The same label keeps its colour everywhere on the page: in the bars, the legend, the day panel and the table.
+ */
+export function colorSlots(labels: readonly string[]): Map<string, number | 'other'> {
+  const slots = new Map<string, number | 'other'>()
+  labels.forEach((label, i) => slots.set(label, i < DATA_SLOTS ? i + 1 : 'other'))
+  return slots
+}
+
+export interface StackPart {
+  key: string
+  value: number
+}
+
+/**
+ * Each day's value split by factory, in the order of `keys` (largest first), with everything outside `keys` as one
+ * `other` part. Parts with nothing are left out.
+ */
+export function stackedDays(runs: readonly RunSummary[], days: readonly number[], value: (run: RunSummary) => number, keys: readonly string[]): StackPart[][] {
+  const index = new Map(days.map((d, i) => [d, i]))
+  const known = new Set(keys)
+  const sums = days.map(() => new Map<string, number>())
+  for (const run of runs) {
+    const i = index.get(startOfDay(run.startedAt))
+    if (i === undefined) continue
+    const v = value(run)
+    if (v <= 0) continue
+    const key = known.has(run.factoryName) ? run.factoryName : 'other'
+    const day = sums[i] as Map<string, number>
+    day.set(key, (day.get(key) ?? 0) + v)
+  }
+  return sums.map((day) => [...keys, 'other'].flatMap((key) => (day.get(key) ? [{ key, value: day.get(key) as number }] : [])))
+}
+
+/** Points of a small trend line in a 100×24 box, highest value at the top. Flat at the bottom when everything is zero. */
+export function sparkline(values: readonly number[]): string {
+  if (values.length === 0) return ''
+  const max = Math.max(...values, 0)
+  const step = values.length > 1 ? 100 / (values.length - 1) : 0
+  return values.map((v, i) => `${(i * step).toFixed(2)},${(22 - (max === 0 ? 0 : (v / max) * 20)).toFixed(2)}`).join(' ')
+}

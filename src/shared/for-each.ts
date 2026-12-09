@@ -77,7 +77,7 @@ function itemText(value: unknown): string | undefined {
   return undefined
 }
 
-const LIST_LINE = /^\s*(?:[-*•]\s+\[[ xX]\]|[-*•]|\d{1,3}[.)]|\[[ xX]\])\s+(.+?)\s*$/
+const LIST_LINE = /^\s*(?:[-*•]\s+\[[ xX]\]|[-*•]|\d{1,3}[.)]|\[[ xX]\])\s+(\S.*)$/
 
 /**
  * Reads the items of a list: a JSON array (of strings, or objects with a `text`, `title`, `name` or `path`) when there
