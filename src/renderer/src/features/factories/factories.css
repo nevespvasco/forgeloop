@@ -1744,7 +1744,9 @@
   font-size: var(--text-sm);
 }
 .prompt__suggestion-text {
+  width: 100%;
   margin: 0;
+  resize: vertical;
   max-height: 14rem;
   overflow: auto;
   white-space: pre-wrap;

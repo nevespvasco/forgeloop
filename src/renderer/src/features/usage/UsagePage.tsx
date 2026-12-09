@@ -11,16 +11,17 @@ import { formatCount, formatDuration } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
 import { useCatalog } from '@/state/catalog'
 import { useRuns } from '@/state/runs'
-import { DailyChart, ForecastTile, METRIC_LABEL, TodayMeters, type Metric } from './UsageCharts'
+import { colorSlots, sparkline } from '@/lib/usageInsights'
+import { DailyChart, ForecastTile, METRIC_LABEL, TodayMeters, valueOfPoint, type Metric } from './UsageCharts'
 import './usage.css'
 
 const valueOf = (t: Totals, metric: Metric): number => (metric === 'cost' ? t.costUsd : metric === 'tokens' ? t.tokens : t.runs)
 
-function Tile({ label, value, previous, metric, format }: { label: string; value: number; previous: number; metric?: Metric; format: (n: number) => string }) {
+function Tile({ label, value, previous, metric, format, trend, tone }: { label: string; value: number; previous: number; metric?: Metric; format: (n: number) => string; trend: readonly number[]; tone: number }) {
   const delta = change(value, previous)
   const direction = delta === undefined || Math.round(delta * 100) === 0 ? 'flat' : delta > 0 ? 'up' : 'down'
   return (
-    <div className="usage-tile">
+    <div className="usage-tile" data-slot={tone}>
       <dt>{label}</dt>
       <dd>
         <span className="usage-tile__value">{metric ? <NumberTicker value={value} digits={metric === 'cost' ? 4 : 0} format={format} /> : format(value)}</span>
@@ -29,6 +30,10 @@ function Tile({ label, value, previous, metric, format }: { label: string; value
           {formatChange(delta, value > 0)}
         </span>
       </dd>
+      <svg className="usage-tile__spark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
+        <polyline points={`0,24 ${sparkline(trend)} 100,24`} className="usage-tile__area" />
+        <polyline points={sparkline(trend)} className="usage-tile__line" />
+      </svg>
     </div>
   )
 }
@@ -56,6 +61,8 @@ export function UsagePage() {
   // Cost with nothing priced would be an empty chart: show tokens instead, and say so with the switch.
   const shownMetric: Metric = metric === 'cost' && model && model.current.pricedRuns === 0 ? 'tokens' : metric
   const max = model ? Math.max(...model.groups.map((g) => valueOf(g, shownMetric)), 0) : 0
+  const factoryKeys = useMemo(() => (model ? groupRuns(model.runs, 'factory', () => '').filter((g) => valueOf(g, shownMetric) > 0).sort((a, b) => valueOf(b, shownMetric) - valueOf(a, shownMetric)).map((g) => g.label) : []), [model, shownMetric])
+  const slots = useMemo(() => colorSlots(factoryKeys), [factoryKeys])
   const limit = shownMetric === 'cost' ? today.data?.all.limit.maxCostUsd : shownMetric === 'tokens' ? today.data?.all.limit.maxTokens : undefined
 
   return (
@@ -66,6 +73,7 @@ export function UsagePage() {
         </div>
       </PageHeader>
 
+      <div className="page__inner usage__body">
       {today.error && !today.data ? (
         <ErrorState compact title="Could not read today's spending" message={today.error} onRetry={today.reload} />
       ) : (
@@ -81,10 +89,10 @@ export function UsagePage() {
       {model && (model.current.runs > 0 || model.previous.runs > 0) ? (
         <>
           <dl className="usage-tiles">
-            <Tile label="Runs" value={model.current.runs} previous={model.previous.runs} format={(n) => formatCount(n)} />
-            <Tile label="Tokens" value={model.current.tokens} previous={model.previous.tokens} metric="tokens" format={(n) => formatCount(Math.round(n))} />
-            <Tile label="Cost" value={model.current.costUsd} previous={model.previous.costUsd} metric="cost" format={formatUsd} />
-            <Tile label="Time" value={model.current.durationMs} previous={model.previous.durationMs} format={formatDuration} />
+            <Tile label="Runs" tone={1} trend={model.series.map((p) => valueOfPoint(p, 'runs'))} value={model.current.runs} previous={model.previous.runs} format={(n) => formatCount(n)} />
+            <Tile label="Tokens" tone={2} trend={model.series.map((p) => valueOfPoint(p, 'tokens'))} value={model.current.tokens} previous={model.previous.tokens} metric="tokens" format={(n) => formatCount(Math.round(n))} />
+            <Tile label="Cost" tone={3} trend={model.series.map((p) => valueOfPoint(p, 'cost'))} value={model.current.costUsd} previous={model.previous.costUsd} metric="cost" format={formatUsd} />
+            <Tile label="Time" tone={4} trend={model.series.map((p) => p.durationMs)} value={model.current.durationMs} previous={model.previous.durationMs} format={formatDuration} />
           </dl>
           {model.current.pricedRuns < model.current.runs ? (
             <p className="faint usage__note">{model.current.runs - model.current.pricedRuns} of {model.current.runs} runs had no price (a subscription or an unpriced model), so cost is a lower bound.</p>
@@ -95,7 +103,7 @@ export function UsagePage() {
               <h2>Per day</h2>
               <Segmented<Metric> size="sm" label="Show per day" value={shownMetric} options={(['cost', 'tokens', 'runs'] as const).map((m) => ({ value: m, label: METRIC_LABEL[m] }))} onChange={setMetric} />
             </div>
-            <DailyChart points={model.series} metric={shownMetric} runs={model.runs} {...(limit !== undefined ? { limit } : {})} />
+            <DailyChart points={model.series} metric={shownMetric} runs={model.runs} keys={factoryKeys} slots={slots} {...(limit !== undefined ? { limit } : {})} />
             {shownMetric !== 'runs' ? <ForecastTile points={model.series} metric={shownMetric} /> : null}
           </section>
 
@@ -117,9 +125,11 @@ export function UsagePage() {
               <tbody>
                 {model.groups.map((g) => (
                   <tr key={g.key}>
-                    <th scope="row" className="truncate">{g.label}</th>
-                    <td className="usage-table__bar-col" aria-hidden="true">
-                      <span className="usage-table__track"><span className="usage-table__fill" style={{ width: `${max === 0 ? 0 : (valueOf(g, shownMetric) / max) * 100}%` }} /></span>
+                    <th scope="row" className="truncate">
+                      <span className="usage-dot" data-slot={by === 'factory' ? (slots.get(g.label) ?? 'other') : 1} aria-hidden="true" /> {g.label}
+                    </th>
+                    <td className="usage-table__bar-col">
+                      <span className="usage-table__track" aria-hidden="true"><span className="usage-table__fill" data-slot={by === 'factory' ? (slots.get(g.label) ?? 'other') : 1} style={{ width: `${max === 0 ? 0 : (valueOf(g, shownMetric) / max) * 100}%` }} /></span>
                     </td>
                     <td className="num">{formatCount(Math.round(g.runs))}</td>
                     <td className="num">{formatCount(Math.round(g.tokens))}</td>
@@ -132,6 +142,7 @@ export function UsagePage() {
           </section>
         </>
       ) : null}
+      </div>
     </div>
   )
 }
