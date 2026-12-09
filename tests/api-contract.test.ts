@@ -9,7 +9,7 @@ import { tempDir } from './helpers'
 vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), location: { search: '?fresh=1' } })
 const { createMockApi } = await import('../src/renderer/src/api/mock')
 
-type Api = Pick<FactoryApi, 'factories' | 'projects' | 'spend' | 'skills'>
+type Api = Pick<FactoryApi, 'factories' | 'projects' | 'spend' | 'skills' | 'planner'>
 
 /**
  * The renderer's mock (`npm run dev:ui`) and the real services are two adapters of one `FactoryApi`. The compiler
@@ -134,6 +134,16 @@ describe.each(Object.keys(adapters))('FactoryApi contract: %s adapter', (adapter
       const made = await api.factories.importFromText(untrustedFile('Tidy'), await projectIn(api))
       expect((await api.factories.archive(made.id, true)).archivedAt).toEqual(expect.any(Number))
       expect((await api.factories.archive(made.id, false)).archivedAt).toBeUndefined()
+    })
+  })
+
+  describe('editing steps with AI', () => {
+    const steps = [{ id: 'a', title: 'Plan', kind: 'plan' as const, prompt: 'Plan it' }]
+    it('refuses an empty wish and a place that is not in the flow, before any model is asked', async () => {
+      const { planner } = await adapters[adapter]!()
+      await expect(planner.editSteps({ instruction: '   ', steps, target: { kind: 'insert', after: 0 } })).rejects.toThrow()
+      await expect(planner.editSteps({ instruction: 'Add a review', steps, target: { kind: 'insert', after: 5 } })).rejects.toThrow()
+      await expect(planner.editSteps({ instruction: 'Rewrite it', steps, target: { kind: 'change', index: 1 } })).rejects.toThrow()
     })
   })
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Condition, Factory, Step } from '../src/shared/domain'
-import { applySetupChange } from '../src/renderer/src/lib/factoryFlow'
+import { applySetupChange, applyStepEdit } from '../src/renderer/src/lib/factoryFlow'
 import { step } from './engine-helpers'
 
 const when = (source: string): Condition => ({ source, op: 'contains', value: 'x' })
@@ -32,5 +32,47 @@ describe('applySetupChange keeps conditions that can still run', () => {
   it('does not touch the factory when nothing was chosen', () => {
     const base = factory([s('old', { when: when('gone') })])
     expect(applySetupChange(base, {}).steps).toEqual(base.steps)
+  })
+})
+
+describe('applyStepEdit adds or changes one step without touching the rest', () => {
+  const ids = (f: Factory): string[] => f.steps.map((x) => x.id)
+
+  it('inserts after a position, at the start, and at the end', () => {
+    const base = factory([s('a'), s('b'), s('c')])
+    expect(ids(applyStepEdit(base, { kind: 'insert', after: 0, steps: [s('x'), s('y')] }))).toEqual(['a', 'x', 'y', 'b', 'c'])
+    expect(ids(applyStepEdit(base, { kind: 'insert', after: null, steps: [s('x')] }))).toEqual(['x', 'a', 'b', 'c'])
+    expect(ids(applyStepEdit(base, { kind: 'insert', after: 2, steps: [s('x')] }))).toEqual(['a', 'b', 'c', 'x'])
+    expect(ids(applyStepEdit(base, { kind: 'insert', after: 99, steps: [s('x')] }))).toEqual(['a', 'b', 'c', 'x'])
+    expect(ids(base)).toEqual(['a', 'b', 'c']) // pure
+  })
+
+  it('keeps a condition on an earlier step, and drops one on a later step or on "previous" at the start', () => {
+    const base = factory([s('a'), s('b'), s('c')])
+    expect(whens(applyStepEdit(base, { kind: 'insert', after: 1, steps: [s('x', { when: when('a') })] })).x).toBe('a')
+    expect(whens(applyStepEdit(base, { kind: 'insert', after: 0, steps: [s('x', { when: when('c') })] })).x).toBeUndefined()
+    expect(whens(applyStepEdit(base, { kind: 'insert', after: null, steps: [s('x', { when: when('previous') })] })).x).toBeUndefined()
+    expect(whens(applyStepEdit(base, { kind: 'insert', after: 0, steps: [s('x', { when: when('previous') })] })).x).toBe('previous')
+  })
+
+  it('replaces one step in place, keeping its id (so later conditions still work) and its skipped state', () => {
+    const base = factory([s('a'), s('b', { disabled: true }), s('c', { when: when('b') })])
+    const out = applyStepEdit(base, { kind: 'change', index: 1, step: s('fresh', { prompt: 'new text' }) })
+    expect(ids(out)).toEqual(['a', 'b', 'c'])
+    expect(out.steps[1]).toMatchObject({ prompt: 'new text', disabled: true })
+    expect(whens(out).c).toBe('b')
+    expect(out.steps[0]).toBe(base.steps[0])
+    expect(out.steps[2]).toBe(base.steps[2])
+  })
+
+  it('drops a replacement condition that points at a later step', () => {
+    const base = factory([s('a'), s('b'), s('c')])
+    const out = applyStepEdit(base, { kind: 'change', index: 1, step: s('n', { when: when('c') }) })
+    expect(whens(out).b).toBeUndefined()
+  })
+
+  it('ignores a change for a step that is not there', () => {
+    const base = factory([s('a')])
+    expect(applyStepEdit(base, { kind: 'change', index: 4, step: s('x') })).toBe(base)
   })
 })
