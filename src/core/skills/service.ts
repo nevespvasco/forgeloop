@@ -15,7 +15,8 @@ import {
   type SkillQuery,
   type SkillRef,
   type SkillSource,
-  type SkillSummary
+  type SkillSummary,
+  type SkillTrustResult
 } from '@shared/skills'
 import { AppError } from '../errors'
 import { readJson, writeJson } from '../store/fs-util'
@@ -65,6 +66,7 @@ interface Pending {
   expires: number
 }
 
+const MAX_TRUST_BATCH = 200
 const PENDING_TTL_MS = 15 * 60_000
 const MAX_PENDING = 5
 
@@ -73,6 +75,7 @@ export interface SkillService {
   preview(ref: SkillRef, query?: SkillQuery): Promise<SkillPreview>
   trust(ref: SkillRef, sha256: string, query?: SkillQuery): Promise<SkillSummary>
   untrust(ref: SkillRef, query?: SkillQuery): Promise<SkillSummary>
+  trustMany(items: { ref: SkillRef; sha256: string }[], query?: SkillQuery): Promise<SkillTrustResult[]>
   previewImport(url: string): Promise<SkillImportResult>
   commitImport(token: string): Promise<SkillSummary>
   removeImported(name: string): Promise<void>
@@ -150,7 +153,7 @@ export function createSkillService(deps: SkillServiceDeps): SkillService {
       bytes: skill.bundle.bytes,
       trusted: await trustStore.isTrusted(trustKey(skill.ref.source, skill.scope, skill.ref.name), skill.bundle.sha256),
       ...(skill.shadowedBy ? { shadowedBy: skill.shadowedBy } : {}),
-      ...(origin ? { origin: { url: origin.url, commit: origin.commit, path: origin.path, importedAt: origin.importedAt } } : {})
+      ...(origin ? { origin: { url: origin.url, commit: origin.commit, path: origin.path, importedAt: origin.importedAt, repo: origin.repo } } : {})
     }
   }
 
@@ -194,6 +197,33 @@ export function createSkillService(deps: SkillServiceDeps): SkillService {
       if (skill.bundle.sha256 !== sha256) throw new AppError(`Skill "${skill.ref.name}" changed since you reviewed it. Review it again before trusting it.`, 'invalid')
       await trustStore.trust(trustKey(skill.ref.source, skill.scope, skill.ref.name), sha256)
       return summarize(skill, await records())
+    },
+
+    async trustMany(items, query = {}) {
+      if (!Array.isArray(items) || items.length > MAX_TRUST_BATCH) throw new AppError(`Trust at most ${MAX_TRUST_BATCH} skills at a time.`, 'invalid')
+      const { found } = await discover(query)
+      const imports = await records()
+      const results: SkillTrustResult[] = []
+      const accepted: { key: string; sha256: string }[] = []
+      const accepts: { index: number; skill: Found }[] = []
+      for (const item of items) {
+        const parsed = RefSchema.safeParse(item?.ref)
+        const ref = parsed.success ? parsed.data : { name: '', source: 'imported' as const }
+        const skill = parsed.success ? found.find((s) => s.ref.name === ref.name && s.ref.source === ref.source) : undefined
+        if (!skill) results.push({ ref, error: 'That skill was not found (it may have been removed or changed).' })
+        else if (typeof item.sha256 !== 'string' || skill.bundle.sha256 !== item.sha256) results.push({ ref, error: `Skill "${ref.name}" changed since you reviewed it. Review it again before trusting it.` })
+        else {
+          accepted.push({ key: trustKey(skill.ref.source, skill.scope, skill.ref.name), sha256: item.sha256 })
+          accepts.push({ index: results.length, skill })
+          results.push({ ref })
+        }
+      }
+      await trustStore.trustMany(accepted)
+      for (const { index, skill } of accepts) {
+        const prior = results[index]
+        if (prior) results[index] = { ref: prior.ref, skill: await summarize(skill, imports) }
+      }
+      return results
     },
 
     async untrust(ref, query = {}) {

@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { SKILL_SOURCE_LABEL, MAX_SKILL_BUDGET_CHARS, MIN_SKILL_BUDGET_CHARS } from '@shared/skills-helpers'
-import type { SkillImportChoice, SkillImportChoices, SkillImportPreview, SkillRef, SkillSummary } from '@shared/skills'
+import type { SkillImportChoice, SkillImportPreview, SkillRef, SkillSummary } from '@shared/skills'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
@@ -8,7 +8,9 @@ import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Field, NumberField, Switch } from '@/components/Fields'
 import { SearchInput } from '@/components/SearchInput'
 import { SkeletonBlock } from '@/components/Skeleton'
-import { saveChoice, saveChoices, summarizeOutcomes } from '@/features/skills/importChoices'
+import { useImportJob } from '@/features/skills/importJob'
+import { groupPacks, reviewQueue } from '@/features/skills/packs'
+import { PackReviewDialog } from '@/features/skills/PackReviewDialog'
 import { SkillImportDialog } from '@/features/skills/SkillImportDialog'
 import { SkillReviewDialog } from '@/features/skills/SkillReviewDialog'
 import { useSkillListing } from '@/features/skills/useSkillListing'
@@ -21,7 +23,7 @@ import { toast } from '@/state/toasts'
 import '@/features/skills/skills.css'
 import { InfoTip } from '@/components/InfoTip'
 
-function SkillLine({ skill, onReview, onRemove }: { skill: SkillSummary; onReview(): void; onRemove?(): void }) {
+function SkillLine({ skill, onReview, onTrust, onRemove }: { skill: SkillSummary; onReview(): void; onTrust?(): void; onRemove?(): void }) {
   return (
     <li className="skill-row">
       <div className="skill-row__main">
@@ -33,6 +35,7 @@ function SkillLine({ skill, onReview, onRemove }: { skill: SkillSummary; onRevie
       </div>
       <span className="skill-row__badges">
         <Badge tone={skill.trusted ? 'success' : 'warning'} icon={skill.trusted ? 'checkCircle' : 'alert'}>{skill.trusted ? 'Trusted' : 'Needs review'}</Badge>
+        {!skill.trusted && onTrust ? <Button size="sm" variant="primary" icon="shield" aria-label={`Trust skill ${skill.name}`} onClick={onTrust}>Trust</Button> : null}
         <Button size="sm" variant="ghost" icon="eye" aria-label={`Review skill ${skill.name}`} onClick={onReview}>Review</Button>
         {onRemove ? <Button size="sm" variant="ghost" icon="trash" aria-label={`Remove imported skill ${skill.name}`} onClick={onRemove}>Remove</Button> : null}
       </span>
@@ -40,61 +43,46 @@ function SkillLine({ skill, onReview, onRemove }: { skill: SkillSummary; onRevie
   )
 }
 
-type RowState = { status: 'saving' | 'saved' | 'failed' | 'skipped'; error?: string }
-
 function ImportPanel({ onSaved }: { onSaved(): void }) {
-  const [url, setUrl] = useState('')
+  const job = useImportJob()
+  const { url, choices, rows, batch, finding, error } = job
   const [busy, setBusy] = useState<string>()
-  const [error, setError] = useState<string>()
-  /** The link held several skills: the list to pick from. It stays on screen while one of them is previewed. */
-  const [choices, setChoices] = useState<SkillImportChoices>()
+  const [localError, setLocalError] = useState<string>()
   /** The preview shown in the dialog, and the list row it came from (none for a link to a single skill). */
   const [dialog, setDialog] = useState<{ preview: SkillImportPreview; path?: string }>()
   const [dialogError, setDialogError] = useState<string>()
-  const [rows, setRows] = useState<Record<string, RowState>>({})
-  const [batch, setBatch] = useState<{ done: number; total: number }>()
-  const stopRef = useRef<AbortController | undefined>(undefined)
-  const working = busy !== undefined || batch !== undefined
+  const working = busy !== undefined || batch !== undefined || finding
+  const reload = useRef(onSaved)
+  reload.current = onSaved
 
-  const setRow = (path: string, state: RowState | undefined): void =>
-    setRows((current) => {
-      const next = { ...current }
-      if (state) next[path] = state
-      else delete next[path]
-      return next
-    })
+  // The job lives outside this screen: showing it again picks up where it is, and tells it a person is here to answer.
+  useEffect(() => job.attach(), [job.attach])
+  const firstVersion = useRef(job.savedVersion)
+  useEffect(() => {
+    if (job.savedVersion !== firstVersion.current) reload.current()
+  }, [job.savedVersion])
 
   const find = async (target: string): Promise<void> => {
-    setBusy(target)
-    setError(undefined)
-    setChoices(undefined)
-    setRows({})
-    try {
-      const result = await api.skills.previewImport(target)
-      if ('choices' in result) setChoices(result)
-      else {
-        setDialogError(undefined)
-        setDialog({ preview: result })
-      }
-    } catch (e) {
-      setError(errorMessage(e))
-    } finally {
-      setBusy(undefined)
+    setLocalError(undefined)
+    const single = await job.find(target)
+    if (single) {
+      setDialogError(undefined)
+      setDialog({ preview: single })
     }
   }
 
   const preview = async (choice: SkillImportChoice): Promise<void> => {
     setBusy(choice.url)
-    setError(undefined)
+    setLocalError(undefined)
     try {
       const result = await api.skills.previewImport(choice.url)
-      if ('choices' in result) setError('That folder holds several skills. Open it on its own to import them.')
+      if ('choices' in result) setLocalError('That folder holds several skills. Open it on its own to import them.')
       else {
         setDialogError(undefined)
         setDialog({ preview: result, path: choice.path })
       }
     } catch (e) {
-      setError(errorMessage(e))
+      setLocalError(errorMessage(e))
     } finally {
       setBusy(undefined)
     }
@@ -106,8 +94,8 @@ function ImportPanel({ onSaved }: { onSaved(): void }) {
     try {
       const saved = await api.skills.commitImport(shown.token)
       toast.success('Skill imported', `${saved.name} · review it, then trust it to use it`)
-      if (dialog?.path) setRow(dialog.path, { status: 'saved' })
-      else setUrl('')
+      if (dialog?.path) job.setRow(dialog.path, { status: 'saved' })
+      else job.setUrl('')
       setDialog(undefined)
       onSaved()
     } catch (e) {
@@ -117,64 +105,14 @@ function ImportPanel({ onSaved }: { onSaved(): void }) {
     }
   }
 
-  const saveOne = async (choice: SkillImportChoice): Promise<void> => {
-    setRow(choice.path, { status: 'saving' })
-    const outcome = await saveChoice(api.skills, choice, {
-      confirmReplace: (p) =>
-        confirm({
-          title: `Replace “${p.name}”?`,
-          message: `An imported skill named “${p.name}” already exists (commit ${p.replaces?.commit.slice(0, 7) ?? ''}). Saving replaces it and resets its trust.`,
-          confirmLabel: 'Replace',
-          danger: true
-        })
-    })
-    if (outcome.status === 'saved') {
-      setRow(choice.path, { status: 'saved' })
-      toast.success('Skill imported', `${outcome.name} · review it, then trust it to use it`)
-      onSaved()
-    } else if (outcome.status === 'skipped') setRow(choice.path, undefined)
-    else setRow(choice.path, { status: 'failed', error: outcome.error })
-  }
-
-  const saveAll = async (): Promise<void> => {
-    if (!choices) return
-    const saved = new Set(Object.entries(rows).filter(([, r]) => r.status === 'saved').map(([path]) => path))
-    const count = choices.choices.length - saved.size
-    if (count === 0) return
-    const ok = await confirm({
-      title: `Save ${count} skill${count === 1 ? '' : 's'}?`,
-      message: `From ${choices.repo} at commit ${choices.commit.slice(0, 7)}. They are saved untrusted: review and trust each one before a step can use it. An imported skill with the same name is replaced and loses its trust.`,
-      confirmLabel: `Save ${count}`
-    })
-    if (!ok) return
-    const stop = new AbortController()
-    stopRef.current = stop
-    setBatch({ done: 0, total: count })
-    const outcomes = await saveChoices(api.skills, choices.choices, {
-      signal: stop.signal,
-      skip: saved,
-      onProgress: (path, outcome, done, total) => {
-        setBatch({ done, total })
-        if (outcome === 'saving') setRow(path, { status: 'saving' })
-        else setRow(path, outcome.status === 'saved' ? { status: 'saved' } : outcome.status === 'failed' ? { status: 'failed', error: outcome.error } : undefined)
-      }
-    })
-    stopRef.current = undefined
-    setBatch(undefined)
-    const summary = summarizeOutcomes(outcomes.values())
-    const failed = [...outcomes.values()].some((o) => o.status === 'failed')
-    if (failed) toast.warning(stop.signal.aborted ? 'Stopped' : 'Some skills could not be imported', summary)
-    else toast.success(stop.signal.aborted ? 'Stopped' : 'Skills imported', `${summary} · review each one, then trust it to use it`)
-    if (outcomes.size > 0) onSaved()
-  }
-
   const savedCount = Object.values(rows).filter((r) => r.status === 'saved').length
+  const shownError = localError ?? error
 
   return (
     <section className="card" aria-labelledby="skill-import-heading">
       <h2 id="skill-import-heading" className="design__heading">Import a skill from GitHub</h2>
       <p className="muted">
-        Paste a link to a repository or a folder. Nothing is saved until you confirm.{' '}
+        Paste a link to a repository or a folder. Nothing is saved until you confirm. A running import carries on if you open another page.{' '}
         <InfoTip topic="importing a skill" text="The skill is pinned to the exact commit you see. Only text files are downloaded; scripts are never fetched or run. An imported skill never updates by itself." />
       </p>
       <form
@@ -185,10 +123,10 @@ function ImportPanel({ onSaved }: { onSaved(): void }) {
         }}
       >
         <label className="sr-only" htmlFor="skill-url">GitHub link to a repository or skill folder</label>
-        <input id="skill-url" className="input" type="url" inputMode="url" spellCheck={false} placeholder="https://github.com/owner/repo" value={url} onChange={(e) => setUrl(e.target.value)} />
-        <Button type="submit" variant="primary" icon="search" loading={busy === url.trim()} disabled={!url.trim() || working}>Find skills</Button>
+        <input id="skill-url" className="input" type="url" inputMode="url" spellCheck={false} placeholder="https://github.com/owner/repo" value={url} onChange={(e) => job.setUrl(e.target.value)} />
+        <Button type="submit" variant="primary" icon="search" loading={finding} disabled={!url.trim() || working}>Find skills</Button>
       </form>
-      {error ? <p className="field__error" role="alert">{error}</p> : null}
+      {shownError ? <p className="field__error" role="alert">{shownError}</p> : null}
       {choices ? (
         <div className="skill-import__preview" role="region" aria-label="Skills found at that link">
           <div className="skill-import__bar">
@@ -200,10 +138,10 @@ function ImportPanel({ onSaved }: { onSaved(): void }) {
             {batch ? (
               <>
                 <span className="muted" role="status">Saving {Math.min(batch.done + 1, batch.total)} of {batch.total}…</span>
-                <Button icon="stop" onClick={() => stopRef.current?.abort()}>Stop</Button>
+                <Button icon="stop" onClick={() => job.stop()}>Stop</Button>
               </>
             ) : (
-              <Button variant="primary" icon="download" disabled={working || savedCount === choices.choices.length} onClick={() => void saveAll()}>Save all (untrusted)</Button>
+              <Button variant="primary" icon="download" disabled={working || savedCount === choices.choices.length} onClick={() => void job.saveAll()}>Save all (untrusted)</Button>
             )}
           </div>
           <ul className="skill-list skill-list--bounded" aria-label="Skills to import">
@@ -224,7 +162,7 @@ function ImportPanel({ onSaved }: { onSaved(): void }) {
                     {row?.status === 'failed' ? <Badge tone="warning" icon="alert" title={row.error}>Failed</Badge> : null}
                     <Button size="sm" icon="eye" aria-label={`Preview skill ${name}`} loading={busy === c.url} disabled={working || row?.status === 'saving'} onClick={() => void preview(c)}>Preview</Button>
                     {row?.status === 'saved' ? null : (
-                      <Button size="sm" variant="primary" icon="download" aria-label={`Save skill ${name}`} loading={row?.status === 'saving'} disabled={working} onClick={() => void saveOne(c)}>
+                      <Button size="sm" variant="primary" icon="download" aria-label={`Save skill ${name}`} loading={row?.status === 'saving'} disabled={working} onClick={() => void job.saveOne(c)}>
                         {row?.status === 'failed' ? 'Retry' : 'Save'}
                       </Button>
                     )}
@@ -255,6 +193,18 @@ export function SkillsSection() {
   const { listing, loading, error, reload } = useSkillListing({})
   const [reviewing, setReviewing] = useState<SkillRef>()
   const [filter, setFilter] = useState('')
+  /** The skills the pack review is going through (a pack, or everything that needs review). */
+  const [pack, setPack] = useState<{ title: string; skills: SkillSummary[] }>()
+  const reviewRepo = useImportJob((j) => j.reviewRepo)
+  const clearReview = useImportJob((j) => j.clearReview)
+
+  // "Review pack" on the finished import's toast lands here and opens that pack.
+  useEffect(() => {
+    if (!reviewRepo || !listing) return
+    const found = groupPacks(listing.skills.filter((s) => s.source === 'imported')).packs.find((p) => p.repo === reviewRepo)
+    if (found) setPack({ title: `Review ${found.repo}`, skills: found.skills })
+    clearReview()
+  }, [reviewRepo, listing, clearReview])
 
   if (state === 'error' && !settings) return <ErrorState title="Could not load settings" message={settingsError ?? 'Unknown error'} onRetry={() => void loadSettings()} />
   if (!settings) return <SkeletonBlock rows={5} label="Loading settings" />
@@ -271,6 +221,23 @@ export function SkillsSection() {
     }
     await saveSettings({ userSkillsEnabled: on })
     reload()
+  }
+
+  const trustNow = async (skill: SkillSummary): Promise<void> => {
+    const ok = await confirm({
+      title: `Trust “${skill.name}”?`,
+      message: `The model will follow this skill's text (sha256 ${skill.sha256.slice(0, 12)}). Nothing in it is ever run. If it changes, it needs review again. Use Review to read it first.`,
+      confirmLabel: 'Trust'
+    })
+    if (!ok) return
+    try {
+      const [result] = await api.skills.trustMany([{ ref: { name: skill.name, source: skill.source }, sha256: skill.sha256 }], {})
+      if (result?.error) throw new Error(result.error)
+      toast.successGrouped('skill-trust', (n) => (n === 1 ? 'Skill trusted' : `${n} skills trusted`), `${skill.name} · ${skill.sha256.slice(0, 12)}`)
+      reload()
+    } catch (e) {
+      toast.error('Could not trust the skill', errorMessage(e))
+    }
   }
 
   const remove = async (skill: SkillSummary): Promise<void> => {
@@ -296,6 +263,8 @@ export function SkillsSection() {
   const match = (list: SkillSummary[]): SkillSummary[] => (filterable ? filterByWords(list, filter, (s) => `${s.name} ${s.description}`) : list)
   const imported = match(allImported)
   const own = match(allOwn)
+  const { packs, loose } = groupPacks(imported)
+  const queue = reviewQueue(allImported)
   const counted = (shown: number, all: number): string => (filter.trim() && filterable ? `${shown} of ${all}` : `${all}`)
 
   return (
@@ -336,9 +305,35 @@ export function SkillsSection() {
             ) : imported.length === 0 ? (
               <p className="muted">No imported skill matches “{filter.trim()}”.</p>
             ) : (
-              <ul className="skill-list skill-list--bounded" aria-label="Imported skills">
-                {imported.map((s) => <SkillLine key={s.name} skill={s} onReview={() => setReviewing({ name: s.name, source: 'imported' })} onRemove={() => void remove(s)} />)}
-              </ul>
+              <div className="stack">
+                {queue.length > 0 ? (
+                  <div className="skill-pack__head">
+                    <span className="muted" role="status">{queue.length} imported skill{queue.length === 1 ? '' : 's'} need review</span>
+                    <Button size="sm" variant="primary" icon="shield" onClick={() => setPack({ title: 'Imported skills that need review', skills: queue })}>Review {queue.length} one by one</Button>
+                  </div>
+                ) : null}
+                {packs.map((p) => (
+                  <details key={p.repo} className="skill-pack" open={packs.length === 1 || undefined}>
+                    <summary className="skill-pack__head">
+                      <span>
+                        <span className="skill-pack__title">{p.repo}</span>{' '}
+                        <span className="muted mono">@ {p.commit.slice(0, 7)} · {p.skills.length} skills · {p.needsReview === 0 ? 'all trusted' : `${p.needsReview} need review`}</span>
+                      </span>
+                      {p.needsReview > 0 ? (
+                        <Button size="sm" icon="shield" aria-label={`Review pack ${p.repo}`} onClick={(e) => { e.preventDefault(); setPack({ title: `Review ${p.repo}`, skills: p.skills }) }}>Review pack…</Button>
+                      ) : null}
+                    </summary>
+                    <ul className="skill-list skill-list--bounded" aria-label={`Skills from ${p.repo}`}>
+                      {p.skills.map((s) => <SkillLine key={s.name} skill={s} onReview={() => setReviewing({ name: s.name, source: 'imported' })} onTrust={() => void trustNow(s)} onRemove={() => void remove(s)} />)}
+                    </ul>
+                  </details>
+                ))}
+                {loose.length > 0 ? (
+                  <ul className="skill-list skill-list--bounded" aria-label="Imported skills">
+                    {loose.map((s) => <SkillLine key={s.name} skill={s} onReview={() => setReviewing({ name: s.name, source: 'imported' })} onTrust={() => void trustNow(s)} onRemove={() => void remove(s)} />)}
+                  </ul>
+                ) : null}
+              </div>
             )}
             <h3 className="factory-settings__title">{SKILL_SOURCE_LABEL.user} ({counted(own.length, allOwn.length)})</h3>
             {listing.userSkills === 'disabled' ? (
@@ -351,7 +346,7 @@ export function SkillsSection() {
               <p className="muted">None of your skills matches “{filter.trim()}”.</p>
             ) : (
               <ul className="skill-list skill-list--bounded" aria-label="My skills">
-                {own.map((s) => <SkillLine key={s.name} skill={s} onReview={() => setReviewing({ name: s.name, source: 'user' })} />)}
+                {own.map((s) => <SkillLine key={s.name} skill={s} onReview={() => setReviewing({ name: s.name, source: 'user' })} onTrust={() => void trustNow(s)} />)}
               </ul>
             )}
             {listing.problems.length > 0 ? (
@@ -366,6 +361,7 @@ export function SkillsSection() {
       </section>
 
       <ImportPanel onSaved={reload} />
+      <PackReviewDialog skills={pack?.skills} title={pack?.title ?? ''} onClose={() => setPack(undefined)} onChanged={reload} />
       <SkillReviewDialog skill={reviewing} query={{}} onClose={() => setReviewing(undefined)} onChanged={() => reload()} />
     </div>
   )

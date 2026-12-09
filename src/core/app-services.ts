@@ -806,6 +806,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       preview: (ref, query) => skills.preview(ref, query),
       trust: (ref, sha256, query) => skills.trust(ref, sha256, query),
       untrust: (ref, query) => skills.untrust(ref, query),
+      trustMany: (items, query) => skills.trustMany(items, query),
       previewImport: (url) => skills.previewImport(url),
       commitImport: (token) => skills.commitImport(token),
       removeImported: (name) => skills.removeImported(name)

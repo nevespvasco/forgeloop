@@ -589,3 +589,42 @@ describe('template hints', () => {
     expect(templateSkillHints({ skillHint: { label: 'x', keywords: ['k'], stepIds: ['a'] } })).toHaveLength(1)
   })
 })
+
+describe('trusting several skills at once', () => {
+  it('trusts each by its reviewed hash, refuses a changed or unknown one on its own, and writes nothing for refused items', async () => {
+    const { api } = await setup()
+    const project = await tempDir('aif-proj-')
+    await writeSkill(project, '.factory/skills/alpha', { 'SKILL.md': skillMd('alpha', 'Alpha skill.') })
+    await writeSkill(project, '.factory/skills/beta', { 'SKILL.md': skillMd('beta', 'Beta skill.') })
+    await writeSkill(project, '.factory/skills/gamma', { 'SKILL.md': skillMd('gamma', 'Gamma skill.') })
+    const query = { projectPath: project }
+    const ref = (name: string) => ({ name, source: 'project' as const })
+    const alpha = await api.skills.preview(ref('alpha'), query)
+    const beta = await api.skills.preview(ref('beta'), query)
+
+    const results = await api.skills.trustMany(
+      [
+        { ref: ref('alpha'), sha256: alpha.sha256 },
+        { ref: ref('beta'), sha256: 'f'.repeat(64) }, // stale hash
+        { ref: ref('missing'), sha256: beta.sha256 }
+      ],
+      query
+    )
+    expect(results[0]?.skill).toMatchObject({ name: 'alpha', trusted: true })
+    expect(results[1]).toMatchObject({ ref: ref('beta'), error: expect.stringMatching(/changed/) })
+    expect(results[2]?.error).toMatch(/not found/)
+
+    const listed = (await api.skills.list(query)).skills
+    expect(listed.find((s) => s.name === 'alpha')?.trusted).toBe(true)
+    expect(listed.find((s) => s.name === 'beta')?.trusted).toBe(false)
+    expect(listed.find((s) => s.name === 'gamma')?.trusted).toBe(false) // never named, never trusted
+  })
+
+  it('refuses an oversized batch and malformed items', async () => {
+    const { api } = await setup()
+    const big = Array.from({ length: 201 }, () => ({ ref: { name: 'x', source: 'imported' as const }, sha256: 'a'.repeat(64) }))
+    await expect(api.skills.trustMany(big)).rejects.toThrow(/at most/)
+    const [odd] = await api.skills.trustMany([{ ref: { name: '../x', source: 'imported' }, sha256: 'a'.repeat(64) }])
+    expect(odd?.error).toBeTruthy()
+  })
+})
