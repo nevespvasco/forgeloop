@@ -51,7 +51,9 @@ function Body({ skill, query, onClose, onChanged }: { skill: SkillRef; query: Sk
     try {
       const summary = trust ? await api.skills.trust(skill, data.sha256, query) : await api.skills.untrust(skill, query)
       onChanged(summary)
-      toast.success(trust ? 'Skill trusted' : 'Trust withdrawn', `${summary.name} · ${summary.sha256.slice(0, 12)}`)
+      const detail = `${summary.name} · ${summary.sha256.slice(0, 12)}`
+      if (trust) toast.successGrouped('skill-trust', (n) => (n === 1 ? 'Skill trusted' : `${n} skills trusted`), detail)
+      else toast.success('Trust withdrawn', detail)
       if (trust) onClose()
       else reload()
     } catch (e) {

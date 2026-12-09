@@ -27,6 +27,24 @@ describe('toasts', () => {
     expect(all[0]?.version).toBe(1)
   })
 
+  it('merges toasts of one group into a counting toast with the latest message', () => {
+    const title = (n: number): string => (n === 1 ? 'Skill trusted' : `${n} skills trusted`)
+    const first = toast.successGrouped('skill-trust', title, 'retro · a')
+    toast.successGrouped('skill-trust', title, 'research · b')
+    const last = toast.successGrouped('skill-trust', title, 'setup · c')
+    const all = useToasts.getState().toasts
+    expect(last).toBe(first)
+    expect(all).toHaveLength(1)
+    expect(all[0]).toMatchObject({ title: '3 skills trusted', message: 'setup · c', count: 3, version: 2 })
+  })
+
+  it('does not merge a group with another kind or group', () => {
+    toast.successGrouped('a', () => 'A', 'x')
+    toast.successGrouped('b', () => 'B', 'x')
+    toast.error('A')
+    expect(useToasts.getState().toasts).toHaveLength(3)
+  })
+
   it('turns one loading toast into the result in place', async () => {
     const value = await toast.promise(Promise.resolve(3), { loading: 'Saving', success: (n) => `Saved ${n}` })
     expect(value).toBe(3)
