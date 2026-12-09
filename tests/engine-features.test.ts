@@ -712,3 +712,32 @@ async function waitUntil(cond: () => boolean, ms = 2000): Promise<void> {
     await new Promise((res) => setTimeout(res, 2))
   }
 }
+
+describe('long command output', () => {
+  const withProject = { context: { projectPath: '/proj', include: [], exclude: [], maxBytes: 60_000, includeTree: true } }
+  it('shows later prompts the failure-focused text and keeps the whole output on the step', async () => {
+    const noisy = [...Array.from({ length: 3000 }, (_, i) => `ok test ${i} passed`), 'FAIL test_payment: expected 100 but received 90', ...Array.from({ length: 3000 }, (_, i) => `ok later ${i} passed`)].join('\n')
+    const provider = scripted(() => 'fixed')
+    const { h } = host(provider, { runCommand: async () => ({ exitCode: 1, output: noisy, timedOut: false }) })
+    const r = run(factory([
+      step({ id: 'test', prompt: '', kind: 'command', command: 'npm test', allowFailure: true }),
+      step({ id: 'fix', prompt: 'Fix: {{steps.test.output}}' })
+    ], { ...withProject, trustCommands: true }))
+    await go(r, h)
+    expect(r.status).toBe('succeeded')
+    const seen = provider.requests[0]?.prompt ?? ''
+    expect(seen).toContain('FAIL test_payment: expected 100 but received 90')
+    expect(seen).toContain('exit code: 1')
+    expect(seen.length).toBeLessThan(26_000)
+    expect(stepRun(r, 'test')?.output.length).toBeGreaterThan(noisy.length) // the step still holds everything, plus the exit line
+    expect(stepRun(r, 'test')?.output).toContain('ok test 0 passed')
+  })
+
+  it('leaves short command output exactly as it was', async () => {
+    const provider = scripted(() => 'x')
+    const { h } = host(provider, { runCommand: async () => ({ exitCode: 0, output: 'all good', timedOut: false }) })
+    const r = run(factory([step({ id: 'test', prompt: '', kind: 'command', command: 'npm test' }), step({ id: 'next', prompt: '{{previous}}' })], { ...withProject, trustCommands: true }))
+    await go(r, h)
+    expect(provider.requests[0]?.prompt).toBe('all good\nexit code: 0')
+  })
+})

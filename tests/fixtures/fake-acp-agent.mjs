@@ -45,6 +45,7 @@ const CONFIG_OPTIONS = [
   { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: 'code', options: [{ value: 'code', name: 'Code' }, { value: 'plan', name: 'Plan' }] }
 ]
 let cancelled = false
+let sessionCost = 0
 let promptId
 const finish = (stopReason, usage) =>
   send({ id: promptId, result: { stopReason, ...(usage ? { usage: { ...usage, totalTokens: usage.inputTokens + usage.outputTokens } } : {}) } })
@@ -78,6 +79,19 @@ async function prompt() {
         log(`answer${n}:${answer.outcome?.optionId ?? answer.outcome?.outcome}`)
         say(`[${n}:${answer.outcome?.optionId ?? answer.outcome?.outcome}]`)
       }
+      return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
+    }
+    case 'ctx':
+    case 'ctx-full': {
+      update({ sessionUpdate: 'usage_update', used: scenario === 'ctx-full' ? 900 : 100, size: 1000 })
+      say('.')
+      return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
+    }
+    case 'cumulative': {
+      // A real agent reports what the whole session has cost so far, and that total keeps growing across prompts.
+      sessionCost += 1
+      update({ sessionUpdate: 'usage_update', used: 1, size: 1000, cost: { amount: sessionCost, currency: 'USD' } })
+      say('.')
       return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
     }
     case 'budget': {
@@ -227,6 +241,7 @@ rl.on('line', (line) => {
     const text = (m.params.prompt ?? []).map((b) => b.text ?? '').join('')
     imageBlocks = (m.params.prompt ?? []).filter((b) => b.type === 'image').length
     log(`prompt:${text.length}`)
+    if (scenario.startsWith('ctx')) log(`text:${JSON.stringify(text)}`)
     void prompt()
     return
   }

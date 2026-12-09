@@ -18,6 +18,11 @@ reliable usage; subscription use has no per-token price at all.
 * A factory `budget` (`maxCostUsd`, `maxTokens`) is checked before and after each step and before each retry; the run
   then fails with "Budget exceeded".
 
+* Cached input (added later): `Usage.inputTokens` is always the whole input; `cacheReadTokens` and `cacheWriteTokens` are
+  optional parts of it. `Price` may carry `cacheReadPerMTok` and `cacheWritePerMTok`. Unset, a cache read is priced like
+  ordinary input (so a total is never too low) and a write at 1.25 × the input price. With no cache tokens the formula is the
+  old one, so runs saved before these fields total the same.
+
 ## Consequences
 
 * No stale built-in price table to maintain or get wrong; the cost of that is a one-time setup step.

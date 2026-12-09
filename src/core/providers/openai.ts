@@ -58,6 +58,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
     if (!response.ok) throw await httpError(response, this.name)
     if (!response.body) throw new AppError(`${this.name} returned an empty response.`, 'network')
 
+    let finish: string | undefined
     for await (const message of parseSse(response.body)) {
       if (message.data.trim() === '[DONE]') break
       let payload: OpenAIChunk
@@ -67,19 +68,39 @@ export class OpenAICompatibleProvider implements ModelProvider {
         continue
       }
       if (payload.error) throw new AppError(`${this.name}: ${payload.error.message ?? 'stream error'}`, 'unknown')
+      const reason = payload.choices?.[0]?.finish_reason
+      if (reason) finish = reason
       const text = payload.choices?.[0]?.delta?.content
       if (text) yield { type: 'text', text }
       if (payload.usage)
         yield {
           type: 'usage',
-          usage: { inputTokens: payload.usage.prompt_tokens ?? 0, outputTokens: payload.usage.completion_tokens ?? 0 }
+          usage: {
+            inputTokens: payload.usage.prompt_tokens ?? 0,
+            outputTokens: payload.usage.completion_tokens ?? 0,
+            // `prompt_tokens` already includes the cached part; OpenAI-style servers that do not report it simply leave this out.
+            ...(cached(payload.usage) > 0 ? { cacheReadTokens: cached(payload.usage) } : {})
+          }
         }
     }
+    if (finish === 'length')
+      throw new AppError(
+        `${this.name}: the answer was cut off at the model's output limit and is incomplete. Split the step into smaller ones or ask for a shorter answer.`,
+        'truncated'
+      )
   }
 }
 
+type OpenAIUsage = { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } | null }
+
+/** Cached tokens, never more than the prompt had: a hostile or broken server cannot make the input negative. */
+const cached = (u: OpenAIUsage): number => {
+  const n = u.prompt_tokens_details?.cached_tokens
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.min(n, u.prompt_tokens ?? 0) : 0
+}
+
 interface OpenAIChunk {
-  choices?: { delta?: { content?: string | null } }[]
-  usage?: { prompt_tokens?: number; completion_tokens?: number } | null
+  choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[]
+  usage?: OpenAIUsage | null
   error?: { message?: string }
 }

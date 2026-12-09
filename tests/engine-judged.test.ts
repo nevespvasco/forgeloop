@@ -55,6 +55,24 @@ describe('judged conditions on a step', () => {
     expect(judgedEvents(events)).toEqual([{ type: 'condition.judged', path: 'fix', question: 'Did the review find a blocking problem?', outcome: 'yes', probability: 0.93 }])
   })
 
+  it('asks the same question about the same text once per run, and every time about a different text or after a failure', async () => {
+    const provider = scripted(() => 'Same answer every time.')
+    const j = answering(0.9)
+    const { h, events } = host(provider, { judge: j.judge })
+    const two = [step({ id: 'a', prompt: 'a' }), step({ id: 'b', prompt: 'b', when: judgedWhen('Q?') }), step({ id: 'c', prompt: 'c', when: judgedWhen('Q?') }), step({ id: 'd', prompt: 'd', when: judgedWhen('Other?') })]
+    const r = createRun(factory(two), 'task')
+    await go(r, h)
+    // b and c ask the identical question about the identical previous text: one request. d asks something else.
+    expect(j.asked.map((x) => x.question)).toEqual(['Q?', 'Other?'])
+    expect(judgedEvents(events).map((e) => e.path)).toEqual(['b', 'c', 'd']) // the audit trail still shows every judgement
+
+    const flaky = answering((_q, _t, n) => (n === 1 ? new AppError('down', 'network') : 0.9))
+    const second = host(scripted(() => 'x'), { judge: flaky.judge })
+    const r2 = createRun(factory([step({ id: 'a', prompt: 'a' }), step({ id: 'b', prompt: 'b', when: judgedWhen('Q?') }), step({ id: 'c', prompt: 'c', when: judgedWhen('Q?') })]), 'task')
+    await go(r2, second.h)
+    expect(flaky.asked).toHaveLength(2) // a failure is not remembered
+  })
+
   it('skips the step, without failing the run, when the AI says no', async () => {
     const provider = scripted(() => 'Looks fine.')
     const { h, events } = host(provider, { judge: answering(0.05).judge })
@@ -192,12 +210,13 @@ describe('judged stop of a loop', () => {
   it('stops after the pass where the AI says yes', async () => {
     const j = answering((_q, _t, n) => (n >= 2 ? 0.95 : 0.1))
     const r = createRun(factory([loop({ question: 'Is it done?' })]), 'task')
-    const { h, events } = host(scripted(() => 'pass output'), { judge: j.judge })
+    // Each pass writes something new, as a real loop does: the same question about the same text is answered once (see above).
+    const { h, events } = host(scripted((_q, call) => `pass output ${call}`), { judge: j.judge })
     await go(r, h)
     expect(r.status).toBe('succeeded')
     expect(stepRun(r, 'fixloop')?.loopEnd).toEqual({ reason: 'judged', iterations: 2, stopQuestion: 'Is it done?' })
     expect(stepRun(r, 'fixloop#3/work')).toBeUndefined()
-    expect(j.asked).toEqual([{ question: 'Is it done?', text: 'pass output' }, { question: 'Is it done?', text: 'pass output' }])
+    expect(j.asked).toEqual([{ question: 'Is it done?', text: 'pass output 1' }, { question: 'Is it done?', text: 'pass output 2' }])
     expect(judgedEvents(events).map((e) => e.outcome)).toEqual(['no', 'yes'])
   })
 

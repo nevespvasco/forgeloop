@@ -79,6 +79,83 @@ describe('AnthropicProvider', () => {
     expect(seen?.body).toMatchObject({ model: 'claude-x', system: 'be brief', stream: true, messages: [{ role: 'user', content: 'question' }] })
   })
 
+  it('adds cache reads and writes to the input and reports them separately', async () => {
+    const base = await serve((_q, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(sse([
+        { type: 'message_start', message: { usage: { input_tokens: 20, cache_creation_input_tokens: 300, cache_read_input_tokens: 4000 } } },
+        { type: 'content_block_delta', delta: { type: 'text_delta', text: 'ok' } },
+        { type: 'message_delta', usage: { output_tokens: 3 } }
+      ]))
+    })
+    const provider = new AnthropicProvider(config({ kind: 'anthropic-api', baseUrl: base, defaultModel: 'claude-x' }), 'sk-test')
+    const { usage } = await collect(provider)
+    expect(usage[0]).toEqual({ type: 'usage', usage: { inputTokens: 4320, cacheReadTokens: 4000, cacheWriteTokens: 300 } })
+  })
+
+  it('fails a reply that hit the output limit instead of passing it on as finished', async () => {
+    const base = await serve((_q, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(sse([
+        { type: 'message_start', message: { usage: { input_tokens: 5 } } },
+        { type: 'content_block_delta', delta: { type: 'text_delta', text: 'half a fi' } },
+        { type: 'message_delta', delta: { stop_reason: 'max_tokens' }, usage: { output_tokens: 8192 } }
+      ]))
+    })
+    const provider = new AnthropicProvider(config({ kind: 'anthropic-api', baseUrl: base }), 'k')
+    await expect(collect(provider)).rejects.toMatchObject({ code: 'truncated', retryable: false })
+  })
+
+  it('uses the step\'s output limit, and names it when the answer is cut off', async () => {
+    let seen: any
+    const base = await serve((_q, res, body) => {
+      seen = JSON.parse(body)
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(sse([{ type: 'message_delta', delta: { stop_reason: 'max_tokens' }, usage: { output_tokens: 16384 } }]))
+    })
+    const provider = new AnthropicProvider(config({ kind: 'anthropic-api', baseUrl: base }), 'k')
+    await expect(
+      (async () => {
+        for await (const _ of provider.generate({ prompt: 'x', maxOutputTokens: 16384, signal: new AbortController().signal })) void _
+      })()
+    ).rejects.toThrow(/16384 tokens/)
+    expect(seen.max_tokens).toBe(16384)
+  })
+
+  it('splits the prompt at the cache hint with one breakpoint, and changes nothing without a hint', async () => {
+    const bodies: any[] = []
+    const base = await serve((_q, res, body) => {
+      bodies.push(JSON.parse(body))
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(sse([{ type: 'content_block_delta', delta: { type: 'text_delta', text: 'ok' } }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } }]))
+    })
+    const provider = new AnthropicProvider(config({ kind: 'anthropic-api', baseUrl: base }), 'k')
+    const call = async (extra: object) => {
+      for await (const _ of provider.generate({ prompt: 'STABLE-then-changing', system: 'sys', signal: new AbortController().signal, ...extra })) void _
+    }
+    await call({})
+    await call({ cache: { promptChars: 6 } })
+    await call({ cache: { promptChars: 'STABLE-then-changing'.length } })
+    await call({ cache: { system: true } })
+    expect(bodies[0].system).toBe('sys')
+    expect(bodies[0].messages).toEqual([{ role: 'user', content: 'STABLE-then-changing' }])
+    expect(bodies[1].system).toBe('sys')
+    expect(bodies[1].messages[0].content).toEqual([{ type: 'text', text: 'STABLE', cache_control: { type: 'ephemeral' } }, { type: 'text', text: '-then-changing' }])
+    expect(bodies[1].messages[0].content.map((b: { text: string }) => b.text).join('')).toBe('STABLE-then-changing')
+    // No empty text block: the API refuses those.
+    expect(bodies[2].messages[0].content).toEqual([{ type: 'text', text: 'STABLE-then-changing', cache_control: { type: 'ephemeral' } }])
+    expect(bodies[3].system).toEqual([{ type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } }])
+    expect(bodies[3].messages).toEqual([{ role: 'user', content: 'STABLE-then-changing' }])
+  })
+
+  it('accepts end_turn and tool_use stops as finished', async () => {
+    const base = await serve((_q, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(sse([{ type: 'content_block_delta', delta: { type: 'text_delta', text: 'ok' } }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } }]))
+    })
+    expect((await collect(new AnthropicProvider(config({ kind: 'anthropic-api', baseUrl: base }), 'k'))).text).toBe('ok')
+  })
+
   it('explains missing keys and auth failures', async () => {
     await expect(collect(new AnthropicProvider(config({ kind: 'anthropic-api' }), undefined))).rejects.toThrow(/no API key/)
     const base = await serve((_q, res) => (res.writeHead(401), res.end(JSON.stringify({ error: { message: 'invalid x-api-key' } }))))
@@ -126,6 +203,29 @@ describe('OpenAICompatibleProvider', () => {
     expect(text).toBe('ab')
     expect(usage).toEqual([{ type: 'usage', usage: { inputTokens: 4, outputTokens: 2 } }])
     expect(auth).toBeUndefined()
+  })
+
+  it('reads cached prompt tokens and never trusts a count above the prompt', async () => {
+    const reply = (usage: object) => async (_q: IncomingMessage, res: ServerResponse) => {
+      res.writeHead(200)
+      res.end(`data: ${JSON.stringify({ choices: [], usage })}\n\ndata: [DONE]\n\n`)
+    }
+    const a = await serve(reply({ prompt_tokens: 2000, completion_tokens: 5, prompt_tokens_details: { cached_tokens: 1500 } }))
+    expect((await collect(new OpenAICompatibleProvider(config({ baseUrl: a, requiresKey: false }), undefined))).usage).toEqual([
+      { type: 'usage', usage: { inputTokens: 2000, outputTokens: 5, cacheReadTokens: 1500 } }
+    ])
+    const b = await serve(reply({ prompt_tokens: 10, completion_tokens: 1, prompt_tokens_details: { cached_tokens: 99999 } }))
+    expect((await collect(new OpenAICompatibleProvider(config({ baseUrl: b, requiresKey: false }), undefined))).usage).toEqual([
+      { type: 'usage', usage: { inputTokens: 10, outputTokens: 1, cacheReadTokens: 10 } }
+    ])
+  })
+
+  it('fails a reply cut off by finish_reason length', async () => {
+    const base = await serve((_q, res) => {
+      res.writeHead(200)
+      res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'half' }, finish_reason: 'length' }] })}\n\ndata: [DONE]\n\n`)
+    })
+    await expect(collect(new OpenAICompatibleProvider(config({ baseUrl: base, requiresKey: false }), undefined))).rejects.toMatchObject({ code: 'truncated' })
   })
 
   it('sends the bearer token and requires a key when configured', async () => {
