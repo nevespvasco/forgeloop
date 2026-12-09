@@ -40,7 +40,6 @@ interface Turn {
   permissionChain: Promise<unknown>
   produced: number
   thought: string
-  lastCost: number
   costReported: boolean
   toolState: Map<string, AgentToolCall>
   toolTerminals: Map<string, string[]>
@@ -68,6 +67,8 @@ class AgentProcess {
   readonly applied = new Map<string, string>()
   canClose = false
   takesImages = false
+  /** The session's running cost as the agent last reported it (USD). */
+  private lastCost = 0
   stderr = ''
   spawnError: Error | undefined
   private ctx!: Ctx
@@ -292,8 +293,9 @@ class AgentProcess {
       turn.queue.push({ type: 'context', used: update.used, size: update.size })
     } else if (update.currency === 'USD') {
       // The agent reports what the whole session has cost; the engine wants what is new.
-      const delta = update.amount >= turn.lastCost ? update.amount - turn.lastCost : update.amount
-      turn.lastCost = update.amount
+      // The running total lives on the session, not the turn: a pooled session answers several steps and its total never resets.
+      const delta = update.amount >= this.lastCost ? update.amount - this.lastCost : update.amount
+      this.lastCost = update.amount
       turn.costReported = true
       turn.queue.push({ type: 'usage', usage: { inputTokens: 0, outputTokens: 0, costUsd: delta } })
     }
@@ -331,7 +333,7 @@ class AgentProcess {
   /** One prompt on this session. Yields what the agent sends; the process stays open for the next one. */
   async *run(request: GenerateRequest, prompt: string): AsyncGenerator<Chunk> {
     const turn: Turn = {
-      request, queue: new ChunkQueue<Chunk>(), cancelling: false, permissionChain: Promise.resolve(), produced: 0, thought: '', lastCost: 0,
+      request, queue: new ChunkQueue<Chunk>(), cancelling: false, permissionChain: Promise.resolve(), produced: 0, thought: '',
       costReported: false, toolState: new Map(), toolTerminals: new Map(), emitted: new Set(), lastSent: new Map()
     }
     this.turn = turn

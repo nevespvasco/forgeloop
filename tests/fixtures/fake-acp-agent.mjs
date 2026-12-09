@@ -45,6 +45,7 @@ const CONFIG_OPTIONS = [
   { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: 'code', options: [{ value: 'code', name: 'Code' }, { value: 'plan', name: 'Plan' }] }
 ]
 let cancelled = false
+let sessionCost = 0
 let promptId
 const finish = (stopReason, usage) =>
   send({ id: promptId, result: { stopReason, ...(usage ? { usage: { ...usage, totalTokens: usage.inputTokens + usage.outputTokens } } : {}) } })
@@ -78,6 +79,13 @@ async function prompt() {
         log(`answer${n}:${answer.outcome?.optionId ?? answer.outcome?.outcome}`)
         say(`[${n}:${answer.outcome?.optionId ?? answer.outcome?.outcome}]`)
       }
+      return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
+    }
+    case 'cumulative': {
+      // A real agent reports what the whole session has cost so far, and that total keeps growing across prompts.
+      sessionCost += 1
+      update({ sessionUpdate: 'usage_update', used: 1, size: 1000, cost: { amount: sessionCost, currency: 'USD' } })
+      say('.')
       return finish('end_turn', { inputTokens: 1, outputTokens: 1 })
     }
     case 'budget': {

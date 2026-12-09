@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ProviderConfigSchema } from '../src/shared/domain'
-import { AcpProvider } from '../src/core/providers/acp/provider'
+import { AcpProvider, closeAgentSessions } from '../src/core/providers/acp/provider'
 import { parsePermission, parseUpdate, pickOption } from '../src/core/providers/acp/schemas'
 import type { Chunk, PermissionAnswer, PermissionAsk } from '../src/core/providers/types'
 import { tempDir } from './helpers'
@@ -132,6 +132,22 @@ describe('AcpProvider against a fake agent (ADR-0053)', () => {
     const { provider } = await setup('always')
     const { text } = await drain(provider, { onPermission: async () => ({ allow: true }) })
     expect(text).toBe('[1:ao][2:ao]')
+  })
+
+  it('counts a pooled session’s cost once per step, not again for the earlier steps', async () => {
+    const { provider } = await setup('cumulative')
+    const key = `cost-test:${Math.random()}`
+    const costs: number[] = []
+    try {
+      for (let i = 0; i < 3; i++) {
+        for await (const c of provider.generate({ prompt: 'step', signal: new AbortController().signal, session: { key } }))
+          if (c.type === 'usage' && c.usage.costUsd) costs.push(c.usage.costUsd)
+      }
+    } finally {
+      await closeAgentSessions(key)
+    }
+    // The agent's totals were 1, 2, 3: each step is charged its own $1.
+    expect(costs).toEqual([1, 1, 1])
   })
 
   it('reports cost as increments of the agent’s running total, in USD', async () => {

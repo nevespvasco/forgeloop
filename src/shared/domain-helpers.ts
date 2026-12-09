@@ -90,9 +90,24 @@ export const WORKFLOW_FORMAT = 'forgeloop.workflow'
 
 export const TEMPLATE_CATEGORIES = ['build', 'fix', 'quality', 'docs'] as const
 
-export function costOf(usage: Pick<Usage, 'inputTokens' | 'outputTokens'>, price: Price | undefined): number | undefined {
+/** What a cache write costs when the price table does not say: Anthropic's and OpenAI's default write rate. */
+const CACHE_WRITE_FACTOR = 1.25
+
+/**
+ * Cost of one call. `inputTokens` is the whole input; cached parts are priced at their own rate and the rest at the input
+ * rate. With no cache tokens this is exactly `input × in + output × out`, so runs saved before the cache fields still total the same.
+ */
+export function costOf(
+  usage: Pick<Usage, 'inputTokens' | 'outputTokens'> & Partial<Pick<Usage, 'cacheReadTokens' | 'cacheWriteTokens'>>,
+  price: Price | undefined
+): number | undefined {
   if (!price) return undefined
-  return (usage.inputTokens * price.inputPerMTok + usage.outputTokens * price.outputPerMTok) / 1_000_000
+  const read = Math.min(usage.cacheReadTokens ?? 0, usage.inputTokens)
+  const write = Math.min(usage.cacheWriteTokens ?? 0, usage.inputTokens - read)
+  const plain = usage.inputTokens - read - write
+  const readRate = price.cacheReadPerMTok ?? price.inputPerMTok
+  const writeRate = price.cacheWritePerMTok ?? price.inputPerMTok * CACHE_WRITE_FACTOR
+  return (plain * price.inputPerMTok + read * readRate + write * writeRate + usage.outputTokens * price.outputPerMTok) / 1_000_000
 }
 
 /** Price for a model: exact match first, then the provider's `*` fallback. */
