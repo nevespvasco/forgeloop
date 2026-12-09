@@ -53,16 +53,20 @@ export function commandOutputForPrompt(output: string, max: number = PROMPT_OUTP
   // Failure-looking lines in the middle, each with its context, one per distinct text.
   const seen = new Set<string>()
   const ranges: Array<[number, number]> = []
-  for (let i = headEnd; i < tailStart; i++) {
-    if (!looksLikeFailure(lines[i] as string)) continue
-    const key = (lines[i] as string).trim().replace(/\d+/g, '#').slice(0, 160)
-    if (seen.has(key)) continue
+  let i = headEnd
+  while (i < tailStart) {
+    const line = lines[i] as string
+    const key = line.trim().replace(/\d+/g, '#').slice(0, 160)
+    if (!looksLikeFailure(line) || seen.has(key)) {
+      i++
+      continue
+    }
     seen.add(key)
     const range: [number, number] = [Math.max(headEnd, i - CONTEXT_BEFORE), Math.min(tailStart, i + 1 + CONTEXT_AFTER)]
     const last = ranges[ranges.length - 1]
     if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1])
     else ranges.push(range)
-    i = range[1] - 1
+    i = range[1] // the context lines are kept already, so the next candidate starts after them
   }
   for (const [from, to] of ranges) {
     const cost = size(from, to)
