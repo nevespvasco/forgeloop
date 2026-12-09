@@ -54,7 +54,7 @@ export function WebFields({ config, projectPath, onChange }: { config: WebRunCon
       </Field>
       {projectPath ? (
         <div className="picker-row">
-          <Button size="sm" variant="ghost" icon="sparkles" onClick={() => void suggest()} disabled={suggesting === 'busy'}>Fill in from the project</Button>
+          <Button size="sm" variant="ghost" icon="sparkles" onClick={() => void suggest()} loading={suggesting === 'busy'}>Fill in from the project</Button>
           {suggesting === 'none' ? <span className="field__hint" role="status">No dev script found in package.json.</span> : null}
           {suggesting === 'error' ? <span className="field__hint" role="alert">Could not read the project.</span> : null}
         </div>

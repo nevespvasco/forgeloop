@@ -16,17 +16,27 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = 'secondary', size = 'md', icon, loading, shortcut, children, className, disabled, type = 'button', ...rest },
+  { variant = 'secondary', size = 'md', icon, loading, shortcut, children, className, disabled, type = 'button', onClick, ...rest },
   ref
 ) {
+  // A busy button keeps focus (it is not `disabled`, which would drop focus to the body mid-action); it ignores
+  // clicks, including the implicit click of a form submitted with Enter, until the work settles.
   return (
     <button
       ref={ref}
       type={type}
-      className={`btn btn--${variant} btn--${size}${className ? ` ${className}` : ''}`}
-      disabled={disabled || loading}
+      className={`btn btn--${variant} btn--${size}${loading ? ' btn--busy' : ''}${className ? ` ${className}` : ''}`}
+      disabled={disabled}
       aria-busy={loading || undefined}
+      aria-disabled={loading || undefined}
       aria-keyshortcuts={shortcut ? shortcut.replace('mod', 'Control') : undefined}
+      onClick={(event) => {
+        if (loading) {
+          event.preventDefault()
+          return
+        }
+        onClick?.(event)
+      }}
       {...rest}
     >
       {loading ? <Spinner /> : icon ? <Icon name={icon} /> : null}

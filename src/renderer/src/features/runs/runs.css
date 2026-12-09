@@ -329,7 +329,7 @@
   width: 0.5rem;
   height: 1rem;
   vertical-align: text-bottom;
-  background: var(--accent);
+  background: var(--text-muted);
   animation: blink 1s steps(2) infinite;
 }
 @keyframes blink {
@@ -1435,3 +1435,180 @@ button.device-run__shot--zoom {
 .plan__item { display: flex; align-items: flex-start; gap: var(--space-2); font-size: var(--text-sm); color: var(--text); }
 .plan__item--completed { color: var(--text-muted); }
 .plan__item--in_progress { color: var(--info); }
+
+/* A gate arrives once: it rises into place and its edge pulses twice, then stays still. */
+.approval {
+  animation: approval-in var(--dur-base) var(--ease-out) both;
+}
+@keyframes approval-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--lift-y));
+  }
+}
+.timeline__item--awaiting-approval > .timeline__card {
+  animation: attn-pulse 1.2s var(--ease) 2;
+}
+@keyframes attn-pulse {
+  50% {
+    box-shadow: 0 0 0 6px var(--accent-soft);
+  }
+}
+
+/* ---------- Timeline (waterfall) ---------- */
+.waterfall__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+}
+.waterfall__rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.waterfall__row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 14rem) 1fr 4.5rem;
+  align-items: center;
+  gap: var(--space-3);
+  padding-left: calc(var(--depth, 0) * var(--space-3));
+}
+.waterfall__label {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.waterfall__label:hover {
+  text-decoration: underline;
+}
+.waterfall__track {
+  position: relative;
+  height: 0.75rem;
+  background: var(--bg-hover);
+  border-radius: var(--radius-sm);
+}
+.waterfall__bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--text-faint);
+  transform-origin: left center;
+  animation: bar-grow var(--dur-slow) var(--ease-out) both;
+}
+.waterfall__bar--succeeded {
+  background: var(--success);
+}
+.waterfall__bar--running {
+  background: var(--info);
+}
+.waterfall__bar--failed,
+.waterfall__bar--cancelled {
+  background: var(--error);
+}
+.waterfall__bar--awaiting-approval {
+  background: var(--warning);
+}
+@keyframes bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+.waterfall__detail {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  font-size: var(--text-sm);
+}
+.waterfall__axis {
+  position: relative;
+  height: 1rem;
+  margin: 0 4.5rem 0 calc(min(14rem, 100%) + var(--space-3));
+  color: var(--text-faint);
+  font-size: var(--text-2xs);
+}
+.waterfall__axis span {
+  position: absolute;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.waterfall__axis span:first-child {
+  transform: none;
+}
+.waterfall__axis span:last-child {
+  transform: translateX(-100%);
+}
+
+/* ---------- Context map ---------- */
+.ctxmap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.ctxmap__bar {
+  display: flex;
+  height: 0.5rem;
+  overflow: hidden;
+  background: var(--bg-hover);
+  border-radius: var(--radius-sm);
+}
+.ctxmap__seg,
+.ctxmap__key {
+  --tone: color-mix(in srgb, var(--text) 85%, transparent);
+  background: var(--tone);
+}
+.ctxmap__seg {
+  min-width: 2px;
+  border-right: 1px solid var(--bg-elevated);
+}
+.ctxmap__seg[data-rank='1'],
+.ctxmap__key[data-rank='1'] {
+  --tone: color-mix(in srgb, var(--text) 62%, transparent);
+}
+.ctxmap__seg[data-rank='2'],
+.ctxmap__key[data-rank='2'] {
+  --tone: color-mix(in srgb, var(--text) 45%, transparent);
+}
+.ctxmap__seg[data-rank='3'],
+.ctxmap__key[data-rank='3'] {
+  --tone: color-mix(in srgb, var(--text) 32%, transparent);
+}
+.ctxmap__seg[data-rank='4'],
+.ctxmap__key[data-rank='4'] {
+  --tone: color-mix(in srgb, var(--text) 22%, transparent);
+}
+.ctxmap__seg[data-rank='5'],
+.ctxmap__key[data-rank='5'] {
+  --tone: color-mix(in srgb, var(--text) 14%, transparent);
+}
+.ctxmap__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+.ctxmap__legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.ctxmap__key {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 2px;
+}
+.ctxmap__total {
+  margin: 0;
+  font-size: var(--text-sm);
+}

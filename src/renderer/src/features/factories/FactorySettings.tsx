@@ -25,8 +25,13 @@ const LEVEL_NAMES: Record<CommandAccessLevel, string> = { edits: 'Edits only', a
 
 /** Run limits and command trust for one factory. */
 export function FactorySettings({ draft }: { draft: FactoryDraft }) {
-  const { factory, update } = draft
-  if (!factory) return null
+  // The body calls hooks; returning before them while the draft loads would change their order between renders.
+  return draft.factory ? <FactorySettingsBody draft={draft} factory={draft.factory} /> : null
+}
+
+function FactorySettingsBody({ draft, factory }: { draft: FactoryDraft; factory: NonNullable<FactoryDraft['factory']> }) {
+  const appForEachOn = useCatalog((s) => s.settings.data?.forEach?.enabled === true)
+  const { update } = draft
   const commands = countCommandSteps(factory.steps) + countDeviceSteps(factory.steps)
   const budget = factory.budget
   const projectPath = factory.context.projectPath
@@ -141,6 +146,19 @@ export function FactorySettings({ draft }: { draft: FactoryDraft }) {
               )}
             </Field>
           </div>
+        </div>
+
+        <div className="factory-settings__block">
+          <h3 className="factory-settings__title">For each item</h3>
+          <Field label="Steps that run once per item" hint="Each copy costs like a run of its own, and you are asked before the copies start unless this factory’s autonomy allows it. Importing always goes back to the app default.">
+            {(id) => (
+              <Select id={id} value={factory.forEach ?? 'inherit'} onChange={(e) => update((f) => ({ ...f, forEach: e.target.value as 'inherit' | 'on' | 'off' }))}>
+                <option value="inherit">Use the app default ({appForEachOn ? 'on' : 'off'})</option>
+                <option value="on">On for this factory</option>
+                <option value="off">Off for this factory</option>
+              </Select>
+            )}
+          </Field>
         </div>
 
         <div className="factory-settings__block">

@@ -35,7 +35,7 @@ export function conditionProblem(step: Step, rootSteps: readonly Step[]): string
 export function useStepIssues(step: Step, rootSteps: readonly Step[], projectPath: string | undefined): StepIssues {
   const ctx = useMemo(() => lintContextFor(rootSteps, step.id), [rootSteps, step.id])
   const isModelPr = step.kind === 'pull-request' && step.pullRequest?.writer === 'model'
-  const templated = step.kind !== 'loop' && step.kind !== 'parallel' && step.kind !== 'command' && step.kind !== 'device' && (step.kind !== 'pull-request' || isModelPr)
+  const templated = step.kind !== 'loop' && step.kind !== 'parallel' && step.kind !== 'for-each' && step.kind !== 'command' && step.kind !== 'device' && (step.kind !== 'pull-request' || isModelPr)
   const prTemplates = step.kind === 'pull-request' && !isModelPr
   const prompt = useMemo(() => (templated ? lintTemplate(step.prompt, ctx) : []), [templated, step.prompt, ctx])
   const system = useMemo(() => (templated && step.system ? lintTemplate(step.system, { ...ctx, field: 'system' }) : []), [templated, step.system, ctx])

@@ -13,7 +13,7 @@ const KEY_LABELS: Record<string, string> = {
 
 /** Splits `mod+shift+k` into display parts, e.g. `['⌘', '⇧', 'K']` or `['Ctrl', 'Shift', 'K']`. */
 export function shortcutParts(shortcut: string): string[] {
-  return shortcut.split('+').map((part) => {
+  return shortcut.split(/[+ ]/).map((part) => {
     const key = part.toLowerCase()
     if (key === 'mod') return isMac ? '⌘' : 'Ctrl'
     if (key === 'alt') return isMac ? '⌥' : 'Alt'

@@ -7,7 +7,8 @@ import type { FactoryDraft } from '@/features/factories/useFactoryDraft'
 import type { SpendForecast } from '@shared/spend'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
-import { EmptyState } from '@/components/EmptyState'
+import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { SkeletonBlock } from '@/components/Skeleton'
 import { Icon } from '@/components/Icon'
 import { SpendMeters } from '@/components/SpendMeters'
 import { describeEstimate, forecastNotice, limitMeterRows } from '@/lib/spend'
@@ -24,14 +25,15 @@ import { describeMissingFolder, folderBlocksRun, missingFolderUses } from '@/lib
 import { RunConsole } from './RunConsole'
 
 /** The run shown when the URL names none: the newest active run, else the newest run. */
-function useDefaultRunId(factoryId: string): string | undefined {
+function useDefaultRunId(factoryId: string): { runId: string | undefined; loading: boolean; error: string | undefined; reload(): void } {
   const live = useLiveSummaries()
   const finished = useRuns((s) => s.finishedTick)
-  const { data } = useAsync(() => api.runs.list({ factoryId, limit: 1 }), [factoryId, finished])
+  const { data, loading, error, reload } = useAsync(() => api.runs.list({ factoryId, limit: 1 }), [factoryId, finished])
   const mine = Object.values(live)
     .filter((r) => r.factoryId === factoryId)
     .sort((a, b) => b.startedAt - a.startedAt)
-  return mine.find((r) => isActiveStatus(r.status))?.id ?? mine[0]?.id ?? data?.[0]?.id
+  // Only the first answer counts as loading: a refresh after a run finishes keeps showing what is there.
+  return { runId: mine.find((r) => isActiveStatus(r.status))?.id ?? mine[0]?.id ?? data?.[0]?.id, loading: loading && data === undefined, error, reload }
 }
 
 interface Props {
@@ -110,7 +112,8 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
   const clearRunRequest = useUi((s) => s.clearRunRequest)
   const [starting, setStarting] = useState(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const defaultRunId = useDefaultRunId(factory.id)
+  const defaultRun = useDefaultRunId(factory.id)
+  const defaultRunId = defaultRun.runId
   const shownRunId = runId ?? defaultRunId
 
   const finished = useRuns((s) => s.finishedTick)
@@ -126,7 +129,20 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
   const levels = useMemo(() => modelLevels(settings?.modelLevels), [settings])
   const notReady = problems.notReady.filter((p) => !blockers.some((b) => b.providerId === p.id))
 
+  // One start at a time: a second click or Ctrl+Enter while the folder question or the forecast is pending must not
+  // start a second run. A ref, because both can arrive before React re-renders with `starting`.
+  const startingRef = useRef(false)
   const start = async (): Promise<void> => {
+    if (startingRef.current) return
+    startingRef.current = true
+    try {
+      await startOnce()
+    } finally {
+      startingRef.current = false
+      setStarting(false)
+    }
+  }
+  const startOnce = async (): Promise<void> => {
     if ((factory.task ?? '').trim() === '') {
       inputRef.current?.focus()
       toast.info('Write a task first', 'Describe what this run should do.')
@@ -148,6 +164,7 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
     }
     // Fresh numbers: another factory may have run since the notice was drawn. A failure here never blocks the run;
     // the start guard in core still refuses a limit that is used up.
+    setStarting(true)
     const latest = await api.spend.forecast({ factoryId: factory.id }).catch(() => undefined)
     const notice = latest ? forecastNotice(latest) : undefined
     if (latest) forecast.setData(latest)
@@ -159,7 +176,6 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
       })
       if (!ok) return
     }
-    setStarting(true)
     try {
       const { runId: id } = await api.runs.start({
         factoryId: factory.id,
@@ -168,8 +184,6 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
       navigate({ page: 'factory', id: factory.id, tab: 'task', runId: id })
     } catch (error) {
       toast.error('Could not start the run', errorMessage(error))
-    } finally {
-      setStarting(false)
     }
   }
 
@@ -269,6 +283,10 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
 
         {shownRunId ? (
           <RunConsole key={shownRunId} runId={shownRunId} origin="factory" />
+        ) : defaultRun.error ? (
+          <ErrorState compact title="Could not load the latest run" message={defaultRun.error} onRetry={defaultRun.reload} />
+        ) : defaultRun.loading ? (
+          <SkeletonBlock rows={4} label="Loading the latest run" />
         ) : (
           <EmptyState icon="play" title="No runs yet" description="Write a task above and press Run. Output streams in here, step by step." />
         )}

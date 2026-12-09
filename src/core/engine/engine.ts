@@ -39,6 +39,7 @@ import type { ApprovalDecision } from '@shared/api'
 import { appPlatformsOf, appRunOf, describeAppRun, describeTarget, isBuiltInTier } from '@shared/domain-helpers'
 import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, ConditionError, evaluateTextCondition, formatProbability, judgeOutcome, judgedConditionProblem } from '@shared/condition-helpers'
 import { runLimitExceeded, type QuotaWindow } from '@shared/spend'
+import { promptBreakdown } from '@shared/prompt-breakdown'
 import { renderTemplate } from '@shared/template'
 import { MAX_QUESTION_ROUNDS, QUESTIONS_RULE, formatAnswers, parseQuestions, recommendedAnswers, resolveAnswers, stripQuestions, type AnsweredQuestion, type StepQuestion } from '@shared/questions'
 import { splitTitleAndBody } from '@shared/workspace-helpers'
@@ -53,6 +54,7 @@ import type { GenerateRequest, ModelProvider, PermissionAnswer, PermissionAsk } 
 import { CONTEXT_WARNING } from '../providers/acp/limits'
 import { buildSkillSection } from '../skills/render'
 import { detectPreset, supervisedPolicy } from '@shared/autonomy-helpers'
+import { effectiveLimits, forEachGateText, joinItemOutputs, parseItemList } from '@shared/for-each'
 import { resolveRunAccess } from './run-access'
 import { allowKey, decide, describeRequest, type PolicyRequest } from '../policy/decide'
 import { toolKindOf } from '../policy/tool-kind'
@@ -283,6 +285,10 @@ interface Ctx {
   group?: { siblingStopped: boolean }
   /** Inside a loop pass past the loop's `escalateAfter`: model steps resolve as `strong` (ADR-0037). */
   escalate?: boolean
+  /** Inside one copy of a for-each step (ADR-0072): the item, as plain text for `{{each}}`. */
+  each?: { text: string; index: number; total: number }
+  /** Inside one copy of a for-each step: the outputs of this copy's steps, read before the run's, so copies never see each other's. */
+  scope?: Map<string, string>
 }
 
 /**
@@ -293,6 +299,8 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   const { run, host } = options
   const factory = run.factory
   const outputs = new Map<string, string>()
+  /** What a step in this context reads as `steps.<id>.output`: a for-each copy's own outputs over the run's. */
+  const outputsOf = (ctx: Ctx): ReadonlyMap<string, string> => (ctx.scope ? new Map([...outputs, ...ctx.scope]) : outputs)
   let pendingGates = 0
   // The policy the run froze at its start. Absent means `supervised`: the original behaviour, untouched (ADR-0052).
   const policy = run.autonomy
@@ -586,7 +594,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   /** A step's judged `when`. Yes runs the step, no skips it, doubt asks a person; with nobody there the step is skipped. */
   const evaluateJudged = async (step: Step, when: Condition, path: string, iteration: number | undefined, previous: string, ctx: Ctx): Promise<{ pass: boolean; reason?: string }> => {
     const source = when.source || 'previous'
-    const text = source === 'previous' ? previous : outputs.get(source)
+    const text = source === 'previous' ? previous : outputsOf(ctx).get(source)
     if (text === undefined) return { pass: false, reason: `Condition not met: step "${source}" has no output.` }
     const { question, yesAbove, noBelow } = judgedLimits(when)
     const j = await judge(path, question, text, { yesAbove, noBelow }, ctx)
@@ -616,7 +624,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     if (!step.when) return false
     let verdict: { pass: boolean; reason?: string }
     try {
-      verdict = step.when.op === 'judged' ? await evaluateJudged(step, step.when, path, iteration, previous, ctx) : evaluateCondition(step.when, previous, outputs)
+      verdict = step.when.op === 'judged' ? await evaluateJudged(step, step.when, path, iteration, previous, ctx) : evaluateCondition(step.when, previous, outputsOf(ctx))
     } catch (error) {
       if (error instanceof Stop && error.status === 'cancelled') throw error
       const message = errorMessage(error)
@@ -714,11 +722,16 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           previous,
           iteration: String(iteration ?? 1),
           feedback: review?.feedback ?? '',
-          rejected: review?.rejected ?? ''
+          rejected: review?.rejected ?? '',
+          // The item of a for-each copy: model output from an earlier step, used as a value only (rendering is single-pass).
+          each: ctx.each?.text ?? '',
+          'each.index': ctx.each ? String(ctx.each.index) : '',
+          'each.total': ctx.each ? String(ctx.each.total) : ''
         }
-        for (const [id, text] of outputs) vars[`steps.${id}.output`] = text
+        for (const [id, text] of outputsOf(ctx)) vars[`steps.${id}.output`] = text
         const template = review && !mentionsFeedback ? step.prompt + FEEDBACK_SUFFIX : step.prompt
         stepRun.prompt = renderTemplate(template, vars).text
+        stepRun.promptParts = promptBreakdown(template, vars, step.system)
         // How much of the prompt is the same for the whole run: where a cache breakpoint may go.
         const sp = stablePrefix(step.prompt)
         const head = sp.hasBlock ? renderTemplate(sp.template, vars).text : ''
@@ -745,6 +758,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       const asking = step.askQuestions === true && usesModel && leaf !== 'pull-request'
       const withSkills = (rendered: string): string => {
         const section = [buildSkillSection(skills), asking ? QUESTIONS_RULE : ''].filter(Boolean).join('\n\n')
+        if (section && stepRun.promptParts) stepRun.promptParts = [...stepRun.promptParts.filter((p) => p.source !== 'skills'), { source: 'skills', tokens: estimateTokens(section) }]
         return section ? (rendered ? `${rendered}\n\n${section}` : section) : rendered
       }
 
@@ -841,7 +855,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       stepRun.finishedAt = Date.now()
       // A command's whole output stays on the step; what later prompts and conditions read is the failure-focused version.
       promptText = leaf === 'command' ? commandOutputForPrompt(stepRun.output) : stepRun.output
-      outputs.set(step.id, promptText)
+      ;(ctx.scope ?? outputs).set(step.id, promptText)
       if (step.remember && stepRun.output.trim()) {
         const entryId = await host.remember(factory, stepRun, stepRun.output)
         await emit({ type: 'memory.saved', entryId, path })
@@ -1636,6 +1650,155 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   }
 
   /**
+   * For each item (ADR-0072). Reads a list from an earlier output and runs the body once per item, `concurrency` copies at
+   * a time. Copies use the loop's `path#i/` prefix, so the UI groups them like passes. Each copy has its own outputs scope,
+   * and the item reaches prompts only as `{{each}}`, a value rendered once. Before anything starts, the autonomy policy is
+   * asked (a person by default), with the items listed. Nested containers, pull requests and devices are not allowed inside.
+   */
+  const runForEach = async (step: Step, path: string, ctx: Ctx, previous: string): Promise<string> => {
+    const eachRun: StepRun = { path, stepId: step.id, title: step.title, kind: 'for-each', status: 'running', output: '', startedAt: Date.now() }
+    upsert(eachRun)
+    await emit({ type: 'step.started', step: { ...eachRun } })
+    const finish = async (status: StepRun['status'], error?: string): Promise<void> => {
+      eachRun.status = status
+      if (error) eachRun.error = error
+      eachRun.finishedAt = Date.now()
+      await emit({ type: 'step.finished', step: { ...eachRun } })
+    }
+
+    if (!run.forEach?.enabled) {
+      const message = `"${step.title}" runs steps for each item, which is switched off for this factory. Turn it on in the factory settings or in Settings → General.`
+      await finish('failed', message)
+      throw new Stop('failed', message)
+    }
+    const limits = effectiveLimits(step.forEach, { forEach: { enabled: true, maxItems: run.forEach.maxItems, maxConcurrency: run.forEach.maxConcurrency } })
+    const source = step.forEach?.source ?? 'previous'
+    const sourceText = source === 'previous' ? previous : outputsOf(ctx).get(source)
+    if (sourceText === undefined) {
+      const message = `"${step.title}" reads its list from step "${source}", which has no output.`
+      await finish('failed', message)
+      throw new Stop('failed', message)
+    }
+    const { items, dropped } = parseItemList(sourceText, limits.maxItems)
+    const counts = { total: items.length, done: 0, failed: 0, dropped }
+    eachRun.forEach = { ...counts }
+    if (items.length === 0) {
+      eachRun.skipReason = 'The list was empty, so nothing ran.'
+      await finish('skipped')
+      return previous
+    }
+
+    // How many copies may start is a policy question: `supervised` (the default) asks a person, with the list in front of them.
+    const request: PolicyRequest = { kind: 'for-each', count: items.length, concurrency: limits.concurrency }
+    const d = decide(request, { policy: policy ?? supervisedPolicy(), attended, allowEdits: true, allowAlways, paused: host.autonomy?.paused() === true })
+    if (d.verdict !== 'inherit') await emit({ type: 'policy.decision', path, request: describeRequest(request), verdict: d.verdict, ruleId: d.ruleId })
+    if (d.verdict === 'deny') {
+      const message = `Stopped by the autonomy policy (${d.ruleId}) at "${step.title}"`
+      await finish('failed', message)
+      throw new Stop('failed', message)
+    }
+    if (d.verdict === 'ask') {
+      eachRun.prompt = forEachGateText(items, limits.concurrency, dropped)
+      const decision = await awaitDecision(eachRun, 'before', ctx)
+      if (decision.action !== 'approve') {
+        const why = decision.action === 'reject' ? decision.reason : undefined
+        const reason = why ? `: ${why}` : ''
+        await emit({ type: 'approval.resolved', path, action: 'reject', edited: false, ...(why ? { reason: why } : {}) })
+        await finish('cancelled', `Rejected at before gate${reason}`)
+        throw new Stop('cancelled', `Rejected at "${step.title}"${reason}`)
+      }
+      await emit({ type: 'approval.resolved', path, action: 'approve', edited: false })
+    }
+
+    const body = step.steps ?? []
+    const stopOnFail = (step.forEach?.onItemFail ?? 'continue') === 'stop'
+    const controller = new AbortController()
+    const group = { siblingStopped: false }
+    const onParentAbort = () => controller.abort()
+    if (ctx.signal.aborted) controller.abort()
+    else ctx.signal.addEventListener('abort', onParentAbort, { once: true })
+
+    const results: { item: string; output: string; failed: boolean }[] = items.map((item) => ({ item, output: '', failed: false }))
+    let stopError: unknown
+    let next = 0
+    const capUsd = step.forEach?.perItemMaxUsd
+
+    const runItem = async (index: number): Promise<void> => {
+      const i = index + 1
+      const prefix = `${path}#${i}/`
+      const item = items[index] as string
+      const itemCtx: Ctx = {
+        signal: controller.signal,
+        ...(stopOnFail ? { group } : {}),
+        ...(ctx.escalate ? { escalate: true } : {}),
+        each: { text: item, index: i, total: items.length },
+        scope: new Map()
+      }
+      let itemPrevious = previous
+      const spent = (): number => run.stepRuns.filter((r) => r.path.startsWith(prefix)).reduce((sum, r) => sum + (r.usage?.costUsd ?? 0), 0)
+      try {
+        // The run's own budget first: once it is spent, no further copy starts.
+        checkBudget()
+        for (const child of body) {
+          const childPath = `${prefix}${child.id}`
+          if (child.kind === 'loop' || child.kind === 'parallel' || child.kind === 'for-each') {
+            await skip(child, childPath, i, 'Loops, parallel groups and for-each steps cannot be nested inside a for-each step.')
+            continue
+          }
+          if (child.kind === 'pull-request' || child.kind === 'device') {
+            await skip(child, childPath, i, 'Pull requests and devices change shared things, so they cannot run once per item.')
+            continue
+          }
+          checkAbort(itemCtx)
+          if (await skipIfNeeded(child, childPath, i, itemPrevious, itemCtx)) continue
+          itemPrevious = await runLeaf(child, childPath, i, itemCtx, itemPrevious)
+          if (capUsd !== undefined && spent() > capUsd) throw new Stop('failed', `Item ${i} went over its cost limit of $${capUsd}.`)
+        }
+        results[index] = { item, output: itemPrevious === previous ? '' : itemPrevious, failed: false }
+        counts.done++
+      } catch (error) {
+        if (ctx.signal.aborted) throw error
+        results[index] = { item, output: errorMessage(error), failed: true }
+        counts.failed++
+        if (stopOnFail && stopError === undefined) {
+          stopError = error
+          group.siblingStopped = true
+          controller.abort()
+        }
+      }
+    }
+
+    const workers = Array.from({ length: Math.min(limits.concurrency, items.length) }, async () => {
+      while (next < items.length && !controller.signal.aborted) {
+        const index = next++
+        await runItem(index)
+      }
+    })
+    try {
+      await Promise.all(workers)
+    } finally {
+      ctx.signal.removeEventListener('abort', onParentAbort)
+    }
+
+    for (const r of run.stepRuns) if (r.path.startsWith(`${path}#`) && r.usage) eachRun.usage = addUsage(eachRun.usage ?? ZERO, r.usage)
+    eachRun.forEach = { ...counts }
+    if (ctx.signal.aborted) {
+      await finish('cancelled', 'Cancelled')
+      throw new Stop('cancelled', 'Cancelled')
+    }
+    eachRun.output = joinItemOutputs(results)
+    if (stopError !== undefined || counts.done === 0) {
+      const error = stopError instanceof Stop ? stopError : new Stop('failed', stopError !== undefined ? errorMessage(stopError) : `Every item of "${step.title}" failed.`)
+      await finish(error.status === 'cancelled' ? 'cancelled' : 'failed', error.message)
+      throw error
+    }
+    if (counts.failed > 0) eachRun.error = `${counts.failed} of ${counts.total} items failed.`
+    outputs.set(step.id, eachRun.output)
+    await finish('succeeded')
+    return eachRun.output
+  }
+
+  /**
    * Copy a seeded top-level step (and the children it owns) into this run, restoring `outputs`.
    * Returns the `previous` to continue with, or undefined when there is no usable seed for this step.
    */
@@ -1655,7 +1818,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     }
     if (self.status !== 'succeeded') return previous
     if (self.kind === 'loop') return lastChildOutput ?? previous
-    if (self.kind === 'parallel') return self.output || previous
+    if (self.kind === 'parallel' || self.kind === 'for-each') return self.output || previous
     return self.output
   }
 
@@ -1676,6 +1839,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       if (await skipIfNeeded(step, path, iteration, previous, ctx)) continue
       if (step.kind === 'loop') previous = await runLoop(step, path, iteration, ctx, previous)
       else if (step.kind === 'parallel') previous = await runParallel(step, path, iteration, ctx, previous)
+      else if (step.kind === 'for-each') previous = await runForEach(step, path, ctx, previous)
       else previous = await runLeaf(step, path, iteration, ctx, previous)
     }
     return previous
@@ -1705,7 +1869,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
 export function createRun(
   factory: Factory,
   input: string,
-  extra: { trigger?: RunTrigger; resumedFrom?: string; origin?: WorkOrigin; requestId?: string; providerTierModels?: ProviderTierModels; dailyLimits?: RunDailyLimits; autonomy?: AutonomyPolicy } = {}
+  extra: { trigger?: RunTrigger; resumedFrom?: string; origin?: WorkOrigin; requestId?: string; providerTierModels?: ProviderTierModels; dailyLimits?: RunDailyLimits; autonomy?: AutonomyPolicy; forEach?: Run['forEach'] } = {}
 ): Run {
   return {
     id: newId('run'),
@@ -1724,7 +1888,9 @@ export function createRun(
     ...(extra.providerTierModels && Object.keys(extra.providerTierModels).length ? { providerTierModels: structuredClone(extra.providerTierModels) } : {}),
     ...(extra.dailyLimits ? { dailyLimits: structuredClone(extra.dailyLimits) } : {}),
     // A run under `supervised` stores nothing, so it is byte-for-byte what it was before policies (ADR-0052).
-    ...(extra.autonomy && detectPreset(extra.autonomy) !== 'supervised' ? { autonomy: structuredClone(extra.autonomy) } : {})
+    ...(extra.autonomy && detectPreset(extra.autonomy) !== 'supervised' ? { autonomy: structuredClone(extra.autonomy) } : {}),
+    // Only stored when switched on, so a run without for-each steps is unchanged.
+    ...(extra.forEach?.enabled ? { forEach: { ...extra.forEach } } : {})
   }
 }
 

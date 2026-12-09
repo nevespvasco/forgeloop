@@ -84,6 +84,13 @@ export function ProjectsPage({ id, tab }: { id?: string; tab?: ProjectTab }) {
   if (id) {
     if (selected) return <ProjectWorkspace key={selected.id} project={selected} tab={tab && PROJECT_TABS.includes(tab) ? tab : 'overview'} />
     if (slice.state === 'ready') return <MissingProject />
+    if (slice.state === 'error') {
+      return (
+        <div className="page"><div className="page__inner">
+          <ErrorState title="Could not load projects" message={slice.error ?? 'Unknown error'} onRetry={() => void loadProjects()} />
+        </div></div>
+      )
+    }
     return <div className="page"><div className="page__inner"><SkeletonCards label="Loading project" /></div></div>
   }
 

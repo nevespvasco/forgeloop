@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon, type IconName } from './Icon'
 
 export interface TabItem<Id extends string> {
@@ -25,6 +25,19 @@ export function tabPanelProps(idPrefix: string, id: string): { id: string; role:
 
 export function Tabs<Id extends string>({ label, tabs, value, onChange, idPrefix }: TabsProps<Id>) {
   const listRef = useRef<HTMLDivElement>(null)
+  // One underline that slides to the selected tab. Until it has been measured the tab draws its own, so nothing flashes.
+  const [ink, setInk] = useState<{ left: number; width: number } | null>(null)
+  useLayoutEffect(() => {
+    const list = listRef.current
+    const el = list?.querySelector<HTMLElement>(`[data-tab="${value}"]`)
+    if (!list || !el) return
+    const measure = (): void => setInk({ left: el.offsetLeft, width: el.offsetWidth })
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [value, tabs])
 
   const onKeyDown = (event: KeyboardEvent): void => {
     const index = tabs.findIndex((t) => t.id === value)
@@ -43,7 +56,7 @@ export function Tabs<Id extends string>({ label, tabs, value, onChange, idPrefix
   }
 
   return (
-    <div ref={listRef} className="tabs" role="tablist" aria-label={label} onKeyDown={onKeyDown}>
+    <div ref={listRef} className="tabs" data-ink={ink ? 'on' : undefined} role="tablist" aria-label={label} onKeyDown={onKeyDown}>
       {tabs.map((tab) => (
         <button
           key={tab.id}
@@ -64,6 +77,7 @@ export function Tabs<Id extends string>({ label, tabs, value, onChange, idPrefix
           {tab.done ? <span className="tabs__done" title="Done" aria-hidden="true"><Icon name="check" size={12} /></span> : null}
         </button>
       ))}
+      {ink ? <span className="tabs__ink" aria-hidden="true" style={{ transform: `translateX(${ink.left}px)`, width: ink.width }} /> : null}
     </div>
   )
 }

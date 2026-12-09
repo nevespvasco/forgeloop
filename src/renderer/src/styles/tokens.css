@@ -47,10 +47,20 @@
   --sidebar-width-collapsed: 3.25rem;
   --content-width: 80rem;
 
+  /* Motion: every duration and curve in the renderer comes from here (ADR-0019). Exits run shorter than enters. */
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --dur-instant: 80ms;
+  --dur-fast: 140ms;
+  --dur-base: 200ms;
+  --dur-slow: 200ms; /* Collapse waits longer than this before unmounting (tests/renderer-step-kinds) */
+  --dur-slower: 320ms;
+  --dur-exit: 100ms;
   --dur: 120ms;
-  --dur-slow: 200ms;
+  --stagger: 30ms;
+  --skeleton-delay: 300ms; /* a placeholder waits this long, so a quick load never flashes one */
+  --lift-y: 4px;
   --ui-scale: 1;
 }
 

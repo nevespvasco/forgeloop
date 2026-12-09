@@ -3,6 +3,7 @@ import type { Run, RunEvent } from '@shared/domain'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
+import { ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
 import { errorMessage } from '@/lib/errors'
 import { prRefOf, shortSha } from '@/lib/ci'
@@ -19,13 +20,19 @@ export function PushFixPanel({ run }: { run: Run }) {
   const projectPath = run.factory.context.projectPath
   const [events, setEvents] = useState<RunEvent[]>([])
   const [busy, setBusy] = useState(false)
+  const [loadError, setLoadError] = useState<string>()
+  const [attempt, setAttempt] = useState(0)
 
   const eligible = pr !== undefined && projectPath !== undefined && projectPath !== ''
 
   useEffect(() => {
     if (!eligible) return // nothing to push for this run: do not fetch its whole audit trail
     let cancelled = false
-    void api.runs.events(run.id).then((e) => !cancelled && setEvents(e)).catch(() => undefined)
+    setLoadError(undefined)
+    void api.runs
+      .events(run.id)
+      .then((e) => !cancelled && setEvents(e))
+      .catch((error: unknown) => !cancelled && setLoadError(errorMessage(error)))
     const off = api.onRunEvent((event) => {
       if (event.runId === run.id && (event.type === 'git.committed' || event.type === 'git.pushed')) setEvents((all) => [...all, event])
     })
@@ -33,9 +40,16 @@ export function PushFixPanel({ run }: { run: Run }) {
       cancelled = true
       off()
     }
-  }, [run.id, eligible])
+  }, [run.id, eligible, attempt])
 
   if (!pr || !projectPath) return null
+  if (loadError) {
+    return (
+      <section className="artifacts" aria-label="Push">
+        <ErrorState compact title="Could not check whether the fix was pushed" message={loadError} onRetry={() => setAttempt((n) => n + 1)} />
+      </section>
+    )
+  }
   const { committed, pushed } = needsPush(events)
   if (!committed) return null
   if (pushed) {

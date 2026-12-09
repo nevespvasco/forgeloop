@@ -36,6 +36,7 @@ const untrustedFile = (name: string): string =>
       trustCommands: true,
       commandAccess: { level: 'allowed', allowed: ['rm'], ask: [] },
       unattendedCommandAccess: true,
+      forEach: 'on',
       allowUserSkills: true,
       schedule: { enabled: true, kind: 'daily', at: '09:00', input: 'go' },
       workspace: { mode: 'worktree', worktreeRoot: '/somebody/elses/trees' },
@@ -61,7 +62,7 @@ describe.each(Object.keys(adapters))('FactoryApi contract: %s adapter', (adapter
       const factory = await api.factories.importFromText(untrustedFile('Foreign'), projectId)
       expect(factory.id).not.toBe('fac_foreign')
       expect(factory.projectId).toBe(projectId)
-      expect(factory).toMatchObject({ trustCommands: false, allowUserSkills: false, unattendedCommandAccess: false, pinned: false })
+      expect(factory).toMatchObject({ trustCommands: false, allowUserSkills: false, unattendedCommandAccess: false, pinned: false, forEach: 'inherit' })
       expect(factory.commandAccess).toMatchObject({ level: 'edits', allowed: [] })
       expect(factory.autonomy?.preset ?? 'supervised').toBe('supervised')
       expect(factory.schedule).toMatchObject({ enabled: false, at: '09:00' })
@@ -92,6 +93,38 @@ describe.each(Object.keys(adapters))('FactoryApi contract: %s adapter', (adapter
       const api = await make()
       const made = await api.factories.importFromText(untrustedFile('Mine'), await projectIn(api))
       await expect(api.factories.save({ ...made, projectId: await projectIn(api) })).rejects.toThrow()
+    })
+  })
+
+  describe('version history', () => {
+    it('keeps the shape before a save that changes steps, not one that only pins, and restores without raising privileges', async () => {
+      const api = await make()
+      const made = await api.factories.importFromText(untrustedFile('Versioned'), await projectIn(api))
+      expect(await api.factories.versions(made.id)).toEqual([])
+
+      const pinned = await api.factories.save({ ...made, pinned: true })
+      expect(await api.factories.versions(made.id)).toEqual([])
+
+      const edited = await api.factories.save({ ...pinned, steps: [], description: 'rewritten' })
+      const versions = await api.factories.versions(made.id)
+      expect(versions).toHaveLength(1)
+      expect(versions[0]?.stepCount).toBe(1)
+
+      // The user trusts commands after the version was kept; restoring the old steps must not undo that, nor grant more.
+      const trusted = await api.factories.save({ ...edited, trustCommands: true })
+      const restored = await api.factories.restoreVersion(made.id, (versions[0] as { id: string }).id)
+      expect(restored.steps).toHaveLength(1)
+      expect(restored.description).toBe(made.description)
+      expect(restored.trustCommands).toBe(trusted.trustCommands)
+      expect(restored.pinned).toBe(true)
+      expect(restored.projectId).toBe(made.projectId)
+    })
+
+    it('refuses a version that does not exist', async () => {
+      const api = await make()
+      const made = await api.factories.importFromText(untrustedFile('Versioned'), await projectIn(api))
+      await expect(api.factories.restoreVersion(made.id, '12345')).rejects.toThrow()
+      await expect(api.factories.versions('fac_nope')).rejects.toThrow()
     })
   })
 

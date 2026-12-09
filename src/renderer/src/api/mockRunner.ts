@@ -1,7 +1,8 @@
 import type { ApprovalDecision } from '@shared/api'
+import { effectiveLimits, forEachEnabled, forEachGateText, joinItemOutputs, parseItemList } from '@shared/for-each'
 import type { UsedSkill } from '@shared/skills'
 import { appPlatformsOf, appRunIssues, appRunOf, costOf, describeAppRun, describeDeviceTest, describeTarget, deviceActionsOf, estimateTokens, formatUsd, newId } from '@shared/domain-helpers'
-import type { Artifact, DeviceUse, Factory, ProviderTierModels, Price, PrRef, PullRequestPlan, Run, RunDailyLimits, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, RunWorkspace, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
+import type { Artifact, DeviceUse, Factory, ProviderTierModels, Price, PrRef, PullRequestPlan, Run, RunDailyLimits, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, RunWorkspace, Settings, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
 import { resolveStepModel, type ProviderLike } from '@shared/model-strategy'
 import { currentLevels } from '../lib/levels'
 import { runLimitExceeded } from '@shared/spend'
@@ -86,6 +87,8 @@ export interface EngineDeps {
   appProviderTierModels(): ProviderTierModels | undefined
   /** The daily limits as they are now, frozen on every run (ADR-0058). Optional so older seeding code keeps working. */
   appDailyLimits?(): RunDailyLimits | undefined
+  /** Settings' for-each switch and caps (ADR-0072), frozen on each new run with the factory's own choice applied. */
+  appForEach?(): Settings['forEach'] | undefined
   /** Price per million tokens for a provider/model, if the provider has pricing. */
   price(id: string | undefined, model: string | undefined): Price | undefined
   memoryText(factoryId: string): string
@@ -133,8 +136,13 @@ function generateOutput(step: Step, input: string, iteration: number | undefined
     case 'pull-request':
       return `${name.replace(/-/g, ' ')}\n\nAdds ${topic}.\n\n- New module in \`src/lib/${name}.ts\`, wired into \`src/index.ts\`.\n- Covered by tests.${feedback ? `\n\n> Revised after your feedback: “${feedback.slice(0, 120)}”` : ''}`
     case 'custom':
+      // The seeded for-each demo: a list, then one short fix per item (ADR-0072).
+      if (step.id === 'find-failing') return 'The failing tests:\n\n```json\n["checkout › applies the discount once", "cart › empty cart returns 200", "orders › rejects a negative quantity", "auth › refreshes an expired token"]\n```'
+      if (step.id === 'fix-one') return `Fixed **${input.split('\n')[0]?.slice(0, 60) ?? 'the test'}**: the assertion now matches the new behaviour, and the edge case has its own test.`
+      return `${revised}Here is a draft based on your input:\n\n- ${topic}\n- Keep the tone friendly and concise.\n- Lead with what changes for the customer.\n\n*Edit freely before sharing.*`
     case 'loop':
     case 'parallel':
+    case 'for-each':
     case 'command':
     case 'device':
       return `${revised}Here is a draft based on your input:\n\n- ${topic}\n- Keep the tone friendly and concise.\n- Lead with what changes for the customer.\n\n*Edit freely before sharing.*`
@@ -234,6 +242,8 @@ interface ExecContext {
   group?: { id: string }
   /** A loop pass past the loop's `escalateAfter`: model steps resolve as `strong` (ADR-0037). */
   escalate?: boolean
+  /** One copy of a for-each step: the item for `{{each}}` (ADR-0072). */
+  each?: { text: string; index: number; total: number }
 }
 
 export class MockRunEngine {
@@ -287,6 +297,8 @@ export class MockRunEngine {
     if (run.workspace) run.factory.context.projectPath = run.workspace.path
     const providerTierModels = overrides.providerTierModels === undefined ? this.deps.appProviderTierModels() : (overrides.providerTierModels ?? undefined)
     if (providerTierModels && Object.keys(providerTierModels).length) run.providerTierModels = structuredClone(providerTierModels)
+    const appForEach = this.deps.appForEach?.()
+    if (forEachEnabled(factory, appForEach ? { forEach: appForEach } : undefined)) run.forEach = { enabled: true, maxItems: appForEach?.maxItems ?? 20, maxConcurrency: appForEach?.maxConcurrency ?? 3 }
     const dailyLimits = fast ? undefined : this.deps.appDailyLimits?.()
     if (dailyLimits) run.dailyLimits = structuredClone(dailyLimits)
     const live: LiveRun = { run, events: [], seq: 0, cancelled: false, fast: fast !== undefined, clock, pending: new Map() }
@@ -509,13 +521,14 @@ export class MockRunEngine {
         return
       }
     }
-    const reused = context.overrides.prior?.find((s) => s.path === path && s.kind !== 'loop' && s.kind !== 'parallel')
+    const reused = context.overrides.prior?.find((s) => s.path === path && s.kind !== 'loop' && s.kind !== 'parallel' && s.kind !== 'for-each')
     if (reused) {
       this.reuse(live, reused, context)
       return
     }
     if (step.kind === 'loop') await this.runLoop(live, step, context)
     else if (step.kind === 'parallel') await this.runParallel(live, step, path, context)
+    else if (step.kind === 'for-each') await this.runForEach(live, step, path, context)
     else if (step.kind === 'command') await this.runCommand(live, step, path, iteration, context)
     else if (step.kind === 'device') await this.runDevice(live, step, path, iteration, context)
     else if (step.kind === 'pull-request') await this.runPullRequest(live, step, path, iteration, context)
@@ -611,6 +624,62 @@ export class MockRunEngine {
     this.finishStep(live, groupRun, 'succeeded')
   }
 
+  /** The same rules as the engine's for-each (shared/for-each.ts): a list from an earlier output, one copy per item, a few at a time. */
+  private async runForEach(live: LiveRun, step: Step, path: string, context: ExecContext): Promise<void> {
+    const eachRun = this.begin(live, step, path, undefined, context, 'running')
+    if (!live.run.forEach?.enabled) {
+      const message = `"${step.title}" runs steps for each item, which is switched off for this factory. Turn it on in the factory settings or in Settings → General.`
+      this.finishStep(live, eachRun, 'failed', message)
+      throw new RunAbort('failed', message)
+    }
+    const limits = effectiveLimits(step.forEach, { forEach: { enabled: true, maxItems: live.run.forEach.maxItems, maxConcurrency: live.run.forEach.maxConcurrency } })
+    const source = step.forEach?.source ?? 'previous'
+    const base = context.state.previous
+    const text = source === 'previous' ? base : (context.outputs.get(source) ?? '')
+    const { items, dropped } = parseItemList(text, limits.maxItems)
+    eachRun.forEach = { total: items.length, done: 0, failed: 0, dropped }
+    if (items.length === 0) {
+      this.finishStep(live, eachRun, 'skipped')
+      return
+    }
+    eachRun.prompt = forEachGateText(items, limits.concurrency, dropped)
+    await this.awaitGate(live, eachRun, 'before', step)
+    const body = (step.steps ?? []).filter((s) => s.kind !== 'loop' && s.kind !== 'parallel' && s.kind !== 'for-each' && s.kind !== 'pull-request' && s.kind !== 'device')
+    const stopOnFail = (step.forEach?.onItemFail ?? 'continue') === 'stop'
+    const results = items.map((item) => ({ item, output: '', failed: false }))
+    let next = 0
+    let stopped: unknown
+    const worker = async (): Promise<void> => {
+      while (next < items.length && stopped === undefined) {
+        const index = next++
+        const item = items[index] as string
+        const scope = new Map(context.outputs)
+        const itemContext: ExecContext = { overrides: context.overrides, outputs: scope, state: { previous: base }, each: { text: item, index: index + 1, total: items.length }, ...(context.escalate ? { escalate: true } : {}) }
+        try {
+          await this.runList(live, body, { id: step.id, iteration: index + 1 }, itemContext)
+          results[index] = { item, output: itemContext.state.previous, failed: false }
+          ;(eachRun.forEach as NonNullable<StepRun['forEach']>).done++
+        } catch (caught) {
+          if (live.cancelled) throw caught
+          results[index] = { item, output: caught instanceof Error ? caught.message : String(caught), failed: true }
+          ;(eachRun.forEach as NonNullable<StepRun['forEach']>).failed++
+          if (stopOnFail) stopped = caught
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(limits.concurrency, items.length) }, worker))
+    eachRun.output = joinItemOutputs(results)
+    const counts = eachRun.forEach as NonNullable<StepRun['forEach']>
+    if (stopped !== undefined || counts.done === 0) {
+      const message = stopped instanceof Error ? stopped.message : `Every item of "${step.title}" failed.`
+      this.finishStep(live, eachRun, 'failed', message)
+      throw new RunAbort('failed', message)
+    }
+    context.outputs.set(step.id, eachRun.output)
+    context.state.previous = eachRun.output
+    this.finishStep(live, eachRun, 'succeeded', counts.failed > 0 ? `${counts.failed} of ${counts.total} items failed.` : undefined)
+  }
+
   private begin(
     live: LiveRun,
     step: Step,
@@ -676,7 +745,10 @@ export class MockRunEngine {
         diff: 'diff --git a/src/index.ts b/src/index.ts\n@@ -1,3 +1,4 @@ (mock working tree diff)',
         item: this.deps.itemText(live.run.origin),
         feedback,
-        rejected
+        rejected,
+        each: context.each?.text ?? '',
+        'each.index': context.each ? String(context.each.index) : '',
+        'each.total': context.each ? String(context.each.total) : ''
       },
       context.outputs
     )
@@ -949,7 +1021,8 @@ export class MockRunEngine {
       for (;;) {
         await this.pause(live, 500)
         await this.maybeAskToRunCommand(live, stepRun)
-        const usual = generateOutput(step, live.run.input, iteration, feedback)
+        // A for-each copy answers about its own item.
+        const usual = generateOutput(step, context.each?.text ?? live.run.input, iteration, feedback)
         const text = asking && rounds < MAX_QUESTION_ROUNDS ? askingOutput(step, live.run.input, rounds, settled, usual) : usual
         const fails =
           !context.overrides.prior && /\bfail(s|ed|ure)?\b/i.test(live.run.input) && step.kind === 'generate' && (stepRun.retries ?? 0) === 0

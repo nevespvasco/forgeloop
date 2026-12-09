@@ -4,6 +4,7 @@ import { useDocumentTitle } from '@/lib/hooks'
 import { navigate, type WorkTab } from '@/lib/router'
 import { useAwaitingCount } from '@/state/runs'
 import { BoardTab } from './BoardTab'
+import { DecisionsTab } from './DecisionsTab'
 import { InboxTab } from './InboxTab'
 import './work.css'
 
@@ -12,8 +13,9 @@ export function WorkPage({ tab = 'inbox' }: { tab?: WorkTab }) {
   useDocumentTitle('Work · Forgeloop')
   const awaiting = useAwaitingCount()
   const tabs: readonly TabItem<WorkTab>[] = [
+    { id: 'decisions', label: 'Needs you', badge: awaiting || undefined },
     { id: 'inbox', label: 'Inbox' },
-    { id: 'board', label: 'Board', badge: awaiting || undefined }
+    { id: 'board', label: 'Board' }
   ]
   return (
     <div className="page page--fill work">
@@ -23,7 +25,7 @@ export function WorkPage({ tab = 'inbox' }: { tab?: WorkTab }) {
         </div>
       </PageHeader>
       <div className="work__panel" {...tabPanelProps('work', tab)}>
-        {tab === 'inbox' ? <InboxTab /> : <BoardTab />}
+        {tab === 'decisions' ? <DecisionsTab /> : tab === 'inbox' ? <InboxTab /> : <BoardTab />}
       </div>
     </div>
   )

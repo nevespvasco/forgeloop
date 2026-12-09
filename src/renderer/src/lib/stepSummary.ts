@@ -69,7 +69,7 @@ export function rememberSummary(remember: boolean): string {
 /** Short facts shown under a collapsed card, in the order a reader cares about. */
 export function stepFacts(step: Step, providerName?: string): string[] {
   const facts: string[] = []
-  const modelRun = step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'loop' && step.kind !== 'parallel' && !(step.kind === 'pull-request' && step.pullRequest?.writer !== 'model')
+  const modelRun = step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'loop' && step.kind !== 'parallel' && step.kind !== 'for-each' && !(step.kind === 'pull-request' && step.pullRequest?.writer !== 'model')
   if (modelRun) facts.push(modelSummary(step, providerName))
   if (step.kind === 'pull-request') facts.push('asks before writing')
   else if (step.gate === 'before') facts.push('pauses before')
@@ -95,6 +95,8 @@ export function stepHeadline(step: Step, describeDevice: (step: Step) => string)
       return `Repeats ${plural}, up to ${step.maxIterations ?? 3} times${step.stopWhen ? `, stops at “${step.stopWhen}”` : ''}${step.stopWhenJudged ? `${step.stopWhen ? ' or' : ','} stops when the AI says yes to “${step.stopWhenJudged.question}”` : ''}`
     case 'parallel':
       return `${plural} at the same time`
+    case 'for-each':
+      return `${plural} for each item of ${step.forEach?.source && step.forEach.source !== 'previous' ? `“${step.forEach.source}”` : 'the previous output'}, up to ${step.forEach?.maxItems ?? 10}, ${step.forEach?.concurrency ?? 3} at a time`
     default:
       return excerpt(step.prompt, 140) || 'Empty prompt'
   }

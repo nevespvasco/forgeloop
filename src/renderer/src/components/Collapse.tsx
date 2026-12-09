@@ -7,7 +7,7 @@ export const COLLAPSE_MS = 240
  * Opens and closes a region by sliding its height and fading it, instead of switching it on and off. The content stays
  * mounted while it closes and is removed after, so a closed region costs nothing and keeps no state. It starts the way it is
  * given (open stays open on first render: nothing animates when a page loads). Closed content is `inert` and hidden from
- * assistive technology. Reduced motion needs nothing here: the global rule in base.css cuts the transition to nothing.
+ * assistive technology. Reduced motion needs nothing here: the global rule in base.css shortens the transition to a brief fade.
  */
 export function Collapse({ open, id, className, children }: { open: boolean; id?: string; className?: string; children: ReactNode }) {
   const [mounted, setMounted] = useState(open)

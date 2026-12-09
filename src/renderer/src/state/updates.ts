@@ -6,13 +6,29 @@ import { toast, useToasts } from './toasts'
 
 interface UpdatesState {
   status: UpdateStatus | null
+  /** Why the first status could not be read; cleared by any status that arrives. */
+  statusError?: string
   set(status: UpdateStatus): void
 }
 
 export const useUpdates = hotStore<UpdatesState>(import.meta.hot, 'updates.store', (set) => ({
   status: null,
-  set: (status) => set({ status })
+  set: (status) => set({ status, statusError: undefined })
 }))
+
+/** Reads the current update status once (on start, and when the user retries after a failure). */
+export function loadUpdateStatus(): void {
+  useUpdates.setState({ statusError: undefined })
+  api.updates
+    .status()
+    .then((status) => {
+      // A push that arrived meanwhile is newer than this answer.
+      if (!useUpdates.getState().status) useUpdates.getState().set(status)
+    })
+    .catch((error: unknown) => {
+      if (!useUpdates.getState().status) useUpdates.setState({ statusError: errorMessage(error) })
+    })
+}
 
 function receive(status: UpdateStatus): void {
   const previous = useUpdates.getState().status
@@ -34,13 +50,7 @@ sync.handler = receive
 /** Subscribes to update status pushes and loads the current one. Returns unsubscribe. */
 export function startUpdateSync(): () => void {
   const unsubscribe = api.onUpdateStatus((status) => sync.handler?.(status))
-  api.updates
-    .status()
-    .then((status) => {
-      // A push that arrived meanwhile is newer than this answer.
-      if (!useUpdates.getState().status) useUpdates.getState().set(status)
-    })
-    .catch(() => undefined)
+  loadUpdateStatus()
   return unsubscribe
 }
 

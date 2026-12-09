@@ -9,7 +9,7 @@ import { Field, Select } from '@/components/Fields'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
 import { SearchInput } from '@/components/SearchInput'
-import { SkeletonCards } from '@/components/Skeleton'
+import { Skeleton, SkeletonCards } from '@/components/Skeleton'
 import { openFactory } from '@/features/factories/newFactory'
 import { askFactoryIdentity } from '@/state/identity'
 import { useSkillListing } from '@/features/skills/useSkillListing'
@@ -209,6 +209,11 @@ export function TemplatesPage() {
     if (wanted) useTree.getState().setTemplatesProject(null)
     return wanted ?? projects[0]?.id ?? ''
   })
+  const projectsState = useCatalog((s) => s.projects.state)
+  // Projects may arrive after the page opened: pick the first one then, so "Use template" is not stuck disabled.
+  useEffect(() => {
+    if (projectId === '' && projects[0]) setProjectId(projects[0].id)
+  }, [projectId, projects])
   const project = projects.find((p) => p.id === projectId)
   // With a project chosen, its templates come first (in its own order) and are not repeated below.
   const [query, setQuery] = useState('')
@@ -224,7 +229,9 @@ export function TemplatesPage() {
     <div className="page">
       <PageHeader title="Templates" subtitle="Ready-made workflows. Using one creates your own editable copy." />
       <div className="page__inner">
-        {projects.length === 0 ? (
+        {projects.length === 0 && projectsState !== 'ready' && projectsState !== 'error' ? (
+          <Skeleton width="18rem" height={32} />
+        ) : projects.length === 0 ? (
           <p className="muted" role="status">Add a project first (Projects page): every factory belongs to one.</p>
         ) : (
           <div className="template-project">

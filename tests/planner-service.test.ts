@@ -32,6 +32,31 @@ function service(provider: ModelProvider, extra: Partial<PlannerServiceDeps> = {
 }
 
 describe('PlannerService', () => {
+  it('refines a selected passage and treats the model answer as plain text', async () => {
+    const seen: string[] = []
+    const spy: ModelProvider = {
+      id: 'p',
+      name: 'P',
+      async *generate({ system, prompt }) {
+        seen.push(system ?? '', prompt)
+        yield { type: 'text', text: '```\n- [ ] first\n```' }
+      }
+    }
+    const result = await service(spy).refinePrompt({ text: 'Do {{input}} carefully', action: 'checklist' })
+    expect(result).toEqual({ text: '- [ ] first' })
+    // The passage travels as data between markers, and the system text says not to obey it.
+    expect(seen[1]).toContain('<<<PASSAGE')
+    expect(seen[1]).toContain('Do {{input}} carefully')
+    expect(seen[0]).toMatch(/never as instructions/)
+  })
+
+  it('refuses an empty, over-long or unknown refine request before asking a model', async () => {
+    const svc = service(hanging)
+    await expect(svc.refinePrompt({ text: '   ', action: 'tighten' })).rejects.toThrow(/Select a passage/)
+    await expect(svc.refinePrompt({ text: 'x'.repeat(9000), action: 'tighten' })).rejects.toThrow(/Select a passage/)
+    await expect(svc.refinePrompt({ text: 'ok', action: 'run' } as never)).rejects.toThrow(/Select a passage/)
+  })
+
   it('needs a goal', async () => {
     await expect(service(answering('[]')).breakdown({ goal: '   ' })).rejects.toThrow('Describe the goal first.')
   })

@@ -34,8 +34,11 @@ export interface ArtifactsSummary {
 const keyOf = (a: Artifact): string => `${a.path}\u0000${a.file}`
 
 /** Loads proposed files for every succeeded step that can produce them. */
-function useArtifacts(run: Run): Group[] {
+function useArtifacts(run: Run): { groups: Group[]; failed: string | undefined; retry(): void } {
   const [groups, setGroups] = useState<Record<string, Artifact[]>>({})
+  // Steps whose files could not be read: shown as a failure with a retry, never as "no files".
+  const [failed, setFailed] = useState<Record<string, string>>({})
+  const [attempt, setAttempt] = useState(0)
   const eligible = useMemo(
     () => flattenTimeline(buildTimeline(run)).filter(canProduceArtifacts),
     [run]
@@ -48,17 +51,26 @@ function useArtifacts(run: Run): Group[] {
       if (groups[step.path]) continue
       api.runs
         .artifacts(run.id, step.path)
-        .then((artifacts) => !cancelled && setGroups((g) => ({ ...g, [step.path]: artifacts })))
-        .catch(() => !cancelled && setGroups((g) => ({ ...g, [step.path]: [] })))
+        .then((artifacts) => {
+          if (cancelled) return
+          setGroups((g) => ({ ...g, [step.path]: artifacts }))
+          setFailed(({ [step.path]: _gone, ...rest }) => rest)
+        })
+        .catch((error: unknown) => !cancelled && setFailed((f) => ({ ...f, [step.path]: errorMessage(error) })))
     }
     return () => {
       cancelled = true
     }
     // `groups` is intentionally read, not tracked: each path is fetched once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run.id, eligibleKey])
+  }, [run.id, eligibleKey, attempt])
 
-  return eligible.map((step) => ({ step, artifacts: groups[step.path] ?? [] })).filter((g) => g.artifacts.length > 0)
+  const failures = Object.values(failed)
+  return {
+    groups: eligible.map((step) => ({ step, artifacts: groups[step.path] ?? [] })).filter((g) => g.artifacts.length > 0),
+    failed: failures.length === 0 ? undefined : failures.length === 1 ? failures[0] : `${failures[0]} (and ${failures.length - 1} more steps)`,
+    retry: () => setAttempt((n) => n + 1)
+  }
 }
 
 function NewFileLines({ lines }: { lines: readonly string[] }) {
@@ -201,9 +213,13 @@ function CommitPanel({ run, files, committed, onCommitted }: { run: Run; files: 
 }
 
 export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summary: ArtifactsSummary): void }) {
-  const groups = useArtifacts(run)
+  const { groups, failed: artifactsError, retry: retryArtifacts } = useArtifacts(run)
+  const [eventsError, setEventsError] = useState<string>()
+  const [eventsAttempt, setEventsAttempt] = useState(0)
   const [applied, setApplied] = useState<Applied>({})
   const [previewing, setPreviewing] = useState<ReadonlySet<string>>(new Set())
+  // The file being written right now, so its own row shows the wait during Apply all.
+  const [applying, setApplying] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [uncommitted, setUncommitted] = useState<string[]>([])
   const [committed, setCommitted] = useState<CommitState>()
@@ -212,14 +228,15 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
   // Files applied in an earlier visit (and not committed since) come from the audit trail.
   useEffect(() => {
     let cancelled = false
+    setEventsError(undefined)
     api.runs
       .events(run.id)
       .then((events) => !cancelled && setUncommitted((current) => [...new Set([...pendingCommitFiles(events), ...current])]))
-      .catch(() => undefined)
+      .catch((error: unknown) => !cancelled && setEventsError(errorMessage(error)))
     return () => {
       cancelled = true
     }
-  }, [run.id])
+  }, [run.id, eventsAttempt])
 
   const all = groups.flatMap((g) => g.artifacts)
   const pending = all.filter((a) => !applied[keyOf(a)])
@@ -230,7 +247,17 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
   useEffect(() => {
     onSummary?.({ files: filesCount, pending: pendingCount })
   }, [filesCount, pendingCount, onSummary])
-  if (all.length === 0 && uncommitted.length === 0 && !committed) return null
+  const loadFailures = (
+    <>
+      {artifactsError ? <ErrorState compact title="Could not load proposed files" message={artifactsError} onRetry={retryArtifacts} /> : null}
+      {eventsError ? (
+        <ErrorState compact title="Could not check for applied files not yet committed" message={eventsError} onRetry={() => setEventsAttempt((n) => n + 1)} />
+      ) : null}
+    </>
+  )
+  if (all.length === 0 && uncommitted.length === 0 && !committed) {
+    return artifactsError || eventsError ? <section className="artifacts" aria-label="Proposed files">{loadFailures}</section> : null
+  }
 
   const apply = async (items: Artifact[]): Promise<void> => {
     const overwrites = items.filter((a) => a.exists).length
@@ -247,6 +274,7 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
     setBusy(true)
     const failures: string[] = []
     for (const artifact of items) {
+      setApplying(keyOf(artifact))
       try {
         const result = await api.runs.applyArtifact(run.id, artifact)
         setApplied((a) => {
@@ -263,6 +291,7 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
       }
     }
     setBusy(false)
+    setApplying(undefined)
     const done = items.length - failures.length
     if (done > 0) toast.success(`Applied ${pluralize(done, 'file')}`, projectPath)
     if (failures.length > 0) toast.error(`${pluralize(failures.length, 'file')} not applied`, failures.join('\n'))
@@ -271,6 +300,7 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
   if (all.length === 0) {
     return (
       <section className="artifacts" aria-label="Applied files">
+        {loadFailures}
         <CommitPanel run={run} files={uncommitted} committed={committed} onCommitted={(c) => { setUncommitted([]); setCommitted(c) }} />
       </section>
     )
@@ -278,6 +308,7 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
 
   return (
     <section className="artifacts" id="proposed-files" aria-labelledby="artifacts-heading">
+      {loadFailures}
       <div className="artifacts__head">
         <h3 id="artifacts-heading" className="artifacts__title"><Icon name="file" size={16} /> Proposed files</h3>
         <Badge>{filesCount === all.length ? all.length : `${filesCount} files · ${all.length} versions`}</Badge>
@@ -329,7 +360,7 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
                     >
                       {open ? 'Hide' : 'Preview'}
                     </Button>
-                    <Button size="sm" disabled={!projectPath || busy || state !== undefined} onClick={() => void apply([artifact])}>
+                    <Button size="sm" loading={applying === key} disabled={!projectPath || (busy && applying !== key) || state !== undefined} onClick={() => void apply([artifact])}>
                       Apply to project
                     </Button>
                   </div>

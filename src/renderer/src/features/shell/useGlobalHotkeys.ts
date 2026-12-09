@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { isTypingTarget, matchShortcut, shortcutMayStartRun } from '@/lib/hotkeys'
+import { isTypingTarget, matchShortcut, sequenceStep, shortcutMayStartRun } from '@/lib/hotkeys'
 import { navigate, type Route } from '@/lib/router'
 import { useUi } from '@/state/ui'
 import { PAGE_SHORTCUTS } from '@/features/palette/commands'
@@ -18,6 +18,7 @@ function moveListFocus(direction: 1 | -1): void {
 /** Application-wide keyboard shortcuts. Dialogs own Escape and Tab; this ignores most keys while one is open. */
 export function useGlobalHotkeys(route: Route): void {
   useEffect(() => {
+    let lastKey: { key: string; at: number } | undefined
     const onKeyDown = (event: KeyboardEvent): void => {
       const ui = useUi.getState()
       if (matchShortcut(event, 'mod+k')) {
@@ -58,6 +59,16 @@ export function useGlobalHotkeys(route: Route): void {
           return
         }
         if (isTypingTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return
+        // A list that handled the key itself (the decisions list) has already called preventDefault.
+        if (event.defaultPrevented) return
+        const step = sequenceStep(lastKey, event.key, Date.now())
+        lastKey = step === 'start' ? { key: 'g', at: Date.now() } : undefined
+        if (step === 'start') return
+        if (step) {
+          event.preventDefault()
+          navigate(step === 'decisions' ? { page: 'work', tab: 'decisions' } : { page: step } as Route)
+          return
+        }
         if (event.key === '?') {
           event.preventDefault()
           ui.setShortcutsOpen(true)

@@ -116,6 +116,13 @@ export function GitPanel({ projectPath, revision = 0, onChanged }: { projectPath
         <EmptyState compact icon="branch" title="Not a git repository" description="Run git init in this folder to track what the factory changes, use {{diff}} in prompts and commit applied files." />
       ) : status ? (
         <div className="git-panel__body" aria-busy={loading}>
+          {error ? (
+            <div className="callout callout--warning" role="status">
+              <Icon name="alert" size={16} />
+              <div className="callout__body">Could not refresh: {error}. What follows may be out of date.</div>
+              <Button size="sm" variant="ghost" icon="refresh" onClick={reload}>Retry</Button>
+            </div>
+          ) : null}
           <dl className="git-panel__facts">
             <div><dt>Branch</dt><dd><Badge tone="accent" icon="branch">{status.branch ?? '(detached)'}</Badge></dd></div>
             <div><dt>HEAD</dt><dd>{status.head ? <code>{status.head}</code> : <span className="faint">no commits yet</span>}</dd></div>
