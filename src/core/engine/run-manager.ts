@@ -8,6 +8,7 @@ import type { DeviceProvider } from '../devices/types'
 import { AppError } from '../errors'
 import { QuestionAnswersSchema } from '@shared/domain'
 import { resolveAnswers } from '@shared/questions'
+import { withCurrentModelChoice } from '@shared/project-helpers'
 import type { DistributiveOmit } from '../store/stores'
 import { RunStore } from '../store/stores'
 import { createRun, executeRun, type EngineEvent, type EngineHost, type ResolvedProvider } from './engine'
@@ -144,20 +145,24 @@ export class RunManager {
   /**
    * New run from a failed or cancelled one: same factory snapshot and input, the old run's
    * succeeded top-level steps reused as-is, execution continuing at the first unfinished step.
-   * (A loop or group that did not finish restarts from its beginning.)
+   * (A loop or group that did not finish restarts from its beginning; a step that stopped after its questions were answered goes
+   * on from those answers. Model choices are read again, ADR-0074.)
    */
   async resume(runId: string): Promise<{ runId: string }> {
     const previous = await this.deps.runs.get(runId)
     if (!previous) throw new AppError('Run not found.', 'not-found')
     if (this.active.has(runId) || (previous.status !== 'failed' && previous.status !== 'cancelled'))
       throw new AppError('Only a failed or cancelled run can be resumed.', 'invalid')
-    await this.deps.assertDailyLimits?.(previous.factory, {}, previous.providerTierModels)
+    // The model choice is read again, so a run that stopped on an exhausted account can go on with another provider or strategy (ADR-0074).
+    const factory = withCurrentModelChoice(previous.factory, await this.deps.getFactory(previous.factory.id))
+    const providerTierModels = (await this.deps.appProviderTierModels?.()) ?? previous.providerTierModels
+    await this.deps.assertDailyLimits?.(factory, {}, providerTierModels)
     if (previous.workspace) {
       const usable = await stat(previous.workspace.path).then((s) => s.isDirectory(), () => false)
       if (!usable) throw new AppError(`This run worked in ${previous.workspace.path}, which no longer exists, so it cannot be resumed. Run it again instead.`, 'invalid')
     }
-    return this.launch(previous.factory, previous.input, {}, {
-      trigger: 'resume', resumedFrom: previous.id, seed: previous.stepRuns, origin: previous.origin, providerTierModels: previous.providerTierModels, autonomy: previous.autonomy,
+    return this.launch(factory, previous.input, {}, {
+      trigger: 'resume', resumedFrom: previous.id, seed: previous.stepRuns, origin: previous.origin, providerTierModels, autonomy: previous.autonomy,
       ...(previous.workspace ? { workspace: previous.workspace } : {})
     })
   }

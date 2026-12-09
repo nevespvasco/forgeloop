@@ -81,3 +81,5 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0071](0071-needs-you-usage-history-and-refine.md) | One list of what needs you, a usage page, factory version history and suggestion-only prompt help | Accepted |
 | [0072](0072-for-each-item-steps.md) | For each item: a controlled fan-out, off by default | Accepted |
 | [0073](0073-trusting-skill-packs.md) | Trusting skill packs: a review queue, batch trust by hash and an import that outlives the screen | Accepted |
+| [0074](0074-resume-continues-from-answers-and-current-models.md) | Resume continues from the answers given and reads the model choice again | Accepted |
+| [0074](0074-scanning-skill-content.md) | Scanning skill content: a built-in, offline first look that points the reviewer at risky lines | Accepted |

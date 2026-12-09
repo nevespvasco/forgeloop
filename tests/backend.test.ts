@@ -224,6 +224,30 @@ describe('resume, triggers and summaries', () => {
     expect(events.filter((e) => e.runId === runId && e.type === 'step.finished').length).toBe(3)
   })
 
+  it('resume reads the model choice again: a factory changed after the failure is used (ADR-0074)', async () => {
+    const { api, finished, withModel } = await setup()
+    let healthy = false
+    const { model, factory } = await withModel((prompt) => (prompt.startsWith('B') && !healthy ? 400 : `out(${prompt})`), [
+      mk({ id: 'a', prompt: 'A {{input}}' }),
+      mk({ id: 'b', prompt: 'B {{steps.a.output}}' })
+    ])
+    const first = await api.runs.start({ factoryId: factory.id, input: 'task' })
+    expect(await finished(first.runId)).toMatchObject({ status: 'failed' })
+
+    // The user switches the strategy and the model of step b, and keeps everything else.
+    const saved = (await api.factories.get(factory.id))!
+    await api.factories.save({ ...saved, modelStrategy: 'single', model: 'other-model', steps: saved.steps.map((st) => (st.id === 'b' ? { ...st, model: 'step-model' } : st)) })
+
+    healthy = true
+    const { runId } = await api.runs.resume(first.runId)
+    expect(await finished(runId)).toMatchObject({ status: 'succeeded' })
+    const resumed = (await api.runs.get(runId))!
+    expect(resumed.factory).toMatchObject({ modelStrategy: 'single', model: 'other-model' })
+    expect(resumed.factory.steps.find((st) => st.id === 'b')?.model).toBe('step-model')
+    expect(resumed.factory.steps.map((st) => st.prompt)).toEqual(['A {{input}}', 'B {{steps.a.output}}']) // everything else is the snapshot's
+    expect(model.prompts.slice(2)).toEqual(['B out(A task)']) // `a` was still reused
+  })
+
   it('only resumes failed or cancelled runs', async () => {
     const { api, finished, withModel } = await setup()
     const { factory } = await withModel(() => 'fine', [mk({ id: 'a', prompt: 'a' })])

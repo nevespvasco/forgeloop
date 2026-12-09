@@ -672,7 +672,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     }
   }
 
-  const runLeaf = async (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previous: string): Promise<string> => {
+  const runLeaf = async (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previous: string, resumeFrom?: StepRun): Promise<string> => {
     checkAbort(ctx)
     checkBudget()
     const leaf = leafKindOf(step)
@@ -698,6 +698,12 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       const mentionsFeedback = mentions('feedback') || mentions('rejected')
       let retries = 0
       let review: { feedback: string; rejected: string } | undefined
+      // Resume: this step stopped after the person answered its questions, so it goes on from those answers instead of asking again.
+      if (resumeFrom?.answeredReview && (resumeFrom.questionRounds ?? 0) > 0 && usesModel) {
+        review = structuredClone(resumeFrom.answeredReview)
+        stepRun.questionRounds = resumeFrom.questionRounds
+        stepRun.answeredReview = structuredClone(resumeFrom.answeredReview)
+      }
 
       // Half-filled steps and builds that lack what the step needs fail now, before any approval is asked and before anything boots.
       const problem = leafProblem(step, factory, { pullRequests: Boolean(host.pullRequests), devices: Boolean(host.devices), web: Boolean(host.web) })
@@ -827,6 +833,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           }
           if (answered) {
             stepRun.questionRounds = rounds + 1
+            stepRun.answeredReview = { feedback: formatAnswers(answered), rejected: stepRun.output }
             await emit({ type: 'questions.answered', path, round: rounds + 1, auto, answers: answered })
             review = { feedback: formatAnswers(answered), rejected: stepRun.output }
             redo = true
@@ -1825,6 +1832,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   const runSteps = async (steps: Step[], prefix: string, ctx: Ctx, previousIn: string, iteration?: number, seeds?: StepRun[]): Promise<string> => {
     let previous = previousIn
     let seeding = seeds !== undefined && seeds.length > 0
+    let resumeFrom: StepRun | undefined
     for (const step of steps) {
       checkAbort(ctx)
       const path = `${prefix}${step.id}`
@@ -1835,12 +1843,14 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           continue
         }
         seeding = false // everything from the first unfinished step on runs for real
+        resumeFrom = seeds.find((s) => s.path === path && s.stepId === step.id && (s.status === 'failed' || s.status === 'cancelled'))
       }
       if (await skipIfNeeded(step, path, iteration, previous, ctx)) continue
       if (step.kind === 'loop') previous = await runLoop(step, path, iteration, ctx, previous)
       else if (step.kind === 'parallel') previous = await runParallel(step, path, iteration, ctx, previous)
       else if (step.kind === 'for-each') previous = await runForEach(step, path, ctx, previous)
-      else previous = await runLeaf(step, path, iteration, ctx, previous)
+      else previous = await runLeaf(step, path, iteration, ctx, previous, resumeFrom)
+      resumeFrom = undefined
     }
     return previous
   }
