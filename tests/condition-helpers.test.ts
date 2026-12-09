@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_JUDGED_QUESTION, conditionRegexProblem, formatProbability, judgeOutcome, judgedConditionProblem } from '../src/shared/condition-helpers'
+import { ConditionError, MAX_JUDGED_QUESTION, MAX_REGEX_HAYSTACK, conditionRegexProblem, evaluateTextCondition, formatProbability, judgeOutcome, judgedConditionProblem } from '../src/shared/condition-helpers'
+import type { Condition } from '../src/shared/domain'
 
 describe('conditionRegexProblem', () => {
   it.each(['(a+)+', '(a*)*', '(?:\\w+\\s?)+', '(x{2,})*', '((a+)b)+', '(a+){2,5}'])('refuses nested repetition in %s', (source) => {
@@ -59,5 +60,33 @@ describe('judgeOutcome', () => {
   it('formats a probability as a percentage', () => {
     expect(formatProbability(0.824)).toBe('82%')
     expect(formatProbability(1)).toBe('100%')
+  })
+})
+
+describe('evaluateTextCondition (one rule for the engine and the dev:ui mock)', () => {
+  const outputs = new Map([['plan', 'The Plan is READY']])
+  const when = (patch: Partial<Condition>): Condition => ({ source: 'previous', op: 'contains', value: 'ready', ...patch }) as Condition
+
+  it('contains and not-contains ignore case and read the previous output by default', () => {
+    expect(evaluateTextCondition(when({}), 'all Ready', outputs)).toEqual({ pass: true })
+    expect(evaluateTextCondition(when({ op: 'not-contains' }), 'all Ready', outputs)).toMatchObject({ pass: false, reason: expect.stringContaining('previous not contains "ready"') })
+  })
+
+  it('reads another step by id', () => {
+    expect(evaluateTextCondition(when({ source: 'plan' }), 'unrelated', outputs)).toEqual({ pass: true })
+  })
+
+  it('is not met, with a reason, when the source step has no output', () => {
+    expect(evaluateTextCondition(when({ source: 'nope' }), 'x', outputs)).toEqual({ pass: false, reason: 'Condition not met: step "nope" has no output.' })
+  })
+
+  it('matches a regex, case-insensitively, over at most 200 000 characters', () => {
+    expect(evaluateTextCondition(when({ op: 'matches', value: '^ok\\b' }), 'OK then', outputs).pass).toBe(true)
+    expect(evaluateTextCondition(when({ op: 'matches', value: 'tail' }), 'x'.repeat(MAX_REGEX_HAYSTACK) + 'tail', outputs).pass).toBe(false)
+  })
+
+  it('throws a ConditionError for a pattern that cannot be used, instead of quietly skipping the step', () => {
+    expect(() => evaluateTextCondition(when({ op: 'matches', value: '(' }), 'x', outputs)).toThrow(ConditionError)
+    expect(() => evaluateTextCondition(when({ op: 'matches', value: '(a+)+' }), 'x', outputs)).toThrow(/nested repetition/)
   })
 })
