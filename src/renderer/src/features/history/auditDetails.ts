@@ -23,7 +23,7 @@ const ACTION_NAMES: Record<DeviceActionName | WebActionName, string> = {
   screenshot: 'Screenshot'
 }
 
-const EVENT_LABELS: Partial<Record<RunEvent['type'], string>> = {
+const EVENT_LABELS: Record<RunEvent['type'], string> = {
   'run.started': 'Run started',
   'run.finished': 'Run finished',
   'step.started': 'Step started',
@@ -54,7 +54,8 @@ const EVENT_LABELS: Partial<Record<RunEvent['type'], string>> = {
 
 /** The audit trail's name for an event, in words a person would use; the raw type stays available as a tooltip. */
 export function eventLabel(type: RunEvent['type']): string {
-  return EVENT_LABELS[type] ?? type
+  // An event type from a newer build (an imported or older run) still shows its raw name.
+  return (EVENT_LABELS as Partial<Record<string, string>>)[type] ?? type
 }
 
 export function describeEvent(event: RunEvent): string {

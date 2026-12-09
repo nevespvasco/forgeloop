@@ -1159,6 +1159,9 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   | { type: 'run.finished'; status: RunStatus; error?: string; usage: Usage }
 )
 
+/** A run event as the engine or run manager hands it over: the store adds `seq`, `ts` and `runId`. */
+export type RunEventBody = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, 'seq' | 'ts' | 'runId'> : never) : never
+
 /** One tool call an agent made during a step, as it reported it (ACP). Every string is capped and untrusted. */
 export interface AgentToolCall {
   id: string
