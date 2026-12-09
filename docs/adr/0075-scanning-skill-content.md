@@ -1,4 +1,4 @@
-# ADR-0074: Scanning skill content: a built-in, offline first look
+# ADR-0075: Scanning skill content: a built-in, offline first look
 
 * Status: Accepted
 * Date: 2026-12-09

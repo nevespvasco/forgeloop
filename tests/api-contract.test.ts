@@ -147,6 +147,19 @@ describe.each(Object.keys(adapters))('FactoryApi contract: %s adapter', (adapter
     })
   })
 
+  describe('the optional skill scanner', () => {
+    it('is off by default, refuses a deep scan until switched on, and refuses a key that is not one', async () => {
+      const { skills } = await adapters[adapter]!()
+      expect(await skills.scannerStatus()).toMatchObject({ enabled: false, hasToken: false, ready: false })
+      await expect(skills.deepScan({ name: 'anything', source: 'imported' })).rejects.toThrow(/switched off/)
+      await expect(skills.setScannerToken('two words')).rejects.toThrow()
+      const status = await skills.setScannerToken('key-123')
+      expect(status.hasToken).toBe(true)
+      expect(JSON.stringify(status)).not.toContain('key-123')
+      expect((await skills.clearScannerToken()).hasToken).toBe(false)
+    })
+  })
+
   describe('trusting several skills at once', () => {
     it('answers once per item and refuses what it cannot find, trusting nothing it was not given', async () => {
       const { skills } = await adapters[adapter]!()

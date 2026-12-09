@@ -63,6 +63,8 @@ import type {
   SkillPreview,
   SkillQuery,
   SkillRef,
+  SkillDeepScan,
+  SkillScannerStatus,
   SkillSummary,
   SkillTrustResult
 } from './skills'
@@ -364,7 +366,7 @@ export interface FactoryApi {
     suggestTiers(request: TierSuggestionRequest): Promise<TierSuggestion[]>
     /** Ask a model for a name, model strategy, steps and skills that suit a task. Suggestions only (ADR-0043). */
     proposeSetup(request: ProposeSetupRequest): Promise<SetupProposal>
-    /** Ask a model for steps to add at a place in an existing flow, or for one step rewritten. It sees the current steps; nothing is saved or applied (ADR-0075). */
+    /** Ask a model for steps to add at a place in an existing flow, or for one step rewritten. It sees the current steps; nothing is saved or applied (ADR-0078). */
     editSteps(request: EditStepsRequest): Promise<StepEditProposal>
     /** Ask a model to tighten a passage of a prompt, add acceptance criteria or a checklist, or explain its variables. Returns text to accept or discard: nothing is applied or rendered. */
     refinePrompt(request: RefinePromptRequest): Promise<{ text: string }>
@@ -486,6 +488,16 @@ export interface FactoryApi {
      * the others still go through). One result per item, in order. Never trusts anything the caller did not name.
      */
     trustMany(items: { ref: SkillRef; sha256: string }[], query?: SkillQuery): Promise<SkillTrustResult[]>
+    /** Whether the optional skill scanner (Settings → Skills) is switched on and has what it needs. No process is started. */
+    scannerStatus(): Promise<SkillScannerStatus>
+    /** Saves the scanner's cloud-analyzer key in the keychain. Write-only: it is never returned. */
+    setScannerToken(token: string): Promise<SkillScannerStatus>
+    clearScannerToken(): Promise<SkillScannerStatus>
+    /**
+     * Runs the installed skill scanner on a copy of this skill's text, only when the user asks. Needs the scanner switched on;
+     * with its cloud analyzer on, the text leaves this computer (ADR-0077). Hints only: it never changes trust.
+     */
+    deepScan(ref: SkillRef, query?: SkillQuery): Promise<SkillDeepScan>
     /**
      * Fetches a skill folder from a GitHub URL, pinned to a commit, and keeps it in memory for review. Saves nothing.
      * When the link holds several skills it returns them to pick from (`kind: 'choose'`) and downloads none.
