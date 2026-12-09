@@ -56,7 +56,7 @@ export function Tabs<Id extends string>({ label, tabs, value, onChange, idPrefix
   }
 
   return (
-    <div ref={listRef} className="tabs" data-ink={ink ? 'on' : undefined} role="tablist" aria-label={label} onKeyDown={onKeyDown}>
+    <div ref={listRef} className="tabs" data-ink={ink ? 'on' : undefined} role="tablist" tabIndex={-1} aria-label={label} onKeyDown={onKeyDown}>
       {tabs.map((tab) => (
         <button
           key={tab.id}

@@ -181,7 +181,7 @@ export function PromptEditor({ step, rootSteps, issues, intro, onChange }: Props
         {suggestion ? (
           <section className="prompt__suggestion" aria-label="Suggestion from the model">
             <p className="prompt__suggestion-note faint">A suggestion. Nothing changes until you accept it.</p>
-            <pre className="prompt__suggestion-text" tabIndex={0}>{suggestion.text}</pre>
+            <textarea className="input input--mono prompt__suggestion-text" aria-label="Suggested text" readOnly rows={Math.min(10, Math.max(3, suggestion.text.split('\n').length))} value={suggestion.text} />
             <div className="prompt__suggestion-actions">
               {suggestion.action === 'explain' ? null : suggestion.action === 'tighten' ? <Button size="sm" variant="primary" onClick={() => accept('replace')}>Replace the selection</Button> : <Button size="sm" variant="primary" onClick={() => accept('append')}>Add below the selection</Button>}
               <Button size="sm" variant="ghost" onClick={() => setSuggestion(null)}>Discard</Button>

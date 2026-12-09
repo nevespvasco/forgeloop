@@ -128,8 +128,8 @@ export function UsagePage() {
                     <th scope="row" className="truncate">
                       <span className="usage-dot" data-slot={by === 'factory' ? (slots.get(g.label) ?? 'other') : 1} aria-hidden="true" /> {g.label}
                     </th>
-                    <td className="usage-table__bar-col" aria-hidden="true">
-                      <span className="usage-table__track"><span className="usage-table__fill" data-slot={by === 'factory' ? (slots.get(g.label) ?? 'other') : 1} style={{ width: `${max === 0 ? 0 : (valueOf(g, shownMetric) / max) * 100}%` }} /></span>
+                    <td className="usage-table__bar-col">
+                      <span className="usage-table__track" aria-hidden="true"><span className="usage-table__fill" data-slot={by === 'factory' ? (slots.get(g.label) ?? 'other') : 1} style={{ width: `${max === 0 ? 0 : (valueOf(g, shownMetric) / max) * 100}%` }} /></span>
                     </td>
                     <td className="num">{formatCount(Math.round(g.runs))}</td>
                     <td className="num">{formatCount(Math.round(g.tokens))}</td>
