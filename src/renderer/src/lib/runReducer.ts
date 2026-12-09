@@ -153,6 +153,10 @@ export function reduceRunEvent(live: LiveRun | undefined, event: RunEvent): Live
       return { run: { ...run, stepRuns: upsertStep(run.stepRuns, { ...existing, deviceActions: [...(existing.deviceActions ?? []), result] }) }, gates }
     }
 
+    // Audit-trail only: nothing on screen is derived from these, so the run stays as it was.
+    case 'step.thought':
+    case 'condition.judged':
+    case 'policy.decision':
     case 'device.released':
     case 'memory.saved':
     case 'skill.used':
@@ -164,7 +168,18 @@ export function reduceRunEvent(live: LiveRun | undefined, event: RunEvent): Live
     case 'ci.watch.added':
     case 'integration.published':
       return live
+
+    default:
+      return unhandled(event, live)
   }
+}
+
+/**
+ * Compile-time proof that the `switch` above names every event type: a new `RunEvent` does not build until it is
+ * handled. At run time an event from a newer build is ignored rather than crashing the screen.
+ */
+function unhandled(_event: never, live: LiveRun): LiveRun {
+  return live
 }
 
 /**

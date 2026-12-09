@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- A workflow file committed to a project (`.factory/flows/*.flow.json`) no longer carries the project id, the archive time,
+  the worktree folder or the opt-in to your own skills. They belong to this machine, and an export already left them out.
+
 ## [0.10.0] - 2026-12-07
 
 ### Added

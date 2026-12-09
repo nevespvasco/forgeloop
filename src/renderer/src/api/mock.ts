@@ -1,5 +1,6 @@
 import type { BulkRunResult, FactoryApi } from '@shared/api'
-import { DEFAULT_ASK_COMMANDS, SCHEMA_VERSION, WORKFLOW_FORMAT, isFactoryNameTaken, newId, priceFor, uniqueFactoryName, isCommandProvider, modelLevels } from '@shared/domain-helpers'
+import { SCHEMA_VERSION, WORKFLOW_FORMAT, isFactoryNameTaken, newId, priceFor, uniqueFactoryName, isCommandProvider, modelLevels } from '@shared/domain-helpers'
+import { toImported } from '@shared/factory-portability'
 import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type Project, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type ModelChoice, type ModelTier, type ProviderTierModels, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
 import { contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { workItemKey } from '@shared/work'
@@ -279,24 +280,9 @@ export function createMockApi(): FactoryApi {
     const envelope = FactoryExportSchema.safeParse(raw)
     const parsed = envelope.success ? { success: true as const, data: envelope.data.factory } : FactorySchema.safeParse(raw)
     if (!parsed.success) throw new Error(`This is not a valid Forgeloop workflow: ${parsed.error.issues[0]?.message ?? 'unknown format'}`)
-    const now = Date.now()
-    const { projectPath: _dropped, ...context } = parsed.data.context
-    // Like the real importer: a freshly imported factory never trusts commands and never runs on a schedule.
-    const { trustCommands: _trust, commandAccess: _access, unattendedCommandAccess: _unattended, schedule, ...rest } = parsed.data
-    return store({
-      ...rest,
-      name: freeName(rest.name, projectId),
-      // Nor does an import run commands: it starts at "edits only", whatever the provider's default says (ADR-0034).
-      commandAccess: { level: 'edits', allowed: [], ask: [...DEFAULT_ASK_COMMANDS] },
-      unattendedCommandAccess: false,
-      ...(schedule ? { schedule: { ...schedule, enabled: false } } : {}),
-      id: newId('factory'),
-      context,
-      projectId,
-      createdAt: now,
-      updatedAt: now,
-      pinned: false
-    })
+    // The same rules as the real importer: a fresh identity, no trust, no schedule, no secrets switched on.
+    const imported = toImported(parsed.data, { newId: () => newId('factory'), knownProviderIds: new Set(providers.keys()) })
+    return store({ ...imported, name: freeName(imported.name, projectId), projectId })
   }
 
   const viewProvider = (id: string): ProviderView => {

@@ -1,31 +1,28 @@
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join } from 'node:path'
-import type { BreakdownRequest, BulkRunResult, FactoryApi, ProposeSetupRequest, RunListFilter, TierSuggestionRequest } from '@shared/api'
+import type { BulkRunResult, FactoryApi, RunListFilter } from '@shared/api'
 import { STANDARD_EXCLUDE } from '@shared/context-defaults'
 import { runDailyLimits } from '@shared/spend'
-import { applyFactoryDefaults } from '@shared/factory-defaults-helpers'
 import { touchRecentProject } from '@shared/recent-projects-helpers'
-import { resolveFactory, toStoredFactory } from '@shared/project-helpers'
+import { resolveFactory } from '@shared/project-helpers'
 import {
-  FactorySchema,
   ProjectSchema,
   IntegrationsSettingsSchema,
   newId,
-  isFactoryNameTaken,
-  uniqueFactoryName,
   type AppInfo,
   type AppRunStatus,
   CustomTemplatePatchSchema,
   type Factory,
   type Project,
-  type FactoryTemplate,
   type ProviderConfig,
   type Run,
   type RunEvent,
   type UpdateStatus
 } from '@shared/domain'
 import { AppError } from './errors'
+import { createFactoryCatalog } from './factory-catalog'
+import { createPlannerService } from './planner-service'
 import { resetDataDir } from './store/fs-util'
 import { proposedArtifacts, writeArtifact } from './artifacts'
 import { suggestCommands } from './context/command-suggestions'
@@ -50,9 +47,8 @@ import { KillSwitch } from './policy/kill-switch'
 import { buildDiffBlock, gitBranches, gitCommit, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
 import { prepareWorkspace } from './workspace'
 import { buildMemoryBlock } from './memory'
-import { ProposeSetupRequestSchema, TierSuggestionRequestSchema, breakdownGoal, proposeSetupFromTask, suggestSkillsJudged, suggestStepTiers, suggestStepTiersJudged } from './planner'
 import { withPresetModels } from '@shared/model-presets'
-import { exportFactory, importFactory, scrubStepProviders, stripAfterOpenAutoFix } from './portability'
+import { exportFactory } from './portability'
 import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flows'
 import { readProjectFile } from './project-files'
 import { clearExecutableCache } from './providers/executable'
@@ -181,6 +177,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     return stored.map((f) => (f.projectId ? resolveFactory(f, byId.get(f.projectId)) : f))
   }
   const settings = new SettingsStore(data('settings.json'))
+  const catalog = createFactoryCatalog({ factories, projects, providers, templates, settings, effective })
   const memory = new MemoryStore(data('memory.json'))
   const runs = new RunStore(data('runs'))
   const secrets = new FileSecretStore(data('secrets.json'), host.cipher)
@@ -339,12 +336,6 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
   const archiveOrDeleteRuns = async (ids: string[], mode: 'delete' | 'archive'): Promise<void> => {
     await bulkRuns(ids, mode === 'delete' ? async (id) => (await runs.delete(id), true) : (id) => runs.setArchived(id, Date.now()))
   }
-  const setFactoryArchived = async (factory: Factory, archived: boolean): Promise<Factory> => {
-    const next: Factory = { ...factory, updatedAt: Date.now() }
-    if (archived) next.archivedAt = Date.now()
-    else delete next.archivedAt
-    return factories.save(next)
-  }
   const assertNoActiveRuns = (match: (r: { factoryId: string; projectId?: string }) => boolean, what: string): void => {
     if (manager.listActive().some(match)) throw new AppError(`Cancel the running runs of ${what} first.`, 'invalid')
   }
@@ -359,21 +350,6 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     const factory = await getFactory(id)
     if (!factory) throw new AppError('Factory not found.', 'not-found')
     return factory
-  }
-
-  /** A factory placed in a project: the project decides the folder and the files, whatever the template chose (ADR-0046). */
-  const inProject = (factory: Factory, projectId: string): Factory => ({ ...factory, projectId })
-
-  /** A new factory made by the app (a copy, a template, an import) never clashes: its name gets a suffix when the project has it (ADR-0047). */
-  const withFreeName = async (factory: Factory): Promise<Factory> => ({
-    ...factory,
-    name: uniqueFactoryName(factory.name, await factories.list(), factory.projectId, factory.id)
-  })
-
-  const requireProject = async (projectId: string | undefined): Promise<Project> => {
-    const project = projectId ? await projects.get(projectId) : null
-    if (!project) throw new AppError('Choose a project for this factory.', 'invalid')
-    return project
   }
 
   /** The project that has this folder, or a new one named after it (or `name`). */
@@ -396,37 +372,6 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     return saved
   }
 
-  const blankFactory = (name: string): Factory =>
-    FactorySchema.parse({ id: newId('fac'), name, createdAt: Date.now(), updatedAt: Date.now() })
-
-  const fromTemplate = (
-    template: FactoryTemplate,
-    name?: string,
-    extra: { skills?: Factory['skills']; known?: ReadonlySet<string> } = {}
-  ): Factory => {
-    const now = Date.now()
-    // A provider chosen for a kind or tier may have been removed since the template was saved.
-    const keepKnown = <T extends Record<string, { providerId?: string | undefined; model?: string | undefined } | undefined>>(map: T | undefined): T | undefined => {
-      if (!map) return undefined
-      const entries = Object.entries(map).filter(([, choice]) => !choice?.providerId || !extra.known || extra.known.has(choice.providerId))
-      return entries.length > 0 ? (Object.fromEntries(entries) as T) : undefined
-    }
-    return FactorySchema.parse({
-      id: newId('fac'),
-      name: name ?? template.name,
-      description: template.description,
-      templateId: template.id,
-      inputHint: template.inputHint,
-      context: template.context,
-      steps: stripAfterOpenAutoFix(scrubStepProviders(structuredClone(template.steps), extra.known)),
-      skills: extra.skills,
-      modelStrategy: template.modelStrategy,
-      modelPreset: template.modelPreset,
-      tierModels: keepKnown(template.tierModels),
-      createdAt: now,
-      updatedAt: now
-    })
-  }
 
   const loadRunStep = async (runId: string, path: string) => {
     const run = await runs.get(runId)
@@ -466,6 +411,16 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     return acpSync
   }
 
+  /** Everything that starts work by itself: the start-up timer, schedules, followed checks and the update check. */
+  const stopBackgroundWork = (): void => {
+    if (startTimer) clearTimeout(startTimer)
+    scheduler.stop()
+    ciService.stop()
+    updates.stop()
+  }
+
+  const planner = createPlannerService({ registry, settings, skills, assist: integrations.assist })
+
   return {
     async init() {
       await manager.recoverInterrupted()
@@ -482,10 +437,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       } else startBackground()
     },
     shutdown() {
-      if (startTimer) clearTimeout(startTimer)
-      scheduler.stop()
-      ciService.stop()
-      updates.stop()
+      stopBackgroundWork()
       manager.cancelAll()
       void acpEndpoint?.close()
       void appRuns.stopAll() // the dev servers it started end with it; the stop signal goes out before this returns
@@ -500,10 +452,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         // Never under a run in flight: it would lose its history half way, and its command or model call keeps going.
         if (manager.listActive().length > 0) throw new AppError('A run is still active. Stop it or wait for it to finish, then try again.', 'invalid')
         // Nothing may write into the folder while it is emptied, and everything cached in memory is dropped by the restart.
-        if (startTimer) clearTimeout(startTimer)
-        scheduler.stop()
-        ciService.stop()
-        updates.stop()
+        stopBackgroundWork()
         await acpEndpoint?.close()
         acpEndpoint = undefined
         await appRuns.stopAll()
@@ -529,10 +478,10 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     appRun: {
       status: async () => appRuns.status(),
       async suggest(projectId) {
-        return suggestAppRun((await requireProject(projectId)).path)
+        return suggestAppRun((await catalog.requireProject(projectId)).path)
       },
       async start(projectId) {
-        const project = await requireProject(projectId)
+        const project = await catalog.requireProject(projectId)
         if (project.archivedAt) throw new AppError('This project is archived. Restore it to run its app.', 'invalid')
         if (!project.runApp) throw new AppError('Choose where to run the app first (web, Android or iOS).', 'config')
         return appRuns.start(project.id, project.path, project.runApp)
@@ -555,57 +504,13 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     factories: {
       list: () => listFactories(),
       get: (id) => getFactory(id),
-      async save(factory) {
-        const existing = await factories.get(factory.id)
-        // A factory belongs to a project from its first save, and never moves (ADR-0046): moving is a copy.
-        const project = await requireProject(factory.projectId)
-        if (existing?.projectId && existing.projectId !== project.id) throw new AppError('A factory stays in its project. Copy it to use it in another one.', 'invalid')
-        // Names are unique within a project. A factory that already has a clashing name keeps it until it is renamed (ADR-0047).
-        const name = factory.name.trim()
-        if (name === '') throw new AppError('A factory needs a name.', 'invalid')
-        if (name !== existing?.name && isFactoryNameTaken(name, await factories.list(), project.id, factory.id)) {
-          throw new AppError(`A factory named "${name}" already exists in this project.`, 'invalid')
-        }
-        const stored = await factories.save(toStoredFactory({ ...factory, name, projectId: project.id, createdAt: existing?.createdAt ?? factory.createdAt, updatedAt: Date.now() }))
-        return effective(stored)
-      },
+      save: (factory) => catalog.save(factory),
       async delete(id, options) {
         await removeFactory(id, options?.runs ?? 'archive')
       },
-      async archive(id, archived) {
-        const stored = await factories.get(id)
-        if (!stored) throw new AppError('Factory not found.', 'not-found')
-        return effective(await setFactoryArchived(stored, archived))
-      },
-      async duplicate(id, projectId) {
-        const source = await factories.get(id)
-        if (!source) throw new AppError('Factory not found.', 'not-found')
-        // Omitted means the same project; a copy into another project is the only way a factory changes project (ADR-0046).
-        const target = await requireProject(projectId ?? source.projectId)
-        const now = Date.now()
-        const base: Factory = { ...structuredClone(source), id: newId('fac'), name: `${source.name} (copy)`, pinned: false, createdAt: now, updatedAt: now }
-        delete base.archivedAt
-        return effective(await factories.save(toStoredFactory(await withFreeName(inProject(base, target.id)))))
-      },
-      async createFromTemplate(templateId, name, projectId) {
-        // What the user chose to start new factories with fills what the template leaves open (ADR-0042).
-        const current = await settings.get()
-        const all = current.factoryDefaults
-        const project = await requireProject(projectId)
-        // The project decides the files and where a run works, so the app-wide defaults for those do not apply in it.
-        const defaults = all ? { ...all, context: undefined, workspace: undefined } : all
-        const create = async (factory: Factory): Promise<Factory> =>
-          effective(await factories.save(toStoredFactory(await withFreeName(inProject(applyFactoryDefaults(factory, defaults, current.savedPresets), project.id)))))
-        // A shipped template the user edited is replaced by their copy (ADR-0045).
-        const replacement = (await templates.list()).find((t) => t.replaces === templateId)
-        const shipped = replacement ? undefined : TEMPLATES.find((t) => t.id === templateId)
-        if (shipped) return create(fromTemplate(shipped, name))
-        const mine = replacement ?? (await templates.get(templateId))
-        if (!mine) throw new AppError('Template not found.', 'not-found')
-        // A provider chosen on a step may have been removed since the template was saved.
-        const known = new Set((await providers.list()).map((p) => p.id))
-        return create(fromTemplate(viewCustomTemplate(mine), name, { skills: mine.skills, known }))
-      },
+      archive: (id, archived) => catalog.archive(id, archived),
+      duplicate: (id, projectId) => catalog.duplicate(id, projectId),
+      createFromTemplate: (templateId, name, projectId) => catalog.createFromTemplate(templateId, name, projectId),
       async exportToFile(id) {
         const factory = await requireFactory(id)
         const target = await host.chooseSavePath(`${factory.name.replace(/[^\w.-]+/g, '-').toLowerCase()}.factory.json`)
@@ -617,18 +522,12 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         return exportFactory(await withModels(await requireFactory(id)))
       },
       async importFromFile(projectId) {
-        const project = await requireProject(projectId)
+        const project = await catalog.requireProject(projectId)
         const source = await host.chooseOpenFile()
         if (!source) return null
-        const text = await host.readTextFile(source)
-        const known = new Set((await providers.list()).map((p) => p.id))
-        return effective(await factories.save(toStoredFactory(await withFreeName(inProject(importFactory(text, { knownProviderIds: known, keepAutonomy: (await settings.get()).acceptImportedAutonomy }), project.id)))))
+        return catalog.importText(await host.readTextFile(source), project.id)
       },
-      async importFromText(json, projectId) {
-        const project = await requireProject(projectId)
-        const known = new Set((await providers.list()).map((p) => p.id))
-        return effective(await factories.save(toStoredFactory(await withFreeName(inProject(importFactory(json, { knownProviderIds: known, keepAutonomy: (await settings.get()).acceptImportedAutonomy }), project.id)))))
-      },
+      importFromText: (json, projectId) => catalog.importText(json, projectId),
       async exportToProject(id) {
         return writeProjectFlow(await requireFactory(id))
       },
@@ -640,10 +539,8 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       },
       async importFromProject(projectPath, file) {
         const text = await readFlowText(projectPath, file)
-        const known = new Set((await providers.list()).map((p) => p.id))
-        const imported = importFactory(text, { knownProviderIds: known, keepAutonomy: (await settings.get()).acceptImportedAutonomy })
-        const project = await projectForFolder(projectPath)
-        return effective(await factories.save(toStoredFactory(await withFreeName(inProject(imported, project.id)))))
+        // The file is read and checked before a project is made for its folder.
+        return catalog.importText(text, () => projectForFolder(projectPath))
       }
     },
 
@@ -673,7 +570,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
         const project = await projects.get(id)
         if (!project) throw new AppError('Project not found.', 'not-found')
         for (const factory of await factories.list()) {
-          if (factory.projectId === id) await setFactoryArchived(factory, archived)
+          if (factory.projectId === id) await catalog.setArchived(factory, archived)
         }
         if (archived) await appRuns.stop(id)
         const next = { ...project, updatedAt: Date.now() }
@@ -828,83 +725,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       }
     },
 
-    planner: {
-      async breakdown(request: BreakdownRequest) {
-        if (!request.goal.trim()) throw new AppError('Describe the goal first.', 'invalid')
-        const shell = blankFactory('planner')
-        const resolved = await registry.resolve({ providerId: request.providerId, model: request.model }, shell)
-        let overview = ''
-        if (request.projectPath) {
-          overview = (
-            await buildProjectContext(request.projectPath, { include: [], exclude: [], maxBytes: 8000, includeTree: true }, (await settings.get()).contextIgnore)
-          ).text
-        }
-        const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), 120_000)
-        try {
-          return await breakdownGoal(resolved.provider, request.goal, resolved.model, overview, controller.signal)
-        } finally {
-          clearTimeout(timer)
-        }
-      },
-      async proposeSetup(input: ProposeSetupRequest) {
-        const parsed = ProposeSetupRequestSchema.safeParse(input)
-        if (!parsed.success) throw new AppError('Write the task first: it has to be text of a reasonable length.', 'invalid')
-        const request = parsed.data
-        const resolved = await registry.resolve({ providerId: request.providerId, model: request.model }, blankFactory('planner'))
-        let overview = ''
-        if (request.projectPath) {
-          overview = (
-            await buildProjectContext(request.projectPath, { include: [], exclude: [], maxBytes: 8000, includeTree: true }, (await settings.get()).contextIgnore)
-          ).text
-        }
-        // Only the names of skills that could be used are offered to the model: never their text, never the user's own unless allowed.
-        const listing = await skills.list({ projectPath: request.projectPath, allowUserSkills: false }).catch(() => undefined)
-        const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), 120_000)
-        try {
-          const names = listing?.skills.map((s) => s.name) ?? []
-          const proposal = await proposeSetupFromTask(resolved.provider, request.task, resolved.model, overview, names, controller.signal)
-          // With TypeSafe on for the planner, its yes/no judgments choose the skills; any failure keeps the model's list (ADR-0067).
-          if (await integrations.assist.available()) {
-            try {
-              return { ...proposal, skills: await suggestSkillsJudged(integrations.assist, request.task, names, controller.signal) }
-            } catch {
-              return proposal
-            }
-          }
-          return proposal
-        } finally {
-          clearTimeout(timer)
-        }
-      },
-      async suggestTiers(input: TierSuggestionRequest) {
-        const parsed = TierSuggestionRequestSchema.safeParse(input)
-        if (!parsed.success) throw new AppError('Those steps cannot be rated: the request is not valid.', 'invalid')
-        const request = parsed.data
-        const resolved = await registry.resolve({ providerId: request.providerId, model: request.model }, blankFactory('planner'))
-        const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), 120_000)
-        try {
-          // With TypeSafe on for the planner, each step is rated with a Score; steps it cannot rate, or any failure, use the model.
-          if (await integrations.assist.available()) {
-            try {
-              const judged = await suggestStepTiersJudged(integrations.assist, request, controller.signal)
-              const rated = new Set(judged.map((j) => j.id))
-              const rest = request.steps.filter((s) => !rated.has(s.id))
-              if (rest.length === 0) return judged
-              const more = await suggestStepTiers(resolved.provider, { ...request, steps: rest }, resolved.model, controller.signal).catch(() => [])
-              return [...judged, ...more]
-            } catch {
-              /* fall back to the model below */
-            }
-          }
-          return await suggestStepTiers(resolved.provider, request, resolved.model, controller.signal)
-        } finally {
-          clearTimeout(timer)
-        }
-      }
-    },
+    planner,
 
     memory: {
       list: (scope) => memory.list(scope),

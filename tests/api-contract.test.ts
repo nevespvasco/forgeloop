@@ -1,0 +1,112 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { FactoryApi } from '../src/shared/api'
+import { FACTORY_FIELD_POLICY } from '../src/shared/factory-portability'
+import { SCHEMA_VERSION, WORKFLOW_FORMAT } from '../src/shared/domain'
+import { harness } from './service-harness'
+import { tempDir } from './helpers'
+
+// The mock uses `window.setTimeout` for latency; the node test environment has no window.
+vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), location: { search: '?fresh=1' } })
+const { createMockApi } = await import('../src/renderer/src/api/mock')
+
+type Api = Pick<FactoryApi, 'factories' | 'projects'>
+
+/**
+ * The renderer's mock (`npm run dev:ui`) and the real services are two adapters of one `FactoryApi`. The compiler
+ * checks their types; this checks that they give the same answers to the same questions (ADR-0015).
+ * Add a scenario here when a rule is written in both places.
+ */
+const adapters: Record<string, () => Promise<Api>> = {
+  core: async () => (await harness()).api,
+  mock: async () => createMockApi()
+}
+
+const untrustedFile = (name: string): string =>
+  JSON.stringify({
+    format: WORKFLOW_FORMAT,
+    schemaVersion: SCHEMA_VERSION,
+    exportedAt: 1,
+    factory: {
+      id: 'fac_foreign',
+      name,
+      description: '',
+      context: { include: [], exclude: [], maxBytes: 4096, includeTree: true, projectPath: '/somebody/elses/folder', disabledDefaults: ['.env', 'node_modules/'] },
+      inputHint: '',
+      steps: [{ id: 's1', title: 'PR', kind: 'pull-request', prompt: '', system: '', gate: 'none', remember: false, disabled: false, pullRequest: { afterOpen: { follow: true, autoFix: true } } }],
+      trustCommands: true,
+      commandAccess: { level: 'allowed', allowed: ['rm'], ask: [] },
+      unattendedCommandAccess: true,
+      allowUserSkills: true,
+      schedule: { enabled: true, kind: 'daily', at: '09:00', input: 'go' },
+      workspace: { mode: 'worktree', worktreeRoot: '/somebody/elses/trees' },
+      archivedAt: 5,
+      projectId: 'someone_elses_project',
+      createdAt: 1,
+      updatedAt: 1,
+      pinned: true
+    }
+  })
+
+async function projectIn(api: Api): Promise<string> {
+  return (await api.projects.createFromFolder(await tempDir('aif-prj-'))).id
+}
+
+describe.each(Object.keys(adapters))('FactoryApi contract: %s adapter', (adapter) => {
+  const make = adapters[adapter] as () => Promise<Api>
+
+  describe('importing a workflow someone else wrote', () => {
+    it('keeps it in the chosen project, untrusted, unscheduled and without anything of the sender’s machine', async () => {
+      const api = await make()
+      const projectId = await projectIn(api)
+      const factory = await api.factories.importFromText(untrustedFile('Foreign'), projectId)
+      expect(factory.id).not.toBe('fac_foreign')
+      expect(factory.projectId).toBe(projectId)
+      expect(factory).toMatchObject({ trustCommands: false, allowUserSkills: false, unattendedCommandAccess: false, pinned: false })
+      expect(factory.commandAccess).toMatchObject({ level: 'edits', allowed: [] })
+      expect(factory.autonomy?.preset ?? 'supervised').toBe('supervised')
+      expect(factory.schedule).toMatchObject({ enabled: false, at: '09:00' })
+      expect(factory.archivedAt).toBeUndefined()
+      expect(factory.workspace?.worktreeRoot).toBeUndefined()
+      expect(factory.steps[0]?.pullRequest?.afterOpen?.autoFix).toBe(false)
+      expect(factory.context.disabledDefaults ?? []).not.toContain('.env')
+    })
+
+    it('never clashes with a name already in the project', async () => {
+      const api = await make()
+      const projectId = await projectIn(api)
+      const a = await api.factories.importFromText(untrustedFile('Same name'), projectId)
+      const b = await api.factories.importFromText(untrustedFile('Same name'), projectId)
+      expect(b.name).not.toBe(a.name)
+    })
+  })
+
+  describe('saving', () => {
+    it('refuses a factory that belongs to no project', async () => {
+      const api = await make()
+      const projectId = await projectIn(api)
+      const made = await api.factories.importFromText(untrustedFile('Mine'), projectId)
+      await expect(api.factories.save({ ...made, projectId: undefined })).rejects.toThrow()
+    })
+
+    it('refuses to move a factory to another project', async () => {
+      const api = await make()
+      const made = await api.factories.importFromText(untrustedFile('Mine'), await projectIn(api))
+      await expect(api.factories.save({ ...made, projectId: await projectIn(api) })).rejects.toThrow()
+    })
+  })
+
+  describe('archiving', () => {
+    it('hides a factory with a time and brings it back clean', async () => {
+      const api = await make()
+      const made = await api.factories.importFromText(untrustedFile('Tidy'), await projectIn(api))
+      expect((await api.factories.archive(made.id, true)).archivedAt).toEqual(expect.any(Number))
+      expect((await api.factories.archive(made.id, false)).archivedAt).toBeUndefined()
+    })
+  })
+})
+
+describe('the policy table', () => {
+  it('names every field the scenarios above rely on', () => {
+    for (const key of ['trustCommands', 'allowUserSkills', 'commandAccess', 'unattendedCommandAccess', 'schedule', 'archivedAt', 'projectId', 'pinned'] as const) expect(FACTORY_FIELD_POLICY[key]).toBeDefined()
+  })
+})
