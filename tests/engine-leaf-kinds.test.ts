@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { StepSchema, type Step, type StepKind } from '../src/shared/domain'
+import { StepKindSchema, StepSchema, type Step, type StepKind } from '../src/shared/domain'
 import { LEAF_TRAITS, leafKindOf, leafProblem, type LeafHostCaps } from '../src/core/engine/leaf-kinds'
 
 const step = (patch: Partial<Step>): Step => ({ id: 's', title: 'S', kind: 'custom', prompt: 'p', system: '', gate: 'none', remember: false, disabled: false, ...patch }) as Step
@@ -17,8 +17,17 @@ describe('leafKindOf', () => {
 })
 
 function StepKindsThatAModelWrites(): StepKind[] {
-  return ['plan', 'review', 'document', 'custom'] as StepKind[]
+  return ['plan', 'generate', 'review', 'refine', 'test', 'document', 'custom']
 }
+
+describe('leafKindOf is decided for every step kind', () => {
+  it('has an answer for each kind in the schema: a leaf kind, or "not a leaf" for loop and parallel', () => {
+    for (const kind of StepKindSchema.options) {
+      if (kind === 'loop' || kind === 'parallel') expect(() => leafKindOf(step({ kind }))).toThrow(/not a leaf/)
+      else expect(['command', 'device', 'pull-request', 'model']).toContain(leafKindOf(step({ kind })))
+    }
+  })
+})
 
 describe('LEAF_TRAITS', () => {
   it('only a model step, or a pull request that is written by a model, uses a model', () => {

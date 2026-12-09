@@ -20,7 +20,7 @@ import type { Factory } from './domain'
  */
 export type FieldPolicy = 'travels' | 'local' | 'reset-on-import'
 
-export const FACTORY_FIELD_POLICY: Record<keyof Factory, FieldPolicy> = {
+export const FACTORY_FIELD_POLICY = {
   id: 'reset-on-import',
   name: 'travels',
   description: 'travels',
@@ -50,16 +50,17 @@ export const FACTORY_FIELD_POLICY: Record<keyof Factory, FieldPolicy> = {
   createdAt: 'reset-on-import',
   updatedAt: 'reset-on-import',
   pinned: 'local'
-}
+} as const satisfies Record<keyof Factory, FieldPolicy>
 
 const FIELDS = Object.keys(FACTORY_FIELD_POLICY) as (keyof Factory)[]
+const policyOf = (key: keyof Factory): FieldPolicy => FACTORY_FIELD_POLICY[key]
 /** What a local field is replaced by in a portable copy: nothing, except where the schema wants a value. */
 const LOCAL_VALUE: Partial<Record<keyof Factory, unknown>> = { pinned: false }
 
 /** The copy of a factory that is safe to give to someone else or to commit. Does not change its argument. */
 export function toPortable(factory: Factory): Factory {
   const portable: Record<string, unknown> = { ...structuredClone(factory) }
-  for (const key of FIELDS) if (FACTORY_FIELD_POLICY[key] === 'local') portable[key] = LOCAL_VALUE[key]
+  for (const key of FIELDS) if (policyOf(key) === 'local') portable[key] = LOCAL_VALUE[key]
   return {
     ...(portable as Factory),
     context: { ...factory.context, projectPath: undefined },
@@ -106,24 +107,44 @@ export function stripAfterOpenAutoFix<T extends { pullRequest?: { afterOpen?: { 
   return steps.map(strip)
 }
 
+/** Every field the table does not say `travels`. */
+type ResetKey = { [K in keyof typeof FACTORY_FIELD_POLICY]: (typeof FACTORY_FIELD_POLICY)[K] extends 'travels' ? never : K }[keyof typeof FACTORY_FIELD_POLICY]
+
+/**
+ * What an import puts in place of what the file said, for each field the table does not let travel. A `Record` over
+ * exactly those fields: classify a new field as `local` or `reset-on-import` and this does not build until it says what
+ * an import starts with, and `toImported` applies every entry.
+ */
+const IMPORT_RESETS: Record<ResetKey, (factory: Factory, rules: ImportRules, now: number) => unknown> = {
+  id: (_f, rules) => rules.newId(),
+  createdAt: (_f, _r, now) => now,
+  updatedAt: (_f, _r, now) => now,
+  pinned: () => false,
+  archivedAt: () => undefined,
+  projectId: () => undefined,
+  // An imported file is untrusted: its commands must ask first and it must never start running by itself.
+  trustCommands: () => false,
+  // Likewise the user's own skills are not made available by a file someone else wrote. Skill trust is a local, per-content decision.
+  allowUserSkills: () => false,
+  // Nor does a file someone else wrote get to run commands: an import starts at "edits only", whatever the provider's default says (ADR-0034).
+  commandAccess: () => ({ level: 'edits', allowed: [], ask: [...DEFAULT_ASK_COMMANDS] }),
+  unattendedCommandAccess: () => false,
+  // Nor does it get to decide how much runs by themselves: back to asking, unless the user chose to accept it (ADR-0052).
+  autonomy: (factory, rules) => (rules.keepAutonomy === true && factory.autonomy ? factory.autonomy : supervisedPolicy()),
+  schedule: (factory) => (factory.schedule ? { ...factory.schedule, enabled: false } : undefined)
+}
+
 /** A parsed factory from a file someone else wrote, made safe to keep: fresh identity, no trust, no schedule, no secrets switched on. */
 export function toImported(factory: Factory, rules: ImportRules): Factory {
   const known = rules.knownProviderIds
-  const keepAutonomy = rules.keepAutonomy === true
   // A tier row that names a provider this machine does not have is dropped whole (its model belongs to that provider).
   const knownOnly = <M extends Partial<Record<string, { providerId?: string }>>>(mapping: M | undefined): M | undefined =>
     mapping && known ? (Object.fromEntries(Object.entries(mapping).filter(([, choice]) => !choice?.providerId || known.has(choice.providerId))) as M) : mapping
   const tierModels = cleanTierModels(knownOnly(stripLocalLevelRows(factory.tierModels)))
   const now = rules.now ?? Date.now()
   const providerUnknown = !!factory.providerId && !!known && !known.has(factory.providerId)
-  return {
+  const imported: Record<string, unknown> = {
     ...factory,
-    id: rules.newId(),
-    createdAt: now,
-    updatedAt: now,
-    pinned: false,
-    archivedAt: undefined,
-    projectId: undefined,
     modelPreset: isBuiltInPreset(factory.modelPreset) ? factory.modelPreset : undefined,
     providerId: providerUnknown ? undefined : factory.providerId,
     model: providerUnknown ? undefined : factory.model,
@@ -135,16 +156,8 @@ export function toImported(factory: Factory, rules: ImportRules): Factory {
     },
     ...(factory.workspace ? { workspace: { ...factory.workspace, worktreeRoot: undefined } } : {}),
     steps: stripAfterOpenAutoFix(scrubStepProviders(stripLocalLevels(factory.steps), known)),
-    tierModels,
-    // An imported file is untrusted: its commands must ask first and it must never start running by itself.
-    trustCommands: false,
-    // Likewise the user's own skills are not made available by a file someone else wrote. Skill trust is a local, per-content decision.
-    allowUserSkills: false,
-    // Nor does a file someone else wrote get to run commands: an import starts at "edits only", whatever the provider's default says (ADR-0034).
-    commandAccess: { level: 'edits', allowed: [], ask: [...DEFAULT_ASK_COMMANDS] },
-    unattendedCommandAccess: false,
-    // Nor does it get to decide how much runs by themselves: back to asking, unless the user chose to accept it (ADR-0052).
-    autonomy: keepAutonomy && factory.autonomy ? factory.autonomy : supervisedPolicy(),
-    ...(factory.schedule ? { schedule: { ...factory.schedule, enabled: false } } : {})
+    tierModels
   }
+  for (const key of Object.keys(IMPORT_RESETS) as ResetKey[]) imported[key] = IMPORT_RESETS[key](factory, rules, now)
+  return imported as Factory
 }

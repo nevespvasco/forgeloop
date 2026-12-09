@@ -117,6 +117,14 @@ describe('toImported', () => {
     expect(imported.pinned).toBe(false)
   })
 
+  it('does not let any field the table says is local or reset keep what the file said', () => {
+    const original = fullFactory()
+    const keys = Object.keys(FACTORY_FIELD_POLICY) as (keyof Factory)[]
+    for (const key of keys.filter((k) => FACTORY_FIELD_POLICY[k] !== 'travels')) {
+      expect(imported[key], key).not.toEqual(original[key])
+    }
+  })
+
   it('keeps an autonomy policy only when the user said to', () => {
     expect(toImported(fullFactory(), { ...options, keepAutonomy: true }).autonomy?.preset).toBe('autonomous')
   })
@@ -150,5 +158,22 @@ describe('stableFlowJson (the file that is committed to a project)', () => {
 
   it('is the portable copy with the timestamps zeroed, so committing it twice gives no diff', () => {
     expect(written).toEqual(JSON.parse(JSON.stringify({ ...toPortable(fullFactory()), createdAt: 0, updatedAt: 0 })))
+  })
+})
+
+describe('a flow file written before machine-local fields were left out', () => {
+  it('still imports as an untrusted copy without them', () => {
+    const modern = JSON.parse(stableFlowJson(fullFactory())) as { factory: Record<string, unknown> }
+    const old = { ...modern, factory: { ...modern.factory, projectId: 'old_project', archivedAt: 9, allowUserSkills: true, workspace: { mode: 'worktree', worktreeRoot: '/home/me/trees' } } }
+    const imported = importFactory(JSON.stringify(old))
+    expect(imported).toMatchObject({ allowUserSkills: false, trustCommands: false })
+    expect(imported.projectId).toBeUndefined()
+    expect(imported.archivedAt).toBeUndefined()
+    expect(imported.workspace?.worktreeRoot).toBeUndefined()
+  })
+
+  it('differs from what is written now only by the fields that never belonged in it', () => {
+    const modern = JSON.parse(stableFlowJson(fullFactory())).factory as Record<string, unknown>
+    expect(Object.keys(modern)).not.toEqual(expect.arrayContaining(['projectId', 'archivedAt', 'allowUserSkills']))
   })
 })
