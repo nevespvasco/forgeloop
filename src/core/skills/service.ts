@@ -15,6 +15,7 @@ import {
   type SkillQuery,
   type SkillRef,
   type SkillSource,
+  type SkillFinding,
   type SkillSummary,
   type SkillTrustResult
 } from '@shared/skills'
@@ -24,6 +25,7 @@ import { loadBundle, type SkillBundle } from './bundle'
 import { fetchGithubSkill, parseGithubUrl, SeveralSkillsError, type FetchedSkill, type SkillHttp } from './github-import'
 import { listDir } from './safe-fs'
 import { renderSkill } from './render'
+import { countFindings, scanSkillFiles } from '@shared/skill-scan'
 import { SkillTrustStore, trustKey } from './trust'
 
 /** Folders searched inside a project, highest priority first. `.factory/skills` is ours; the others are read for compatibility. */
@@ -67,6 +69,8 @@ interface Pending {
 }
 
 const MAX_TRUST_BATCH = 200
+/** Scan results by content hash: the same content is scanned once, however often it is listed. */
+const SCAN_CACHE_MAX = 300
 const PENDING_TTL_MS = 15 * 60_000
 const MAX_PENDING = 5
 
@@ -142,6 +146,16 @@ export function createSkillService(deps: SkillServiceDeps): SkillService {
     return { found: ordered, problems, userSkills }
   }
 
+  const scanCache = new Map<string, SkillFinding[]>()
+  const findingsOf = (bundle: SkillBundle): SkillFinding[] => {
+    const cached = scanCache.get(bundle.sha256)
+    if (cached) return cached
+    const findings = scanSkillFiles(bundle.files)
+    if (scanCache.size >= SCAN_CACHE_MAX) scanCache.delete(scanCache.keys().next().value as string)
+    scanCache.set(bundle.sha256, findings)
+    return findings
+  }
+
   async function summarize(skill: Found, imports: readonly ImportRecord[]): Promise<SkillSummary> {
     const origin = skill.ref.source === 'imported' ? imports.find((r) => r.name === skill.ref.name) : undefined
     return {
@@ -153,6 +167,7 @@ export function createSkillService(deps: SkillServiceDeps): SkillService {
       bytes: skill.bundle.bytes,
       trusted: await trustStore.isTrusted(trustKey(skill.ref.source, skill.scope, skill.ref.name), skill.bundle.sha256),
       ...(skill.shadowedBy ? { shadowedBy: skill.shadowedBy } : {}),
+      ...(findingsOf(skill.bundle).length > 0 ? { scan: countFindings(findingsOf(skill.bundle)) } : {}),
       ...(origin ? { origin: { url: origin.url, commit: origin.commit, path: origin.path, importedAt: origin.importedAt, repo: origin.repo } } : {})
     }
   }
@@ -174,6 +189,7 @@ export function createSkillService(deps: SkillServiceDeps): SkillService {
   const previewOf = (summary: SkillSummary, bundle: SkillBundle): SkillPreview => ({
     ...summary,
     body: bundle.body,
+    findings: findingsOf(bundle),
     files: [
       ...bundle.files.map((f) => ({ path: f.path, bytes: f.bytes, loaded: true })),
       ...bundle.notLoaded.map((n) => ({ path: n.path, bytes: 0, loaded: false, note: n.reason }))
@@ -274,6 +290,7 @@ export function createSkillService(deps: SkillServiceDeps): SkillService {
         sha256: bundle.sha256,
         bytes: bundle.bytes,
         body: bundle.body,
+        findings: findingsOf(bundle),
         files: [
           ...bundle.files.map((f) => ({ path: f.path, bytes: f.bytes, loaded: true })),
           ...bundle.notLoaded.map((n) => ({ path: n.path, bytes: 0, loaded: false, note: n.reason }))

@@ -7,6 +7,8 @@
  */
 import { z } from 'zod'
 import { SKILL_NAME_PATTERN } from './skills-helpers'
+import type { SkillFinding, SkillScanCounts } from './skill-scan'
+export type { SkillFinding, SkillFindingSeverity, SkillScanCounts } from './skill-scan'
 export * from './skills-helpers'
 
 export const SkillNameSchema = z.string().regex(SKILL_NAME_PATTERN, 'Skill names use letters, digits, ".", "_" and "-" (max 64).')
@@ -40,6 +42,8 @@ export interface SkillSummary extends SkillRef {
   trusted: boolean
   /** A skill with the same name from a higher-priority source is used instead of this one. */
   shadowedBy?: SkillSource
+  /** What the content scan found, as counts; absent when it found nothing. The findings themselves come with a preview. */
+  scan?: SkillScanCounts
   /** Imported skills: where they came from. */
   origin?: { url: string; commit: string; path: string; importedAt: number; /** `owner/name`, so skills from one repository can be handled as a pack. */ repo?: string }
 }
@@ -74,6 +78,8 @@ export interface SkillFilePreview {
 export interface SkillPreview extends SkillSummary {
   /** SKILL.md without its frontmatter. */
   body: string
+  /** Where the content scan says to look, most severe first. A hint for the reviewer, never a verdict. */
+  findings: SkillFinding[]
   files: SkillFilePreview[]
 }
 
@@ -91,6 +97,7 @@ export interface SkillImportPreview {
   bytes: number
   body: string
   files: SkillFilePreview[]
+  findings?: SkillFinding[]
   /** An imported skill of this name already exists; saving replaces it and resets its trust. */
   replaces?: { commit: string; sha256: string }
 }
