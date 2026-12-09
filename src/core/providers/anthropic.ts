@@ -39,6 +39,7 @@ export class AnthropicProvider implements ModelProvider {
     const model = request.model || this.config.defaultModel
     if (!model) throw new AppError(`${this.name} has no model selected.`, 'config')
 
+    const maxTokens = request.maxOutputTokens ?? DEFAULT_MAX_TOKENS
     const base = (this.config.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '')
     let response: Response
     try {
@@ -52,7 +53,7 @@ export class AnthropicProvider implements ModelProvider {
         },
         body: JSON.stringify({
           model,
-          max_tokens: DEFAULT_MAX_TOKENS,
+          max_tokens: maxTokens,
           stream: true,
           ...(request.system ? { system: request.system } : {}),
           messages: [{ role: 'user', content: request.prompt }]
@@ -95,7 +96,7 @@ export class AnthropicProvider implements ModelProvider {
     // would apply broken code, so the step fails and says why. Usage was already reported above.
     if (stopReason === 'max_tokens' || stopReason === 'model_context_window_exceeded')
       throw new AppError(
-        `${this.name}: the answer was cut off at the output limit (${DEFAULT_MAX_TOKENS} tokens) and is incomplete. Split the step into smaller ones or ask for a shorter answer.`,
+        `${this.name}: the answer was cut off at the output limit (${maxTokens} tokens) and is incomplete. Split the step into smaller ones or ask for a shorter answer.`,
         'truncated'
       )
   }

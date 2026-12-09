@@ -65,13 +65,15 @@ export const TEMPLATES: FactoryTemplate[] = [
           step({
             id: 'refine', title: 'Refine', kind: 'refine',
             system: ENGINEER,
+            // An approved review has nothing to apply: skipping the step saves a full rewrite of the code, and the loop ends on that review.
+            when: { source: 'review', op: 'not-contains', value: 'VERDICT: APPROVED' },
             prompt: `Apply the review feedback. If the review says "VERDICT: APPROVED", return the latest implementation unchanged.\n\nOriginal implementation:\n{{steps.implement.output}}\n\nPrevious refinement (empty in the first round; if present, build on it instead of the original):\n{{steps.refine.output}}\n\nReview feedback:\n{{steps.review.output}}\n\n${FILE_RULE}`
           })
         ]
       }),
       step({
         id: 'summary', title: 'PR summary', kind: 'document', remember: true,
-        prompt: `Write a concise pull request description (what, why, how to test, risks) for this work.\n\nTask:\n{{input}}\n\nFinal implementation notes:\n{{steps.refine.output}}`
+        prompt: `Write a concise pull request description (what, why, how to test, risks) for this work.\n\nTask:\n{{input}}\n\nImplementation:\n{{steps.implement.output}}\n\nLatest refinement (empty when the review approved the implementation as it was):\n{{steps.refine.output}}`
       })
     ]
   },

@@ -220,6 +220,16 @@ class Stop extends Error {
   }
 }
 
+/**
+ * Output tokens a model step may use on the Anthropic API. Steps that write whole files get room for them: a reply that hits
+ * the limit now fails the step (it used to be accepted half written), so the limit has to fit real answers. Short kinds keep the
+ * old limit. Nothing is spent unless the model writes that much.
+ */
+const OUTPUT_TOKENS_DEFAULT = 8192
+const OUTPUT_TOKENS_CODE = 16384
+const outputTokensFor = (kind: Step['kind']): number =>
+  kind === 'generate' || kind === 'refine' || kind === 'test' || kind === 'custom' ? OUTPUT_TOKENS_CODE : OUTPUT_TOKENS_DEFAULT
+
 const ZERO: Usage = { inputTokens: 0, outputTokens: 0 }
 
 const addUsage = (a: Usage, b: Partial<Usage>): Usage => {
@@ -1058,6 +1068,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           system: system || undefined,
           prompt: stepRun.prompt as string,
           model: resolved.model,
+          maxOutputTokens: outputTokensFor(stepRun.kind),
           cwd: projectPath,
           allowEdits,
           ...(files.workspace ? { workspace: files.workspace } : {}),

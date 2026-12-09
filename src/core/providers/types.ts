@@ -35,6 +35,8 @@ export interface GenerateRequest {
   prompt: string
   /** Resolved model; may be undefined for CLI providers that have their own default. */
   model?: string
+  /** Output tokens the answer may use. Only the Anthropic API takes it (it needs a limit); others ignore it. Unset: the provider's default. */
+  maxOutputTokens?: number
   /** Project folder; CLI providers run inside it. */
   cwd?: string
   /**
