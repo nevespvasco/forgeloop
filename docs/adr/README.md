@@ -8,7 +8,6 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 
 | ADR | Decision | Status |
 | --- | --- | --- |
-<<<<<<< HEAD
 | [0001](0001-electron-desktop-shell.md) | Electron desktop shell | Accepted |
 | [0002](0002-layered-architecture-pure-core.md) | Layered architecture with a pure-Node core | Accepted |
 | [0003](0003-zod-schemas-as-source-of-truth.md) | Zod schemas as the single source of truth | Accepted |
@@ -85,5 +84,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0074](0074-resume-continues-from-answers-and-current-models.md) | Resume continues from the answers given and reads the model choice again | Accepted |
 | [0075](0075-scanning-skill-content.md) | Scanning skill content: a built-in, offline first look that points the reviewer at risky lines | Accepted |
 | [0076](0076-provider-time-limit-is-a-limit-on-silence.md) | The provider time limit is a limit on silence, not a total budget | Accepted |
-=======
->>>>>>> feat/skill-packs
+| [0077](0077-optional-external-skill-scanner.md) | An optional installed skill scanner (Cisco skill-scanner) as a second opinion, run only on request | Accepted |

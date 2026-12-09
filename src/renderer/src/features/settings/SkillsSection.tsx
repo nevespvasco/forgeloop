@@ -11,6 +11,7 @@ import { SearchInput } from '@/components/SearchInput'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { useImportJob } from '@/features/skills/importJob'
 import { groupPacks, reviewQueue } from '@/features/skills/packs'
+import { ScannerSettings } from '@/features/skills/ScannerSettings'
 import { ScanBadge } from '@/features/skills/SkillFindings'
 import { PackReviewDialog } from '@/features/skills/PackReviewDialog'
 import { SkillImportDialog } from '@/features/skills/SkillImportDialog'
@@ -363,6 +364,7 @@ export function SkillsSection() {
         )}
       </section>
 
+      <ScannerSettings settings={settings.skillScanner} />
       <ImportPanel onSaved={reload} />
       <PackReviewDialog skills={pack?.skills} title={pack?.title ?? ''} onClose={() => setPack(undefined)} onChanged={reload} />
       <SkillReviewDialog skill={reviewing} query={{}} onClose={() => setReviewing(undefined)} onChanged={() => reload()} />

@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FactorySchema, StepSchema, type Factory, type RunEvent, type StepRun } from '../src/shared/domain'
@@ -648,5 +648,55 @@ describe('content scan in listings and previews', () => {
     // A scan never blocks: it is a hint, and trust still goes by the hash.
     await api.skills.trust({ name: 'shady', source: 'project' }, preview.sha256, query)
     expect((await api.skills.list(query)).skills.find((s) => s.name === 'shady')?.trusted).toBe(true)
+  })
+})
+
+describe('the optional skill scanner', () => {
+  async function scannerBin(report: unknown) {
+    const dir = await tempDir('aif-scanner-')
+    const bin = join(dir, 'skill-scanner')
+    await writeFile(bin, `#!/usr/bin/env node\nconsole.log(${JSON.stringify(JSON.stringify(report))})\n`)
+    await chmod(bin, 0o755)
+    return bin
+  }
+
+  it('is off until switched on, keeps its key out of every answer, and only adds hints to a review', async () => {
+    const { api } = await setup()
+    const project = await tempDir('aif-proj-')
+    await writeSkill(project, '.factory/skills/alpha', { 'SKILL.md': skillMd('alpha', 'Alpha skill.') })
+    const query = { projectPath: project }
+    const ref = { name: 'alpha', source: 'project' as const }
+    expect((await api.skills.scannerStatus()).enabled).toBe(false)
+    await expect(api.skills.deepScan(ref, query)).rejects.toThrow(/switched off/)
+
+    const bin = await scannerBin({ findings: [{ rule_id: 'X', severity: 'HIGH', title: 'Something', file_path: 'SKILL.md', line_number: 2, snippet: 's' }], analyzers_used: ['static_analyzer'] })
+    await api.settings.set({ skillScanner: { enabled: true, command: bin, cloud: false } })
+    expect(await api.skills.scannerStatus()).toMatchObject({ enabled: true, cloud: false, hasToken: false, ready: true })
+    const scan = await api.skills.deepScan(ref, query)
+    expect(scan).toMatchObject({ cloud: false, analyzers: ['static_analyzer'] })
+    expect(scan.findings[0]).toMatchObject({ rule: 'scanner:X', severity: 'high', file: 'SKILL.md', line: 2 })
+
+    // The cloud analyzer needs its key, and the key is write-only.
+    await api.settings.set({ skillScanner: { enabled: true, command: bin, cloud: true } })
+    expect(await api.skills.scannerStatus()).toMatchObject({ ready: false, hasToken: false })
+    await expect(api.skills.deepScan(ref, query)).rejects.toThrow(/needs its API key/)
+    await expect(api.skills.setScannerToken('has spaces')).rejects.toThrow(/does not look like/)
+    const saved = await api.skills.setScannerToken('  key-abc123  ')
+    expect(saved).toMatchObject({ hasToken: true, ready: true })
+    expect(JSON.stringify(saved)).not.toContain('key-abc123')
+    expect((await api.skills.deepScan(ref, query)).cloud).toBe(true)
+    expect(await api.skills.clearScannerToken()).toMatchObject({ hasToken: false, ready: false })
+
+    // A scan never changes trust or the listing.
+    expect((await api.skills.list(query)).skills.find((s) => s.name === 'alpha')?.trusted).toBe(false)
+  })
+
+  it('says what went wrong without a report, and does not accept a command with a line break', async () => {
+    const { api } = await setup()
+    const project = await tempDir('aif-proj-')
+    await writeSkill(project, '.factory/skills/alpha', { 'SKILL.md': skillMd('alpha', 'Alpha skill.') })
+    await expect(api.settings.set({ skillScanner: { enabled: true, command: 'a\nb', cloud: false } })).rejects.toThrow()
+    await api.settings.set({ skillScanner: { enabled: true, command: '/no/such/skill-scanner', cloud: false } })
+    await expect(api.skills.deepScan({ name: 'alpha', source: 'project' }, { projectPath: project })).rejects.toThrow(/Could not start/)
   })
 })

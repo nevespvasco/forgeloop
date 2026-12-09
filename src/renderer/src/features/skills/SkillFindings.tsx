@@ -18,11 +18,11 @@ export function ScanBadge({ scan }: { scan: SkillScanCounts | undefined }) {
 }
 
 /** Where the content scan says to look, with the line. Shown above the files so it is read before the text. */
-export function SkillFindings({ findings }: { findings: readonly SkillFinding[] | undefined }) {
+export function SkillFindings({ findings, title }: { findings: readonly SkillFinding[] | undefined; title?: string }) {
   if (!findings || findings.length === 0) return null
   return (
     <div className="skill-findings" role="region" aria-label="Content scan findings">
-      <h3 className="skill-review__heading">Read these lines first ({findings.length})</h3>
+      <h3 className="skill-review__heading">{title ?? `Read these lines first (${findings.length})`}</h3>
       <ul className="skill-findings__list">
         {findings.map((f, i) => (
           <li key={`${f.rule}:${f.file}:${f.line}:${i}`} className="skill-findings__item" data-severity={f.severity}>

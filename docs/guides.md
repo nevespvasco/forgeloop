@@ -382,6 +382,7 @@ progress toast; coming back shows where it is, and Stop still works.
 * A skill runs without asking only after you **trust its exact content**. Otherwise the step pauses for approval.
 * Changing any file in the skill, or importing it again, asks again.
 * A built-in **content scan** (offline, nothing runs) points at risky lines before you trust: hidden characters, "ignore previous instructions", `curl … | sh`, credential stores sent somewhere, long encoded blobs. Findings appear in Review and as a badge on the row; skills with a high finding start unticked in a pack review. It is a hint, not a verdict: a clean scan does not make a skill safe, and you decide.
+* Optional **Deep scan**: if you installed Cisco's open-source `skill-scanner` (`pip install cisco-ai-skill-scanner`), switch it on in Settings → Skills and a review gets a **Deep scan** button. It runs the program on this computer, on a private copy of that one skill, only when you press it. Its cloud analyzer is a separate switch with its own API key and sends the skill's text to Cisco; leave it off to stay local. Findings are hints and never change trust.
 * Each use is logged in the audit trail (`skill.used`, with the content hash).
 * Exports carry skill names, never content.
 * The text added per step is capped (Settings → Skills → budget).
