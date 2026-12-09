@@ -9,6 +9,7 @@ import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
 import { useAsync } from '@/lib/hooks'
 import { toast } from '@/state/toasts'
+import { ScanBadge } from './SkillFindings'
 import { SkillPreviewPane } from './SkillReviewDialog'
 import './skills.css'
 
@@ -36,7 +37,7 @@ export function PackReviewDialog({ skills, title, onClose, onChanged }: Props) {
 function Body({ skills, title, onClose, onChanged }: { skills: SkillSummary[]; title: string; onClose(): void; onChanged(): void }) {
   const [trustedNow, setTrustedNow] = useState<ReadonlySet<string>>(new Set())
   const isTrusted = (s: SkillSummary): boolean => s.trusted || trustedNow.has(s.name)
-  const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set(skills.filter((s) => !s.trusted).map((s) => s.name)))
+  const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set(skills.filter((s) => !s.trusted && !s.scan?.high).map((s) => s.name)))
   const [selected, setSelected] = useState(() => (skills.find((s) => !s.trusted) ?? skills[0])?.name)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string>()
@@ -106,6 +107,7 @@ function Body({ skills, title, onClose, onChanged }: { skills: SkillSummary[]; t
     <div className="pack-review">
       <div className="pack-review__side">
         <p className="muted pack-review__count" role="status">{remaining} of {skills.length} still need review</p>
+        {skills.some((s) => s.scan?.high) ? <p className="field__hint">Skills with high findings start unticked: read them, then tick them yourself.</p> : null}
         <ul className="skill-list pack-review__list" aria-label="Skills to review">
           {skills.map((s) => (
             <li key={s.name} className="pack-review__item" data-selected={s.name === selected || undefined}>
@@ -113,7 +115,7 @@ function Body({ skills, title, onClose, onChanged }: { skills: SkillSummary[]; t
               <button type="button" className="pack-review__name" aria-current={s.name === selected} onClick={() => setSelected(s.name)}>
                 {s.name}
               </button>
-              {isTrusted(s) ? <Badge tone="success" icon="checkCircle">Trusted</Badge> : null}
+              {isTrusted(s) ? <Badge tone="success" icon="checkCircle">Trusted</Badge> : <ScanBadge scan={s.scan} />}
             </li>
           ))}
         </ul>

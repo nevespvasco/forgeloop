@@ -4,6 +4,7 @@ import { Button } from '@/components/Button'
 import { Icon } from '@/components/Icon'
 import { Modal } from '@/components/Modal'
 import { formatBytes } from '@/lib/format'
+import { SkillFindings } from './SkillFindings'
 import './skills.css'
 
 interface Props {
@@ -50,6 +51,7 @@ export function SkillImportDialog({ preview, saving, error, onClose, onSave }: P
               <div className="callout__body">An imported skill named “{preview.name}” already exists (commit {preview.replaces.commit.slice(0, 7)}). Saving replaces it and resets its trust.</div>
             </div>
           ) : null}
+          <SkillFindings findings={preview.findings} />
           <h3 className="skill-review__heading">Files in the skill</h3>
           <ul className="skill-files" aria-label="Files in the skill">
             {preview.files.map((f) => (
