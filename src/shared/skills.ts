@@ -41,7 +41,14 @@ export interface SkillSummary extends SkillRef {
   /** A skill with the same name from a higher-priority source is used instead of this one. */
   shadowedBy?: SkillSource
   /** Imported skills: where they came from. */
-  origin?: { url: string; commit: string; path: string; importedAt: number }
+  origin?: { url: string; commit: string; path: string; importedAt: number; /** `owner/name`, so skills from one repository can be handled as a pack. */ repo?: string }
+}
+
+/** One skill's outcome in `trustMany`: either the updated skill or why it was not trusted. */
+export interface SkillTrustResult {
+  ref: SkillRef
+  skill?: SkillSummary
+  error?: string
 }
 
 export interface SkillProblem {

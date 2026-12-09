@@ -38,6 +38,13 @@ describe('toasts', () => {
     expect(all[0]).toMatchObject({ title: '3 skills trusted', message: 'setup · c', count: 3, version: 2 })
   })
 
+  it('counts a batch by its size', () => {
+    const title = (n: number): string => `${n} skills trusted`
+    toast.successGrouped('t', title, 'one', 1)
+    toast.successGrouped('t', title, 'five more', 5)
+    expect(useToasts.getState().toasts[0]).toMatchObject({ title: '6 skills trusted', count: 6 })
+  })
+
   it('does not merge a group with another kind or group', () => {
     toast.successGrouped('a', () => 'A', 'x')
     toast.successGrouped('b', () => 'B', 'x')

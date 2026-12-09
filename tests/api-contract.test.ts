@@ -9,7 +9,7 @@ import { tempDir } from './helpers'
 vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), location: { search: '?fresh=1' } })
 const { createMockApi } = await import('../src/renderer/src/api/mock')
 
-type Api = Pick<FactoryApi, 'factories' | 'projects' | 'spend'>
+type Api = Pick<FactoryApi, 'factories' | 'projects' | 'spend' | 'skills'>
 
 /**
  * The renderer's mock (`npm run dev:ui`) and the real services are two adapters of one `FactoryApi`. The compiler
@@ -134,6 +134,18 @@ describe.each(Object.keys(adapters))('FactoryApi contract: %s adapter', (adapter
       const made = await api.factories.importFromText(untrustedFile('Tidy'), await projectIn(api))
       expect((await api.factories.archive(made.id, true)).archivedAt).toEqual(expect.any(Number))
       expect((await api.factories.archive(made.id, false)).archivedAt).toBeUndefined()
+    })
+  })
+
+  describe('trusting several skills at once', () => {
+    it('answers once per item and refuses what it cannot find, trusting nothing it was not given', async () => {
+      const { skills } = await adapters[adapter]!()
+      const results = await skills.trustMany([
+        { ref: { name: 'no-such-skill', source: 'imported' }, sha256: 'a'.repeat(64) },
+        { ref: { name: 'also-missing', source: 'imported' }, sha256: 'b'.repeat(64) }
+      ])
+      expect(results.map((r) => r.ref.name)).toEqual(['no-such-skill', 'also-missing'])
+      expect(results.every((r) => r.error && !r.skill)).toBe(true)
     })
   })
 
