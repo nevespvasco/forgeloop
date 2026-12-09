@@ -68,7 +68,7 @@ export function CommandTarget({ step, onChange }: { step: Step; onChange(step: S
                 </optgroup>
               ) : null}
             </Select>
-            <Button size="sm" variant="ghost" icon="refresh" onClick={() => void load()} disabled={state === 'loading'}>
+            <Button size="sm" variant="ghost" icon="refresh" onClick={() => void load()} loading={state === 'loading'}>
               Refresh
             </Button>
           </div>

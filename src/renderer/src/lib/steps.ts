@@ -18,7 +18,8 @@ export const KIND_TONE: Record<StepKind, KindTone> = {
   parallel: 'structure',
   command: 'machine',
   device: 'machine',
-  'pull-request': 'pr'
+  'pull-request': 'pr',
+  'for-each': 'structure'
 }
 
 interface KindMeta {
@@ -89,6 +90,11 @@ export const KIND_META: Record<StepKind, KindMeta> = {
     prompt:
       'Write the pull request for the change below. The first line is the title (under 70 characters, no markdown). Then a blank line and the description: what changed, why, and how it was checked.\n\n## Task\n{{input}}\n\n## Change\n{{previous}}\n\n## Diff\n{{diff}}'
   },
+  'for-each': {
+    label: 'For each item',
+    description: 'Read a list from an earlier step and run the same steps once per item, a few at a time',
+    prompt: ''
+  },
   device: {
     label: 'Run the app',
     description: 'Run your app on the web, an Android emulator or an iOS simulator, then open it, test it or take a screenshot (asks first)',
@@ -97,7 +103,7 @@ export const KIND_META: Record<StepKind, KindMeta> = {
 }
 
 /** Kinds that own child steps. They never nest. */
-export const CONTAINER_KINDS: readonly StepKind[] = ['loop', 'parallel']
+export const CONTAINER_KINDS: readonly StepKind[] = ['loop', 'parallel', 'for-each']
 export const isContainer = (step: Pick<Step, 'kind'>): boolean => step.kind === 'loop' || step.kind === 'parallel'
 
 /** Kinds a leaf step can be switched between in the editor (containers keep their kind). */
@@ -136,6 +142,14 @@ export function createStep(kind: StepKind): Step {
         { ...createStep('custom'), title: 'Branch A', prompt: '{{previous}}' },
         { ...createStep('custom'), title: 'Branch B', prompt: '{{previous}}' }
       ]
+    }
+  }
+  if (kind === 'for-each') {
+    return {
+      ...base,
+      title: 'For each item',
+      forEach: { source: 'previous', maxItems: 10, concurrency: 3, onItemFail: 'continue' },
+      steps: [{ ...createStep('custom'), title: 'Work on the item', prompt: 'Work on this item:\n\n{{each}}' }]
     }
   }
   if (kind === 'command') return { ...base, title: 'Run command', command: '' }
@@ -234,6 +248,8 @@ export interface FlatStep {
   loopId?: string
   /** Id of the enclosing parallel group, if any. */
   groupId?: string
+  /** Id of the enclosing for-each step, if any. */
+  eachId?: string
 }
 
 /** Execution order: a loop or parallel group is followed by its children. */
@@ -242,7 +258,7 @@ export function flattenSteps(steps: readonly Step[]): FlatStep[] {
   for (const step of steps) {
     out.push({ step })
     for (const child of step.steps ?? []) {
-      out.push(step.kind === 'parallel' ? { step: child, groupId: step.id } : { step: child, loopId: step.id })
+      out.push(step.kind === 'parallel' ? { step: child, groupId: step.id } : step.kind === 'for-each' ? { step: child, eachId: step.id } : { step: child, loopId: step.id })
     }
   }
   return out
@@ -305,6 +321,7 @@ export function lintContextFor(steps: readonly Step[], stepId: string): LintCont
     earlierStepIds: new Set(precedingSteps(flat, index).map((f) => f.step.id)),
     allStepIds: new Set(flat.map((f) => f.step.id)),
     inLoop: loopId !== undefined,
+    inEach: flat[index]?.eachId !== undefined,
     loopBodyIds: loopId === undefined ? undefined : new Set(flat.filter((f) => f.loopId === loopId).map((f) => f.step.id)),
     retryable: current?.gate === 'after'
   }
@@ -319,4 +336,14 @@ export function containsStep(step: Step, id: string): boolean {
 export function stepsReadVariable(steps: readonly Step[], name: string): boolean {
   const pattern = new RegExp(`\\{\\{\\s*${name}\\s*\\}\\}`)
   return flattenSteps(steps).some(({ step }) => pattern.test(step.prompt) || pattern.test(step.system ?? ''))
+}
+
+/**
+ * Where a dragged step ends up. `mids` are the vertical centres of every row in the list (the dragged one included),
+ * `y` is the pointer; the result is the index `moveItem(list, from, result)` should use.
+ */
+export function dropIndex(mids: readonly number[], y: number, from: number): number {
+  const slot = mids.filter((m) => m < y).length
+  const to = slot > from ? slot - 1 : slot
+  return Math.min(Math.max(0, to), Math.max(0, mids.length - 1))
 }

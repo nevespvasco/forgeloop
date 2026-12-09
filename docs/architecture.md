@@ -658,6 +658,7 @@ pure helpers in `renderer/lib/projectTree.ts`.
 ```
 <userData>/data/
   factories/<id>.json      one file per workflow (easy to back up and diff)
+  factories/.versions/<id>/<ts>.json   earlier shapes of a factory, at most 20, machine-local and never exported ([ADR-0071](adr/0071-needs-you-usage-history-and-refine.md))
   templates/<id>.json      one file per template the user saved from a factory
   projects/<id>.json       one file per saved project (folder, file settings, workspace; never exported)
   providers.json           provider configs (no secrets)

@@ -2,6 +2,8 @@ export interface TemplateVariable {
   name: string
   description: string
   loopOnly?: boolean
+  /** Only set inside a for-each step's body. */
+  eachOnly?: boolean
   /** Only meaningful in a step's prompt (not its system prompt), and only when the step is re-run after a rejection. */
   retryOnly?: boolean
 }
@@ -12,6 +14,9 @@ export const BASE_VARIABLES: readonly TemplateVariable[] = [
   { name: 'files', description: 'The project context block (set on the project)' },
   { name: 'previous', description: 'Output of the previous step; in loops, of the previous body step or iteration' },
   { name: 'iteration', description: 'Current loop iteration, starting at 1', loopOnly: true },
+  { name: 'each', description: 'The item this copy works on, inside a “For each item” step', eachOnly: true },
+  { name: 'each.index', description: 'The number of the item, starting at 1', eachOnly: true },
+  { name: 'each.total', description: 'How many items the list had', eachOnly: true },
   { name: 'item', description: 'The GitHub issue, pull request or Notion page this run was started from: title, description, comments and, for pull requests, the diff. Empty when the run did not start from one' },
   { name: 'diff', description: 'git diff of the project working tree (empty outside a git repository)' },
   { name: 'feedback', description: 'The reviewer\'s reason when this step is re-run with "Reject & retry"; empty on the first attempt', retryOnly: true },
@@ -27,6 +32,8 @@ export interface LintContext {
   earlierStepIds: ReadonlySet<string>
   allStepIds: ReadonlySet<string>
   inLoop: boolean
+  /** Inside the body of a for-each step, where `{{each}}` is set. */
+  inEach?: boolean
   /** Ids of the steps in the same loop body as this one (when `inLoop`). Their outputs are the previous round's. */
   loopBodyIds?: ReadonlySet<string>
   /** Which field is being linted. Defaults to the step prompt. */
@@ -70,6 +77,10 @@ export function lintTemplate(text: string, ctx: LintContext): TemplateIssue[] {
       else if (ctx.retryable === false) {
         report(start, token, `${token} is only filled when a reviewer chooses "Reject & retry" on this step, which needs gate "After". It renders empty otherwise.`)
       }
+      continue
+    }
+    if (name === 'each' || name === 'each.index' || name === 'each.total') {
+      if (!ctx.inEach) report(start, token, `${token} is only set inside a “For each item” step and renders empty here.`)
       continue
     }
     if (name === 'iteration') {

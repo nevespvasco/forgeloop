@@ -12,16 +12,23 @@ import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
-import { checkForUpdates, installUpdate, useUpdates } from '@/state/updates'
+import { checkForUpdates, installUpdate, loadUpdateStatus, useUpdates } from '@/state/updates'
+import { ErrorState } from '@/components/EmptyState'
+import { Skeleton, SkeletonBlock } from '@/components/Skeleton'
 
 function UpdatesCard() {
   const status = useUpdates((s) => s.status)
+  const statusError = useUpdates((s) => s.statusError)
   const settings = useCatalog((s) => s.settings.data)
   if (!status) {
     return (
-      <section className="card" aria-labelledby="updates-heading" aria-busy="true">
+      <section className="card" aria-labelledby="updates-heading" aria-busy={statusError ? undefined : true}>
         <h2 id="updates-heading" className="design__heading">Updates</h2>
-        <p className="muted">Loading update status…</p>
+        {statusError ? (
+          <ErrorState compact title="Could not read the update status" message={statusError} onRetry={loadUpdateStatus} />
+        ) : (
+          <div role="status" aria-label="Loading update status"><Skeleton width="70%" height={36} /></div>
+        )}
       </section>
     )
   }
@@ -105,8 +112,14 @@ function StartOverCard() {
 
 export function AboutSection() {
   const info = useCatalog((s) => s.appInfo)
+  const infoError = useCatalog((s) => s.appInfoError)
+  const loadAppInfo = useCatalog((s) => s.loadAppInfo)
   if (!info) {
-    return <p className="muted">App details are not available.</p>
+    return infoError ? (
+      <ErrorState title="Could not read the app details" message={infoError} onRetry={() => void loadAppInfo()} />
+    ) : (
+      <SkeletonBlock rows={4} label="Loading app details" />
+    )
   }
   const backend = describeSecretBackend(info.secretBackend)
   return (

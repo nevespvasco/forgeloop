@@ -31,6 +31,7 @@ import { PushFixPanel } from './PushFixPanel'
 import { SaveMemoryDialog } from './SaveMemoryDialog'
 import { PublishScopeProvider, SendToMenu } from './publish'
 import { StageStrip } from './StageStrip'
+import { WaterfallPanel } from './WaterfallPanel'
 import { StepItem } from './StepItem'
 import './runs.css'
 
@@ -264,6 +265,7 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
       </header>
 
       <StageStrip stages={stages} onSelect={(path) => void reveal(path)} />
+      <WaterfallPanel run={run} active={active} onSelect={(path) => void reveal(path)} />
 
       {run.error ? (
         <div className={`callout ${run.status === 'failed' ? 'callout--error' : 'callout--warning'}`} role="alert">

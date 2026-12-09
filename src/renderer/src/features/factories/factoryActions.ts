@@ -63,9 +63,30 @@ export async function exportFactory(id: string): Promise<void> {
 
 const runsLabel = (n: number): string => `${n.toLocaleString()} ${n === 1 ? 'run' : 'runs'}`
 
-/** How many runs (archived ones too) a factory has, so the dialog can say what goes with it. */
-export async function countFactoryRuns(factoryId: string): Promise<number> {
-  return (await api.runs.list({ factoryId, archived: 'include', limit: 100_000 }).catch(() => [])).length
+/** How many runs (archived ones too) a factory has, so the dialog can say what goes with it; undefined when that could not be read. */
+export async function countFactoryRuns(factoryId: string): Promise<number | undefined> {
+  return api.runs
+    .list({ factoryId, archived: 'include', limit: 100_000 })
+    .then((runs) => runs.length)
+    .catch(() => undefined)
+}
+
+/**
+ * The run part of a delete confirmation. When the count could not be read the dialog says so and still offers the box,
+ * unticked: with an unknown number of runs at stake, keeping them (archived) is the default that cannot lose anything.
+ */
+export function runsChoice(runs: number | undefined, whose: 'its' | 'their'): { note: string; checkbox?: { label: string; checked: boolean } } {
+  if (runs === undefined) {
+    return {
+      note: `Could not count ${whose} runs. Tick the box to delete them too, or leave it to keep them in History, archived.`,
+      checkbox: { label: `Also delete ${whose} runs`, checked: false }
+    }
+  }
+  if (runs === 0) return { note: whose === 'its' ? 'It has no runs.' : 'They have no runs.' }
+  return {
+    note: `Leave the box ticked to remove ${whose} runs too, or untick it to keep them in History, archived.`,
+    checkbox: { label: `Also delete ${whose} ${runsLabel(runs)}`, checked: true }
+  }
 }
 
 /**
@@ -74,21 +95,19 @@ export async function countFactoryRuns(factoryId: string): Promise<number> {
  */
 export async function deleteFactory(factory: Factory): Promise<boolean> {
   const runs = await countFactoryRuns(factory.id)
+  const choice = runsChoice(runs, 'its')
   const { ok, checked } = await confirmWithChoice({
     title: `Delete “${factory.name}”?`,
-    message:
-      runs === 0
-        ? 'The factory and its steps are removed. It has no runs.'
-        : 'The factory and its steps are removed. Leave the box ticked to remove its runs too, or untick it to keep them in History, archived.',
+    message: `The factory and its steps are removed. ${choice.note}`,
     confirmLabel: 'Delete factory',
     danger: true,
-    ...(runs > 0 ? { checkbox: { label: `Also delete its ${runsLabel(runs)}`, checked: true } } : {})
+    ...(choice.checkbox ? { checkbox: choice.checkbox } : {})
   })
   if (!ok) return false
   try {
     await api.factories.delete(factory.id, { runs: checked ? 'delete' : 'archive' })
     useCatalog.getState().removeFactory(factory.id)
-    toast.success('Factory deleted', runs > 0 ? (checked ? `${runsLabel(runs)} deleted` : `${runsLabel(runs)} kept in History, archived`) : factory.name)
+    toast.success('Factory deleted', choice.checkbox ? (checked ? `${runs === undefined ? 'Its runs' : runsLabel(runs)} deleted` : `${runs === undefined ? 'Its runs' : runsLabel(runs)} kept in History, archived`) : factory.name)
     return true
   } catch (error) {
     toast.error('Could not delete', errorMessage(error))
@@ -172,16 +191,14 @@ export async function archiveFactories(factories: readonly Factory[]): Promise<s
  */
 export async function deleteFactories(factories: readonly Factory[]): Promise<string[]> {
   const counts = await Promise.all(factories.map((f) => countFactoryRuns(f.id)))
-  const runs = counts.reduce((a, b) => a + b, 0)
+  const runs = counts.some((c) => c === undefined) ? undefined : counts.reduce<number>((a, b) => a + (b ?? 0), 0)
+  const choice = runsChoice(runs, 'their')
   const { ok, checked } = await confirmWithChoice({
     title: `Delete ${factories.length} ${factories.length === 1 ? 'factory' : 'factories'}?`,
-    message:
-      runs === 0
-        ? 'The factories and their steps are removed. They have no runs.'
-        : 'The factories and their steps are removed. Leave the box ticked to remove their runs too, or untick it to keep them in History, archived.',
+    message: `The factories and their steps are removed. ${choice.note}`,
     confirmLabel: 'Delete factories',
     danger: true,
-    ...(runs > 0 ? { checkbox: { label: `Also delete their ${runsLabel(runs)}`, checked: true } } : {})
+    ...(choice.checkbox ? { checkbox: choice.checkbox } : {})
   })
   if (!ok) return []
   const done: string[] = []
@@ -195,7 +212,7 @@ export async function deleteFactories(factories: readonly Factory[]): Promise<st
       failed.push(f.name)
     }
   }
-  if (done.length > 0) toast.success(`${done.length} ${done.length === 1 ? 'factory' : 'factories'} deleted`, runs > 0 ? (checked ? 'Their runs were deleted too' : 'Their runs are kept in History, archived') : undefined)
+  if (done.length > 0) toast.success(`${done.length} ${done.length === 1 ? 'factory' : 'factories'} deleted`, choice.checkbox ? (checked ? 'Their runs were deleted too' : 'Their runs are kept in History, archived') : undefined)
   if (failed.length > 0) toast.error('Could not delete some factories', `${failed.join(', ')}. One may have a run in progress.`)
   return done
 }

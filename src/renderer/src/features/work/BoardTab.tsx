@@ -1,6 +1,8 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import type { RunSummary } from '@shared/domain'
 import { workItemLabel } from '@shared/work'
+import { HoverCard } from '@/components/HoverCard'
+import { useFlipList } from '@/lib/flip'
 import { api } from '@/api'
 import { Badge, StatusIcon } from '@/components/Badge'
 import { Button } from '@/components/Button'
@@ -17,7 +19,18 @@ import { openRun, useLiveSummaries, useRuns } from '@/state/runs'
 function Card({ run }: { run: RunSummary }) {
   const what = run.origin ? `${workItemLabel(run.origin.ref)} · ${run.origin.title}` : excerpt(run.input, 110) || 'Empty task'
   return (
-    <li>
+    <li data-flip-key={run.id}>
+      <HoverCard
+        content={
+          <>
+            <p className="hovercard__title">{run.factoryName}</p>
+            <p className="hovercard__text">{run.input || 'Empty task'}</p>
+            <p className="hovercard__meta">
+              {[`${run.stepCount} ${run.stepCount === 1 ? 'step' : 'steps'}`, run.models.join(', ') || null, run.failedStep ? `failed at ${run.failedStep}` : null].filter(Boolean).join(' · ')}
+            </p>
+          </>
+        }
+      >
       <button type="button" className="board-card" data-nav-item onClick={() => openRun(run.factoryId, run.id)}>
         <span className="board-card__head">
           <StatusIcon status={run.status} />
@@ -32,6 +45,7 @@ function Card({ run }: { run: RunSummary }) {
           <span className="faint">{formatRelative(run.startedAt)}</span>
         </span>
       </button>
+      </HoverCard>
     </li>
   )
 }
@@ -71,6 +85,10 @@ export function BoardTab() {
 
   const columns = useMemo(() => boardColumns(overlayLive(data ?? [], live)), [data, live])
 
+  // A card that changes column (a run starts, waits for you, finishes) glides there instead of jumping.
+  const boardRef = useRef<HTMLDivElement>(null)
+  useFlipList(boardRef, columns.map((c) => `${c.id}:${c.runs.map((r) => r.id).join('.')}`).join('|'))
+
   if (error && !data) return <div className="work__fill"><ErrorState title="Could not load the board" message={error} onRetry={reload} /></div>
   if (loading && !data) return <div className="work__fill"><SkeletonBlock rows={8} label="Loading runs" /></div>
   if (columns.every((c) => c.total === 0)) {
@@ -84,7 +102,7 @@ export function BoardTab() {
   }
 
   return (
-    <div className="board" aria-busy={loading}>
+    <div ref={boardRef} className="board" aria-busy={loading}>
       {columns.map((column) => <Column key={column.id} column={column} />)}
       <p className="sr-only" role="status"><Icon name="info" /> Board updated</p>
     </div>

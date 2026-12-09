@@ -126,8 +126,12 @@ hr {
   *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
+    /* Reduced motion is a mode, not an off switch: colour and opacity feedback stays, as a short fade. */
+    transition-duration: var(--dur-instant) !important;
     scroll-behavior: auto !important;
+  }
+  .btn:active:not(:disabled) {
+    transform: none;
   }
 }
 

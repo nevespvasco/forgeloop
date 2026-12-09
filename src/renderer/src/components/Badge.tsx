@@ -43,7 +43,9 @@ export function StatusIcon({ status }: { status: AnyStatus }) {
   const view = STATUS_VIEW[status]
   return (
     <span className={`status-icon status-icon--${view.tone}`} role="img" aria-label={statusLabel(status)} title={statusLabel(status)}>
-      {view.icon === 'spinner' ? <Spinner size={16} /> : <Icon name={view.icon} size={16} />}
+      <span key={status} className="status-icon__glyph">
+        {view.icon === 'spinner' ? <Spinner size={16} /> : <Icon name={view.icon} size={16} />}
+      </span>
     </span>
   )
 }

@@ -11,6 +11,7 @@ import { archiveProject, deleteProject } from '@/features/projects/projectAction
 import { navigate, useRoute } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { useTree } from '@/state/tree'
+import { useBusy } from '@/lib/useBusy'
 
 /** Copy a factory into another project: the only way to use a factory elsewhere, since a factory never changes project (ADR-0046). */
 export function CopyToProjectDialog() {
@@ -75,6 +76,7 @@ export function ArchivedDialog() {
   const factories = useMemo(() => allFactories.filter((f) => f.archivedAt !== undefined), [allFactories])
   const projects = useMemo(() => allProjects.filter((p) => p.archivedAt !== undefined), [allProjects])
   const projectName = (id: string | undefined): string | undefined => allProjects.find((p) => p.id === id)?.name
+  const rows = useBusy()
   const nothing = factories.length === 0 && projects.length === 0
   const items = useMemo<ArchivedItem[]>(
     () => [
@@ -119,16 +121,16 @@ export function ArchivedDialog() {
             item.kind === 'project' ? (
               <div className="archived-list__row">
                 <span className="archived-list__name truncate">{item.name} <Badge>Project</Badge></span>
-                <Button size="sm" onClick={() => void archiveProject(item.project, false)}>Restore</Button>
-                <Button size="sm" variant="danger" onClick={() => void deleteProject(item.project, factories.filter((f) => f.projectId === item.id).length)}>Delete…</Button>
+                <Button size="sm" loading={rows.busy === `restore:${item.id}`} disabled={rows.busy !== undefined && rows.busy !== `restore:${item.id}`} onClick={() => void rows.run(`restore:${item.id}`, () => archiveProject(item.project, false))}>Restore</Button>
+                <Button size="sm" variant="danger" loading={rows.busy === `delete:${item.id}`} disabled={rows.busy !== undefined && rows.busy !== `delete:${item.id}`} onClick={() => void rows.run(`delete:${item.id}`, () => deleteProject(item.project, factories.filter((f) => f.projectId === item.id).length))}>Delete…</Button>
               </div>
             ) : (
               <div className="archived-list__row">
                 <span className="archived-list__name truncate">
                   {item.name} {item.parent ? <span className="faint">in {item.parent}</span> : null}
                 </span>
-                <Button size="sm" onClick={() => void archiveFactory(item.factory, false)}>Restore</Button>
-                <Button size="sm" variant="danger" onClick={() => void deleteFactory(item.factory).then((gone) => away(gone, item.id))}>Delete…</Button>
+                <Button size="sm" loading={rows.busy === `restore:${item.id}`} disabled={rows.busy !== undefined && rows.busy !== `restore:${item.id}`} onClick={() => void rows.run(`restore:${item.id}`, () => archiveFactory(item.factory, false))}>Restore</Button>
+                <Button size="sm" variant="danger" loading={rows.busy === `delete:${item.id}`} disabled={rows.busy !== undefined && rows.busy !== `delete:${item.id}`} onClick={() => void rows.run(`delete:${item.id}`, () => deleteFactory(item.factory).then((gone) => away(gone, item.id)))}>Delete…</Button>
               </div>
             )
           }

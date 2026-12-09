@@ -6,7 +6,7 @@ import { confirmWithChoice } from '@/state/confirm'
 import { useCatalog } from '@/state/catalog'
 import { askFactoryIdentity } from '@/state/identity'
 import { toast } from '@/state/toasts'
-import { pickProjectFolder } from '@/features/factories/factoryActions'
+import { pickProjectFolder, runsChoice } from '@/features/factories/factoryActions'
 import { blankFactory, openFactory } from '@/features/factories/newFactory'
 
 /** Chooses a folder and saves it as a project (the one that already has that folder, if any). Resolves the project, or null. */
@@ -55,22 +55,26 @@ export async function newFactoryFromTemplateInProject(templateId: string, projec
  * History, archived (ADR-0044). The folder itself is never touched.
  */
 export async function deleteProject(project: Project, using: number): Promise<boolean> {
-  const runs = (await api.runs.list({ projectId: project.id, archived: 'include', limit: 100_000 }).catch(() => [])).length
+  const runs = await api.runs
+    .list({ projectId: project.id, archived: 'include', limit: 100_000 })
+    .then((all) => all.length)
+    .catch(() => undefined)
   const factories = using === 1 ? '1 factory' : `${using} factories`
-  const runsLabel = `${runs.toLocaleString()} ${runs === 1 ? 'run' : 'runs'}`
+  const runsLabel = runs === undefined ? 'Its runs' : `${runs.toLocaleString()} ${runs === 1 ? 'run' : 'runs'}`
+  const choice = runsChoice(runs, 'its')
   const { ok, checked } = await confirmWithChoice({
     title: `Delete “${project.name}”?`,
-    message: `${using > 0 ? `The project and its ${factories} are removed.` : 'The project is removed.'} The folder itself is not touched.`,
+    message: `${using > 0 ? `The project and its ${factories} are removed.` : 'The project is removed.'} The folder itself is not touched.${runs === undefined ? ` ${choice.note}` : ''}`,
     confirmLabel: 'Delete project',
     danger: true,
-    ...(runs > 0 ? { checkbox: { label: `Also delete its ${runsLabel}`, checked: true } } : {})
+    ...(choice.checkbox ? { checkbox: choice.checkbox } : {})
   })
   if (!ok) return false
   try {
     await api.projects.delete(project.id, { runs: checked ? 'delete' : 'archive' })
     useCatalog.getState().removeProject(project.id)
     void useCatalog.getState().loadFactories()
-    toast.success('Project deleted', runs > 0 ? (checked ? `${runsLabel} deleted` : `${runsLabel} kept in History, archived`) : project.name)
+    toast.success('Project deleted', choice.checkbox ? (checked ? `${runsLabel} deleted` : `${runsLabel} kept in History, archived`) : project.name)
     return true
   } catch (error) {
     toast.error('Could not delete', errorMessage(error))

@@ -159,7 +159,7 @@ function MobileFields({ config, tests: offerTests, onConfig }: MobileProps) {
                   <option key={device.id} value={device.id} disabled={!device.available}>{deviceOptionLabel(device)}</option>
                 ))}
               </Select>
-              <Button size="sm" variant="ghost" icon="refresh" onClick={() => void load()} disabled={state === 'loading'}>Refresh</Button>
+              <Button size="sm" variant="ghost" icon="refresh" onClick={() => void load()} loading={state === 'loading'}>Refresh</Button>
             </div>
           )}
         </Field>

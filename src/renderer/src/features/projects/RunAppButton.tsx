@@ -28,6 +28,7 @@ export function RunAppButton({ project }: { project: Project }) {
   const [setup, setSetup] = useState(false)
   const [logs, setLogs] = useState(false)
   const [starting, setStarting] = useState(false)
+  const [stopping, setStopping] = useState(false)
   const live = statuses.filter(isLive)
   const web = statuses.find((status) => status.platform === 'web' && status.state === 'ready')
   const failed = statuses.filter((status) => status.state === 'failed')
@@ -44,12 +45,22 @@ export function RunAppButton({ project }: { project: Project }) {
     }
   }
 
+  // Stop stays pressable while the app is starting: that is exactly when someone may want to give up on it.
+  const stop = async (): Promise<void> => {
+    setStopping(true)
+    try {
+      await stopProjectApp(project.id)
+    } finally {
+      setStopping(false)
+    }
+  }
+
   return (
     <>
       {live.length > 0 ? (
         <>
           {web ? <Button size="sm" icon="external" onClick={() => void openProjectApp(project.id)} title={web.url}>Open</Button> : null}
-          <Button size="sm" icon="stop" loading={busy} onClick={() => void stopProjectApp(project.id)}>{busy ? 'Starting… Stop' : 'Stop app'}</Button>
+          <Button size="sm" icon="stop" loading={stopping} onClick={() => void stop()} title={busy ? 'The app is still starting' : undefined}>{stopping ? 'Stopping…' : busy ? 'Starting… Stop' : 'Stop app'}</Button>
         </>
       ) : (
         <Button size="sm" icon="play" loading={busy} disabled={Boolean(project.archivedAt)} title={describeConfig(project.runApp)} onClick={() => void start()}>Run app</Button>

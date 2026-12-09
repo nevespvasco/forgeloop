@@ -32,6 +32,7 @@ export function leafKindOf(step: Pick<Step, 'kind'>): LeafKind {
       return 'model'
     case 'loop':
     case 'parallel':
+    case 'for-each':
       throw new Error(`A ${kind} step is not a leaf: it has no way of being carried out by itself.`)
     default:
       // A new step kind does not build until it is placed above.

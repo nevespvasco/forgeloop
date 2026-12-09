@@ -1,4 +1,6 @@
+import type { ReactNode } from 'react'
 import { formatUsd } from '@shared/domain-helpers'
+import { NumberTicker } from '@/components/NumberTicker'
 import { formatCount } from '@/lib/format'
 import type { BudgetProgress } from '@/lib/budget'
 
@@ -21,7 +23,7 @@ function levelOf(ratio: number | undefined): Level {
   return ratio > 1 ? 'over' : ratio >= 0.8 ? 'warn' : 'ok'
 }
 
-function MeterRow({ name, used, limit, ratio, label }: { name: string; used: string; limit: string; ratio: number | undefined; label: string }) {
+function MeterRow({ name, used, limit, ratio, label }: { name: string; used: ReactNode; limit: string; ratio: number | undefined; label: string }) {
   const level = levelOf(ratio)
   const percent = ratio === undefined ? undefined : Math.round(ratio * 100)
   return (
@@ -43,7 +45,7 @@ export function BudgetMeter({ progress }: { progress: BudgetProgress }) {
     <div className={`budget-meter budget-meter--${progress.level}`}>
       {progress.maxCostUsd !== undefined ? (
         progress.costRatio !== undefined && progress.costUsd !== undefined ? (
-          <MeterRow name="Cost" used={formatUsd(progress.costUsd)} limit={formatUsd(progress.maxCostUsd)} ratio={progress.costRatio} label="Cost against budget" />
+          <MeterRow name="Cost" used={<NumberTicker value={progress.costUsd} digits={4} format={formatUsd} />} limit={formatUsd(progress.maxCostUsd)} ratio={progress.costRatio} label="Cost against budget" />
         ) : (
           <div className="budget-meter__row">
             <span className="budget-meter__name">Cost</span>
@@ -52,7 +54,7 @@ export function BudgetMeter({ progress }: { progress: BudgetProgress }) {
         )
       ) : null}
       {progress.maxTokens !== undefined ? (
-        <MeterRow name="Tokens" used={formatCount(progress.tokens)} limit={formatCount(progress.maxTokens)} ratio={progress.tokenRatio} label="Tokens against budget" />
+        <MeterRow name="Tokens" used={<NumberTicker value={progress.tokens} format={formatCount} />} limit={formatCount(progress.maxTokens)} ratio={progress.tokenRatio} label="Tokens against budget" />
       ) : null}
       {progress.level !== 'ok' ? (
         <span className={`budget-meter__flag budget-meter__flag--${progress.level}`} role="status">

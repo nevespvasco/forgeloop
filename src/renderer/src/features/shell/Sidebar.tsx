@@ -2,6 +2,7 @@ import { Icon } from '@/components/Icon'
 import { LogoMark } from '@/components/LogoMark'
 import { IconButton } from '@/components/Button'
 import { AllowanceDock } from './AllowanceDock'
+import { SetupRing } from './SetupRing'
 import { ProjectTree } from './ProjectTree'
 import { Kbd } from '@/components/Kbd'
 import { Link } from '@/components/Link'
@@ -16,7 +17,7 @@ import { installUpdate, useUpdates } from '@/state/updates'
 type NavPage = (typeof PAGE_SHORTCUTS)[number]['route']['page']
 
 /** Daily work first, reference material second, configuration last (pinned to the bottom). */
-const NAV_GROUPS: readonly (readonly NavPage[])[] = [['factories', 'work', 'history'], ['projects', 'templates', 'memory']]
+const NAV_GROUPS: readonly (readonly NavPage[])[] = [['factories', 'work', 'history', 'usage'], ['projects', 'templates', 'memory']]
 const FOOTER_PAGE: NavPage = 'settings'
 
 export function Sidebar() {
@@ -33,7 +34,7 @@ export function Sidebar() {
     const current = route.page === page || (page === 'factories' && route.page === 'factory')
     // Something is waiting for you: the Work link opens straight onto the board where it is.
     const badge = page === 'work' ? awaiting : 0
-    const to: Route = badge > 0 ? { page: 'work', tab: 'board' } : entry.route
+    const to: Route = badge > 0 ? { page: 'work', tab: 'decisions' } : entry.route
     return (
       <li key={page}>
         <Tooltip label={badge > 0 ? `${entry.label} · ${badge} waiting for you` : entry.label} shortcut={entry.key} side="right">
@@ -48,6 +49,7 @@ export function Sidebar() {
             {badge > 0 ? (
               <span className="sidebar__badge" aria-label={`${badge} awaiting approval`}>{badge}</span>
             ) : null}
+            {page === 'settings' ? <SetupRing /> : null}
           </Link>
         </Tooltip>
       </li>

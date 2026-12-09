@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Button, IconButton } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
@@ -26,6 +26,7 @@ import { FlowFooter, NewFactoryNote, TAB_LABEL } from './FlowGuide'
 import { deleteFactory, duplicateFactory, exportFactory, renameFactory } from './factoryActions'
 import { useSaveAsTemplate } from '@/features/templates/useSaveAsTemplate'
 import { useFactoryDraft, type FactoryDraft } from './useFactoryDraft'
+import { VersionHistoryDialog } from './VersionHistoryDialog'
 import './factories.css'
 
 // The parts of a factory are tabs, in the order it is walked through. Task is also where it runs (ADR-0041). The project
@@ -91,6 +92,7 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
   const draft = useFactoryDraft(id)
   const { factory, load } = draft
   const saveTemplate = useSaveAsTemplate()
+  const [versionsOpen, setVersionsOpen] = useState(false)
   const runRequest = useUi((s) => s.runRequest)
   const requestRun = useUi((s) => s.requestRun)
   const providers = useCatalog((s) => s.providers.data)
@@ -145,6 +147,7 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
           <h1 className="workspace__title truncate">{factory.name}</h1>
           <IconButton icon="edit" size="sm" label="Rename factory" onClick={() => void renameFactory(factory, draft)} />
           {saveTemplate.dialog}
+          <VersionHistoryDialog factory={factory} open={versionsOpen} onClose={() => setVersionsOpen(false)} onRestored={draft.reload} />
           <SaveIndicator draft={draft} />
           <span className="spacer" />
           <IconButton icon="sliders" size="sm" label="Factory settings: safety, budget and schedule" active={drawer !== null} onClick={() => navigate({ page: 'factory', id, tab: 'safety' })} />
@@ -178,6 +181,7 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
               { id: 'duplicate', label: 'Duplicate', icon: 'copy', onSelect: () => void draft.saveNow().then(() => duplicateFactory(factory.id)).then((copy) => copy && navigate({ page: 'factory', id: copy.id, tab: 'task' })) },
               { id: 'copy', label: 'Copy to project…', icon: 'folder', onSelect: () => useTree.getState().setCopying(factory.id) },
               { id: 'template', label: 'Save as template…', icon: 'grid', onSelect: () => void draft.saveNow().then(() => saveTemplate.start(draft.factory ?? factory)) },
+              { id: 'versions', label: 'Version history…', icon: 'history', onSelect: () => void draft.saveNow().then(() => setVersionsOpen(true)) },
               { id: 'export', label: 'Export to file…', icon: 'download', onSelect: () => void draft.saveNow().then(() => exportFactory(factory.id)) },
               { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteFactory(factory).then((gone) => gone && navigate({ page: 'factories' })) }
             ]}

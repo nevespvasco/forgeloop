@@ -9,6 +9,7 @@ import { SkeletonBlock } from '@/components/Skeleton'
 import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
 import { useFlipList } from '@/lib/flip'
+import { useBusy } from '@/lib/useBusy'
 import { orderProviders } from '@/lib/providerOrder'
 import { providerStatus } from '@/lib/providerStatus'
 import { useCatalog } from '@/state/catalog'
@@ -126,6 +127,7 @@ export function ProvidersSection() {
     }
   }
 
+  const toggling = useBusy()
   const setEnabled = async (provider: ProviderView): Promise<void> => {
     const { hasSecret: _hasSecret, ...config } = provider
     try {
@@ -211,7 +213,9 @@ export function ProvidersSection() {
                           className="switch"
                           aria-checked={provider.enabled}
                           aria-label={`Enable ${provider.name}`}
-                          onClick={() => void (provider.id === selected?.id ? guard(() => void setEnabled(provider)) : setEnabled(provider))}
+                          aria-busy={toggling.busy === provider.id || undefined}
+                          disabled={toggling.busy === provider.id}
+                          onClick={() => void (provider.id === selected?.id ? guard(() => void toggling.run(provider.id, () => setEnabled(provider))) : toggling.run(provider.id, () => setEnabled(provider)))}
                         >
                           <span className="switch__thumb" />
                         </button>

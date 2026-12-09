@@ -18,6 +18,9 @@ import { LimitInput } from '@/components/LimitInput'
 import { AllowanceMeter } from '@/components/AllowanceMeter'
 import { SpendMeters } from '@/components/SpendMeters'
 import { errorMessage } from '@/lib/errors'
+import { useBusy } from '@/lib/useBusy'
+import { ErrorState } from '@/components/EmptyState'
+import { Skeleton } from '@/components/Skeleton'
 import { describeSecretBackend, keyStoredLabel } from '@/lib/secretStorage'
 import { testFailureHint } from '@/lib/providerStatus'
 import { useAsync } from '@/lib/hooks'
@@ -344,7 +347,13 @@ function DailyLimitsSection({ draft, isNew, onChange }: { draft: ProviderConfig;
           />
         )}
       </Field>
-      {mine ? <AllowanceMeter allowance={mine} /> : allowance.loading ? <span className="faint">Loading</span> : null}
+      {mine ? (
+        <AllowanceMeter allowance={mine} />
+      ) : allowance.error ? (
+        <ErrorState compact title="Could not read the allowance" message={allowance.error} onRetry={allowance.reload} />
+      ) : allowance.loading ? (
+        <Skeleton width="60%" height={28} />
+      ) : null}
     </section>
     <section className="provider-section" aria-labelledby="provider-daily-heading">
       <SectionHeading id="provider-daily-heading" className="provider-section__title" topic="this provider's daily limits" tip="Counted from local midnight for this provider alone. These come on top of the limits for all providers in the overview at the top of Settings → Providers. A run that would call this provider is refused once one is reached. The token limit also works without prices, for example for a CLI on a subscription.">Daily limits</SectionHeading>
@@ -361,7 +370,11 @@ function DailyLimitsSection({ draft, isNew, onChange }: { draft: ProviderConfig;
           {(id) => <LimitInput id={id} label="The daily token limit" integer value={draft.dailyMaxTokens} placeholder="No limit" ceilings={ceilings} onCommit={(dailyMaxTokens) => onChange({ dailyMaxTokens })} />}
         </Field>
       </div>
-      {!isNew && today.data ? <SpendMeters line={line} /> : null}
+      {!isNew && today.error ? (
+        <ErrorState compact title="Could not read what this provider used today" message={today.error} onRetry={today.reload} />
+      ) : !isNew && today.data ? (
+        <SpendMeters line={line} />
+      ) : null}
     </section>
     </>
   )
@@ -437,6 +450,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
   }
 
   /** A shipped preset leaves the list (and the default) but stays available in the Add provider menu; a custom one is deleted. */
+  const removing = useBusy()
   const remove = async (): Promise<void> => {
     const builtin = draft.builtin
     const catalog = useCatalog.getState()
@@ -653,7 +667,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
 
       <div className="provider-editor__actions">
         {isNew ? <Button onClick={onCancelNew}>Cancel</Button> : null}
-        {!isNew ? <Button variant="danger" icon="trash" onClick={() => void remove()}>{draft.builtin ? 'Remove from list' : 'Delete'}</Button> : null}
+        {!isNew ? <Button variant="danger" icon="trash" loading={removing.busy !== undefined} onClick={() => void removing.run('remove', remove)}>{draft.builtin ? 'Remove from list' : 'Delete'}</Button> : null}
         <span className="spacer" />
         {dirty && !isNew ? <span className="faint">Unsaved changes</span> : null}
         <Button variant="primary" loading={saving} disabled={!dirty || !priced.valid} onClick={() => void save()}>{isNew ? 'Add provider' : 'Save changes'}</Button>

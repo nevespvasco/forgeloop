@@ -104,7 +104,8 @@ export function buildTimeline(run: Run): TimelineNode[] {
     .map((stepRun): TimelineNode => ({ stepRun, iterations: [], children: [] }))
 
   return [...topLevel, ...extras].map((node) => {
-    if (node.stepRun.kind !== 'loop') return node
+    // Copies of a for-each step use the same `path#i/` scheme as loop passes, so they group the same way (one per item).
+    if (node.stepRun.kind !== 'loop' && node.stepRun.kind !== 'for-each') return node
     const groups = new Map<number, TimelineNode[]>()
     for (const child of nested.filter((s) => s.path.startsWith(`${node.stepRun.path}#`))) {
       const iteration = iterationOf(child)

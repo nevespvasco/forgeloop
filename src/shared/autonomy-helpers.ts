@@ -88,3 +88,12 @@ export function policyRelaxations(policy: AutonomyPolicy): string[] {
   if (policy.unattended.whenNobody !== 'deny') out.push('Scheduled and CI runs may act without a person')
   return out
 }
+
+/**
+ * Up to how many copies a for-each step starts without asking (ADR-0072). A policy may set it; otherwise the preset decides:
+ * `supervised` and custom policies ask every time, `guarded` lets up to 5 through, `autonomous` up to 50.
+ */
+export function forEachAskAbove(policy: Pick<AutonomyPolicy, 'preset' | 'forEach'>): number {
+  if (policy.forEach) return policy.forEach.askAbove
+  return policy.preset === 'autonomous' ? 50 : policy.preset === 'guarded' ? 5 : 0
+}

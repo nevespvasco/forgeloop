@@ -5,10 +5,14 @@ import { CopyButton } from '@/components/CopyButton'
 import { Markdown } from '@/components/Markdown'
 import { Segmented } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
+import { RatingButtons } from '@/components/RatingButtons'
+import { ThinkingIndicator } from '@/components/ThinkingIndicator'
 import { exitLabel } from '@/lib/runs'
 import { DeviceOutput } from './DeviceOutput'
 import { PullRequestPlanView } from './PullRequestPlanView'
 import { SendToMenu } from './publish'
+
+const THINKING_PHASES = ['Reading the prompt', 'Thinking', 'Working it out'] as const
 
 type View = 'rendered' | 'raw'
 type Section = 'output' | 'prompt'
@@ -95,10 +99,10 @@ export function StepOutput({ step, runId, onSaveToMemory }: Props) {
   if (step.kind === 'device') return <DeviceOutput {...(runId ? { runId } : {})} step={step} />
   // While the plan waits for approval the approval panel shows it; afterwards this is the record of it.
   if (step.kind === 'pull-request' && step.pullRequest && step.status !== 'running' && step.status !== 'awaiting-approval') return <PullRequestOutput step={step} />
-  return <ModelOutput step={step} onSaveToMemory={onSaveToMemory} />
+  return <ModelOutput step={step} runId={runId} onSaveToMemory={onSaveToMemory} />
 }
 
-function ModelOutput({ step, onSaveToMemory }: Props) {
+function ModelOutput({ step, runId, onSaveToMemory }: Props) {
   const [section, setSection] = useState<Section>('output')
   const [view, setView] = useState<View>('rendered')
   const output = useDeferredValue(step.output)
@@ -145,6 +149,7 @@ function ModelOutput({ step, onSaveToMemory }: Props) {
           </Button>
         ) : null}
         {section === 'output' ? <SendToMenu step={step} size="sm" /> : null}
+        {section === 'output' && !live && step.output.trim() !== '' && runId ? <RatingButtons id={`${runId}:${step.path}`} /> : null}
       </div>
 
       {section === 'prompt' ? (
@@ -166,9 +171,11 @@ function ModelOutput({ step, onSaveToMemory }: Props) {
           }}
         >
           {output === '' ? (
-            <p className="faint step-output__empty">
-              {live ? <><Icon name="clock" size={13} /> Waiting for the first tokens…</> : 'No output.'}
-            </p>
+            live ? (
+              <div className="step-output__empty"><ThinkingIndicator phases={THINKING_PHASES} /></div>
+            ) : (
+              <p className="faint step-output__empty">No output.</p>
+            )
           ) : view === 'rendered' ? (
             <Markdown source={output} streaming={live} />
           ) : (

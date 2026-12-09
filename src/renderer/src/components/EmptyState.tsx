@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Button } from './Button'
 import { Icon, type IconName } from './Icon'
+import { TextReveal } from './TextReveal'
 
 interface EmptyStateProps {
   icon: IconName
@@ -14,7 +15,7 @@ export function EmptyState({ icon, title, description, children, compact }: Empt
   return (
     <div className={`empty${compact ? ' empty--compact' : ''}`}>
       <span className="empty__icon"><Icon name={icon} size={22} /></span>
-      <h3 className="empty__title">{title}</h3>
+      <h3 className="empty__title">{compact ? title : <TextReveal text={title} />}</h3>
       {description ? <p className="empty__description">{description}</p> : null}
       {children ? <div className="empty__actions">{children}</div> : null}
     </div>
