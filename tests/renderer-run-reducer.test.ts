@@ -297,3 +297,52 @@ describe('pruneLive', () => {
     expect(Object.keys(pruneLive(l, touched, 1)).sort()).toEqual(['gate', 'live', 'new'])
   })
 })
+
+describe('reduceRunEvent covers every event type', () => {
+  const device = { kind: 'android' as const, id: 'android:Pixel_8', label: 'Pixel_8', bootedByForgeloop: true, reused: false, bootMs: 1 }
+  const web = { url: 'http://localhost:3000', startedByForgeloop: true, reused: false, readyMs: 1 } as unknown as Extract<RunEvent, { type: 'web.ready' }>['web']
+  const finishedStep = step({ path: 'a', status: 'succeeded' })
+
+  /**
+   * One sample per event type. A `Record` over `RunEvent['type']`, so a new event type does not compile until it has
+   * a sample here, and the loop below then proves the reducer handles it.
+   */
+  const samples: Record<RunEvent['type'], EventBody> = {
+    'run.started': { type: 'run.started', run },
+    'step.started': { type: 'step.started', step: step({ path: 'a' }) },
+    'step.delta': { type: 'step.delta', path: 'a', text: 'x' },
+    'step.finished': { type: 'step.finished', step: finishedStep },
+    'approval.requested': { type: 'approval.requested', path: 'a', gate: 'before', step: step({ path: 'a' }) },
+    'condition.judged': { type: 'condition.judged', path: 'a', question: 'q', outcome: 'unsure' },
+    'approval.resolved': { type: 'approval.resolved', path: 'a', action: 'approve', edited: false },
+    'questions.answered': { type: 'questions.answered', path: 'a', round: 1, auto: false, answers: [] },
+    'memory.saved': { type: 'memory.saved', entryId: 'm', path: 'a' },
+    'skill.used': { type: 'skill.used', path: 'a', name: 's', source: 'builtin' as never, sha256: 'x', files: 1, truncated: false, trusted: true },
+    'device.ready': { type: 'device.ready', path: 'a', device },
+    'device.action': { type: 'device.action', path: 'a', action: 'launch', ok: true, ms: 1 },
+    'web.ready': { type: 'web.ready', path: 'a', web },
+    'device.released': { type: 'device.released', id: 'd', label: 'D', shutDown: true },
+    'artifact.applied': { type: 'artifact.applied', file: 'f', bytes: 1 },
+    'git.committed': { type: 'git.committed', sha: 's', files: [], message: 'm' },
+    'git.pushed': { type: 'git.pushed', remote: 'origin', branch: 'b', repo: 'o/r', sha: 's' },
+    'workspace.created': { type: 'workspace.created', mode: 'branch', path: 'p', branch: 'b' },
+    'pr.opened': { type: 'pr.opened', repo: 'o/r', number: 1, url: 'u', head: 'h', base: 'b', draft: false, existing: false, path: 'a' },
+    'ci.watch.added': { type: 'ci.watch.added', repo: 'o/r', number: 1, autoFix: false, path: 'a' },
+    'integration.published': { type: 'integration.published', destination: 'github', bytes: 1, path: 'a' },
+    'step.thought': { type: 'step.thought', path: 'a', text: 't' },
+    'step.plan': { type: 'step.plan', path: 'a', entries: [] },
+    'step.tool': { type: 'step.tool', path: 'a', call: { id: 'c', title: 'T' } },
+    'policy.decision': { type: 'policy.decision', path: 'a', request: 'r', verdict: 'allow', ruleId: 'x' },
+    'run.finished': { type: 'run.finished', status: 'succeeded', usage: { inputTokens: 0, outputTokens: 0 } }
+  }
+
+  const start: LiveRun = { run: { ...run, stepRuns: [step({ path: 'a' })] }, gates: {} }
+
+  it.each(Object.keys(samples) as RunEvent['type'][])('%s gives back a run', (type) => {
+    expect(reduceRunEvent(start, event(samples[type]))).toBeDefined()
+  })
+
+  it.each(['step.thought', 'condition.judged', 'policy.decision'] as const)('%s leaves the run exactly as it was', (type) => {
+    expect(reduceRunEvent(start, event(samples[type]))).toBe(start)
+  })
+})

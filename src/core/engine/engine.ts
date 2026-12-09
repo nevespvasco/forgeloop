@@ -27,6 +27,7 @@ import {
   type PullRequestPlan,
   type Run,
   type RunEvent,
+  type RunEventBody,
   type RunDailyLimits,
   type RunTrigger,
   type Step,
@@ -99,28 +100,15 @@ export interface ModelSelector {
   providerTierModels?: ProviderTierModels | null
 }
 
-export type EngineEvent =
-  | { type: 'step.started'; step: StepRun }
-  | { type: 'step.delta'; path: string; text: string }
-  | { type: 'step.finished'; step: StepRun }
-  | { type: 'condition.judged'; path: string; question: string; probability?: number; outcome: 'yes' | 'no' | 'unsure' | 'unavailable'; reason?: string }
-  | { type: 'approval.requested'; path: string; gate: ApprovalGateKind; step: StepRun }
-  | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean; command?: ApprovalCommand }
-  | { type: 'questions.answered'; path: string; round: number; auto: boolean; answers: AnsweredQuestion[] }
-  | { type: 'device.ready'; path: string; device: DeviceUse }
-  | { type: 'device.action'; path: string; action: DeviceActionName | WebActionName; platform?: AppPlatform; ok: boolean; ms: number; detail?: string }
-  | { type: 'web.ready'; path: string; web: WebUse }
-  | { type: 'artifact.applied'; file: string; bytes: number }
-  | { type: 'memory.saved'; entryId: string; path: string }
-  | { type: 'skill.used'; path: string; name: string; source: SkillSource; sha256: string; files: number; truncated: boolean; trusted: boolean }
-  | { type: 'git.committed'; sha: string; files: string[]; message: string }
-  | { type: 'git.pushed'; remote: string; branch: string; repo: string; sha: string }
-  | { type: 'pr.opened'; repo: string; number: number; url: string; head: string; base: string; draft: boolean; existing: boolean; path: string }
-  | { type: 'ci.watch.added'; repo: string; number: number; autoFix: boolean; factoryId?: string; path: string }
-  | { type: 'policy.decision'; path: string; request: string; verdict: 'allow' | 'deny' | 'ask'; ruleId: string }
-  | { type: 'step.thought'; path: string; text: string }
-  | { type: 'step.plan'; path: string; entries: AgentPlanEntry[] }
-  | { type: 'step.tool'; path: string; call: AgentToolCall }
+/**
+ * Events the engine emits: the run's audit-trail events minus the ones only the run manager records (the run's own
+ * start and end, a released device, the workspace it made, a published integration). Derived from `RunEvent`, so a
+ * field added there reaches the engine without a second edit.
+ */
+export type EngineEvent = Exclude<
+  RunEventBody,
+  { type: 'run.started' | 'run.finished' | 'device.released' | 'workspace.created' | 'integration.published' }
+>
 
 /** Everything the engine needs from the outside world. */
 export interface EngineHost {
