@@ -1,12 +1,13 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { chmod, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AppRunConfigSchema, DeviceStepConfigSchema, DeviceTargetSchema, ProjectSchema, StepSchema, WebRunConfigSchema, type WebRunConfig } from '../src/shared/domain'
 import { appPlatformsOf, appRunIssues, appRunOf, describeAppRun, isLoopbackHttpUrl, splitCommandLine, webConfigIssues } from '../src/shared/domain-helpers'
 import { AppRunManager } from '../src/core/app-run/manager'
 import { checkAppRunStep } from '../src/core/app-run/check'
+import { missingDependencies, notFoundHint } from '../src/core/app-run/dependencies'
 import { suggestAppRun } from '../src/core/app-run/detect'
 import { WebStartError, type WebHandle } from '../src/core/app-run/types'
 import { requireLoopbackUrl, waitForReady } from '../src/core/app-run/web'
@@ -281,6 +282,50 @@ describe('the apps a project has running', () => {
     expect(manager.runningUrl('p1')).toBeUndefined()
     const missing = await manager.startWeb({ projectId: 'p2', cwd: dir, config: web({ command: '/definitely/not/here', url: `http://127.0.0.1:${port}` }), owner: { kind: 'user' }, signal: live() }).catch((e: unknown) => e)
     expect((missing as Error).message).toMatch(/ENOENT/)
+  })
+
+  it('says the packages are not installed instead of starting, naming the project\'s package manager', async () => {
+    const dir = await tempDir('aif-nodeps-')
+    const port = await freePort()
+    await writeFile(join(dir, 'package.json'), JSON.stringify({ scripts: { dev: 'tsx watch main.ts' }, devDependencies: { tsx: '^4.0.0' } }))
+    await writeFile(join(dir, 'pnpm-lock.yaml'), 'lockfileVersion: 9\n')
+    const { manager, published } = make()
+    const error = await manager.startWeb({ projectId: 'p1', cwd: dir, config: web({ command: 'pnpm run dev', url: `http://127.0.0.1:${port}` }), owner: { kind: 'user' }, signal: live() }).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(WebStartError)
+    expect((error as WebStartError).phase).toBe('start-server')
+    expect((error as Error).message).toMatch(/not installed.*pnpm install/)
+    expect(published.at(-1)).toBe('web:failed')
+    expect(manager.status().find((s) => s.projectId === 'p1')?.detail).toMatch(/pnpm install/)
+  })
+
+  it('does not ask for an install when there is one, nothing to install, or the command is not a package manager', async () => {
+    const withModules = await tempDir('aif-deps-')
+    await writeFile(join(withModules, 'package.json'), JSON.stringify({ dependencies: { a: '1' } }))
+    await mkdir(join(withModules, 'node_modules'))
+    const pnp = await tempDir('aif-pnp-')
+    await writeFile(join(pnp, 'package.json'), JSON.stringify({ dependencies: { a: '1' } }))
+    await writeFile(join(pnp, '.pnp.cjs'), '')
+    const empty = await tempDir('aif-empty-')
+    await writeFile(join(empty, 'package.json'), JSON.stringify({ scripts: { dev: 'node x' } }))
+    const bare = await tempDir('aif-bare-')
+    await writeFile(join(bare, 'package.json'), JSON.stringify({ dependencies: { a: '1' } }))
+    expect(await missingDependencies(withModules, 'npm')).toBeUndefined()
+    expect(await missingDependencies(pnp, 'yarn')).toBeUndefined()
+    expect(await missingDependencies(empty, 'npm')).toBeUndefined()
+    expect(await missingDependencies(bare, process.execPath)).toBeUndefined()
+    expect(await missingDependencies(bare, '/usr/local/bin/npm')).toMatch(/npm install/)
+  })
+
+  it('adds an install hint when the server dies because the shell could not find a program', async () => {
+    const dir = await tempDir('aif-127-')
+    const port = await freePort()
+    const { manager } = make()
+    const error = await manager
+      .startWeb({ projectId: 'p1', cwd: dir, config: web({ command: `${process.execPath} -e "console.error('sh: 1: tsx: not found'); process.exit(127)"`, url: `http://127.0.0.1:${port}` }), owner: { kind: 'user' }, signal: live() })
+      .catch((e: unknown) => e)
+    expect((error as Error).message).toMatch(/was not found.*npm install/)
+    expect((error as Error).message).toMatch(/tsx: not found/)
+    expect(await notFoundHint(dir, 1, 'tsx: not found')).toBeUndefined()
   })
 
   it('refuses an address outside this computer and a command it cannot read', async () => {
