@@ -1318,7 +1318,7 @@ export type TypesafeSettings = z.infer<typeof TypesafeSettingsSchema>
 export const DEFAULT_TYPESAFE_SETTINGS: TypesafeSettings = { enabled: false, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false }
 
 /**
- * An installed skill scanner as an optional second opinion in a skill's review (ADR-0076). Off by default. The program runs
+ * An installed skill scanner as an optional second opinion in a skill's review (ADR-0077). Off by default. The program runs
  * locally on a copy of the skill's text; `cloud` also lets it use its cloud analyzer, which sends that text to the vendor.
  * The key lives in the secret store, never here. Machine-local: never exported.
  */
@@ -1554,7 +1554,7 @@ export const SettingsSchema = z.object({
   userSkillsEnabled: z.boolean().default(false),
   /** App-wide ignore list for the factory context. Unset = the built-in list, so a user who never edited it gets later additions (ADR-0030). */
   contextIgnore: IgnorePatternsSchema.optional(),
-  /** The optional skill scanner (ADR-0076). */
+  /** The optional skill scanner (ADR-0077). */
   skillScanner: SkillScannerSettingsSchema.default(DEFAULT_SKILL_SCANNER_SETTINGS),
   /** Max characters of skill text inlined into one step's system prompt. */
   skillBudgetChars: z.number().int().min(MIN_SKILL_BUDGET_CHARS).max(MAX_SKILL_BUDGET_CHARS).default(DEFAULT_SKILL_BUDGET_CHARS),

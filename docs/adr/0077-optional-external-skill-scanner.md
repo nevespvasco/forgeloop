@@ -1,11 +1,11 @@
-# ADR-0076: An optional installed skill scanner as a second opinion
+# ADR-0077: An optional installed skill scanner as a second opinion
 
 * Status: Accepted
 * Date: 2026-12-09
 
 ## Context
 
-The built-in scan ([ADR-0074](0074-scanning-skill-content.md)) is offline and heuristic. Some people also run Cisco's open-source
+The built-in scan ([ADR-0075](0075-scanning-skill-content.md)) is offline and heuristic. Some people also run Cisco's open-source
 `skill-scanner` (`pip install cisco-ai-skill-scanner`), which has more rules and an optional cloud analyzer (Cisco AI Defense,
 `--use-aidefense`, key in `AI_DEFENSE_API_KEY`). It is a separate program and its cloud analyzer sends text off the machine, so it
 cannot simply be part of the app.

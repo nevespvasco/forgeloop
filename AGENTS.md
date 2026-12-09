@@ -116,8 +116,8 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   text (append it after rendering), never load a skill whose content hash is not trusted without a gate, never read the
   user's own skills unless allowed, and keep imports pinned to a commit and untrusted
   ([ADR-0020](docs/adr/0020-skills-untrusted-instructions.md)).
-* **Skill scan** ([ADR-0074](docs/adr/0074-scanning-skill-content.md)): `shared/skill-scan.ts` is pure and offline, a hint only. Nothing in a policy, the engine or a trust call may read a scan result; trust stays the reviewed hash. Keep rules linear (line cap, no unbounded scans).
-* **Optional skill scanner** ([ADR-0076](docs/adr/0076-optional-external-skill-scanner.md)): off by default, machine-local setting, key in the secret store only. Runs only on a press of Deep scan, via `execFile` with an argument vector on a staged `0700` copy, allow-listed environment (the key only with the cloud switch on), time and size limits; its JSON is hostile (`parseScannerOutput`). Findings are hints and never touch trust or policy.
+* **Skill scan** ([ADR-0075](docs/adr/0075-scanning-skill-content.md)): `shared/skill-scan.ts` is pure and offline, a hint only. Nothing in a policy, the engine or a trust call may read a scan result; trust stays the reviewed hash. Keep rules linear (line cap, no unbounded scans).
+* **Optional skill scanner** ([ADR-0077](docs/adr/0077-optional-external-skill-scanner.md)): off by default, machine-local setting, key in the secret store only. Runs only on a press of Deep scan, via `execFile` with an argument vector on a staged `0700` copy, allow-listed environment (the key only with the cloud switch on), time and size limits; its JSON is hostile (`parseScannerOutput`). Findings are hints and never touch trust or policy.
 * **Projects and proposed setups** ([ADR-0043](docs/adr/0043-projects-inherited-by-factories.md),
   [ADR-0046](docs/adr/0046-every-factory-belongs-to-a-project.md)): every factory belongs to one project, chosen when it is
   created and never changed (`factories.save` refuses none and refuses a move; copying goes through `duplicate`). The project

@@ -10,7 +10,7 @@ import type { BundleFile } from './bundle'
 
 /**
  * Optional second opinion from an installed skill scanner (Cisco's `skill-scanner`), run on a staged copy of a skill's text
- * (ADR-0076). The program is the user's own, named in their settings; it is started with an argument vector, never a shell,
+ * (ADR-0077). The program is the user's own, named in their settings; it is started with an argument vector, never a shell,
  * with an allow-listed environment and a time limit. Its JSON is hostile input: every field is checked, capped and made
  * printable, and anything unreadable is dropped. It only ever adds hints for a reviewer; it never gates trust.
  */

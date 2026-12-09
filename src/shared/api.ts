@@ -462,7 +462,7 @@ export interface FactoryApi {
     clearScannerToken(): Promise<SkillScannerStatus>
     /**
      * Runs the installed skill scanner on a copy of this skill's text, only when the user asks. Needs the scanner switched on;
-     * with its cloud analyzer on, the text leaves this computer (ADR-0076). Hints only: it never changes trust.
+     * with its cloud analyzer on, the text leaves this computer (ADR-0077). Hints only: it never changes trust.
      */
     deepScan(ref: SkillRef, query?: SkillQuery): Promise<SkillDeepScan>
     /**
