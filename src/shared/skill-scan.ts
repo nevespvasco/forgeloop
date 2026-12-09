@@ -56,13 +56,13 @@ const LINE_RULES: readonly LineRule[] = [
     rule: 'bidi-control',
     severity: 'high',
     message: 'Hidden direction-control or tag characters can make text read differently from what it does.',
-    test: re(/[‪-‮⁦-⁩]|[\u{E0000}-\u{E007F}]/u)
+    test: re(/[\u202A-\u202E\u2066-\u2069]|[\u{E0000}-\u{E007F}]/u)
   },
   {
     rule: 'zero-width',
     severity: 'medium',
     message: 'Zero-width characters hide text from a reader.',
-    test: re(/[​-‏⁠-⁤]/)
+    test: re(/[\u200B-\u200F\u2060-\u2064]/)
   },
   {
     rule: 'override-instructions',
@@ -168,7 +168,7 @@ export function scanSkillFiles(files: readonly ScanFile[]): SkillFinding[] {
       findings.push({ rule, severity, message, file: file.path, line, excerpt: printableExcerpt(source) })
     }
     // A byte-order mark at the very start of a file is ordinary; anywhere else it hides.
-    const text = file.text.startsWith('﻿') ? file.text.slice(1) : file.text
+    const text = file.text.startsWith('\uFEFF') ? file.text.slice(1) : file.text
     const lines = text.split('\n')
     const hosts = new Set<string>()
     lines.forEach((full, index) => {
