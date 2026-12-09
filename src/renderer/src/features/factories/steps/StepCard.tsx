@@ -1,4 +1,4 @@
-import { useMemo, type KeyboardEvent, type ReactNode } from 'react'
+import { useContext, useMemo, type KeyboardEvent, type ReactNode } from 'react'
 import type { Step, StepKind } from '@shared/domain'
 import { appRunOf, describeAppRun } from '@shared/domain-helpers'
 import { Badge } from '@/components/Badge'
@@ -10,6 +10,7 @@ import { Menu, type MenuItem } from '@/components/Menu'
 import { Select } from '@/components/Fields'
 import { adoptKindDefaults, changeLeafKind, KIND_META, KIND_TONE, LEAF_KINDS, lostByKindChange } from '@/lib/steps'
 import { stepFacts, stepHeadline } from '@/lib/stepSummary'
+import { StepAiContext } from '../stepAi'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import type { BodyProps } from './bodies'
@@ -73,9 +74,21 @@ export function StepCard({ step, index, count, rootSteps, projectPath, expanded,
     }).then((ok) => ok && apply())
   }
 
+  // AI help aimed at this step's place in the flow: only for top-level steps, which is where an edit can be placed.
+  const openAi = useContext(StepAiContext)
+  const rootIndex = rootSteps.findIndex((s) => s.id === step.id)
+  const aiItems: MenuItem[] =
+    openAi && rootIndex !== -1
+      ? [
+          { id: 'ai-insert', label: 'Add a step after this with AI…', icon: 'sparkles', separated: true, onSelect: () => openAi({ kind: 'insert', after: rootIndex }) },
+          { id: 'ai-change', label: 'Change this step with AI…', icon: 'sparkles', onSelect: () => openAi({ kind: 'change', index: rootIndex }) }
+        ]
+      : []
+
   const actions: MenuItem[] = [
     { id: 'up', label: 'Move up', icon: 'arrowUp', shortcut: 'alt+ArrowUp', disabled: index === 0, onSelect: () => onMove(-1) },
     { id: 'down', label: 'Move down', icon: 'arrowDown', shortcut: 'alt+ArrowDown', disabled: index === count - 1, onSelect: () => onMove(1) },
+    ...aiItems,
     { id: 'copy', label: 'Duplicate', icon: 'copy', separated: true, onSelect: onDuplicate },
     { id: 'skip', label: step.disabled ? 'Run this step again' : 'Skip this step', description: step.disabled ? undefined : 'Keeps it here but does not run it', icon: step.disabled ? 'play' : 'skip', onSelect: () => onChange({ ...step, disabled: !step.disabled }) },
     { id: 'remove', label: 'Remove', icon: 'trash', danger: true, separated: true, onSelect: onRemove }

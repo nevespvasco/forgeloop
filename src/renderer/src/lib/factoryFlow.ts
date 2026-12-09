@@ -156,3 +156,23 @@ export function applySetupChange<F extends Factory>(f: F, change: SetupChange): 
     ...(steps ? { steps: replace ? steps : [...f.steps, ...steps] } : {})
   }
 }
+
+/** One AI-written edit of a flow: steps added after a position, or one top-level step replaced. */
+export type StepEdit = { kind: 'insert'; after: number | null; steps: Step[] } | { kind: 'change'; index: number; step: Step }
+
+/**
+ * Applies an edit to the top-level steps; pure. An insert lands right after `after` (null: first); a change keeps the replaced
+ * step's id, so conditions of later steps that point at it still work, and stays skipped if it was skipped. A condition on a step
+ * that does not come before it is dropped, as for a proposed setup.
+ */
+export function applyStepEdit<F extends Factory>(f: F, edit: StepEdit): F {
+  if (edit.kind === 'insert') {
+    const at = edit.after === null ? 0 : Math.min(edit.after + 1, f.steps.length)
+    const before = f.steps.slice(0, at)
+    return { ...f, steps: [...before, ...pruneConditions(before, edit.steps), ...f.steps.slice(at)] }
+  }
+  const old = f.steps[edit.index]
+  if (!old) return f
+  const [next] = pruneConditions(f.steps.slice(0, edit.index), [{ ...edit.step, id: old.id, ...(old.disabled ? { disabled: true } : {}) }])
+  return { ...f, steps: f.steps.map((s, i) => (i === edit.index && next ? next : s)) }
+}
