@@ -1,3 +1,4 @@
+import { MAX_FACTORY_VERSIONS, restoreFromVersion, travelingFingerprint, versionOf } from '@shared/factory-versions'
 import type { BulkRunResult, FactoryApi } from '@shared/api'
 import { SCHEMA_VERSION, WORKFLOW_FORMAT, isFactoryNameTaken, newId, priceFor, uniqueFactoryName, isCommandProvider, modelLevels } from '@shared/domain-helpers'
 import { toImported } from '@shared/factory-portability'
@@ -123,6 +124,8 @@ const INTEGRATION_LABELS: Record<IntegrationKind, string> = { github: 'GitHub', 
 export function createMockApi(): FactoryApi {
   const fresh = freshStart()
   const factories = new Map((fresh ? [] : seedFactories()).map((f) => [f.id, f]))
+  /** Earlier shapes of each factory, as the real app keeps them next to the factory file. */
+  const factoryVersions = new Map<string, Factory[]>()
   /** Templates the user saved from a factory (the real app keeps one file each). */
   const customTemplates = new Map<string, FactoryTemplate>()
   const projects = new Map<string, Project>((fresh ? [] : seedProjects()).map((p) => [p.id, p]))
@@ -185,6 +188,7 @@ export function createMockApi(): FactoryApi {
 
   const mockSkills = createMockSkills(() => settings)
   const engine = new MockRunEngine({
+    appForEach: () => settings.forEach,
     skills: (factory, names) => mockSkills.used(names, factory.allowUserSkills === true),
     defaultProviderId: () => settings.defaultProviderId,
     providerName: (id) => (id ? providers.get(id)?.name : undefined),
@@ -626,10 +630,27 @@ export function createMockApi(): FactoryApi {
           return Promise.reject(new Error(`A factory named "${name}" already exists in this project.`))
         }
         try {
-          return latency(store({ ...factory, name }), 120)
+          const before = existing ? clone(existing) : undefined
+          const saved = store({ ...factory, name })
+          const after = factories.get(saved.id)
+          if (before && after && travelingFingerprint(before) !== travelingFingerprint(after)) {
+            factoryVersions.set(before.id, [...(factoryVersions.get(before.id) ?? []), before].slice(-MAX_FACTORY_VERSIONS))
+          }
+          return latency(saved, 120)
         } catch (error) {
           return Promise.reject(error)
         }
+      },
+      versions: (id) => {
+        if (!factories.has(id)) return Promise.reject(new Error('Factory not found'))
+        return latency([...(factoryVersions.get(id) ?? [])].map(versionOf).sort((a, b) => b.savedAt - a.savedAt))
+      },
+      restoreVersion: (id, versionId) => {
+        const current = factories.get(id)
+        if (!current) return Promise.reject(new Error('Factory not found'))
+        const snapshot = (factoryVersions.get(id) ?? []).find((f) => String(f.updatedAt) === versionId)
+        if (!snapshot) return Promise.reject(new Error('That version is no longer there.'))
+        return latency(store(restoreFromVersion(snapshot, current, Date.now())), 120)
       },
       delete: (id, options) => {
         requireFactory(id)
@@ -1031,6 +1052,18 @@ export function createMockApi(): FactoryApi {
     },
 
     planner: {
+      refinePrompt: ({ text, action }) => {
+        const first = text.trim().split('\n')[0]?.slice(0, 80) ?? ''
+        const answer =
+          action === 'tighten'
+            ? text.trim().replace(/\s+/g, ' ')
+            : action === 'acceptance'
+              ? `- The result does what this asks: ${first}\n- Nothing outside the described scope changes\n- It can be checked without guessing`
+              : action === 'checklist'
+                ? `- [ ] Read the relevant files\n- [ ] ${first}\n- [ ] Check the result`
+                : 'Each {{variable}} stands for text filled in when the step runs. It is empty when its source has nothing.'
+        return latency({ text: answer }, 400)
+      },
       breakdown: ({ goal }) => {
         const topic = goal.trim().split('\n')[0]?.slice(0, 60) ?? 'the goal'
         const steps: Step[] = [

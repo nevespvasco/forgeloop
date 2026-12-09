@@ -1,6 +1,9 @@
+import type { Step } from '@shared/domain'
 import { Field, NumberField, Select } from '@/components/Fields'
+import { Icon } from '@/components/Icon'
 import { InfoTip } from '@/components/InfoTip'
-import { withoutKey } from '@/lib/steps'
+import { conditionSources, withoutKey } from '@/lib/steps'
+import { FOR_EACH_OFF_HINT, useForEach } from '../forEachContext'
 import { useTypesafeStatus } from '@/state/integrations'
 import type { BodyProps } from './bodies'
 import { ChoiceCards } from './ChoiceCards'
@@ -101,6 +104,80 @@ export function ParallelBody({ step, rootSteps, issues, onChange, renderNested }
         {renderNested(step.steps ?? [], (steps) => onChange({ ...step, steps }))}
       </div>
       <SettingsGroup>
+        <RunsRow step={step} rootSteps={rootSteps} issue={issues.condition} onChange={onChange} />
+      </SettingsGroup>
+    </>
+  )
+}
+
+/** For each item (ADR-0072): where the list comes from, how many copies and how many at once, and what a failed item does. */
+export function ForEachBody({ step, rootSteps, issues, onChange, renderNested }: BodyProps) {
+  const availability = useForEach()
+  const config = { source: 'previous', maxItems: 10, concurrency: 3, onItemFail: 'continue' as const, ...step.forEach }
+  const set = (patch: Partial<NonNullable<Step['forEach']>>): void => onChange({ ...step, forEach: { ...config, ...patch } })
+  const sources = conditionSources(rootSteps, step.id)
+  return (
+    <>
+      {!availability.enabled ? (
+        <div className="callout callout--warning" role="note">
+          <Icon name="alert" size={16} />
+          <div className="callout__body">
+            <div className="callout__title">This step will not run</div>
+            {FOR_EACH_OFF_HINT} A run stops here with a message until then.
+          </div>
+        </div>
+      ) : null}
+      <p className="sentence-line">
+        <span>Read the list from</span>
+        <Select aria-label="Where the list comes from" value={config.source} onChange={(e) => set({ source: e.target.value })}>
+          {sources.map((s) => (
+            <option key={s.id} value={s.id}>{s.label}</option>
+          ))}
+        </Select>
+        <span>and run the steps below for up to</span>
+        <NumberField aria-label="Most items" min={1} max={availability.maxItems} value={Math.min(config.maxItems, availability.maxItems)} onCommit={(maxItems) => set({ maxItems })} />
+        <span>items,</span>
+        <NumberField aria-label="Copies at the same time" min={1} max={availability.maxConcurrency} value={Math.min(config.concurrency, availability.maxConcurrency)} onCommit={(concurrency) => set({ concurrency })} />
+        <span>at a time.</span>
+        <InfoTip
+          topic="lists"
+          text="The list can be a JSON array, or lines that start with -, * or a number. Each item is passed as {{each}}, with {{each.index}} and {{each.total}}. Items are text from a model: they are never run as commands. You are asked before the copies start, unless this factory's autonomy says otherwise."
+        />
+      </p>
+      <div className="nested">
+        <h4 className="nested__title">For each item, in order</h4>
+        {renderNested(step.steps ?? [], (steps) => onChange({ ...step, steps }))}
+      </div>
+      <SettingsGroup>
+        <SettingRow icon="alert" label="When an item fails" value={config.onItemFail === 'stop' ? 'Stop the others' : 'Go on with the others'}>
+          <ChoiceCards
+            label="When an item fails"
+            value={config.onItemFail}
+            options={[
+              { value: 'continue', label: 'Go on with the others', description: 'The failed item is marked; the step only fails when every item failed.' },
+              { value: 'stop', label: 'Stop the others', description: 'The first failure stops the copies still running and the step fails.' }
+            ]}
+            onChange={(onItemFail) => set({ onItemFail })}
+          />
+        </SettingRow>
+        <SettingRow icon="zap" label="Cost per item" value={config.perItemMaxUsd !== undefined ? `Up to $${config.perItemMaxUsd} each` : 'No limit of its own'}>
+          <Field label="Most one item may cost (USD)" hint="Empty: only the factory budget and the daily limits apply. An item that goes over stops; the others go on unless failures stop them.">
+            {(id) => (
+              <input
+                id={id}
+                className="input"
+                type="number"
+                min={0}
+                step={0.01}
+                value={config.perItemMaxUsd ?? ''}
+                onChange={(e) => {
+                  const n = Number(e.target.value)
+                  set({ perItemMaxUsd: e.target.value === '' || !Number.isFinite(n) || n <= 0 ? undefined : n })
+                }}
+              />
+            )}
+          </Field>
+        </SettingRow>
         <RunsRow step={step} rootSteps={rootSteps} issue={issues.condition} onChange={onChange} />
       </SettingsGroup>
     </>

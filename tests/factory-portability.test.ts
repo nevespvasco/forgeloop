@@ -28,6 +28,7 @@ function fullFactory(): Factory {
     trustCommands: true,
     commandAccess: { level: 'allowed', allowed: ['pnpm test'], ask: [] },
     unattendedCommandAccess: true,
+    forEach: 'on',
     autonomy: { ...supervisedPolicy(), preset: 'autonomous' },
     schedule: { enabled: true, kind: 'daily', at: '09:00', input: 'go' },
     skills: ['review'],

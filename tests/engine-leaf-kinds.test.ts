@@ -21,9 +21,9 @@ function StepKindsThatAModelWrites(): StepKind[] {
 }
 
 describe('leafKindOf is decided for every step kind', () => {
-  it('has an answer for each kind in the schema: a leaf kind, or "not a leaf" for loop and parallel', () => {
+  it('has an answer for each kind in the schema: a leaf kind, or "not a leaf" for loop, parallel and for-each', () => {
     for (const kind of StepKindSchema.options) {
-      if (kind === 'loop' || kind === 'parallel') expect(() => leafKindOf(step({ kind }))).toThrow(/not a leaf/)
+      if (kind === 'loop' || kind === 'parallel' || kind === 'for-each') expect(() => leafKindOf(step({ kind }))).toThrow(/not a leaf/)
       else expect(['command', 'device', 'pull-request', 'model']).toContain(leafKindOf(step({ kind })))
     }
   })

@@ -10,6 +10,7 @@ import { Segmented } from '@/components/Fields'
 import { Icon, type IconName } from '@/components/Icon'
 import { Kbd } from '@/components/Kbd'
 import { SkeletonBlock } from '@/components/Skeleton'
+import { useSplitter } from '@/components/Splitter'
 import { formatRelative } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
@@ -52,6 +53,7 @@ function ItemRow({ item, selected, onSelect }: { item: WorkItem; selected: boole
 
 /** Everything you could start a factory from: assigned issues, review requests, your pull requests, the Notion board. */
 export function InboxTab() {
+  const split = useSplitter('inbox', { initial: 440, min: 352, max: 760 })
   const statuses = useIntegrations((s) => s.statuses)
   const statusState = useIntegrations((s) => s.state)
   const statusError = useIntegrations((s) => s.error)
@@ -92,7 +94,7 @@ export function InboxTab() {
   if (statusState === 'error' && statuses.length === 0) {
     return <ErrorState title="Could not check your integrations" message={statusError ?? 'Unknown error'} onRetry={() => void loadStatuses()} />
   }
-  if (statusState !== 'ready') return <div className="work__fill"><SkeletonBlock rows={8} label="Checking your integrations" /></div>
+  if (statusState !== 'ready' && statusState !== 'error') return <div className="work__fill"><SkeletonBlock rows={8} label="Checking your integrations" /></div>
 
   if (usable.length === 0) {
     const anyEnabled = statuses.some((s) => s.enabled)
@@ -116,8 +118,11 @@ export function InboxTab() {
   const selectedKey = selected ? workItemKey(selected) : undefined
 
   return (
-    <div className={`work__layout${selected ? ' work__layout--detail' : ''}`}>
+    <div className={`work__layout${selected ? ' work__layout--detail' : ''}`} style={split.style}>
       <section className="work__list" aria-label="Work items" aria-busy={listing.loading}>
+        {statusState === 'error' ? (
+          <ErrorState compact title="Could not refresh your integrations" message={statusError ?? 'Unknown error'} onRetry={() => void loadStatuses()} />
+        ) : null}
         <div className="toolbar">
           <SearchInput
             aria-label="Filter work items, or paste a GitHub or Notion link to open it"
@@ -204,6 +209,7 @@ export function InboxTab() {
         </div>
       </section>
 
+      {split.handle}
       <section className="work__pane" aria-label="Item details">
         {selected ? (
           <WorkDetail key={workItemKey(selected)} itemRef={selected} onBack={() => setSelected(null)} />

@@ -39,6 +39,7 @@ export const FACTORY_FIELD_POLICY = {
   trustCommands: 'reset-on-import', // ADR-0010
   commandAccess: 'local', // ADR-0034
   unattendedCommandAccess: 'local', // ADR-0034
+  forEach: 'reset-on-import', // ADR-0072: an import follows this machine's default again
   autonomy: 'local', // ADR-0052
   schedule: 'reset-on-import', // arrives disabled
   skills: 'travels',
@@ -129,6 +130,8 @@ const IMPORT_RESETS: Record<ResetKey, (factory: Factory, rules: ImportRules, now
   // Nor does a file someone else wrote get to run commands: an import starts at "edits only", whatever the provider's default says (ADR-0034).
   commandAccess: () => ({ level: 'edits', allowed: [], ask: [...DEFAULT_ASK_COMMANDS] }),
   unattendedCommandAccess: () => false,
+  // Running many copies of a step costs money: whether that is allowed is this machine's choice, not the file's (ADR-0072).
+  forEach: () => 'inherit',
   // Nor does it get to decide how much runs by themselves: back to asking, unless the user chose to accept it (ADR-0052).
   autonomy: (factory, rules) => (rules.keepAutonomy === true && factory.autonomy ? factory.autonomy : supervisedPolicy()),
   schedule: (factory) => (factory.schedule ? { ...factory.schedule, enabled: false } : undefined)

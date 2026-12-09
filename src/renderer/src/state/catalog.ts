@@ -19,6 +19,8 @@ interface CatalogState {
   providers: Slice<ProviderView[]>
   settings: Slice<Settings | null>
   appInfo: AppInfo | null
+  /** Why the app details could not be read; undefined while they load or once they did. */
+  appInfoError?: string
   loadFactories(): Promise<void>
   loadProjects(): Promise<void>
   loadProviders(): Promise<void>
@@ -66,9 +68,10 @@ export const useCatalog = hotStore<CatalogState>(import.meta.hot, 'catalog', (se
     loadSettings: () => load('settings', () => api.settings.get()),
     loadAppInfo: async () => {
       try {
+        set({ appInfoError: undefined })
         set({ appInfo: await api.app.info() })
-      } catch {
-        set({ appInfo: null })
+      } catch (error) {
+        set({ appInfo: null, appInfoError: errorMessage(error) })
       }
     },
     upsertFactory: (factory) =>

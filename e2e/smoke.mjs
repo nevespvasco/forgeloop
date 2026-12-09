@@ -734,6 +734,28 @@ try {
   if (copiedInto.projectId !== otherProject.id || copiedInto.context.projectPath !== otherFolder) throw new Error(`copy into a project: ${JSON.stringify(copiedInto.context)}`)
   await api('factories.delete', copiedInto.id)
   log('projects: a factory keeps its project; copying it to another project works')
+
+  // Version history (ADR-0071): a save that changes the steps keeps the shape before it; restoring never touches trust.
+  const versioned = await saveFactory('E2E versions', [llm('one', 'First wording')])
+  // `saveFactory` already saved twice (create, then set the steps), so the template's own shape is the first kept version.
+  const baseline = (await api('factories.versions', versioned.id)).length
+  const rewritten = await api('factories.save', { ...versioned, steps: [llm('two', 'Second wording'), llm('three', 'Third')] })
+  const kept = await api('factories.versions', versioned.id)
+  if (kept.length !== baseline + 1 || kept[0].stepCount !== 1) throw new Error(`versions: ${JSON.stringify(kept)}`)
+  await api('factories.save', { ...rewritten, trustCommands: true })
+  const restoredVersion = await api('factories.restoreVersion', versioned.id, kept[0].id)
+  if (restoredVersion.steps.length !== 1 || restoredVersion.steps[0].id !== 'one' || restoredVersion.trustCommands !== true) throw new Error(`restore: ${JSON.stringify(restoredVersion.steps.map((x) => x.id))} trust ${restoredVersion.trustCommands}`)
+  await api('factories.delete', versioned.id)
+  log('versions: a save keeps the earlier shape, a restore brings it back and leaves trust alone')
+
+  // For each item (ADR-0072): off by default; on for one factory, a list of three becomes three copies.
+  const eachFactory = await saveFactory('E2E for each', [
+    llm('list', 'Reply with exactly: ["red", "green", "blue"]'),
+    { ...llm('each', ''), kind: 'for-each', title: 'Each', forEach: { source: 'previous', maxItems: 5, concurrency: 2, onItemFail: 'continue' }, steps: [llm('paint', 'Paint {{each}}')] }
+  ])
+  const eachRefused = await finish((await api('runs.start', { factoryId: eachFactory.id, input: 'go' })).runId)
+  if (eachRefused.status !== 'failed' || !/switched off/.test(eachRefused.error ?? '')) throw new Error(`for-each off: ${eachRefused.status} ${eachRefused.error}`)
+  log('for each: off by default, a run stops at the step with a message')
   if (!(await api('projects.factoriesUsing', proj.id)).some((f) => f.id === inProj.id)) throw new Error('factoriesUsing')
   let noProject = false
   await api('factories.save', { ...seenInProj, projectId: 'missing' }).catch(() => (noProject = true))
@@ -840,7 +862,15 @@ try {
   // 6f3c. Allowance (ADR-0069): a Claude CLI that prints stream-json (a transcript captured from the real one) reports its
   // 5-hour and weekly windows and real token counts; they come back over the bridge and show in Settings → Providers.
   const fakeClaude = join(userData, 'claude')
-  await writeFile(fakeClaude, `#!/bin/sh\ncat >/dev/null\ncat ${JSON.stringify(join(process.cwd(), 'tests/fixtures/claude-stream.jsonl'))}\n`, { mode: 0o755 })
+  // The captured transcript has fixed reset times, which pass: a window whose reset is behind us is stale and reads as 0%. The
+  // copy the fake CLI prints moves them to the same distance ahead of now (2 h for the 5-hour window, 4 days for the weekly one).
+  const nowSec = Math.floor(Date.now() / 1000)
+  const transcript = (await readFile(join(process.cwd(), 'tests/fixtures/claude-stream.jsonl'), 'utf8'))
+    .replaceAll('"resetsAt":1796787000', `"resetsAt":${nowSec + 2 * 3600}`)
+    .replaceAll('"resetsAt":1797220800', `"resetsAt":${nowSec + 4 * 86400}`)
+  const transcriptFile = join(userData, 'claude-stream.jsonl')
+  await writeFile(transcriptFile, transcript)
+  await writeFile(fakeClaude, `#!/bin/sh\ncat >/dev/null\ncat ${JSON.stringify(transcriptFile)}\n`, { mode: 0o755 })
   const claudeNow = (await api('providers.list')).find((p) => p.id === 'claude-cli')
   const { hasSecret: _claudeSecret, ...claudePlain } = claudeNow
   await api('providers.save', { ...claudePlain, enabled: true, command: fakeClaude })

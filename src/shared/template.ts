@@ -26,6 +26,24 @@ export function renderTemplate(template: string, vars: Readonly<Record<string, s
   return { text, missing: [...missing] }
 }
 
+/** A rendered template split into the text that was written and the value each variable was replaced with. */
+export type TemplatePart = { kind: 'text'; text: string } | { kind: 'variable'; name: string; text: string }
+
+/** Like `renderTemplate`, but keeps which part of the result came from which variable. Same single pass: values are never re-expanded. */
+export function renderTemplateParts(template: string, vars: Readonly<Record<string, string>>): TemplatePart[] {
+  const parts: TemplatePart[] = []
+  let last = 0
+  for (const match of template.matchAll(VARIABLE)) {
+    const at = match.index ?? 0
+    if (at > last) parts.push({ kind: 'text', text: template.slice(last, at) })
+    const name = match[1] as string
+    parts.push({ kind: 'variable', name, text: vars[name] ?? '' })
+    last = at + match[0].length
+  }
+  if (last < template.length) parts.push({ kind: 'text', text: template.slice(last) })
+  return parts
+}
+
 /** Names of all variables referenced by a template, in order of first appearance. */
 export function listVariables(template: string): string[] {
   const seen = new Set<string>()
@@ -34,4 +52,4 @@ export function listVariables(template: string): string[] {
 }
 
 /** The built-in, always-available variables. `steps.<id>.output` is dynamic. */
-export const BUILTIN_VARIABLES = ['input', 'memory', 'files', 'previous', 'iteration', 'diff', 'item', 'feedback', 'rejected'] as const
+export const BUILTIN_VARIABLES = ['input', 'memory', 'files', 'previous', 'iteration', 'diff', 'item', 'feedback', 'rejected', 'each', 'each.index', 'each.total'] as const

@@ -1,7 +1,8 @@
 import { startForgeloopMcp, type McpLauncher } from '../mcp/host'
+import { forEachEnabled } from '@shared/for-each'
 import type { ApprovalDecision, StartRunOptions } from '@shared/api'
 import { stat } from 'node:fs/promises'
-import type { ApprovalGateKind, AutonomyPolicy, Factory, ModelChoice, ProviderTierModels, Run, RunDailyLimits, RunEvent, RunSummary, RunTrigger, RunWorkspace, StepRun, WorkOrigin } from '@shared/domain'
+import type { ApprovalGateKind, AutonomyPolicy, Factory, ModelChoice, ProviderTierModels, Run, RunDailyLimits, RunEvent, RunSummary, RunTrigger, RunWorkspace, Settings, StepRun, WorkOrigin } from '@shared/domain'
 import type { AppRunProvider, WebBrowser } from '../app-run/types'
 import type { DeviceProvider } from '../devices/types'
 import { AppError } from '../errors'
@@ -28,6 +29,8 @@ export interface RunManagerDeps {
   appDailyLimits?(): Promise<RunDailyLimits | undefined>
   /** The app's default autonomy policy (Settings), used by a factory that sets none; frozen on every new run (ADR-0052). */
   appAutonomy?(): Promise<AutonomyPolicy | undefined>
+  /** Settings' for-each switch and caps (ADR-0072), frozen on every new run with this factory's own choice applied. */
+  appForEach?(): Promise<Settings['forEach'] | undefined>
   /** The kill switch and the checks runner the policy needs (ADR-0052). */
   autonomy?: EngineHost['autonomy']
   /**
@@ -159,6 +162,13 @@ export class RunManager {
     })
   }
 
+  /** Whether this run may use for-each steps, and with which caps: the factory's choice over the app default (ADR-0072). */
+  private async frozenForEach(factory: Factory): Promise<Run['forEach']> {
+    const app = await this.deps.appForEach?.()
+    if (!forEachEnabled(factory, app ? { forEach: app } : undefined)) return undefined
+    return { enabled: true, maxItems: app?.maxItems ?? 20, maxConcurrency: app?.maxConcurrency ?? 3 }
+  }
+
   private async launch(
     factory: Factory,
     input: string,
@@ -172,7 +182,8 @@ export class RunManager {
       requestId: extra.requestId,
       providerTierModels: extra.providerTierModels,
       dailyLimits: await this.deps.appDailyLimits?.(),
-      autonomy: extra.autonomy
+      autonomy: extra.autonomy,
+      forEach: await this.frozenForEach(factory)
     })
     // The branch or worktree is made before anything is saved, so a failure here leaves no half-started run behind.
     let created = false

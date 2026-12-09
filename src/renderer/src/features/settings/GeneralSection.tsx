@@ -7,7 +7,7 @@ import { useDebounced } from '@/lib/hooks'
 import { useCatalog } from '@/state/catalog'
 import { saveSettings } from '@/state/theme'
 import { supervisedPolicy } from '@shared/autonomy-helpers'
-import { Switch } from '@/components/Fields'
+import { Field, NumberField, Switch } from '@/components/Fields'
 import { AutonomyEditor } from '@/features/factories/AutonomyEditor'
 import { PauseAutonomy } from '@/features/factories/PauseAutonomy'
 
@@ -89,6 +89,23 @@ export function GeneralSection() {
               description="Off by default: an imported factory always starts Supervised, whatever its file says. Turn this on only for files you wrote yourself."
             />
             <PauseAutonomy />
+            <div className="settings-subsection">
+              <h3 className="design__heading">For each item</h3>
+              <Switch
+                checked={settings.forEach.enabled}
+                onChange={(on) => void saveSettings({ forEach: { ...settings.forEach, enabled: on } })}
+                label="Let factories run steps for each item"
+                description="Off by default. A “For each item” step reads a list from an earlier step and runs the same steps once per item, a few at a time. Each copy costs like a run of its own. A factory can turn it on or off for itself."
+              />
+              <div className="form-row">
+                <Field label="Most items per step" hint="No step goes over this, whatever it says. Up to 50.">
+                  {(id) => <NumberField id={id} min={1} max={50} value={settings.forEach.maxItems} onCommit={(maxItems) => void saveSettings({ forEach: { ...settings.forEach, maxItems } })} />}
+                </Field>
+                <Field label="Most copies at the same time" hint="Up to 8.">
+                  {(id) => <NumberField id={id} min={1} max={8} value={settings.forEach.maxConcurrency} onCommit={(maxConcurrency) => void saveSettings({ forEach: { ...settings.forEach, maxConcurrency } })} />}
+                </Field>
+              </div>
+            </div>
           </section>
         ) : null}
 

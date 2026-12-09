@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Schedule } from '@shared/domain'
 import { api } from '@/api'
+import { ErrorState } from '@/components/EmptyState'
+import { SkeletonBlock } from '@/components/Skeleton'
 import { Field, Segmented, Switch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { Link } from '@/components/Link'
@@ -180,9 +182,9 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
         <section className="card schedule__status" aria-labelledby="schedule-status-heading">
           <h2 id="schedule-status-heading" className="design__heading">Status</h2>
           {infos.error && !infos.data ? (
-            <p className="muted" role="alert">Could not load schedule status: {infos.error}</p>
+            <ErrorState compact title="Could not load schedule status" message={infos.error} onRetry={infos.reload} />
           ) : infos.loading && !infos.data ? (
-            <p className="muted">Loading…</p>
+            <SkeletonBlock rows={3} label="Loading schedule status" />
           ) : (
             <dl className="schedule__facts">
               <div>

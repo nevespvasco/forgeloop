@@ -55,6 +55,7 @@ import type {
   WorkSource
 } from './domain'
 import type { QuestionAnswer } from './questions'
+import type { FactoryVersion } from './factory-versions'
 import type { ProviderAllowance, SpendForecast, SpendReport } from './spend'
 import type {
   SkillImportResult,
@@ -125,6 +126,17 @@ export interface BreakdownRequest {
   providerId?: string
   model?: string
   projectPath?: string
+}
+
+/** What to do to a passage of a prompt the user selected. */
+export type PromptRefineAction = 'tighten' | 'acceptance' | 'checklist' | 'explain'
+
+/** A passage of the user's own prompt, sent as data. `explain` answers about the variables in it and never rewrites it. */
+export interface RefinePromptRequest {
+  text: string
+  action: PromptRefineAction
+  providerId?: string
+  model?: string
 }
 
 /** A task to set a factory up for (ADR-0043). The task is the user's own text. */
@@ -202,6 +214,10 @@ export interface FactoryApi {
     save(factory: Factory): Promise<Factory>
     /** Deletes the factory and its memory. Its runs are kept in History, archived, unless `runs: 'delete'` (ADR-0044). */
     delete(id: string, options?: DeleteOptions): Promise<void>
+    /** Earlier saved versions of the factory, newest first: the shape it had before each save that changed its steps, models or budget. */
+    versions(id: string): Promise<FactoryVersion[]>
+    /** Puts that version's steps, models and budget back. Trust, schedule, autonomy, command access and the project stay as they are now. */
+    restoreVersion(id: string, versionId: string): Promise<Factory>
     /** Archives or restores a factory. An archived one is hidden, not scheduled and cannot start a run. */
     archive(id: string, archived: boolean): Promise<Factory>
     /** A copy; with `projectId` the copy goes into that other project, otherwise it stays in its own (ADR-0046). */
@@ -316,6 +332,8 @@ export interface FactoryApi {
     suggestTiers(request: TierSuggestionRequest): Promise<TierSuggestion[]>
     /** Ask a model for a name, model strategy, steps and skills that suit a task. Suggestions only (ADR-0043). */
     proposeSetup(request: ProposeSetupRequest): Promise<SetupProposal>
+    /** Ask a model to tighten a passage of a prompt, add acceptance criteria or a checklist, or explain its variables. Returns text to accept or discard: nothing is applied or rendered. */
+    refinePrompt(request: RefinePromptRequest): Promise<{ text: string }>
   }
 
   memory: {

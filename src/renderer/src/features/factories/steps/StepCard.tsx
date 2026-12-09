@@ -3,6 +3,8 @@ import type { Step, StepKind } from '@shared/domain'
 import { appRunOf, describeAppRun } from '@shared/domain-helpers'
 import { Badge } from '@/components/Badge'
 import { Collapse } from '@/components/Collapse'
+import { KindGlyph } from '@/components/KindGlyph'
+import { KIND_ICON } from '@/lib/kindIcons'
 import { Icon, type IconName } from '@/components/Icon'
 import { Menu, type MenuItem } from '@/components/Menu'
 import { Select } from '@/components/Fields'
@@ -11,7 +13,7 @@ import { stepFacts, stepHeadline } from '@/lib/stepSummary'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import type { BodyProps } from './bodies'
-import { LoopBody, ParallelBody } from './ContainerBodies'
+import { ForEachBody, LoopBody, ParallelBody } from './ContainerBodies'
 import { CommandStepBody } from './CommandStepBody'
 import { DeviceStepBody } from './DeviceStepBody'
 import { ModelStepBody } from './ModelStepBody'
@@ -19,20 +21,7 @@ import { PullRequestStepBody } from './PullRequestStepBody'
 import { useStepIssues } from './stepIssues'
 import './steps.css'
 
-export const KIND_ICON: Record<StepKind, IconName> = {
-  plan: 'list',
-  generate: 'sparkles',
-  review: 'eye',
-  refine: 'refresh',
-  test: 'checkCircle',
-  document: 'clipboard',
-  custom: 'braces',
-  loop: 'loop',
-  command: 'terminal',
-  parallel: 'fork',
-  'pull-request': 'branch',
-  device: 'phone'
-}
+export { KIND_ICON }
 
 interface Props {
   step: Step
@@ -63,7 +52,7 @@ export function StepCard({ step, index, count, rootSteps, projectPath, expanded,
   const providers = useCatalog((s) => s.providers.data)
   const bodyId = `step-body-${step.id}`
   const providerName = step.providerId ? providers.find((p) => p.id === step.providerId)?.name : undefined
-  const container = step.kind === 'loop' || step.kind === 'parallel'
+  const container = step.kind === 'loop' || step.kind === 'parallel' || step.kind === 'for-each'
   const facts = useMemo(() => stepFacts(step, providerName), [step, providerName])
 
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -96,6 +85,7 @@ export function StepCard({ step, index, count, rootSteps, projectPath, expanded,
   let body: ReactNode
   if (step.kind === 'loop') body = <LoopBody {...bodyProps} />
   else if (step.kind === 'parallel') body = <ParallelBody {...bodyProps} />
+  else if (step.kind === 'for-each') body = <ForEachBody {...bodyProps} />
   else if (step.kind === 'command') body = <CommandStepBody {...bodyProps} />
   else if (step.kind === 'device') body = <DeviceStepBody {...bodyProps} />
   else if (step.kind === 'pull-request') body = <PullRequestStepBody {...bodyProps} />
@@ -108,7 +98,7 @@ export function StepCard({ step, index, count, rootSteps, projectPath, expanded,
           <span className="step-card__index" aria-hidden="true">{index + 1}</span>
           <Icon name="chevronRight" size={14} className="chevron-turn" />
         </button>
-        <span className="step-card__glyph" aria-hidden="true"><Icon name={KIND_ICON[step.kind]} size={15} /></span>
+        <span className="step-card__glyph" aria-hidden="true"><KindGlyph kind={step.kind} size={15} /></span>
         <input
           className="step-card__title"
           data-step-title

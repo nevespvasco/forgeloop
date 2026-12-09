@@ -601,7 +601,7 @@
   height: 100%;
   background: var(--accent);
   border-radius: inherit;
-  transition: width 200ms var(--ease);
+  transition: width var(--dur-base) var(--ease);
 }
 .meter--full > span {
   background: var(--warning);
@@ -1658,4 +1658,104 @@
   border: 1.5px dashed var(--border-strong, var(--border));
   border-radius: 8px;
   color: var(--accent);
+}
+
+/* ---------- Dragging a step by its grip ---------- */
+.step-list__items > li {
+  position: relative;
+}
+.step-grip {
+  position: absolute;
+  top: 0.625rem;
+  left: -1.25rem;
+  display: inline-flex;
+  padding: 0.125rem;
+  border: 0;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: grab;
+  opacity: 0;
+  touch-action: none;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.step-list__items > li:hover > .step-grip,
+.step-grip:focus-visible {
+  opacity: 1;
+}
+.step-grip:active {
+  cursor: grabbing;
+}
+.step-list__items > li.is-dragging {
+  opacity: 0.55;
+}
+.step-list__items > li.is-drop-before::before,
+.step-list__items > li.is-drop-after::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 1px;
+}
+.step-list__items > li.is-drop-before::before {
+  top: -0.3125rem;
+}
+.step-list__items > li.is-drop-after::after {
+  bottom: -0.3125rem;
+}
+
+/* ---------- Version history ---------- */
+.versions {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.versions__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border);
+}
+.versions__what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* ---------- A model's suggestion for selected prompt text ---------- */
+.prompt__suggestion {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  background: var(--bg-hover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  animation: empty-in var(--dur-base) var(--ease-out) both;
+}
+.prompt__suggestion-note {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+.prompt__suggestion-text {
+  margin: 0;
+  max-height: 14rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-sm);
+}
+.prompt__suggestion-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.step-list__items > li.is-entering {
+  animation: empty-in var(--dur-base) var(--ease-out) both;
 }

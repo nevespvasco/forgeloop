@@ -127,6 +127,13 @@ function detailOf(node: TimelineNode, def: Step | undefined): string | undefined
     if (iteration === undefined) return def?.maxIterations ? `Up to ${def.maxIterations} iterations` : undefined
     return def?.maxIterations ? `Iteration ${iteration} of ${def.maxIterations}` : `Iteration ${iteration}`
   }
+  if (step.kind === 'for-each') {
+    const c = step.forEach
+    if (!c) return def?.forEach ? `Up to ${def.forEach.maxItems} items, ${def.forEach.concurrency} at a time` : 'For each item'
+    const failed = c.failed > 0 ? ` · ${c.failed} failed` : ''
+    if (step.status === 'running' || step.status === 'awaiting-approval') return `${node.iterations.length} of ${c.total} items started${failed}`
+    return `${c.done} of ${c.total} items done${failed}${c.dropped ? ` · ${c.dropped} left out` : ''}`
+  }
   if (step.kind === 'parallel' && node.children.length > 0) {
     // Progress while it runs; before and after, how wide the group is.
     if (step.status === 'pending' || step.status === 'succeeded') return `${node.children.length} in parallel`
@@ -153,7 +160,7 @@ export function buildStages(
   return timeline.map((node): Stage => {
     const step = node.stepRun
     const def = defs.get(step.stepId)
-    const isGroup = step.kind === 'loop' || step.kind === 'parallel'
+    const isGroup = step.kind === 'loop' || step.kind === 'parallel' || step.kind === 'for-each'
     let models: StageModel[] = []
     if (isGroup) models = groupModels(node, def, expect)
     else if (step.status !== 'skipped') {

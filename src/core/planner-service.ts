@@ -1,9 +1,9 @@
-import type { BreakdownRequest, ProposeSetupRequest, TierSuggestionRequest } from '@shared/api'
+import type { BreakdownRequest, ProposeSetupRequest, RefinePromptRequest, TierSuggestionRequest } from '@shared/api'
 import { FactorySchema, newId, type Factory } from '@shared/domain'
 import { AppError } from './errors'
 import { buildProjectContext } from './context/project-context'
 import type { TypesafeAssist } from './integrations/service'
-import { ProposeSetupRequestSchema, TierSuggestionRequestSchema, breakdownGoal, proposeSetupFromTask, suggestSkillsJudged, suggestStepTiers, suggestStepTiersJudged } from './planner'
+import { ProposeSetupRequestSchema, RefinePromptRequestSchema, TierSuggestionRequestSchema, refinePassage, breakdownGoal, proposeSetupFromTask, suggestSkillsJudged, suggestStepTiers, suggestStepTiersJudged } from './planner'
 import type { ProviderRegistry } from './providers/registry'
 import type { createSkillService } from './skills/service'
 import type { SettingsStore } from './store/stores'
@@ -22,10 +22,12 @@ export interface PlannerService {
   breakdown(request: BreakdownRequest): ReturnType<typeof breakdownGoal>
   proposeSetup(input: ProposeSetupRequest): ReturnType<typeof proposeSetupFromTask>
   suggestTiers(input: TierSuggestionRequest): ReturnType<typeof suggestStepTiers>
+  refinePrompt(input: RefinePromptRequest): Promise<{ text: string }>
 }
 
 const PLANNER_TIMEOUT_MS = 120_000
 const MAX_GOAL_CHARS = 20_000
+const MAX_REFINE_PASSAGE = 8_000
 /** Bytes of project overview a planner call may carry. */
 const OVERVIEW_BYTES = 8000
 
@@ -60,6 +62,13 @@ export function createPlannerService(deps: PlannerServiceDeps): PlannerService {
   }
 
   return {
+    async refinePrompt(input) {
+      const parsed = RefinePromptRequestSchema.safeParse(input)
+      if (!parsed.success) throw new AppError(`Select a passage to work on (up to ${MAX_REFINE_PASSAGE.toLocaleString('en-US')} characters).`, 'invalid')
+      const resolved = await resolve(parsed.data)
+      return { text: await withTimeout((signal) => refinePassage(resolved.provider, parsed.data, resolved.model, signal)) }
+    },
+
     async breakdown(request) {
       if (!request.goal.trim()) throw new AppError('Describe the goal first.', 'invalid')
       // The same limit as proposing a setup: a goal is sent to the model whole, so it must not be unbounded.

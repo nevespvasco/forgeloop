@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { usePresence } from '@/lib/presence'
 import { hotSingleton } from '@/state/hot'
 import { IconButton } from './Button'
 
@@ -36,6 +37,7 @@ export function Modal({ open, onClose, title, description, describedBy, size = '
   const dialogRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
   const descId = useId()
+  const { mounted, closing } = usePresence(open)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
 
@@ -90,10 +92,11 @@ export function Modal({ open, onClose, title, description, describedBy, size = '
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
-  if (!open) return null
+  if (!mounted) return null
   return createPortal(
     <div
       className={`modal-backdrop modal-backdrop--${variant}`}
+      data-closing={closing || undefined}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}

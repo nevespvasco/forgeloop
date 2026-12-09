@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { AppPlatform, DeviceActionName, StepRun, WebActionName } from '@shared/domain'
 import { api } from '@/api'
+import { ErrorState } from '@/components/EmptyState'
+import { Skeleton } from '@/components/Skeleton'
+import { errorMessage } from '@/lib/errors'
 import { Icon } from '@/components/Icon'
 import { TerminalOutput } from './StepOutput'
 
@@ -29,18 +32,23 @@ function readiness(device: NonNullable<StepRun['device']>): string {
 /** One screenshot a device step saved, read from the run's folder. */
 function Screenshot({ runId, name }: { runId: string; name: string }) {
   const [src, setSrc] = useState<string | null | undefined>(undefined)
+  // null from the app means the file is gone; a failure to ask is a different thing, and can be tried again.
+  const [failed, setFailed] = useState<string>()
+  const [attempt, setAttempt] = useState(0)
   const [zoom, setZoom] = useState(false)
   useEffect(() => {
     let live = true
+    setFailed(undefined)
     api.runs
       .screenshot(runId, name)
       .then((url) => live && setSrc(url))
-      .catch(() => live && setSrc(null))
+      .catch((error: unknown) => live && setFailed(errorMessage(error)))
     return () => {
       live = false
     }
-  }, [runId, name])
-  if (src === undefined) return <p className="device-run__shot device-run__shot--empty">Loading screenshot…</p>
+  }, [runId, name, attempt])
+  if (failed) return <ErrorState compact title="Could not load the screenshot" message={failed} onRetry={() => setAttempt((n) => n + 1)} />
+  if (src === undefined) return <Skeleton width="12rem" height="8rem" />
   if (src === null) return <p className="device-run__shot device-run__shot--empty">This screenshot is no longer stored.</p>
   return (
     // A data: image cannot be opened in a new window (the app blocks it), so the click enlarges it in place.

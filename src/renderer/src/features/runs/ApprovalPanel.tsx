@@ -30,6 +30,8 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
   const [editing, setEditing] = useState(false)
   const isCommand = step.kind === 'command' && gate === 'before'
   const isDevice = step.kind === 'device' && gate === 'before'
+  // A for-each step asks before its copies start (ADR-0072): the "prompt" is the list of items.
+  const isEach = step.kind === 'for-each'
   // A pull request is shown as the plan core worked out. What is written is that plan, so there is no text to edit here.
   const plan = step.kind === 'pull-request' && gate === 'after' ? step.pullRequest?.plan : undefined
   // Only a pull request a model wrote can be asked again; templates would give the same text.
@@ -78,6 +80,7 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
     <section
       className="approval"
       data-approval-panel
+      aria-busy={busy !== undefined || undefined}
       onKeyDown={(e) => {
         // Ctrl/Cmd+Enter approves what is on screen, except a command or device step, which only a click starts.
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !isCommand && !isDevice && busy === undefined && !rejecting) {
@@ -85,17 +88,19 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
           void approve()
         }
       }}
-      aria-label={isCommand ? 'Approve command' : isDevice ? 'Approve device step' : plan ? 'Approve pull request' : 'Approval required'}>
+      aria-label={isCommand ? 'Approve command' : isDevice ? 'Approve device step' : isEach ? 'Approve the copies' : plan ? 'Approve pull request' : 'Approval required'}>
       <div className="approval__head">
-        <Icon name={isCommand ? 'terminal' : isDevice ? 'phone' : plan ? 'branch' : 'pause'} size={16} />
-        <strong>{isCommand ? 'This step runs a shell command' : isDevice ? 'This step starts a device and runs your project’s code on it' : plan ? 'This step opens a pull request' : gate === 'before' ? 'Step will run with this prompt' : 'Review the output'}</strong>
+        <Icon name={isCommand ? 'terminal' : isDevice ? 'phone' : isEach ? 'layers' : plan ? 'branch' : 'pause'} size={16} />
+        <strong>{isCommand ? 'This step runs a shell command' : isDevice ? 'This step starts a device and runs your project’s code on it' : isEach ? 'This step runs its steps once for each item' : plan ? 'This step opens a pull request' : gate === 'before' ? 'Step will run with this prompt' : 'Review the output'}</strong>
         <span className="muted">
           {isCommand || isDevice
             ? 'Nothing runs until you approve. Stop run ends the run.'
             : plan
               ? `Nothing is committed, pushed or opened until you approve. Stop run ends the run${canRetry ? '; Try again with feedback asks the model again' : ''}.`
             : gate === 'before'
-              ? 'Approve to call the model, or stop the run.'
+              ? isEach
+                ? 'Each copy calls the model like a run of its own. Nothing starts until you approve; Stop run ends the run.'
+                : 'Approve to call the model, or stop the run.'
               : 'Read it, then approve it, edit it, or ask for another attempt. Your edits replace the output passed to the next step.'}
         </span>
       </div>
