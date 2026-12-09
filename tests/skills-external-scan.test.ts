@@ -75,7 +75,7 @@ describe('reading the scanner’s report', () => {
       findings: [
         42,
         null,
-        { rule_id: 'R‮<script>', severity: { x: 1 }, title: 'ok‮title', file_path: '../../etc/passwd\u0000', line_number: -5, snippet: 'a‮b' },
+        { rule_id: 'R\u202E<script>', severity: { x: 1 }, title: 'ok\u202Etitle', file_path: '../../etc/passwd\u0000', line_number: -5, snippet: 'a\u202Eb' },
         ...Array.from({ length: 500 }, (_, i) => ({ rule_id: `R${i}`, severity: 'LOW', title: 't', snippet: 's' }))
       ],
       analyzers_used: Array.from({ length: 50 }, (_, i) => `a${i}`)
