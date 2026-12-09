@@ -58,6 +58,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
     if (!response.ok) throw await httpError(response, this.name)
     if (!response.body) throw new AppError(`${this.name} returned an empty response.`, 'network')
 
+    let finish: string | undefined
     for await (const message of parseSse(response.body)) {
       if (message.data.trim() === '[DONE]') break
       let payload: OpenAIChunk
@@ -67,6 +68,8 @@ export class OpenAICompatibleProvider implements ModelProvider {
         continue
       }
       if (payload.error) throw new AppError(`${this.name}: ${payload.error.message ?? 'stream error'}`, 'unknown')
+      const reason = payload.choices?.[0]?.finish_reason
+      if (reason) finish = reason
       const text = payload.choices?.[0]?.delta?.content
       if (text) yield { type: 'text', text }
       if (payload.usage)
@@ -80,6 +83,11 @@ export class OpenAICompatibleProvider implements ModelProvider {
           }
         }
     }
+    if (finish === 'length')
+      throw new AppError(
+        `${this.name}: the answer was cut off at the model's output limit and is incomplete. Split the step into smaller ones or ask for a shorter answer.`,
+        'truncated'
+      )
   }
 }
 
@@ -92,7 +100,7 @@ const cached = (u: OpenAIUsage): number => {
 }
 
 interface OpenAIChunk {
-  choices?: { delta?: { content?: string | null } }[]
+  choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[]
   usage?: OpenAIUsage | null
   error?: { message?: string }
 }

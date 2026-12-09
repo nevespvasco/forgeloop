@@ -10,6 +10,7 @@ export type ErrorCode =
   | 'cancelled'
   | 'config'
   | 'invalid'
+  | 'truncated'
   | 'unknown'
 
 export class AppError extends Error {
