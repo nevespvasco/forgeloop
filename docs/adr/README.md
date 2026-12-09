@@ -80,3 +80,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0070](0070-spending-fewer-tokens-per-run.md) | Spending fewer tokens per run: count cached input, fail cut-off answers, shorten long command output, cache only planned reads | Accepted |
 | [0071](0071-needs-you-usage-history-and-refine.md) | One list of what needs you, a usage page, factory version history and suggestion-only prompt help | Accepted |
 | [0072](0072-for-each-item-steps.md) | For each item: a controlled fan-out, off by default | Accepted |
+| [0073](0073-trusting-skill-packs.md) | Trusting skill packs: a review queue, batch trust by hash and an import that outlives the screen | Accepted |

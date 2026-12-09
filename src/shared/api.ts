@@ -63,7 +63,8 @@ import type {
   SkillPreview,
   SkillQuery,
   SkillRef,
-  SkillSummary
+  SkillSummary,
+  SkillTrustResult
 } from './skills'
 
 export type ApprovalDecision =
@@ -447,6 +448,11 @@ export interface FactoryApi {
     /** Trusts the content with this hash. Fails when the skill changed since it was previewed. */
     trust(ref: SkillRef, sha256: string, query?: SkillQuery): Promise<SkillSummary>
     untrust(ref: SkillRef, query?: SkillQuery): Promise<SkillSummary>
+    /**
+     * Trusts several skills at once, each by the hash the user reviewed (a skill that changed since is refused on its own;
+     * the others still go through). One result per item, in order. Never trusts anything the caller did not name.
+     */
+    trustMany(items: { ref: SkillRef; sha256: string }[], query?: SkillQuery): Promise<SkillTrustResult[]>
     /**
      * Fetches a skill folder from a GitHub URL, pinned to a commit, and keeps it in memory for review. Saves nothing.
      * When the link holds several skills it returns them to pick from (`kind: 'choose'`) and downloads none.
