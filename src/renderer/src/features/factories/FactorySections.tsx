@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { forEachEnabled } from '@shared/for-each'
 import { ForEachContext } from './forEachContext'
 import type { Factory, Step } from '@shared/domain'
@@ -7,14 +7,18 @@ import { Button } from '@/components/Button'
 import { Field, NumberField, Segmented, Switch } from '@/components/Fields'
 import { InfoTip } from '@/components/InfoTip'
 import { ProviderModelPicker } from '@/components/ProviderModelPicker'
-import { applySetupChange } from '@/lib/factoryFlow'
+import type { StepEditTarget } from '@shared/api'
+import { applySetupChange, applyStepEdit, type StepEdit } from '@/lib/factoryFlow'
+import { toast } from '@/state/toasts'
 import { formatBytes, pluralize } from '@/lib/format'
 import { countCommandSteps, countDeviceSteps, countLeafSteps, createStep, moveWithin } from '@/lib/steps'
 import { ModelStrategyCard } from '@/features/models/ModelStrategyCard'
 import { PresetTiersContext } from '@/features/models/PresetTiers'
 import { useCatalog } from '@/state/catalog'
 import { SkillScopeContext } from '@/features/skills/SkillScope'
+import { EditStepsDialog } from './EditStepsDialog'
 import { ProposeSetupDialog } from './ProposeSetupDialog'
+import { StepAiContext } from './stepAi'
 import { FlowGraph } from './FlowGraph'
 import { SaveAsDefault } from './SaveAsDefault'
 import { StepFocusContext, StepList, type StepFocus } from './StepsEditor'
@@ -56,6 +60,11 @@ type View = 'steps' | 'flow'
 export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
   const { factory, update } = draft
   const [breakdownOpen, setBreakdownOpen] = useState(false)
+  /** The "write a step with AI" dialog: open, and where it points. */
+  const [editAi, setEditAi] = useState<{ target?: StepEditTarget } | null>(null)
+  // Undo runs later: it must see the steps as they are then, and only undo when nothing changed since.
+  const latestSteps = useRef<Step[] | undefined>(undefined)
+  latestSteps.current = factory?.steps
   const savedPresets = useCatalog((s) => s.settings.data?.savedPresets)
   const appForEach = useCatalog((s) => s.settings.data?.forEach)
   const forEachAvailability = {
@@ -85,8 +94,21 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
 
   if (!factory) return null
 
+  const applyEdit = (edit: StepEdit): void => {
+    const before = factory.steps
+    const after = applyStepEdit(factory, edit).steps
+    update((f) => ({ ...f, steps: applyStepEdit(f, edit).steps }))
+    const title = edit.kind === 'change' ? 'Step changed' : edit.steps.length === 1 ? 'Step added' : `${edit.steps.length} steps added`
+    const names = (edit.kind === 'change' ? [edit.step] : edit.steps).map((s) => s.title).join(', ')
+    toast.undoable(title, names, () => {
+      // Only if nothing was edited since: undoing must not throw away later work.
+      if (latestSteps.current && JSON.stringify(latestSteps.current) === JSON.stringify(after)) update((f) => ({ ...f, steps: before }))
+      else toast.info('Not undone', 'The steps changed since, so they were left as they are.')
+    })
+  }
+
   return (
-    <>
+    <StepAiContext.Provider value={(target) => setEditAi({ target })}>
       <div className="design__steps-head">
         <p className="muted">{summary} Alt+↑/↓ reorders the focused step.</p>
         <div className="design__steps-actions">
@@ -103,7 +125,7 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
               setView(next)
             }}
           />
-          <Button icon="sparkles" onClick={() => setBreakdownOpen(true)}>Add steps with AI</Button>
+          <Button icon="sparkles" onClick={() => (factory.steps.length > 0 ? setEditAi({}) : setBreakdownOpen(true))}>Add steps with AI</Button>
         </div>
       </div>
       <ForEachContext.Provider value={forEachAvailability}>
@@ -131,6 +153,17 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
         </StepFocusContext.Provider>
       )}
       </ForEachContext.Provider>
+      <EditStepsDialog
+        open={editAi !== null}
+        factory={factory}
+        {...(editAi?.target ? { target: editAi.target } : {})}
+        onClose={() => setEditAi(null)}
+        onRedraft={() => {
+          setEditAi(null)
+          setBreakdownOpen(true)
+        }}
+        onApply={(edit) => applyEdit(edit)}
+      />
       <ProposeSetupDialog
         open={breakdownOpen}
         factory={factory}
@@ -138,6 +171,6 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
         onClose={() => setBreakdownOpen(false)}
         onApply={(change) => update((f) => applySetupChange(f, change))}
       />
-    </>
+    </StepAiContext.Provider>
   )
 }
