@@ -14,6 +14,7 @@ import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
 import { estimateTokens, type AgentToolCall, type ProviderConfig } from '@shared/domain'
 import { AppError } from '../../errors'
+import { createHash } from 'node:crypto'
 import { READ_ONLY_RULE } from '../cli'
 import { childEnv, findExecutable } from '../executable'
 import { ProcessGuard } from '../process'
@@ -47,6 +48,12 @@ interface Turn {
   lastSent: Map<string, AgentToolCall>
 }
 
+/** Past this share of the agent's context window, instructions are sent again in full instead of pointing back at the earlier message. */
+const DEDUPE_MAX_FILL = 0.5
+
+/** Identifies the instructions and stable context of a step: if it matches an earlier one, the text did not change. */
+export const contextDigest = (system: string, stableBlock: string): string => createHash('sha256').update(system).update('\0').update(stableBlock).digest('hex')
+
 /** Agents with a session that outlives one step, by `session.key` (the run and the provider). */
 const POOL = new Map<string, AgentProcess>()
 
@@ -69,6 +76,10 @@ class AgentProcess {
   takesImages = false
   /** The session's running cost as the agent last reported it (USD). */
   private lastCost = 0
+  /** Digests of the instructions and stable context this live session has already been sent in full (see `contextDigest`). */
+  readonly sentContext = new Set<string>()
+  /** How full the agent said its context window is, 0 to 1. */
+  contextFill = 0
   stderr = ''
   spawnError: Error | undefined
   private ctx!: Ctx
@@ -290,6 +301,7 @@ class AgentProcess {
     } else if (update.kind === 'plan') {
       turn.queue.push({ type: 'plan', entries: update.entries })
     } else if (update.kind === 'context') {
+      if (update.size > 0) this.contextFill = update.used / update.size
       turn.queue.push({ type: 'context', used: update.used, size: update.size })
     } else if (update.currency === 'USD') {
       // The agent reports what the whole session has cost; the engine wants what is new.
@@ -437,7 +449,16 @@ export class AcpProvider implements ModelProvider {
     const scratch = !agent && !request.cwd ? await mkdtemp(join(tmpdir(), 'fl-acp-')) : undefined
     const cwd = request.cwd ?? scratch ?? tmpdir()
     const system = [request.system, request.cwd && !request.allowEdits ? READ_ONLY_RULE : undefined].filter(Boolean).join('\n\n')
-    const prompt = system ? `${system}\n\n---\n\n${request.prompt}` : request.prompt
+    const fullPrompt = system ? `${system}\n\n---\n\n${request.prompt}` : request.prompt
+    // A shared conversation already holds the instructions and the project context a step sends again. The text is left out only
+    // when this live session was sent exactly that text before (same digest), it was not resumed from elsewhere, and the agent's
+    // context is far from full, so nothing it needs can have been dropped. Anything else sends everything, as before.
+    const stable = request.stablePromptChars ?? 0
+    const digest = key && stable > 0 ? contextDigest(system, request.prompt.slice(0, stable)) : undefined
+    const unchanged = digest !== undefined && agent?.how === 'new' && agent.sentContext.has(digest) && agent.contextFill < DEDUPE_MAX_FILL
+    const prompt = unchanged
+      ? `[The instructions and project context are unchanged since earlier in this conversation (${system.length + stable} characters, sha256 ${digest.slice(0, 12)}). Use what you already have.]\n\n---\n\n${request.prompt.slice(stable)}`
+      : fullPrompt
 
     try {
       agent ??= await AgentProcess.open(this.config, executable, cwd, scratch, request.session?.resume, !!request.workspace, !!request.workspace?.terminals, request.mcpServers ?? [], !!request.onElicit)
@@ -452,6 +473,8 @@ export class AcpProvider implements ModelProvider {
       if (request.signal.aborted) throw new AppError('Cancelled', 'cancelled')
       for await (const chunk of agent.run(request, prompt)) yield chunk
       if (request.signal.aborted) throw new AppError('Cancelled', 'cancelled')
+      // Only a turn that finished counts as delivered.
+      if (digest !== undefined && !unchanged) agent.sentContext.add(digest)
     } catch (error) {
       failed = true
       throw await this.explain(error, agent, request, command)

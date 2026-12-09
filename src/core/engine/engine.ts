@@ -948,9 +948,11 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
 
   /** Where a provider that takes cache hints may cache for each step, decided just before its call (see `cache-plan.ts`). */
   const cacheHints = new Map<string, NonNullable<GenerateRequest['cache']>>()
+  const stableChars = new Map<string, number>()
   let plannedSlots: PlanSlot[] | undefined
   const planCache = async (step: Step, stepRun: StepRun, resolved: ResolvedProvider, promptChars: number): Promise<void> => {
     cacheHints.delete(stepRun.path)
+    stableChars.set(stepRun.path, promptChars)
     if (!resolved.provider.supportsPromptCache) return
     const modelKey = (r: Pick<ResolvedProvider, 'providerId' | 'model'>): string => `${r.providerId}\u0000${r.model ?? ''}`
     plannedSlots ??= planSlots(factory.steps)
@@ -1102,6 +1104,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           model: resolved.model,
           maxOutputTokens: outputTokensFor(stepRun.kind),
           ...(cacheHints.get(stepRun.path) ? { cache: cacheHints.get(stepRun.path) } : {}),
+          ...(stableChars.get(stepRun.path) ? { stablePromptChars: stableChars.get(stepRun.path) } : {}),
           cwd: projectPath,
           allowEdits,
           ...(files.workspace ? { workspace: files.workspace } : {}),
