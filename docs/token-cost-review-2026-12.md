@@ -9,6 +9,20 @@ but were not re-run.
 
 ---
 
+## Implementation status (branch `feat/token-cost`, 2026-12-09)
+
+| Item | State |
+|---|---|
+| Phase 0: cache fields, cache-aware cost, parsers, ACP cost fix | Done |
+| G5: cut-off answers fail the step; 16k output tokens for code steps | Done |
+| G3: failure-focused command output for prompts (real vitest, node:test, unittest, cargo output as fixtures) | Done |
+| Refine skipped after an approved review; summary keeps the implementation | Done |
+| Phase 2: cache hints for the Anthropic API, planned reads on the same model only (G2, G6) | Done |
+| G7: shared ACP sessions skip unchanged text, guarded by a hash | Done |
+| TypeSafe memo per run; breakdown goal cap | Done |
+| Not done, on purpose | Partial refine (G4: needs a run-level file view first); `{{files}}` and `{{diff}}` together in reviews and skipping `{{files}}` for agents that read the project (changes what models see); refreshing `{{diff}}` per pass; ranking `{{files}}`; effort per tier; pre-run estimate; Batch API; duplicate `FILE_PROPOSAL_RULE` (35 tokens) |
+| Not done, needs UI or a ledger | Planner and TypeSafe calls in spend; cache hit % in the run view; cache price fields in Settings; baseline runs with real models (G1) |
+
 ## 1. Summary
 
 Forgeloop calls models simply: one system string and one user message per call. It asks for **no prompt caching**,
