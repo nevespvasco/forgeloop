@@ -3,6 +3,7 @@ import { effectiveLimits, forEachEnabled, forEachGateText, joinItemOutputs, pars
 import type { UsedSkill } from '@shared/skills'
 import { appPlatformsOf, appRunIssues, appRunOf, costOf, describeAppRun, describeDeviceTest, describeTarget, deviceActionsOf, estimateTokens, formatUsd, newId } from '@shared/domain-helpers'
 import type { Artifact, DeviceUse, Factory, ProviderTierModels, Price, PrRef, PullRequestPlan, Run, RunDailyLimits, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, RunWorkspace, Settings, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
+import { withCurrentModelChoice } from '@shared/project-helpers'
 import { resolveStepModel, type ProviderLike } from '@shared/model-strategy'
 import { currentLevels } from '../lib/levels'
 import { runLimitExceeded } from '@shared/spend'
@@ -62,6 +63,8 @@ export interface StartOverrides {
   /** `resume`: the run being continued, and its finished steps (reused instead of re-run). */
   resumedFrom?: string
   prior?: StepRun[]
+  /** `resume`: steps that stopped part-way, so a step that had its questions answered goes on from those answers (ADR-0074). */
+  priorUnfinished?: StepRun[]
   /** The GitHub / Notion item the run works on (feeds `{{item}}`). */
   origin?: WorkOrigin
   /** Idempotency key chosen by the caller. */
@@ -311,17 +314,18 @@ export class MockRunEngine {
   }
 
   /** A new run that reuses the finished steps of a failed or cancelled one. */
-  resume(runId: string): string {
+  resume(runId: string, current?: Factory | null): string {
     const source = this.runs.get(runId)
     if (!source) throw new Error('Run not found')
     if (source.run.status !== 'failed' && source.run.status !== 'cancelled') throw new Error('Only a failed or cancelled run can be resumed.')
-    return this.start(source.run.factory, source.run.input, {
+    return this.start(withCurrentModelChoice(source.run.factory, current), source.run.input, {
       trigger: 'resume',
       resumedFrom: runId,
       ...(source.run.origin ? { origin: source.run.origin } : {}),
       providerTierModels: source.run.providerTierModels ?? null,
       ...(source.run.workspace ? { workspace: source.run.workspace } : {}),
-      prior: structuredClone(source.run.stepRuns.filter((s) => s.status === 'succeeded'))
+      prior: structuredClone(source.run.stepRuns.filter((s) => s.status === 'succeeded')),
+      priorUnfinished: structuredClone(source.run.stepRuns.filter((s) => (s.status === 'failed' || s.status === 'cancelled') && s.answeredReview))
     })
   }
 
@@ -1014,6 +1018,15 @@ export class MockRunEngine {
     const asking = step.askQuestions === true && step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'pull-request'
     let rounds = 0
     const settled: string[] = []
+    // Resume: the person already answered this step's questions, so it goes on from those answers instead of asking again.
+    const answeredBefore = context.overrides.priorUnfinished?.find((s) => s.path === path)
+    if (asking && answeredBefore?.answeredReview) {
+      rounds = answeredBefore.questionRounds ?? 0
+      feedback = answeredBefore.answeredReview.feedback
+      rejected = answeredBefore.answeredReview.rejected
+      stepRun.questionRounds = rounds
+      stepRun.answeredReview = structuredClone(answeredBefore.answeredReview)
+    }
     try {
       if (step.gate === 'before' || stepRun.skills?.some((k) => !k.trusted)) await this.awaitGate(live, stepRun, 'before', step)
       for (const skill of stepRun.skills ?? [])
@@ -1054,6 +1067,7 @@ export class MockRunEngine {
           } else {
             rounds++
             stepRun.questionRounds = rounds
+            stepRun.answeredReview = { feedback: formatAnswers(outcome.answered), rejected: stepRun.output }
             this.emit(live, { type: 'questions.answered', path, round: rounds, auto, answers: outcome.answered })
             for (const a of outcome.answered) settled.push(`${a.question} → ${a.answer}`)
             feedback = formatAnswers(outcome.answered)

@@ -921,6 +921,11 @@ export interface StepRun {
   questions?: StepQuestion[]
   /** Rounds of questions the person has answered in this step. */
   questionRounds?: number
+  /**
+   * What the model was last sent after the person answered its questions (their answers, and its own earlier text). Kept on the
+   * step so a resumed run goes on from those answers instead of asking again (ADR-0074).
+   */
+  answeredReview?: { feedback: string; rejected: string }
   /** The plan an ACP agent last reported for this step. */
   plan?: AgentPlanEntry[]
   /** An ACP agent's own id of the session this step used, so a resumed run can continue it (ADR-0055). */
@@ -1123,8 +1128,8 @@ export interface Run {
   /** Caller-chosen idempotency key: starting twice with the same key returns the first run. */
   requestId?: string
   /**
-   * The providers' tier tables (Settings) frozen when the run started, so a resume or re-run resolves models the same
-   * way. The factory's own overrides are in the frozen `factory`. Absent = none.
+   * The providers' tier tables (Settings) frozen when the run started, so a re-run resolves models the same
+   * way. A resume reads Settings again (ADR-0074). The factory's own overrides are in the frozen `factory`. Absent = none.
    */
   providerTierModels?: ProviderTierModels
   /**

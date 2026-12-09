@@ -45,6 +45,32 @@ describe('questions with suggested answers (ADR-0061)', () => {
     expect(answered[0]).toMatchObject({ round: 1, auto: false, answers: [{ question: 'Where do tasks live?', answer: 'a server', recommended: false, other: false }] })
   })
 
+  it('resume goes on from the answers already given instead of asking again (ADR-0074)', async () => {
+    // First run: the person answers, then the model call that follows fails (an account out of credit).
+    const failing = scripted((_req, n) => (n === 1 ? ask(QUESTION) : new Error('credit balance is too low')))
+    const first = run(factory([step({ id: 'grill', prompt: 'Interview me about {{input}}', kind: 'plan', askQuestions: true })]))
+    const { requestApproval } = answering([{ action: 'answer', answers: [{ id: 'where', option: 1 }] }], first)
+    await executeRun({ run: first, host: host(failing, { requestApproval }).h, signal: signal() })
+    expect(first.status).toBe('failed')
+    expect(first.stepRuns[0]).toMatchObject({ status: 'failed', questionRounds: 1 })
+    expect(first.stepRuns[0]?.answeredReview?.feedback).toContain('Answer: a server')
+
+    // Resume with another provider: the first request already carries the answers, and nobody is asked again.
+    const healthy = scripted(() => 'Settled: a server.\nNO MORE QUESTIONS')
+    const second = run(factory([step({ id: 'grill', prompt: 'Interview me about {{input}}', kind: 'plan', askQuestions: true })]))
+    const asked: string[] = []
+    const requestApprovalAgain = async (path: string): Promise<ApprovalDecision> => {
+      asked.push(path)
+      return { action: 'approve' }
+    }
+    await executeRun({ run: second, host: host(healthy, { requestApproval: requestApprovalAgain }).h, signal: signal(), seed: first.stepRuns })
+    expect(second.status).toBe('succeeded')
+    expect(asked).toEqual([])
+    expect(healthy.requests).toHaveLength(1)
+    expect(healthy.requests[0]?.prompt).toContain('Answer: a server')
+    expect(second.stepRuns[0]?.questionRounds).toBe(1)
+  })
+
   it('keeps the person’s own words as the answer', async () => {
     const provider = scripted((_req, n) => (n === 1 ? ask(QUESTION) : 'done'))
     const r = run(factory([step({ id: 'grill', prompt: 'p', askQuestions: true })]))
