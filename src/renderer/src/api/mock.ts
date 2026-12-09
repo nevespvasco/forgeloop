@@ -1117,6 +1117,20 @@ export function createMockApi(): FactoryApi {
           skills
         }
       },
+      editSteps: async ({ instruction, steps, target }) => {
+        // A stand-in for the model that follows the same rules as the real one: an instruction and a place that exists are required.
+        const text = instruction.trim()
+        const outOfRange = target.kind === 'insert' ? target.after !== null && (target.after < 0 || target.after >= steps.length) : target.index < 0 || target.index >= steps.length
+        if (!text || text.length > 4000 || outOfRange) throw new Error('Say what you want changed, in text of a reasonable length, and pick a place that exists in the flow.')
+        const base = { system: '', gate: 'none' as const, remember: false, disabled: false, tier: 'balanced' as const, tierReason: 'Fits the steps around it.' }
+        if (target.kind === 'change') {
+          const old = steps[target.index]!
+          return latency({ steps: [{ ...base, id: newId('step'), title: old.title, kind: old.kind, prompt: `${old.prompt}\n\nAlso: ${text}` } as Step] }, 900)
+        }
+        const kind = /test/i.test(text) ? 'test' : /review|check|audit/i.test(text) ? 'review' : 'custom'
+        const title = text.split(/\s+/).slice(0, 5).join(' ').replace(/[.,;:]+$/, '')
+        return latency({ steps: [{ ...base, id: newId('step'), title: title.charAt(0).toUpperCase() + title.slice(1), kind, prompt: `${text}\n\nWork from the previous step's result:\n{{previous}}` } as Step] }, 900)
+      },
       suggestTiers: ({ steps }) => {
         // A stand-in for the model: the kind's usual tier, made cheaper for mechanical prompts and after a strong plan.
         const modelKinds = new Set<string>(['plan', 'generate', 'review', 'refine', 'test', 'document', 'custom'])

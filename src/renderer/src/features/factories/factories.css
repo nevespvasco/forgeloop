@@ -1761,3 +1761,15 @@
 .step-list__items > li.is-entering {
   animation: empty-in var(--dur-base) var(--ease-out) both;
 }
+
+/* Changing one step with AI: what it is now beside what is proposed. */
+.edit-diff {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+@media (max-width: 40rem) {
+  .edit-diff {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
