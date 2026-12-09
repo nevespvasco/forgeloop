@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { SKILL_SOURCE_LABEL } from '@shared/skills-helpers'
-import type { SkillQuery, SkillRef, SkillSummary } from '@shared/skills'
+import type { SkillPreview, SkillQuery, SkillRef, SkillSummary } from '@shared/skills'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
@@ -37,36 +37,12 @@ export function SkillReviewDialog({ skill, query, onClose, onChanged }: Props) {
   )
 }
 
-function Body({ skill, query, onClose, onChanged }: { skill: SkillRef; query: SkillQuery; onClose(): void; onChanged(summary: SkillSummary): void }) {
-  const { data, error, loading, reload } = useAsync(() => api.skills.preview(skill, query), [skill.name, skill.source, query.projectPath, query.allowUserSkills])
-  const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState<string>()
-
-  if (error) return <ErrorState compact title="Could not read the skill" message={error} onRetry={reload} />
-  if (loading || !data) return <SkeletonBlock rows={6} label="Loading skill" />
-
-  const change = async (trust: boolean): Promise<void> => {
-    setBusy(true)
-    setProblem(undefined)
-    try {
-      const summary = trust ? await api.skills.trust(skill, data.sha256, query) : await api.skills.untrust(skill, query)
-      onChanged(summary)
-      const detail = `${summary.name} · ${summary.sha256.slice(0, 12)}`
-      if (trust) toast.successGrouped('skill-trust', (n) => (n === 1 ? 'Skill trusted' : `${n} skills trusted`), detail)
-      else toast.success('Trust withdrawn', detail)
-      if (trust) onClose()
-      else reload()
-    } catch (e) {
-      setProblem(errorMessage(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-
+/** What a skill is, where it came from and the exact text and files the model would get. Shared by the single and the pack review. */
+export function SkillPreviewPane({ data }: { data: SkillPreview }) {
   const loaded = data.files.filter((f) => f.loaded)
   const skipped = data.files.filter((f) => !f.loaded)
   return (
-    <div className="skill-review stack">
+    <>
       <div className="skill-review__meta">
         <Badge tone={data.trusted ? 'success' : 'warning'} icon={data.trusted ? 'checkCircle' : 'alert'}>{data.trusted ? 'Trusted content' : 'Not trusted yet'}</Badge>
         <Badge>{SKILL_SOURCE_LABEL[data.source]}</Badge>
@@ -97,7 +73,39 @@ function Body({ skill, query, onClose, onChanged }: { skill: SkillRef; query: Sk
         <h3 className="skill-review__heading">SKILL.md</h3>
         <pre className="skill-review__body" tabIndex={0} aria-label="Contents of SKILL.md">{data.body}</pre>
       </div>
+    </>
+  )
+}
 
+function Body({ skill, query, onClose, onChanged }: { skill: SkillRef; query: SkillQuery; onClose(): void; onChanged(summary: SkillSummary): void }) {
+  const { data, error, loading, reload } = useAsync(() => api.skills.preview(skill, query), [skill.name, skill.source, query.projectPath, query.allowUserSkills])
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string>()
+
+  if (error) return <ErrorState compact title="Could not read the skill" message={error} onRetry={reload} />
+  if (loading || !data) return <SkeletonBlock rows={6} label="Loading skill" />
+
+  const change = async (trust: boolean): Promise<void> => {
+    setBusy(true)
+    setProblem(undefined)
+    try {
+      const summary = trust ? await api.skills.trust(skill, data.sha256, query) : await api.skills.untrust(skill, query)
+      onChanged(summary)
+      const detail = `${summary.name} · ${summary.sha256.slice(0, 12)}`
+      if (trust) toast.successGrouped('skill-trust', (n) => (n === 1 ? 'Skill trusted' : `${n} skills trusted`), detail)
+      else toast.success('Trust withdrawn', detail)
+      if (trust) onClose()
+      else reload()
+    } catch (e) {
+      setProblem(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="skill-review stack">
+      <SkillPreviewPane data={data} />
       {problem ? <p className="field__error" role="alert">{problem}</p> : null}
       <div className="skill-review__actions">
         <Button onClick={onClose}>Close</Button>

@@ -942,6 +942,13 @@ try {
 
   const reviewed = await api('skills.preview', { name: 'sec-audit', source: 'project' }, { projectPath: project })
   await api('skills.trust', { name: 'sec-audit', source: 'project' }, reviewed.sha256, { projectPath: project })
+  // Trusting several at once is still by reviewed hash: a stale hash is refused on its own, the right one goes through.
+  const secRef = { name: 'sec-audit', source: 'project' }
+  const [stale, fresh] = [
+    (await api('skills.trustMany', [{ ref: secRef, sha256: 'f'.repeat(64) }], { projectPath: project }))[0],
+    (await api('skills.trustMany', [{ ref: secRef, sha256: reviewed.sha256 }], { projectPath: project }))[0]
+  ]
+  if (!stale?.error || stale.skill || fresh?.error || !fresh?.skill?.trusted) throw new Error(`skills.trustMany: ${JSON.stringify({ stale, fresh })}`)
   const { runId: skillRun2 } = await api('runs.start', { factoryId: skilled.id, input: 'again' })
   const skillDone = await finish(skillRun2) // no gate this time: the content is trusted
   const trail = await api('runs.events', skillRun2)

@@ -1,6 +1,6 @@
 import type { FactoryApi } from '@shared/api'
 import { SKILL_NAME_PATTERN } from '@shared/skills-helpers'
-import type { ResolvedSkill, SkillImportChoices, SkillImportPreview, SkillListing, SkillPreview, SkillProblem, SkillQuery, SkillRef, SkillSource, SkillSummary, UsedSkill } from '@shared/skills'
+import type { ResolvedSkill, SkillImportChoices, SkillImportPreview, SkillListing, SkillPreview, SkillProblem, SkillQuery, SkillRef, SkillSource, SkillSummary, SkillTrustResult, UsedSkill } from '@shared/skills'
 
 /**
  * In-memory skills for `npm run dev:ui`: a few project, user and imported skills, with trust by content hash,
@@ -140,6 +140,21 @@ export function createMockSkills(getSettings: () => { userSkillsEnabled: boolean
         return fail((e as Error).message)
       }
     },
+    trustMany(items, query = {}) {
+      const all = visible(query)
+      const results: SkillTrustResult[] = items.map((item) => {
+        const s = all.find((x) => x.name === item.ref.name && x.source === item.ref.source)
+        if (!s) return { ref: item.ref, error: 'That skill was not found (it may have been removed or changed).' }
+        if (hash(s) !== item.sha256) return { ref: item.ref, error: `Skill "${s.name}" changed since you reviewed it. Review it again before trusting it.` }
+        trusted.set(keyOf(s), item.sha256)
+        return { ref: item.ref }
+      })
+      for (const r of results) {
+        const s = r.error ? undefined : all.find((x) => x.name === r.ref.name && x.source === r.ref.source)
+        if (s) r.skill = summary(s, all)
+      }
+      return latency(structuredClone(results), 200)
+    },
     untrust(ref, query = {}) {
       try {
         const s = find(ref, query)
@@ -203,7 +218,7 @@ export function createMockSkills(getSettings: () => { userSkillsEnabled: boolean
       trusted.delete(`imported|${p.name}`)
       const saved: MockSkill = {
         name: p.name, source: 'imported', description: p.description, body: p.body, files: p.files, location: `imported/${p.name}`,
-        version: 1, origin: { url: p.url, commit: p.commit, path: p.path, importedAt: Date.now() }
+        version: 1, origin: { url: p.url, commit: p.commit, path: p.path, importedAt: Date.now(), repo: p.repo }
       }
       skills.push(saved)
       return latency(summary(saved, visible({ projectPath: '/mock' })))

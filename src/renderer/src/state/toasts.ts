@@ -23,6 +23,8 @@ export interface Toast {
    */
   group?: string
   groupTitle?: (count: number) => string
+  /** How much this toast adds to the group's count (a batch adds its size). Defaults to 1. */
+  groupStep?: number
   count?: number
 }
 
@@ -57,7 +59,7 @@ export const useToasts = hotStore<ToastState>(import.meta.hot, 'toasts', (set, g
     if (toast.group) {
       const grouped = get().toasts.find((t) => t.kind === toast.kind && t.group === toast.group)
       if (grouped) {
-        const count = (grouped.count ?? 1) + 1
+        const count = (grouped.count ?? 1) + (toast.groupStep ?? 1)
         get().update(grouped.id, { ...toast, title: toast.groupTitle ? toast.groupTitle(count) : toast.title })
         set((s) => ({ toasts: s.toasts.map((t) => (t.id === grouped.id ? { ...t, count } : t)) }))
         return grouped.id
@@ -74,7 +76,7 @@ export const useToasts = hotStore<ToastState>(import.meta.hot, 'toasts', (set, g
       id,
       version: 0,
       durationMs: lifetime(toast.kind, toast.durationMs),
-      ...(toast.group ? { count: 1 } : {})
+      ...(toast.group ? { count: toast.groupStep ?? 1 } : {})
     }
     set((s) => ({ toasts: [...s.toasts.slice(-(MAX_KEPT - 1)), next] }))
     return id
@@ -102,8 +104,8 @@ const push = (toast: NewToast): number => useToasts.getState().push(toast)
 export const toast = {
   success: (title: string, message?: string) => push({ kind: 'success', title, message }),
   /** A success that merges with the previous one of the same group: `title(1)` first, then `title(n)` with the latest message. */
-  successGrouped: (group: string, title: (count: number) => string, message?: string) =>
-    push({ kind: 'success', title: title(1), message, group, groupTitle: title }),
+  successGrouped: (group: string, title: (count: number) => string, message?: string, by = 1) =>
+    push({ kind: 'success', title: title(by), message, group, groupTitle: title, groupStep: by }),
   error: (title: string, message?: string, action?: Toast['action']) => push({ kind: 'error', title, message, action }),
   warning: (title: string, message?: string, action?: Toast['action']) => push({ kind: 'warning', title, message, action }),
   info: (title: string, message?: string) => push({ kind: 'info', title, message }),

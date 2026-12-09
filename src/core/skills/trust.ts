@@ -25,6 +25,14 @@ export class SkillTrustStore {
     await writeJson(this.file, [...(await this.all()).filter((e) => e.key !== key), { key, sha256, trustedAt: Date.now() }])
   }
 
+  /** Trusts many at once with a single write. */
+  async trustMany(entries: readonly { key: string; sha256: string }[]): Promise<void> {
+    if (entries.length === 0) return
+    const keys = new Set(entries.map((e) => e.key))
+    const now = Date.now()
+    await writeJson(this.file, [...(await this.all()).filter((e) => !keys.has(e.key)), ...entries.map((e) => ({ key: e.key, sha256: e.sha256, trustedAt: now }))])
+  }
+
   async clear(key: string): Promise<void> {
     const all = await this.all()
     if (all.some((e) => e.key === key)) await writeJson(this.file, all.filter((e) => e.key !== key))

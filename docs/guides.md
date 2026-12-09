@@ -369,6 +369,13 @@ method.
 | `~/.claude/skills` | **Off by default.** Allow in Settings → Skills or per factory. |
 | A GitHub link | Settings → Skills. Paste a repository or folder link; if it holds several skills, each row has **Preview** (opens a dialog over the list) and **Save**, and **Save all** imports the whole list one by one. Saved skills are untrusted until you review them. Pinned to a commit, never auto-updated. Needs the GitHub connection. |
 
+**Packs.** Imported skills are grouped by repository. A pack's header shows how many still need review; **Review pack…**
+(or **Review N one by one** for everything) opens a list with each skill's full text beside it. *Trust & next* trusts the
+skill you are reading and moves on, *Skip* leaves it, and **Trust N selected** trusts the ticked ones together (untick any
+to leave it out). A row's own **Trust** button asks first, with the content hash. Trust is still per exact content: a skill
+that changed since the list was loaded is refused on its own. An import keeps running if you open another page, with one
+progress toast; coming back shows where it is, and Stop still works.
+
 **Safety rules**
 
 * Skill text is treated as untrusted. Nothing in a skill folder is ever run (scripts are listed as "not loaded").
