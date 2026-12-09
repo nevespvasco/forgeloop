@@ -93,6 +93,27 @@ describe('AnthropicProvider', () => {
     expect(usage[0]).toEqual({ type: 'usage', usage: { inputTokens: 4320, cacheReadTokens: 4000, cacheWriteTokens: 300 } })
   })
 
+  it('fails a reply that hit the output limit instead of passing it on as finished', async () => {
+    const base = await serve((_q, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(sse([
+        { type: 'message_start', message: { usage: { input_tokens: 5 } } },
+        { type: 'content_block_delta', delta: { type: 'text_delta', text: 'half a fi' } },
+        { type: 'message_delta', delta: { stop_reason: 'max_tokens' }, usage: { output_tokens: 8192 } }
+      ]))
+    })
+    const provider = new AnthropicProvider(config({ kind: 'anthropic-api', baseUrl: base }), 'k')
+    await expect(collect(provider)).rejects.toMatchObject({ code: 'truncated', retryable: false })
+  })
+
+  it('accepts end_turn and tool_use stops as finished', async () => {
+    const base = await serve((_q, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(sse([{ type: 'content_block_delta', delta: { type: 'text_delta', text: 'ok' } }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } }]))
+    })
+    expect((await collect(new AnthropicProvider(config({ kind: 'anthropic-api', baseUrl: base }), 'k'))).text).toBe('ok')
+  })
+
   it('explains missing keys and auth failures', async () => {
     await expect(collect(new AnthropicProvider(config({ kind: 'anthropic-api' }), undefined))).rejects.toThrow(/no API key/)
     const base = await serve((_q, res) => (res.writeHead(401), res.end(JSON.stringify({ error: { message: 'invalid x-api-key' } }))))
@@ -155,6 +176,14 @@ describe('OpenAICompatibleProvider', () => {
     expect((await collect(new OpenAICompatibleProvider(config({ baseUrl: b, requiresKey: false }), undefined))).usage).toEqual([
       { type: 'usage', usage: { inputTokens: 10, outputTokens: 1, cacheReadTokens: 10 } }
     ])
+  })
+
+  it('fails a reply cut off by finish_reason length', async () => {
+    const base = await serve((_q, res) => {
+      res.writeHead(200)
+      res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'half' }, finish_reason: 'length' }] })}\n\ndata: [DONE]\n\n`)
+    })
+    await expect(collect(new OpenAICompatibleProvider(config({ baseUrl: base, requiresKey: false }), undefined))).rejects.toMatchObject({ code: 'truncated' })
   })
 
   it('sends the bearer token and requires a key when configured', async () => {

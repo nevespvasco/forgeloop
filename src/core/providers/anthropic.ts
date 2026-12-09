@@ -64,6 +64,7 @@ export class AnthropicProvider implements ModelProvider {
     if (!response.ok) throw await httpError(response, this.name)
     if (!response.body) throw new AppError(`${this.name} returned an empty response.`, 'network')
 
+    let stopReason: string | undefined
     for await (const message of parseSse(response.body)) {
       let payload: AnthropicEvent
       try {
@@ -79,6 +80,7 @@ export class AnthropicProvider implements ModelProvider {
           if (payload.delta?.type === 'text_delta' && payload.delta.text) yield { type: 'text', text: payload.delta.text }
           break
         case 'message_delta':
+          if (payload.delta?.stop_reason) stopReason = payload.delta.stop_reason
           if (payload.usage?.output_tokens !== undefined) yield { type: 'usage', usage: { outputTokens: payload.usage.output_tokens } }
           break
         case 'error':
@@ -89,6 +91,13 @@ export class AnthropicProvider implements ModelProvider {
           )
       }
     }
+    // A reply that hit the output limit is cut in the middle of a file or a sentence. Passing it on as finished
+    // would apply broken code, so the step fails and says why. Usage was already reported above.
+    if (stopReason === 'max_tokens' || stopReason === 'model_context_window_exceeded')
+      throw new AppError(
+        `${this.name}: the answer was cut off at the output limit (${DEFAULT_MAX_TOKENS} tokens) and is incomplete. Split the step into smaller ones or ask for a shorter answer.`,
+        'truncated'
+      )
   }
 }
 
@@ -115,7 +124,7 @@ interface AnthropicUsage {
 interface AnthropicEvent {
   type: string
   message?: { usage?: AnthropicUsage }
-  delta?: { type?: string; text?: string }
+  delta?: { type?: string; text?: string; stop_reason?: string | null }
   usage?: { output_tokens?: number }
   error?: { type?: string; message?: string }
 }
