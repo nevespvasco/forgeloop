@@ -206,12 +206,12 @@ export function EditStepsDialog({ open, factory, target, onClose, onApply, onRed
               <section aria-label="Before">
                 <h3 className="skill-review__heading">Now</h3>
                 <p><strong>{old.title}</strong></p>
-                <pre className="skill-review__body" tabIndex={0}>{old.prompt}</pre>
+                <pre className="skill-review__body">{old.prompt}</pre>
               </section>
               <section aria-label="After">
                 <h3 className="skill-review__heading">Proposed</h3>
                 <p><strong>{proposal[0]?.title}</strong></p>
-                <pre className="skill-review__body" tabIndex={0}>{proposal[0]?.prompt}</pre>
+                <pre className="skill-review__body">{proposal[0]?.prompt}</pre>
               </section>
             </div>
           ) : (
@@ -227,7 +227,7 @@ export function EditStepsDialog({ open, factory, target, onClose, onApply, onRed
                         {s.gate !== 'none' ? <Badge>{s.gate === 'before' ? 'Pauses before' : 'Pauses after'}</Badge> : null}
                       </span>
                       {s.tierReason ? <span className="skill-row__desc">{s.tierReason}</span> : null}
-                      <details><summary className="muted">Show prompt</summary><pre className="skill-review__body" tabIndex={0}>{s.prompt}</pre></details>
+                      <details><summary className="muted">Show prompt</summary><pre className="skill-review__body">{s.prompt}</pre></details>
                     </span>
                   </label>
                 </li>

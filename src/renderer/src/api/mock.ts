@@ -1128,7 +1128,8 @@ export function createMockApi(): FactoryApi {
           return latency({ steps: [{ ...base, id: newId('step'), title: old.title, kind: old.kind, prompt: `${old.prompt}\n\nAlso: ${text}` } as Step] }, 900)
         }
         const kind = /test/i.test(text) ? 'test' : /review|check|audit/i.test(text) ? 'review' : 'custom'
-        const title = text.split(/\s+/).slice(0, 5).join(' ').replace(/[.,;:]+$/, '')
+        let title = text.split(/\s+/).slice(0, 5).join(' ')
+        while (title && '.,;:'.includes(title.slice(-1))) title = title.slice(0, -1)
         return latency({ steps: [{ ...base, id: newId('step'), title: title.charAt(0).toUpperCase() + title.slice(1), kind, prompt: `${text}\n\nWork from the previous step's result:\n{{previous}}` } as Step] }, 900)
       },
       suggestTiers: ({ steps }) => {
