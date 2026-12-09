@@ -3,6 +3,7 @@ import { FactorySchema, type Factory } from '../src/shared/domain'
 import { FACTORY_FIELD_POLICY, toImported, toPortable } from '../src/shared/factory-portability'
 import { supervisedPolicy } from '../src/shared/autonomy-helpers'
 import { exportFactory, importFactory } from '../src/core/portability'
+import { stableFlowJson } from '../src/core/project-flows'
 
 /** Every field of a factory set to a value that is not its default, so a field the policy forgets shows up. */
 function fullFactory(): Factory {
@@ -133,5 +134,21 @@ describe('toImported', () => {
     const direct = toImported(JSON.parse(JSON.stringify(toPortable(fullFactory()))) as Factory, { ...options, knownProviderIds: new Set(['p1']) })
     const stable = (f: Factory) => ({ ...f, id: '', createdAt: 0, updatedAt: 0 })
     expect(stable(viaCore)).toEqual(stable(direct))
+  })
+})
+
+describe('stableFlowJson (the file that is committed to a project)', () => {
+  const written = JSON.parse(stableFlowJson(fullFactory())).factory as Record<string, unknown>
+
+  it.each(['projectId', 'archivedAt', 'allowUserSkills', 'commandAccess', 'unattendedCommandAccess', 'autonomy'])('never carries %s', (key) => {
+    expect(written[key]).toBeUndefined()
+  })
+
+  it('never carries a folder of this machine', () => {
+    expect(JSON.stringify(written)).not.toContain('/home/me')
+  })
+
+  it('is the portable copy with the timestamps zeroed, so committing it twice gives no diff', () => {
+    expect(written).toEqual(JSON.parse(JSON.stringify({ ...toPortable(fullFactory()), createdAt: 0, updatedAt: 0 })))
   })
 })
