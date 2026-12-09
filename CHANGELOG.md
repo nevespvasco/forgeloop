@@ -5,6 +5,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-09
+
+### Added
+- **Edit one step with AI.** Add or change a single step from a description without redrafting the whole flow
+  ([ADR-0078](docs/adr/0078-editing-steps-with-ai.md)).
+- **Skill scan.** Skill text is checked offline for risky lines before you trust it; the result is a hint and never changes
+  trust ([ADR-0075](docs/adr/0075-scanning-skill-content.md)).
+- **Optional Deep scan** with a skill scanner you installed yourself. Off by default, runs only when you press the button
+  ([ADR-0077](docs/adr/0077-optional-external-skill-scanner.md)).
+- **Skill packs.** Review a pack, trust several skills by hash at once, and an import keeps going if you leave the screen
+  ([ADR-0073](docs/adr/0073-trusting-skill-packs.md)).
+
+### Changed
+- Toasts pile up behind the newest one, and repeated skill-trust toasts merge into one.
+- A provider's time limit now counts silence, not total time, so a long answer that keeps streaming is no longer cut off
+  ([ADR-0076](docs/adr/0076-provider-time-limit-is-a-limit-on-silence.md)).
+
+### Fixed
+- Resuming a run continues from the questions you already answered and uses the model currently chosen
+  ([ADR-0074](docs/adr/0074-resume-continues-from-answers-and-current-models.md)).
+
 ## [0.11.0] - 2026-12-09
 
 ### Added
