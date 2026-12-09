@@ -1,4 +1,4 @@
-import { accessSync, constants, statSync } from 'node:fs'
+import { accessSync, constants, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join } from 'node:path'
 
@@ -10,6 +10,7 @@ import { delimiter, isAbsolute, join } from 'node:path'
 export function extraSearchDirs(home = homedir()): string[] {
   return [
     join(home, '.local', 'bin'),
+    ...nodeManagerDirs(home),
     join(home, '.claude', 'local'),
     join(home, '.npm-global', 'bin'),
     join(home, '.bun', 'bin'),
@@ -19,6 +20,47 @@ export function extraSearchDirs(home = homedir()): string[] {
     '/usr/bin',
     '/bin'
   ]
+}
+
+/** Compare `v24.12.0`-style folder names, newest first. */
+function byVersionDesc(a: string, b: string): number {
+  const parts = (v: string) => v.replace(/^v/, '').split('.').map((n) => Number.parseInt(n, 10) || 0)
+  const [x, y] = [parts(a), parts(b)]
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (y[i] ?? 0) - (x[i] ?? 0)
+    if (d !== 0) return d
+  }
+  return 0
+}
+
+const MAX_NVM_VERSIONS = 8
+
+/**
+ * Where Node version managers put `node`, `npm`, `npx`, `pnpm`... A dev server is usually `npm run dev`, and a GUI app
+ * started from the desktop does not get the shell's PATH, so without these `npm` is not found. nvm keeps one folder per
+ * version; the newest come first. Only folder names are read, nothing is executed.
+ */
+export function nodeManagerDirs(home = homedir()): string[] {
+  const dirs = [
+    join(home, '.volta', 'bin'),
+    join(home, '.local', 'share', 'fnm', 'aliases', 'default', 'bin'),
+    join(home, '.fnm', 'aliases', 'default', 'bin'),
+    join(home, '.asdf', 'shims'),
+    join(home, '.local', 'share', 'mise', 'shims'),
+    join(home, '.local', 'share', 'pnpm')
+  ]
+  const nvmRoot = join(home, '.nvm', 'versions', 'node')
+  try {
+    const versions = readdirSync(nvmRoot, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && /^v\d+(\.\d+)*$/.test(e.name))
+      .map((e) => e.name)
+      .sort(byVersionDesc)
+      .slice(0, MAX_NVM_VERSIONS)
+    dirs.unshift(...versions.map((v) => join(nvmRoot, v, 'bin')))
+  } catch {
+    /* no nvm */
+  }
+  return dirs
 }
 
 export function searchPath(env: NodeJS.ProcessEnv = process.env): string[] {
