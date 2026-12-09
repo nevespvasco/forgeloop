@@ -67,6 +67,7 @@ running steps in isolated git worktrees, Windows.
 | **Publish** | Sending a step's output to GitHub (comment) or Notion (new page / append). Preview → digest → send; the body is re-derived from the stored run; recorded as `integration.published`. |
 | **Request id** | Optional idempotency key on starting a run; the same key returns the same run. |
 | **Daily budget** | `dailyBudgetUsd`: new runs are refused once today's estimated cost reaches it. |
+| **Allowance / window** | How much of what a provider lets you use is spent, as windows each with its own reset: a subscription's 5-hour and weekly limits (reported by the provider during a run) and the daily limit counted here. `ProviderConfig.billing` says whether a provider is `metered` or a `subscription`. |
 | **Archived** | A project, factory or run the user set aside with `archivedAt`: hidden from the sidebar and the default History list, never scheduled, and not deleted. A factory or project can be deleted with its runs kept, archived. Reached from Archived in the sidebar and from History. |
 | **Project workflow file** | `.factory/flows/<name>.flow.json`, a factory saved into its project; stable output, imported untrusted. |
 | **Watch** | A pull request the user follows. The app polls its checks while it is open; stored in `ci-watches.json` with the SHAs it already handled. |

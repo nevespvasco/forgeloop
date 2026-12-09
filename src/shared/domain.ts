@@ -183,6 +183,11 @@ export const ProviderConfigSchema = z.object({
   dailyBudgetUsd: z.number().positive().optional(),
   /** New runs that would call this provider are refused once its tokens today reach this. Works without pricing. */
   dailyMaxTokens: z.number().int().positive().optional(),
+  /**
+   * How the provider is paid for: `metered` (per token, an API key) or `subscription` (a login with rolling limits). Decides what the
+   * allowance view shows and whether a cost the provider reports counts against a dollar limit (it does not on a subscription).
+   */
+  billing: z.enum(['metered', 'subscription']).optional(),
   /** Shipped preset (can be edited but not deleted). */
   builtin: z.boolean().default(false),
   /** Whether the provider is in the user's list. A shipped preset the user has not added yet is `false` and is offered in the Add menu. */

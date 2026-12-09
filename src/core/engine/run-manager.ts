@@ -48,6 +48,8 @@ export interface RunManagerDeps {
   pullRequests?: EngineHost['pullRequests']
   /** TypeSafe's yes/no answers for judged conditions (ADR-0066). */
   judge?: EngineHost['judge']
+  /** Where a provider's own report of its limits goes (ADR-0069). */
+  quota?: EngineHost['quota']
   /**
    * Makes the branch or worktree a factory asks for (`factory.workspace`), before the run exists. Throws when it
    * cannot, so a run never starts in the wrong folder. Returns undefined when the factory works in its project folder.
@@ -217,6 +219,7 @@ export class RunManager {
       buildMemory: (f) => this.deps.buildMemory(f),
       ...(this.deps.pullRequests ? { pullRequests: this.deps.pullRequests } : {}),
       ...(this.deps.judge ? { judge: this.deps.judge } : {}),
+      ...(this.deps.quota ? { quota: this.deps.quota } : {}),
       ...(this.deps.autonomy ? { autonomy: this.deps.autonomy } : {}),
       screenshots: { save: (runId, name, png) => this.deps.runs.saveScreenshot(runId, name, png), read: (runId, name) => this.deps.runs.readScreenshot(runId, name) },
       ...(this.deps.forgeloopMcp ? { agentTools: { start: (handler) => startForgeloopMcp(this.deps.forgeloopMcp as McpLauncher, handler) } } : {}),

@@ -58,6 +58,7 @@ import { ProviderRegistry } from './providers/registry'
 import { searchRuns } from './run-search'
 import { createSkillService, type SkillServiceDeps } from './skills/service'
 import { Scheduler } from './scheduler'
+import { createQuotaService } from './quota'
 import { createSpendService } from './spend'
 import { FileSecretStore, type Cipher } from './store/secrets'
 import { FactoryStore, MemoryStore, ProjectStore, ProviderStore, RunStore, SettingsStore, TemplateStore } from './store/stores'
@@ -224,6 +225,8 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     }
   })
 
+  const quota = createQuotaService({ file: data('quota.json'), providers: () => providers.list(), today: () => spend.today() })
+
   const devices = new DeviceManager({
     browser: createBrowserDriver(),
     android: createAndroidDriver(),
@@ -267,6 +270,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     resolveSkills: (factory, names) => skills.resolveForRun(factory, names),
     pullRequests: integrations.pullRequests,
     judge: { noul: (input) => integrations.judge.noul(input) },
+    quota,
     prepareWorkspace: (input) => prepareWorkspace(input),
     runCommand,
     devices,
@@ -779,7 +783,8 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
 
     spend: {
       today: () => spend.today(),
-      forecast: (options) => spend.forecast(options)
+      forecast: (options) => spend.forecast(options),
+      allowance: () => quota.allowance()
     },
 
     integrations: { ...integrations.api, ...ciService.api },
