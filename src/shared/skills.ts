@@ -55,6 +55,27 @@ export interface SkillTrustResult {
   error?: string
 }
 
+/** Whether the optional skill scanner can be used right now. Never carries the key. */
+export interface SkillScannerStatus {
+  enabled: boolean
+  command: string
+  cloud: boolean
+  /** A key is stored for the cloud analyzer. */
+  hasToken: boolean
+  /** Enabled, and (when the cloud analyzer is on) it has its key. */
+  ready: boolean
+  detail: string
+}
+
+/** What the optional scanner found in one skill, kept apart from the built-in scan. A hint for a reviewer, never a verdict. */
+export interface SkillDeepScan {
+  findings: SkillFinding[]
+  /** The scanner's own names for what it ran. */
+  analyzers: string[]
+  /** Its cloud analyzer was used: the skill's text left this computer. */
+  cloud: boolean
+}
+
 export interface SkillProblem {
   location: string
   message: string

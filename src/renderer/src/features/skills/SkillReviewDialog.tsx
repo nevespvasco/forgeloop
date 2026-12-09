@@ -12,6 +12,7 @@ import { errorMessage } from '@/lib/errors'
 import { formatBytes } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { toast } from '@/state/toasts'
+import { DeepScanPanel } from './DeepScanPanel'
 import { SkillFindings } from './SkillFindings'
 import './skills.css'
 
@@ -109,6 +110,7 @@ function Body({ skill, query, onClose, onChanged }: { skill: SkillRef; query: Sk
   return (
     <div className="skill-review stack">
       <SkillPreviewPane data={data} />
+      <DeepScanPanel skill={skill} query={query} />
       {problem ? <p className="field__error" role="alert">{problem}</p> : null}
       <div className="skill-review__actions">
         <Button onClick={onClose}>Close</Button>

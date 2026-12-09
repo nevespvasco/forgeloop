@@ -1317,6 +1317,27 @@ export const TypesafeSettingsSchema = z.object({
 export type TypesafeSettings = z.infer<typeof TypesafeSettingsSchema>
 export const DEFAULT_TYPESAFE_SETTINGS: TypesafeSettings = { enabled: false, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false }
 
+/**
+ * An installed skill scanner as an optional second opinion in a skill's review (ADR-0076). Off by default. The program runs
+ * locally on a copy of the skill's text; `cloud` also lets it use its cloud analyzer, which sends that text to the vendor.
+ * The key lives in the secret store, never here. Machine-local: never exported.
+ */
+export const SkillScannerSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  /** The program: a name on PATH or a path. Started with an argument vector, never through a shell. */
+  command: z
+    .string()
+    .trim()
+    .min(1)
+    .max(300)
+    .refine((c) => !/[\0\r\n]/.test(c), 'No line breaks or NUL in a command.')
+    .default('skill-scanner'),
+  /** Also use the scanner's cloud analyzer: the skill's text leaves this computer. Needs the key. */
+  cloud: z.boolean().default(false)
+})
+export type SkillScannerSettings = z.infer<typeof SkillScannerSettingsSchema>
+export const DEFAULT_SKILL_SCANNER_SETTINGS: SkillScannerSettings = { enabled: false, command: 'skill-scanner', cloud: false }
+
 export const IntegrationsSettingsSchema = z.object({
   github: GithubSettingsSchema.default({ enabled: false, apiUrl: 'https://api.github.com', auth: 'token', owners: [] }),
   notion: NotionSettingsSchema.default({ enabled: false, apiUrl: 'https://api.notion.com/v1' }),
@@ -1533,6 +1554,8 @@ export const SettingsSchema = z.object({
   userSkillsEnabled: z.boolean().default(false),
   /** App-wide ignore list for the factory context. Unset = the built-in list, so a user who never edited it gets later additions (ADR-0030). */
   contextIgnore: IgnorePatternsSchema.optional(),
+  /** The optional skill scanner (ADR-0076). */
+  skillScanner: SkillScannerSettingsSchema.default(DEFAULT_SKILL_SCANNER_SETTINGS),
   /** Max characters of skill text inlined into one step's system prompt. */
   skillBudgetChars: z.number().int().min(MIN_SKILL_BUDGET_CHARS).max(MAX_SKILL_BUDGET_CHARS).default(DEFAULT_SKILL_BUDGET_CHARS),
   /** Project folders used lately, most recent first, at most 12. Machine-specific: never exported, never in templates or flow files. */
