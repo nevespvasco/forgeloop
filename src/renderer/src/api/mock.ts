@@ -8,7 +8,7 @@ import { workItemKey } from '@shared/work'
 import { STANDARD_EXCLUDE } from '@shared/context-defaults'
 import { applyFactoryDefaults } from '@shared/factory-defaults-helpers'
 import { stripLocalLevelRows, stripLocalLevels, withPresetModels } from '@shared/model-presets'
-import { resolveFactory, toStoredFactory } from '@shared/project-helpers'
+import { resolveFactory, toStoredFactory, withCurrentModelChoice } from '@shared/project-helpers'
 import { touchRecentProject } from '@shared/recent-projects-helpers'
 import { ESTIMATE_SAMPLE, checkDailyLimits, estimateNextRun, mergeAllowance, plannedProviders, runDailyLimits, spendReport, type ProviderAllowance, type QuotaWindow, type SpendForecast, type SpendReport } from '@shared/spend'
 import { apiUrlProblem } from '../lib/work'
@@ -1019,8 +1019,9 @@ export function createMockApi(): FactoryApi {
       resume: (runId) => {
         try {
           const run = engine.get(runId)
-          if (run) assertDailyLimits(run.factory, {}, run.providerTierModels)
-          return latency({ runId: engine.resume(runId) }, 150)
+          const current = run ? (factories.get(run.factory.id) ?? null) : null
+          if (run) assertDailyLimits(withCurrentModelChoice(run.factory, current), {}, run.providerTierModels)
+          return latency({ runId: engine.resume(runId, current) }, 150)
         } catch (error) {
           return Promise.reject(error)
         }
