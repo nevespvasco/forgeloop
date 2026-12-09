@@ -143,11 +143,12 @@ export class CliProvider implements ModelProvider {
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (d: string) => {
       stderr = (stderr + d).slice(-STDERR_LIMIT)
+      guard.touch()
     })
 
     let spawnError: Error | undefined
     child.on('error', (e) => (spawnError = e))
-    // The time limit counts only the time the tool itself spends: it stops while a question waits for the user.
+    // The time limit is a limit on silence (ADR-0075): any output restarts it, and it stops while a question waits for the user.
     const guard = new ProcessGuard(child, this.config.timeoutSec * 1000)
     const onAbort = () => guard.killTree()
     request.signal.addEventListener('abort', onAbort, { once: true })
@@ -165,6 +166,7 @@ export class CliProvider implements ModelProvider {
     try {
       child.stdout.setEncoding('utf8')
       for await (const text of child.stdout as AsyncIterable<string>) {
+        guard.touch()
         produced += text.length
         if (stream) yield* stream.push(text)
         else yield { type: 'text', text }
@@ -172,7 +174,7 @@ export class CliProvider implements ModelProvider {
       const code = await guard.exit
       if (request.signal.aborted) throw new AppError('Cancelled', 'cancelled')
       if (spawnError) throw new AppError(`Could not start "${command}": ${spawnError.message}`, 'config')
-      if (guard.timedOut) throw new AppError(`${this.name} timed out after ${this.config.timeoutSec}s.`, 'timeout')
+      if (guard.timedOut) throw new AppError(`${this.name} stopped responding: no output for ${this.config.timeoutSec}s.`, 'timeout')
       if (code !== 0) {
         const tail = stderr.trim().split('\n').slice(-6).join('\n')
         throw new AppError(`${this.name} exited with code ${code}${tail ? `:\n${tail}` : ''}`, 'unknown')
