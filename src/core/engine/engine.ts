@@ -49,7 +49,7 @@ import { WebStartError, type WebHandle } from '../app-run/types'
 import { resolveDevicePaths, runDeviceActions } from '../devices/device-step'
 import type { DeviceHandle } from '../devices/types'
 import type { CommandRequest, CommandResult } from '../exec'
-import type { ModelProvider, PermissionAnswer, PermissionAsk } from '../providers/types'
+import type { GenerateRequest, ModelProvider, PermissionAnswer, PermissionAsk } from '../providers/types'
 import { CONTEXT_WARNING } from '../providers/acp/limits'
 import { buildSkillSection } from '../skills/render'
 import { detectPreset, supervisedPolicy } from '@shared/autonomy-helpers'
@@ -61,6 +61,7 @@ import { createToolHandler } from '../mcp/tools'
 import { StagingOverlay } from '../acp/overlay'
 import { argvOf, TerminalManager } from '../acp/terminals'
 import { commandOutputForPrompt } from '../prompt-output'
+import { planSlots, readsAhead, stablePrefix, type PlanSlot } from './cache-plan'
 import { writeArtifact } from '../artifacts'
 import type { AgentWorkspace } from '../providers/types'
 
@@ -691,6 +692,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       }
       if (leaf === 'device') stepRun.prompt = describeAppRun(appRunOf(step) as AppRunConfig).join('\n')
 
+      let promptPrefixChars = 0
       /** Render prompt + system for the current attempt (files/memory/diff are computed lazily and cached). */
       const render = async (): Promise<string> => {
         const vars: Record<string, string> = {
@@ -707,6 +709,10 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
         for (const [id, text] of outputs) vars[`steps.${id}.output`] = text
         const template = review && !mentionsFeedback ? step.prompt + FEEDBACK_SUFFIX : step.prompt
         stepRun.prompt = renderTemplate(template, vars).text
+        // How much of the prompt is the same for the whole run: where a cache breakpoint may go.
+        const sp = stablePrefix(step.prompt)
+        const head = sp.hasBlock ? renderTemplate(sp.template, vars).text : ''
+        promptPrefixChars = head && stepRun.prompt.startsWith(head) ? head.length : 0
         return renderTemplate(step.system, vars).text
       }
 
@@ -738,18 +744,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       let resolved: ResolvedProvider | undefined
       if (usesModel) {
         try {
-          resolved = await host.resolveProvider(
-            {
-              providerId: step.providerId,
-              model: step.model,
-              kind: step.kind,
-              ...(step.tier ? { tier: step.tier } : {}),
-              ...(ctx.escalate ? { escalate: true } : {}),
-              ...(options.override ? { override: options.override } : {}),
-              providerTierModels: run.providerTierModels ?? null
-            },
-            factory
-          )
+          resolved = await host.resolveProvider(selectorOf(step, ctx.escalate), factory)
         } catch (e) {
           throw new Stop('failed', errorMessage(e))
         }
@@ -781,6 +776,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           await emit({ type: 'step.started', step: { ...stepRun } }) // lets viewers reset the streamed text
         }
 
+        if (usesModel && resolved) await planCache(step, stepRun, resolved, promptPrefixChars)
         await producers[leaf]({ step, stepRun, command, resolved, system, skills, previous, iteration, ctx })
 
         // Questions the model asked come first: the answers go back to the model, which asks more or finishes (ADR-0061).
@@ -940,6 +936,42 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     }
   }
 
+  const selectorOf = (step: Step, escalate: boolean | undefined) => ({
+    providerId: step.providerId,
+    model: step.model,
+    kind: step.kind,
+    ...(step.tier ? { tier: step.tier } : {}),
+    ...(escalate ? { escalate: true } : {}),
+    ...(options.override ? { override: options.override } : {}),
+    providerTierModels: run.providerTierModels ?? null
+  })
+
+  /** Where a provider that takes cache hints may cache for each step, decided just before its call (see `cache-plan.ts`). */
+  const cacheHints = new Map<string, NonNullable<GenerateRequest['cache']>>()
+  let plannedSlots: PlanSlot[] | undefined
+  const planCache = async (step: Step, stepRun: StepRun, resolved: ResolvedProvider, promptChars: number): Promise<void> => {
+    cacheHints.delete(stepRun.path)
+    if (!resolved.provider.supportsPromptCache) return
+    const modelKey = (r: Pick<ResolvedProvider, 'providerId' | 'model'>): string => `${r.providerId}\u0000${r.model ?? ''}`
+    plannedSlots ??= planSlots(factory.steps)
+    const later = await readsAhead(stepRun.path, modelKey(resolved), {
+      slots: plannedSlots,
+      attended,
+      trustCommands: factory.trustCommands === true,
+      factorySkills: factory.skills,
+      modelOf: async (slot) => {
+        try {
+          return modelKey(await host.resolveProvider(selectorOf(slot.step, slot.escalate), factory))
+        } catch {
+          return undefined
+        }
+      }
+    }).catch(() => false)
+    if (!later) return
+    const hasBlock = stablePrefix(step.prompt).hasBlock
+    cacheHints.set(stepRun.path, hasBlock && promptChars > 0 ? { promptChars } : { system: true })
+  }
+
   /** One model call with transient-error retries; adds usage and cost to the step and the run. */
   const produceText = async (stepRun: StepRun, resolved: ResolvedProvider, system: string, ctx: Ctx): Promise<void> => {
     const maxRetries = options.maxRetries ?? 2
@@ -1069,6 +1101,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           prompt: stepRun.prompt as string,
           model: resolved.model,
           maxOutputTokens: outputTokensFor(stepRun.kind),
+          ...(cacheHints.get(stepRun.path) ? { cache: cacheHints.get(stepRun.path) } : {}),
           cwd: projectPath,
           allowEdits,
           ...(files.workspace ? { workspace: files.workspace } : {}),

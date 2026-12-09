@@ -12,6 +12,7 @@ const DEFAULT_MAX_TOKENS = 8192
 export class AnthropicProvider implements ModelProvider {
   readonly id: string
   readonly name: string
+  readonly supportsPromptCache = true
 
   constructor(
     private readonly config: ProviderConfig,
@@ -55,8 +56,7 @@ export class AnthropicProvider implements ModelProvider {
           model,
           max_tokens: maxTokens,
           stream: true,
-          ...(request.system ? { system: request.system } : {}),
-          messages: [{ role: 'user', content: request.prompt }]
+          ...cachedParts(request),
         })
       })
     } catch (error) {
@@ -100,6 +100,28 @@ export class AnthropicProvider implements ModelProvider {
         'truncated'
       )
   }
+}
+
+const EPHEMERAL = { type: 'ephemeral' } as const
+
+/**
+ * `system` and `messages` for the request. With a cache hint, one breakpoint goes at the end of the part that stays the same; it
+ * also covers everything before it, because the cache works on the whole prefix (system, then messages). Text and order are
+ * exactly what they would be without the hint: the hint only splits the text into two blocks.
+ */
+function cachedParts(request: GenerateRequest): { system?: unknown; messages: unknown[] } {
+  const n = request.cache?.promptChars
+  if (n !== undefined && n > 0 && n <= request.prompt.length) {
+    const head = request.prompt.slice(0, n)
+    const rest = request.prompt.slice(n)
+    return {
+      ...(request.system ? { system: request.system } : {}),
+      messages: [{ role: 'user', content: rest ? [{ type: 'text', text: head, cache_control: EPHEMERAL }, { type: 'text', text: rest }] : [{ type: 'text', text: head, cache_control: EPHEMERAL }] }]
+    }
+  }
+  if (request.cache?.system && request.system)
+    return { system: [{ type: 'text', text: request.system, cache_control: EPHEMERAL }], messages: [{ role: 'user', content: request.prompt }] }
+  return { ...(request.system ? { system: request.system } : {}), messages: [{ role: 'user', content: request.prompt }] }
 }
 
 /**

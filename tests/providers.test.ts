@@ -122,6 +122,32 @@ describe('AnthropicProvider', () => {
     expect(seen.max_tokens).toBe(16384)
   })
 
+  it('splits the prompt at the cache hint with one breakpoint, and changes nothing without a hint', async () => {
+    const bodies: any[] = []
+    const base = await serve((_q, res, body) => {
+      bodies.push(JSON.parse(body))
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(sse([{ type: 'content_block_delta', delta: { type: 'text_delta', text: 'ok' } }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } }]))
+    })
+    const provider = new AnthropicProvider(config({ kind: 'anthropic-api', baseUrl: base }), 'k')
+    const call = async (extra: object) => {
+      for await (const _ of provider.generate({ prompt: 'STABLE-then-changing', system: 'sys', signal: new AbortController().signal, ...extra })) void _
+    }
+    await call({})
+    await call({ cache: { promptChars: 6 } })
+    await call({ cache: { promptChars: 'STABLE-then-changing'.length } })
+    await call({ cache: { system: true } })
+    expect(bodies[0].system).toBe('sys')
+    expect(bodies[0].messages).toEqual([{ role: 'user', content: 'STABLE-then-changing' }])
+    expect(bodies[1].system).toBe('sys')
+    expect(bodies[1].messages[0].content).toEqual([{ type: 'text', text: 'STABLE', cache_control: { type: 'ephemeral' } }, { type: 'text', text: '-then-changing' }])
+    expect(bodies[1].messages[0].content.map((b: { text: string }) => b.text).join('')).toBe('STABLE-then-changing')
+    // No empty text block: the API refuses those.
+    expect(bodies[2].messages[0].content).toEqual([{ type: 'text', text: 'STABLE-then-changing', cache_control: { type: 'ephemeral' } }])
+    expect(bodies[3].system).toEqual([{ type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } }])
+    expect(bodies[3].messages).toEqual([{ role: 'user', content: 'STABLE-then-changing' }])
+  })
+
   it('accepts end_turn and tool_use stops as finished', async () => {
     const base = await serve((_q, res) => {
       res.writeHead(200, { 'content-type': 'text/event-stream' })
