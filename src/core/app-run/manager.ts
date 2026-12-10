@@ -4,6 +4,7 @@ import { AppError, isAbort } from '../errors'
 import { checkDeviceStep, resolveDevicePaths, runDeviceActions } from '../devices/device-step'
 import type { DeviceProvider } from '../devices/types'
 import { startProcess, type StartedProcess } from '../exec'
+import { missingDependencies, notFoundHint } from './dependencies'
 import { isAnswering, requireLoopbackUrl, waitForReady } from './web'
 import { WebStartError, type AppOwner, type AppRunProvider, type WebHandle, type WebStartInput } from './types'
 
@@ -127,6 +128,11 @@ export class AppRunManager implements AppRunProvider {
     const words = splitCommandLine(command)
     if (!words) throw new WebStartError('The command could not be read. Close the quotes in it.', 'start-server', 'invalid')
     const [file = '', ...args] = words
+    const notInstalled = await missingDependencies(cwd, file)
+    if (notInstalled) {
+      this.setStatus({ projectId, platform: 'web', url, state: 'failed', startedBy: owner.kind, ...(owner.kind === 'run' ? { runId: owner.runId } : {}), startedAt: Date.now(), detail: notInstalled })
+      throw new WebStartError(notInstalled, 'start-server')
+    }
     const started = Date.now()
     let process: StartedProcess
     try {
@@ -162,9 +168,13 @@ export class AppRunManager implements AppRunProvider {
     try {
       await entry.ready
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error)
+      let detail = error instanceof Error ? error.message : String(error)
       entry.stopping = true
       await process.stop()
+      if (!isAbort(error)) {
+        const hint = await notFoundHint(cwd, (await process.exited).code, process.output())
+        if (hint) detail = `${hint}\n${detail}`
+      }
       this.keepLog(statusKey(projectId, 'web'), process.output())
       if (this.webs.get(projectId) === entry) this.webs.delete(projectId)
       this.setStatus({ ...base, state: isAbort(error) ? 'stopped' : 'failed', detail })
