@@ -26,8 +26,11 @@ export interface HostUpdater {
   check(): Promise<FoundUpdate | null>
   /** Download progress, 0–100. */
   onProgress(listener: (percent: number) => void): void
-  /** Quit the app and install the staged update. */
-  install(): void
+  /**
+   * Install the staged update and quit. Resolves once the app is on its way out; rejects with a display-safe reason when
+   * the install did not start (the password prompt was dismissed, the package manager failed, nothing happened).
+   */
+  install(): Promise<void>
 }
 
 export interface UpdateTiming {
@@ -199,7 +202,12 @@ export function createUpdateService(deps: UpdateServiceDeps): UpdateService {
           'invalid'
         )
       }
-      deps.updater?.install()
+      try {
+        await deps.updater?.install()
+      } catch (error) {
+        // The staged package is still there: the button stays, so the user can try again or download it by hand.
+        throw new AppError(`Could not install the update: ${shortReason(error)}`, 'unknown', { retryable: true })
+      }
     },
     start() {
       if (mode === 'unsupported' || !stopped) return
