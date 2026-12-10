@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- On macOS, an update that cannot be installed in place (the app is not signed) now links to the release page instead of
+  offering a *Restart to update* button that did nothing.
+
 ## [0.13.0] - 2026-12-10
 
 ### Added

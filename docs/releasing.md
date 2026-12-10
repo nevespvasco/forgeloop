@@ -44,5 +44,7 @@ that secret.
 
 ## Auto-update
 
-Not implemented. Users update by downloading the new release. Adding `electron-updater` requires signed macOS
-builds, so it is deliberately deferred until signing is in place.
+Installed copies update themselves from these releases ([ADR-0038](adr/0038-the-app-updates-itself-from-github-releases.md)):
+the AppImage and .deb in place, macOS only when the build is signed. Squirrel refuses to install an update into an unsigned
+app, so an unsigned macOS build shows a link to the release page instead of *Restart to update*; set up the signing secrets
+above to get in-place updates on macOS.
