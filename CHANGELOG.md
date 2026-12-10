@@ -5,6 +5,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-10
+
+### Added
+- **Templates page with tabs.** Templates are grouped in tabs with compact cards, and a drawer previews a template's steps
+  before you use it.
+- The first time you run a factory with no skills chosen, Forgeloop asks whether to use skills; answering "without" is
+  remembered.
+- The runs board shows only the live runs of the project you chose.
+
+### Changed
+- **One order for actions.** Buttons, title bars and menus put destructive actions on the far left, the main action on the
+  far right, and Delete… last in a menu ([ADR-0079](docs/adr/0079-order-of-actions.md)).
+- **Memory is for what your project's docs don't say.** Set up with AI and the built-in templates no longer save a step's
+  whole output as a note, the Memory page groups notes by who reads them and flags long ones
+  ([ADR-0080](docs/adr/0080-memory-is-for-what-the-project-docs-do-not-say.md)).
+- Hovering the notifications pauses their timers without opening the pile; focus or F8 still opens it.
+
+### Fixed
+- **Run app** says when a project's packages are not installed instead of starting a dev server that fails.
+- A failed update install now shows an error you can retry instead of doing nothing, and the updater's warnings and errors
+  are kept in `updates.log` in the app's logs folder.
+
 ## [0.12.1] - 2026-12-09
 
 ### Changed
