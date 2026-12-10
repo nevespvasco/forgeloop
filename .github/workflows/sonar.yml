@@ -21,7 +21,7 @@ jobs:
       - name: Skip when there is no SONAR_TOKEN
         if: ${{ env.SONAR_TOKEN == '' }}
         run: echo "::notice::SONAR_TOKEN is not available, so SonarCloud analysis was skipped."
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: ${{ env.SONAR_TOKEN != '' }}
         with:
           # Full history: SonarCloud needs it to blame lines and to find the new code of a pull request.
