@@ -45,6 +45,7 @@ that secret.
 ## Auto-update
 
 Installed copies update themselves from these releases ([ADR-0038](adr/0038-the-app-updates-itself-from-github-releases.md)):
-the AppImage and .deb in place, macOS only when the build is signed. Squirrel refuses to install an update into an unsigned
-app, so an unsigned macOS build shows a link to the release page instead of *Restart to update*; set up the signing secrets
-above to get in-place updates on macOS.
+the AppImage and .deb in place, and macOS too. A signed macOS build goes through Squirrel. An unsigned one (Squirrel refuses
+those) replaces its own bundle with the verified zip ([ADR-0081](adr/0081-unsigned-macos-builds-replace-their-own-bundle.md)),
+and falls back to a link to the release page when it cannot write its folder. Signing the builds brings back Squirrel's
+signature check with no code change.
