@@ -33,7 +33,9 @@ needs one: asking the project's release feed whether there is something newer, t
 * **Falling back to the download page.** Squirrel refuses to update an unsigned macOS app. When the staged download cannot
   be installed in place, the state becomes `manual` and the UI links to that version's release page.
   On macOS an update counts as downloaded only once Squirrel has checked and staged it (electron-updater reports the zip
-  earlier), so an unsigned app goes to `manual` instead of offering a Restart that cannot install. A development build,
+  earlier), so an unsigned app goes to `manual` instead of offering a Restart that cannot install. An unsigned build now
+  installs the update itself instead ([ADR-0081](0081-unsigned-macos-builds-replace-their-own-bundle.md)); `manual` remains
+  for a copy that cannot replace its own bundle. A development build,
   an unpacked folder (no `APPIMAGE`) or Windows reports `unsupported` and never checks.
 * **Tests never reach the feed.** `FORGELOOP_DISABLE_UPDATES=1` (set by the e2e and benchmark scripts) makes a packaged
   build report `unsupported`.

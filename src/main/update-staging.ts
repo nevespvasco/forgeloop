@@ -7,7 +7,8 @@ export interface UpdateEvents {
 /**
  * Settles once a downloaded update is really ready to install; rejects with the first error before that.
  *
- * On Linux that is electron-updater's own `update-downloaded`. On macOS electron-updater says "downloaded" as soon as the
+ * On Linux (and on a Mac that installs the update itself, ADR-0081) that is electron-updater's own `update-downloaded`.
+ * When Squirrel installs it (a signed macOS build), electron-updater says "downloaded" as soon as the
  * zip is on disk, *before* Squirrel has checked its code signature and staged it. An unsigned app fails that check, so
  * trusting the first signal offered "Restart to update" for an update that could never install, and the button did
  * nothing. There the update is ready only when Squirrel (Electron's native updater) says `update-downloaded`; its failure
@@ -16,9 +17,9 @@ export interface UpdateEvents {
 export function waitForStaged(
   updater: UpdateEvents,
   native: UpdateEvents | undefined,
-  platform: NodeJS.Platform
+  viaSquirrel: boolean
 ): { ready: Promise<void>; detach: () => void } {
-  const source = platform === 'darwin' && native ? native : updater
+  const source = viaSquirrel && native ? native : updater
   let detach = (): void => undefined
   const ready = new Promise<void>((resolve, reject) => {
     const done = (): void => {
