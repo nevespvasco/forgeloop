@@ -47,7 +47,8 @@ export function TierModelsEditor({ value, onChange, inheritLabel, labelledBy }: 
     <div className="kind-models">
       <div className="kind-models__actions">
         <Button size="sm" icon="sparkles" onClick={() => void applyRecommended()}>Apply recommended…</Button>
-        <Button size="sm" variant="ghost" disabled={mapped === 0} onClick={() => void clearAll()}>Clear all</Button>
+        <span className="spacer" />
+        <Button size="sm" variant="danger" disabled={mapped === 0} onClick={() => void clearAll()}>Clear all…</Button>
       </div>
       <ul className="kind-models__rows" aria-labelledby={labelledBy}>
         {levels.map((level) => (

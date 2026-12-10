@@ -40,11 +40,12 @@ export function ConditionPanel({ runId, step }: Props) {
         {step.pendingCommand?.text || '(nothing shown)'}
       </pre>
       <div className="approval__actions">
-        <Button variant="primary" loading={busy === 'yes'} disabled={busy === 'no'} onClick={() => void send('yes')}>
-          {isLoop ? 'Stop the loop' : 'Run the step'}
-        </Button>
+        <span className="spacer" />
         <Button loading={busy === 'no'} disabled={busy === 'yes'} onClick={() => void send('no')}>
           {isLoop ? 'Keep going' : 'Skip the step'}
+        </Button>
+        <Button variant="primary" loading={busy === 'yes'} disabled={busy === 'no'} onClick={() => void send('yes')}>
+          {isLoop ? 'Stop the loop' : 'Run the step'}
         </Button>
       </div>
     </section>

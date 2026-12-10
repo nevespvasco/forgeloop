@@ -91,8 +91,9 @@ export function TemplatePreview({ template, projectId, linkedProjects, open, onC
       description={template.description || undefined}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>Close</Button>
+          <Button onClick={onClose}>Close</Button>
           <Button
+            variant="primary"
             loading={busy}
             disabled={!projectId}
             onClick={() => void use(wantSkill ? { hints, chosen } : undefined).then((done) => done && onClose())}
@@ -149,10 +150,10 @@ export function TemplatePreview({ template, projectId, linkedProjects, open, onC
         </section>
 
         <section className="template-preview__actions" aria-label="Template actions">
+          {template.replaces ? <Button size="sm" variant="danger" icon="refresh" onClick={() => void restore().then((done) => done && onClose())}>Restore original…</Button> : null}
+          {template.custom && !template.replaces ? <Button size="sm" variant="danger" icon="trash" onClick={() => void remove().then((done) => done && onClose())}>Delete…</Button> : null}
           <Button size="sm" variant="secondary" icon="edit" onClick={() => { onClose(); navigate({ page: 'templates', id: template.id }) }}>Edit template…</Button>
-          {template.custom ? <Button size="sm" variant="ghost" onClick={onRename}>Rename or recategorise…</Button> : null}
-          {template.replaces ? <Button size="sm" variant="ghost" icon="refresh" onClick={() => void restore().then((done) => done && onClose())}>Restore original</Button> : null}
-          {template.custom && !template.replaces ? <Button size="sm" variant="ghost" icon="trash" onClick={() => void remove().then((done) => done && onClose())}>Delete…</Button> : null}
+          {template.custom ? <Button size="sm" variant="secondary" onClick={onRename}>Rename or recategorise…</Button> : null}
         </section>
       </div>
     </Modal>

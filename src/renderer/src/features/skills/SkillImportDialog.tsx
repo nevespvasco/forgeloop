@@ -29,7 +29,7 @@ export function SkillImportDialog({ preview, saving, error, onClose, onSave }: P
       size="lg"
       footer={
         <>
-          <Button onClick={onClose}>Close</Button>
+          <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" icon="download" loading={saving} disabled={!preview || saving} onClick={() => preview && onSave(preview)}>
             Save (untrusted)
           </Button>

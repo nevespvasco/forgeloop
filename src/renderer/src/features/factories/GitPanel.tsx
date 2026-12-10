@@ -59,7 +59,7 @@ function NewBranchDialog({ projectPath, open, onClose, onCreated }: { projectPat
       initialFocus={input}
       footer={
         <>
-          <Button variant="ghost" onClick={close} disabled={busy}>Cancel</Button>
+          <Button onClick={close} disabled={busy}>Cancel</Button>
           <Button variant="primary" icon="branch" loading={busy} onClick={() => void submit()}>Create and switch</Button>
         </>
       }

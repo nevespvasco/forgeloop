@@ -23,7 +23,7 @@ import { FactorySkills } from './FactorySkills'
 import { MissingProjectNotice } from '@/features/projects/ProjectChoice'
 import { RunAppButton } from '@/features/projects/RunAppButton'
 import { FlowFooter, NewFactoryNote, TAB_LABEL } from './FlowGuide'
-import { deleteFactory, duplicateFactory, exportFactory, renameFactory } from './factoryActions'
+import { archiveFactory, cleanUpRuns, deleteFactory, duplicateFactory, exportFactory, renameFactory } from './factoryActions'
 import { useSaveAsTemplate } from '@/features/templates/useSaveAsTemplate'
 import { useFactoryDraft, type FactoryDraft } from './useFactoryDraft'
 import { VersionHistoryDialog } from './VersionHistoryDialog'
@@ -152,6 +152,13 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
           <span className="spacer" />
           <IconButton icon="sliders" size="sm" label="Factory settings: safety, budget and schedule" active={drawer !== null} onClick={() => navigate({ page: 'factory', id, tab: 'safety' })} />
           {project ? <RunAppButton project={project} /> : null}
+          <IconButton
+            icon="pin"
+            size="sm"
+            label={factory.pinned ? 'Unpin factory' : 'Pin factory'}
+            active={factory.pinned}
+            onClick={() => draft.update((f) => ({ ...f, pinned: !f.pinned }))}
+          />
           <span className="workspace__run" title={ready && !ready.ready ? `Not ready: ${ready.missing.join(', ')}` : undefined}>
             <Button
               size="sm"
@@ -165,13 +172,6 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
             </Button>
             {ready && !ready.ready ? <span id="workspace-run-missing" className="sr-only">Not ready: {ready.missing.join(', ')}.</span> : null}
           </span>
-          <IconButton
-            icon="pin"
-            size="sm"
-            label={factory.pinned ? 'Unpin factory' : 'Pin factory'}
-            active={factory.pinned}
-            onClick={() => draft.update((f) => ({ ...f, pinned: !f.pinned }))}
-          />
           <Menu
             iconOnly
             size="sm"
@@ -181,8 +181,10 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
               { id: 'duplicate', label: 'Duplicate', icon: 'copy', onSelect: () => void draft.saveNow().then(() => duplicateFactory(factory.id)).then((copy) => copy && navigate({ page: 'factory', id: copy.id, tab: 'task' })) },
               { id: 'copy', label: 'Copy to project…', icon: 'folder', onSelect: () => useTree.getState().setCopying(factory.id) },
               { id: 'template', label: 'Save as template…', icon: 'grid', onSelect: () => void draft.saveNow().then(() => saveTemplate.start(draft.factory ?? factory)) },
-              { id: 'versions', label: 'Version history…', icon: 'history', onSelect: () => void draft.saveNow().then(() => setVersionsOpen(true)) },
               { id: 'export', label: 'Export to file…', icon: 'download', onSelect: () => void draft.saveNow().then(() => exportFactory(factory.id)) },
+              { id: 'versions', label: 'Version history…', icon: 'history', onSelect: () => void draft.saveNow().then(() => setVersionsOpen(true)) },
+              { id: 'runs', label: 'Clean up runs…', icon: 'history', onSelect: () => cleanUpRuns({ factoryId: factory.id }) },
+              { id: 'archive', label: 'Archive', icon: 'archive', separated: true, onSelect: () => void archiveFactory(factory, true).then((done) => done && navigate({ page: 'factories' })) },
               { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteFactory(factory).then((gone) => gone && navigate({ page: 'factories' })) }
             ]}
           />

@@ -198,7 +198,8 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', onClose, on
       </>
     ) : proposal ? (
       <>
-        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="danger" onClick={onClose}>Discard</Button>
+        <span className="spacer" />
         <Button icon="refresh" onClick={() => void run(brief)}>Try again</Button>
         <Button variant="primary" disabled={nothing} onClick={() => void apply()}>
           {chosenSteps.length > 0 ? `Apply ${pluralize(chosenSteps.length, 'step')}` : 'Apply'}

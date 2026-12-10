@@ -6,21 +6,15 @@ import { Icon } from '@/components/Icon'
 import { ContextMenu } from '@/components/ContextMenu'
 import { Link } from '@/components/Link'
 import { Menu, type MenuItem } from '@/components/Menu'
-import { archiveFactories, archiveFactory, deleteFactories, deleteFactory, duplicateFactory, removeFactories, renameFactory, togglePin } from '@/features/factories/factoryActions'
+import { archiveFactories, archiveFactory, cleanUpRuns as cleanUp, deleteFactories, deleteFactory, duplicateFactory, exportFactory, removeFactories, renameFactory, togglePin } from '@/features/factories/factoryActions'
 import { addProjectFromFolder, archiveProject, deleteProject, newFactoryFromTemplateInProject, newFactoryInProject } from '@/features/projects/projectActions'
 import { buildProjectTree, selectRange, toggleSelection, type TreeGroup } from '@/lib/projectTree'
 import { navigate, parseHash, useRoute } from '@/lib/router'
 import { useConfirmState } from '@/state/confirm'
 import { useCatalog } from '@/state/catalog'
 import { useLiveSummaries } from '@/state/runs'
-import { useTree, type HistoryScope } from '@/state/tree'
+import { useTree } from '@/state/tree'
 import { useUi } from '@/state/ui'
-
-/** History, opened already narrowed to a project or factory with selection on, to delete or archive runs. */
-function cleanUp(scope: HistoryScope): void {
-  useTree.getState().setHistoryScope({ ...scope, select: true })
-  navigate({ page: 'history' })
-}
 
 /**
  * Cmd/Ctrl-click toggles one factory. Shift-click selects every factory between the one last clicked (or the open one) and this
@@ -60,9 +54,10 @@ function FactoryRow({ factory, running, current, level }: { factory: Factory; ru
     { id: 'rename', label: 'Rename…', icon: 'edit', onSelect: () => void renameFactory(factory) },
     { id: 'duplicate', label: 'Duplicate', icon: 'copy', onSelect: () => void duplicateFactory(factory.id) },
     { id: 'copy', label: 'Copy to project…', icon: 'folder', onSelect: () => setCopying(factory.id) },
-    { id: 'runs', label: 'Clean up runs…', icon: 'history', separated: true, onSelect: () => cleanUp({ factoryId: factory.id }) },
-    { id: 'archive', label: 'Archive', icon: 'archive', onSelect: () => void archiveFactory(factory, true).then(leave) },
-    { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, onSelect: () => void deleteFactory(factory).then(leave) }
+    { id: 'export', label: 'Export to file…', icon: 'download', onSelect: () => void exportFactory(factory.id) },
+    { id: 'runs', label: 'Clean up runs…', icon: 'history', onSelect: () => cleanUp({ factoryId: factory.id }) },
+    { id: 'archive', label: 'Archive', icon: 'archive', separated: true, onSelect: () => void archiveFactory(factory, true).then(leave) },
+    { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteFactory(factory).then(leave) }
   ]
   // Right-clicking one of several selected factories acts on all of them; anywhere else it acts on the one clicked.
   const chosenNow = (): Factory[] => {
@@ -75,7 +70,7 @@ function FactoryRow({ factory, running, current, level }: { factory: Factory; ru
   }
   const bulkItems = (chosen: Factory[]): MenuItem[] => [
     { id: 'archive', label: `Archive ${chosen.length} factories`, icon: 'archive', onSelect: () => void archiveFactories(chosen).then(afterBulk) },
-    { id: 'delete', label: `Delete ${chosen.length} factories…`, icon: 'trash', danger: true, onSelect: () => void deleteFactories(chosen).then((done) => (done.length > 0 ? afterBulk(done) : undefined)) }
+    { id: 'delete', label: `Delete ${chosen.length} factories…`, icon: 'trash', danger: true, separated: true, onSelect: () => void deleteFactories(chosen).then((done) => (done.length > 0 ? afterBulk(done) : undefined)) }
   ]
   const several = picked && chosenNow().length > 1
   return (
@@ -143,7 +138,7 @@ function ProjectRow({ group, runningIds, activeFactoryId, activeProjectId }: { g
         { id: 'runs', label: 'Clean up runs…', icon: 'history', onSelect: () => cleanUp({ projectId: project.id }) },
         {
           id: 'archive',
-          label: 'Archive project',
+          label: 'Archive',
           icon: 'archive',
           separated: true,
           onSelect: () =>
@@ -156,6 +151,7 @@ function ProjectRow({ group, runningIds, activeFactoryId, activeProjectId }: { g
           label: 'Delete…',
           icon: 'trash',
           danger: true,
+          separated: true,
           onSelect: () =>
             void deleteProject(project, group.factories.length).then((gone) => {
               if (gone && ((route.page === 'projects' && route.id === project.id) || (route.page === 'factory' && group.factories.some((f) => f.id === route.id)))) navigate({ page: 'factories' })

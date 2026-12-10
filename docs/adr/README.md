@@ -86,3 +86,5 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0076](0076-provider-time-limit-is-a-limit-on-silence.md) | The provider time limit is a limit on silence, not a total budget | Accepted |
 | [0077](0077-optional-external-skill-scanner.md) | An optional installed skill scanner (Cisco skill-scanner) as a second opinion, run only on request | Accepted |
 | [0078](0078-editing-steps-with-ai.md) | Editing steps with AI: add steps at a place, or rewrite one, without redrafting the flow | Accepted |
+| [0079](0079-order-of-actions.md) | The order of actions: one rule for button rows, title bars and menus | Accepted |
+| [0080](0080-memory-is-for-what-the-project-docs-do-not-say.md) | Memory is for what the project's docs do not say: no run reports, entries grouped by who reads them | Accepted |

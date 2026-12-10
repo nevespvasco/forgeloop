@@ -129,8 +129,10 @@ function RunAppDialog({ project, onClose, onRun }: { project: Project; onClose()
       size="lg"
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button disabled={!draft || (!none && Boolean(first))} loading={saving === 'save'} onClick={() => void save(false)}>{none ? 'Clear' : 'Save'}</Button>
+          {none ? <Button variant="danger" disabled={!draft} loading={saving === 'save'} onClick={() => void save(false)}>Clear</Button> : null}
+          <span className="spacer" />
+          <Button onClick={onClose}>Cancel</Button>
+          {none ? null : <Button disabled={!draft || Boolean(first)} loading={saving === 'save'} onClick={() => void save(false)}>Save</Button>}
           <Button variant="primary" icon="play" disabled={!draft || none || Boolean(first)} loading={saving === 'run'} onClick={() => void save(true)}>Save and run</Button>
         </>
       }
@@ -156,7 +158,7 @@ function AppLogDialog({ project, statuses, onClose }: { project: Project; status
   }
   useEffect(load, [project.id])
   return (
-    <Modal open onClose={onClose} title="What the app printed" description={statuses.map((s) => `${LABEL[s.platform]}: ${s.state}${s.detail ? ` (${s.detail})` : ''}`).join(' · ')} size="lg" footer={<><Button variant="ghost" icon="refresh" onClick={load}>Refresh</Button><Button variant="primary" onClick={onClose}>Close</Button></>}>
+    <Modal open onClose={onClose} title="What the app printed" description={statuses.map((s) => `${LABEL[s.platform]}: ${s.state}${s.detail ? ` (${s.detail})` : ''}`).join(' · ')} size="lg" footer={<><Button variant="ghost" icon="refresh" onClick={load}>Refresh</Button><Button onClick={onClose}>Close</Button></>}>
       {problem ? <p className="field__hint" role="alert">{problem}</p> : <pre className="terminal" tabIndex={0} aria-label="App log">{text === undefined ? 'Loading…' : text.trim() === '' ? 'Nothing printed yet.' : text}</pre>}
     </Modal>
   )

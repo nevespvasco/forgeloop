@@ -96,14 +96,14 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
         <h3 id="ci-heading" className="work-run__heading">Checks</h3>
         <Badge tone={ci.tone}>{ci.label}</Badge>
         {status ? <span className="faint mono" title="Head commit">{shortSha(status.headSha)}</span> : null}
+        {watch ? (
+          <Button size="sm" variant="ghost" loading={busy === 'stop'} onClick={() => void run('stop', async () => { await api.integrations.unwatchPr(pr); setView(undefined) })}>Stop following</Button>
+        ) : null}
         <span className="spacer" />
         {!loaded ? (
           <Skeleton width="7rem" height={26} />
         ) : watch ? (
-          <>
-            <Button size="sm" icon="refresh" loading={busy === 'refresh'} onClick={() => void run('refresh', async () => setView(await api.integrations.refreshWatch(pr)))}>Refresh</Button>
-            <Button size="sm" variant="ghost" loading={busy === 'stop'} onClick={() => void run('stop', async () => { await api.integrations.unwatchPr(pr); setView(undefined) })}>Stop following</Button>
-          </>
+          <Button size="sm" icon="refresh" loading={busy === 'refresh'} onClick={() => void run('refresh', async () => setView(await api.integrations.refreshWatch(pr)))}>Refresh</Button>
         ) : (
           <Button size="sm" icon="eye" disabled={!watchOn} loading={busy === 'follow'} onClick={() => void run('follow', async () => setView(await api.integrations.watchPr(pr)))}>Follow checks</Button>
         )}
@@ -162,7 +162,7 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
               )}
             </Field>
             {status.ci === 'failure' ? (
-              <Button size="sm" icon="zap" disabled={!autoFixOn} loading={busy === 'fix'} onClick={() => void run('fix', async () => {
+              <Button size="sm" variant="primary" icon="zap" disabled={!autoFixOn} loading={busy === 'fix'} onClick={() => void run('fix', async () => {
                 const result = await api.integrations.fixNow(pr)
                 if ('runId' in result) toast.success('Fix run started', 'It stops at its approval step.')
                 else toast.info('No fix started', result.skipped)
