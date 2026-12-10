@@ -15,7 +15,7 @@ function deferred() {
 
 function fakeUpdater(next: () => Promise<FoundUpdate | null>) {
   const progress: ((percent: number) => void)[] = []
-  const updater: HostUpdater & { checks: number; installs: number; emit(percent: number): void } = {
+  const updater: HostUpdater & { checks: number; installs: number; installError?: Error; emit(percent: number): void } = {
     mode: 'in-place',
     checks: 0,
     installs: 0,
@@ -24,8 +24,9 @@ function fakeUpdater(next: () => Promise<FoundUpdate | null>) {
       return next()
     },
     onProgress: (listener) => void progress.push(listener),
-    install() {
+    async install() {
       updater.installs++
+      if (updater.installError) throw updater.installError
     },
     emit: (percent) => progress.forEach((l) => l(percent))
   }
@@ -156,6 +157,21 @@ describe('update service', () => {
     state.active = 0
     await service.install()
     expect(updater.installs).toBe(1)
+  })
+
+  it('says why an install did not start, and keeps the update ready to try again', async () => {
+    const updater = fakeUpdater(async () => ({ version: '0.9.0', downloaded: Promise.resolve() }))
+    const { service } = setup(updater)
+    await service.check()
+    await flush()
+    updater.installError = new Error('Command pkexec exited with code 126\n    at spawnSyncLog (stack)')
+    const failure = service.install()
+    await expect(failure).rejects.toThrow('Could not install the update: Command pkexec exited with code 126')
+    await expect(failure).rejects.not.toThrow('stack')
+    expect(service.status().state).toEqual({ kind: 'ready', version: '0.9.0' })
+    updater.installError = undefined
+    await service.install()
+    expect(updater.installs).toBe(2)
   })
 
   it('checks automatically after the first delay and then on the interval, only while the setting is on', async () => {
