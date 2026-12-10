@@ -311,6 +311,16 @@
 }
 
 /* Board */
+.board__toolbar {
+  width: 100%;
+  max-width: var(--content-width);
+  margin: var(--space-5) auto 0;
+  padding: 0 var(--space-8);
+}
+.board__toolbar + .board,
+.board__toolbar + .work__fill {
+  margin-top: 0;
+}
 .board {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
@@ -399,6 +409,11 @@
   font-size: var(--text-sm);
   font-weight: 600;
 }
+.board-card__project {
+  margin-left: auto;
+  flex-shrink: 1;
+  font-size: var(--text-xs);
+}
 .board-card__task {
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -438,7 +453,8 @@
     display: block;
   }
   .work__fill,
-  .board {
+  .board,
+  .board__toolbar {
     padding-inline: var(--space-5);
   }
   .work-run__fields {
