@@ -31,7 +31,9 @@ needs one: asking the project's release feed whether there is something newer, t
   only when the user presses the button (asking for a password while the app closes would be a surprise).
 * **Never mid-run.** Installing restarts the app, so `updates.install()` is refused while any run is in progress.
 * **Falling back to the download page.** Squirrel refuses to update an unsigned macOS app. When the staged download cannot
-  be installed in place, the state becomes `manual` and the UI links to that version's release page. A development build,
+  be installed in place, the state becomes `manual` and the UI links to that version's release page.
+  On macOS an update counts as downloaded only once Squirrel has checked and staged it (electron-updater reports the zip
+  earlier), so an unsigned app goes to `manual` instead of offering a Restart that cannot install. A development build,
   an unpacked folder (no `APPIMAGE`) or Windows reports `unsupported` and never checks.
 * **Tests never reach the feed.** `FORGELOOP_DISABLE_UPDATES=1` (set by the e2e and benchmark scripts) makes a packaged
   build report `unsupported`.
