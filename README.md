@@ -80,9 +80,10 @@ Get the latest build from [**Releases**](https://github.com/nevespvasco/forgeloo
 | 🍎 macOS | `.dmg` (arm64 or x64) | If unsigned: right-click → **Open** the first time |
 
 **Updates install themselves.** Forgeloop checks for a new release at launch and once a day, downloads it in the
-background and offers **Restart to update** (the AppImage and the macOS app also update the next time you quit; the
+background and offers **Restart to update** (the AppImage and a signed macOS app also update the next time you quit; the
 `.deb` asks for your password). It never restarts in the middle of a run. Turn the check off, or check now, in
-*Settings → About*. An unsigned macOS build cannot replace itself, so it links you to the download instead.
+*Settings → About*. An unsigned macOS build replaces itself when you press the button, as long as it can write the folder
+it is in (keep it in *Applications*, not on the disk image); otherwise it links you to the download.
 
 <details>
 <summary>AppImage says <code>error loading libfuse.so.2</code>?</summary>
