@@ -129,8 +129,8 @@ export function TokenField({ kind, status }: { kind: IntegrationKind; status: In
               }
             }}
           />
+          {status?.hasSecret ? <Button variant="danger" icon="trash" loading={busy === 'remove'} disabled={busy === 'save'} onClick={() => void remove()}>Remove</Button> : null}
           <Button variant="primary" loading={busy === 'save'} disabled={token.trim() === '' || busy === 'remove'} onClick={() => void save()}>Save</Button>
-          {status?.hasSecret ? <Button variant="ghost" icon="trash" loading={busy === 'remove'} disabled={busy === 'save'} onClick={() => void remove()}>Remove</Button> : null}
         </div>
       )}
     </Field>

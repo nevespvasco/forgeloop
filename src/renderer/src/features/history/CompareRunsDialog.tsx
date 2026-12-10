@@ -85,7 +85,7 @@ export function CompareRunsDialog({ ids, onClose }: { ids: readonly [string, str
   const [a, b] = data ?? []
   const pairs = useMemo(() => (a && b ? pairSteps(a.stepRuns, b.stepRuns) : []), [a, b])
   return (
-    <Modal open={ids !== undefined} onClose={onClose} title="Compare runs" size="xl" description={a && b ? `${a.factoryName} and ${b.factoryName}` : undefined}>
+    <Modal open={ids !== undefined} onClose={onClose} title="Compare runs" size="xl" description={a && b ? `${a.factoryName} and ${b.factoryName}` : undefined} footer={<Button onClick={onClose}>Close</Button>}>
       {loading && !data ? <SkeletonBlock rows={6} label="Loading both runs" /> : null}
       {error ? <ErrorState title="Could not load the runs" message={error} onRetry={reload} compact /> : null}
       {data && (!a || !b) ? <ErrorState title="A run is gone" message="One of the runs no longer exists." compact /> : null}

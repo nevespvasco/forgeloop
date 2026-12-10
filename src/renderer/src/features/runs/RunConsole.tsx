@@ -153,6 +153,53 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
             </Button>
           ) : (
             <>
+              <Button
+                icon="download"
+                loading={busy === 'export'}
+                onClick={() =>
+                  void guard(
+                    'export',
+                    async () => {
+                      const path = await api.runs.exportToFile(run.id)
+                      if (path) toast.success('Audit exported', path)
+                    },
+                    'Export failed'
+                  )
+                }
+              >
+                Export audit
+              </Button>
+              <SendToMenu variant="secondary" />
+              <Button
+                icon="refresh"
+                loading={busy === 'rerun'}
+                disabled={busy === 'resume'}
+                onClick={() =>
+                  void guard(
+                    'rerun',
+                    async () => {
+                      const { runId } = await api.runs.rerun(run.id)
+                      openAt(runId)
+                    },
+                    'Could not re-run'
+                  )
+                }
+              >
+                {designChanged ? 'Re-run this version' : 'Re-run'}
+              </Button>
+              {designChanged ? (
+                <Button
+                  variant={canResume(run) ? 'secondary' : 'primary'}
+                  icon="play"
+                  onClick={() => {
+                    // Not a run yet: the task goes back into the Task tab so the edited design can be checked before it is paid for.
+                    useRunDrafts.getState().patch(run.factoryId, { input: run.input })
+                    navigate({ page: 'factory', id: run.factoryId, tab: 'task' })
+                  }}
+                >
+                  Run with current design
+                </Button>
+              ) : null}
               {canResume(run) ? (
                 <Button
                   variant="primary"
@@ -173,53 +220,6 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
                   {run.status === 'cancelled' ? 'Resume' : 'Resume from failed step'}{designChanged ? ' (this version)' : ''}
                 </Button>
               ) : null}
-              <Button
-                icon="refresh"
-                loading={busy === 'rerun'}
-                disabled={busy === 'resume'}
-                onClick={() =>
-                  void guard(
-                    'rerun',
-                    async () => {
-                      const { runId } = await api.runs.rerun(run.id)
-                      openAt(runId)
-                    },
-                    'Could not re-run'
-                  )
-                }
-              >
-                {designChanged ? 'Re-run this version' : 'Re-run'}
-              </Button>
-              {designChanged ? (
-                <Button
-                  variant="primary"
-                  icon="play"
-                  onClick={() => {
-                    // Not a run yet: the task goes back into the Task tab so the edited design can be checked before it is paid for.
-                    useRunDrafts.getState().patch(run.factoryId, { input: run.input })
-                    navigate({ page: 'factory', id: run.factoryId, tab: 'task' })
-                  }}
-                >
-                  Run with current design
-                </Button>
-              ) : null}
-              <SendToMenu variant="secondary" />
-              <Button
-                icon="download"
-                loading={busy === 'export'}
-                onClick={() =>
-                  void guard(
-                    'export',
-                    async () => {
-                      const path = await api.runs.exportToFile(run.id)
-                      if (path) toast.success('Audit exported', path)
-                    },
-                    'Export failed'
-                  )
-                }
-              >
-                Export audit
-              </Button>
             </>
           )}
         </div>
@@ -229,16 +229,24 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
           </p>
         ) : null}
         {!active && designChanged ? (
-          <p className="run__hint">
-            <Icon name="alert" size={13} /> This factory was edited after this run started. Resume and Re-run use the version this run had; <strong>Run with current design</strong> puts the task back in the Task tab for the edited one.
-          </p>
+          <div className="callout callout--warning" role="status">
+            <Icon name="alert" size={16} />
+            <div className="callout__body">
+              <div className="callout__title">This factory was edited after this run started</div>
+              Resume and Re-run use the version this run had; <strong>Run with current design</strong> puts the task back in the Task tab for the edited one.
+            </div>
+          </div>
         ) : null}
         {run.resumedFrom ? (
-          <p className="run__hint">
-            <Icon name="skip" size={13} /> Resumed from{' '}
-            <Link to={origin === 'history' ? { page: 'history', runId: run.resumedFrom } : { page: 'factory', id: run.factoryId, tab: 'task', runId: run.resumedFrom }}>the original run</Link>
-            ; steps that had already finished were reused.
-          </p>
+          <div className="callout callout--info" role="status">
+            <Icon name="skip" size={16} />
+            <div className="callout__body">
+              <div className="callout__title">Resumed run</div>
+              Continues{' '}
+              <Link to={origin === 'history' ? { page: 'history', runId: run.resumedFrom } : { page: 'factory', id: run.factoryId, tab: 'task', runId: run.resumedFrom }}>the original run</Link>
+              ; steps that had already finished were reused.
+            </div>
+          </div>
         ) : null}
         <dl className="run__stats">
           <div><dt>Started</dt><dd>{formatDateTime(run.startedAt)}</dd></div>

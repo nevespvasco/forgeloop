@@ -41,7 +41,7 @@ export function VersionHistoryDialog({ factory, open, onClose, onRestored }: { f
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Version history" description="Earlier saved shapes of this factory. A version is kept when a save changes its steps, models or budget." size="md">
+    <Modal open={open} onClose={onClose} title="Version history" description="Earlier saved shapes of this factory. A version is kept when a save changes its steps, models or budget." size="md" footer={<Button onClick={onClose}>Close</Button>}>
       {/* While loading, the answer from when the dialog was closed (an empty list) is not shown as "no versions". */}
       {loading ? <SkeletonBlock rows={4} label="Loading versions" /> : null}
       {error ? <ErrorState title="Could not load versions" message={error} onRetry={reload} compact /> : null}

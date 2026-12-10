@@ -162,7 +162,8 @@ export function EditStepsDialog({ open, factory, target, onClose, onApply, onRed
   const ready = wish.trim() !== '' && !needsModel && usable.length > 0 && !tooBig && !(mode === 'change' && steps.length === 0)
   const footer = proposal ? (
     <>
-      <Button onClick={onClose}>Discard</Button>
+      <Button variant="danger" onClick={onClose}>Discard</Button>
+      <span className="spacer" />
       <Button icon="refresh" onClick={() => void run()}>Try again</Button>
       <Button variant="primary" disabled={asked?.kind === 'insert' && picked.size === 0} onClick={accept}>
         {asked?.kind === 'change' ? 'Use this step' : `Add ${pluralize(picked.size, 'step')}`}

@@ -167,7 +167,7 @@ export function ModelsSection() {
                 <span className="spacer" />
                 <Button size="sm" aria-label={`Edit level ${level.label}`} onClick={() => setEditingLevel({ level })}>Edit…</Button>
                 {isLocalLevel(level.id) ? (
-                  <Button size="sm" variant="ghost" icon="trash" aria-label={`Delete level ${level.label}`} onClick={() => void removeLevel(level)}>Delete</Button>
+                  <Button size="sm" variant="danger" icon="trash" aria-label={`Delete level ${level.label}`} onClick={() => void removeLevel(level)}>Delete</Button>
                 ) : null}
               </div>
             </li>
@@ -201,8 +201,19 @@ export function ModelsSection() {
                 <GoneProviders rows={unavailableTierRows(settings.builtInPresetModels?.[id], providers.data, levels)} />
                 <div className="row">
                   <Button size="sm" aria-label={`Edit the models of the ${PRESET_LABELS[id]} preset`} onClick={() => setEditingBuiltIn(id)}>Edit models…</Button>
+                  <span className="spacer" />
                   {settings.builtInPresetModels?.[id] ? (
-                    <Button size="sm" variant="ghost" aria-label={`Reset the models of the ${PRESET_LABELS[id]} preset`} onClick={() => saveBuiltInModels(id, undefined)}>Reset</Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      aria-label={`Reset the models of the ${PRESET_LABELS[id]} preset`}
+                      onClick={async () => {
+                        const ok = await confirm({ title: `Reset the ${PRESET_LABELS[id]} preset?`, message: 'Its models go back to the factory’s or app’s provider, with its default model for each level.', confirmLabel: 'Reset', danger: true })
+                        if (ok) saveBuiltInModels(id, undefined)
+                      }}
+                    >
+                      Reset…
+                    </Button>
                   ) : null}
                 </div>
               </div>
@@ -225,7 +236,7 @@ export function ModelsSection() {
                     <Button size="sm" aria-label={`Edit preset ${preset.name}`} onClick={() => setEditing({ mode: 'edit', preset })}>Edit…</Button>
                     <Button size="sm" aria-label={`Use preset ${preset.name} in factories`} disabled={gone.length > 0} title={gone.length > 0 ? 'Choose another provider for its levels first' : undefined} onClick={() => setAssigning(preset)}>Use in factories…</Button>
                     <span className="spacer" />
-                    <Button size="sm" variant="ghost" icon="trash" aria-label={`Delete preset ${preset.name}`} onClick={() => void removePreset(preset)}>Delete</Button>
+                    <Button size="sm" variant="danger" icon="trash" aria-label={`Delete preset ${preset.name}`} onClick={() => void removePreset(preset)}>Delete</Button>
                   </div>
                 </div>
               </li>
