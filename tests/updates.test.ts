@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SettingsSchema, type Settings, type UpdateStatus } from '../src/shared/domain'
-import { createUpdateService, isNewerVersion, RELEASES_URL, type FoundUpdate, type HostUpdater } from '../src/core/updates'
+import { createUpdateService, InPlaceInstallUnavailable, isNewerVersion, RELEASES_URL, type FoundUpdate, type HostUpdater } from '../src/core/updates'
 import { describeUpdate, readyVersion } from '../src/renderer/src/lib/updates'
 
 function deferred() {
@@ -172,6 +172,17 @@ describe('update service', () => {
     updater.installError = undefined
     await service.install()
     expect(updater.installs).toBe(2)
+  })
+
+  it('links to the release page when this copy cannot be updated in place (ADR-0081)', async () => {
+    const updater = fakeUpdater(async () => ({ version: '0.9.0', downloaded: Promise.resolve() }))
+    const { service } = setup(updater)
+    await service.check()
+    await flush()
+    updater.installError = new InPlaceInstallUnavailable('Forgeloop cannot write to /Applications')
+    await expect(service.install()).rejects.toThrow('Download it from the release page')
+    expect(service.status().state).toEqual({ kind: 'manual', version: '0.9.0', reason: 'Forgeloop cannot write to /Applications' })
+    await expect(service.install()).rejects.toThrow('no downloaded update')
   })
 
   it('checks automatically after the first delay and then on the interval, only while the setting is on', async () => {

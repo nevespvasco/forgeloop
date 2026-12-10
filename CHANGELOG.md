@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Updates install on macOS without signing.** An unsigned Mac build now downloads and installs the update itself on
+  *Restart to update*, instead of sending you to the release page
+  ([ADR-0081](docs/adr/0081-unsigned-macos-builds-replace-their-own-bundle.md)). If it cannot write the folder the app is
+  in, or it runs from the disk image, it still links to the release page.
+
 ## [0.13.1] - 2026-12-10
 
 ### Fixed

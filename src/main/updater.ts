@@ -5,6 +5,7 @@ import { app, autoUpdater as nativeUpdater } from 'electron'
 import electronUpdater from 'electron-updater'
 import { searchPath } from '@core/providers/executable'
 import type { FoundUpdate, HostUpdater } from '@core/updates'
+import { bundleOf, installMacUpdate, signedForSquirrel } from './mac-self-install'
 import { waitForStaged } from './update-staging'
 
 /**
@@ -82,6 +83,18 @@ export function createHostUpdater(): HostUpdater {
   // An 'error' event with no listener would crash the main process; checks and installs add their own on top of this one.
   autoUpdater.on('error', (error: unknown) => log('error', error))
 
+  // macOS: Squirrel installs only into a Developer ID-signed app; any other copy replaces its own bundle (ADR-0081).
+  // Decided once, on the first check, because it runs codesign.
+  const bundle = process.platform === 'darwin' ? bundleOf(process.execPath) : undefined
+  let selfInstallDecision: Promise<boolean> | undefined
+  const selfInstall = (): Promise<boolean> => {
+    if (process.platform !== 'darwin') return Promise.resolve(false)
+    selfInstallDecision ??= bundle ? signedForSquirrel(bundle).then((signed) => !signed) : Promise.resolve(false)
+    return selfInstallDecision
+  }
+  /** The zip a self-installing Mac downloaded, and the version the feed gave it. */
+  let staged: { zip: string; version: string } | undefined
+
   let quitting = false
   app.on('before-quit', () => {
     quitting = true
@@ -92,12 +105,56 @@ export function createHostUpdater(): HostUpdater {
     for (const listener of progress) listener(info.percent)
   })
 
+  /**
+   * A Mac that installs the update itself: ready once electron-updater has the zip and has checked its sha512. Squirrel is
+   * not involved, so its errors (an unsigned app has no signature for it to read) are only logged, never a failure here;
+   * a failed download rejects `downloadPromise`.
+   */
+  async function checkForSelfInstall(): Promise<FoundUpdate | null> {
+    let file: string | undefined
+    const seen = (event: { downloadedFile?: unknown }): void => {
+      if (typeof event?.downloadedFile === 'string') file = event.downloadedFile
+    }
+    autoUpdater.on('update-downloaded', seen)
+    const stop = (): void => {
+      autoUpdater.off('update-downloaded', seen)
+    }
+    try {
+      const result = await autoUpdater.checkForUpdates()
+      if (!result?.isUpdateAvailable) {
+        stop()
+        return null
+      }
+      const version = result.updateInfo.version
+      const downloaded = (result.downloadPromise ?? Promise.reject(new Error('the update was not downloaded'))).then(
+        () => {
+          stop()
+          if (!file) throw new Error('the downloaded update could not be found')
+          staged = { zip: file, version }
+        },
+        (error: unknown) => {
+          stop()
+          throw error
+        }
+      )
+      downloaded.catch(() => undefined) // core attaches its own handler
+      return { version, downloaded }
+    } catch (error) {
+      stop()
+      throw error
+    }
+  }
+
   return {
     mode: 'in-place',
     async check(): Promise<FoundUpdate | null> {
-      // Listen before asking, so a fast download or an early failure is not missed. On macOS "downloaded" means Squirrel has
-      // checked and staged it, not just that the zip is on disk (see waitForStaged).
-      const { ready: downloaded, detach } = waitForStaged(autoUpdater, nativeUpdater, process.platform)
+      const self = await selfInstall()
+      // Self-installing: never hand the zip to Squirrel (it would refuse it); the button swaps the bundle instead.
+      if (self) autoUpdater.autoInstallOnAppQuit = false
+      if (self) return checkForSelfInstall()
+      // Listen before asking, so a fast download or an early failure is not missed. Through Squirrel, "downloaded" means
+      // Squirrel has checked and staged it, not just that the zip is on disk (see waitForStaged).
+      const { ready: downloaded, detach } = waitForStaged(autoUpdater, nativeUpdater, process.platform === 'darwin')
       downloaded.catch(() => undefined) // core attaches its own handler only when an update is found
       try {
         const result = await autoUpdater.checkForUpdates()
@@ -125,17 +182,30 @@ export function createHostUpdater(): HostUpdater {
       const failed = (error: unknown): void => {
         failure ??= error
       }
-      autoUpdater.on('error', failed)
-      try {
-        // Silent on Linux/macOS is ignored; restart the app once installed. Errors are emitted synchronously.
-        autoUpdater.quitAndInstall(false, true)
-      } catch (error) {
-        failed(error)
-      } finally {
-        autoUpdater.off('error', failed)
+      if (staged && bundle) {
+        try {
+          // Throws InPlaceInstallUnavailable when pressing again cannot help (core then links to the release page).
+          await installMacUpdate({ bundle, zip: staged.zip, version: staged.version })
+        } catch (error) {
+          log('error', error)
+          throw error
+        }
+        log('info', `Install: replaced ${bundle} with ${staged.version}; relaunching`)
+        app.relaunch()
+        app.quit()
+      } else {
+        autoUpdater.on('error', failed)
+        try {
+          // Silent on Linux/macOS is ignored; restart the app once installed. Errors are emitted synchronously.
+          autoUpdater.quitAndInstall(false, true)
+        } catch (error) {
+          failed(error)
+        } finally {
+          autoUpdater.off('error', failed)
+        }
       }
       if (failure !== undefined) throw failure instanceof Error ? failure : new Error(String(failure))
-      // On success the updater quits on the next tick (macOS: once Squirrel has the app). Nothing quitting means nothing
+      // On success the app quits on the next tick (macOS through Squirrel: once Squirrel has the app). Nothing quitting means nothing
       // was installed, so say so instead of leaving the button looking dead.
       const deadline = Date.now() + QUIT_WATCHDOG_MS
       while (!quitting && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100))

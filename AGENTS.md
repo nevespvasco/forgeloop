@@ -163,6 +163,10 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   ([ADR-0022](docs/adr/0022-following-pull-request-checks-and-proposing-fixes.md)) and the daily update check, only while
   the app is open; never poll for anything else or write
   to GitHub without a previewed, confirmed step.
+* **macOS self-update** ([ADR-0081](docs/adr/0081-unsigned-macos-builds-replace-their-own-bundle.md)): only for a copy without a Developer ID
+  signature, only on the button. The zip is the sha512-checked download, extracted with `/usr/bin/ditto` as an argument vector next to the
+  bundle; one real `.app` with the same bundle id and the announced version, or nothing changes. Never a password prompt, `sudo` or a
+  quarantine change; never delete the only copy of the app. What cannot work throws `InPlaceInstallUnavailable` (core → `manual`).
 * **CI logs are hostile**: they go through `core/integrations/ci-logs.ts` (scrub, cap, fence) and become run input, never a
   command. A fix run only proposes; pushing goes through `gitPush` and is always user-confirmed ([ADR-0021](docs/adr/0021-pushing-a-fix-to-the-pull-request-branch.md)).
 

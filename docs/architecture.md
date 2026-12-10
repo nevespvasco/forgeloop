@@ -635,8 +635,12 @@ electron-updater behind `HostUpdater` ([ADR-0038](adr/0038-the-app-updates-itsel
 always works. A newer version downloads in the background and is verified against the sha512 in the release's
 `latest-*.yml`. The state (`idle` → `checking` → `up-to-date` | `downloading` → `ready` | `manual` | `error`) is pushed to
 the renderer on the `factory:update` channel and shown in Settings → About and, once ready, in the sidebar.
-`updates.install()` quits and installs, and is refused while a run is in progress. The AppImage and the macOS app also
-install a staged update when they quit; a .deb waits for the button because `dpkg` needs the user's password.
+`updates.install()` quits and installs, and is refused while a run is in progress. The AppImage and a signed macOS app also
+install a staged update when they quit; a .deb waits for the button because `dpkg` needs the user's password. A macOS
+copy without a Developer ID signature skips Squirrel: on the button, `main/mac-self-install.ts` extracts the verified zip
+next to the bundle with `ditto`, checks the bundle id and version, swaps the bundles and relaunches
+([ADR-0081](adr/0081-unsigned-macos-builds-replace-their-own-bundle.md)). When it cannot (folder not writable, run from
+the disk image) it throws `InPlaceInstallUnavailable` and the state becomes `manual`.
 Development builds, unpacked folders and `FORGELOOP_DISABLE_UPDATES=1` report `unsupported` and never check.
 
 ### Projects

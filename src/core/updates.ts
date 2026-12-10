@@ -33,6 +33,14 @@ export interface HostUpdater {
   install(): Promise<void>
 }
 
+/**
+ * Thrown by `HostUpdater.install` when this copy cannot be updated in place at all (macOS: a folder it may not write, a
+ * copy run from the disk image). The offer then turns into the download page instead of a button that keeps failing.
+ */
+export class InPlaceInstallUnavailable extends Error {
+  override name = 'InPlaceInstallUnavailable'
+}
+
 export interface UpdateTiming {
   /** Wait this long after start before the first automatic check (keeps it off the first paint). */
   firstCheckDelayMs: number
@@ -205,6 +213,11 @@ export function createUpdateService(deps: UpdateServiceDeps): UpdateService {
       try {
         await deps.updater?.install()
       } catch (error) {
+        if (error instanceof InPlaceInstallUnavailable) {
+          // Trying again would fail the same way: link to the release page instead (ADR-0081).
+          setState({ kind: 'manual', version: state.version, reason: shortReason(error) })
+          throw new AppError(`Could not install the update here: ${shortReason(error)}. Download it from the release page.`, 'invalid')
+        }
         // The staged package is still there: the button stays, so the user can try again or download it by hand.
         throw new AppError(`Could not install the update: ${shortReason(error)}`, 'unknown', { retryable: true })
       }
