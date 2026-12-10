@@ -105,7 +105,7 @@ function ToastItem({
 }
 
 /**
- * The notification stack. The newest shows in full with the older ones piled behind it; hovering or focusing it opens the rest and holds every timer, and F8
+ * The notification stack. The newest shows in full with the older ones piled behind it; focusing it opens the rest and holds every timer (hovering holds the timers only), and F8
  * moves focus into it from anywhere (Escape hands focus back). A thin line under each timed toast shows the time left.
  */
 export function Toasts() {
@@ -116,7 +116,8 @@ export function Toasts() {
   const hidden = useDocumentHidden()
   const region = useRef<HTMLDivElement>(null)
   const returnFocus = useRef<HTMLElement | null>(null)
-  const open = hovered || focused
+  // Hovering only holds the timers; the pile opens with the keyboard (F8 / focus), never by pointing at it.
+  const open = focused
   // Stable while nothing changes: `useLeaving` keys its exit timer on this array's identity.
   const { shown: visible, hidden: folded } = useMemo(() => visibleToasts(toasts, open), [toasts, open])
   const shown = useLeaving(visible, (t) => String(t.id))
@@ -169,7 +170,7 @@ export function Toasts() {
           key={t.id}
           toast={t}
           leaving={leaving}
-          paused={open || hidden}
+          paused={hovered || open || hidden}
           depth={open ? 0 : shown.length - 1 - index}
           onDismiss={() => dismiss(t.id)}
         />
