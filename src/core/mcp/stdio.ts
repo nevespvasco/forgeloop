@@ -40,7 +40,7 @@ export const TOOLS: readonly ToolSpec[] = [
   },
   {
     name: 'memory_save',
-    description: 'Save a short note this factory should remember in later runs. Only saved when the run allows edits.',
+    description: 'Save a short, lasting fact this factory needs in later runs and that the project\'s own docs (README, AGENTS.md, decision records) do not already say. Not a summary or report of this run. Only saved when the run allows edits.',
     inputSchema: { type: 'object', properties: { text: { type: 'string', description: 'The note, a few sentences.' } }, required: ['text'] }
   },
   {

@@ -133,9 +133,10 @@ describe('every field of a proposed step', () => {
     expect(p.steps.map((s) => s.skills)).toEqual([['review'], ['docs'], undefined])
   })
 
-  it('sets remember only when it is literally true', () => {
+  it('never saves a step\'s output to memory, whatever the model wrote (ADR-0080)', () => {
     const p = parseSetupProposal({ steps: steps([{ remember: true }, { remember: 'yes' }, { remember: false }]) }, [])
-    expect(p.steps.map((s) => s.remember)).toEqual([true, false, false])
+    expect(p.steps.map((s) => s.remember)).toEqual([false, false, false])
+    expect(SETUP_SYSTEM).not.toMatch(/"remember"/)
   })
 
   it('points a condition at the id of an earlier step by its ref', () => {
@@ -167,6 +168,6 @@ describe('every field of a proposed step', () => {
   })
 
   it('asks the model for every field and a tier on every step', () => {
-    for (const word of ['"ref"', '"skills"', '"remember"', '"when"', 'Give EVERY step a "tier"']) expect(SETUP_SYSTEM).toContain(word)
+    for (const word of ['"ref"', '"skills"', '"when"', 'Give EVERY step a "tier"']) expect(SETUP_SYSTEM).toContain(word)
   })
 })

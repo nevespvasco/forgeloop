@@ -124,7 +124,7 @@ project uses it, and can still change anything for itself without changing the p
 
 **3. Create a factory:** *New factory*, choose the project, then **Start a new factory**. Give it a name (and, if you like, a
 description; names are unique within a project and can be changed later from the pencil next to the title). You land on the
-**Task** tab with no steps: write the task, then either press **Set up with AI** (a model drafts steps with their tier, skills, memory and conditions, a model strategy and
+**Task** tab with no steps: write the task, then either press **Set up with AI** (a model drafts steps with their tier, skills and conditions, a model strategy and
 skills, and you tick what to keep) or add steps yourself on the **Steps** tab. Or start from a **template** (any of them can be
 edited first, then updated or saved as a copy), a file, pasted JSON or a project folder, and write only the task.
 
@@ -166,7 +166,7 @@ The first time you press **Run** on a factory with no skills chosen, Forgeloop a
 | **Tier** (level) | How hard a step is: most capable, balanced, or fast and cheap, which you can rename, and add levels of your own, in Settings → Models. The planner suggests one of the three built-in levels per step; a preset, or each provider's rows in Settings → Models, turn levels into models. |
 | **Escalation** | A loop can switch its later passes to the most capable tier when the first passes did not settle it. |
 | **Run** | One execution, saved with prompts, outputs, cost and audit log. |
-| **Memory** | Notes shared across steps and runs. |
+| **Memory** | Short notes for what your project's docs don't say, read by steps whose prompt has `{{memory}}`. Global notes reach every factory; the rest only their own factory. |
 | **Work item** | A GitHub issue or PR, or a Notion page, that a run starts from. |
 | **Publish** | Send a step's output back to GitHub or Notion, always previewed first. |
 

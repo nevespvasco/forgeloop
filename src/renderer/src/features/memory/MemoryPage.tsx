@@ -16,9 +16,11 @@ import { formatDateTime, pluralize } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
 import { useBusy } from '@/lib/useBusy'
 import { stepsReadVariable } from '@/lib/steps'
+import { LONG_NOTE_CHARS, charsForFactory, groupMemory, isLongNote, type MemoryFactoryRef, type MemoryGroup } from '@/lib/memoryGroups'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
+import { NoteLength } from './NoteLength'
 import './memory.css'
 
 type Draft = Pick<MemoryEntry, 'scope' | 'title' | 'text' | 'pinned'> & { id?: string; source?: MemoryEntry['source'] }
@@ -61,7 +63,7 @@ function EntryDialog({ draft, scopes, onClose, onSaved }: {
       open={form !== null}
       onClose={onClose}
       title={form?.id ? 'Edit memory' : 'New memory'}
-      description="Entries are injected into prompts through {{memory}}, newest and pinned first, within your budget."
+      description="A short, lasting fact later runs need and your project’s own docs (README, AGENTS.md, decision records) don’t already say. Steps read it through {{memory}}."
       size="lg"
       initialFocus={titleRef}
       footer={
@@ -88,6 +90,7 @@ function EntryDialog({ draft, scopes, onClose, onSaved }: {
           <Field label="Content" error={error}>
             {(id) => <textarea id={id} className="input input--mono" rows={10} value={form.text} onChange={(e) => setForm({ ...form, text: e.target.value })} />}
           </Field>
+          <NoteLength text={form.text} />
           <Switch checked={form.pinned} onChange={(pinned) => setForm({ ...form, pinned })} label="Pinned" description="Pinned entries are injected first and survive budget trimming longest." />
         </div>
       ) : null}
@@ -95,32 +98,110 @@ function EntryDialog({ draft, scopes, onClose, onSaved }: {
   )
 }
 
+const GUIDE_KEEP = ['Preferences that hold everywhere (“answer in Portuguese”, “use pnpm”)', 'Facts about this machine or a repo you don’t want to commit to', 'Things a run learned that no doc says yet']
+const GUIDE_REPO = ['How the project is built, tested and laid out', 'Decisions and their reasons', 'What a run did: that is in History']
+
+function MemoryGuide() {
+  return (
+    <div className="memory-guide" role="note" aria-label="What belongs in memory">
+      <div className="memory-guide__col">
+        <h2 className="memory-guide__title"><Icon name="check" size={13} /> Keep here</h2>
+        <ul>{GUIDE_KEEP.map((t) => <li key={t}>{t}</li>)}</ul>
+      </div>
+      <div className="memory-guide__col memory-guide__col--repo">
+        <h2 className="memory-guide__title"><Icon name="file" size={13} /> Belongs in the project’s docs</h2>
+        <ul>{GUIDE_REPO.map((t) => <li key={t}>{t}</li>)}</ul>
+        <p className="faint">Agents already read README, AGENTS.md and decision records from the project folder, and they stay current when the code changes.</p>
+      </div>
+    </div>
+  )
+}
+
+function GroupHead({ group, all, budget }: { group: MemoryGroup; all: readonly MemoryEntry[]; budget: number }) {
+  const own = group.entries.reduce((sum, e) => sum + e.text.length, 0)
+  if (group.kind === 'global') {
+    return (
+      <header className="memory-group__head">
+        <span className="memory-group__icon" aria-hidden><Icon name="globe" size={16} /></span>
+        <div className="memory-group__label">
+          <h2 className="memory-group__title">Global</h2>
+          <p className="memory-group__reach">Every factory that reads memory gets these, in every project.</p>
+        </div>
+        <span className="memory-group__size faint">{pluralize(own, 'char')}</span>
+      </header>
+    )
+  }
+  if (group.kind === 'orphan') {
+    return (
+      <header className="memory-group__head">
+        <span className="memory-group__icon" aria-hidden><Icon name="alert" size={16} /></span>
+        <div className="memory-group__label">
+          <h2 className="memory-group__title">Factory no longer exists</h2>
+          <p className="memory-group__reach">Nothing reads these. Delete them, or edit one and make it Global.</p>
+        </div>
+        <span className="memory-group__size faint">{pluralize(own, 'char')}</span>
+      </header>
+    )
+  }
+  const perRun = charsForFactory(all, group.factory.id)
+  return (
+    <header className="memory-group__head">
+      <span className="memory-group__icon" aria-hidden><Icon name="flow" size={16} /></span>
+      <div className="memory-group__label">
+        <h2 className="memory-group__title truncate">{group.factory.name}</h2>
+        <p className="memory-group__reach">
+          Only this factory reads these{group.factory.projectName ? <> · project <strong>{group.factory.projectName}</strong></> : null}
+        </p>
+      </div>
+      {group.factory.reads ? (
+        <span className={`memory-group__size${perRun > budget ? ' memory-group__size--over' : ' faint'}`} title="Global notes plus this factory’s own, before the budget cut">
+          {perRun.toLocaleString()} of {budget.toLocaleString()} per run
+        </span>
+      ) : (
+        <Badge tone="warning" icon="alert" title="No step of this factory has {{memory}} in its prompt, so these notes are never sent.">Not read</Badge>
+      )}
+    </header>
+  )
+}
+
 export function MemoryPage() {
   useDocumentTitle('Memory · Forgeloop')
   const factories = useCatalog((s) => s.factories.data)
+  const projects = useCatalog((s) => s.projects.data)
   const settings = useCatalog((s) => s.settings.data)
   const { data, error, loading, reload, setData } = useAsync(() => api.memory.list(), [])
   const [scope, setScope] = useState('all')
   const [query, setQuery] = useState('')
   const [draft, setDraft] = useState<Draft | null>(null)
 
-  const scopes = useMemo(() => [{ id: 'global', label: 'Global' }, ...factories.map((f) => ({ id: f.id, label: f.name }))], [factories])
-  const scopeLabel = (id: string): string => scopes.find((s) => s.id === id)?.label ?? `Unknown factory (${id})`
+  const scopes = useMemo(() => [{ id: 'global', label: 'Global · every factory, every project' }, ...factories.map((f) => ({ id: f.id, label: `${f.name} · only this factory` }))], [factories])
 
   const entries = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return (data ?? [])
       .filter((e) => scope === 'all' || e.scope === scope)
       .filter((e) => !needle || `${e.title} ${e.text}`.toLowerCase().includes(needle))
-      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt - a.createdAt)
   }, [data, scope, query])
 
   const readers = useMemo(() => factories.filter((f) => stepsReadVariable(f.steps, 'memory')), [factories])
+  const refs = useMemo<MemoryFactoryRef[]>(
+    () => factories.map((f) => ({ id: f.id, name: f.name, projectName: projects.find((p) => p.id === f.projectId)?.name, reads: readers.includes(f) })),
+    [factories, projects, readers]
+  )
+  const groups = useMemo(() => groupMemory(entries, refs), [entries, refs])
   const budget = settings?.memoryBudgetChars ?? 0
-  const injected = useMemo(() => {
-    const relevant = (data ?? []).filter((e) => scope === 'all' || e.scope === scope || (scope !== 'global' && e.scope === 'global'))
-    return relevant.reduce((sum, e) => sum + e.text.length, 0)
-  }, [data, scope])
+  // What one run is offered: global alone, global plus the chosen factory's, or, across everything, the heaviest factory.
+  const { injected, heaviest } = useMemo(() => {
+    const all = data ?? []
+    if (scope === 'global') return { injected: charsForFactory(all.filter((e) => e.scope === 'global'), 'global'), heaviest: undefined }
+    if (scope !== 'all') return { injected: charsForFactory(all, scope), heaviest: undefined }
+    let best: { injected: number; heaviest?: string } = { injected: charsForFactory(all, 'global'), heaviest: undefined }
+    for (const f of refs) {
+      const n = charsForFactory(all, f.id)
+      if (n > best.injected) best = { injected: n, heaviest: f.name }
+    }
+    return best
+  }, [data, scope, refs])
   const ratio = budget > 0 ? Math.min(1, injected / budget) : 0
 
   const upsert = (entry: MemoryEntry): void =>
@@ -158,7 +239,7 @@ export function MemoryPage() {
     <div className="page">
       <PageHeader
         title="Memory"
-        subtitle="Notes your factories can read in every run. A step only reads them if its prompt asks for memory."
+        subtitle="Short notes for what your project’s docs don’t already say. A step only reads them when its prompt has {{memory}}."
         actions={<Button variant="primary" icon="plus" onClick={() => setDraft(blank)}>New entry</Button>}
       />
       <div className="page__inner">
@@ -174,18 +255,22 @@ export function MemoryPage() {
                 ? 'None of your factories reads memory yet, so these notes are not used. Add {{memory}} to a step\'s prompt (Steps tab) to use them.'
                 : `Read by ${readers.map((f) => f.name).slice(0, 3).join(', ')}${readers.length > 3 ? ` and ${readers.length - 3} more` : ''}.`}
             </p>
+            <MemoryGuide />
             <div className="toolbar">
               <SearchInput aria-label="Search memory" placeholder="Search memory" value={query} onChange={setQuery} hotkey data-search-input />
               <Select aria-label="Filter by scope" value={scope} onChange={(e) => setScope(e.target.value)}>
-                <option value="all">All scopes</option>
+                <option value="all">Everything</option>
                 {scopes.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
               </Select>
             </div>
 
             <div className="memory-budget" role="group" aria-label="Memory budget">
               <div className="memory-budget__text">
-                <strong>{injected.toLocaleString()}</strong> of {budget.toLocaleString()} characters
-                <span className="faint"> · {scope === 'all' ? 'all entries' : scope === 'global' ? 'global entries' : 'global + this factory'}</span>
+                <strong>{injected.toLocaleString()}</strong> of {budget.toLocaleString()} characters per run
+                <span className="faint">
+                  {' · '}
+                  {scope === 'all' ? (heaviest ? `the most any factory reads (${heaviest}: global + its own)` : 'global notes') : scope === 'global' ? 'global notes, read by every factory' : 'global + this factory’s own'}
+                </span>
               </div>
               <div className={`meter${injected > budget ? ' meter--full' : ''}`} role="meter" aria-label="Memory used" aria-valuemin={0} aria-valuemax={budget} aria-valuenow={injected}>
                 <span style={{ width: `${ratio * 100}%` }} />
@@ -197,40 +282,52 @@ export function MemoryPage() {
               <EmptyState
                 icon="database"
                 title={(data ?? []).length === 0 ? 'No memory yet' : 'No matching entries'}
-                description={(data ?? []).length === 0 ? 'Save a step output from a run, or add a note by hand, and factories will remember it.' : 'Try another search or scope.'}
+                description={(data ?? []).length === 0 ? 'Add a short fact that later runs need and your project’s docs don’t say, or keep one from a run’s output.' : 'Try another search or scope.'}
               >
                 <Button variant="primary" icon="plus" onClick={() => setDraft(blank)}>New entry</Button>
               </EmptyState>
             ) : (
-              <ul className="memory-list" aria-label="Memory entries">
-                {entries.map((entry) => (
-                  <li key={entry.id} className="card memory-entry" aria-busy={entryBusy.busy === entry.id || undefined}>
-                    <div className="memory-entry__head">
-                      <h3 className="memory-entry__title truncate">
-                        <button type="button" className="memory-entry__open" data-nav-item onClick={() => setDraft({ ...entry })}>
-                          {entry.pinned ? <Icon name="pin" size={13} aria-label="Pinned" /> : null}
-                          {entry.title || 'Untitled'}
-                        </button>
-                      </h3>
-                      <Badge tone={entry.scope === 'global' ? 'accent' : 'neutral'}>{scopeLabel(entry.scope)}</Badge>
-                      <span className="spacer" />
-                      <IconButton icon="pin" size="sm" label={entry.pinned ? 'Unpin' : 'Pin'} active={entry.pinned} disabled={entryBusy.busy === entry.id} onClick={() => void entryBusy.run(entry.id, () => togglePin(entry))} />
-                      <IconButton icon="edit" size="sm" label="Edit" onClick={() => setDraft({ ...entry })} />
-                      <IconButton icon="trash" size="sm" label="Delete" disabled={entryBusy.busy === entry.id} onClick={() => void entryBusy.run(entry.id, () => remove(entry))} />
-                    </div>
-                    <p className="memory-entry__text">{entry.text}</p>
-                    <div className="memory-entry__meta faint">
-                      {pluralize(entry.text.length, 'char')} · {formatDateTime(entry.createdAt)}
-                      {entry.source ? (
-                        <>
-                          {' · from '}
-                          <Link to={{ page: 'history', runId: entry.source.runId }}>run</Link>
-                        </>
-                      ) : null}
-                    </div>
-                  </li>
+              <div className="memory-groups">
+                {groups.map((group) => (
+                  <section key={group.id} className={`memory-group memory-group--${group.kind}`} aria-label={group.kind === 'factory' ? `${group.factory.name} memory` : group.kind === 'global' ? 'Global memory' : 'Memory of a deleted factory'}>
+                    <GroupHead group={group} all={data ?? []} budget={budget} />
+                    <ul className="memory-list">
+                      {group.entries.map((entry) => (
+                        <li key={entry.id} className="card memory-entry" aria-busy={entryBusy.busy === entry.id || undefined}>
+                          <div className="memory-entry__head">
+                            <h3 className="memory-entry__title truncate">
+                              <button type="button" className="memory-entry__open" data-nav-item onClick={() => setDraft({ ...entry })}>
+                                {entry.pinned ? <Icon name="pin" size={13} aria-label="Pinned" /> : null}
+                                {entry.title || 'Untitled'}
+                              </button>
+                            </h3>
+                            {isLongNote(entry) ? <Badge tone="warning" icon="alert">Long note</Badge> : null}
+                            <span className="spacer" />
+                            <IconButton icon="pin" size="sm" label={entry.pinned ? 'Unpin' : 'Pin'} active={entry.pinned} disabled={entryBusy.busy === entry.id} onClick={() => void entryBusy.run(entry.id, () => togglePin(entry))} />
+                            <IconButton icon="edit" size="sm" label="Edit" onClick={() => setDraft({ ...entry })} />
+                            <IconButton icon="trash" variant="danger" size="sm" label="Delete" disabled={entryBusy.busy === entry.id} onClick={() => void entryBusy.run(entry.id, () => remove(entry))} />
+                          </div>
+                          <p className="memory-entry__text">{entry.text}</p>
+                          {isLongNote(entry) ? (
+                            <p className="memory-entry__hint">
+                              Over {LONG_NOTE_CHARS} characters, this reads like a run report and takes {budget > 0 ? `${Math.round((entry.text.length / budget) * 100)}% of the budget` : 'up the budget'} every run. Edit it down to the facts, or move it to the project’s docs.
+                            </p>
+                          ) : null}
+                          <div className="memory-entry__meta faint">
+                            {pluralize(entry.text.length, 'char')} · {formatDateTime(entry.createdAt)}
+                            {entry.source ? (
+                              <>
+                                {' · from '}
+                                <Link to={{ page: 'history', runId: entry.source.runId }}>run</Link>
+                              </>
+                            ) : null}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
                 ))}
-              </ul>
+              </div>
             )}
           </>
         )}
