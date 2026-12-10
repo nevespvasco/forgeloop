@@ -142,6 +142,8 @@ It lights up once there is a task, a step and a usable provider, and says what i
 and the schedule are behind the gear next to it.
 Stage cards across the top show each step: done, running or waiting for you. Click a card to see its output.
 
+The first time you press **Run** on a factory with no skills chosen, Forgeloop asks whether to pick some or run without; the answer is remembered.
+
 👉 Next: read the [**Guides**](docs/guides.md) for models per step, commands, budgets, skills, GitHub and more.
 
 ## 📖 Concepts

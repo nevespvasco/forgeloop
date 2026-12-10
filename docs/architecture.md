@@ -483,6 +483,9 @@ stops at `limit` hits; one hit per (run, input or step path), with a ~160 charac
 
 ### Skills
 
+`Factory.skills` unset means skills were never decided: the Run button asks once (choose skills, or run without). Running
+without stores `skills: []`, which means "decided: none" and is never asked about again (`needsSkillsChoice` in `lib/steps.ts`).
+
 [`src/core/skills/`](../src/core/skills) (decision: [ADR-0020](adr/0020-skills-untrusted-instructions.md)).
 `service.ts` discovers skills (project, user when allowed, imported), computes a content hash per skill from the files
 it would inline (`bundle.ts`: text references only, caps on size and count, read through the same path rules as
