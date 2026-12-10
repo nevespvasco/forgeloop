@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-10
+
 ### Changed
 - **Updates install on macOS without signing.** An unsigned Mac build now downloads and installs the update itself on
   *Restart to update*, instead of sending you to the release page
