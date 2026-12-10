@@ -16,9 +16,10 @@ import { errorMessage } from '@/lib/errors'
 import { useAsync } from '@/lib/hooks'
 import { isActiveStatus } from '@/lib/runReducer'
 import { navigate } from '@/lib/router'
+import { needsSkillsChoice } from '@/lib/steps'
 import { isProviderUsable, useCatalog } from '@/state/catalog'
 import { useLiveSummaries, useRuns } from '@/state/runs'
-import { confirm } from '@/state/confirm'
+import { confirm, confirmWithChoice } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 import { useUi } from '@/state/ui'
 import { describeMissingFolder, folderBlocksRun, missingFolderUses } from '@/lib/projectFolder'
@@ -151,6 +152,21 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
     if (blockers.length > 0) {
       toast.error('Choose another provider first', blockers.map((b) => describeBlocker(b, providers, levels)).join(' '))
       return
+    }
+    // Skills are easy to forget: ask once, and keep the answer (`skills: []` means "decided: none").
+    if (needsSkillsChoice(factory)) {
+      const answer = await confirmWithChoice({
+        title: 'Use skills in this run?',
+        message: 'This factory has no skills chosen. Skills teach the model a method, such as a security audit or a review style. Choose some now, or run without. You will not be asked again for this factory.',
+        confirmLabel: 'Run without skills',
+        alternateLabel: 'Choose skills'
+      })
+      if (answer.alternate) {
+        navigate({ page: 'factory', id: factory.id, tab: 'skills' })
+        return
+      }
+      if (!answer.ok) return
+      factoryDraft.update((f) => ({ ...f, skills: [] }))
     }
     const uses = missingFolderUses(factory)
     if (folderBlocksRun(uses)) {

@@ -264,6 +264,19 @@ export function flattenSteps(steps: readonly Step[]): FlatStep[] {
   return out
 }
 
+/** Step kinds that never call a model, so skills mean nothing to them. */
+const NON_MODEL_KINDS: readonly StepKind[] = ['loop', 'parallel', 'for-each', 'command', 'device', 'pull-request']
+
+/**
+ * True when the user has never decided about skills for this factory: it has a model step, `skills` is unset
+ * (`[]` means "decided: none") and no model step picks its own.
+ */
+export function needsSkillsChoice(factory: { skills?: readonly string[] | undefined; steps: readonly Step[] }): boolean {
+  if (factory.skills !== undefined) return false
+  const modelSteps = flattenSteps(factory.steps).map((f) => f.step).filter((s) => !NON_MODEL_KINDS.includes(s.kind))
+  return modelSteps.length > 0 && modelSteps.every((s) => s.skills === undefined)
+}
+
 /** Number of steps that call a model (containers and command steps do not). */
 export function countLeafSteps(steps: readonly Step[]): number {
   return steps.reduce(

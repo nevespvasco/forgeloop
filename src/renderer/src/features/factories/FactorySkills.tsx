@@ -36,6 +36,7 @@ export function FactorySkills({ draft }: { draft: FactoryDraft }) {
           Skills teach the model a method, such as a security audit. Pick defaults here; any step can choose its own.{' '}
           <InfoTip topic="skills" text="The skill text is added to the step's system prompt and counts toward its tokens." />
         </p>
+        {factory.skills === undefined ? <p className="muted">Not chosen yet. You will be asked before the first run.</p> : null}
         <SkillPicker
           label="Default skills for model steps"
           value={factory.skills ?? []}
@@ -43,8 +44,8 @@ export function FactorySkills({ draft }: { draft: FactoryDraft }) {
           allowUserSkills={factory.allowUserSkills === true}
           onChange={(skills) =>
             update((f) => {
-              const { skills: _old, ...rest } = f
-              return skills && skills.length > 0 ? { ...rest, skills } : rest
+              // An empty list is kept: it records "decided: none", so the first run does not ask again.
+              return { ...f, skills: skills ?? [] }
             })
           }
         />

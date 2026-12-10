@@ -186,6 +186,9 @@ try {
   const box = page.locator('textarea').first()
   await box.fill('add a greeting')
   await box.press('Control+Enter')
+  // A factory with no skills chosen asks once before its first run; answering "without" is remembered as `skills: []`.
+  await page.getByRole('heading', { name: 'Use skills in this run?' }).waitFor({ timeout: 5000 })
+  await page.getByRole('button', { name: 'Run without skills' }).click()
   await page.getByText('PR: adds greeting').first().waitFor({ timeout: 15000 })
   await sleep(300)
   await shot('03-run-finished')
