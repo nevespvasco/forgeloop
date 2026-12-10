@@ -1,10 +1,11 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, truncateSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { inspect } from 'node:util'
-import { app } from 'electron'
+import { app, autoUpdater as nativeUpdater } from 'electron'
 import electronUpdater from 'electron-updater'
 import { searchPath } from '@core/providers/executable'
 import type { FoundUpdate, HostUpdater } from '@core/updates'
+import { waitForStaged } from './update-staging'
 
 /**
  * How long "Restart" waits for the app to start quitting before it says the install did not happen. On Linux the install
@@ -46,7 +47,8 @@ function updateLog(): (level: string, message: unknown) => void {
  * The feed and the packages come from the project's GitHub releases (the `publish` block of electron-builder.yml,
  * baked into the package as app-update.yml). Downloads are checked against the sha512 the feed lists before they are
  * staged. The AppImage replaces itself, the .deb is installed with `pkexec`/`sudo dpkg -i` (the system asks for the
- * password), and the macOS app is handed to Squirrel, which refuses an unsigned app: core then offers the download page.
+ * password), and the macOS app is handed to Squirrel, which refuses an unsigned app: the download then fails and core
+ * offers the download page instead of a Restart button that cannot work.
  */
 export function createHostUpdater(): HostUpdater {
   const { autoUpdater } = electronUpdater
@@ -93,24 +95,9 @@ export function createHostUpdater(): HostUpdater {
   return {
     mode: 'in-place',
     async check(): Promise<FoundUpdate | null> {
-      // Listen before asking, so a fast download or an early failure is not missed.
-      let detach = (): void => undefined
-      const downloaded = new Promise<void>((resolve, reject) => {
-        const done = (): void => {
-          detach()
-          resolve()
-        }
-        const failed = (error: Error): void => {
-          detach()
-          reject(error)
-        }
-        detach = () => {
-          autoUpdater.off('update-downloaded', done)
-          autoUpdater.off('error', failed)
-        }
-        autoUpdater.on('update-downloaded', done)
-        autoUpdater.on('error', failed)
-      })
+      // Listen before asking, so a fast download or an early failure is not missed. On macOS "downloaded" means Squirrel has
+      // checked and staged it, not just that the zip is on disk (see waitForStaged).
+      const { ready: downloaded, detach } = waitForStaged(autoUpdater, nativeUpdater, process.platform)
       downloaded.catch(() => undefined) // core attaches its own handler only when an update is found
       try {
         const result = await autoUpdater.checkForUpdates()
