@@ -1097,7 +1097,7 @@ export function createMockApi(): FactoryApi {
         const listing = await api.skills.list({})
         const words = task.toLowerCase()
         const skills = listing.skills.filter((s) => words.includes(s.name.toLowerCase().split(/[-_ ]/)[0] ?? '')).map((s) => s.name).slice(0, 2)
-        // Every field a step can carry, so the dialog shows them all: skills per step, a remembered plan, a condition on an earlier
+        // Every field the planner can propose, so the dialog shows them all: skills per step, questions on the plan, a condition on an earlier
         // step, and one step without a tier (the dialog fills it from the factory's preset).
         const impl = steps.find((s) => s.kind === 'generate')
         const detailed = steps.map((s, i) => {
@@ -1105,7 +1105,7 @@ export function createMockApi(): FactoryApi {
           return {
             ...(i === steps.length - 1 ? untiered : s),
             ...(skills.length > 0 && s.kind !== 'document' && s.kind !== 'loop' ? { skills: [skills[0]!] } : {}),
-            ...(s.kind === 'plan' ? { remember: true, askQuestions: true } : {}),
+            ...(s.kind === 'plan' ? { askQuestions: true } : {}),
             ...(s.kind === 'test' && impl ? { when: { source: impl.id, op: 'not-contains' as const, value: 'no changes' } } : {})
           }
         })

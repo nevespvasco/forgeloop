@@ -45,7 +45,7 @@ function TemplateCard({ template, projectId, onChanged }: { template: FactoryTem
           items={[
             { id: 'edit', label: 'Edit template…', icon: 'edit', onSelect: () => navigate({ page: 'templates', id: template.id }) },
             ...(template.custom ? [{ id: 'details', label: 'Rename or recategorise…', icon: 'edit' as const, onSelect: () => setEditing(true) }] : []),
-            ...(template.replaces ? [{ id: 'restore', label: 'Restore original', icon: 'refresh' as const, separated: true, onSelect: () => void restore() }] : []),
+            ...(template.replaces ? [{ id: 'restore', label: 'Restore original…', icon: 'refresh' as const, danger: true, separated: true, onSelect: () => void restore() }] : []),
             ...(template.custom && !template.replaces ? [{ id: 'delete', label: 'Delete…', icon: 'trash' as const, danger: true, separated: true, onSelect: () => void remove() }] : [])
           ]}
         />
@@ -58,7 +58,7 @@ function TemplateCard({ template, projectId, onChanged }: { template: FactoryTem
           <span>{pluralize(countAllSteps(template.steps), 'step')}</span>
         </span>
         <span className="spacer" />
-        <Button size="sm" loading={busy} disabled={!projectId} data-nav-item onClick={() => void use()} aria-label={`Use template ${template.name}`}>
+        <Button size="sm" variant="primary" loading={busy} disabled={!projectId} data-nav-item onClick={() => void use()} aria-label={`Use template ${template.name}`}>
           Use template
         </Button>
       </div>

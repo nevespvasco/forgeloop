@@ -207,13 +207,19 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
       ) : null}
 
       <div className="approval__actions">
+        {gate === 'after' ? (
+          <Button variant="danger" icon="x" loading={busy === 'reject'} disabled={busy !== undefined && busy !== 'reject'} onClick={() => void stopRun()} title="Stops the run; you can resume it later">
+            Stop run
+          </Button>
+        ) : rejecting ? (
+          <Button variant="danger" icon="x" loading={busy === 'reject'} disabled={busy === 'approve'} onClick={() => void reject()}>Stop run</Button>
+        ) : (
+          <Button variant="danger" icon="x" disabled={busy !== undefined} onClick={() => setRejecting(true)}>Stop run…</Button>
+        )}
         {changed ? <span className="faint">Output edited</span> : null}
         <span className="spacer" />
         {gate === 'after' ? (
           <>
-            <Button variant="danger" icon="x" loading={busy === 'reject'} disabled={busy !== undefined && busy !== 'reject'} onClick={() => void stopRun()} title="Stops the run; you can resume it later">
-              Stop run
-            </Button>
             {canRetry ? (
             <Button
               icon="refresh"
@@ -232,11 +238,9 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
         ) : rejecting ? (
           <>
             <Button variant="ghost" onClick={() => setRejecting(false)} disabled={busy !== undefined}>Back</Button>
-            <Button variant="danger" icon="x" loading={busy === 'reject'} disabled={busy === 'approve'} onClick={() => void reject()}>Stop run</Button>
           </>
         ) : (
           <>
-            <Button variant="danger" icon="x" disabled={busy !== undefined} onClick={() => setRejecting(true)}>Stop run…</Button>
             <Button
               variant="primary"
               className={isCommand ? 'approval__run-command' : undefined}

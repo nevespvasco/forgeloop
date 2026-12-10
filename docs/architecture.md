@@ -92,7 +92,8 @@ IPC details:
 * **Run** — an execution of a frozen copy of a factory against an input. Contains `StepRun`s (rendered prompt,
   output, usage, timings, error). `path` identifies a step run uniquely (`loop#2/review`).
 * **RunEvent** — the append-only audit trail (`run.started`, `step.started`, `approval.requested`, …).
-* **MemoryEntry** — notes scoped to `global` or one factory.
+* **MemoryEntry** — short notes scoped to `global` or one factory, for what the project's docs do not say; the planner never
+  saves a step's output as one ([ADR-0080](adr/0080-memory-is-for-what-the-project-docs-do-not-say.md)).
 * **ProviderConfig** — a backend; secrets are stored elsewhere.
 * **Model strategy** — `Step.tier` / `tierReason`, a loop's `escalateAfter`, the factory's `modelPreset` (Economy, Balanced,
   Quality or a saved preset id) and `modelStrategy` (`single` | `by-kind`, "tiers apply"), the factory's own `tierModels`, and in

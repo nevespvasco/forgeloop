@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Factory, IntegrationsSettings, Run, RunEvent, RunSummary, WorkItem, WorkOrigin } from '@shared/domain'
 import { IntegrationsSettingsSchema } from '@shared/domain'
-import { boardColumns, BOARD_LIMIT, columnOf, overlayLive, reuseSummary, summaryOfLive } from '../src/renderer/src/lib/board'
+import { boardColumns, BOARD_LIMIT, columnOf, liveInProject, overlayLive, reuseSummary, summaryOfLive } from '../src/renderer/src/lib/board'
 import { publishChoices } from '../src/renderer/src/lib/publish'
 import { reduceRunEvent } from '../src/renderer/src/lib/runReducer'
 import { describeEvent, eventTone } from '../src/renderer/src/features/history/auditDetails'
@@ -153,6 +153,17 @@ describe('runs board', () => {
     const merged = overlayLive([run('a', 'running', 5)], live)
     expect(merged.find((r) => r.id === 'a')?.status).toBe('awaiting-approval')
     expect(merged.map((r) => r.id).sort()).toEqual(['a', 'b'])
+  })
+
+  it('keeps only the live runs of the chosen project, found through their factory', () => {
+    const live = {
+      a: { ...run('a', 'running', 1), factoryId: 'f1' },
+      b: { ...run('b', 'running', 2), factoryId: 'f2' },
+      c: { ...run('c', 'running', 3), factoryId: 'gone' }
+    }
+    const projects = new Map([['f1', 'p1'], ['f2', 'p2']])
+    expect(Object.keys(liveInProject(live, 'p1', projects))).toEqual(['a'])
+    expect(Object.keys(liveInProject(live, '', projects)).sort()).toEqual(['a', 'b', 'c'])
   })
 })
 

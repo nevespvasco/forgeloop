@@ -126,8 +126,8 @@ function Body({ skills, title, onClose, onChanged }: { skills: SkillSummary[]; t
       </div>
       <div className="pack-review__actions">
         {problem ? <p className="field__error" role="alert">{problem}</p> : null}
+        <Button variant="ghost" onClick={() => advance(selected, trustedNow)} disabled={busy || remaining === 0}>Skip</Button>
         <Button onClick={onClose}>Close</Button>
-        <Button onClick={() => advance(selected, trustedNow)} disabled={busy || remaining === 0}>Skip</Button>
         <Button icon="shield" loading={busy} disabled={toTrust.length === 0} onClick={() => void trustTicked()}>
           Trust {toTrust.length} selected
         </Button>

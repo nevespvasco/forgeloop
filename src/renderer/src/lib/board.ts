@@ -86,6 +86,19 @@ export function overlayLive(rows: readonly RunSummary[], live: Readonly<Record<s
   return merged
 }
 
+/**
+ * The live runs that belong to one project. A summary does not carry its project, so it is found through the
+ * run's factory (every factory belongs to exactly one project). With no project chosen, every live run is kept.
+ */
+export function liveInProject(
+  live: Readonly<Record<string, RunSummary>>,
+  projectId: string,
+  projectOfFactory: ReadonlyMap<string, string | undefined>
+): Record<string, RunSummary> {
+  if (!projectId) return { ...live }
+  return Object.fromEntries(Object.entries(live).filter(([, run]) => projectOfFactory.get(run.factoryId) === projectId))
+}
+
 export function boardColumns(rows: readonly RunSummary[], limit = BOARD_LIMIT): BoardColumn[] {
   const sorted = [...rows].sort((a, b) => b.startedAt - a.startedAt)
   return COLUMNS.map((column) => {

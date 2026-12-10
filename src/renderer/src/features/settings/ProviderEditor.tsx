@@ -120,7 +120,7 @@ function PricingTable({ rows, onChange, errors, models }: { rows: PriceRow[]; on
                     {e?.output ? <p className="field__error" role="alert">{e.output}</p> : null}
                   </td>
                   <td>
-                    <IconButton icon="trash" label={`Remove price row ${index + 1}`} size="sm" onClick={() => onChange(rows.filter((_, i) => i !== index))} />
+                    <IconButton icon="trash" variant="danger" label={`Remove price row ${index + 1}`} size="sm" onClick={() => onChange(rows.filter((_, i) => i !== index))} />
                   </td>
                 </tr>
               )
@@ -246,12 +246,12 @@ function SecretSection({ provider, requiresKey, onRequiresKeyChange }: { provide
             }}
           />
         </div>
-        <Button variant="primary" icon="lock" loading={busy} disabled={secret.trim() === '' || unavailable} onClick={() => void saveKey()}>
-          Save and test key
-        </Button>
         {provider.hasSecret ? (
           <Button variant="danger" disabled={busy} onClick={() => void removeKey()}>Remove</Button>
         ) : null}
+        <Button variant="primary" icon="lock" loading={busy} disabled={secret.trim() === '' || unavailable} onClick={() => void saveKey()}>
+          Save and test key
+        </Button>
       </div>
       {check ? (
         <div className={`callout ${check.ok ? 'callout--success' : 'callout--error'}`} role={check.ok ? 'status' : 'alert'}>

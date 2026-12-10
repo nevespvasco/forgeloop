@@ -5,6 +5,8 @@ import { askFactoryIdentity } from '@/state/identity'
 import { confirmWithChoice } from '@/state/confirm'
 import { useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
+import { navigate } from '@/lib/router'
+import { useTree, type HistoryScope } from '@/state/tree'
 
 export async function togglePin(factory: Factory): Promise<void> {
   const catalog = useCatalog.getState()
@@ -215,4 +217,10 @@ export async function deleteFactories(factories: readonly Factory[]): Promise<st
   if (done.length > 0) toast.success(`${done.length} ${done.length === 1 ? 'factory' : 'factories'} deleted`, choice.checkbox ? (checked ? 'Their runs were deleted too' : 'Their runs are kept in History, archived') : undefined)
   if (failed.length > 0) toast.error('Could not delete some factories', `${failed.join(', ')}. One may have a run in progress.`)
   return done
+}
+
+/** History, opened already narrowed to a project or factory with selection on, to delete or archive runs. */
+export function cleanUpRuns(scope: HistoryScope): void {
+  useTree.getState().setHistoryScope({ ...scope, select: true })
+  navigate({ page: 'history' })
 }

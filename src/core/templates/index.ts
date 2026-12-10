@@ -72,7 +72,7 @@ export const TEMPLATES: FactoryTemplate[] = [
         ]
       }),
       step({
-        id: 'summary', title: 'PR summary', kind: 'document', remember: true,
+        id: 'summary', title: 'PR summary', kind: 'document',
         prompt: `Write a concise pull request description (what, why, how to test, risks) for this work.\n\nTask:\n{{input}}\n\nImplementation:\n{{steps.implement.output}}\n\nLatest refinement (empty when the review approved the implementation as it was):\n{{steps.refine.output}}`
       })
     ]
@@ -124,7 +124,7 @@ export const TEMPLATES: FactoryTemplate[] = [
         prompt: `Turn the hypotheses into a short diagnostic plan: exact commands, logs or breakpoints, in the order that rules out the most causes first.\n\nHypotheses:\n{{previous}}`
       }),
       step({
-        id: 'fix', title: 'Propose fix', kind: 'generate', system: ENGINEER, remember: true,
+        id: 'fix', title: 'Propose fix', kind: 'generate', system: ENGINEER,
         prompt: `Assuming the most likely hypothesis holds, propose the smallest correct fix and a regression test that fails before and passes after. State what to verify first if the diagnosis turns out wrong.\n\nSymptom:\n{{input}}\n\nHypotheses:\n{{steps.hypotheses.output}}\n\nCode:\n{{files}}\n\n${FILE_RULE}`
       })
     ]

@@ -112,8 +112,8 @@ function RunDetail({ runId, step, archived, onDeleted, onArchived }: { runId: st
           tabs={[{ id: 'run', label: 'Run' }, { id: 'audit', label: 'Audit trail' }]}
         />
         <span className="spacer" />
-        <Button variant="ghost" icon="archive" disabled={active || detailBusy.busy === 'delete'} loading={detailBusy.busy === 'archive'} onClick={() => void detailBusy.run('archive', archive)}>{archived ? 'Restore' : 'Archive'}</Button>
-        <Button variant="ghost" icon="trash" disabled={detailBusy.busy === 'archive'} loading={detailBusy.busy === 'delete'} onClick={() => void detailBusy.run('delete', remove)}>Delete</Button>
+        <Button variant="ghost" icon={archived ? 'refresh' : 'archive'} disabled={active || detailBusy.busy === 'delete'} loading={detailBusy.busy === 'archive'} onClick={() => void detailBusy.run('archive', archive)}>{archived ? 'Restore' : 'Archive'}</Button>
+        <Button variant="danger" icon="trash" disabled={detailBusy.busy === 'archive'} loading={detailBusy.busy === 'delete'} onClick={() => void detailBusy.run('delete', remove)}>Delete…</Button>
       </div>
       <div className="history__detail-body" {...tabPanelProps('history', tab)}>
         {tab === 'run' ? <RunConsole key={runId} runId={runId} origin="history" focusPath={step} /> : <AuditTrail runId={runId} refreshKey={status} />}
@@ -290,17 +290,17 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
           {selecting && !search.active ? (
             <div className="history__selection" role="region" aria-label="Selected runs">
               <span role="status" aria-live="polite">{chosen.length === 0 ? 'Choose runs' : `${chosen.length} selected`}</span>
+              <Button size="sm" variant="danger" icon="trash" disabled={chosen.length === 0 || bulk.busy === 'archive'} loading={bulk.busy === 'delete'} onClick={() => void bulk.run('delete', deleteChosen)}>Delete…</Button>
+              <span className="spacer" />
               <Button size="sm" variant="ghost" onClick={() => setSelected(new Set(chosen.length === ids.length ? [] : ids))} disabled={ids.length === 0}>
                 {chosen.length === ids.length && ids.length > 0 ? 'Clear selection' : `Select all shown (${ids.length})`}
               </Button>
-              <span className="spacer" />
-              <Button size="sm" icon="layers" disabled={chosen.length !== 2} title={chosen.length === 2 ? 'Compare the two selected runs' : 'Select exactly two runs to compare'} onClick={() => chosen[0] && chosen[1] && setComparing([chosen[0], chosen[1]])}>Compare</Button>
               {archived === 'only' ? (
                 <Button size="sm" icon="refresh" disabled={chosen.length === 0 || bulk.busy === 'delete'} loading={bulk.busy === 'archive'} onClick={() => void bulk.run('archive', () => archiveChosen(true))}>Restore</Button>
               ) : (
                 <Button size="sm" icon="archive" disabled={chosen.length === 0 || bulk.busy === 'delete'} loading={bulk.busy === 'archive'} onClick={() => void bulk.run('archive', () => archiveChosen(false))}>Archive</Button>
               )}
-              <Button size="sm" variant="danger" icon="trash" disabled={chosen.length === 0 || bulk.busy === 'archive'} loading={bulk.busy === 'delete'} onClick={() => void bulk.run('delete', deleteChosen)}>Delete…</Button>
+              <Button size="sm" icon="layers" disabled={chosen.length !== 2} title={chosen.length === 2 ? 'Compare the two selected runs' : 'Select exactly two runs to compare'} onClick={() => chosen[0] && chosen[1] && setComparing([chosen[0], chosen[1]])}>Compare</Button>
             </div>
           ) : null}
 
