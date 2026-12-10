@@ -113,10 +113,10 @@ function Body({ skill, query, onClose, onChanged }: { skill: SkillRef; query: Sk
       <DeepScanPanel skill={skill} query={query} />
       {problem ? <p className="field__error" role="alert">{problem}</p> : null}
       <div className="skill-review__actions">
+        {data.trusted ? <Button variant="danger" icon="lock" loading={busy} onClick={() => void change(false)}>Withdraw trust</Button> : null}
+        <span className="spacer" />
         <Button onClick={onClose}>Close</Button>
-        {data.trusted ? (
-          <Button variant="danger" icon="lock" loading={busy} onClick={() => void change(false)}>Withdraw trust</Button>
-        ) : (
+        {data.trusted ? null : (
           <Button variant="primary" icon="shield" loading={busy} onClick={() => void change(true)}>Trust this content</Button>
         )}
       </div>

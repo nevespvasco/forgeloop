@@ -784,10 +784,10 @@ try {
   const proposed = await api('planner.proposeSetup', { task: 'Add retry with backoff', providerId: 'ollama' })
   if (proposed.name !== 'E2E setup' || proposed.modelStrategy !== 'single' || proposed.steps.length !== 3 || proposed.steps[0].tier !== 'strong' || proposed.skills.length !== 0)
     throw new Error(`proposeSetup: ${JSON.stringify(proposed)}`)
-  // Every field of a step comes through the planner: a remembered plan, a condition on the id of an EARLIER step, and nothing
-  // the model made up (a skill that is not installed, a condition on a step that does not exist).
+  // Every field of a step comes through the planner: questions on the plan, a condition on the id of an EARLIER step, and nothing
+  // the model made up (a skill that is not installed, a condition on a step that does not exist, `remember`: ADR-0080).
   const [pPlan, pBuild, pCheck] = proposed.steps
-  if (!pPlan.remember || pPlan.skills || pBuild.when?.source !== pPlan.id || pBuild.when.op !== 'not-contains' || pCheck.when || pCheck.tier)
+  if (pPlan.remember || !pPlan.askQuestions || pPlan.skills || pBuild.when?.source !== pPlan.id || pBuild.when.op !== 'not-contains' || pCheck.when || pCheck.tier)
     throw new Error(`proposeSetup step fields: ${JSON.stringify(proposed.steps)}`)
   let emptyTask = false
   await api('planner.proposeSetup', { task: '   ' }).catch(() => (emptyTask = true))

@@ -39,9 +39,9 @@ function SkillLine({ skill, onReview, onTrust, onRemove }: { skill: SkillSummary
       <span className="skill-row__badges">
         <Badge tone={skill.trusted ? 'success' : 'warning'} icon={skill.trusted ? 'checkCircle' : 'alert'}>{skill.trusted ? 'Trusted' : 'Needs review'}</Badge>
         {skill.trusted ? null : <ScanBadge scan={skill.scan} />}
-        {!skill.trusted && onTrust ? <Button size="sm" variant="primary" icon="shield" aria-label={`Trust skill ${skill.name}`} onClick={onTrust}>Trust</Button> : null}
+        {onRemove ? <Button size="sm" variant="danger" icon="trash" aria-label={`Remove imported skill ${skill.name}`} onClick={onRemove}>Remove</Button> : null}
         <Button size="sm" variant="ghost" icon="eye" aria-label={`Review skill ${skill.name}`} onClick={onReview}>Review</Button>
-        {onRemove ? <Button size="sm" variant="ghost" icon="trash" aria-label={`Remove imported skill ${skill.name}`} onClick={onRemove}>Remove</Button> : null}
+        {!skill.trusted && onTrust ? <Button size="sm" icon="shield" aria-label={`Trust skill ${skill.name}`} onClick={onTrust}>Trust</Button> : null}
       </span>
     </li>
   )
@@ -166,7 +166,7 @@ function ImportPanel({ onSaved }: { onSaved(): void }) {
                     {row?.status === 'failed' ? <Badge tone="warning" icon="alert" title={row.error}>Failed</Badge> : null}
                     <Button size="sm" icon="eye" aria-label={`Preview skill ${name}`} loading={busy === c.url} disabled={working || row?.status === 'saving'} onClick={() => void preview(c)}>Preview</Button>
                     {row?.status === 'saved' ? null : (
-                      <Button size="sm" variant="primary" icon="download" aria-label={`Save skill ${name}`} loading={row?.status === 'saving'} disabled={working} onClick={() => void job.saveOne(c)}>
+                      <Button size="sm" icon="download" aria-label={`Save skill ${name}`} loading={row?.status === 'saving'} disabled={working} onClick={() => void job.saveOne(c)}>
                         {row?.status === 'failed' ? 'Retry' : 'Save'}
                       </Button>
                     )}

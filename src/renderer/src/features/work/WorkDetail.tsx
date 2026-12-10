@@ -62,7 +62,7 @@ function RunOnItem({ detail }: { detail: WorkItemDetail }) {
       <section className="card work-run" aria-labelledby="work-run-heading">
         <h3 id="work-run-heading" className="work-run__heading">Run a factory on this</h3>
         <p className="muted">You have no factories yet. The “Review a pull request” and “Work on an issue” templates are made for this.</p>
-        <Button icon="grid" onClick={() => navigate({ page: 'templates' })}>Browse templates</Button>
+        <Button variant="primary" icon="grid" onClick={() => navigate({ page: 'templates' })}>Browse templates</Button>
       </section>
     )
   }

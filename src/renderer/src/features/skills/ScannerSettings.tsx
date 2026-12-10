@@ -51,6 +51,13 @@ export function ScannerSettings({ settings }: { settings: SkillScannerSettings }
     }
   }
   const removeToken = async (): Promise<void> => {
+    const ok = await confirm({
+      title: 'Remove the scanner key?',
+      message: 'Deep scan stops using the cloud until you add a key again. The key itself stays valid with the scanner’s provider.',
+      confirmLabel: 'Remove key',
+      danger: true
+    })
+    if (!ok) return
     setBusy('remove')
     try {
       await api.skills.clearScannerToken()
@@ -108,8 +115,8 @@ export function ScannerSettings({ settings }: { settings: SkillScannerSettings }
                       }
                     }}
                   />
+                  {status.data?.hasToken ? <Button variant="danger" icon="trash" loading={busy === 'remove'} disabled={busy === 'save'} onClick={() => void removeToken()}>Remove</Button> : null}
                   <Button variant="primary" loading={busy === 'save'} disabled={token.trim() === '' || busy === 'remove'} onClick={() => void saveToken()}>Save</Button>
-                  {status.data?.hasToken ? <Button variant="ghost" icon="trash" loading={busy === 'remove'} disabled={busy === 'save'} onClick={() => void removeToken()}>Remove</Button> : null}
                 </div>
               )}
             </Field>

@@ -67,7 +67,7 @@ export function PullDialog({ projectPath, onClose, onPulled }: Props) {
       size="sm"
       footer={
         <>
-          <Button variant="ghost" onClick={onClose} disabled={busy !== undefined}>Cancel</Button>
+          <Button onClick={onClose} disabled={busy !== undefined}>Cancel</Button>
           <Button variant="primary" icon="download" loading={busy === 'pull'} disabled={!canPull || busy === 'fetch'} onClick={() => void pull()}>
             {selected && data?.current ? `Pull into ${data.current}` : 'Pull'}
           </Button>

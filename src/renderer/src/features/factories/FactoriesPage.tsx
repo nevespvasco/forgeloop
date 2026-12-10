@@ -18,7 +18,7 @@ import { countAllSteps } from '@/lib/steps'
 import { isProviderUsable, providerLabel, useCatalog } from '@/state/catalog'
 import { hasProviderFailure, useDoctor } from '@/state/doctor'
 import { useLiveSummaries, useRuns } from '@/state/runs'
-import { deleteFactory, duplicateFactory, exportFactory, togglePin } from './factoryActions'
+import { archiveFactory, cleanUpRuns, deleteFactory, duplicateFactory, exportFactory, renameFactory, togglePin } from './factoryActions'
 import { useSaveAsTemplate } from '@/features/templates/useSaveAsTemplate'
 import { useNewFactoryActions } from './newFactory'
 import { useUi } from '@/state/ui'
@@ -110,10 +110,13 @@ function FactoryCard({ factory, lastRun, runsKnown, schedule }: { factory: Facto
             label={`Actions for ${factory.name}`}
             items={[
               { id: 'design', label: 'Edit steps', icon: 'edit', onSelect: () => navigate({ page: 'factory', id: factory.id, tab: 'steps' }) },
+              { id: 'rename', label: 'Rename…', icon: 'edit', onSelect: () => void renameFactory(factory) },
               { id: 'duplicate', label: 'Duplicate', icon: 'copy', onSelect: () => void duplicateFactory(factory.id) },
               { id: 'copy', label: 'Copy to project…', icon: 'folder', onSelect: () => useTree.getState().setCopying(factory.id) },
               { id: 'template', label: 'Save as template…', icon: 'grid', onSelect: () => saveTemplate.start(factory) },
               { id: 'export', label: 'Export to file…', icon: 'download', onSelect: () => void exportFactory(factory.id) },
+              { id: 'runs', label: 'Clean up runs…', icon: 'history', onSelect: () => cleanUpRuns({ factoryId: factory.id }) },
+              { id: 'archive', label: 'Archive', icon: 'archive', separated: true, onSelect: () => void archiveFactory(factory, true) },
               { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteFactory(factory) }
             ]}
           />

@@ -6,6 +6,7 @@ import { ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { PatternList } from '@/features/factories/PatternList'
+import { confirm } from '@/state/confirm'
 import { useCatalog } from '@/state/catalog'
 import { saveSettings } from '@/state/theme'
 
@@ -48,7 +49,16 @@ export function ContextSection() {
           Binary files (images, archives, fonts, media, compiled code) are always skipped.
         </p>
         <div className="row">
-          <Button variant="ghost" disabled={!customised} onClick={() => void saveSettings({ contextIgnore: undefined })}>Reset to built-in defaults</Button>
+          <Button
+            variant="danger"
+            disabled={!customised}
+            onClick={async () => {
+              const ok = await confirm({ title: 'Reset the ignore list?', message: 'Your own entries are removed and the built-in list is used again.', confirmLabel: 'Reset', danger: true })
+              if (ok) void saveSettings({ contextIgnore: undefined })
+            }}
+          >
+            Reset to built-in defaults…
+          </Button>
           {customised ? null : <span className="faint">Using the built-in list, which picks up additions in new versions.</span>}
         </div>
       </section>

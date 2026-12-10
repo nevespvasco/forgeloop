@@ -4,6 +4,7 @@ import type { ModelTier } from '@shared/domain-helpers'
 import { tierFit } from '@shared/model-strategy'
 import { Button } from '@/components/Button'
 import { Combobox } from '@/components/Combobox'
+import { confirm } from '@/state/confirm'
 import { useLevels } from '@/lib/useLevels'
 import { useModelOptions } from '@/lib/useModelOptions'
 import './models.css'
@@ -64,7 +65,18 @@ export function ProviderTierTableEditor({ provider, value, onChange }: Props) {
       </ul>
       <div className="kind-models__actions">
         <Button size="sm" icon="sparkles" disabled={!anySuggestion} onClick={useSuggested}>Use suggested</Button>
-        <Button size="sm" variant="ghost" disabled={!value} onClick={() => onChange(undefined)}>Clear</Button>
+        <span className="spacer" />
+        <Button
+          size="sm"
+          variant="danger"
+          disabled={!value}
+          onClick={async () => {
+            const ok = await confirm({ title: 'Clear these models?', message: 'This provider goes back to its default model for each level.', confirmLabel: 'Clear', danger: true })
+            if (ok) onChange(undefined)
+          }}
+        >
+          Clear…
+        </Button>
       </div>
     </div>
   )

@@ -534,15 +534,20 @@
   align-items: center;
   gap: 0.25rem;
   height: 1.125rem;
-  padding: 0 0.375rem;
+  padding: 0 0.4375rem 0 0.375rem;
   font-size: var(--text-2xs);
   font-weight: 500;
+  line-height: 1;
   letter-spacing: 0;
   white-space: nowrap;
   color: var(--text-muted);
   background: var(--bg-active);
   border: 0;
   border-radius: var(--radius-sm);
+}
+/* Icon and label share one centre line: no baseline drift, and the icon never shrinks. */
+.badge > svg {
+  flex: none;
 }
 /* Status reads as icon + coloured text, without a filled lozenge: quieter in dense lists. */
 .badge.badge--pill {

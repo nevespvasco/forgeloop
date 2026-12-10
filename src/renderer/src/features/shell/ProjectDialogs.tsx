@@ -121,16 +121,16 @@ export function ArchivedDialog() {
             item.kind === 'project' ? (
               <div className="archived-list__row">
                 <span className="archived-list__name truncate">{item.name} <Badge>Project</Badge></span>
-                <Button size="sm" loading={rows.busy === `restore:${item.id}`} disabled={rows.busy !== undefined && rows.busy !== `restore:${item.id}`} onClick={() => void rows.run(`restore:${item.id}`, () => archiveProject(item.project, false))}>Restore</Button>
                 <Button size="sm" variant="danger" loading={rows.busy === `delete:${item.id}`} disabled={rows.busy !== undefined && rows.busy !== `delete:${item.id}`} onClick={() => void rows.run(`delete:${item.id}`, () => deleteProject(item.project, factories.filter((f) => f.projectId === item.id).length))}>Delete…</Button>
+                <Button size="sm" loading={rows.busy === `restore:${item.id}`} disabled={rows.busy !== undefined && rows.busy !== `restore:${item.id}`} onClick={() => void rows.run(`restore:${item.id}`, () => archiveProject(item.project, false))}>Restore</Button>
               </div>
             ) : (
               <div className="archived-list__row">
                 <span className="archived-list__name truncate">
                   {item.name} {item.parent ? <span className="faint">in {item.parent}</span> : null}
                 </span>
-                <Button size="sm" loading={rows.busy === `restore:${item.id}`} disabled={rows.busy !== undefined && rows.busy !== `restore:${item.id}`} onClick={() => void rows.run(`restore:${item.id}`, () => archiveFactory(item.factory, false))}>Restore</Button>
                 <Button size="sm" variant="danger" loading={rows.busy === `delete:${item.id}`} disabled={rows.busy !== undefined && rows.busy !== `delete:${item.id}`} onClick={() => void rows.run(`delete:${item.id}`, () => deleteFactory(item.factory).then((gone) => away(gone, item.id)))}>Delete…</Button>
+                <Button size="sm" loading={rows.busy === `restore:${item.id}`} disabled={rows.busy !== undefined && rows.busy !== `restore:${item.id}`} onClick={() => void rows.run(`restore:${item.id}`, () => archiveFactory(item.factory, false))}>Restore</Button>
               </div>
             )
           }

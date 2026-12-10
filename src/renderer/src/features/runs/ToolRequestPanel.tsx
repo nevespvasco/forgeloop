@@ -85,7 +85,7 @@ export function ToolRequestPanel({ runId, step, projectPath }: Props) {
 
       <div className="approval__actions">
         <span className="spacer" />
-        <Button variant="danger" icon="x" loading={busy === 'deny'} disabled={busy !== undefined && busy !== 'deny'} onClick={() => void send('deny')}>
+        <Button variant="secondary" icon="x" loading={busy === 'deny'} disabled={busy !== undefined && busy !== 'deny'} onClick={() => void send('deny')}>
           {isQuestion ? 'Decline' : 'Deny'}
         </Button>
         {ask?.canAlways ? (

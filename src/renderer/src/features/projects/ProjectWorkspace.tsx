@@ -24,7 +24,8 @@ import { useBusy } from '@/lib/useBusy'
 import { navigate, type ProjectTab } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
-import { deleteProject, newFactoryFromTemplateInProject, newFactoryInProject } from './projectActions'
+import { cleanUpRuns } from '@/features/factories/factoryActions'
+import { archiveProject, deleteProject, newFactoryFromTemplateInProject, newFactoryInProject } from './projectActions'
 import { RunAppButton } from './RunAppButton'
 import '@/features/factories/factories.css'
 import './projects.css'
@@ -158,7 +159,11 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
             size="sm"
             align="end"
             label="Project actions"
-            items={[{ id: 'delete', label: 'Delete…', icon: 'trash', danger: true, onSelect: () => void deleteProject(project, using.length).then((gone) => gone && navigate({ page: 'projects' })) }]}
+            items={[
+              { id: 'runs', label: 'Clean up runs…', icon: 'history', onSelect: () => cleanUpRuns({ projectId: project.id }) },
+              { id: 'archive', label: 'Archive', icon: 'archive', separated: true, onSelect: () => void archiveProject(project, true).then((done) => done && navigate({ page: 'projects' })) },
+              { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteProject(project, using.length).then((gone) => gone && navigate({ page: 'projects' })) }
+            ]}
           />
         </div>
         <Tabs label="Project sections" idPrefix="project" tabs={TABS} value={tab} onChange={go} />

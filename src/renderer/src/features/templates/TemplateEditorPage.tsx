@@ -109,7 +109,7 @@ function Editor({ template, all }: { template: FactoryTemplate; all: readonly Fa
         }
         actions={
           <>
-            <Button onClick={() => void back()}>{changed ? 'Discard' : 'Close'}</Button>
+            <Button variant={changed ? 'danger' : 'secondary'} onClick={() => void back()}>{changed ? 'Discard' : 'Close'}</Button>
             <Button icon="copy" onClick={() => setCopying(true)}>Save as new template…</Button>
             <Button variant="primary" loading={busy} disabled={!changed} onClick={() => void update_()}>
               {shipped ? 'Save as my version' : 'Update template'}

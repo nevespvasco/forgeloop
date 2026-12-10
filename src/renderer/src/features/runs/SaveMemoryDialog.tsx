@@ -6,6 +6,7 @@ import { Field, Select } from '@/components/Fields'
 import { Modal } from '@/components/Modal'
 import { errorMessage } from '@/lib/errors'
 import { toast } from '@/state/toasts'
+import { NoteLength } from '@/features/memory/NoteLength'
 
 interface Props {
   run: Run
@@ -49,7 +50,7 @@ export function SaveMemoryDialog({ run, step, onClose }: Props) {
       open={step !== null}
       onClose={onClose}
       title="Save to memory"
-      description="Memory is read only by steps whose prompt asks for it (with {{memory}}), and only within the memory budget."
+      description="Keep only the facts a later run needs and your project’s docs don’t already say: what this run did stays in History. Steps read memory through {{memory}}."
       initialFocus={titleRef}
       footer={
         <>
@@ -76,14 +77,15 @@ export function SaveMemoryDialog({ run, step, onClose }: Props) {
         <Field label="Scope">
           {(id) => (
             <Select id={id} value={scope} onChange={(e) => setScope(e.target.value)}>
-              <option value={run.factoryId}>This factory ({run.factoryName})</option>
-              <option value="global">Global (all factories)</option>
+              <option value={run.factoryId}>{run.factoryName} · only this factory</option>
+              <option value="global">Global · every factory, every project</option>
             </Select>
           )}
         </Field>
         <Field label="Content" error={error}>
           {(id) => <textarea id={id} className="input input--mono" rows={8} value={text} onChange={(e) => setText(e.target.value)} />}
         </Field>
+        <NoteLength text={text} />
       </div>
     </Modal>
   )

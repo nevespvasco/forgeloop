@@ -269,7 +269,7 @@ export function QuestionsPanel({ runId, step }: Props) {
             Back
           </Button>
         ) : null}
-        <Button variant="secondary" icon="sparkles" disabled={locked} loading={busy === 'answer' && !writing} onClick={useSuggestedForRest}>
+        <Button variant="primary" icon="sparkles" disabled={locked} loading={busy === 'answer' && !writing} onClick={useSuggestedForRest}>
           {previous < 0 ? 'Use all suggested answers' : 'Use suggested for the rest'}
         </Button>
       </div>

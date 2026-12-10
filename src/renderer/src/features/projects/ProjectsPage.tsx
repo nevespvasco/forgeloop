@@ -12,7 +12,8 @@ import { pluralize } from '@/lib/format'
 import { useDocumentTitle } from '@/lib/hooks'
 import { navigate, PROJECT_TABS, type ProjectTab } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
-import { addProjectFromFolder, deleteProject, newFactoryInProject } from './projectActions'
+import { cleanUpRuns } from '@/features/factories/factoryActions'
+import { addProjectFromFolder, archiveProject, deleteProject, newFactoryInProject } from './projectActions'
 import { MissingProject, ProjectWorkspace } from './ProjectWorkspace'
 import '@/features/factories/factories.css'
 import './projects.css'
@@ -36,6 +37,8 @@ function ProjectCard({ project, factoryCount }: { project: Project; factoryCount
             items={[
               { id: 'open', label: 'Open', icon: 'folder', onSelect: () => navigate({ page: 'projects', id: project.id }) },
               { id: 'new', label: 'New factory here', icon: 'plus', onSelect: () => void newFactoryInProject(project) },
+              { id: 'runs', label: 'Clean up runs…', icon: 'history', onSelect: () => cleanUpRuns({ projectId: project.id }) },
+              { id: 'archive', label: 'Archive', icon: 'archive', separated: true, onSelect: () => void archiveProject(project, true) },
               { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteProject(project, factoryCount) }
             ]}
           />
