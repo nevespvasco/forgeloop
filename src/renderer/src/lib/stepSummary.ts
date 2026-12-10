@@ -63,7 +63,7 @@ export function questionsSummary(ask: boolean | undefined, whenNobody: 'wait' | 
 }
 
 export function rememberSummary(remember: boolean): string {
-  return remember ? 'Saves a copy of the output to the factory memory' : 'Off'
+  return remember ? 'Saves the whole output (up to 2,000 characters) to this factory’s memory after each run' : 'Off'
 }
 
 /** Short facts shown under a collapsed card, in the order a reader cares about. */

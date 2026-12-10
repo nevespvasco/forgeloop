@@ -452,6 +452,15 @@ export function seedMemory(): MemoryEntry[] {
   return [
     { id: 'mem_style', scope: 'global', title: 'Code style', text: 'TypeScript strict mode, no default exports, prefer small pure functions. Two-space indentation, single quotes, no semicolons.', pinned: true, createdAt: NOW - 20 * 24 * HOUR },
     { id: 'mem_api', scope: 'fac_feature', title: 'API conventions', text: 'All HTTP handlers live in src/routes and return { data, error }. Errors use the AppError class from src/errors.ts and never leak stack traces.', pinned: false, createdAt: NOW - 5 * 24 * HOUR },
+    // A run report saved as a note: what the page flags as long (ADR-0080).
+    {
+      id: 'mem_report',
+      scope: 'fac_feature',
+      title: 'Feature builder · Write README',
+      text: 'Wrote README.md for the new export endpoint. It covers what the endpoint does, the request and response shapes, the error codes, pagination, rate limits, an example with curl, an example with the TypeScript client, how to run it locally with the seeded database, the environment variables it reads, how to enable it behind the feature flag, the migration that adds the export table, troubleshooting for timeouts and empty results, and a note on large exports. I checked every section against the source. I did not run the app, the tests, or the docs build, so the examples may need a pass once the endpoint is deployed to staging.',
+      pinned: false,
+      createdAt: NOW - 1 * 24 * HOUR
+    },
     { id: 'mem_release', scope: 'fac_notes', title: 'Tone for release notes', text: 'Friendly, short sentences. Lead with the customer benefit. Mention breaking changes first, in bold.', pinned: false, createdAt: NOW - 2 * 24 * HOUR }
   ]
 }
