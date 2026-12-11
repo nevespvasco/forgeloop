@@ -17,6 +17,14 @@ export const isProviderAdded = (provider: { added?: boolean }): boolean => provi
 export const listedProviders = <T extends { added?: boolean }>(providers: readonly T[]): T[] => providers.filter(isProviderAdded)
 
 /** Step kinds that call a model, and so can be mapped to a provider and model by a model strategy. */
+/**
+ * A run nobody is watching: scheduled, started by a followed pull request's checks, or by a project's autopilot (ADR-0085).
+ * Questions take the suggested answer, gates go through the policy with `attended: false`, and edits need the factory's opt-in.
+ */
+export function isUnattendedTrigger(trigger: string | undefined): boolean {
+  return trigger === 'schedule' || trigger === 'ci' || trigger === 'autopilot'
+}
+
 export const MODEL_STEP_KINDS = ['plan', 'generate', 'review', 'refine', 'test', 'document', 'custom'] as const satisfies readonly StepKind[]
 
 /** The levels every install has, most capable first. Their ids never change; their names and descriptions can (ADR-0060). */

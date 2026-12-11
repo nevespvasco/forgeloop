@@ -589,6 +589,25 @@ previewPublish(github-pr-description) ─ getPrBody ─ applyAiSection ─ diges
   `stripAfterOpenAutoFix` (`core/portability.ts`) resets `autoFix` on import, flow files and templates. `ci.factoryId` is
   only a read-only last fallback for watches without a factory.
 
+### 8e. Project autopilot (ADR-0085)
+
+Decision: [ADR-0085](adr/0085-project-autopilot.md). Pure shared code: `shared/autopilot-helpers.ts` (states, filter checks,
+`autopilotIssues`), `shared/autopilot.ts` (record schema, API views), `shared/verification.ts` (categories, rules, block parsers).
+
+```
+Project.autopilot ─ AutopilotService (core/autopilot/service.ts) ── tick ── NotionClient.listAssigned (assignee + ready status)
+   │                    │ claim (AutopilotStore: one record per task, one active per project)
+   │                    └─ RunManager.start(trigger 'autopilot', requestId autopilot:<project>:<page>)
+   ├─ run events ──► onRunEvent: pr.opened → waiting-checks · run.finished → failed / not-good-enough
+   │                    └─ reconcile (CI status) → green (Slack notice once) / gave-up / fix run in the same worktree
+   └─ fix run finished ─► apply files → commit → CiService.pushAutopilotFix (decide({kind:'push'}), autopilot runs only)
+```
+
+A run's verification set (`Run.verification`) is decided by code rules on the task's words, a `verification-plan` block from a
+`classifies` step, and the real diff paths; it only grows. A loop with `stopWhenVerified` runs every suite of the chosen
+categories each round (suites are steps with `verifies`) and ends only when all pass in one round; otherwise the run fails with
+the verification prefix and no pull request opens. The *Autopilot* template is the reviewed starting point.
+
 ### Custom templates
 
 A template the user saved lives in `templates/<id>.json` (`CustomTemplateSchema`, `core/templates/custom.ts`,

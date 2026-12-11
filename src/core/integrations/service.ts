@@ -21,6 +21,8 @@ import {
   type WorkSource
 } from '@shared/domain'
 import type { FactoryApi } from '@shared/api'
+import type { NotionBoardInfo, NotionUser } from '@shared/autopilot'
+import type { NotionIntakeFilter } from '@shared/autopilot-helpers'
 import { extractNotionId, workItemKey } from '@shared/work'
 import { AppError, errorMessage } from '../errors'
 import { findExecutable } from '../providers/executable'
@@ -84,6 +86,17 @@ export interface IntegrationService {
   doctorChecks(): Promise<DoctorCheck[]>
   /** Opens pull requests for the engine's pull-request steps (ADR-0033). Never called outside a run. */
   pullRequests: PullRequestService
+  /** What project autopilot reads from Notion (ADR-0085). Each call checks that Notion is switched on and has a token. */
+  autopilotSource: {
+    listUsers(): Promise<NotionUser[]>
+    describeBoard(): Promise<NotionBoardInfo>
+    listAssigned(filter: NotionIntakeFilter): Promise<WorkItem[]>
+  }
+  /**
+   * Says a short, fixed sentence in the Slack channel the user connected, when Slack is switched on (ADR-0085). Written in code,
+   * escaped like every Slack text, never a model's words. False when nothing was sent, whatever the reason.
+   */
+  notifySlack(text: string): Promise<boolean>
   /** The GitHub HTTP layer for skill import, or undefined when GitHub is off or has no credential. Never contacts the network by itself. */
   githubHttp(): Promise<ApiHttp | undefined>
   /** Hosts whose web links may be imported from: the configured host (`github.com` for api.github.com). */
@@ -425,6 +438,32 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
   return {
     api,
     pullRequests,
+
+    autopilotSource: {
+      async listUsers() {
+        await requireEnabled('notion')
+        return notion.listUsers()
+      },
+      async describeBoard() {
+        await requireEnabled('notion')
+        return notion.describeBoard()
+      },
+      async listAssigned(filter) {
+        await requireEnabled('notion')
+        return notion.listAssigned(filter)
+      }
+    },
+
+    async notifySlack(text) {
+      try {
+        const status = await statusOf('slack')
+        if (!status.enabled || !status.configured) return false
+        await slack.post(text.slice(0, SLACK_TEXT_LIMIT))
+        return true
+      } catch {
+        return false
+      }
+    },
 
     async resolveOrigin(ref) {
       const detail = await fetchItem(ref)

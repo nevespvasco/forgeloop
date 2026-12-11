@@ -333,6 +333,8 @@ describe('reduceRunEvent covers every event type', () => {
     'step.plan': { type: 'step.plan', path: 'a', entries: [] },
     'step.tool': { type: 'step.tool', path: 'a', call: { id: 'c', title: 'T' } },
     'policy.decision': { type: 'policy.decision', path: 'a', request: 'r', verdict: 'allow', ruleId: 'x' },
+    'verification.planned': { type: 'verification.planned', categories: ['baseline', 'security'], sources: { baseline: ['always'], security: ['rules'] } },
+    'verification.round': { type: 'verification.round', path: 'a', round: 1, results: [{ category: 'baseline', verdict: 'pass', findings: [] }] },
     'run.finished': { type: 'run.finished', status: 'succeeded', usage: { inputTokens: 0, outputTokens: 0 } }
   }
 

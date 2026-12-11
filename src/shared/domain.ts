@@ -37,6 +37,14 @@ import {
 } from './domain-helpers'
 import { MAX_IGNORE_PATTERNS, MAX_IGNORE_PATTERN_CHARS } from './context-defaults'
 import { MAX_JUDGED_QUESTION } from './condition-helpers'
+import { VERIFICATION_CATEGORIES, MAX_VERIFICATION_ROUNDS, type RunVerification, type VerificationCategory, type VerificationSource } from './verification'
+import {
+  AUTOPILOT_DEFAULT_INTERVAL_MINUTES,
+  AUTOPILOT_MAX_INTERVAL_MINUTES,
+  AUTOPILOT_MAX_READY_VALUES,
+  AUTOPILOT_MIN_INTERVAL_MINUTES,
+  NOTION_ID_PATTERN
+} from './autopilot-helpers'
 
 // Schemas are tiny and the renderer's strict CSP forbids eval, which Zod's JIT probes for.
 z.config({ jitless: true })
@@ -533,6 +541,10 @@ export interface ScreenshotRef {
 }
 
 const BaseStepSchema = z.object({
+  /** A verification suite (ADR-0085): the step runs only when its category is part of the run's verification, and its verdict counts toward a loop's `stopWhenVerified`. */
+  verifies: z.enum(VERIFICATION_CATEGORIES).optional(),
+  /** The answer of this step may hold a `verification-plan` block that adds categories to the run's verification (ADR-0085). */
+  classifies: z.boolean().optional(),
   id: z.string().min(1),
   title: z.string().min(1),
   kind: StepKindSchema,
@@ -588,6 +600,8 @@ export interface Step extends z.infer<typeof BaseStepSchema> {
   maxIterations?: number
   /** Loop steps only: stop early when any body output contains this text (case-insensitive). */
   stopWhen?: string
+  /** Loop steps only: every verification suite of the run's selected categories passes in the same pass, else the run fails (ADR-0085). */
+  stopWhenVerified?: boolean
   /** Loop steps only: stop when TypeSafe says yes to a question about the last pass; doubt asks a person (ADR-0066). */
   stopWhenJudged?: JudgedStop
   /** Loop steps only: from pass `escalateAfter + 1` on, the body's model steps use the `strong` tier (ADR-0037). */
@@ -616,8 +630,9 @@ export type ForEachConfig = z.infer<typeof ForEachConfigSchema>
 
 export const StepSchema: z.ZodType<Step, z.input<typeof BaseStepSchema> & Record<string, unknown>> =
   BaseStepSchema.extend({
-    maxIterations: z.number().int().min(1).max(10).optional(),
+    maxIterations: z.number().int().min(1).max(MAX_VERIFICATION_ROUNDS).optional(),
     stopWhen: z.string().optional(),
+    stopWhenVerified: z.boolean().optional(),
     stopWhenJudged: JudgedStopSchema.optional(),
     escalateAfter: z.number().int().min(1).max(MAX_ESCALATE_AFTER).optional(),
     steps: z.lazy(() => z.array(StepSchema)).optional(),
@@ -681,6 +696,29 @@ export type WorkspaceConfig = z.infer<typeof WorkspaceConfigSchema>
  * One file per project in the data folder. Machine-specific (it holds an absolute path), so it is never exported.
  * Model, budget and skills are not here: they stay in the app-wide defaults (ADR-0042).
  */
+/** Which Notion tasks autopilot picks up (ADR-0085): assigned to this user, with one of the ready statuses. */
+export const NotionIntakeSchema = z.object({
+  assigneeProperty: z.string().trim().min(1).max(120),
+  assigneeUserId: z.string().regex(NOTION_ID_PATTERN),
+  statusProperty: z.string().trim().min(1).max(120),
+  readyValues: z.array(z.string().trim().min(1).max(120)).min(1).max(AUTOPILOT_MAX_READY_VALUES)
+})
+export type NotionIntake = z.infer<typeof NotionIntakeSchema>
+
+/**
+ * A project's autopilot (ADR-0085): off by default, machine-local like the path (a project is never exported). Whether it
+ * may be switched on (a complete filter, a reviewed factory) is checked where it is enabled, not by this shape.
+ */
+export const AutopilotConfigSchema = z.object({
+  enabled: z.boolean().default(false),
+  source: z.literal('notion').default('notion'),
+  notion: NotionIntakeSchema.optional(),
+  /** The one reviewed factory that does the work. */
+  factoryId: z.string().min(1).max(200).optional(),
+  intervalMinutes: z.number().int().min(AUTOPILOT_MIN_INTERVAL_MINUTES).max(AUTOPILOT_MAX_INTERVAL_MINUTES).default(AUTOPILOT_DEFAULT_INTERVAL_MINUTES)
+})
+export type AutopilotConfig = z.infer<typeof AutopilotConfigSchema>
+
 export const ProjectSchema = z.object({
   id: z.string().regex(/^[\w-]+$/),
   name: z.string().trim().min(1).max(80),
@@ -694,6 +732,8 @@ export const ProjectSchema = z.object({
   archivedAt: z.number().optional(),
   /** What the "Run app" action starts (ADR-0065). Holds a command, so it is machine-local like the path and never exported. */
   runApp: AppRunConfigSchema.optional(),
+  /** Work the assigned tasks on its own (ADR-0085). Machine-local, never exported, off unless the user switched it on. */
+  autopilot: AutopilotConfigSchema.optional(),
   createdAt: z.number(),
   updatedAt: z.number()
 })
@@ -896,7 +936,7 @@ export interface ApprovalCommand {
 export type ApprovalGateKind = 'before' | 'after' | 'command' | 'condition'
 
 export interface LoopEnd {
-  reason: 'stop-text' | 'judged' | 'limit' | 'completed'
+  reason: 'stop-text' | 'judged' | 'verified' | 'limit' | 'completed'
   /** Passes that ran. */
   iterations: number
   /** The stop text the loop was set to wait for, when there was one. */
@@ -1103,7 +1143,7 @@ export interface RunDailyLimits {
 }
 
 /** `acp`: started by an editor or another ACP client talking to Forgeloop as an agent (ADR-0057). Attended. */
-export type RunTrigger = 'manual' | 'rerun' | 'resume' | 'schedule' | 'ci' | 'acp'
+export type RunTrigger = 'manual' | 'rerun' | 'resume' | 'schedule' | 'ci' | 'acp' | 'autopilot'
 
 export interface Run {
   id: string
@@ -1144,6 +1184,8 @@ export interface Run {
   autonomy?: AutonomyPolicy
   /** For-each steps as the app allowed them when the run started (ADR-0072): on or off for this factory, and the caps. Absent = off. */
   forEach?: { enabled: boolean; maxItems: number; maxConcurrency: number }
+  /** What an unattended run verifies: always the project's checks, plus what the task and its diff call for (ADR-0085). Only grows. */
+  verification?: RunVerification
   /** Set when the user archived this run: it stays in History, marked, and is hidden from the default list (ADR-0044). */
   archivedAt?: number
 }
@@ -1205,6 +1247,10 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   | { type: 'step.plan'; path: string; entries: AgentPlanEntry[] }
   /** An agent's tool call and where it stands (ACP), as the agent reported it. Raw and capped; never shown as trusted. */
   | { type: 'step.tool'; path: string; call: AgentToolCall }
+  /** The verification categories a run decided on, and who asked for each (ADR-0085). Written again whenever one is added. */
+  | { type: 'verification.planned'; categories: VerificationCategory[]; sources: Partial<Record<VerificationCategory, VerificationSource[]>> }
+  /** One round of a verification loop: every selected suite's verdict (ADR-0085). */
+  | { type: 'verification.round'; path: string; round: number; results: { category: VerificationCategory; verdict: 'pass' | 'fail'; findings: string[] }[] }
   | { type: 'policy.decision'; path: string; request: string; verdict: 'allow' | 'deny' | 'ask'; ruleId: string }
   | { type: 'run.finished'; status: RunStatus; error?: string; usage: Usage }
 )

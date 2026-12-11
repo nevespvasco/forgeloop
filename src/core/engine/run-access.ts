@@ -1,3 +1,4 @@
+import { isUnattendedTrigger } from '@shared/domain-helpers'
 import type { CommandAccess, Factory, RunTrigger } from '@shared/domain'
 
 export interface RunAccess {
@@ -29,7 +30,7 @@ export function resolveRunAccess(input: {
   const { factory, providerAccess, supported, trigger, hasProject } = input
   const access = supported ? (factory.commandAccess ?? providerAccess) : undefined
   const commands = access !== undefined && access.level !== 'edits'
-  const unattended = trigger === 'schedule' || trigger === 'ci'
+  const unattended = isUnattendedTrigger(trigger)
   const allowEdits = hasProject && (!unattended || (factory.unattendedCommandAccess === true && commands))
   return { allowEdits, ...(allowEdits && commands ? { commandAccess: access } : {}) }
 }
