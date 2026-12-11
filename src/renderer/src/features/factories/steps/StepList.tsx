@@ -6,8 +6,8 @@ import { Icon } from '@/components/Icon'
 import { useFlipList } from '@/lib/flip'
 import { containsStep, createStep, dropIndex, duplicateStep, isContainer, KIND_META, KIND_TONE, LEAF_KINDS, moveItem } from '@/lib/steps'
 import { toast } from '@/state/toasts'
-import { StepCard, KIND_ICON } from './steps/StepCard'
-import { FOR_EACH_OFF_HINT, useForEach } from './forEachContext'
+import { StepCard, KIND_ICON } from './StepCard'
+import { FOR_EACH_OFF_HINT, useForEach } from '../forEachContext'
 
 /** Set by the designer (e.g. from the Flow view) to open and focus one step wherever it is nested. */
 export interface StepFocus {

@@ -19,9 +19,9 @@ import { SkillScopeContext } from '@/features/skills/SkillScope'
 import { EditStepsDialog } from './EditStepsDialog'
 import { ProposeSetupDialog } from './ProposeSetupDialog'
 import { StepAiContext } from './stepAi'
-import { FlowGraph } from './FlowGraph'
+import { FlowView } from './flow/FlowView'
 import { SaveAsDefault } from './SaveAsDefault'
-import { StepFocusContext, StepList, type StepFocus } from './StepsEditor'
+import { StepFocusContext, StepList, type StepFocus } from './steps/StepList'
 import type { FactoryDraft } from './useFactoryDraft'
 import { Card } from '@/components/Card'
 
@@ -131,7 +131,7 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
       </div>
       <ForEachContext.Provider value={forEachAvailability}>
       {view === 'flow' ? (
-        <FlowGraph
+        <FlowView
           steps={factory.steps}
           onSelect={selectFromFlow}
           onMove={(parentId, from, to) => update((f) => ({ ...f, steps: moveWithin(f.steps, parentId, from, to) }))}

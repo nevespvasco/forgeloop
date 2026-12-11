@@ -2,12 +2,10 @@
  * The step card (ADR-0019 tokens only). One idea: a step shows the one thing it is about, and every other setting is a line
  * that states its value in plain words. Structure comes from spacing and hairlines, not from boxes inside boxes.
  */
-.step-card {
+.card.step-card {
   position: relative;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  transition: border-color var(--dur) var(--ease);
+  gap: 0;
+  padding: 0;
 }
 .step-card:focus-within,
 .step-card--open {
