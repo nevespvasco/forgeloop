@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { CardHeader, Collapse, Callout } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, Collapse, Callout, InfoTip } from '@nevespvasco/dark-ui-kit'
 import { BUILT_IN_PRESETS, modelLevels } from '@shared/domain-helpers'
 import type { Factory, SavedPreset } from '@shared/domain'
 import {
@@ -15,7 +15,6 @@ import {
 } from '@shared/model-presets'
 import { Button } from '@/components/Button'
 import { Field, Select } from '@/components/Fields'
-import { InfoTip } from '@/components/InfoTip'
 import { Link } from '@/components/Link'
 import { applyPresetToFactory, tierOptionLabel } from '@/lib/modelStrategy'
 import { describeBlocker, runBlockers } from '@/lib/factoryFlow'

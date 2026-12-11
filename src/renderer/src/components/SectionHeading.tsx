@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { InfoTip } from './InfoTip'
+import { InfoTip } from '@nevespvasco/dark-ui-kit'
 
 interface Props {
   as?: 'h2' | 'h3'

@@ -3,11 +3,11 @@ import type { ProviderTierTable, ProviderView } from '@shared/domain'
 import type { ModelTier } from '@shared/domain-helpers'
 import { tierFit } from '@shared/model-strategy'
 import { Button } from '@/components/Button'
-import { Combobox } from '@/components/Combobox'
 import { confirm } from '@/state/confirm'
 import { useLevels } from '@/lib/useLevels'
 import { useModelOptions } from '@/lib/useModelOptions'
 import './models.css'
+import { SuggestInput } from '@nevespvasco/dark-ui-kit'
 
 interface Props {
   provider: ProviderView
@@ -51,13 +51,13 @@ export function ProviderTierTableEditor({ provider, value, onChange }: Props) {
                 <label className="kind-models__name" htmlFor={`${baseId}-${tier}`}>{level.label}</label>
                 {level.description ? <span className="faint kind-models__tier">{level.description}</span> : null}
               </div>
-              <Combobox
+              <SuggestInput
                 id={`${baseId}-${tier}`}
                 value={value?.[tier] ?? ''}
-                options={models.options}
+                mono options={models.options}
                 loading={models.loading}
                 placeholder={suggested ? `Suggested: ${suggested}` : provider.defaultModel ? `Default: ${provider.defaultModel}` : 'Provider default'}
-                onChange={(model) => setRow(tier, model)}
+                onValueChange={(model) => setRow(tier, model)}
               />
             </li>
           )

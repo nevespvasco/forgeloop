@@ -1,6 +1,5 @@
 import { forwardRef, useEffect, useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
-import { FieldInput, FieldSelect, FieldTextarea, SegmentedControl as KitSegmentedControl, Switch as KitSwitch } from '@nevespvasco/dark-ui-kit'
-import { InfoTip } from './InfoTip'
+import { FieldInput, FieldSelect, FieldTextarea, SegmentedControl as KitSegmentedControl, Switch as KitSwitch, InfoTip } from '@nevespvasco/dark-ui-kit'
 
 interface FieldProps {
   label: string

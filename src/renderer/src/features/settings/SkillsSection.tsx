@@ -1,4 +1,4 @@
-import { CardHeader, DataTable, type DataTableColumn, SearchField } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, DataTable, type DataTableColumn, SearchField, InfoTip } from '@nevespvasco/dark-ui-kit'
 import { useEffect, useRef, useState } from 'react'
 import { describeCounts } from '@shared/skill-scan'
 import { SKILL_SOURCE_LABEL, MAX_SKILL_BUDGET_CHARS, MIN_SKILL_BUDGET_CHARS } from '@shared/skills-helpers'
@@ -24,7 +24,6 @@ import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
 import '@/features/skills/skills.css'
-import { InfoTip } from '@/components/InfoTip'
 import { Card } from '@/components/Card'
 
 /** A list of skills as the kit's table: what it is, where it stands (trusted, or needs review and what the scan found), and what to do. */
