@@ -32,7 +32,7 @@ export function SettingsPage({ section = 'providers' }: { section?: SettingsSect
   ]
   return (
     <div className="page">
-      <PageHeader title="Settings" subtitle="AI backends, which model each step uses, GitHub and Notion, skills, what files reach the model, defaults for new factories, appearance and autonomy, setup and storage.">
+      <PageHeader title="Settings" subtitle="AI backends, which model each step uses, integrations, skills, what files reach the model, defaults for new factories, appearance and autonomy, setup and storage.">
         <div className="settings__tabs">
           <Tabs<SettingsSection>
             label="Settings sections"

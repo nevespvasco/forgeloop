@@ -176,3 +176,11 @@ export function applyStepEdit<F extends Factory>(f: F, edit: StepEdit): F {
   const [next] = pruneConditions(f.steps.slice(0, edit.index), [{ ...edit.step, id: old.id, ...(old.disabled ? { disabled: true } : {}) }])
   return { ...f, steps: f.steps.map((s, i) => (i === edit.index && next ? next : s)) }
 }
+
+/** A name for a factory from its task when the model gave none: the first line, cut at a word. */
+export function nameFromTask(task: string): string {
+  const line = (task.split('\n').find((l) => l.trim() !== '') ?? '').trim().replace(/[.!?:;,]+$/, '')
+  if (line.length <= 60) return line || 'New factory'
+  const cut = line.slice(0, 60)
+  return cut.slice(0, Math.max(cut.lastIndexOf(' '), 20)).trim()
+}

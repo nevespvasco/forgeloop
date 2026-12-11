@@ -17,7 +17,7 @@ import { installUpdate, useUpdates } from '@/state/updates'
 type NavPage = (typeof PAGE_SHORTCUTS)[number]['route']['page']
 
 /** Daily work first, reference material second, configuration last (pinned to the bottom). */
-const NAV_GROUPS: readonly (readonly NavPage[])[] = [['factories', 'work', 'history', 'usage'], ['projects', 'templates', 'memory']]
+const NAV_GROUPS: readonly (readonly NavPage[])[] = [['home', 'factories', 'work', 'history', 'usage'], ['projects', 'templates', 'memory']]
 const FOOTER_PAGE: NavPage = 'settings'
 
 export function Sidebar() {

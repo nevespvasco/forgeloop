@@ -12,7 +12,7 @@ reproducible and auditable. Everything is local: no server, no account, no telem
 
 Non-goals today: team/cloud sync, a free-form visual flow editor (the Flow view draws the factory and lets you drag a step within its own list, or move it with Alt and an arrow key; it never rewires steps), model tool-calling/MCP (Forgeloop is not
 an MCP client; the one internal MCP server only carries a CLI's permission question back to the user, [ADR-0034](docs/adr/0034-cli-command-access.md)),
-running steps in isolated git worktrees, Windows.
+running steps in isolated git worktrees, Windows, and integrations that need OAuth or are not part of a developer's run loop (calendars, analytics, CRM, payments, automation hubs; [ADR-0083](docs/adr/0083-linear-and-slack-integrations.md)).
 
 ## Vocabulary
 
@@ -61,10 +61,10 @@ running steps in isolated git worktrees, Windows.
 | **Pricing** | User-entered USD-per-million-token prices per provider (`*` fallback). Costs are estimates; unpriced steps are excluded. |
 | **Schedule** | A per-factory daily or interval trigger. Fires only while the app is open; missed slots are skipped. |
 | **Doctor / Setup checklist** | Health checks of providers, CLIs on PATH, git, secret storage and the data folder, each with a fix. |
-| **Integration** | An opt-in connection to GitHub or Notion (`settings.integrations`, token in the secret store). Off by default. |
-| **Work item** | A GitHub issue or pull request, or a Notion page, referenced by a validated `WorkItemRef`. Listed in the Work inbox. |
+| **Integration** | An opt-in connection to GitHub, Notion, Linear, Slack or TypeSafe (`settings.integrations`, credential in the secret store). Off by default. |
+| **Work item** | A GitHub issue or pull request, a Linear issue or a Notion page, referenced by a validated `WorkItemRef`. Listed in the Work inbox. |
 | **Origin** | The work item a run was started from, stored on the run (`{ref, title, url}`); feeds `{{item}}` and is the default publish target. |
-| **Publish** | Sending a step's output to GitHub (comment) or Notion (new page / append). Preview → digest → send; the body is re-derived from the stored run; recorded as `integration.published`. |
+| **Publish** | Sending a step's output to GitHub (comment), Linear (comment), Slack (message) or Notion (new page / append). Preview → digest → send; the body is re-derived from the stored run; recorded as `integration.published`. |
 | **Request id** | Optional idempotency key on starting a run; the same key returns the same run. |
 | **Daily budget** | `dailyBudgetUsd`: new runs are refused once today's estimated cost reaches it. |
 | **Allowance / window** | How much of what a provider lets you use is spent, as windows each with its own reset: a subscription's 5-hour and weekly limits (reported by the provider during a run) and the daily limit counted here. `ProviderConfig.billing` says whether a provider is `metered` or a `subscription`. |

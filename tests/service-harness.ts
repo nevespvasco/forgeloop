@@ -325,7 +325,9 @@ export async function connect(h: Harness, urls: { github?: string; notion?: stri
     integrations: {
       github: { enabled: !!urls.github, apiUrl: urls.github ?? 'https://api.github.com', auth: 'token', owners: [] },
       notion: { enabled: !!urls.notion, apiUrl: urls.notion ?? 'https://api.notion.com/v1', databaseId: DB_ID, parentPageId: PARENT_ID },
-      typesafe: { enabled: !!urls.typesafe, apiUrl: urls.typesafe ?? 'https://api.typesafe.ai', model: 'jev-latest', planner: !!urls.typesafePlanner, ci: !!urls.typesafeCi }
+      typesafe: { enabled: !!urls.typesafe, apiUrl: urls.typesafe ?? 'https://api.typesafe.ai', model: 'jev-latest', planner: !!urls.typesafePlanner, ci: !!urls.typesafeCi },
+      linear: { enabled: false, apiUrl: 'https://api.linear.app', teamKeys: [] },
+      slack: { enabled: false }
     }
   })
   if (urls.github) await h.api.integrations.setSecret('github', GH_TOKEN)

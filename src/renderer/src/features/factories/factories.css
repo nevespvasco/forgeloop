@@ -1773,3 +1773,77 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------- Factories board ---------- */
+.board-toolbar {
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+.board-toolbar .select {
+  width: auto;
+  min-width: 9rem;
+}
+.board-toolbar__count {
+  margin-left: auto;
+}
+.board-group + .board-group {
+  margin-top: var(--space-6);
+}
+.board-group__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.board-group__title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.factory-card__project {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+.factory-card__project > svg {
+  flex: none;
+}
+/* The state sits first in the footer and carries the colour; the rest stays quiet. */
+.factory-card__state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  font-weight: 500;
+}
+.factory-card__state--accent {
+  color: var(--accent);
+}
+.factory-card__state--info {
+  color: var(--info);
+}
+.factory-card__state--error {
+  color: var(--error);
+}
+.factory-card__state--muted {
+  color: var(--text-muted);
+}
+/* A card that waits for the user: the accent edge, and two pulses when it appears (ADR-0019). */
+.factory-card.is-waiting {
+  border-color: var(--accent);
+  box-shadow: inset 2px 0 0 var(--accent);
+  animation: factory-wait 1.2s var(--ease) 2;
+}
+@keyframes factory-wait {
+  50% {
+    background: var(--accent-soft);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .factory-card.is-waiting {
+    animation: none;
+  }
+}

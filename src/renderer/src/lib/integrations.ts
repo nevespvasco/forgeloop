@@ -4,25 +4,43 @@ import type { IconName } from '@/components/Icon'
 export type IntegrationFilter = 'all' | 'connected' | 'not-connected'
 export type IntegrationCardState = 'connected' | 'needs-token' | 'off' | 'planned'
 
+export type IntegrationGroup = 'sources' | 'publish' | 'judgments' | 'planned'
+
+/** The sections of the Integrations page, in order. A section with no card under the current filter is left out. */
+export const INTEGRATION_GROUPS: readonly { id: IntegrationGroup; label: string; hint: string }[] = [
+  { id: 'sources', label: 'Work sources', hint: 'Start a factory from an issue, a pull request or a page.' },
+  { id: 'publish', label: 'Publish to', hint: 'Send a run’s result somewhere, after you have seen exactly what is sent.' },
+  { id: 'judgments', label: 'Judgments', hint: 'Let an AI answer a yes or no question about an output.' },
+  { id: 'planned', label: 'Planned', hint: 'Not available yet.' }
+]
+
 export interface IntegrationEntry {
   id: string
   name: string
   description: string
   icon: IconName
+  group: IntegrationGroup
+  /** What the credential is called on its card: a token, an API key or a webhook URL. Default `token`. */
+  credential?: 'token' | 'API key' | 'webhook URL'
   /** Set for the integrations that work today; the rest are listed as coming. */
   kind?: IntegrationKind
 }
 
 /** What the Integrations page lists. The ones without a `kind` are announced only: no switch, no calls. */
 export const INTEGRATIONS: readonly IntegrationEntry[] = [
-  { id: 'github', kind: 'github', name: 'GitHub', icon: 'branch', description: 'Assigned issues, review requests and pull requests: start factories from them and post results back.' },
-  { id: 'notion', kind: 'notion', name: 'Notion', icon: 'file', description: 'A Notion task board in the inbox; read pages as input and save results as pages.' },
-  { id: 'typesafe', kind: 'typesafe', name: 'TypeSafe', icon: 'diamond', description: 'Conditions written as questions: an AI answers yes or no about an output, so a step or a loop does not depend on a magic word.' },
-  { id: 'gitlab', name: 'GitLab', icon: 'branch', description: 'Issues and merge requests as the start of a run.' },
-  { id: 'jira', name: 'Jira', icon: 'file', description: 'Tickets as the start of a run, with results posted back.' },
-  { id: 'linear', name: 'Linear', icon: 'loop', description: 'Issues as the start of a run.' },
-  { id: 'slack', name: 'Slack', icon: 'cloud', description: 'Post a run’s result to a channel.' }
+  { id: 'github', kind: 'github', group: 'sources', name: 'GitHub', icon: 'branch', description: 'Assigned issues, review requests and pull requests: start factories from them and post results back.' },
+  { id: 'notion', kind: 'notion', group: 'sources', name: 'Notion', icon: 'file', description: 'A Notion task board in the inbox; read pages as input and save results as pages.' },
+  { id: 'linear', kind: 'linear', group: 'sources', credential: 'API key', name: 'Linear', icon: 'loop', description: 'Issues assigned to you in the inbox: start factories from them and comment on the issue with the result.' },
+  { id: 'slack', kind: 'slack', group: 'publish', credential: 'webhook URL', name: 'Slack', icon: 'cloud', description: 'Post a run’s result to one channel through an incoming webhook. Nothing is read from Slack.' },
+  { id: 'typesafe', kind: 'typesafe', group: 'judgments', credential: 'API key', name: 'TypeSafe', icon: 'diamond', description: 'Conditions written as questions: an AI answers yes or no about an output, so a step or a loop does not depend on a magic word.' },
+  { id: 'gitlab', group: 'planned', name: 'GitLab', icon: 'branch', description: 'Issues and merge requests as the start of a run.' },
+  { id: 'jira', group: 'planned', name: 'Jira', icon: 'file', description: 'Tickets as the start of a run, with results posted back.' },
 ]
+
+/** The entries of each section that has any, in page order. */
+export function groupIntegrations(entries: readonly IntegrationEntry[]): { id: IntegrationGroup; label: string; hint: string; entries: IntegrationEntry[] }[] {
+  return INTEGRATION_GROUPS.map((g) => ({ ...g, entries: entries.filter((e) => e.group === g.id) })).filter((g) => g.entries.length > 0)
+}
 
 export function cardState(entry: IntegrationEntry, status: IntegrationStatus | undefined): IntegrationCardState {
   if (!entry.kind) return 'planned'

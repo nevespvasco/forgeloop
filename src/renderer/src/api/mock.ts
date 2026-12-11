@@ -2,7 +2,7 @@ import { MAX_FACTORY_VERSIONS, restoreFromVersion, travelingFingerprint, version
 import type { BulkRunResult, FactoryApi } from '@shared/api'
 import { SCHEMA_VERSION, WORKFLOW_FORMAT, isFactoryNameTaken, newId, priceFor, uniqueFactoryName, isCommandProvider, modelLevels } from '@shared/domain-helpers'
 import { toImported } from '@shared/factory-portability'
-import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type Project, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type ModelChoice, type ModelTier, type ProviderTierModels, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin } from '@shared/domain'
+import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type Project, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type ModelChoice, type ModelTier, type ProviderTierModels, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin, type WorkSource } from '@shared/domain'
 import { contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { workItemKey } from '@shared/work'
 import { STANDARD_EXCLUDE } from '@shared/context-defaults'
@@ -105,7 +105,7 @@ function reidentify(steps: readonly Step[]): Step[] {
 const manyStart = (): boolean => new URLSearchParams(window.location.search).get('many') === '1'
 const freshStart = (): boolean => new URLSearchParams(window.location.search).get('fresh') === '1'
 
-const sourceMode = (name: 'github' | 'notion'): string | null => new URLSearchParams(window.location.search).get(name)
+const sourceMode = (name: string): string | null => new URLSearchParams(window.location.search).get(name)
 
 /** Small stable hash so a preview can be matched to what is sent. */
 function digestOf(text: string): string {
@@ -119,7 +119,10 @@ const BROKEN_FLOW = { file: `${MOCK_FLOW_DIR}/broken.flow.json`, error: 'factory
 
 let mockPaused = false
 
-const INTEGRATION_LABELS: Record<IntegrationKind, string> = { github: 'GitHub', notion: 'Notion', typesafe: 'TypeSafe' }
+const INTEGRATION_LABELS: Record<IntegrationKind, string> = { github: 'GitHub', notion: 'Notion', typesafe: 'TypeSafe', linear: 'Linear', slack: 'Slack' }
+/** What the secret is called to a person: Slack's is a webhook URL. */
+const CREDENTIAL_WORD: Record<IntegrationKind, string> = { github: 'token', notion: 'token', typesafe: 'API key', linear: 'API key', slack: 'webhook URL' }
+const MOCK_SLACK_WEBHOOK = 'https://hooks.slack.com/services/tmockid/bmockid/placeholder0'
 
 export function createMockApi(): FactoryApi {
   const fresh = freshStart()
@@ -148,6 +151,8 @@ export function createMockApi(): FactoryApi {
   const memory = new Map<string, MemoryEntry>((fresh ? [] : seedMemory()).map((m) => [m.id, m]))
   const githubOff = sourceMode('github') === 'off'
   const notionOff = sourceMode('notion') === 'off'
+  const linearOff = sourceMode('linear') === 'off'
+  const slackOff = sourceMode('slack') === 'off'
   let settings: Settings = SettingsSchema.parse({
     defaultProviderId: 'anthropic',
     ...(fresh ? {} : { recentProjects: [
@@ -157,10 +162,12 @@ export function createMockApi(): FactoryApi {
     ] }),
     integrations: {
       github: { enabled: !githubOff },
-      notion: { enabled: !notionOff, databaseId: MOCK_NOTION_DATABASE_ID, parentPageId: MOCK_NOTION_PARENT_ID }
+      notion: { enabled: !notionOff, databaseId: MOCK_NOTION_DATABASE_ID, parentPageId: MOCK_NOTION_PARENT_ID },
+      linear: { enabled: !linearOff, teamKeys: [] },
+      slack: { enabled: !slackOff }
     }
   })
-  const secrets: Record<IntegrationKind, string | undefined> = { github: githubOff ? undefined : 'github_pat_mock', notion: notionOff ? undefined : 'secret_mock', typesafe: undefined }
+  const secrets: Record<IntegrationKind, string | undefined> = { github: githubOff ? undefined : 'github_pat_mock', notion: notionOff ? undefined : 'secret_mock', typesafe: undefined, linear: linearOff ? undefined : 'lin_api_mock', slack: slackOff ? undefined : MOCK_SLACK_WEBHOOK }
   const tested: Partial<Record<IntegrationKind, { account: string; warnings: string[] }>> = {}
   const seeds = seedWork()
   const seedFor = (ref: WorkItemRef) => seeds.find((s) => workItemKey(s.item.ref) === workItemKey(ref)) ?? syntheticSeed(ref)
@@ -313,13 +320,13 @@ export function createMockApi(): FactoryApi {
         ? { id: 'cli-claude', label: 'Claude CLI', status: 'ok', detail: '`claude` found on PATH (2.1.4).' }
         : { id: 'cli-claude', label: 'Claude CLI', status: 'warn', detail: '`claude` is installed but the provider is disabled.', fix: 'Enable "Claude CLI" in Settings → Providers to use your subscription.' },
       { id: 'git', label: 'git', status: 'ok', detail: 'git 2.45.1 found on PATH. Needed for the Git panel, {{diff}} and committing applied files.' },
-      ...(['github', 'notion'] as const).flatMap<DoctorCheck>((kind) => {
+      ...(['github', 'notion', 'linear', 'slack'] as const).flatMap<DoctorCheck>((kind) => {
         const status = integrationStatus(kind)
         if (!status.enabled) return []
-        const label = kind === 'github' ? 'GitHub' : 'Notion'
-        if (!status.configured) return [{ id: kind, label, status: 'warn', detail: `${label} is turned on, but no token is stored.`, fix: `Add a ${label} token in Settings → Integrations, then test the connection.` }]
+        const label = INTEGRATION_LABELS[kind]
+        if (!status.configured) return [{ id: kind, label, status: 'warn', detail: `${label} is turned on, but no ${CREDENTIAL_WORD[kind]} is stored.`, fix: `Add a ${label} ${CREDENTIAL_WORD[kind]} in Settings → Integrations, then test the connection.` }]
         if (sourceMode(kind) === 'error') return [{ id: kind, label, status: 'fail', detail: `${label} rejected the stored token (HTTP 401).`, fix: `Create a new ${label} token and paste it in Settings → Integrations.` }]
-        return [{ id: kind, label, status: 'ok', detail: `${label} token stored; last test ${tested[kind] ? `succeeded as ${tested[kind]?.account}` : 'not run yet'}.` }]
+        return [{ id: kind, label, status: 'ok', detail: `${label} ${CREDENTIAL_WORD[kind]} stored; last test ${tested[kind] ? `succeeded as ${tested[kind]?.account}` : 'not run yet'}.` }]
       }),
       backend === 'os-keychain'
         ? { id: 'secrets', label: 'Secret storage', status: 'ok', detail: 'API keys are encrypted with the OS keychain.' }
@@ -357,7 +364,7 @@ export function createMockApi(): FactoryApi {
     const hasSecret = secrets[kind] !== undefined
     const configured = hasSecret || viaCli
     const label = INTEGRATION_LABELS[kind]
-    const secretWord = kind === 'typesafe' ? 'API key' : 'token'
+    const secretWord = CREDENTIAL_WORD[kind]
     const known = tested[kind]
     return {
       kind,
@@ -373,7 +380,7 @@ export function createMockApi(): FactoryApi {
             ? 'Uses the login of the GitHub CLI (`gh`). Nothing is stored here.'
             : known
               ? `Connected as ${known.account}.`
-              : `${kind === 'typesafe' ? 'An API key' : 'A token'} is stored. Use Test connection to check it.`,
+              : `${kind === 'typesafe' || kind === 'linear' ? 'An API key' : kind === 'slack' ? 'A webhook URL' : 'A token'} is stored. Use Test connection to check it.`,
       warnings: configured && known ? known.warnings : [],
       ...(config.enabled && !configured ? { fix: `Paste a ${label} ${secretWord} below, then test the connection.` } : {})
     }
@@ -383,11 +390,13 @@ export function createMockApi(): FactoryApi {
     const label = INTEGRATION_LABELS[kind]
     const status = integrationStatus(kind)
     if (!status.enabled) throw new Error(`${label} is turned off. Turn it on in Settings → Integrations.`)
-    if (!status.configured) throw new Error(`No ${label} ${kind === 'typesafe' ? 'API key' : 'token'} is stored. Add one in Settings → Integrations.`)
-    if (kind !== 'typesafe' && sourceMode(kind) === 'error') {
+    if (!status.configured) throw new Error(`No ${label} ${CREDENTIAL_WORD[kind]} is stored. Add one in Settings → Integrations.`)
+    if ((kind === 'github' || kind === 'notion' || kind === 'linear') && sourceMode(kind) === 'error') {
       throw new Error(
         kind === 'github'
           ? 'GitHub rejected the token (HTTP 401: Bad credentials). Create a new token and paste it in Settings → Integrations.'
+          : kind === 'linear'
+            ? 'Linear rejected the API key (HTTP 401). Replace it in Settings → Integrations.'
           : 'Notion rejected the token (HTTP 401). The token may have been revoked, or the page is not shared with the integration.'
       )
     }
@@ -434,6 +443,15 @@ export function createMockApi(): FactoryApi {
       requireIntegration('github')
       destination = `${target.repo}#${target.number}`
       url = `https://github.com/${target.repo}/issues/${target.number}#issuecomment-${Math.floor(Math.random() * 1e9)}`
+    } else if (target.kind === 'linear-comment') {
+      requireIntegration('linear')
+      destination = `Linear · ${target.issue}`
+      url = `https://linear.app/acme/issue/${target.issue}#comment-${Math.floor(Math.random() * 1e9)}`
+    } else if (target.kind === 'slack-message') {
+      requireIntegration('slack')
+      limit = 3_500
+      destination = 'Slack · the channel of the saved webhook'
+      url = ''
     } else {
       requireIntegration('notion')
       limit = 200_000
@@ -443,7 +461,7 @@ export function createMockApi(): FactoryApi {
         title = `${run.factoryName} · ${run.origin?.title ?? run.input.split('\n')[0]?.slice(0, 60) ?? 'run'}`
         destination = 'Notion · new page'
       } else {
-        destination = run.origin?.ref.source === 'notion' && run.origin.ref.pageId === target.pageId ? `Notion · ${run.origin.title}` : 'Notion · existing page'
+        destination = run.origin?.ref.source === 'notion' && run.origin.ref.pageId === (target as { pageId: string }).pageId ? `Notion · ${run.origin.title}` : 'Notion · existing page'
       }
       url = `https://www.notion.so/${newId('page').replace(/\W/g, '')}`
     }
@@ -1296,7 +1314,8 @@ export function createMockApi(): FactoryApi {
       status: () => latency(IntegrationKindSchema.options.map(integrationStatus), 80),
       setSecret: (kind, secret) => {
         if (!IntegrationKindSchema.safeParse(kind).success) return Promise.reject(new Error('Unknown integration.'))
-        if (!secret.trim()) return Promise.reject(new Error(`The ${kind === 'typesafe' ? 'API key' : 'token'} is empty.`))
+        if (!secret.trim()) return Promise.reject(new Error(`The ${CREDENTIAL_WORD[kind]} is empty.`))
+        if (kind === 'slack' && !/^https:\/\/hooks\.slack\.com\/services\/[\w]+\/[\w]+\/[\w]+$/.test(secret.trim())) return Promise.reject(new Error('That is not a Slack incoming-webhook URL. It looks like https://hooks.slack.com/services/T…/B…/…'))
         if (secretBackend() === 'unavailable') return Promise.reject(new Error('Secure storage is unavailable on this machine.'))
         secrets[kind] = secret.trim()
         delete tested[kind]
@@ -1313,7 +1332,7 @@ export function createMockApi(): FactoryApi {
         requireIntegration(kind)
         const token = secrets[kind] ?? ''
         tested[kind] = {
-          account: kind === 'github' ? 'dev-user' : kind === 'typesafe' ? 'TypeSafe · 3 models' : 'Acme workspace',
+          account: kind === 'github' ? 'dev-user' : kind === 'typesafe' ? 'TypeSafe · 3 models' : kind === 'linear' ? 'Dev User' : kind === 'slack' ? 'Incoming webhook' : 'Acme workspace',
           warnings:
             kind === 'github' && token.startsWith('ghp_')
               ? ['This is a classic token: it can reach every repository you can. Prefer a fine-grained token limited to Issues and Pull requests on the repositories you use.']
@@ -1322,9 +1341,9 @@ export function createMockApi(): FactoryApi {
         return latency(integrationStatus(kind), 700)
       },
       listWork: async (options) => {
-        const sources = options?.sources ?? ['github', 'notion']
+        const sources = options?.sources ?? ['github', 'notion', 'linear']
         const items = []
-        const errors: { source: 'github' | 'notion'; message: string }[] = []
+        const errors: { source: WorkSource; message: string }[] = []
         for (const source of sources) {
           if (!settings.integrations[source].enabled) continue
           try {
@@ -1374,7 +1393,9 @@ export function createMockApi(): FactoryApi {
         const parsed = SettingsSchema.safeParse({ ...settings, ...patch })
         if (!parsed.success) return Promise.reject(new Error(parsed.error.issues[0]?.message ?? 'Invalid settings'))
         for (const kind of IntegrationKindSchema.options) {
-          const problem = apiUrlProblem(parsed.data.integrations[kind].apiUrl)
+          const config = parsed.data.integrations[kind]
+          if (!('apiUrl' in config)) continue
+          const problem = apiUrlProblem(config.apiUrl)
           if (problem) return Promise.reject(new Error(`${INTEGRATION_LABELS[kind]} address: ${problem}`))
         }
         settings = parsed.data

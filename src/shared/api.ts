@@ -434,7 +434,7 @@ export interface FactoryApi {
   }
 
   /**
-   * GitHub and Notion. Everything here is opt-in (settings) and only talks to the hosts the user configured.
+   * GitHub, Notion, Linear and Slack. Everything here is opt-in (settings) and only talks to the hosts the user configured.
    * Tokens go in through `setSecret` and never come back out.
    */
   integrations: {
