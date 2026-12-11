@@ -1,5 +1,5 @@
 import type { SpendLine } from '@shared/spend'
-import { Bar } from '@/features/runs/BudgetMeter'
+import { Bar } from './Meter'
 import { describeUsage, limitMeterRows } from '@/lib/spend'
 
 /** Today's use of one scope (all providers, or one provider) against its daily limits: one meter per limit set. */

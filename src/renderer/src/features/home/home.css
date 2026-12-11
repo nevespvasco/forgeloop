@@ -64,7 +64,7 @@
 }
 .home-panel__title {
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
   color: var(--text-muted);
 }
 .home-panel__more {

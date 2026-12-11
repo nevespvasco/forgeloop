@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ProviderAllowance } from '@shared/spend'
-import { Bar } from '@/features/runs/BudgetMeter'
+import { Bar } from './Meter'
 import { allowanceRows, observedText } from '@/lib/allowance'
 
 /** Re-reads the clock now and then, so "resets in 12m" keeps counting down while the screen stays open. */

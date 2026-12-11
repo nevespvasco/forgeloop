@@ -12,7 +12,7 @@
 }
 .template-card__title {
   font-size: var(--text-md);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 .template-card__description {
   font-size: var(--text-sm);
@@ -54,7 +54,7 @@
   border-top: 1px solid var(--border);
 }
 .template-card__skill {
-  margin-top: 0.25rem;
+  margin-top: var(--space-1);
 }
 
 .template-card__head {
