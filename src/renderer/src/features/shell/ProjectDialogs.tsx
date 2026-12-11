@@ -3,7 +3,10 @@ import type { Factory, Project } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { Field, Select } from '@/components/Fields'
+import { EmptyState } from '@/components/EmptyState'
 import { FilterList } from '@/components/FilterList'
+import { ListRow } from '@/components/ListRow'
+import { MetaRow } from '@/components/MetaRow'
 import { Modal } from '@/components/Modal'
 import { Badge } from '@/components/Badge'
 import { copyFactoryToProject, archiveFactory, deleteFactory } from '@/features/factories/factoryActions'
@@ -52,7 +55,8 @@ export function CopyToProjectDialog() {
     >
       <Field label="Project" hint={projects.length === 0 ? 'There is no other project yet. Add one on the Projects page.' : 'The copy uses the project\'s folder and settings.'}>
         {(fieldId) => (
-          <Select id={fieldId} value={target} onChange={(e) => setTarget(e.target.value)}>
+          <Select id={fieldId} value={target} disabled={projects.length === 0} onChange={(e) => setTarget(e.target.value)}>
+            {projects.length === 0 ? <option value="">No other project</option> : null}
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </Select>
         )}
@@ -109,7 +113,7 @@ export function ArchivedDialog() {
       }
     >
       {nothing ? (
-        <p className="muted">Nothing is archived. Archive a project or factory from its ⋯ menu in the sidebar to tidy it away without losing it.</p>
+        <EmptyState icon="archive" compact title="Nothing is archived" description="Archive a project or factory from its ⋯ menu in the sidebar to tidy it away without losing it." />
       ) : (
         <FilterList
           items={items}
@@ -117,23 +121,27 @@ export function ArchivedDialog() {
           getText={(item) => `${item.name} ${item.parent ?? ''}`}
           label="Archived projects and factories"
           noun="archived item"
-          renderItem={(item) =>
-            item.kind === 'project' ? (
-              <div className="archived-list__row">
-                <span className="archived-list__name truncate">{item.name} <Badge>Project</Badge></span>
-                <Button size="sm" variant="danger" loading={rows.busy === `delete:${item.id}`} disabled={rows.busy !== undefined && rows.busy !== `delete:${item.id}`} onClick={() => void rows.run(`delete:${item.id}`, () => deleteProject(item.project, factories.filter((f) => f.projectId === item.id).length))}>Delete…</Button>
-                <Button size="sm" loading={rows.busy === `restore:${item.id}`} disabled={rows.busy !== undefined && rows.busy !== `restore:${item.id}`} onClick={() => void rows.run(`restore:${item.id}`, () => archiveProject(item.project, false))}>Restore</Button>
-              </div>
-            ) : (
-              <div className="archived-list__row">
-                <span className="archived-list__name truncate">
-                  {item.name} {item.parent ? <span className="faint">in {item.parent}</span> : null}
-                </span>
-                <Button size="sm" variant="danger" loading={rows.busy === `delete:${item.id}`} disabled={rows.busy !== undefined && rows.busy !== `delete:${item.id}`} onClick={() => void rows.run(`delete:${item.id}`, () => deleteFactory(item.factory).then((gone) => away(gone, item.id)))}>Delete…</Button>
-                <Button size="sm" loading={rows.busy === `restore:${item.id}`} disabled={rows.busy !== undefined && rows.busy !== `restore:${item.id}`} onClick={() => void rows.run(`restore:${item.id}`, () => archiveFactory(item.factory, false))}>Restore</Button>
-              </div>
+          renderItem={(item) => {
+            const deleting = rows.busy === `delete:${item.id}`
+            const restoring = rows.busy === `restore:${item.id}`
+            const deleteGone = item.kind === 'project'
+              ? () => deleteProject(item.project, factories.filter((f) => f.projectId === item.id).length)
+              : () => deleteFactory(item.factory).then((gone) => away(gone, item.id))
+            const restore = item.kind === 'project' ? () => archiveProject(item.project, false) : () => archiveFactory(item.factory, false)
+            return (
+              <ListRow
+                as="div"
+                title={<span className="truncate">{item.name}</span>}
+                meta={item.kind === 'project' ? <Badge>Project</Badge> : <MetaRow items={[item.parent ? `in ${item.parent}` : null]} />}
+                trailing={
+                  <>
+                    <Button size="sm" variant="danger" loading={deleting} disabled={rows.busy !== undefined && !deleting} onClick={() => void rows.run(`delete:${item.id}`, deleteGone)}>Delete…</Button>
+                    <Button size="sm" loading={restoring} disabled={rows.busy !== undefined && !restoring} onClick={() => void rows.run(`restore:${item.id}`, restore)}>Restore</Button>
+                  </>
+                }
+              />
             )
-          }
+          }}
         />
       )}
     </Modal>

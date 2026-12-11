@@ -1,4 +1,6 @@
+import { Overline } from '@/components/Bits'
 import { Kbd } from '@/components/Kbd'
+import { ListRow } from '@/components/ListRow'
 import { Modal } from '@/components/Modal'
 import { SHORTCUT_GROUPS } from '@/lib/shortcuts'
 import { useUi } from '@/state/ui'
@@ -10,16 +12,13 @@ export function ShortcutsDialog() {
     <Modal open={open} onClose={() => setOpen(false)} title="Keyboard shortcuts" size="lg">
       <div className="shortcuts">
         {SHORTCUT_GROUPS.map((group) => (
-          <section key={group.title} aria-labelledby={`sc-${group.title}`}>
-            <h3 id={`sc-${group.title}`} className="shortcuts__title">{group.title}</h3>
-            <dl className="shortcuts__list">
+          <section key={group.title} aria-label={group.title}>
+            <Overline className="shortcuts__title">{group.title}</Overline>
+            <ul className="shortcuts__list" aria-label={`${group.title} shortcuts`}>
               {group.items.map((item) => (
-                <div key={`${group.title}:${item.keys}`} className="shortcuts__row">
-                  <dt>{item.label}</dt>
-                  <dd><Kbd shortcut={item.keys} /></dd>
-                </div>
+                <ListRow key={item.keys + item.label} title={item.label} trailing={<Kbd shortcut={item.keys} />} />
               ))}
-            </dl>
+            </ul>
           </section>
         ))}
       </div>

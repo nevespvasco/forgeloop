@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import type { IconName } from '@/components/Icon'
 import { navigate, useRoute, type FactoryTab, type Route } from '@/lib/router'
 import { useAwaitingCount } from '@/state/runs'
@@ -14,6 +14,10 @@ export interface PaletteItem {
   group: PaletteGroup
   icon: IconName
   detail?: string
+  /** Shown in place of `detail` (which is still what a search matches); a node, so a time can be a `RelativeTime`. */
+  meta?: ReactNode
+  /** Shown in place of `icon`: a run's status mark. */
+  leading?: ReactNode
   shortcut?: string
   keywords?: string
   run(): void

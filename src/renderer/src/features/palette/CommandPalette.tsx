@@ -1,8 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '@/api'
+import { StatusIcon } from '@/components/Badge'
+import { Overline } from '@/components/Bits'
+import { EmptyState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
 import { Kbd } from '@/components/Kbd'
+import { MetaRow } from '@/components/MetaRow'
 import { Modal } from '@/components/Modal'
+import { RelativeTime } from '@/components/RelativeTime'
 import { excerpt, formatCost, formatRelative } from '@/lib/format'
 import { navigate } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
@@ -23,6 +28,7 @@ export function CommandPalette() {
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(0)
   const [recentRuns, setRecentRuns] = useState<PaletteItem[]>([])
+  const [runsFailed, setRunsFailed] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
   const listId = useId()
@@ -31,6 +37,7 @@ export function CommandPalette() {
     if (!open) return
     setQuery('')
     setActive(0)
+    setRunsFailed(false)
     if (mode !== 'all') return
     let cancelled = false
     api.runs
@@ -38,17 +45,26 @@ export function CommandPalette() {
       .then((runs) => {
         if (cancelled) return
         setRecentRuns(
-          runs.map((run) => ({
-            id: `run-${run.id}`,
-            title: `${run.factoryName}: ${excerpt(run.input, 60) || 'Untitled task'}`,
-            group: 'Runs' as const,
-            icon: run.status === 'failed' ? 'errorCircle' : run.status === 'succeeded' ? 'checkCircle' : 'clock',
-            detail: [formatRelative(run.startedAt), formatCost(run.usage)].filter(Boolean).join(' · '),
-            run: () => navigate({ page: 'history', runId: run.id })
-          }))
+          runs.map((run) => {
+            const cost = formatCost(run.usage)
+            return {
+              id: `run-${run.id}`,
+              title: `${run.factoryName}: ${excerpt(run.input, 60) || 'Untitled task'}`,
+              group: 'Runs' as const,
+              icon: 'history' as const,
+              leading: <StatusIcon status={run.status} />,
+              detail: [formatRelative(run.startedAt), cost].filter(Boolean).join(' · '),
+              meta: <MetaRow tone="faint" items={[<RelativeTime key="at" at={run.startedAt} />, cost]} />,
+              run: () => navigate({ page: 'history', runId: run.id })
+            }
+          })
         )
       })
-      .catch(() => setRecentRuns([]))
+      .catch(() => {
+        if (cancelled) return
+        setRecentRuns([])
+        setRunsFailed(true)
+      })
     return () => {
       cancelled = true
     }
@@ -148,7 +164,7 @@ export function CommandPalette() {
           {hl ? <li className="palette__hl" role="presentation" aria-hidden="true" style={{ transform: `translateY(${hl.top}px)`, height: hl.height }} /> : null}
           {items.map((item, i) => (
             <li key={item.id} role="presentation">
-              {i === 0 || items[i - 1]?.group !== item.group ? <div className="palette__group" role="presentation">{item.group}</div> : null}
+              {i === 0 || items[i - 1]?.group !== item.group ? <div className="palette__group" role="presentation"><Overline as="span">{item.group}</Overline></div> : null}
               <div
                 id={`${listId}-${i}`}
                 role="option"
@@ -157,13 +173,18 @@ export function CommandPalette() {
                 onMouseMove={() => setActive(i)}
                 onClick={() => execute(item)}
               >
-                <Icon name={item.icon} />
+                {item.leading ?? <Icon name={item.icon} />}
                 <span className="palette__title truncate">{item.title}</span>
-                {item.detail ? <span className="palette__detail truncate">{item.detail}</span> : null}
+                {item.meta || item.detail ? <span className="palette__detail truncate">{item.meta ?? item.detail}</span> : null}
                 {item.shortcut ? <Kbd shortcut={item.shortcut} /> : null}
               </div>
             </li>
           ))}
+          {runsFailed ? (
+            <li role="presentation" className="palette__note">
+              <EmptyState inline title="Recent runs could not be loaded." />
+            </li>
+          ) : null}
         </ul>
       </div>
     </Modal>

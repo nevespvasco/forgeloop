@@ -1,0 +1,36 @@
+/* Shell pieces that sit on kit components: the allowance dock and its list. */
+.card.dock {
+  margin: auto var(--space-1) var(--space-2);
+  padding: var(--space-3);
+  gap: 0;
+  min-width: 0;
+}
+.card.dock.dock--minimized {
+  padding-block: var(--space-2);
+}
+.dock__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+}
+.dock__rows .tooltip-host,
+.allowance-list__rows .tooltip-host {
+  display: flex;
+  width: 100%;
+}
+.dock__row .meter-bar,
+.allowance-row .meter-bar {
+  grid-area: bar;
+}
+.ptree__item > .tooltip-host,
+.ptree__project > .tooltip-host {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+.ptree__item > .tooltip-host > a,
+.ptree__project > .tooltip-host > a {
+  flex: 1;
+  min-width: 0;
+}

@@ -2,10 +2,15 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import type { Factory, Project } from '@shared/domain'
 import { Button, IconButton } from '@/components/Button'
 import { Collapse } from '@/components/Collapse'
+import { CountBadge } from '@/components/CountBadge'
+import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
 import { ContextMenu } from '@/components/ContextMenu'
 import { Link } from '@/components/Link'
 import { Menu, type MenuItem } from '@/components/Menu'
+import { SkeletonBlock } from '@/components/Skeleton'
+import { StatusDot } from '@/components/StatusLabel'
+import { Tooltip } from '@/components/Tooltip'
 import { archiveFactories, archiveFactory, cleanUpRuns as cleanUp, deleteFactories, deleteFactory, duplicateFactory, exportFactory, removeFactories, renameFactory, togglePin } from '@/features/factories/factoryActions'
 import { addProjectFromFolder, archiveProject, deleteProject, newFactoryFromTemplateInProject, newFactoryInProject } from '@/features/projects/projectActions'
 import { buildProjectTree, selectRange, toggleSelection, type TreeGroup } from '@/lib/projectTree'
@@ -15,6 +20,7 @@ import { useCatalog } from '@/state/catalog'
 import { useLiveSummaries } from '@/state/runs'
 import { useTree } from '@/state/tree'
 import { useUi } from '@/state/ui'
+import './shell.css'
 
 /**
  * Cmd/Ctrl-click toggles one factory. Shift-click selects every factory between the one last clicked (or the open one) and this
@@ -82,24 +88,25 @@ function FactoryRow({ factory, running, current, level }: { factory: Factory; ru
         setMenuAt({ x: event.clientX, y: event.clientY })
       }}
     >
-      <Link
-        to={{ page: 'factory', id: factory.id, tab: 'task' }}
-        className={`sidebar__link sidebar__link--factory${current ? ' is-active' : ''}`}
-        aria-current={current ? 'page' : undefined}
-        title={factory.name}
-        onClick={(event) => {
-          if (pick(factory.id, event)) {
-            event.preventDefault()
-            return
-          }
-          // A plain click opens the factory and ends any selection.
-          useTree.getState().clearSelection()
-        }}
-      >
-        {picked ? <span className="sr-only">Selected. </span> : null}
-        <span className="sidebar__link-label truncate">{factory.name}</span>
-        {running ? <span className="sidebar__live" role="img" aria-label="Running" /> : null}
-      </Link>
+      <Tooltip label={factory.name} side="right">
+        <Link
+          to={{ page: 'factory', id: factory.id, tab: 'task' }}
+          className={`sidebar__link sidebar__link--factory${current ? ' is-active' : ''}`}
+          aria-current={current ? 'page' : undefined}
+          onClick={(event) => {
+            if (pick(factory.id, event)) {
+              event.preventDefault()
+              return
+            }
+            // A plain click opens the factory and ends any selection.
+            useTree.getState().clearSelection()
+          }}
+        >
+          {picked ? <span className="sr-only">Selected. </span> : null}
+          <span className="sidebar__link-label truncate">{factory.name}</span>
+          {running ? <StatusDot tone="info" live label="Running" /> : null}
+        </Link>
+      </Tooltip>
       <span className="ptree__actions">
         <Menu iconOnly size="sm" align="end" label={`Actions for ${factory.name}`} items={items} />
       </span>
@@ -163,16 +170,18 @@ function ProjectRow({ group, runningIds, activeFactoryId, activeProjectId }: { g
   return (
     <li className="ptree__group">
       <div className={`ptree__project${project && activeProjectId === project.id ? ' is-active' : ''}`}>
-        <button type="button" className="ptree__toggle" aria-expanded={open} aria-controls={listId} onClick={() => toggle(group.key)} title={open ? `Fold ${name}` : `Unfold ${name}`}>
+        <button type="button" className="ptree__toggle" aria-expanded={open} aria-controls={listId} onClick={() => toggle(group.key)}>
           <Icon name="chevronRight" size={12} className="chevron-turn" />
           <span className="sr-only">{open ? `Fold ${name}` : `Unfold ${name}`}</span>
         </button>
         {project ? (
-          <Link to={{ page: 'projects', id: project.id }} className="ptree__name" title={project.path}>
-            <Icon name="folder" size={14} />
-            <span className="truncate">{name}</span>
-            {!open && running ? <span className="sidebar__live" role="img" aria-label="Running inside" /> : null}
-          </Link>
+          <Tooltip label={project.path} side="right">
+            <Link to={{ page: 'projects', id: project.id }} className="ptree__name">
+              <Icon name="folder" size={14} />
+              <span className="truncate">{name}</span>
+              {!open && running ? <StatusDot tone="info" live label="Running inside" /> : null}
+            </Link>
+          </Tooltip>
         ) : (
           <span className="ptree__name ptree__name--plain">
             <Icon name="layers" size={14} />
@@ -190,8 +199,9 @@ function ProjectRow({ group, runningIds, activeFactoryId, activeProjectId }: { g
         <ul className="ptree__children" aria-label={`Factories in ${name}`}>
           {group.factories.length === 0 ? (
             <li className="sidebar__hint ptree__empty">
-              No factories yet.{' '}
-              {project ? <button type="button" className="link-button" onClick={() => void newFactoryInProject(project)}>New factory</button> : null}
+              <EmptyState inline title="No factories yet.">
+                {project ? <Button variant="link" onClick={() => void newFactoryInProject(project)}>New factory</Button> : null}
+              </EmptyState>
             </li>
           ) : (
             group.factories.map((f) => <FactoryRow key={f.id} factory={f} level={2} running={runningIds.has(f.id)} current={activeFactoryId === f.id} />)
@@ -256,15 +266,13 @@ export function ProjectTree() {
       </div>
 
       {factories.state === 'error' && factories.data.length === 0 ? (
-        <p className="sidebar__hint" role="alert">
-          Could not load your factories. <button type="button" className="link-button" onClick={() => void loadFactories()}>Retry</button>
-        </p>
+        <ErrorState compact title="Could not load your factories" message={factories.error ?? 'Something went wrong while reading them.'} onRetry={() => void loadFactories()} />
       ) : factories.state !== 'ready' && empty ? (
-        <p className="sidebar__hint" role="status">Loading…</p>
+        <SkeletonBlock rows={3} label="Loading factories" />
       ) : empty ? (
-        <p className="sidebar__hint">
-          Add a project folder, or create a factory. Factories show up inside their project.
-        </p>
+        <div className="sidebar__hint">
+          <EmptyState inline title="Add a project folder, or create a factory. Factories show up inside their project." />
+        </div>
       ) : (
         <>
           {tree.pinned.length > 0 ? (
@@ -281,7 +289,8 @@ export function ProjectTree() {
       )}
 
       <Button variant="ghost" size="sm" icon="archive" className="ptree__archived" onClick={() => setArchivedOpen(true)}>
-        Archived{archived > 0 ? ` (${archived})` : ''}
+        Archived
+        <CountBadge count={archived} tone="neutral" label={`${archived} archived`} />
       </Button>
     </section>
   )

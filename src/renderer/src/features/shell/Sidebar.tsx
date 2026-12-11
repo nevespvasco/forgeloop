@@ -1,3 +1,4 @@
+import { CountBadge } from '@/components/CountBadge'
 import { Icon } from '@/components/Icon'
 import { LogoMark } from '@/components/LogoMark'
 import { IconButton } from '@/components/Button'
@@ -13,6 +14,7 @@ import { readyVersion } from '@/lib/updates'
 import { useAwaitingCount } from '@/state/runs'
 import { useUi } from '@/state/ui'
 import { installUpdate, useUpdates } from '@/state/updates'
+import './shell.css'
 
 type NavPage = (typeof PAGE_SHORTCUTS)[number]['route']['page']
 
@@ -46,9 +48,7 @@ export function Sidebar() {
           >
             <Icon name={entry.icon} size={16} />
             <span className="sidebar__link-label">{entry.label}</span>
-            {badge > 0 ? (
-              <span className="sidebar__badge" aria-label={`${badge} awaiting approval`}>{badge}</span>
-            ) : null}
+            <CountBadge count={badge} label={`${badge} awaiting approval`} />
             {page === 'settings' ? <SetupRing /> : null}
           </Link>
         </Tooltip>

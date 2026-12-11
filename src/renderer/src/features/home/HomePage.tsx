@@ -2,20 +2,26 @@ import { useEffect, useMemo, useState } from 'react'
 import { applyFactoryDefaults } from '@shared/factory-defaults-helpers'
 import type { Factory } from '@shared/domain'
 import { api } from '@/api'
+import { Badge, StatusPill } from '@/components/Badge'
 import { Button } from '@/components/Button'
-import { EmptyState } from '@/components/EmptyState'
+import { Card, CardHeader } from '@/components/Card'
+import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Select } from '@/components/Fields'
 import { Link } from '@/components/Link'
+import { ListRow } from '@/components/ListRow'
+import { MetaRow } from '@/components/MetaRow'
 import { PageHeader } from '@/components/PageHeader'
-import { StatusPill } from '@/components/Badge'
+import { RelativeTime } from '@/components/RelativeTime'
+import { SectionHeading } from '@/components/SectionHeading'
+import { SkeletonBlock, SkeletonCards } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
 import { AUTOPILOT_STATE, autopilotNeedsYou } from '@/lib/autopilot'
 import { pendingDecisions } from '@/lib/decisions'
 import { factoryState } from '@/lib/factoryBoard'
 import { applySetupChange } from '@/lib/factoryFlow'
-import { formatRelative } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
 import { rankProjects } from '@/lib/projectPicker'
+import { routeHref, type Route } from '@/lib/router'
 import { FactoryCard, useLastRuns, useSchedules } from '@/features/factories/FactoryCard'
 import { OnboardingCard } from '@/features/factories/OnboardingCard'
 import { ProposeSetupDialog } from '@/features/factories/ProposeSetupDialog'
@@ -96,7 +102,7 @@ function Composer() {
   }
 
   return (
-    <section className="composer" aria-label="Describe a factory">
+    <Card className="composer" aria-label="Describe a factory">
       <label className="sr-only" htmlFor="home-task">What should a factory do?</label>
       <textarea
         id="home-task"
@@ -137,19 +143,16 @@ function Composer() {
           onApply={(change, identity) => void create(change, identity)}
         />
       ) : null}
-    </section>
+    </Card>
   )
 }
 
-function Panel({ title, to, action, children }: { title: string; to?: Parameters<typeof Link>[0]['to']; action?: string; children: React.ReactNode }) {
+function Panel({ title, to, action, children }: { title: string; to?: Route; action?: string; children: React.ReactNode }) {
   return (
-    <section className="home-panel" aria-label={title}>
-      <header className="home-panel__head">
-        <h2 className="home-panel__title">{title}</h2>
-        {to && action ? <Link to={to} className="home-panel__more">{action}</Link> : null}
-      </header>
+    <Card aria-label={title}>
+      <CardHeader title={title} actions={to && action ? <Link to={to} className="home-panel__more">{action}</Link> : undefined} />
       {children}
-    </section>
+    </Card>
   )
 }
 
@@ -157,33 +160,40 @@ function NeedsYou() {
   const live = useRuns((s) => s.live)
   const finished = useRuns((s) => s.finishedTick)
   const decisions = useMemo(() => pendingDecisions(live).slice(0, 4), [live])
-  // Tasks autopilot stopped on (ADR-0085). A failed read just shows none: Home must not break over it.
-  const { data: records } = useAsync(() => api.autopilot.records().catch(() => []), [finished])
-  const stuck = useMemo(() => autopilotNeedsYou(records ?? []).slice(0, 4), [records])
+  // Tasks autopilot stopped on (ADR-0085). A failed read does not break Home: it says so under the list.
+  const { data: autopilot } = useAsync(() => api.autopilot.records().then((records) => ({ records, failed: false }), () => ({ records: [], failed: true })), [finished])
+  const stuck = useMemo(() => autopilotNeedsYou(autopilot?.records ?? []).slice(0, 4), [autopilot])
+  const decisionsHref = routeHref({ page: 'work', tab: 'decisions' })
   return (
     <Panel title="Needs you" to={{ page: 'work', tab: 'decisions' }} action="Open decisions">
       {decisions.length === 0 && stuck.length === 0 ? (
-        <p className="muted home-panel__empty">Nothing is waiting for you.</p>
+        <EmptyState inline title="Nothing is waiting for you." />
       ) : (
         <ul className="home-list">
           {decisions.map((d) => (
-            <li key={d.key}>
-              <Link to={{ page: 'work', tab: 'decisions' }} className="home-list__row">
-                <span className="truncate"><strong>{d.factoryName}</strong> <span className="muted">· {d.step.title}</span></span>
-                <time className="faint" dateTime={new Date(d.since).toISOString()}>{formatRelative(d.since)}</time>
-              </Link>
-            </li>
+            <ListRow
+              key={d.key}
+              href={decisionsHref}
+              title={d.factoryName}
+              meta={<MetaRow tone="muted" items={[d.step.title]} />}
+              trailing={<RelativeTime at={d.since} className="faint" />}
+            />
           ))}
-          {stuck.map((r) => (
-            <li key={`autopilot:${r.projectId}:${r.title}:${r.createdAt}`}>
-              <Link to={{ page: 'projects', id: r.projectId, tab: 'workspace' }} className="home-list__row">
-                <span className="truncate"><strong>{r.title}</strong> <span className="muted">· Autopilot: {AUTOPILOT_STATE[r.state].label.toLowerCase()}{r.reason ? ` · ${r.reason}` : ''}</span></span>
-                <time className="faint" dateTime={new Date(r.updatedAt).toISOString()}>{formatRelative(r.updatedAt)}</time>
-              </Link>
-            </li>
-          ))}
+          {stuck.map((r) => {
+            const view = AUTOPILOT_STATE[r.state]
+            return (
+              <ListRow
+                key={`autopilot:${r.projectId}:${r.title}:${r.createdAt}`}
+                href={routeHref({ page: 'projects', id: r.projectId, tab: 'workspace' })}
+                title={r.title}
+                meta={<MetaRow tone="muted" items={[<Badge key="state" tone={view.tone}>{view.label}</Badge>, r.reason]} />}
+                trailing={<RelativeTime at={r.updatedAt} className="faint" />}
+              />
+            )
+          })}
         </ul>
       )}
+      {autopilot?.failed ? <EmptyState inline title="Autopilot tasks could not be read." /> : null}
     </Panel>
   )
 }
@@ -192,7 +202,7 @@ function RecentRuns() {
   const finished = useRuns((s) => s.finishedTick)
   const started = useRuns((s) => s.startedTick)
   const live = useLiveSummaries()
-  const { data, error } = useAsync(() => api.runs.list({ limit: 8 }), [finished, started])
+  const { data, error, reload } = useAsync(() => api.runs.list({ limit: 8 }), [finished, started])
   const rows = useMemo(() => {
     const byId = new Map((data ?? []).map((r) => [r.id, r]))
     for (const run of Object.values(live)) byId.set(run.id, run)
@@ -200,52 +210,62 @@ function RecentRuns() {
   }, [data, live])
   return (
     <Panel title="Recent runs" to={{ page: 'history' }} action="History">
-      {error ? (
-        <p className="muted home-panel__empty" role="alert">Could not load runs.</p>
+      {error && data === undefined ? (
+        <ErrorState compact title="Could not load runs" message={error} onRetry={reload} />
       ) : data === undefined ? (
-        <p className="muted home-panel__empty">Loading…</p>
+        <SkeletonBlock rows={3} label="Loading recent runs" />
       ) : rows.length === 0 ? (
-        <p className="muted home-panel__empty">No runs yet.</p>
+        <EmptyState inline title="No runs yet." />
       ) : (
         <ul className="home-list">
           {rows.map((r) => (
-            <li key={r.id}>
-              <Link to={{ page: 'history', runId: r.id }} className="home-list__row">
-                <span className="truncate">{r.factoryName}</span>
-                <span className="home-list__end">
+            <ListRow
+              key={r.id}
+              href={routeHref({ page: 'history', runId: r.id })}
+              title={<span className="truncate">{r.factoryName}</span>}
+              trailing={
+                <>
                   <StatusPill status={r.status} />
-                  <time className="faint" dateTime={new Date(r.startedAt).toISOString()}>{formatRelative(r.startedAt)}</time>
-                </span>
-              </Link>
-            </li>
+                  <RelativeTime at={r.startedAt} className="faint" />
+                </>
+              }
+            />
           ))}
         </ul>
       )}
+      {error && data !== undefined ? <EmptyState inline title="Could not refresh runs; showing the last ones loaded." /> : null}
     </Panel>
   )
 }
 
 function RecentFactories() {
-  const all = useCatalog((s) => s.factories.data)
+  const factories = useCatalog((s) => s.factories)
+  const loadFactories = useCatalog((s) => s.loadFactories)
+  const all = factories.data
   const lastRuns = useLastRuns()
   const schedules = useSchedules()
   const recent = useMemo(
     () => all.filter((f) => f.archivedAt === undefined).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 6),
     [all]
   )
-  if (recent.length === 0) return null
+  const loading = factories.state !== 'ready' && factories.state !== 'error' && recent.length === 0
+  const failed = factories.state === 'error' && recent.length === 0
+  if (!loading && !failed && recent.length === 0) return null
   return (
     <section className="home-section" aria-label="Recent factories">
-      <header className="home-panel__head">
-        <h2 className="home-panel__title">Recent factories</h2>
-        <Link to={{ page: 'factories' }} className="home-panel__more">All factories</Link>
-      </header>
+      <SectionHeading as="h2" aside={<Link to={{ page: 'factories' }} className="home-panel__more">All factories</Link>}>Recent factories</SectionHeading>
+      {loading ? (
+        <SkeletonCards count={3} label="Loading recent factories" />
+      ) : failed ? (
+        <ErrorState compact title="Could not load your factories" message={factories.error ?? 'Something went wrong while reading them.'} onRetry={() => void loadFactories()} />
+      ) : (
       <ul className="card-grid factory-grid" aria-label="Recent factories">
         {recent.map((factory) => {
           const lastRun = lastRuns?.get(factory.id)
           return <FactoryCard key={factory.id} factory={factory} state={factoryState(factory, lastRun)} lastRun={lastRun} runsKnown={lastRuns !== undefined} schedule={schedules.get(factory.id)} />
         })}
       </ul>
+      )}
     </section>
   )
 }

@@ -21,6 +21,7 @@
   outline: none;
 }
 .palette__list {
+  position: relative;
   margin: 0;
   padding: var(--space-1_5);
   overflow: auto;
@@ -28,13 +29,9 @@
 }
 .palette__group {
   padding: var(--space-2) var(--space-2_5) var(--space-1);
-  font-size: var(--text-2xs);
-  font-weight: var(--weight-strong);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  color: var(--text-faint);
 }
 .palette__item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-2_5);
@@ -44,12 +41,6 @@
 }
 .palette__item.is-active {
   background: var(--bg-active);
-}
-.palette__list {
-  position: relative;
-}
-.palette__item {
-  position: relative;
 }
 .palette__hl {
   position: absolute;
@@ -85,4 +76,8 @@
   padding: var(--space-6);
   text-align: center;
   color: var(--text-muted);
+}
+.palette__note {
+  padding: var(--space-2) var(--space-2_5);
+  font-size: var(--text-xs);
 }

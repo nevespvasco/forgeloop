@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { Tooltip } from '@/components/Tooltip'
 import { setupProgress } from '@/lib/setupProgress'
 import { useDoctor } from '@/state/doctor'
 
@@ -17,11 +18,13 @@ export function SetupRing() {
   if (complete || total === 0) return null
   const label = `Setup: ${done} of ${total} checks pass`
   return (
-    <span className="setup-ring" role="img" aria-label={label} title={label}>
-      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-        <circle cx="9" cy="9" r={R} className="setup-ring__track" />
-        <circle cx="9" cy="9" r={R} className="setup-ring__fill" strokeDasharray={C} strokeDashoffset={C * (1 - done / total)} />
-      </svg>
-    </span>
+    <Tooltip label={label} side="right">
+      <span className="setup-ring" role="img" aria-label={label}>
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+          <circle cx="9" cy="9" r={R} className="setup-ring__track" />
+          <circle cx="9" cy="9" r={R} className="setup-ring__fill" strokeDasharray={C} strokeDashoffset={C * (1 - done / total)} />
+        </svg>
+      </span>
+    </Tooltip>
   )
 }

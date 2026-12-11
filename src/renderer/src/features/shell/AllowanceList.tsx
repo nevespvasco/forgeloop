@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { Segmented } from '@/components/Fields'
+import { Meter } from '@/components/Meter'
 import { Modal } from '@/components/Modal'
 import { SearchInput } from '@/components/SearchInput'
+import { ResultCount, Toolbar } from '@/components/Toolbar'
+import { Tooltip } from '@/components/Tooltip'
 import { filterDockRows, sliceWindow, type DockFilter, type DockRow } from '@/lib/allowance'
 import { navigate } from '@/lib/router'
-import { MeterBar } from './AllowanceMeterBar'
+import './shell.css'
 
 /** Every row is this tall, which is what lets the list draw only the rows in view. */
 const ROW_HEIGHT = 52
@@ -86,13 +89,10 @@ export function AllowanceList({ open, onClose, rows }: { open: boolean; onClose(
   return (
     <Modal open={open} onClose={onClose} title="Provider allowance" description={`${rows.length.toLocaleString()} providers, the closest to their limit first.`} size="lg">
       <div className="allowance-list">
-        <div className="allowance-list__toolbar">
+        <Toolbar className="allowance-list__toolbar" end={<ResultCount count={shown.length} total={rows.length} noun="provider" />}>
           <SearchInput value={query} onChange={setQuery} placeholder="Search providers" aria-label="Search providers" data-autofocus />
           <Segmented size="sm" label="Show" value={filter} options={FILTERS} onChange={(next) => setFilter(next)} />
-        </div>
-        <p className="allowance-list__count faint" aria-live="polite">
-          {shown.length === rows.length ? `${rows.length.toLocaleString()} providers` : `${shown.length.toLocaleString()} of ${rows.length.toLocaleString()} providers`}
-        </p>
+        </Toolbar>
         {shown.length === 0 ? (
           <EmptyState icon="search" title="No providers match" description={query ? `Nothing is called “${query}” with this filter.` : 'Nothing is close to its limit.'} />
         ) : (
@@ -111,11 +111,13 @@ export function AllowanceList({ open, onClose, rows }: { open: boolean; onClose(
                   const index = slice.start + i
                   return (
                     <div key={row.providerId} role="listitem" aria-setsize={shown.length} aria-posinset={index + 1} style={{ height: ROW_HEIGHT }}>
-                      <button type="button" className={`allowance-row allowance-row--${row.level}`} tabIndex={index === active ? 0 : -1} data-active={index === active} title={row.detail} onClick={choose} onFocus={() => setActive(index)}>
-                        <span className="allowance-row__name">{row.name}</span>
-                        <span className="allowance-row__text">{row.text}</span>
-                        <MeterBar label={`${row.name}: ${row.text}`} ratio={row.ratio} level={row.level} />
-                      </button>
+                      <Tooltip label={row.detail} side="top">
+                        <button type="button" className={`allowance-row allowance-row--${row.level}`} tabIndex={index === active ? 0 : -1} data-active={index === active} onClick={choose} onFocus={() => setActive(index)}>
+                          <span className="allowance-row__name">{row.name}</span>
+                          <span className="allowance-row__text">{row.text}</span>
+                          <Meter size="sm" label={`${row.name}: ${row.text}`} ratio={row.ratio} level={row.level} valueText={`${Math.round((row.ratio ?? 0) * 100)}% used`} />
+                        </button>
+                      </Tooltip>
                     </div>
                   )
                 })}
