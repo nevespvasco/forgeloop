@@ -1,19 +1,9 @@
-import type { CSSProperties } from 'react'
+import { TextReveal as KitTextReveal } from '@nevespvasco/dark-ui-kit'
 
 /**
- * Short text that arrives word by word. For headings that appear once (an empty state), never for model output. The whole
- * text is the accessible name and the animated words are hidden from assistive technology, so it is read once, whole.
+ * Short text that arrives word by word (the kit's reveal). For headings that appear once (an empty state), never for model
+ * output.
  */
 export function TextReveal({ text, className }: { text: string; className?: string }) {
-  const words = text.split(/\s+/).filter(Boolean)
-  return (
-    <span className={className ? `text-reveal ${className}` : 'text-reveal'} aria-label={text}>
-      {words.map((word, i) => (
-        <span key={`${word}-${i}`} className="text-reveal__word" aria-hidden="true" style={{ ['--i' as string]: i } as CSSProperties}>
-          {word}
-          {i < words.length - 1 ? ' ' : ''}
-        </span>
-      ))}
-    </span>
-  )
+  return <KitTextReveal text={text} as="span" {...(className ? { className } : {})} />
 }
