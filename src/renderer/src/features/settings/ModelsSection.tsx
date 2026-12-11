@@ -1,4 +1,4 @@
-import { CardHeader } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, DataTable } from '@nevespvasco/dark-ui-kit'
 import { useEffect, useRef, useState } from 'react'
 import { isProviderAdded } from '@shared/domain-helpers'
 import type { ModelLevel, ProviderTierModels, SavedPreset, TierModels } from '@shared/domain'
@@ -157,24 +157,27 @@ export function ModelsSection() {
           <span className="spacer" />
           <Button size="sm" icon="plus" disabled={levels.length >= MAX_MODEL_LEVELS} onClick={() => setEditingLevel({})}>New level…</Button>
         </div>
-        <ul className="kind-models__rows" aria-labelledby="levels-heading">
-          {levels.map((level) => (
-            <li key={level.id} className="kind-models__row">
-              <div className="kind-models__kind">
-                <span className="kind-models__name">{level.label}</span>
-                <span className="faint kind-models__tier">{isBuiltInTier(level.id) ? 'Built in' : 'Yours'}</span>
-              </div>
-              <div className="row">
-                <span className="muted">{level.description ?? 'No description'}</span>
-                <span className="spacer" />
-                <Button size="sm" aria-label={`Edit level ${level.label}`} onClick={() => setEditingLevel({ level })}>Edit…</Button>
-                {isLocalLevel(level.id) ? (
-                  <Button size="sm" variant="danger" icon="trash" aria-label={`Delete level ${level.label}`} onClick={() => void removeLevel(level)}>Delete</Button>
-                ) : null}
-              </div>
-            </li>
-          ))}
-        </ul>
+        <DataTable<ModelLevel>
+          className="levels-table"
+          columns={[
+            { id: 'level', header: 'Level', width: '30%', cell: (level) => <span className="kind-models__name">{level.label}</span>, sortValue: (level) => level.label },
+            { id: 'source', header: 'Kind', width: '9rem', cell: (level) => <span className="faint">{isBuiltInTier(level.id) ? 'Built in' : 'Yours'}</span> },
+            { id: 'description', header: 'Description', cell: (level) => <span className="muted" title={level.description ?? undefined}>{level.description ?? 'No description'}</span> },
+            {
+              id: 'actions',
+              header: <span className="sr-only">Actions</span>,
+              width: '13rem',
+              cell: (level) => (
+                <span className="row">
+                  <Button size="sm" aria-label={`Edit level ${level.label}`} onClick={() => setEditingLevel({ level })}>Edit…</Button>
+                  {isLocalLevel(level.id) ? <Button size="sm" variant="danger" icon="trash" aria-label={`Delete level ${level.label}`} onClick={() => void removeLevel(level)}>Delete</Button> : null}
+                </span>
+              )
+            }
+          ]}
+          rows={levels}
+          getRowId={(level) => level.id}
+        />
       </Card>
       <LevelEditorDialog
         open={!!editingLevel}

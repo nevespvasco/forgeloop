@@ -539,3 +539,8 @@
 .skill-table .skill-row__text {
   white-space: normal;
 }
+
+.levels-table {
+  width: 100%;
+  max-width: none;
+}
