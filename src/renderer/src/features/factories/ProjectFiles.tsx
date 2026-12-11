@@ -10,6 +10,7 @@ import { formatBytes, pluralize } from '@/lib/format'
 import { useAsync, useDebounced } from '@/lib/hooks'
 import { highlightParts, isGlobQuery, stopIgnoring } from '@/lib/projectFiles'
 import { FileTree } from './FileTree'
+import { Checkbox } from '@/components/Checkbox'
 
 interface Props {
   projectPath: string
@@ -39,7 +40,7 @@ export function ProjectFiles({ projectPath, context, revision, onRefresh, onTogg
       ) : (
         <>
           <label className="project-files__ignored">
-            <input type="checkbox" checked={showIgnored} onChange={(e) => setShowIgnored(e.target.checked)} /> Show ignored files and folders
+            <Checkbox checked={showIgnored} onChange={(on) => setShowIgnored(on)} /> Show ignored files and folders
           </label>
           <div className="context__tree">
             <FileTree

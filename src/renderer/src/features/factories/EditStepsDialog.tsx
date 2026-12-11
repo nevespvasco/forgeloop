@@ -17,6 +17,7 @@ import { pluralize } from '@/lib/format'
 import { tierOptionLabel } from '@/lib/modelStrategy'
 import { KIND_META } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
+import { Checkbox } from '@/components/Checkbox'
 
 interface Props {
   open: boolean
@@ -220,7 +221,7 @@ export function EditStepsDialog({ open, factory, target, onClose, onApply, onRed
               {proposal.map((s) => (
                 <li key={s.id} className="skill-row">
                   <label className="skill-row__main">
-                    <input type="checkbox" checked={picked.has(s.id)} onChange={() => setPicked((now) => { const next = new Set(now); if (next.has(s.id)) next.delete(s.id); else next.add(s.id); return next })} />
+                    <Checkbox checked={picked.has(s.id)} onChange={() => setPicked((now) => { const next = new Set(now); if (next.has(s.id)) next.delete(s.id); else next.add(s.id); return next })} />
                     <span className="skill-row__text">
                       <span className="skill-row__name">{s.title}</span>
                       <span className="skill-row__desc">
@@ -279,7 +280,7 @@ export function EditStepsDialog({ open, factory, target, onClose, onApply, onRed
           </div>
           {hasTask ? (
             <label className="check">
-              <input type="checkbox" checked={useTask} onChange={(e) => setUseTask(e.target.checked)} /> Use the factory’s task as background (it is not shown here)
+              <Checkbox checked={useTask} onChange={(on) => setUseTask(on)} /> Use the factory’s task as background (it is not shown here)
             </label>
           ) : null}
           {tooBig ? <p className="field__error" role="alert">This flow is too large to send for an edit (over 60 steps or a very long prompt).</p> : null}
