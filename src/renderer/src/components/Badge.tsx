@@ -53,13 +53,17 @@ export function StatusIcon({ status }: { status: AnyStatus }) {
   )
 }
 
-/** Status shown as color + icon + text, never color alone. */
+/** Status shown as colour + icon (or a pulsing dot while it runs) + text, never colour alone: the kit's badge. */
 export function StatusPill({ status }: { status: AnyStatus }) {
   const view = STATUS_VIEW[status]
+  const running = view.icon === 'spinner'
   return (
-    <span className={`status-pill status-pill--${view.tone}`}>
-      {view.icon === 'spinner' ? <Spinner size={12} /> : <Icon name={view.icon} size={12} />}
+    <KitBadge
+      variant={KIT_VARIANT[view.tone]}
+      className={`status-pill${view.tone === 'accent' ? ' badge--accent' : ''}`}
+      {...(running ? { pulse: true } : { icon: <Icon name={view.icon as IconName} size={12} /> })}
+    >
       {statusLabel(status)}
-    </span>
+    </KitBadge>
   )
 }

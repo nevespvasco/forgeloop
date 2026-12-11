@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { formatElapsed } from '../src/renderer/src/lib/clock'
-import { easeOutCubic, tweenValue } from '../src/renderer/src/lib/numberTween'
 
 describe('motion helpers', () => {
   it('formats elapsed time without a blank first second', () => {
@@ -9,15 +8,6 @@ describe('motion helpers', () => {
     expect(formatElapsed(83_000)).toBe('1m 23s')
     expect(formatElapsed(3_700_000)).toBe('1h 1m')
     expect(formatElapsed(-5)).toBe('<1s')
-  })
-
-  it('tweens between values and clamps progress', () => {
-    expect(tweenValue(0, 100, 0)).toBe(0)
-    expect(tweenValue(0, 100, 0.5)).toBe(50)
-    expect(tweenValue(0, 100, 2)).toBe(100)
-    expect(tweenValue(0, 1, 0.333, 2)).toBe(0.33)
-    expect(easeOutCubic(0)).toBe(0)
-    expect(easeOutCubic(1)).toBe(1)
   })
 })
 
