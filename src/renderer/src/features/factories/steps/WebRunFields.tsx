@@ -40,8 +40,8 @@ export function WebFields({ config, projectPath, onChange }: { config: WebRunCon
   }
 
   return (
-    <section className="block" aria-label="Web">
-      <h4 className="block__title">Web</h4>
+    <section className="device-block" aria-label="Web">
+      <h4 className="device-block__title">Web</h4>
       <Field
         label="Dev server command"
         hint="Runs in the project folder, like npm run dev. It starts as a program, not through a shell, so pipes and && do not work."

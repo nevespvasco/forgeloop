@@ -47,8 +47,8 @@ export function DeviceStepBody({ step, rootSteps, projectPath, issues, onChange 
       <RunAppEditor app={app} projectPath={projectPath} tests onChange={(next) => onChange(withApp(step, next))} />
 
       {anyTests ? (
-        <section className="block" aria-label="Tests">
-          <h4 className="block__title">Tests</h4>
+        <section className="device-block" aria-label="Tests">
+          <h4 className="device-block__title">Tests</h4>
           <Field label="Time limit (seconds)" hint={`The tests are stopped after this long. Default ${DEFAULT_TEST_TIMEOUT_SEC}.`}>
             {(id) => <NumberField id={id} min={1} max={3600} value={step.timeoutSec ?? DEFAULT_TEST_TIMEOUT_SEC} onCommit={(timeoutSec) => onChange({ ...step, timeoutSec: timeoutSec === DEFAULT_TEST_TIMEOUT_SEC ? undefined : timeoutSec })} />}
           </Field>
@@ -57,7 +57,7 @@ export function DeviceStepBody({ step, rootSteps, projectPath, issues, onChange 
       ) : null}
 
       {summary.length > 0 ? (
-        <section className="block" aria-label="What this step will do">
+        <section className="device-block" aria-label="What this step will do">
           <ol className="plan" aria-label="What this step will do">
             {summary.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}
           </ol>
@@ -78,9 +78,9 @@ export function RunAppEditor({ app, projectPath, tests, onChange }: { app: AppRu
   const platforms = appPlatformsOf(app)
   return (
     <>
-      <section className="block" aria-label="Where it runs">
-        <h4 className="block__title">Where should it run?</h4>
-        <p className="block__lead">Choose one or more. They run one after the other: web, then Android, then iOS.</p>
+      <section className="device-block" aria-label="Where it runs">
+        <h4 className="device-block__title">Where should it run?</h4>
+        <p className="device-block__lead">Choose one or more. They run one after the other: web, then Android, then iOS.</p>
         <ul className="actions">
           {PLATFORMS.map((platform) => (
             <li key={platform.value} className={`action${app[platform.value] ? ' action--on' : ''}`}>
@@ -141,8 +141,8 @@ function MobileFields({ config, tests: offerTests, onConfig }: MobileProps) {
 
   return (
     <>
-      <section className="block" aria-label={android ? 'Android' : 'iOS'}>
-        <h4 className="block__title">{android ? 'Android' : 'iOS'}</h4>
+      <section className="device-block" aria-label={android ? 'Android' : 'iOS'}>
+        <h4 className="device-block__title">{android ? 'Android' : 'iOS'}</h4>
         {config.platform === 'ios' && !isMac ? <p className="field__hint">iOS simulators only run on a Mac. You can set this step up here; it runs on a Mac.</p> : null}
         <Field
           label={config.platform === 'ios' ? 'Simulator' : 'Emulator'}
@@ -176,9 +176,9 @@ function MobileFields({ config, tests: offerTests, onConfig }: MobileProps) {
         ) : null}
       </section>
 
-      <section className="block" aria-label="What it should do">
-        <h4 className="block__title">What should it do?</h4>
-        <p className="block__lead">Everything here is optional. With nothing ticked, the step only gets the device ready for the steps after it.</p>
+      <section className="device-block" aria-label="What it should do">
+        <h4 className="device-block__title">What should it do?</h4>
+        <p className="device-block__lead">Everything here is optional. With nothing ticked, the step only gets the device ready for the steps after it.</p>
         <ul className="actions">
           <Action
             label={config.platform === 'ios' ? 'Install an app' : 'Install an app (APK)'}
