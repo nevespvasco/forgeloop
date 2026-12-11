@@ -8,6 +8,7 @@ describe('router', () => {
 
   it('round-trips every route shape, including the new ones', () => {
     const routes: Route[] = [
+      { page: 'home' },
       { page: 'factories' },
       { page: 'factory', id: 'f1', tab: 'schedule' },
       { page: 'factory', id: 'f1', tab: 'task', runId: 'r1' },
@@ -28,6 +29,12 @@ describe('router', () => {
       { page: 'memory' }
     ]
     for (const route of routes) expect(roundTrip(route)).toEqual(route)
+  })
+
+  it('opens on the home page for an empty hash', () => {
+    expect(parseHash('')).toEqual({ page: 'home' })
+    expect(parseHash('#/')).toEqual({ page: 'home' })
+    expect(parseHash('#/factories')).toEqual({ page: 'factories' })
   })
 
   it('ignores unknown tabs and settings sections', () => {

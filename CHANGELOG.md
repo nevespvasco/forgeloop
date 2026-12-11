@@ -14,6 +14,9 @@ All notable changes to this project are documented here. The format follows
 - Interface scale now also scales the kit's components.
 
 ### Added
+- **A home page that drafts a factory from a conversation** ([ADR-0085](docs/adr/0085-home-a-conversation-that-drafts-a-factory.md)).
+  Describe the work, reply to change the draft, and create the factory when it looks right. Nothing is saved until you
+  create it. The factory list moved to *Factories*.
 - Finished code in TypeScript, JavaScript, JSON and shell blocks is highlighted.
 - A right-click menu also opens from the keyboard (Shift+F10).
 

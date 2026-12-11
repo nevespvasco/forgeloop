@@ -19,6 +19,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   {
     title: 'Navigation',
     items: [
+      { keys: 'mod+9', label: 'Home' },
       { keys: 'mod+1', label: 'Factories' },
       { keys: 'mod+2', label: 'History' },
       { keys: 'mod+3', label: 'Templates' },
