@@ -1,6 +1,15 @@
 import type { Factory, WorkItem, WorkItemRef, WorkReason, WorkSource } from '@shared/domain'
 import { workItemKey, workItemLabel } from '@shared/work'
 
+/** The badge tone of an item's state, shared by the list and the detail so one item never has two colours. */
+export function workStateTone(item: Pick<WorkItem, 'state'>): 'success' | 'info' | 'neutral' | 'accent' {
+  const state = item.state.toLowerCase()
+  if (state === 'open' || state === 'in progress') return 'success'
+  if (state === 'merged') return 'accent'
+  if (state === 'closed' || state === 'done') return 'neutral'
+  return 'info'
+}
+
 /** Order of the inbox sections. An item is listed once, under the first reason that applies to it. */
 export const REASON_ORDER: readonly WorkReason[] = ['review-requested', 'assigned', 'authored', 'mentioned', 'board']
 
