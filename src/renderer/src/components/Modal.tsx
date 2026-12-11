@@ -33,16 +33,16 @@ export interface ModalProps {
   footer?: ReactNode
   /** Element to focus on open; defaults to the first focusable control. */
   initialFocus?: RefObject<HTMLElement | null>
-  /** `palette` drops the header and pins the dialog near the top; `drawer` is a full-height panel on the right. */
-  variant?: 'dialog' | 'palette' | 'drawer'
+  /** `drawer` is a full-height panel on the right; the default is a centred dialog. */
+  variant?: 'dialog' | 'drawer'
 }
 
 /**
- * A dialog is the kit's (Radix: focus trap, Escape, click outside, stacked dialogs). The drawer and the command palette have
- * no kit equivalent and keep their own shell below, with the kit's look.
+ * A dialog is the kit's (Radix: focus trap, Escape, click outside, stacked dialogs). The drawer has no kit equivalent and
+ * keeps its own shell below, with the kit's look.
  */
 export function Modal(props: ModalProps) {
-  return props.variant === 'drawer' || props.variant === 'palette' ? <ShellModal {...props} /> : <DialogModal {...props} />
+  return props.variant === 'drawer' ? <ShellModal {...props} /> : <DialogModal {...props} />
 }
 
 function DialogModal({ open, onClose, title, description, describedBy, size = 'md', children, footer, initialFocus }: ModalProps) {
@@ -113,7 +113,7 @@ function ShellModal({ open, onClose, title, description, describedBy, size = 'md
       if (stack[stack.length - 1] !== token) return
       if (event.target instanceof Element) {
         if (event.target.closest(KIT_LAYER)) return
-        // A dialog the kit opened above this one (a drawer or the palette) keeps its own Escape and Tab.
+        // A dialog the kit opened above this one (a drawer) keeps its own Escape and Tab.
         const other = event.target.closest('[role="dialog"]')
         if (other && other !== dialog) return
       }
@@ -168,17 +168,13 @@ function ShellModal({ open, onClose, title, description, describedBy, size = 'md
         aria-describedby={description ? descId : describedBy}
         tabIndex={-1}
       >
-        {variant !== 'palette' ? (
-          <header className="modal__header">
-            <div>
-              <h2 id={titleId} className="modal__title">{title}</h2>
-              {description ? <p id={descId} className="modal__description">{description}</p> : null}
-            </div>
-            <IconButton icon="x" label="Close" onClick={onClose} size="sm" />
-          </header>
-        ) : (
-          <h2 id={titleId} className="sr-only">{title}</h2>
-        )}
+        <header className="modal__header">
+          <div>
+            <h2 id={titleId} className="modal__title">{title}</h2>
+            {description ? <p id={descId} className="modal__description">{description}</p> : null}
+          </div>
+          <IconButton icon="x" label="Close" onClick={onClose} size="sm" />
+        </header>
         <div className="modal__body">{children}</div>
         {footer ? <footer className="modal__footer">{footer}</footer> : null}
       </div>
