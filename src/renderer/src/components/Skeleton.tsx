@@ -1,8 +1,10 @@
 import type { CSSProperties } from 'react'
+import { Skeleton as KitSkeleton } from '@nevespvasco/dark-ui-kit'
 import { Card } from '@/components/Card'
 
+/** The kit's placeholder. The `skeleton` class makes it arrive late (feature CSS), so a quick load never flashes one. */
 export function Skeleton({ width, height = 14, style }: { width?: number | string; height?: number | string; style?: CSSProperties }) {
-  return <span className="skeleton" aria-hidden="true" style={{ width, height, ...style }} />
+  return <KitSkeleton className="skeleton" width={width} height={height} style={style} />
 }
 
 /** Placeholder block announced once to assistive tech. */
