@@ -23,13 +23,14 @@ export function markdownToMrkdwn(markdown: string): string {
   const escaped = markdown.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   return escaped
     .split('\n')
-    .map((line) =>
-      line
-        .replace(/^#{1,6}\s+(.*)$/, '*$1*')
+    .map((line) => {
+      const heading = /^#{1,6}\s/.exec(line)
+      const text = heading ? `*${line.slice(heading[0].length).trimStart()}*` : line
+      return text
         .replace(/\*\*(.+?)\*\*/g, '*$1*')
-        .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<$2|$1>')
+        .replace(/\[([^\]]{1,300})\]\((https?:\/\/[^\s)]{1,2000})\)/g, '<$2|$1>')
         .replace(/^(\s*)[-*]\s+/, '$1• ')
-    )
+    })
     .join('\n')
 }
 

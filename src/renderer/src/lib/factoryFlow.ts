@@ -179,7 +179,8 @@ export function applyStepEdit<F extends Factory>(f: F, edit: StepEdit): F {
 
 /** A name for a factory from its task when the model gave none: the first line, cut at a word. */
 export function nameFromTask(task: string): string {
-  const line = (task.split('\n').find((l) => l.trim() !== '') ?? '').trim().replace(/[.!?:;,]+$/, '')
+  let line = (task.split('\n').find((l) => l.trim() !== '') ?? '').trim()
+  while (line !== '' && '.!?:;,'.includes(line.slice(-1))) line = line.slice(0, -1)
   if (line.length <= 60) return line || 'New factory'
   const cut = line.slice(0, 60)
   return cut.slice(0, Math.max(cut.lastIndexOf(' '), 20)).trim()
