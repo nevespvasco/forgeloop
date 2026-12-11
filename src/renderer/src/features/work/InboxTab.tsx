@@ -10,7 +10,7 @@ import { Segmented } from '@/components/Fields'
 import { Icon, type IconName } from '@/components/Icon'
 import { Kbd } from '@/components/Kbd'
 import { SkeletonBlock } from '@/components/Skeleton'
-import { useSplitter } from '@/components/Splitter'
+import { listWidth, useSplitter } from '@/components/Splitter'
 import { formatRelative } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
@@ -34,7 +34,7 @@ function stateTone(item: WorkItem): 'success' | 'info' | 'neutral' | 'accent' {
 
 /** One reason's items as the kit's table: the title opens the item (the selected one is marked), the rest is read off the row. */
 function ItemTable({ items, selectedKey, onSelect }: { items: readonly WorkItem[]; selectedKey: string | undefined; onSelect(ref: WorkItemRef): void }) {
-  // The list pane is narrow: the title leads, with where it is from and when under it, and the state beside it.
+  // One line per item: the title leads and shrinks, the state, labels, where it is from and when sit on its right.
   const columns: DataTableColumn<WorkItem>[] = [
     {
       id: 'title',
@@ -45,10 +45,10 @@ function ItemTable({ items, selectedKey, onSelect }: { items: readonly WorkItem[
           <button type="button" className={`work-item${selected ? ' is-selected' : ''}`} data-nav-item aria-current={selected ? 'true' : undefined} onClick={() => onSelect(item.ref)}>
             <Icon name={itemIcon(item.ref)} size={16} />
             <span className="work-item__main">
-              <span className="work-item__title truncate">{item.title}</span>
+              <span className="work-item__title truncate" title={item.title}>{item.title}</span>
               <span className="work-item__meta">
                 <Badge tone={stateTone(item)}>{item.draft ? 'draft' : item.state}</Badge>
-                {item.labels.slice(0, 2).map((label) => <Badge key={label}>{label}</Badge>)}
+                {item.labels.map((label) => <Badge key={label}>{label}</Badge>)}
               </span>
               <span className="faint work-item__where truncate">{item.container ? `${item.container} · ` : ''}{item.ref.source === 'github' ? `#${item.ref.number}` : 'Notion'} · {formatRelative(item.updatedAt)}</span>
             </span>
@@ -62,7 +62,7 @@ function ItemTable({ items, selectedKey, onSelect }: { items: readonly WorkItem[
 
 /** Everything you could start a factory from: assigned issues, review requests, your pull requests, the Notion board. */
 export function InboxTab() {
-  const split = useSplitter('inbox', { initial: 440, min: 352, max: 760 })
+  const split = useSplitter('inbox', { initial: listWidth(440), min: 352, max: 900 })
   const statuses = useIntegrations((s) => s.statuses)
   const statusState = useIntegrations((s) => s.state)
   const statusError = useIntegrations((s) => s.error)

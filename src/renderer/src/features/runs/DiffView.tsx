@@ -9,7 +9,10 @@ interface Props {
   label: string
 }
 
-/** Unified line diff with old/new line numbers; long unchanged stretches are folded and can be expanded. */
+/**
+ * Unified line diff with old/new line numbers; long unchanged stretches are folded and can be expanded. It is as tall as 70%
+ * of the window (18rem at least), not the kit's fixed 18rem, so a big screen shows more of it; a very long diff scrolls inside.
+ */
 export function DiffView({ rows, stats, label }: Props) {
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set())
   // Each entry remembers the index of the source row, so a fold that was opened turns into the lines it hid.
@@ -35,6 +38,7 @@ export function DiffView({ rows, stats, label }: Props) {
   return (
     <KitDiffView
       label={label}
+      maxHeight="max(18rem, 70vh)"
       rows={flat}
       stats={{ added: stats.added, removed: stats.removed }}
       onGapExpand={(i) => setExpanded((current) => new Set(current).add(flat[i]?.source ?? -1))}

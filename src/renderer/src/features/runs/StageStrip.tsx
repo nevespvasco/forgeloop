@@ -81,6 +81,7 @@ export function StageStrip({ stages, onSelect }: Props) {
   return (
     <KitStageStrip
       aria-label="Run stages"
+      className="run__stages"
       stages={items}
       currentId={stages.find((s) => s.current)?.path}
       onStageSelect={(id) => onSelect(id)}

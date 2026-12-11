@@ -13,7 +13,7 @@ import { CATEGORY_LABEL } from './categories'
 import { useTemplateActions } from './useTemplateActions'
 import { Checkbox } from '@/components/Checkbox'
 
-const LINKED_SHOWN = 4
+const LINKED_SHOWN = Number.POSITIVE_INFINITY
 
 /**
  * "Use a skill if one is available": nothing is chosen until the user ticks the box, and the match is shown

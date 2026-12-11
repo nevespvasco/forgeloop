@@ -25,7 +25,25 @@
 }
 .history__run {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  white-space: nowrap;
+}
+.history__factory {
+  flex: 0 1 auto;
+  max-width: 45%;
+}
+.history__task {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.history__figures {
+  flex: none;
+  font-size: var(--text-xs);
+}
+/* The kit's table keeps a 640px floor in a narrow box; the list pane is narrower than that, and a row fits on one line instead. */
+.history__table > table {
   min-width: 0;
 }
 .history__run a {
@@ -94,6 +112,9 @@
   width: 100%;
   max-width: none;
 }
+.audit__table > table {
+  min-width: 0;
+}
 .audit__json {
   margin: 0.375rem 0 0;
   padding: 0.625rem 0.75rem;
@@ -126,26 +147,23 @@
 
 /* The list column is narrow: search on its own row, filters side by side below it. */
 .history__list .toolbar .search {
-  flex: 1 1 100%;
+  flex: 1 1 14rem;
   max-width: none;
 }
 .history__list .toolbar .select {
   /* Two to a row once there are more than three filters. */
-  flex: 1 1 calc(50% - var(--space-2));
-  min-width: 7rem;
+  flex: 0 1 8rem;
+  min-width: 6rem;
 }
 
 /* ---------- Run meta, cost and search hits ---------- */
 .history__meta {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 0.25rem;
-  margin-top: 0.25rem;
-}
-.history__meta {
   flex-wrap: nowrap;
   min-width: 0;
+  flex: 0 1 auto;
 }
 .history__meta .badge {
   flex: none;
@@ -158,15 +176,6 @@
 }
 .history__models > svg {
   vertical-align: -2px;
-}
-.history__meta-cost {
-  display: inline-flex;
-  align-items: center;
-}
-@container history-list (min-width: 44rem) {
-  .history__meta-cost {
-    display: none;
-  }
 }
 .history__hits {
   flex: 1;
@@ -310,4 +319,24 @@
 }
 .history__run.is-archived {
   opacity: 0.6;
+}
+
+/*
+ * One line per run in a pane of any width. The table's own box is the container (the kit marks it `@container`):
+ * the models go first when it is narrow, then the badges and the time, so the factory and the task stay readable.
+ */
+@container (max-width: 56rem) {
+  .history__models {
+    display: none;
+  }
+}
+@container (max-width: 40rem) {
+  .history__when {
+    display: none;
+  }
+}
+@container (max-width: 28rem) {
+  .history__meta {
+    display: none;
+  }
 }

@@ -119,7 +119,7 @@ export function FlowView({ steps, onSelect, onMove, onAdd }: Props) {
 
   return (
     <div className="flow">
-      <ScrollArea orientation="both" maxHeight="min(70vh, 56rem)" className="flow__scroll">
+      <ScrollArea orientation="both" maxHeight="none" className="flow__scroll">
         <div ref={stage} className={`flow__stage${drag?.active ? ' is-dragging' : ''}`} role="group" aria-label={description} style={{ width: layout.width, height: layout.height }}>
           <svg className="flow__svg" width={layout.width} height={layout.height} viewBox={`0 0 ${layout.width} ${layout.height}`} aria-hidden="true">
             <Edges edges={layout.edges} bars={layout.nodes.filter((n) => n.kind === 'fork' || n.kind === 'join')} markerId={markerId} />

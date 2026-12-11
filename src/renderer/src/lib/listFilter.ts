@@ -1,8 +1,8 @@
 /** Above this many items a list gets a filter box; below it a short list reads faster without one. */
 export const LIST_FILTER_THRESHOLD = 6
 
-/** Chips shown before the rest fold into “Show all N”. */
-export const CHIP_LIMIT = 12
+/** Chips shown before the rest fold into “Show all N”. Every chip is shown: a row of chips wraps instead of hiding some. */
+export const CHIP_LIMIT = Number.POSITIVE_INFINITY
 
 const words = (query: string): string[] => query.trim().toLowerCase().split(/\s+/).filter(Boolean)
 

@@ -564,8 +564,6 @@
   gap: 0.25rem;
   margin: 0;
   padding: 0;
-  max-height: 10rem;
-  overflow: auto;
   list-style: none;
 }
 .approval__files li {
@@ -877,4 +875,30 @@ button.device-run__shot--zoom {
 /* A step brought into view from a search hit or a stage card flashes once (RunConsole.reveal). */
 [data-step-id].is-flash > div:last-child {
   animation: flash 1.6s var(--ease);
+}
+
+/*
+ * Stages and steps on one line. The kit's stage cards are 9.5rem to 14rem wide, so five or six stages scroll sideways
+ * and a few never fill a wide pane: here they share the width and only scroll when each is under 6rem. A step header
+ * wraps its kind, badges and figures onto a second line; here the title is what gives way, with an ellipsis.
+ */
+.run__stages li[data-stage-id] {
+  min-width: 6rem;
+  max-width: none;
+}
+.run-steps [data-step-id] > div > button {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.run-steps [data-step-id] > div > button > * {
+  flex: none;
+}
+.run-steps [data-step-id] > div > button > span:first-child {
+  flex: 1 1 0;
+  min-width: 4rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.run-steps [data-step-id] > div > button > span:last-child {
+  margin-left: auto;
 }
