@@ -44,6 +44,10 @@ function FactoryRow({ factory, running, current, level }: { factory: Factory; ru
   const route = useRoute()
   const setCopying = useTree((s) => s.setCopying)
   const picked = useTree((s) => s.selected[factory.id] === true)
+  // The right-click menu opens without redrawing the row, so the row follows the selection itself: the menu acts on
+  // what is chosen now, not on what was chosen when the row last drew.
+  const selected = useTree((s) => s.selected)
+  const everyFactory = useCatalog((s) => s.factories.data)
   const leave = (gone: boolean): void => {
     if (gone && route.page === 'factory' && route.id === factory.id) navigate({ page: 'factories' })
   }
@@ -58,10 +62,6 @@ function FactoryRow({ factory, running, current, level }: { factory: Factory; ru
     { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteFactory(factory).then(leave) }
   ]
   // Right-clicking one of several selected factories acts on all of them; anywhere else it acts on the one clicked.
-  const chosenNow = (): Factory[] => {
-    const { selected } = useTree.getState()
-    return useCatalog.getState().factories.data.filter((f) => selected[f.id])
-  }
   const afterBulk = (done: string[]): void => {
     useTree.getState().clearSelection()
     if (route.page === 'factory' && done.includes(route.id)) navigate({ page: 'factories' })
@@ -70,9 +70,10 @@ function FactoryRow({ factory, running, current, level }: { factory: Factory; ru
     { id: 'archive', label: `Archive ${chosen.length} factories`, icon: 'archive', onSelect: () => void archiveFactories(chosen).then(afterBulk) },
     { id: 'delete', label: `Delete ${chosen.length} factories…`, icon: 'trash', danger: true, separated: true, onSelect: () => void deleteFactories(chosen).then((done) => (done.length > 0 ? afterBulk(done) : undefined)) }
   ]
-  const several = picked && chosenNow().length > 1
+  const chosen = picked ? everyFactory.filter((f) => selected[f.id]) : []
+  const several = chosen.length > 1
   return (
-    <ContextMenu items={several ? bulkItems(chosenNow()) : items}>
+    <ContextMenu items={several ? bulkItems(chosen) : items}>
     <li className={`ptree__item ptree__item--level${level}${picked ? ' is-selected' : ''}`} aria-selected={picked || undefined}>
       <Link
         to={{ page: 'factory', id: factory.id, tab: 'task' }}
