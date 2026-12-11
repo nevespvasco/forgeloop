@@ -91,3 +91,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0081](0081-unsigned-macos-builds-replace-their-own-bundle.md) | An unsigned macOS build replaces its own bundle to update | Accepted |
 | [0084](0084-renderer-ui-kit.md) | The renderer is built on a shared component kit, in the app's own colours, dark only | Accepted |
 | [0085](0085-home-a-conversation-that-drafts-a-factory.md) | The first page is a conversation that drafts a factory; nothing is saved until Create | Accepted |
+| [0086](0086-pages-composed-from-kit-primitives.md) | The factory, work and list pages are composed from the kit's primitives | Accepted |

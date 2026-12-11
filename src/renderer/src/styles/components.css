@@ -1054,7 +1054,10 @@ input[type='search']::-webkit-search-cancel-button {
 [data-tone='pr'] { --kind: var(--kind-pr); }
 
 /* ---------- Open and close (components/Collapse.tsx) ---------- */
+/* `visibility`: Tailwind turns the word "collapse" in a kit component's code (the breadcrumb) into a `.collapse` utility
+   that hides the element; this class is ours, so it states the value itself. */
 .collapse {
+  visibility: visible;
   display: grid;
   /* A single column that may shrink below its content: without it, a wide child (a code preview with a long line) widens the
      implicit `auto` column past the container instead of scrolling inside itself. */
