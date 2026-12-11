@@ -12,6 +12,10 @@ All notable changes to this project are documented here. The format follows
   Menus open where they fit, move with the arrow keys and jump to a letter you type; tooltips open together as you move
   along a toolbar.
 - Interface scale now also scales the kit's components.
+- **The factory, work and list pages are rebuilt from the kit's pieces** ([ADR-0086](docs/adr/0086-pages-composed-from-kit-primitives.md)).
+  The factory page has a breadcrumb, cards with headers for the task, model, skills and schedule, a flow whose steps are
+  real buttons over one drawing, and step cards on the kit's card. The work board and its needs-you rows, and the lists of
+  factories, projects and templates, are kit cards with a header, figures and a footer.
 
 ### Added
 - **A home page that drafts a factory from a conversation** ([ADR-0085](docs/adr/0085-home-a-conversation-that-drafts-a-factory.md)).

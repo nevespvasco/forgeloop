@@ -1,0 +1,97 @@
+/* The factory list: a grid of kit cards. The name is a link whose box is stretched over the whole card. */
+.factory-grid {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.card.factory-card {
+  position: relative;
+  gap: 0;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.factory-card:hover,
+.factory-card:focus-within {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+.factory-card__link {
+  color: var(--text);
+}
+.factory-card__link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-xl);
+}
+.factory-card__link:focus-visible {
+  outline: none;
+}
+.factory-card__link:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* Secondary actions stay out of the way until the card is in play. */
+.factory-card__actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 2px;
+  opacity: 0.6;
+  transition: opacity var(--dur) var(--ease);
+}
+.factory-card:hover .factory-card__actions,
+.factory-card:focus-within .factory-card__actions,
+.factory-card__actions:has([aria-expanded='true']) {
+  opacity: 1;
+}
+@media (hover: none) {
+  .factory-card__actions {
+    opacity: 1;
+  }
+}
+.factory-card__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.factory-card__foot > .truncate {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.factory-card__schedule {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--info);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.factory-card__schedule.is-paused {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+.factory-card__last {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.card.onboarding {
+  gap: var(--space-2);
+  margin-bottom: var(--space-6);
+  border-left: 3px solid var(--accent);
+}
+.onboarding__text {
+  max-width: 52rem;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.onboarding__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.onboarding code {
+  font-size: 0.9em;
+}

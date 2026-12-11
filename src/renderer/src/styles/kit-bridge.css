@@ -157,4 +157,8 @@
   textarea {
     border: 0 solid;
   }
+  /* The kit's stat lists use `dl`/`dd` with no reset of their own. */
+  dd {
+    margin-inline-start: 0;
+  }
 }
