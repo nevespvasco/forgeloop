@@ -1443,3 +1443,14 @@ button.device-run__shot--zoom {
   width: 100%;
   max-width: none;
 }
+
+/* The kit's approval card has a width of its own; here it fills the step. */
+.approval-kit__card {
+  width: 100%;
+  max-width: none;
+}
+.approval-kit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
