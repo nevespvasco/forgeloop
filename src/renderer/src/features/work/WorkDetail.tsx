@@ -14,20 +14,13 @@ import { errorMessage } from '@/lib/errors'
 import { formatBytes, formatCount, formatRelative } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
-import { prRefOf } from '@/lib/ci'
+import { CI_BADGE, prRefOf } from '@/lib/ci'
 import { stepsReadVariable } from '@/lib/steps'
 import { CiPanel } from './CiPanel'
-import { defaultFactoryId, defaultTask, runRequestId, tokenEstimateLabel } from '@/lib/work'
+import { defaultFactoryId, defaultTask, runRequestId, tokenEstimateLabel, workStateTone } from '@/lib/work'
 import { useCatalog } from '@/state/catalog'
 import { assertProvidersAvailable } from '@/lib/runGuard'
 import { toast } from '@/state/toasts'
-
-const CI_VIEW = {
-  success: { tone: 'success', label: 'Checks passed' },
-  failure: { tone: 'error', label: 'Checks failed' },
-  pending: { tone: 'warning', label: 'Checks running' },
-  none: { tone: 'neutral', label: 'No checks' }
-} as const
 
 /** Choose a factory and a one-line task, then start a run that knows which item it is about. */
 function RunOnItem({ detail }: { detail: WorkItemDetail }) {
@@ -112,7 +105,7 @@ function RunOnItem({ detail }: { detail: WorkItemDetail }) {
 function Facts({ detail }: { detail: WorkItemDetail }) {
   const { pr } = detail
   if (!pr) return null
-  const ci = CI_VIEW[pr.ci]
+  const ci = CI_BADGE[pr.ci]
   return (
     <dl className="work-facts" aria-label="Pull request">
       <div><dt>Branches</dt><dd className="mono">{pr.base} ← {pr.head}</dd></div>
@@ -146,7 +139,7 @@ export function WorkDetail({ itemRef, onBack }: Props) {
           <header className="work-detail__header">
             <div className="work-detail__eyebrow">
               <span className="mono">{workItemLabel(detail.item.ref)}</span>
-              <Badge tone={detail.item.state.toLowerCase() === 'open' ? 'success' : 'neutral'}>{detail.item.draft ? 'draft' : detail.item.state}</Badge>
+              <Badge tone={workStateTone(detail.item)}>{detail.item.draft ? 'draft' : detail.item.state}</Badge>
               {detail.item.labels.map((l) => <Badge key={l}>{l}</Badge>)}
             </div>
             <h2 id="work-detail-title" className="work-detail__title">{detail.item.title}</h2>

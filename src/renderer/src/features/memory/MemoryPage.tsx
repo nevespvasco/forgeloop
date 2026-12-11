@@ -164,11 +164,15 @@ function GroupHead({ group, all, budget }: { group: MemoryGroup; all: readonly M
   )
 }
 
+/** Mirrors the `memoryBudgetChars` default in the settings schema, which the renderer does not load. */
+const DEFAULT_MEMORY_BUDGET_CHARS = 8_000
+
 export function MemoryPage() {
   useDocumentTitle('Memory · Forgeloop')
   const factories = useCatalog((s) => s.factories.data)
   const projects = useCatalog((s) => s.projects.data)
   const settings = useCatalog((s) => s.settings.data)
+  const settingsState = useCatalog((s) => s.settings.state)
   const { data, error, loading, reload, setData } = useAsync(() => api.memory.list(), [])
   const [scope, setScope] = useState('all')
   const [query, setQuery] = useState('')
@@ -189,7 +193,9 @@ export function MemoryPage() {
     [factories, projects, readers]
   )
   const groups = useMemo(() => groupMemory(entries, refs), [entries, refs])
-  const budget = settings?.memoryBudgetChars ?? 0
+  // Until the settings arrive the budget is unknown: a 0 here would flag every entry as over budget. If they never arrive, use the schema default.
+  const budgetPending = !settings && settingsState !== 'error'
+  const budget = settings?.memoryBudgetChars ?? DEFAULT_MEMORY_BUDGET_CHARS
   // What one run is offered: global alone, global plus the chosen factory's, or, across everything, the heaviest factory.
   const { injected, heaviest } = useMemo(() => {
     const all = data ?? []
@@ -245,7 +251,7 @@ export function MemoryPage() {
       <div className="page__inner">
         {error ? (
           <ErrorState title="Could not load memory" message={error} onRetry={reload} />
-        ) : loading && !data ? (
+        ) : (loading && !data) || budgetPending ? (
           <SkeletonBlock rows={6} label="Loading memory" />
         ) : (
           <>

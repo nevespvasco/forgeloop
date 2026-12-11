@@ -10,6 +10,7 @@ import { BASE_VARIABLES, lintTemplate } from '../src/renderer/src/lib/templateLi
 import {
   apiUrlProblem,
   defaultFactoryId,
+  workStateTone,
   defaultTask,
   filterWorkItems,
   groupWorkItems,
@@ -260,5 +261,15 @@ describe('run request ids', () => {
       const id = runRequestId(r, 'nonce0')
       expect(id).toMatch(/^[\w.:-]{1,100}$/)
     }
+  })
+})
+
+describe('workStateTone', () => {
+  it('gives list and detail the same tone for one state', () => {
+    expect(workStateTone({ state: 'Open' })).toBe('success')
+    expect(workStateTone({ state: 'In progress' })).toBe('success')
+    expect(workStateTone({ state: 'merged' })).toBe('accent')
+    expect(workStateTone({ state: 'Done' })).toBe('neutral')
+    expect(workStateTone({ state: 'Blocked' })).toBe('info')
   })
 })

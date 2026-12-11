@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import type { Run, StepRun } from '@shared/domain'
 import { formatUsd } from '@shared/domain-helpers'
 import { api } from '@/api'
+import { statusLabel } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { ErrorState } from '@/components/EmptyState'
 import { Modal } from '@/components/Modal'
@@ -70,7 +71,7 @@ function Summary({ a, b }: { a: Run; b: Run }) {
       </thead>
       <tbody>
         {row('Started', formatRelative(a.startedAt), formatRelative(b.startedAt), '')}
-        {row('Status', a.status, b.status, '')}
+        {row('Status', statusLabel(a.status), statusLabel(b.status), '')}
         {row('Time', fa.durationMs !== undefined ? formatDuration(fa.durationMs) : '–', fb.durationMs !== undefined ? formatDuration(fb.durationMs) : '–', relativeDelta(fa.durationMs, fb.durationMs))}
         {row('Tokens', formatCount(fa.tokens), formatCount(fb.tokens), relativeDelta(fa.tokens, fb.tokens))}
         {row('Cost', fa.costUsd !== undefined ? formatUsd(fa.costUsd) : '–', fb.costUsd !== undefined ? formatUsd(fb.costUsd) : '–', relativeDelta(fa.costUsd, fb.costUsd))}

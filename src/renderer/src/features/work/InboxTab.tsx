@@ -14,7 +14,7 @@ import { useSplitter } from '@/components/Splitter'
 import { formatRelative } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
-import { filterWorkItems, groupWorkItems } from '@/lib/work'
+import { filterWorkItems, groupWorkItems, workStateTone } from '@/lib/work'
 import { INTEGRATION_LABEL, isIntegrationUsable, useIntegrations } from '@/state/integrations'
 import { WorkDetail } from './WorkDetail'
 
@@ -22,14 +22,6 @@ type SourceFilter = 'all' | WorkSource
 
 function itemIcon(ref: WorkItemRef): IconName {
   return ref.source === 'notion' ? 'file' : ref.source === 'github' && ref.kind === 'pr' ? 'branch' : 'circle'
-}
-
-function stateTone(item: WorkItem): 'success' | 'info' | 'neutral' | 'accent' {
-  const state = item.state.toLowerCase()
-  if (state === 'open' || state === 'in progress') return 'success'
-  if (state === 'merged') return 'accent'
-  if (state === 'closed' || state === 'done') return 'neutral'
-  return 'info'
 }
 
 function ItemRow({ item, selected, onSelect }: { item: WorkItem; selected: boolean; onSelect(): void }) {
@@ -41,7 +33,7 @@ function ItemRow({ item, selected, onSelect }: { item: WorkItem; selected: boole
           <span className="work-item__title truncate">{item.title}</span>
           <span className="work-item__meta">
             <span className="work-item__where truncate">{item.container ? `${item.container} · ` : ''}{item.ref.source === 'github' ? `#${item.ref.number}` : item.ref.source === 'linear' ? item.ref.id : 'Notion'}</span>
-            <Badge tone={stateTone(item)}>{item.draft ? 'draft' : item.state}</Badge>
+            <Badge tone={workStateTone(item)}>{item.draft ? 'draft' : item.state}</Badge>
             {item.labels.slice(0, 2).map((label) => <Badge key={label}>{label}</Badge>)}
             <span className="faint work-item__when">{formatRelative(item.updatedAt)}</span>
           </span>
