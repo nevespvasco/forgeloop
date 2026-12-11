@@ -2,11 +2,19 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Artifact, Run, StepRun } from '@shared/domain'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
+import { Sha } from '@/components/Bits'
 import { Button } from '@/components/Button'
+import { Card, CardHeader } from '@/components/Card'
+import { CodeBlock } from '@/components/CodeBlock'
 import { ErrorState } from '@/components/EmptyState'
 import { Collapse } from '@/components/Collapse'
+import { Field } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
+import { ListRow } from '@/components/ListRow'
+import { MetaRow } from '@/components/MetaRow'
+import { SectionHeading } from '@/components/SectionHeading'
 import { SkeletonBlock } from '@/components/Skeleton'
+import { Toolbar } from '@/components/Toolbar'
 import { planPreview } from '@/lib/diff'
 import { errorMessage } from '@/lib/errors'
 import { pluralize } from '@/lib/format'
@@ -33,8 +41,8 @@ export interface ArtifactsSummary {
 
 const keyOf = (a: Artifact): string => `${a.path}\u0000${a.file}`
 
-/** Loads proposed files for every succeeded step that can produce them. */
-function useArtifacts(run: Run): { groups: Group[]; failed: string | undefined; retry(): void } {
+/** Loads proposed files for every succeeded step that can produce them. `pending` is true while a step's files have not answered yet. */
+function useArtifacts(run: Run): { groups: Group[]; failed: string | undefined; pending: boolean; retry(): void } {
   const [groups, setGroups] = useState<Record<string, Artifact[]>>({})
   // Steps whose files could not be read: shown as a failure with a retry, never as "no files".
   const [failed, setFailed] = useState<Record<string, string>>({})
@@ -66,7 +74,9 @@ function useArtifacts(run: Run): { groups: Group[]; failed: string | undefined; 
   }, [run.id, eligibleKey, attempt])
 
   const failures = Object.values(failed)
+  const pending = eligible.some((step) => groups[step.path] === undefined && failed[step.path] === undefined)
   return {
+    pending,
     groups: eligible.map((step) => ({ step, artifacts: groups[step.path] ?? [] })).filter((g) => g.artifacts.length > 0),
     failed: failures.length === 0 ? undefined : failures.length === 1 ? failures[0] : `${failures[0]} (and ${failures.length - 1} more steps)`,
     retry: () => setAttempt((n) => n + 1)
@@ -163,7 +173,7 @@ function CommitPanel({ run, files, committed, onCommitted }: { run: Run; files: 
       <div className="callout callout--success commit" role="status">
         <Icon name="checkCircle" size={16} />
         <div className="callout__body">
-          <div className="callout__title">Committed <code>{committed.sha}</code></div>
+          <div className="callout__title">Committed <Sha value={committed.sha} /></div>
           {pluralize(committed.files.length, 'file')} committed from this run.
         </div>
       </div>
@@ -171,50 +181,54 @@ function CommitPanel({ run, files, committed, onCommitted }: { run: Run; files: 
   }
 
   return (
-    <section className="commit" aria-labelledby="commit-heading">
-      <div className="commit__head">
-        <Icon name="branch" size={16} />
-        <h4 id="commit-heading" className="commit__title">Commit applied files</h4>
-        <Badge>{files.length}</Badge>
-      </div>
+    <Card tone="sunken" className="commit" aria-labelledby="commit-heading">
+      <SectionHeading as="h4" size="sub" id="commit-heading" count={files.length}>Commit applied files</SectionHeading>
       <ul className="commit__files" aria-label="Files to commit">
-        {files.map((file) => <li key={file}><code>{file}</code></li>)}
+        {files.map((file) => <ListRow key={file} leading="file" title={<code>{file}</code>} />)}
       </ul>
-      <label className="field__label" htmlFor="commit-message">Commit message</label>
-      <textarea
-        id="commit-message"
-        className="input"
-        rows={2}
-        value={message}
-        spellCheck
-        onChange={(e) => setMessage(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && message.trim()) {
-            e.preventDefault()
-            void commit()
-          }
-        }}
-      />
+      <Field label="Commit message">
+        {(id) => (
+          <textarea
+            id={id}
+            className="input"
+            rows={2}
+            value={message}
+            spellCheck
+            onChange={(e) => setMessage(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && message.trim()) {
+                e.preventDefault()
+                void commit()
+              }
+            }}
+          />
+        )}
+      </Field>
       {error ? (
         <div className="callout callout--error" role="alert">
           <Icon name="errorCircle" size={16} />
-          <div className="callout__body"><div className="callout__title">Commit failed</div><pre className="commit__error">{error}</pre></div>
+          <div className="callout__body"><div className="callout__title">Commit failed</div><CodeBlock maxHeight="sm">{error}</CodeBlock></div>
         </div>
       ) : null}
-      <div className="commit__actions">
+      <Toolbar
+        className="commit__actions"
+        end={
+          <Button variant="primary" icon="check" loading={busy} disabled={!projectPath || message.trim() === ''} onClick={() => void commit()}>
+            Commit
+          </Button>
+        }>
         <span className="faint">Stages only these files; nothing else in the working tree is touched.</span>
-        <span className="spacer" />
-        <Button variant="primary" icon="check" loading={busy} disabled={!projectPath || message.trim() === ''} onClick={() => void commit()}>
-          Commit
-        </Button>
-      </div>
-    </section>
+      </Toolbar>
+    </Card>
   )
 }
 
 export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summary: ArtifactsSummary): void }) {
-  const { groups, failed: artifactsError, retry: retryArtifacts } = useArtifacts(run)
+  const { groups, failed: artifactsError, pending: artifactsPending, retry: retryArtifacts } = useArtifacts(run)
   const [eventsError, setEventsError] = useState<string>()
+  const [eventsLoaded, setEventsLoaded] = useState(false)
+  // Only the first answer shows a skeleton: a step that finishes later adds its files without blanking the panel.
+  const [settled, setSettled] = useState(false)
   const [eventsAttempt, setEventsAttempt] = useState(0)
   const [applied, setApplied] = useState<Applied>({})
   const [previewing, setPreviewing] = useState<ReadonlySet<string>>(new Set())
@@ -233,6 +247,7 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
       .events(run.id)
       .then((events) => !cancelled && setUncommitted((current) => [...new Set([...pendingCommitFiles(events), ...current])]))
       .catch((error: unknown) => !cancelled && setEventsError(errorMessage(error)))
+      .finally(() => !cancelled && setEventsLoaded(true))
     return () => {
       cancelled = true
     }
@@ -247,6 +262,9 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
   useEffect(() => {
     onSummary?.({ files: filesCount, pending: pendingCount })
   }, [filesCount, pendingCount, onSummary])
+  useEffect(() => {
+    if (!artifactsPending && eventsLoaded) setSettled(true)
+  }, [artifactsPending, eventsLoaded])
   const loadFailures = (
     <>
       {artifactsError ? <ErrorState compact title="Could not load proposed files" message={artifactsError} onRetry={retryArtifacts} /> : null}
@@ -256,7 +274,8 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
     </>
   )
   if (all.length === 0 && uncommitted.length === 0 && !committed) {
-    return artifactsError || eventsError ? <section className="artifacts" aria-label="Proposed files">{loadFailures}</section> : null
+    if (artifactsError || eventsError) return <Card className="artifacts" aria-label="Proposed files">{loadFailures}</Card>
+    return settled ? null : <SkeletonBlock rows={2} label="Loading proposed files" />
   }
 
   const apply = async (items: Artifact[]): Promise<void> => {
@@ -299,38 +318,40 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
 
   if (all.length === 0) {
     return (
-      <section className="artifacts" aria-label="Applied files">
+      <Card className="artifacts" aria-label="Applied files">
         {loadFailures}
         <CommitPanel run={run} files={uncommitted} committed={committed} onCommitted={(c) => { setUncommitted([]); setCommitted(c) }} />
-      </section>
+      </Card>
     )
   }
 
   return (
-    <section className="artifacts" id="proposed-files" aria-labelledby="artifacts-heading">
+    <Card className="artifacts" id="proposed-files" aria-labelledby="artifacts-heading">
       {loadFailures}
-      <div className="artifacts__head">
-        <h3 id="artifacts-heading" className="artifacts__title"><Icon name="file" size={16} /> Proposed files</h3>
-        <Badge>{filesCount === all.length ? all.length : `${filesCount} files · ${all.length} versions`}</Badge>
-        <span className="spacer" />
-        {!projectPath ? <span className="faint">Set a folder on the project to apply files.</span> : null}
-        <Button
-          variant="primary"
-          size="sm"
-          icon="download"
-          disabled={!projectPath || pendingLatest.length === 0}
-          loading={busy}
-          onClick={() => void apply(pendingLatest)}
-        >
-          Apply all{pendingLatest.length !== filesCount ? ` (${pendingLatest.length})` : ''}
-        </Button>
-      </div>
+      <CardHeader
+        as="h3"
+        id="artifacts-heading"
+        title="Proposed files"
+        count={filesCount === all.length ? all.length : `${pluralize(filesCount, 'file')} · ${pluralize(all.length, 'version')}`}
+        actions={
+          <>
+            {!projectPath ? <span className="faint">Set a folder on the project to apply files.</span> : null}
+            <Button
+              variant="primary"
+              size="sm"
+              icon="download"
+              disabled={!projectPath || pendingLatest.length === 0}
+              loading={busy}
+              onClick={() => void apply(pendingLatest)}
+            >
+              Apply all{pendingLatest.length !== filesCount ? ` (${pendingLatest.length})` : ''}
+            </Button>
+          </>
+        }
+      />
       {groups.map(({ step, artifacts }) => (
         <div key={step.path} className="artifact-group">
-          <h4 className="artifact-group__title">
-            {step.title}
-            {step.iteration ? <span className="faint"> · iteration {step.iteration}</span> : null}
-          </h4>
+          <SectionHeading as="h4" size="sub" aside={step.iteration ? <span className="faint">iteration {step.iteration}</span> : undefined}>{step.title}</SectionHeading>
           <ul className="artifact-list">
             {artifacts.map((artifact) => {
               const key = keyOf(artifact)
@@ -338,32 +359,40 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
               const open = previewing.has(key)
               return (
                 <li key={key} className="artifact">
-                  <div className="artifact__row">
-                    <Icon name="file" size={15} />
-                    <code className="artifact__file truncate">{artifact.file}</code>
-                    <Badge tone={artifact.exists ? 'warning' : 'success'}>{artifact.exists ? 'Overwrite' : 'New file'}</Badge>
-                    <span className="faint">{artifact.language} · {pluralize(artifact.content.split('\n').length, 'line')}</span>
-                    <span className="spacer" />
-                    {state === 'superseded' ? <Badge tone="neutral">Replaced by a later version</Badge> : state ? <Badge tone="success" icon="check">{state === 'created' ? 'Created' : 'Updated'}</Badge> : null}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-expanded={open}
-                      onClick={() =>
-                        setPreviewing((p) => {
-                          const next = new Set(p)
-                          if (next.has(key)) next.delete(key)
-                          else next.add(key)
-                          return next
-                        })
-                      }
-                    >
-                      {open ? 'Hide' : 'Preview'}
-                    </Button>
-                    <Button size="sm" loading={applying === key} disabled={!projectPath || (busy && applying !== key) || state !== undefined} onClick={() => void apply([artifact])}>
-                      Apply to project
-                    </Button>
-                  </div>
+                  <ListRow
+                    as="div"
+                    leading="file"
+                    title={
+                      <span className="artifact__title">
+                        <code className="artifact__file truncate">{artifact.file}</code>
+                        <Badge tone={artifact.exists ? 'warning' : 'success'}>{artifact.exists ? 'Overwrite' : 'New file'}</Badge>
+                      </span>
+                    }
+                    meta={<MetaRow items={[artifact.language, pluralize(artifact.content.split('\n').length, 'line')]} />}
+                    trailing={
+                      <>
+                        {state === 'superseded' ? <Badge tone="neutral">Replaced by a later version</Badge> : state ? <Badge tone="success" icon="check">{state === 'created' ? 'Created' : 'Updated'}</Badge> : null}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-expanded={open}
+                          onClick={() =>
+                            setPreviewing((p) => {
+                              const next = new Set(p)
+                              if (next.has(key)) next.delete(key)
+                              else next.add(key)
+                              return next
+                            })
+                          }
+                        >
+                          {open ? 'Hide' : 'Preview'}
+                        </Button>
+                        <Button size="sm" loading={applying === key} disabled={!projectPath || (busy && applying !== key) || state !== undefined} onClick={() => void apply([artifact])}>
+                          Apply to project
+                        </Button>
+                      </>
+                    }
+                  />
                   <Collapse open={open}><ArtifactPreview artifact={artifact} projectPath={projectPath} /></Collapse>
                 </li>
               )
@@ -380,6 +409,6 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
           setCommitted(c)
         }}
       />
-    </section>
+    </Card>
   )
 }

@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react'
-import { StatusIcon } from '@/components/Badge'
-import { Icon, type IconName } from '@/components/Icon'
+import { Badge, StatusIcon } from '@/components/Badge'
+import { KindGlyph } from '@/components/KindGlyph'
+import { MetaRow } from '@/components/MetaRow'
+import { Duration } from '@/components/RelativeTime'
 import { formatDuration } from '@/lib/format'
 import { STEP_STATUS_LABEL } from '@/lib/runs'
 import type { Stage, StageModel } from '@/lib/stages'
 import { KIND_META, KIND_TONE } from '@/lib/steps'
 
-const KIND_ICON: Partial<Record<Stage['kind'], IconName>> = { loop: 'loop', command: 'terminal', parallel: 'fork' }
 /** Chips per card before the rest fold into `+N`. */
 const MAX_MODELS = 2
 
@@ -17,11 +18,12 @@ function modelTitle(model: StageModel): string {
 
 function ModelChip({ model }: { model: StageModel }) {
   return (
-    <span className={`stage__model${model.expected ? ' stage__model--expected' : ''}`} title={modelTitle(model)}>
-      <Icon name="sparkles" size={11} />
-      {model.steps && model.steps.length > 0 ? <span className="stage__model-role truncate">{model.steps.join(', ')}</span> : null}
-      <span className="truncate mono">{model.short}</span>
-    </span>
+    <Badge icon="sparkles" title={modelTitle(model)}>
+      <span className={`stage__model${model.expected ? ' stage__model--expected' : ''}`}>
+        {model.steps && model.steps.length > 0 ? <span className="stage__model-role truncate">{model.steps.join(', ')}</span> : null}
+        <span className="truncate mono">{model.short}</span>
+      </span>
+    </Badge>
   )
 }
 
@@ -29,19 +31,19 @@ function ModelChip({ model }: { model: StageModel }) {
 function cardLabel(stage: Stage): string {
   const models = stage.models.map((m) => `${m.label}${m.expected ? ' (expected)' : ''}`).join(', ')
   return [
-    `${stage.title}, ${KIND_META[stage.kind].label}: ${statusLine(stage)}`,
+    `${stage.title}, ${KIND_META[stage.kind].label}: ${statusText(stage)}`,
     stage.detail,
     models ? `Uses ${models}` : undefined,
     'Show in the step list.'
   ].filter(Boolean).join('. ')
 }
 
-function statusLine(stage: Stage): string {
-  const parts: string[] = []
-  // A running step's clock says it is running; the spinner already carries the word.
-  if (stage.status !== 'running' || stage.durationMs === undefined) parts.push(STEP_STATUS_LABEL[stage.status])
-  if (stage.durationMs !== undefined) parts.push(formatDuration(stage.durationMs))
-  return parts.join(' · ')
+/** A running step's clock says it is running; the spinner already carries the word. */
+const showsStatusWord = (stage: Stage): boolean => stage.status !== 'running' || stage.durationMs === undefined
+
+/** The status line as plain text, for the card's screen-reader name. */
+function statusText(stage: Stage): string {
+  return [showsStatusWord(stage) ? STEP_STATUS_LABEL[stage.status] : undefined, stage.durationMs !== undefined ? formatDuration(stage.durationMs) : undefined].filter(Boolean).join(' · ')
 }
 
 interface Props {
@@ -72,7 +74,6 @@ export function StageStrip({ stages, onSelect }: Props) {
         {stages.map((stage, index) => {
           const shown = stage.models.slice(0, MAX_MODELS)
           const hidden = stage.models.slice(MAX_MODELS)
-          const kindIcon = KIND_ICON[stage.kind]
           return (
             <li key={stage.path} className={`stage stage--${stage.status}${stage.current ? ' is-current' : ''}`} data-stage-path={stage.path} data-tone={KIND_TONE[stage.kind]}>
               {index > 0 ? <span className="stage__link" aria-hidden="true" /> : null}
@@ -86,17 +87,22 @@ export function StageStrip({ stages, onSelect }: Props) {
                 <span className="stage__head">
                   <StatusIcon status={stage.status} />
                   <span className="stage__title truncate mono" title={stage.title}>{stage.title}</span>
-                  {kindIcon ? <Icon name={kindIcon} size={12} className="stage__kind" /> : <span className="stage__kind stage__kind--dot" aria-hidden="true" />}
+                  <span className="stage__kind"><KindGlyph kind={stage.kind} size={12} live={stage.status === 'running'} /></span>
                 </span>
-                <span className="stage__status">
-                  {statusLine(stage)}
-                  {stage.detail ? <span className="stage__detail truncate" title={stage.detail}> · {stage.detail}</span> : null}
-                </span>
+                <MetaRow
+                  className="stage__status"
+                  tone="muted"
+                  items={[
+                    showsStatusWord(stage) ? STEP_STATUS_LABEL[stage.status] : undefined,
+                    stage.durationMs !== undefined ? <Duration key="d" ms={stage.durationMs} /> : undefined,
+                    stage.detail ? <span key="detail" className="stage__detail truncate" title={stage.detail}>{stage.detail}</span> : undefined
+                  ]}
+                />
                 {shown.length > 0 ? (
                   <span className="stage__models">
                     {shown.map((m) => <ModelChip key={`${m.expected ? '?' : ''}${m.label}`} model={m} />)}
                     {hidden.length > 0 ? (
-                      <span className="stage__model stage__model--more" title={hidden.map(modelTitle).join('\n')}>+{hidden.length}</span>
+                      <Badge title={hidden.map(modelTitle).join('\n')}>+{hidden.length}</Badge>
                     ) : null}
                   </span>
                 ) : null}

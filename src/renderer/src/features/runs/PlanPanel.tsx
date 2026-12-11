@@ -1,5 +1,6 @@
 import type { AgentPlanEntry } from '@shared/domain'
 import { Icon, type IconName } from '@/components/Icon'
+import { SectionHeading } from '@/components/SectionHeading'
 
 const ICON: Record<AgentPlanEntry['status'], IconName> = { pending: 'circle', in_progress: 'play', completed: 'checkCircle' }
 const LABEL: Record<AgentPlanEntry['status'], string> = { pending: 'To do', in_progress: 'In progress', completed: 'Done' }
@@ -10,7 +11,7 @@ export function PlanPanel({ entries }: { entries: readonly AgentPlanEntry[] | un
   const done = entries.filter((e) => e.status === 'completed').length
   return (
     <section className="plan" aria-label="Agent plan">
-      <h4 className="toolcalls__title">Plan · {done}/{entries.length}</h4>
+      <SectionHeading as="h4" size="sub" count={`${done}/${entries.length}`}>Plan</SectionHeading>
       <ol className="plan__list">
         {entries.map((e, i) => (
           <li key={i} className={`plan__item plan__item--${e.status}`}>

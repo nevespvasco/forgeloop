@@ -1,11 +1,15 @@
 import type { StepRun } from '@shared/domain'
 import { explainModelSource } from '@shared/model-strategy'
-import { Badge, StatusIcon } from '@/components/Badge'
+import { Badge, StatusIcon, type Tone } from '@/components/Badge'
 import { CostLabel } from '@/components/CostLabel'
 import { Collapse } from '@/components/Collapse'
-import { Icon } from '@/components/Icon'
-import { KindGlyph } from '@/components/KindGlyph'
-import { formatDuration, formatUsage } from '@/lib/format'
+import { Icon, type IconName } from '@/components/Icon'
+import { MetaRow } from '@/components/MetaRow'
+import { Meter } from '@/components/Meter'
+import { Duration } from '@/components/RelativeTime'
+import { SectionHeading } from '@/components/SectionHeading'
+import { KindBadge, StatusLabel } from '@/components/StatusLabel'
+import { formatUsage } from '@/lib/format'
 import { currentLevels } from '@/lib/levels'
 import { inferGate, type ApprovalGate } from '@/lib/runReducer'
 import { describeLoopEnd, exitLabel, loopEndBadge, retryLabel, STEP_STATUS_LABEL, stepDurationMs } from '@/lib/runs'
@@ -36,6 +40,18 @@ interface Props {
 /** Succeeded is the expected outcome: the green check says it, so the row does not spell it out as well. */
 const QUIET_STATUSES: ReadonlySet<StepRun['status']> = new Set(['succeeded'])
 
+const STATUS_TONE: Record<StepRun['status'], Tone> = {
+  pending: 'neutral',
+  running: 'info',
+  'awaiting-approval': 'accent',
+  succeeded: 'success',
+  failed: 'error',
+  skipped: 'neutral',
+  cancelled: 'neutral'
+}
+
+const loopEndIcon = (reason: string): IconName => (reason === 'limit' ? 'alert' : reason === 'stop-text' ? 'checkCircle' : 'loop')
+
 export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggle, onSaveToMemory, branch, defaultModel }: Props) {
   const { stepRun: step } = node
   const isLoop = step.kind === 'loop'
@@ -49,6 +65,7 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
   const exit = step.kind === 'command' || step.kind === 'device' ? exitLabel(step.exitCode) : undefined
   const retries = step.retries ?? 0
   const summary = isGroup ? summarizeGroup(node.children.map((c) => c.stepRun)) : undefined
+  const finishedChildren = summary ? summary.total - (summary.counts.pending ?? 0) - (summary.counts.running ?? 0) - (summary.counts['awaiting-approval'] ?? 0) : 0
 
   return (
     <li className={`timeline__item timeline__item--${step.status}${branch ? ' timeline__item--branch' : ''}`} data-step-path={step.path}>
@@ -65,8 +82,7 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
         >
           <span className="timeline__title">{step.title}</span>
           <span className="timeline__kind" data-tone={KIND_TONE[step.kind]}>
-            <KindGlyph kind={step.kind} size={12} live={step.status === 'running'} />
-            {KIND_META[step.kind].label}
+            <KindBadge kind={step.kind} label={KIND_META[step.kind].label} live={step.status === 'running'} />
           </span>
           {retries > 0 ? (
             <Badge tone="warning" icon="refresh" title={`You rejected the output and asked for another attempt (${retryLabel(retries)})`}>{retryLabel(retries)}</Badge>
@@ -81,13 +97,20 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
             <span className={`exit-chip exit-chip--${exit.tone}`} title={step.exitCode === 0 ? 'The command succeeded' : 'The command failed, but this step is allowed to fail'}>{exit.text}</span>
           ) : null}
           {QUIET_STATUSES.has(step.status) ? null : (
-            <span className={`timeline__status timeline__status--${step.status}`}>{STEP_STATUS_LABEL[step.status]}</span>
+            <StatusLabel tone={STATUS_TONE[step.status]}>{STEP_STATUS_LABEL[step.status]}</StatusLabel>
           )}
           <span className="timeline__tail">
-            {model && model !== defaultModel && !branch && step.status !== 'skipped' ? <span className="timeline__model truncate" title={step.modelSource ? `${model}, chosen by the ${explainModelSource(step.modelSource, currentLevels())}` : model}>{model}</span> : null}
-            {step.usage ? <span className="timeline__usage faint">{formatUsage(step.usage)}</span> : null}
-            {step.usage ? <CostLabel usage={step.usage} focusable={false} /> : null}
-            {duration !== undefined && step.status !== 'skipped' ? <span className="timeline__duration mono">{formatDuration(duration)}</span> : null}
+            <MetaRow
+              className="timeline__meta"
+              items={[
+                model && model !== defaultModel && !branch && step.status !== 'skipped' ? (
+                  <span key="model" className="timeline__model truncate" title={step.modelSource ? `${model}, chosen by the ${explainModelSource(step.modelSource, currentLevels())}` : model}>{model}</span>
+                ) : null,
+                step.usage ? <span key="usage" className="timeline__usage">{formatUsage(step.usage)}</span> : null,
+                step.usage ? <CostLabel key="cost" usage={step.usage} focusable={false} /> : null,
+                duration !== undefined && step.status !== 'skipped' ? <Duration key="duration" ms={duration} className="timeline__duration" /> : null
+              ]}
+            />
             {hasContent && !isGroup ? <Icon name="chevronRight" size={14} className="chevron-turn" /> : null}
           </span>
         </button>
@@ -121,8 +144,13 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
                     <div className="callout__body">{step.agentNotes.join(' ')}</div>
                   </div>
                 ) : null}
-                {step.context ? (
-                  <progress className="context-meter" max={step.context.size} value={Math.min(step.context.used, step.context.size)} aria-label={`Agent context: ${Math.round((step.context.used / step.context.size) * 100)}% used`} />
+                {step.context && step.context.size > 0 ? (
+                  <Meter
+                    size="sm"
+                    label="Agent context"
+                    ratio={step.context.used / step.context.size}
+                    valueText={`${Math.round((step.context.used / step.context.size) * 100)}% used`}
+                  />
                 ) : null}
                 <ContextMap step={step} />
                 <PlanPanel entries={step.plan} />
@@ -138,11 +166,13 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
           <div className="timeline__group">
             <div className="timeline__group-summary" role="status">
               <span className="timeline__group-count">{summary.text}</span>
-              <progress
+              <Meter
                 className="timeline__group-progress"
-                aria-label="Parallel steps finished"
-                max={Math.max(1, summary.total)}
-                value={summary.total - (summary.counts.pending ?? 0) - (summary.counts.running ?? 0) - (summary.counts['awaiting-approval'] ?? 0)}
+                size="sm"
+                level="neutral"
+                label="Parallel steps finished"
+                ratio={finishedChildren / Math.max(1, summary.total)}
+                valueText={`${finishedChildren} of ${summary.total} finished`}
               />
             </div>
             {step.error ? (
@@ -175,7 +205,7 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
           <div className="timeline__loop">
             {node.iterations.map((group) => (
               <section key={group.iteration} className="timeline__iteration" aria-label={`${step.kind === 'for-each' ? 'Item' : 'Iteration'} ${group.iteration}`}>
-                <h4 className="timeline__iteration-title">{step.kind === 'for-each' ? 'Item' : 'Iteration'} {group.iteration}</h4>
+                <SectionHeading as="h4" size="sub">{`${step.kind === 'for-each' ? 'Item' : 'Iteration'} ${group.iteration}`}</SectionHeading>
                 <ol className="timeline">
                   {group.nodes.map((child) => (
                     <StepItem
@@ -195,9 +225,10 @@ export function StepItem({ runId, projectPath, node, gates, now, isOpen, onToggl
               </section>
             ))}
             {node.stepRun.loopEnd ? (
-              <div className={`timeline__loop-result timeline__loop-result--${describeLoopEnd(node.stepRun.loopEnd).tone}`} role="note">
-                <Icon name={node.stepRun.loopEnd.reason === 'limit' ? 'alert' : node.stepRun.loopEnd.reason === 'stop-text' ? 'checkCircle' : 'loop'} size={14} />
-                <span>{describeLoopEnd(node.stepRun.loopEnd).text}</span>
+              <div className="timeline__loop-result" role="note">
+                <StatusLabel tone={describeLoopEnd(node.stepRun.loopEnd).tone} icon={loopEndIcon(node.stepRun.loopEnd.reason)}>
+                  {describeLoopEnd(node.stepRun.loopEnd).text}
+                </StatusLabel>
               </div>
             ) : null}
           </div>

@@ -2,9 +2,12 @@ import { useState } from 'react'
 import type { StepRun } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
-import { Icon } from '@/components/Icon'
+import { Card } from '@/components/Card'
+import { CodeBlock } from '@/components/CodeBlock'
+import { KeyValue } from '@/components/KeyValue'
 import { errorMessage } from '@/lib/errors'
 import { toast } from '@/state/toasts'
+import { GatePanelHead } from './GatePanelHead'
 
 interface Props {
   runId: string
@@ -43,33 +46,21 @@ export function ToolRequestPanel({ runId, step, projectPath }: Props) {
   }
 
   return (
-    <section className="approval" aria-label={isQuestion ? 'Question from the agent' : isShell ? 'Approve command' : 'Approve tool use'}>
-      <div className="approval__head">
-        <Icon name="terminal" size={16} />
-        <strong>{isQuestion ? `${who} has a question` : isShell ? `${who} wants to run a command` : `${who} wants to use ${ask?.tool ?? 'a tool'}`}</strong>
-        <span className="muted">{isQuestion ? 'The step is paused until you answer or decline.' : 'The step is paused. Allow lets it carry on; Deny tells it no and it carries on without. Neither stops the run.'}</span>
-      </div>
+    <Card tone="accent" className="approval" aria-label={isQuestion ? 'Question from the agent' : isShell ? 'Approve command' : 'Approve tool use'}>
+      <GatePanelHead icon="terminal" title={isQuestion ? `${who} has a question` : isShell ? `${who} wants to run a command` : `${who} wants to use ${ask?.tool ?? 'a tool'}`}>
+        {isQuestion ? 'The step is paused until you answer or decline.' : 'The step is paused. Allow lets it carry on; Deny tells it no and it carries on without. Neither stops the run.'}
+      </GatePanelHead>
 
-      <dl className="approval__command">
-        <div>
-          <dt>{isShell ? 'Command' : 'Request'}</dt>
-          <dd>
-            <pre className="approval__command-text" tabIndex={0} aria-label={isShell ? 'Command it wants to run' : 'What it wants to do'}>
-              {isShell ? <span aria-hidden="true">$ </span> : null}
-              {ask?.text || '(nothing shown)'}
-            </pre>
-          </dd>
-        </div>
-        {projectPath ? (
-          <div>
-            <dt>Working directory</dt>
-            <dd>
-              <code>{projectPath}</code>
-            </dd>
-          </div>
-        ) : null}
-        <p className="faint">This text was written by the model, not by you or Forgeloop. Read it before you allow it.</p>
-      </dl>
+      <KeyValue
+        items={[
+          {
+            label: isShell ? 'Command' : 'Request',
+            value: <CodeBlock empty="(nothing shown)">{ask?.text ? `${isShell ? '$ ' : ''}${ask.text}` : ''}</CodeBlock>
+          },
+          { label: 'Working directory', value: projectPath ? <code>{projectPath}</code> : undefined }
+        ]}
+      />
+      <p className="faint">This text was written by the model, not by you or Forgeloop. Read it before you allow it.</p>
 
       {isQuestion ? (
         <textarea className="input" rows={3} aria-label="Your answer" placeholder="Your answer" value={answer} disabled={busy !== undefined} onChange={(e) => setAnswer(e.target.value)} />
@@ -97,6 +88,6 @@ export function ToolRequestPanel({ runId, step, projectPath }: Props) {
           {isQuestion ? 'Answer' : 'Allow'}
         </Button>
       </div>
-    </section>
+    </Card>
   )
 }

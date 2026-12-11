@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { AppPlatform, DeviceActionName, StepRun, WebActionName } from '@shared/domain'
 import { api } from '@/api'
-import { ErrorState } from '@/components/EmptyState'
+import { Duration } from '@/components/RelativeTime'
+import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { MetaRow } from '@/components/MetaRow'
 import { Skeleton } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
 import { Icon } from '@/components/Icon'
@@ -23,9 +25,9 @@ const ACTION_LABEL: Record<DeviceActionName | WebActionName, string> = {
 }
 
 /** How the device came to be ready, in one phrase. */
-function readiness(device: NonNullable<StepRun['device']>): string {
+function readiness(device: NonNullable<StepRun['device']>): ReactNode {
   if (device.reused) return 'already prepared by an earlier step'
-  if (device.bootedByForgeloop) return `started in ${(device.bootMs / 1000).toFixed(1)}s`
+  if (device.bootedByForgeloop) return <>started in <Duration ms={device.bootMs} /></>
   return 'was already running'
 }
 
@@ -49,7 +51,7 @@ function Screenshot({ runId, name }: { runId: string; name: string }) {
   }, [runId, name, attempt])
   if (failed) return <ErrorState compact title="Could not load the screenshot" message={failed} onRetry={() => setAttempt((n) => n + 1)} />
   if (src === undefined) return <Skeleton width="12rem" height="8rem" />
-  if (src === null) return <p className="device-run__shot device-run__shot--empty">This screenshot is no longer stored.</p>
+  if (src === null) return <EmptyState compact title="This screenshot is no longer stored." />
   return (
     // A data: image cannot be opened in a new window (the app blocks it), so the click enlarges it in place.
     <button type="button" className={`device-run__shot${zoom ? ' device-run__shot--zoom' : ''}`} aria-pressed={zoom} title={zoom ? 'Show smaller' : 'Show larger'} onClick={() => setZoom((z) => !z)}>
@@ -68,14 +70,20 @@ export function DeviceOutput({ runId, step }: { runId?: string; step: StepRun })
         <p className="device-run__device">
           <Icon name="globe" size={16} />
           <strong>{step.web.url}</strong>
-          <span className="muted">{step.web.reused ? 'was already running' : `answered after ${(step.web.readyMs / 1000).toFixed(1)}s`}{step.web.keep === 'until-stopped' ? ' · stays up until you stop it from the project' : ''}</span>
+          <MetaRow
+            tone="muted"
+            items={[
+              step.web.reused ? 'was already running' : <>answered after <Duration ms={step.web.readyMs} /></>,
+              step.web.keep === 'until-stopped' ? 'stays up until you stop it from the project' : undefined
+            ]}
+          />
         </p>
       ) : null}
       {(step.devices ?? (step.device ? [step.device] : [])).map((device) => (
         <p className="device-run__device" key={device.id}>
           <Icon name="phone" size={16} />
           <strong>{device.label}</strong>
-          <span className="muted">{readiness(device)}</span>
+          <MetaRow tone="muted" items={[readiness(device)]} />
         </p>
       ))}
       {actions.length > 0 ? (
@@ -84,7 +92,7 @@ export function DeviceOutput({ runId, step }: { runId?: string; step: StepRun })
             <li key={`${action.action}-${index}`} className={action.ok ? 'device-run__action' : 'device-run__action device-run__action--failed'}>
               <Icon name={action.ok ? 'checkCircle' : 'errorCircle'} size={16} />
               <span className="device-run__action-name">{action.platform ? `${PLATFORM_LABEL[action.platform]} · ` : ''}{ACTION_LABEL[action.action]}</span>
-              <span className="faint">{(action.ms / 1000).toFixed(1)}s</span>
+              <span className="faint"><Duration ms={action.ms} /></span>
               {action.detail ? <span className="device-run__action-detail">{action.detail.split('\n')[0]}</span> : null}
             </li>
           ))}

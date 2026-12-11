@@ -2,7 +2,9 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import type { PublishPreview, PublishRequest, StepRun, WorkOrigin } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
+import { CodeBlock } from '@/components/CodeBlock'
 import { Icon } from '@/components/Icon'
+import { KeyValue } from '@/components/KeyValue'
 import { Menu } from '@/components/Menu'
 import { Modal } from '@/components/Modal'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -95,18 +97,21 @@ export function PublishDialog({ request, choice, onClose }: { request: PublishRe
       ) : null}
       {state.status === 'ready' ? (
         <div className="publish">
-          <dl className="publish__facts">
-            <div><dt>To</dt><dd>{state.preview.destination}</dd></div>
-            {state.preview.title ? <div><dt>Page title</dt><dd>{state.preview.title}</dd></div> : null}
-            <div><dt>Size</dt><dd className="mono">{formatBytes(state.preview.bytes)}</dd></div>
-          </dl>
+          <KeyValue
+            layout="inline"
+            items={[
+              { label: 'To', value: state.preview.destination },
+              { label: 'Page title', value: state.preview.title },
+              { label: 'Size', value: formatBytes(state.preview.bytes), mono: true }
+            ]}
+          />
           {state.preview.truncated ? (
             <div className="callout callout--warning" role="note">
               <Icon name="alert" size={16} />
               <div className="callout__body">The text is longer than the destination accepts, so it was cut. Only what is shown below is sent.</div>
             </div>
           ) : null}
-          <pre className="publish__body" tabIndex={0} aria-label="Text that will be sent">{state.preview.body}</pre>
+          <CodeBlock label="Text that will be sent" maxHeight="lg" copy empty="(nothing to send)">{state.preview.body}</CodeBlock>
           <p className="faint publish__note">Mentions such as @name can notify people when posted. Edit the step's output first if that is not what you want.</p>
         </div>
       ) : null}

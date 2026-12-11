@@ -3,18 +3,23 @@ import { useRunDrafts } from './runDraft'
 import type { Run, StepRun } from '@shared/domain'
 import { api } from '@/api'
 import { Badge, StatusPill } from '@/components/Badge'
+import { EmptyValue, ExternalLink } from '@/components/Bits'
 import { Button } from '@/components/Button'
+import { CodeBlock } from '@/components/CodeBlock'
 import { CostLabel } from '@/components/CostLabel'
+import { Disclosure } from '@/components/Disclosure'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Collapse } from '@/components/Collapse'
 import { Icon } from '@/components/Icon'
+import { KeyValue } from '@/components/KeyValue'
 import { Link } from '@/components/Link'
+import { Duration, RelativeTime } from '@/components/RelativeTime'
+import { Toolbar } from '@/components/Toolbar'
 import { workItemLabel } from '@shared/work'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { budgetProgress } from '@/lib/budget'
 import { effectiveRunBudget } from '@shared/spend'
 import { errorMessage } from '@/lib/errors'
-import { formatDateTime, formatDuration, formatUsage } from '@/lib/format'
+import { formatCost, formatUsage } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
 import { isActiveStatus, totalUsage, type ApprovalGate } from '@/lib/runReducer'
 import { canResume, isBudgetExceeded, modelLabelsUsed, runDurationMs, triggerBadge } from '@/lib/runs'
@@ -118,113 +123,118 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
     <PublishScopeProvider runId={run.id} origin={run.origin} ready={!active && run.stepRuns.some((s) => s.status === 'succeeded' && s.output.trim() !== '')}>
     <div className="run" data-run-busy={active ? 'true' : undefined}>
       <header className="run__header">
-        <div className="run__title-row">
+        <Toolbar
+          className="run__title-row"
+          end={
+            <>
+              {active ? (
+                <Button
+                  variant="danger"
+                  icon="stop"
+                  loading={busy === 'cancel'}
+                  onClick={async () => {
+                    // Stopping a run that has already cost money loses the step in flight, so ask first.
+                    if ((usage.costUsd ?? 0) > 0 || runDurationMs(run, now) > 60_000) {
+                      const ok = await confirm({
+                        title: 'Cancel this run?',
+                        message: 'The step that is running now is stopped and its work is lost. Steps that already finished are kept, and you can resume the run later.',
+                        confirmLabel: 'Cancel run',
+                        danger: true
+                      })
+                      if (!ok) return
+                    }
+                    void guard('cancel', () => api.runs.cancel(run.id), 'Could not cancel')
+                  }}
+                >
+                  Cancel run
+                </Button>
+              ) : (
+                <>
+                  <Button
+                    icon="download"
+                    loading={busy === 'export'}
+                    onClick={() =>
+                      void guard(
+                        'export',
+                        async () => {
+                          const path = await api.runs.exportToFile(run.id)
+                          if (path) toast.success('Audit exported', path)
+                        },
+                        'Export failed'
+                      )
+                    }
+                  >
+                    Export audit
+                  </Button>
+                  <SendToMenu variant="secondary" />
+                  <Button
+                    icon="refresh"
+                    loading={busy === 'rerun'}
+                    disabled={busy === 'resume'}
+                    onClick={() =>
+                      void guard(
+                        'rerun',
+                        async () => {
+                          const { runId } = await api.runs.rerun(run.id)
+                          openAt(runId)
+                        },
+                        'Could not re-run'
+                      )
+                    }
+                  >
+                    {designChanged ? 'Re-run this version' : 'Re-run'}
+                  </Button>
+                  {designChanged ? (
+                    <Button
+                      variant={canResume(run) ? 'secondary' : 'primary'}
+                      icon="play"
+                      onClick={() => {
+                        // Not a run yet: the task goes back into the Task tab so the edited design can be checked before it is paid for.
+                        useRunDrafts.getState().patch(run.factoryId, { input: run.input })
+                        navigate({ page: 'factory', id: run.factoryId, tab: 'task' })
+                      }}
+                    >
+                      Run with current design
+                    </Button>
+                  ) : null}
+                  {canResume(run) ? (
+                    <Button
+                      variant="primary"
+                      icon="skip"
+                      loading={busy === 'resume'}
+                      disabled={busy === 'rerun'}
+                      onClick={() =>
+                        void guard(
+                          'resume',
+                          async () => {
+                            const { runId } = await api.runs.resume(run.id)
+                            openAt(runId)
+                          },
+                          'Could not resume'
+                        )
+                      }
+                    >
+                      {run.status === 'cancelled' ? 'Resume' : 'Resume from failed step'}{designChanged ? ' (this version)' : ''}
+                    </Button>
+                  ) : null}
+                </>
+              )}
+            </>
+          }>
           <h2 className="run__title truncate">{run.factoryName}</h2>
           <StatusPill status={run.status} />
           {trigger ? <Badge icon={trigger.icon} tone="info" title={`Started by: ${trigger.label.toLowerCase()}`}>{trigger.label}</Badge> : null}
           {run.origin ? (
-            <a className="run__origin" href={run.origin.url} target="_blank" rel="noreferrer noopener" title={`Started from ${run.origin.title}. Opens in your browser.`}>
-              <Icon name={run.origin.ref.source === 'github' ? 'branch' : 'file'} size={12} />
-              <span className="truncate">{workItemLabel(run.origin.ref)} · {run.origin.title}</span>
-              <Icon name="external" size={11} />
-            </a>
+            <span className="run__origin">
+              <ExternalLink href={run.origin.url} title={`Started from ${run.origin.title}. Opens in your browser.`}>
+                <Icon name={run.origin.ref.source === 'github' ? 'branch' : 'file'} size={12} />
+                <span className="truncate">{workItemLabel(run.origin.ref)} · {run.origin.title}</span>
+              </ExternalLink>
+            </span>
           ) : null}
-          <span className="spacer" />
-          {active ? (
-            <Button
-              variant="danger"
-              icon="stop"
-              loading={busy === 'cancel'}
-              onClick={async () => {
-                // Stopping a run that has already cost money loses the step in flight, so ask first.
-                if ((usage.costUsd ?? 0) > 0 || runDurationMs(run, now) > 60_000) {
-                  const ok = await confirm({
-                    title: 'Cancel this run?',
-                    message: 'The step that is running now is stopped and its work is lost. Steps that already finished are kept, and you can resume the run later.',
-                    confirmLabel: 'Cancel run',
-                    danger: true
-                  })
-                  if (!ok) return
-                }
-                void guard('cancel', () => api.runs.cancel(run.id), 'Could not cancel')
-              }}
-            >
-              Cancel run
-            </Button>
-          ) : (
-            <>
-              <Button
-                icon="download"
-                loading={busy === 'export'}
-                onClick={() =>
-                  void guard(
-                    'export',
-                    async () => {
-                      const path = await api.runs.exportToFile(run.id)
-                      if (path) toast.success('Audit exported', path)
-                    },
-                    'Export failed'
-                  )
-                }
-              >
-                Export audit
-              </Button>
-              <SendToMenu variant="secondary" />
-              <Button
-                icon="refresh"
-                loading={busy === 'rerun'}
-                disabled={busy === 'resume'}
-                onClick={() =>
-                  void guard(
-                    'rerun',
-                    async () => {
-                      const { runId } = await api.runs.rerun(run.id)
-                      openAt(runId)
-                    },
-                    'Could not re-run'
-                  )
-                }
-              >
-                {designChanged ? 'Re-run this version' : 'Re-run'}
-              </Button>
-              {designChanged ? (
-                <Button
-                  variant={canResume(run) ? 'secondary' : 'primary'}
-                  icon="play"
-                  onClick={() => {
-                    // Not a run yet: the task goes back into the Task tab so the edited design can be checked before it is paid for.
-                    useRunDrafts.getState().patch(run.factoryId, { input: run.input })
-                    navigate({ page: 'factory', id: run.factoryId, tab: 'task' })
-                  }}
-                >
-                  Run with current design
-                </Button>
-              ) : null}
-              {canResume(run) ? (
-                <Button
-                  variant="primary"
-                  icon="skip"
-                  loading={busy === 'resume'}
-                  disabled={busy === 'rerun'}
-                  onClick={() =>
-                    void guard(
-                      'resume',
-                      async () => {
-                        const { runId } = await api.runs.resume(run.id)
-                        openAt(runId)
-                      },
-                      'Could not resume'
-                    )
-                  }
-                >
-                  {run.status === 'cancelled' ? 'Resume' : 'Resume from failed step'}{designChanged ? ' (this version)' : ''}
-                </Button>
-              ) : null}
-            </>
-          )}
-        </div>
+        </Toolbar>
         {!active && canResume(run) ? (
-          <p className="run__hint">
+          <p className="run__hint muted">
             <strong>Resume</strong> keeps the steps that already finished and continues from the first unfinished one (a loop that did not finish starts again from its first pass). <strong>Re-run</strong> starts over from the first step with the same task.
           </p>
         ) : null}
@@ -248,28 +258,22 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
             </div>
           </div>
         ) : null}
-        <dl className="run__stats">
-          <div><dt>Started</dt><dd>{formatDateTime(run.startedAt)}</dd></div>
-          <div><dt>Duration</dt><dd className="mono">{formatDuration(runDurationMs(run, now))}</dd></div>
-          <div><dt>Tokens</dt><dd className="mono">{formatUsage(usage)}</dd></div>
-          <div><dt>Cost</dt><dd className="mono"><CostLabel usage={usage} fallback="—" /></dd></div>
-          <div>
-            <dt>Models</dt>
-            <dd>{models.length > 0 ? models.map((m) => <Badge key={m} icon="sparkles">{m}</Badge>) : <span className="faint">–</span>}</dd>
-          </div>
-          {budget ? (
-            <div className="run__budget">
-              <dt>Budget</dt>
-              <dd><BudgetMeter progress={budget} /></dd>
-            </div>
-          ) : null}
-        </dl>
-        <div>
-          <button type="button" className="link-button" aria-expanded={showInput} onClick={() => setShowInput((s) => !s)}>
-            {showInput ? 'Hide task' : 'Show task'}
-          </button>
-          <Collapse open={showInput}><pre className="run__input">{run.input || '(empty task)'}</pre></Collapse>
-        </div>
+        <KeyValue
+          layout="inline"
+          className="run__stats"
+          aria-label="Run facts"
+          items={[
+            { label: 'Started', value: <RelativeTime at={run.startedAt} live={active} /> },
+            { label: 'Duration', value: <Duration ms={runDurationMs(run, now)} /> },
+            { label: 'Tokens', value: formatUsage(usage), mono: true },
+            { label: 'Cost', value: formatCost(usage) === undefined ? <EmptyValue label="no cost known" /> : <CostLabel usage={usage} />, mono: true },
+            { label: 'Models', value: models.length > 0 ? <span className="run__models">{models.map((m) => <Badge key={m} icon="sparkles">{m}</Badge>)}</span> : <EmptyValue /> },
+            { label: 'Budget', value: budget ? <div className="run__budget"><BudgetMeter progress={budget} /></div> : undefined }
+          ]}
+        />
+        <Disclosure label="Task" open={showInput} onToggle={setShowInput}>
+          <CodeBlock maxHeight="md" empty="(empty task)">{run.input}</CodeBlock>
+        </Disclosure>
       </header>
 
       <StageStrip stages={stages} onSelect={(path) => void reveal(path)} />

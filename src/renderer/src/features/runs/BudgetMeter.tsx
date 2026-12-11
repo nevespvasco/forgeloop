@@ -39,7 +39,7 @@ export function BudgetMeter({ progress }: { progress: BudgetProgress }) {
         <MeterRow name="Tokens" used={<NumberTicker value={progress.tokens} format={formatCount} />} limit={formatCount(progress.maxTokens)} ratio={progress.tokenRatio} label="Tokens against budget" />
       ) : null}
       {progress.level !== 'ok' ? (
-        <span className={`budget-meter__flag budget-meter__flag--${progress.level}`} role="status">
+        <span className={`budget-meter__flag budget__flag${progress.level === 'warn' ? ' budget__flag--warn' : ''}`} role="status">
           {progress.level === 'over' ? 'Over budget' : 'Close to the limit'}
         </span>
       ) : null}

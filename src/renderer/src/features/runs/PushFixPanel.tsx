@@ -2,9 +2,12 @@ import { useEffect, useState } from 'react'
 import type { Run, RunEvent } from '@shared/domain'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
+import { Sha } from '@/components/Bits'
 import { Button } from '@/components/Button'
+import { Card, CardHeader } from '@/components/Card'
 import { ErrorState } from '@/components/EmptyState'
-import { Icon } from '@/components/Icon'
+import { MetaRow } from '@/components/MetaRow'
+import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
 import { prRefOf, shortSha } from '@/lib/ci'
 import { needsPush } from '@/lib/git'
@@ -21,6 +24,7 @@ export function PushFixPanel({ run }: { run: Run }) {
   const [events, setEvents] = useState<RunEvent[]>([])
   const [busy, setBusy] = useState(false)
   const [loadError, setLoadError] = useState<string>()
+  const [loaded, setLoaded] = useState(false)
   const [attempt, setAttempt] = useState(0)
 
   const eligible = pr !== undefined && projectPath !== undefined && projectPath !== ''
@@ -33,6 +37,7 @@ export function PushFixPanel({ run }: { run: Run }) {
       .events(run.id)
       .then((e) => !cancelled && setEvents(e))
       .catch((error: unknown) => !cancelled && setLoadError(errorMessage(error)))
+      .finally(() => !cancelled && setLoaded(true))
     const off = api.onRunEvent((event) => {
       if (event.runId === run.id && (event.type === 'git.committed' || event.type === 'git.pushed')) setEvents((all) => [...all, event])
     })
@@ -45,21 +50,22 @@ export function PushFixPanel({ run }: { run: Run }) {
   if (!pr || !projectPath) return null
   if (loadError) {
     return (
-      <section className="artifacts" aria-label="Push">
+      <Card className="push-fix" aria-label="Push">
         <ErrorState compact title="Could not check whether the fix was pushed" message={loadError} onRetry={() => setAttempt((n) => n + 1)} />
-      </section>
+      </Card>
     )
   }
+  if (!loaded) return <SkeletonBlock rows={1} label="Checking whether the fix was pushed" />
   const { committed, pushed } = needsPush(events)
   if (!committed) return null
   if (pushed) {
     return (
-      <section className="artifacts" aria-label="Push">
-        <div className="artifacts__head">
+      <Card className="push-fix" aria-label="Push">
+        <div className="push-fix__done">
           <Badge tone="success" icon="check">Pushed</Badge>
-          <span className="faint">{pushed.repo} · <code>{pushed.branch}</code> · {shortSha(pushed.sha)}</span>
+          <MetaRow items={[pushed.repo, <code key="branch">{pushed.branch}</code>, <Sha key="sha" value={pushed.sha} />]} />
         </div>
-      </section>
+      </Card>
     )
   }
 
@@ -83,13 +89,17 @@ export function PushFixPanel({ run }: { run: Run }) {
   }
 
   return (
-    <section className="artifacts" aria-label="Push">
-      <div className="artifacts__head">
-        <h3 className="artifacts__title"><Icon name="upload" size={16} /> Push the fix</h3>
-        <span className="spacer" />
-        <span className="faint">Committed here, not on GitHub yet.</span>
-        <Button size="sm" variant="primary" icon="upload" loading={busy} onClick={() => void push()}>Push to the pull request…</Button>
-      </div>
-    </section>
+    <Card className="push-fix" aria-label="Push">
+      <CardHeader
+        as="h3"
+        title="Push the fix"
+        actions={
+          <>
+            <span className="faint">Committed here, not on GitHub yet.</span>
+            <Button size="sm" variant="primary" icon="upload" loading={busy} onClick={() => void push()}>Push to the pull request…</Button>
+          </>
+        }
+      />
+    </Card>
   )
 }

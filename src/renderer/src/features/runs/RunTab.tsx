@@ -7,7 +7,11 @@ import type { FactoryDraft } from '@/features/factories/useFactoryDraft'
 import type { SpendForecast } from '@shared/spend'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
+import { Card } from '@/components/Card'
+import { Disclosure } from '@/components/Disclosure'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { MetaRow } from '@/components/MetaRow'
+import { Toolbar } from '@/components/Toolbar'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { Icon } from '@/components/Icon'
 import { SpendMeters } from '@/components/SpendMeters'
@@ -24,6 +28,9 @@ import { toast } from '@/state/toasts'
 import { useUi } from '@/state/ui'
 import { describeMissingFolder, folderBlocksRun, missingFolderUses } from '@/lib/projectFolder'
 import { RunConsole } from './RunConsole'
+
+/** The grey example text of the task box when the factory names none (also the placeholder of the field that edits it). */
+const DEFAULT_TASK_PLACEHOLDER = 'Describe the task…'
 
 /** The run shown when the URL names none: the newest active run, else the newest run. */
 function useDefaultRunId(factoryId: string): { runId: string | undefined; loading: boolean; error: string | undefined; reload(): void } {
@@ -71,17 +78,20 @@ function MissingFolderNotice({ factory }: { factory: Factory }) {
  * Daily limits before a run: today's use against the limits this run would draw on, and what a run of this factory
  * usually uses (from its recent runs). Says nothing when there is neither history nor a limit.
  */
-function SpendForecastNotice({ forecast }: { forecast: SpendForecast | undefined }) {
-  if (!forecast) return null
+function SpendForecastNotice({ forecast, error }: { forecast: SpendForecast | undefined; error?: string | undefined }) {
+  // The forecast is a courtesy, never a gate: when it cannot be read the run still starts, but say why the numbers are missing.
+  if (!forecast) return error ? <p className="run-form__estimate faint" role="status" data-spend-error>Today's usage and the daily limits could not be checked: {error}</p> : null
   const notice = forecastNotice(forecast)
   const estimate = describeEstimate(forecast.estimate)
   const limited = [forecast.report.all, ...forecast.report.providers.filter((p) => p.providerId && forecast.providerIds.includes(p.providerId))].filter((l) => limitMeterRows(l).length > 0)
   if (!notice && !estimate && limited.length === 0) return null
   if (!notice)
     return (
-      <p className="run-form__estimate faint" data-spend-estimate>
-        {estimate}
-        {limited.length > 0 ? ` Today: ${limited.map((l) => `${l.name} ${limitMeterRows(l).map((r) => r.label).join(', ')}`).join('; ')}.` : ''}
+      <p className="run-form__estimate" data-spend-estimate>
+        <MetaRow
+          tone="faint"
+          items={[estimate, limited.length > 0 ? `Today: ${limited.map((l) => `${l.name} ${limitMeterRows(l).map((r) => r.label).join(', ')}`).join('; ')}.` : undefined]}
+        />
       </p>
     )
   const tone = notice.tone === 'blocked' ? 'callout--error' : notice.tone === 'warning' ? 'callout--warning' : 'callout--info'
@@ -97,7 +107,9 @@ function SpendForecastNotice({ forecast }: { forecast: SpendForecast | undefined
         <div className="row">
           {limited.map((line) => <SpendMeters key={line.providerId ?? 'all'} line={{ ...line, name: line.name }} showUsage={false} />)}
         </div>
-        <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Daily limits in Settings</button>
+        <div>
+          <Button variant="link" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Daily limits in Settings</Button>
+        </div>
       </div>
     </div>
   )
@@ -220,9 +232,9 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
   return (
     <>
       <div className="run-tab">
-        <section className="card run-form" aria-label="New run">
+        <Card className="run-form" aria-label="New run">
           <MissingFolderNotice factory={factory} />
-          <SpendForecastNotice forecast={forecast.data} />
+          <SpendForecastNotice forecast={forecast.data} error={forecast.error} />
           <label className="field__label" htmlFor="run-task">Task</label>
           <textarea
             id="run-task"
@@ -230,7 +242,7 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
             data-run-input
             className="input run-form__input"
             rows={5}
-            placeholder={factory.inputHint || 'Describe the task…'}
+            placeholder={factory.inputHint || DEFAULT_TASK_PLACEHOLDER}
             value={factory.task ?? ''}
             onChange={(e) => onTaskChange(e.target.value)}
             onKeyDown={(e) => {
@@ -240,32 +252,36 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
               }
             }}
           />
-          <details className="run-form__options">
-            <summary>Placeholder text for this box</summary>
-            <input
-              className="input"
-              aria-label="Task box placeholder"
-              value={factory.inputHint}
-              placeholder="Describe the task…"
-              onChange={(e) => factoryDraft.update((f) => ({ ...f, inputHint: e.target.value }))}
-            />
-            <p className="field__hint">The grey example text in the task box. It does not reach the model.</p>
-          </details>
-          <div className="run-form__footer">
+          <Disclosure label="Placeholder text for this box" className="run-form__options">
+            <div className="run-form__options-body">
+              <input
+                className="input"
+                aria-label="Task box placeholder"
+                value={factory.inputHint}
+                placeholder={DEFAULT_TASK_PLACEHOLDER}
+                onChange={(e) => factoryDraft.update((f) => ({ ...f, inputHint: e.target.value }))}
+              />
+              <p className="field__hint">The grey example text in the task box. It does not reach the model.</p>
+            </div>
+          </Disclosure>
+          <Toolbar
+            className="run-form__footer"
+            end={
+              <Button variant="primary" icon="play" loading={starting} onClick={() => void start()} shortcut="mod+enter">
+                Run
+              </Button>
+            }>
             <Button variant="secondary" icon="sparkles" disabled={!hasTask} onClick={() => setProposing(true)}>{factory.steps.length > 0 ? 'Add steps with AI' : 'Set up with AI'}</Button>
-            <Button variant="primary" icon="play" loading={starting} onClick={() => void start()} shortcut="mod+enter">
-              Run
-            </Button>
-          </div>
+          </Toolbar>
           {blockers.map((b) => (
             <div key={`${b.where}:${b.providerId}:${b.tier ?? ''}`} className="callout callout--error" role="alert">
               <Icon name="alert" size={16} />
               <div className="callout__body">
                 {describeBlocker(b, providers, levels)}{' '}
                 {b.where === 'level' ? (
-                  <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'models' })}>Open Settings → Models</button>
+                  <Button variant="link" onClick={() => navigate({ page: 'settings', section: 'models' })}>Open Settings → Models</Button>
                 ) : (
-                  <button type="button" className="link-button" onClick={() => navigate({ page: 'factory', id: factory.id, tab: b.where === 'factory' ? 'model' : 'steps' })}>Choose another provider</button>
+                  <Button variant="link" onClick={() => navigate({ page: 'factory', id: factory.id, tab: b.where === 'factory' ? 'model' : 'steps' })}>Choose another provider</Button>
                 )}
               </div>
             </div>
@@ -276,13 +292,13 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
               <div className="callout__body">
                 {p.name} is not ready ({p.reason}).{' '}
                 {p.factoryDefault ? 'This factory names it as its provider' : 'A step or a tier row of this factory names it'}, so the run will fail until it is set up or another provider is chosen.{' '}
-                <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Open settings</button>
-                {p.factoryDefault ? (
-                  <>
-                    {' · '}
-                    <button type="button" className="link-button" onClick={() => navigate({ page: 'factory', id: factory.id, tab: 'model' })}>Choose another provider</button>
-                  </>
-                ) : null}
+                <MetaRow
+                  tone="muted"
+                  items={[
+                    <Button key="settings" variant="link" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Open settings</Button>,
+                    p.factoryDefault ? <Button key="model" variant="link" onClick={() => navigate({ page: 'factory', id: factory.id, tab: 'model' })}>Choose another provider</Button> : undefined
+                  ]}
+                />
               </div>
             </div>
           ))}
@@ -291,11 +307,11 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
               <Icon name="alert" size={16} />
               <div className="callout__body">
                 No provider is ready, so the run will fail. Turn one on or add one.{' '}
-                <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Open settings</button>
+                <Button variant="link" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Open settings</Button>
               </div>
             </div>
           ) : null}
-        </section>
+        </Card>
 
         {shownRunId ? (
           <RunConsole key={shownRunId} runId={shownRunId} origin="factory" />

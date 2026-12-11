@@ -1,3 +1,8 @@
+/*
+ * The run view: the composer, the console, the timeline and the gate panels. Surfaces, headings, meta lines, bars and
+ * code blocks come from the kit (components.css); what is left here is the layout that is specific to a run.
+ */
+
 .run-tab {
   display: flex;
   flex-direction: column;
@@ -20,24 +25,18 @@
   min-height: 6.5rem;
   font-size: var(--text-md);
 }
-.run-form__footer {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-4);
+/* The kit toolbar leaves room under itself for a list; here it is the last row of the form. */
+.run-form__footer.toolbar {
+  margin-bottom: 0;
 }
-.run-form__options summary {
-  cursor: pointer;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  padding: var(--space-1_5) 0;
-}
-.run-form__options[open] {
-  flex: 1;
+.run-form__options {
   max-width: 34rem;
 }
-.run-form__options .provider-picker {
-  margin-top: var(--space-1_5);
+.run-form__options-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1_5);
+  padding-top: var(--space-1_5);
 }
 
 /* ---------- Run console ---------- */
@@ -52,10 +51,8 @@
   flex-direction: column;
   gap: var(--space-3);
 }
-.run__title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+.run__title-row.toolbar {
+  margin-bottom: 0;
   gap: var(--space-2) var(--space-2_5);
 }
 .run__title {
@@ -63,42 +60,43 @@
   font-size: var(--text-lg);
   font-weight: var(--weight-strong);
 }
-.run__stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-8);
-  margin: 0;
-  font-variant-numeric: tabular-nums;
-}
-.run__stats > div {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-0_5);
-}
-.run__stats dt {
-  font-size: var(--text-2xs);
-  font-weight: var(--weight-strong);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  color: var(--text-faint);
-}
-.run__stats dd {
+.run__models {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
-  margin: 0;
 }
-.run__input {
-  margin: var(--space-1_5) 0 0;
-  padding: var(--space-2_5) var(--space-3);
-  max-height: 14rem;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.run__hint {
+  margin: 0;
   font-size: var(--text-sm);
-  background: var(--bg-sunken);
+}
+.run__budget {
+  min-width: 17rem;
+}
+/* Where the run was started from (a pull request, an issue): a chip that links out. */
+.run__origin {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 22rem;
+  padding: var(--space-0_5) var(--space-2);
+  font-size: var(--text-xs);
+  background: var(--bg-hover);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
+}
+.run__origin .external-link {
+  min-width: 0;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+.run__origin:hover .external-link {
+  color: var(--text);
+}
+.run__origin:hover {
+  border-color: var(--border-strong);
+}
+.run__origin:has(a:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 /* ---------- Timeline ---------- */
@@ -118,7 +116,7 @@
 .timeline__rail {
   position: absolute;
   top: 1.75rem;
-  bottom: -0.125rem;
+  bottom: calc(var(--space-0_5) * -1);
   left: 0.6875rem;
   width: 1px;
   background: var(--border-strong);
@@ -132,7 +130,7 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 1.5rem;
+  width: var(--space-6);
   height: 2.25rem;
   background: var(--bg);
 }
@@ -193,65 +191,26 @@
   font-size: var(--text-sm);
   font-weight: var(--weight-strong);
 }
-.timeline__kind {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  font-size: var(--text-xs);
-  color: var(--text-faint);
-}
-.timeline__kind > svg {
+/* The kind carries its colour on the glyph only (ADR-0050); its name stays plain text. */
+.timeline__kind .kind-glyph {
   color: var(--kind);
-}
-.timeline__dot {
-  width: 0.4375rem;
-  height: 0.4375rem;
-  background: var(--kind);
-  border-radius: var(--radius-pill);
-}
-.timeline__status {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-.timeline__status--running {
-  color: var(--info);
-}
-.timeline__status--awaiting-approval {
-  color: var(--accent);
-  font-weight: var(--weight-strong);
-}
-.timeline__status--failed {
-  color: var(--error);
-}
-.timeline__status--succeeded {
-  color: var(--success);
 }
 .timeline__tail {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-faint);
   margin-left: auto;
+  color: var(--text-faint);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .timeline__model {
   max-width: 14rem;
-  font-size: var(--text-xs);
-  color: var(--text-faint);
-}
-.timeline__usage {
-  font-size: var(--text-xs);
-  white-space: nowrap;
 }
 .timeline__duration {
   min-width: 3.25rem;
   text-align: right;
-  font-size: var(--text-xs);
   color: var(--text-muted);
-}
-.timeline__tail > svg {
-  color: var(--text-faint);
 }
 .timeline__body {
   display: flex;
@@ -264,19 +223,97 @@
 }
 .timeline__iteration {
   margin-top: var(--space-1_5);
-  padding-left: 0.875rem;
+  padding-left: var(--space-3);
   border-left: 1px solid var(--border-strong);
 }
-.timeline__iteration-title {
+.timeline__iteration > .section-heading {
   margin: var(--space-0_5) 0 var(--space-2);
-  font-size: var(--text-2xs);
-  font-weight: var(--weight-strong);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  color: var(--text-faint);
 }
 .timeline__iteration .timeline__marker {
   background: var(--bg-elevated);
+}
+.timeline__skip {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1_5);
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.timeline__skip > svg {
+  flex: none;
+  margin-top: var(--space-0_5);
+}
+.timeline__item.is-flash > .timeline__card {
+  animation: flash 1.6s var(--ease);
+}
+@keyframes flash {
+  0%,
+  60% {
+    box-shadow: 0 0 0 3px var(--accent-soft);
+    border-color: var(--accent);
+  }
+}
+.timeline__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2_5);
+  padding: var(--space-1) var(--space-3) var(--space-3);
+}
+.timeline__group-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.timeline__group-progress {
+  flex: 1;
+  min-width: 6rem;
+  max-width: 14rem;
+}
+.timeline--branches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  align-items: start;
+  gap: var(--space-2_5);
+}
+.timeline__item--branch {
+  padding-bottom: 0;
+}
+.timeline__item--branch > .timeline__rail,
+.timeline__item--branch > .timeline__marker {
+  display: none;
+}
+.timeline__item--branch > .timeline__card {
+  background: var(--bg);
+}
+.timeline__loop-result {
+  margin: var(--space-3) 0 var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.timeline__loop-result .status-label {
+  align-items: flex-start;
+  font-size: var(--text-sm);
+}
+.timeline__loop-result .status-label > svg {
+  flex: none;
+  margin-top: var(--space-0_5);
+}
+
+/* Narrow containers (e.g. the History split view) drop secondary detail from step headers. */
+@container run (max-width: 36rem) {
+  .timeline__meta .meta-row__item:has(> .timeline__model, > .timeline__usage) {
+    display: none;
+  }
+  .run__stats {
+    gap: var(--space-2) var(--space-5);
+  }
 }
 
 /* ---------- Step output ---------- */
@@ -285,38 +322,34 @@
   flex-direction: column;
   gap: var(--space-2);
 }
-.step-output__bar {
-  display: flex;
-  align-items: center;
+.step-output__bar.toolbar {
+  margin-bottom: 0;
   gap: var(--space-2);
-  flex-wrap: wrap;
+}
+.step-output__label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1_5);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-strong);
+  color: var(--text-muted);
 }
 .step-output__scroll {
   position: relative;
   max-height: 30rem;
   overflow: auto;
-  padding: var(--space-2) 0.875rem;
+  padding: var(--space-2) var(--space-3);
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
+/* The raw view lives inside the scroller that follows the stream, so it adds no box of its own. */
 .step-output__raw {
   margin: 0;
-  max-height: 30rem;
-  overflow: auto;
-  padding: var(--space-2_5) 0.875rem;
   font-size: var(--text-sm);
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.step-output__scroll .step-output__raw {
-  max-height: none;
-  padding: 0;
-  border: 0;
 }
 .step-output__empty {
   margin: var(--space-1) 0;
@@ -326,8 +359,8 @@
 }
 .step-output__cursor {
   display: inline-block;
-  width: 0.5rem;
-  height: 1rem;
+  width: var(--space-2);
+  height: var(--space-4);
   vertical-align: text-bottom;
   background: var(--text-muted);
   animation: blink 1s steps(2) infinite;
@@ -337,37 +370,77 @@
     opacity: 0;
   }
 }
+/*
+ * A long answer is hundreds of blocks inside a scroller a few screens tall. Blocks outside the visible part skip
+ * layout and painting until they are scrolled near (the browser keeps their last measured height), so streaming into
+ * the bottom no longer re-lays out the whole document.
+ */
+.step-output__scroll .md > * {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 3rem;
+}
 
-/* ---------- Approval ---------- */
-.approval {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
+/* Terminal (command steps) */
+.terminal {
+  position: relative;
+  max-height: 24rem;
+  overflow: auto;
+  padding: var(--space-2_5) var(--space-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--code-bg);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius);
 }
-.approval__head {
+.terminal__command {
+  color: var(--text);
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.terminal__prompt {
+  color: var(--success);
+}
+.terminal__text {
+  margin: var(--space-1) 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+}
+.terminal .empty-inline {
+  margin-top: var(--space-1);
+}
+
+/* ---------- Gate panels (approval, questions, tool request, condition) ---------- */
+/* The surface is the kit's accent card; a gate arrives once: it rises into place, and the step's edge pulses twice. */
+.approval {
+  gap: var(--space-3);
+  animation: approval-in var(--dur-base) var(--ease-out) both;
+}
+@keyframes approval-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--lift-y));
+  }
+}
+.timeline__item--awaiting-approval > .timeline__card {
+  animation: attn-pulse 1.2s var(--ease) 2;
+}
+@keyframes attn-pulse {
+  50% {
+    box-shadow: 0 0 0 6px var(--accent-soft);
+  }
+}
+.gate-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1_5) var(--space-2_5);
 }
-.approval__head > svg {
+.gate-head > svg {
   color: var(--accent);
-}
-.approval__prompt {
-  max-height: 20rem;
-  margin: 0;
-  padding: var(--space-2_5) var(--space-3);
-  overflow: auto;
-  font-size: var(--text-sm);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
 }
 .approval__edit {
   min-height: 10rem;
@@ -379,25 +452,60 @@
 }
 .approval__rendered {
   max-height: 24rem;
-  padding: var(--space-2_5) 0.875rem;
+  padding: var(--space-2_5) var(--space-3);
   overflow: auto;
   background: var(--bg-sunken);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+.approval__feedback {
+  min-height: 4.5rem;
+  background: var(--bg-elevated);
 }
 .approval__actions {
   display: flex;
   align-items: center;
   gap: var(--space-2);
 }
-
-/* ---------- Questions with suggested answers ---------- */
-.questions__settled > summary {
-  cursor: pointer;
-  color: var(--text-muted);
+.approval__missing {
+  color: var(--error);
+}
+.approval__files {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  max-height: 10rem;
+  overflow: auto;
+  list-style: none;
+}
+.approval__files li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.approval__files .badge {
+  flex: none;
+}
+.approval__files code {
+  overflow-wrap: anywhere;
+}
+.approval__run-command {
+  min-width: 9rem;
+  height: 2.25rem;
+  font-size: var(--text-base);
+  font-weight: var(--weight-strong);
+}
+.approval__device ol {
+  margin: 0 0 var(--space-2);
+  padding-left: var(--space-5);
   font-size: var(--text-sm);
 }
-.questions__settled .approval__rendered {
+
+/* Questions with suggested answers */
+.questions__settled {
   margin-top: var(--space-2);
   max-height: 12rem;
 }
@@ -413,10 +521,10 @@
   gap: var(--space-1);
 }
 .questions__dot {
-  width: 0.5rem;
-  height: 0.5rem;
+  width: var(--space-2);
+  height: var(--space-2);
   border: 1px solid var(--border-strong);
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
 }
 .questions__dot--done {
   background: var(--text-muted);
@@ -465,15 +573,14 @@
   opacity: 0;
   pointer-events: none;
 }
-.questions__key {
+.questions__mark {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 1.25rem;
-  height: 1.25rem;
+  min-width: var(--space-5);
+  height: var(--space-5);
   color: var(--text-muted);
-  font-size: var(--text-xs);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
 }
@@ -492,32 +599,63 @@
   width: 100%;
 }
 
-/* ---------- Artifacts ---------- */
-.artifacts {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2_5);
-  padding: 0.875rem;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-.artifacts__head {
-  display: flex;
+/* ---------- Budget ---------- */
+/* Name | bar | used / limit | percent, on a shared grid so the bars line up whatever the numbers are. */
+.budget-meter {
+  display: grid;
+  grid-template-columns: auto minmax(5rem, 8rem) auto 2.75rem;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1_5) var(--space-2_5);
+  font-variant-numeric: tabular-nums;
 }
-.artifacts__title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1_5);
-  font-size: var(--text-md);
+.budget-meter__row {
+  display: contents;
 }
-.artifact-group__title {
-  margin-bottom: var(--space-1_5);
+.budget-meter__name {
   font-size: var(--text-xs);
-  font-weight: var(--weight-strong);
+  color: var(--text-faint);
+}
+.budget-meter__value {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.budget-meter__used {
+  color: var(--text);
+}
+.budget-meter__limit {
+  color: var(--text-faint);
+}
+.budget-meter__pct {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-align: right;
   color: var(--text-muted);
+}
+.budget-meter__untracked {
+  grid-column: 2 / -1;
+  font-size: var(--text-xs);
+  color: var(--text-faint);
+}
+.budget-meter .meter-bar {
+  width: 100%;
+}
+.budget-meter__row--warn .budget-meter__pct {
+  color: var(--warning);
+}
+.budget-meter__row--over .budget-meter__pct,
+.budget-meter__row--over .budget-meter__used {
+  color: var(--error);
+}
+/* The look of the flag is the kit's `budget__flag`; here it only spans the grid. */
+.budget-meter__flag {
+  grid-column: 1 / -1;
+}
+
+/* ---------- Artifacts, commit, push ---------- */
+.artifacts,
+.push-fix {
+  gap: var(--space-2_5);
 }
 .artifact-list {
   display: flex;
@@ -532,12 +670,15 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
-.artifact__row {
-  display: flex;
+.artifact > .list-row {
+  padding: var(--space-1_5) var(--space-2_5);
+}
+.artifact__title {
+  display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
-  padding: var(--space-1_5) var(--space-2_5);
+  min-width: 0;
 }
 .artifact__file {
   max-width: 22rem;
@@ -579,287 +720,33 @@
 }
 .artifact__gutter {
   display: inline-block;
-  width: 1.5rem;
+  width: var(--space-6);
   text-align: center;
   color: var(--success);
   user-select: none;
 }
-
-/* Narrow containers (e.g. the History split view) drop secondary detail from step headers. */
-@container run (max-width: 36rem) {
-  .timeline__model,
-  .timeline__usage {
-    display: none;
-  }
-  .run__stats {
-    gap: var(--space-2) var(--space-5);
-  }
-}
-
-/* ---------- Run header extras ---------- */
-.run__hint {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-.run__hint > svg {
-  vertical-align: -2px;
-}
-.run__budget {
-  min-width: 17rem;
-}
-/* Name | bar | used / limit | percent, on a shared grid so the bars line up whatever the numbers are. */
-.budget-meter {
-  display: grid;
-  grid-template-columns: auto minmax(5rem, 8rem) auto 2.75rem;
+.push-fix__done {
+  display: flex;
   align-items: center;
-  gap: var(--space-1_5) var(--space-2_5);
-  font-variant-numeric: tabular-nums;
-}
-.budget-meter__row {
-  display: contents;
-}
-.budget-meter__name {
-  font-size: var(--text-xs);
-  color: var(--text-faint);
-}
-.budget-meter__value {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  white-space: nowrap;
-}
-.budget-meter__used {
-  color: var(--text);
-}
-.budget-meter__limit {
-  color: var(--text-faint);
-}
-.budget-meter__pct {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  text-align: right;
-  color: var(--text-muted);
-}
-.budget-meter__untracked {
-  grid-column: 2 / -1;
-  font-size: var(--text-xs);
-  color: var(--text-faint);
-}
-.budget-meter .meter-bar {
-  width: 100%;
-  height: 0.375rem;
-}
-.budget-meter__row--warn .budget-meter__pct {
-  color: var(--warning);
-}
-.budget-meter__row--over .budget-meter__pct,
-.budget-meter__row--over .budget-meter__used {
-  color: var(--error);
-}
-.budget-meter__flag {
-  grid-column: 1 / -1;
-  font-size: var(--text-xs);
-  font-weight: var(--weight-strong);
-}
-.budget-meter__flag--warn {
-  color: var(--warning);
-}
-.budget-meter__flag--over {
-  color: var(--error);
-}
-
-/* ---------- Skipped, retried, parallel ---------- */
-.timeline__skip {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-1_5);
-  margin: 0;
-  padding: 0 var(--space-3) var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-.timeline__skip > svg {
-  flex: none;
-  margin-top: 0.1875rem;
-}
-.timeline__item.is-flash > .timeline__card {
-  animation: flash 1.6s var(--ease);
-}
-@keyframes flash {
-  0%,
-  60% {
-    box-shadow: 0 0 0 3px var(--accent-soft);
-    border-color: var(--accent);
-  }
-}
-.timeline__group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2_5);
-  padding: var(--space-1) var(--space-3) var(--space-3);
-}
-.timeline__group-summary {
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-3);
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-.timeline__group-progress {
-  flex: 1;
-  min-width: 6rem;
-  max-width: 14rem;
-  height: 0.375rem;
-  accent-color: var(--info);
-}
-.timeline--branches {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
-  align-items: start;
-  gap: var(--space-2_5);
-}
-.timeline__item--branch {
-  padding-bottom: 0;
-}
-.timeline__item--branch > .timeline__rail,
-.timeline__item--branch > .timeline__marker {
-  display: none;
-}
-.timeline__item--branch > .timeline__card {
-  background: var(--bg);
-}
-.timeline__item--branch .timeline__header::before {
-  content: '';
-}
-
-/* ---------- Terminal (command steps) ---------- */
-.step-output__label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1_5);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-strong);
-  color: var(--text-muted);
-}
-.terminal {
-  position: relative;
-  max-height: 24rem;
-  overflow: auto;
-  padding: var(--space-2_5) 0.875rem;
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  color: var(--text);
-  background: var(--code-bg);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-}
-.terminal__command {
-  color: var(--text);
-  font-weight: var(--weight-strong);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-.terminal__prompt {
-  color: var(--success);
-}
-.terminal__text {
-  margin: var(--space-1) 0 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: var(--text-muted);
-}
-.terminal__empty {
-  margin: var(--space-1) 0 0;
-  color: var(--text-faint);
-}
-
-/* ---------- Approval: feedback and commands ---------- */
-.approval__feedback {
-  min-height: 4.5rem;
-  background: var(--bg-elevated);
-}
-.approval__command {
-  display: flex;
-  flex-direction: column;
   gap: var(--space-2);
-  margin: 0;
 }
-.approval__command dt {
-  margin-bottom: var(--space-0_5);
-  font-size: var(--text-2xs);
-  font-weight: var(--weight-strong);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  color: var(--text-faint);
+.commit {
+  gap: var(--space-2);
 }
-.approval__command dd {
-  margin: 0;
-}
-.approval__command-text {
-  margin: 0;
-  padding: var(--space-2_5) var(--space-3);
-  max-height: 14rem;
-  overflow: auto;
-  font-size: var(--text-base);
-  font-weight: var(--weight-strong);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: var(--text);
-  background: var(--code-bg);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-}
-.approval__command-text > span {
-  color: var(--success);
-}
-.approval__missing {
-  color: var(--error);
-}
-.approval__files {
+.commit__files {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  max-height: 10rem;
   margin: 0;
   padding: 0;
-  max-height: 10rem;
   overflow: auto;
   list-style: none;
+  font-size: var(--text-sm);
 }
-.approval__files li {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  min-width: 0;
-}
-.approval__files code {
-  overflow-wrap: anywhere;
-}
-.approval__file-state {
-  flex: none;
-  min-width: 4rem;
-  font-size: var(--text-2xs);
-  font-weight: var(--weight-strong);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  color: var(--text-faint);
-}
-.approval__file-state--success,
-.approval__file-state--info {
-  color: var(--success);
-}
-.approval__file-state--error {
-  color: var(--error);
-}
-.approval__file-state--warning {
-  color: var(--warning);
-}
-.approval__run-command {
-  min-width: 9rem;
-  height: 2.25rem;
-  font-size: var(--text-base);
-  font-weight: var(--weight-strong);
+.commit__actions.toolbar {
+  margin-bottom: 0;
+  font-size: var(--text-xs);
 }
 
 /* ---------- Diff ---------- */
@@ -913,7 +800,7 @@
 }
 .diff__sign {
   display: inline-block;
-  width: 1.25rem;
+  width: var(--space-5);
   text-align: center;
   user-select: none;
 }
@@ -939,111 +826,20 @@
   color: var(--text);
 }
 
-/* ---------- Commit applied files ---------- */
-.commit {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.commit__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.commit__title {
-  font-size: var(--text-base);
-}
-.commit__files {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: var(--text-sm);
-}
-.commit__actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-xs);
-}
-.commit__error {
-  margin: var(--space-1) 0 0;
-  font-size: var(--text-sm);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-/* Origin chip and publishing */
-.run__origin {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1_5);
-  max-width: 22rem;
-  padding: var(--space-0_5) var(--space-2);
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  text-decoration: none;
-  background: var(--bg-hover);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-}
-.run__origin:hover {
-  color: var(--text);
-  border-color: var(--border-strong);
-}
-.run__origin:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
+/* ---------- Publishing ---------- */
 .publish {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-}
-.publish__facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-6);
-  margin: 0;
-}
-.publish__facts dt {
-  font-size: var(--text-2xs);
-  font-weight: var(--weight-strong);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-faint);
-}
-.publish__facts dd {
-  margin: var(--space-0_5) 0 0;
-  overflow-wrap: anywhere;
-}
-.publish__body {
-  max-height: 22rem;
-  overflow: auto;
-  margin: 0;
-  padding: var(--space-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  background: var(--code-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
 }
 .publish__note {
   margin: 0;
   font-size: var(--text-sm);
 }
 
-/* Stage strip: the run as a row of cards, left to right. Running uses the info hue (as in the timeline); waiting on
-   you is the one stage drawn with the accent, because it is the one you can act on. */
+/* ---------- Stage strip ---------- */
+/* The run as a row of cards, left to right. Running uses the info hue (as in the timeline); waiting on you is the one
+   stage drawn with the accent, because it is the one you can act on. */
 .stages {
   padding: var(--space-3);
   background: var(--bg-sunken);
@@ -1135,13 +931,8 @@
   color: var(--text-faint);
 }
 .stage__kind {
+  display: inline-flex;
   color: var(--kind);
-}
-.stage__kind--dot {
-  width: 0.4375rem;
-  height: 0.4375rem;
-  background: var(--kind);
-  border-radius: var(--radius-pill);
 }
 .stage__title {
   flex: 1;
@@ -1153,54 +944,44 @@
 .stage--skipped .stage__title {
   color: var(--text-muted);
 }
-.stage__status {
+/* Lines up under the title, past the status icon. */
+.stage__status.meta-row,
+.stage__models {
+  padding-left: calc(var(--space-4) + var(--space-2));
+}
+.stage__status.meta-row {
   display: flex;
+  flex-wrap: nowrap;
   min-width: 0;
-  padding-left: calc(16px + var(--space-2));
-  font-size: var(--text-xs);
-  color: var(--text-muted);
   white-space: nowrap;
 }
 .stage__detail {
   min-width: 0;
-  color: var(--text-faint);
 }
 .stage__models {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
-  padding-left: calc(16px + var(--space-2));
+  min-width: 0;
+}
+.stage__models .badge {
+  max-width: 100%;
   min-width: 0;
 }
 .stage__model {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  max-width: 100%;
   min-width: 0;
-  height: 1.25rem;
-  padding: 0 var(--space-2);
-  font-size: var(--text-2xs);
-  color: var(--text-muted);
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-.stage__model > svg {
-  flex: none;
 }
 .stage__model--expected {
   color: var(--text-faint);
-  background: transparent;
-  border-style: dashed;
+  font-style: italic;
 }
 .stage__model-role {
   max-width: 6rem;
   color: var(--text);
   font-weight: var(--weight-medium);
-}
-.stage__model--more {
-  font-family: var(--font-mono);
 }
 
 /* ---------- Daily limits before a run ---------- */
@@ -1216,16 +997,6 @@
 .run-form__estimate {
   margin: 0;
   font-size: var(--text-sm);
-}
-
-/*
- * A long answer is hundreds of blocks inside a scroller a few screens tall. Blocks outside the visible part skip
- * layout and painting until they are scrolled near (the browser keeps their last measured height), so streaming into
- * the bottom no longer re-lays out the whole document.
- */
-.step-output__scroll .md > * {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 3rem;
 }
 
 /* ---------- Pull-request step ---------- */
@@ -1247,7 +1018,7 @@
   color: var(--success);
 }
 
-/* Device step in the run view (ADR-0036) */
+/* ---------- Device step in the run view (ADR-0036) ---------- */
 .device-run {
   display: flex;
   flex-direction: column;
@@ -1275,10 +1046,10 @@
   font-size: var(--text-sm);
 }
 .device-run__action > svg {
-  color: var(--success, currentColor);
+  color: var(--success);
 }
 .device-run__action--failed > svg {
-  color: var(--error, currentColor);
+  color: var(--error);
 }
 .device-run__action-detail {
   color: var(--text-muted);
@@ -1312,96 +1083,84 @@ button.device-run__shot--zoom {
   width: 100%;
   height: auto;
 }
-.device-run__shot--empty {
-  padding: var(--space-3);
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-.approval__device ol {
-  margin: 0 0 var(--space-2);
-  padding-left: var(--space-5);
-  font-size: var(--text-sm);
-}
-
-/* ---------- Loop result ---------- */
-.timeline__loop-result {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin: var(--space-3) 0 var(--space-1);
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.timeline__loop-result > svg {
-  flex: none;
-  margin-top: var(--space-0_5);
-}
-.timeline__loop-result--success > svg {
-  color: var(--success);
-}
-.timeline__loop-result--warning {
-  color: var(--text);
-  background: color-mix(in srgb, var(--warning) 10%, var(--bg-sunken));
-  border-color: color-mix(in srgb, var(--warning) 45%, var(--border));
-}
-.timeline__loop-result--warning > svg {
-  color: var(--warning);
-}
 .callout > .btn {
   flex: none;
   align-self: center;
 }
 
-/* An ACP agent's tool calls inside a step (ADR-0054) */
-.toolcalls { display: grid; gap: var(--space-2); }
-.toolcalls__title { margin: 0; font-size: var(--text-2xs); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--text-faint); }
-.toolcalls__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
-.toolcall { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-sunken); }
-.toolcall--failed { border-color: color-mix(in srgb, var(--error) 45%, var(--border)); }
-.toolcall__head { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: var(--space-2) var(--space-3); background: none; border: 0; color: var(--text); font-size: var(--text-sm); text-align: left; cursor: pointer; }
-.toolcall__head:disabled { cursor: default; }
-.toolcall__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.toolcall__status { font-size: var(--text-2xs); color: var(--text-muted); }
-.toolcall__status--completed { color: var(--success); }
-.toolcall__status--failed { color: var(--error); }
-.toolcall__status--in_progress { color: var(--info); }
-.toolcall__body { display: grid; gap: var(--space-2); padding: 0 var(--space-3) var(--space-3); }
-.toolcall__text { margin: 0; max-height: 14rem; overflow: auto; font-size: var(--text-sm); white-space: pre-wrap; word-break: break-word; }
-.toolcall__locations { margin: 0; }
-
-/* How full an ACP agent's context window is (ADR-0055) */
-.context-meter { width: 100%; height: 4px; appearance: none; border: 0; border-radius: 2px; background: var(--bg-sunken); overflow: hidden; }
-.context-meter::-webkit-progress-bar { background: var(--bg-sunken); }
-.context-meter::-webkit-progress-value { background: var(--info); }
+/* ---------- An ACP agent's tool calls inside a step (ADR-0054) ---------- */
+.toolcalls {
+  display: grid;
+  gap: var(--space-2);
+}
+.toolcalls__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+.toolcall {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+}
+.toolcall--failed {
+  border-color: color-mix(in srgb, var(--error) 45%, var(--border));
+}
+.toolcall__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  background: none;
+  border: 0;
+  color: var(--text);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.toolcall__head:disabled {
+  cursor: default;
+}
+.toolcall__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toolcall__body {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
+}
 
 /* An ACP agent's plan (ADR-0056) */
-.plan { display: grid; gap: var(--space-2); }
-.plan__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
-.plan__item { display: flex; align-items: flex-start; gap: var(--space-2); font-size: var(--text-sm); color: var(--text); }
-.plan__item--completed { color: var(--text-muted); }
-.plan__item--in_progress { color: var(--info); }
-
-/* A gate arrives once: it rises into place and its edge pulses twice, then stays still. */
-.approval {
-  animation: approval-in var(--dur-base) var(--ease-out) both;
+.plan {
+  display: grid;
+  gap: var(--space-2);
 }
-@keyframes approval-in {
-  from {
-    opacity: 0;
-    transform: translateY(var(--lift-y));
-  }
+.plan__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-1);
 }
-.timeline__item--awaiting-approval > .timeline__card {
-  animation: attn-pulse 1.2s var(--ease) 2;
+.plan__item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--text);
 }
-@keyframes attn-pulse {
-  50% {
-    box-shadow: 0 0 0 6px var(--accent-soft);
-  }
+.plan__item--completed {
+  color: var(--text-muted);
+}
+.plan__item--in_progress {
+  color: var(--info);
 }
 
 /* ---------- Timeline (waterfall) ---------- */
@@ -1440,7 +1199,7 @@ button.device-run__shot--zoom {
 }
 .waterfall__track {
   position: relative;
-  height: 0.75rem;
+  height: var(--space-3);
   background: var(--bg-hover);
   border-radius: var(--radius-sm);
 }
@@ -1479,7 +1238,7 @@ button.device-run__shot--zoom {
 }
 .waterfall__axis {
   position: relative;
-  height: 1rem;
+  height: var(--space-4);
   margin: 0 4.5rem 0 calc(min(14rem, 100%) + var(--space-3));
   color: var(--text-faint);
   font-size: var(--text-2xs);
@@ -1497,6 +1256,7 @@ button.device-run__shot--zoom {
 }
 
 /* ---------- Context map ---------- */
+/* The stacked bar is one bar of several shares, so it is not a `Meter`; its shades are ranks of the text colour. */
 .ctxmap {
   display: flex;
   flex-direction: column;
@@ -1504,7 +1264,7 @@ button.device-run__shot--zoom {
 }
 .ctxmap__bar {
   display: flex;
-  height: 0.5rem;
+  height: var(--space-2);
   overflow: hidden;
   background: var(--bg-hover);
   border-radius: var(--radius-sm);
@@ -1553,9 +1313,9 @@ button.device-run__shot--zoom {
   gap: var(--space-2);
 }
 .ctxmap__key {
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 2px;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-sm);
 }
 .ctxmap__total {
   margin: 0;

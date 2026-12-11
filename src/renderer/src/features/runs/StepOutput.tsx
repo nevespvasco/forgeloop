@@ -1,16 +1,21 @@
-import { useDeferredValue, useEffect, useRef, useState } from 'react'
+import { useDeferredValue, useState } from 'react'
 import type { StepRun } from '@shared/domain'
 import { Button } from '@/components/Button'
+import { CodeBlock } from '@/components/CodeBlock'
 import { CopyButton } from '@/components/CopyButton'
+import { EmptyState } from '@/components/EmptyState'
+import { ExternalLink } from '@/components/Bits'
 import { Markdown } from '@/components/Markdown'
 import { Segmented } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { RatingButtons } from '@/components/RatingButtons'
 import { ThinkingIndicator } from '@/components/ThinkingIndicator'
+import { Toolbar } from '@/components/Toolbar'
 import { exitLabel } from '@/lib/runs'
 import { DeviceOutput } from './DeviceOutput'
 import { PullRequestPlanView } from './PullRequestPlanView'
 import { SendToMenu } from './publish'
+import { useStickToBottom } from './useStickToBottom'
 
 const THINKING_PHASES = ['Reading the prompt', 'Thinking', 'Working it out'] as const
 
@@ -29,38 +34,28 @@ export function TerminalOutput({ step, label = 'Terminal output' }: { step: Step
   const output = useDeferredValue(step.output)
   const live = step.status === 'running'
   const exit = exitLabel(step.exitCode)
-  const scroller = useRef<HTMLDivElement>(null)
-  const pinned = useRef(true)
-  useEffect(() => {
-    const el = scroller.current
-    if (live && el && pinned.current) el.scrollTop = el.scrollHeight
-  }, [output, live])
+  const stick = useStickToBottom<HTMLDivElement>(output, live)
 
   return (
     <div className="step-output">
-      <div className="step-output__bar">
+      <Toolbar className="step-output__bar" end={<CopyButton text={() => step.output} label="Copy output" />}>
         <span className="step-output__label"><Icon name="terminal" size={14} /> {label}</span>
         {exit ? <span className={`exit-chip exit-chip--${exit.tone}`}>{exit.text}</span> : null}
-        <span className="spacer" />
-        <CopyButton text={() => step.output} label="Copy output" />
-      </div>
+      </Toolbar>
       <div
-        ref={scroller}
+        ref={stick.ref}
         className="terminal"
         tabIndex={0}
         role="log"
         aria-label="Command output"
         aria-live={live ? 'off' : undefined}
-        onScroll={(e) => {
-          const el = e.currentTarget
-          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
-        }}
+        onScroll={stick.onScroll}
       >
         {step.kind === 'command' || step.command ? (
           <div className="terminal__command"><span className="terminal__prompt" aria-hidden="true">$</span> {step.command || '(no command)'}</div>
         ) : null}
         {output === '' ? (
-          <p className="terminal__empty">{live ? 'Waiting for output…' : 'No output.'}</p>
+          <EmptyState inline title={live ? 'Waiting for output…' : 'No output.'} />
         ) : (
           <pre className="terminal__text">{output}</pre>
         )}
@@ -83,9 +78,7 @@ function PullRequestOutput({ step }: { step: StepRun }) {
           <span>
             Pull request #{result.number} {result.existing ? 'was already open and has the new commits' : 'opened'}
           </span>
-          <Button size="sm" variant="ghost" icon="external" onClick={() => void window.open(result.url, '_blank', 'noopener,noreferrer')}>
-            Open on GitHub
-          </Button>
+          <ExternalLink href={result.url} button>Open on GitHub</ExternalLink>
         </p>
       ) : null}
       <PullRequestPlanView plan={pr.plan} done={!!result} />
@@ -107,18 +100,25 @@ function ModelOutput({ step, runId, onSaveToMemory }: Props) {
   const [view, setView] = useState<View>('rendered')
   const output = useDeferredValue(step.output)
   const live = step.status === 'running'
-  const scroller = useRef<HTMLDivElement>(null)
-  const pinned = useRef(true)
-
   // Follow the stream unless the user scrolled up to read.
-  useEffect(() => {
-    const el = scroller.current
-    if (live && el && pinned.current) el.scrollTop = el.scrollHeight
-  }, [output, live])
+  const stick = useStickToBottom<HTMLDivElement>(output, live)
 
   return (
     <div className="step-output">
-      <div className="step-output__bar">
+      <Toolbar
+        className="step-output__bar"
+        end={
+          <>
+            <CopyButton text={() => (section === 'output' ? step.output : (step.prompt ?? ''))} label={section === 'output' ? 'Copy output' : 'Copy prompt'} />
+            {section === 'output' ? (
+              <Button size="sm" variant="ghost" icon="bookmark" disabled={step.output.trim() === ''} onClick={() => onSaveToMemory(step)}>
+                Save to memory
+              </Button>
+            ) : null}
+            {section === 'output' ? <SendToMenu step={step} size="sm" /> : null}
+            {section === 'output' && !live && step.output.trim() !== '' && runId ? <RatingButtons id={`${runId}:${step.path}`} /> : null}
+          </>
+        }>
         <Segmented<Section>
           size="sm"
           label="Show"
@@ -141,40 +141,24 @@ function ModelOutput({ step, runId, onSaveToMemory }: Props) {
             onChange={setView}
           />
         ) : null}
-        <span className="spacer" />
-        <CopyButton text={() => (section === 'output' ? step.output : (step.prompt ?? ''))} label={section === 'output' ? 'Copy output' : 'Copy prompt'} />
-        {section === 'output' ? (
-          <Button size="sm" variant="ghost" icon="bookmark" disabled={step.output.trim() === ''} onClick={() => onSaveToMemory(step)}>
-            Save to memory
-          </Button>
-        ) : null}
-        {section === 'output' ? <SendToMenu step={step} size="sm" /> : null}
-        {section === 'output' && !live && step.output.trim() !== '' && runId ? <RatingButtons id={`${runId}:${step.path}`} /> : null}
-      </div>
+      </Toolbar>
 
       {section === 'prompt' ? (
-        step.prompt ? (
-          <pre className="step-output__raw" tabIndex={0} aria-label="Rendered prompt">{step.prompt}</pre>
-        ) : (
-          <p className="faint step-output__empty">The prompt is recorded when the step starts.</p>
-        )
+        <CodeBlock maxHeight="lg" empty="The prompt is recorded when the step starts.">{step.prompt ?? ''}</CodeBlock>
       ) : (
         <div
-          ref={scroller}
+          ref={stick.ref}
           className="step-output__scroll"
           tabIndex={0}
           aria-label="Step output"
           aria-live={live ? 'off' : undefined}
-          onScroll={(e) => {
-            const el = e.currentTarget
-            pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
-          }}
+          onScroll={stick.onScroll}
         >
           {output === '' ? (
             live ? (
               <div className="step-output__empty"><ThinkingIndicator phases={THINKING_PHASES} /></div>
             ) : (
-              <p className="faint step-output__empty">No output.</p>
+              <EmptyState inline title="No output." />
             )
           ) : view === 'rendered' ? (
             <Markdown source={output} streaming={live} />

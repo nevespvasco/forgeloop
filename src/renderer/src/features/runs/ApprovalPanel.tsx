@@ -2,10 +2,16 @@ import { useState } from 'react'
 import type { StepRun } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
+import { Card } from '@/components/Card'
+import { CodeBlock } from '@/components/CodeBlock'
+import { Field, Segmented } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
+import { KeyValue } from '@/components/KeyValue'
 import { Markdown } from '@/components/Markdown'
+import { GatePanelHead } from './GatePanelHead'
 import { PullRequestPlanView } from './PullRequestPlanView'
 import { errorMessage } from '@/lib/errors'
+import { pluralize } from '@/lib/format'
 import type { ApprovalGate } from '@/lib/runReducer'
 import { MAX_STEP_RETRIES, retryLabel } from '@/lib/runs'
 import { confirm } from '@/state/confirm'
@@ -77,7 +83,8 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
   }
 
   return (
-    <section
+    <Card
+      tone="accent"
       className="approval"
       data-approval-panel
       aria-busy={busy !== undefined || undefined}
@@ -89,21 +96,19 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
         }
       }}
       aria-label={isCommand ? 'Approve command' : isDevice ? 'Approve device step' : isEach ? 'Approve the copies' : plan ? 'Approve pull request' : 'Approval required'}>
-      <div className="approval__head">
-        <Icon name={isCommand ? 'terminal' : isDevice ? 'phone' : isEach ? 'layers' : plan ? 'branch' : 'pause'} size={16} />
-        <strong>{isCommand ? 'This step runs a shell command' : isDevice ? 'This step starts a device and runs your project’s code on it' : isEach ? 'This step runs its steps once for each item' : plan ? 'This step opens a pull request' : gate === 'before' ? 'Step will run with this prompt' : 'Review the output'}</strong>
-        <span className="muted">
-          {isCommand || isDevice
-            ? 'Nothing runs until you approve. Stop run ends the run.'
-            : plan
-              ? `Nothing is committed, pushed or opened until you approve. Stop run ends the run${canRetry ? '; Try again with feedback asks the model again' : ''}.`
+      <GatePanelHead
+        icon={isCommand ? 'terminal' : isDevice ? 'phone' : isEach ? 'layers' : plan ? 'branch' : 'pause'}
+        title={isCommand ? 'This step runs a shell command' : isDevice ? 'This step starts a device and runs your project’s code on it' : isEach ? 'This step runs its steps once for each item' : plan ? 'This step opens a pull request' : gate === 'before' ? 'Step will run with this prompt' : 'Review the output'}>
+        {isCommand || isDevice
+          ? 'Nothing runs until you approve. Stop run ends the run.'
+          : plan
+            ? `Nothing is committed, pushed or opened until you approve. Stop run ends the run${canRetry ? '; Try again with feedback asks the model again' : ''}.`
             : gate === 'before'
               ? isEach
                 ? 'Each copy calls the model like a run of its own. Nothing starts until you approve; Stop run ends the run.'
                 : 'Approve to call the model, or stop the run.'
               : 'Read it, then approve it, edit it, or ask for another attempt. Your edits replace the output passed to the next step.'}
-        </span>
-      </div>
+      </GatePanelHead>
 
       {untrustedSkills.length > 0 ? (
         <div className="callout callout--warning" role="note">
@@ -127,21 +132,20 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
           </p>
         </div>
       ) : isCommand ? (
-        <dl className="approval__command">
-          <div>
-            <dt>Command</dt>
-            <dd><pre className="approval__command-text" tabIndex={0} aria-label="Command to run"><span aria-hidden="true">$ </span>{step.command || '(empty command)'}</pre></dd>
-          </div>
-          <div>
-            <dt>Working directory</dt>
-            <dd>
-              {projectPath ? <code>{projectPath}</code> : <span className="approval__missing">No project folder is set, so this command cannot run.</span>}
-            </dd>
-          </div>
+        <>
+          <KeyValue
+            items={[
+              { label: 'Command', value: <CodeBlock empty="(empty command)">{step.command ? `$ ${step.command}` : ''}</CodeBlock> },
+              {
+                label: 'Working directory',
+                value: projectPath ? <code>{projectPath}</code> : <span className="approval__missing">No project folder is set, so this command cannot run.</span>
+              }
+            ]}
+          />
           <p className="faint">Run with <code>sh -c</code>. It is not templated: model output can never change this text.</p>
-        </dl>
+        </>
       ) : gate === 'before' ? (
-        <pre className="approval__prompt" tabIndex={0} aria-label="Rendered prompt">{step.prompt ?? '(prompt not available)'}</pre>
+        <CodeBlock label="Prompt" copy empty="(prompt not available)">{step.prompt ?? ''}</CodeBlock>
       ) : (
         <>
           {plan ? (
@@ -149,9 +153,16 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
           ) : (
             <div className="approval__output">
               <div className="approval__output-head">
-                <button type="button" className="link-button" onClick={() => setEditing((v) => !v)} aria-pressed={editing}>
-                  {editing ? 'Show formatted output' : 'Edit output'}
-                </button>
+                <Segmented<'preview' | 'edit'>
+                  size="sm"
+                  label="Output view"
+                  value={editing ? 'edit' : 'preview'}
+                  options={[
+                    { value: 'preview', label: 'Preview' },
+                    { value: 'edit', label: 'Edit' }
+                  ]}
+                  onChange={(v) => setEditing(v === 'edit')}
+                />
               </div>
               {editing ? (
                 <textarea
@@ -169,21 +180,24 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
             </div>
           )}
           {canRetry ? (
-          <div className="field">
-            <label className="field__label" htmlFor={`feedback-${step.path}`}>Feedback (used when you try again)</label>
-            <textarea
-              id={`feedback-${step.path}`}
-              className="input approval__feedback"
-              rows={3}
-              value={reason}
-              placeholder="What should change? The model sees this together with its previous answer."
-              onChange={(e) => setReason(e.target.value)}
-            />
-            <p className="field__hint">
-              {retries > 0 ? `${retryLabel(retries)} so far. ` : ''}
-              {retriesLeft > 0 ? `${retriesLeft} retr${retriesLeft === 1 ? 'y' : 'ies'} left for this step.` : 'No retries left for this step; rejecting now stops the run.'}
-            </p>
-          </div>
+            <Field label="Feedback (used when you try again)">
+              {(id) => (
+                <>
+                  <textarea
+                    id={id}
+                    className="input approval__feedback"
+                    rows={3}
+                    value={reason}
+                    placeholder="What should change? The model sees this together with its previous answer."
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                  <p className="field__hint">
+                    {retries > 0 ? `${retryLabel(retries)} so far. ` : ''}
+                    {retriesLeft > 0 ? `${pluralize(retriesLeft, 'retry', 'retries')} left for this step.` : 'No retries left for this step; rejecting now stops the run.'}
+                  </p>
+                </>
+              )}
+            </Field>
           ) : null}
         </>
       )}
@@ -254,6 +268,6 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
           </>
         )}
       </div>
-    </section>
+    </Card>
   )
 }

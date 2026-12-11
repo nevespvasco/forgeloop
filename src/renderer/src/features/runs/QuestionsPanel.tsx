@@ -4,10 +4,14 @@ import { MAX_OTHER_CHARS, completeAnswers, nextQuestionIndex, recommendedOption,
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
+import { Card } from '@/components/Card'
+import { Disclosure } from '@/components/Disclosure'
 import { Icon } from '@/components/Icon'
+import { Kbd } from '@/components/Kbd'
 import { Markdown } from '@/components/Markdown'
 import { errorMessage } from '@/lib/errors'
 import { confirm } from '@/state/confirm'
+import { GatePanelHead } from './GatePanelHead'
 
 interface Props {
   runId: string
@@ -141,7 +145,8 @@ export function QuestionsPanel({ runId, step }: Props) {
   const previous = nextQuestionIndex(questions, current, index, -1)
 
   return (
-    <section
+    <Card
+      tone="accent"
       className="approval questions"
       aria-label="Questions from the model"
       onKeyDown={(e) => {
@@ -160,21 +165,16 @@ export function QuestionsPanel({ runId, step }: Props) {
           choose({ option: n - 1 })
         }
       }}>
-      <div className="approval__head">
-        <Icon name="help" size={16} />
-        <strong>{step.providerName ?? 'The model'} has questions</strong>
-        <span className="muted">
-          The step is paused. Pick an answer to go to the next question{round > 1 ? ` · round ${round}` : ''}.
-        </span>
-      </div>
+      <GatePanelHead icon="help" title={`${step.providerName ?? 'The model'} has questions`}>
+        The step is paused. Pick an answer to go to the next question{round > 1 ? ` · round ${round}` : ''}.
+      </GatePanelHead>
 
       {settled ? (
-        <details className="questions__settled">
-          <summary>What is settled so far</summary>
-          <div className="approval__rendered" role="region" aria-label="What is settled so far">
+        <Disclosure label="What is settled so far">
+          <div className="approval__rendered questions__settled" role="region" aria-label="What is settled so far">
             <Markdown source={settled} />
           </div>
-        </details>
+        </Disclosure>
       ) : null}
 
       <div className="questions__progress" role="status" aria-live="polite">
@@ -207,7 +207,7 @@ export function QuestionsPanel({ runId, step }: Props) {
                 if (e.detail > 0) choose({ option: i })
               }}
             />
-            <span className="questions__key" aria-hidden="true">{i + 1}</span>
+            <Kbd shortcut={String(i + 1)} />
             <span className="questions__label">{option}</span>
             {question.recommended === i ? <Badge tone="accent">Suggested</Badge> : null}
           </label>
@@ -220,7 +220,7 @@ export function QuestionsPanel({ runId, step }: Props) {
             disabled={locked}
             onChange={() => setWriting(true)}
           />
-          <span className="questions__key" aria-hidden="true"><Icon name="edit" size={12} /></span>
+          <span className="questions__mark" aria-hidden="true"><Icon name="edit" size={12} /></span>
           <span className="questions__label">Other: write your own answer</span>
         </label>
         {writing ? (
@@ -261,9 +261,9 @@ export function QuestionsPanel({ runId, step }: Props) {
           Stop run
         </Button>
         <span className="spacer" />
-        <button type="button" className="link-button" disabled={locked} onClick={() => void approveWithoutAnswering()}>
+        <Button variant="link" disabled={locked} onClick={() => void approveWithoutAnswering()}>
           Go on without answering
-        </button>
+        </Button>
         {previous >= 0 ? (
           <Button variant="secondary" icon="chevronLeft" disabled={locked} onClick={() => setIndex(previous)}>
             Back
@@ -273,6 +273,6 @@ export function QuestionsPanel({ runId, step }: Props) {
           {previous < 0 ? 'Use all suggested answers' : 'Use suggested for the rest'}
         </Button>
       </div>
-    </section>
+    </Card>
   )
 }
