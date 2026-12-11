@@ -12,7 +12,7 @@ import { describeSchedule, MAX_INTERVAL_MINUTES, MIN_INTERVAL_MINUTES, validateS
 import { countCommandSteps, countDeviceSteps } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import type { FactoryDraft } from '../useFactoryDraft'
-import { CardHeader } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, TimePicker } from '@nevespvasco/dark-ui-kit'
 import { Card } from '@/components/Card'
 
 interface Form {
@@ -142,18 +142,15 @@ export function SchedulePanel({ draft }: { draft: FactoryDraft }) {
               )}
             </Field>
           ) : (
-            <Field label="Time of day" error={atError} hint="Local time, 24-hour HH:MM.">
-              {(id) => (
-                <TextInput
-                  id={id}
-                  className="input--number"
-                  type="time"
-                  value={form.at}
-                  aria-invalid={atError ? true : undefined}
-                  onChange={(e) => set({ at: e.target.value })}
-                />
-              )}
-            </Field>
+            <TimePicker
+              label="Time of day"
+              hint="Local time."
+              error={atError}
+              value={form.at || null}
+              onValueChange={(at) => set({ at: at ?? '' })}
+              step={15}
+              hourCycle={24}
+            />
           )}
 
           <Field

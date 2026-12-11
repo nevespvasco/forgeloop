@@ -20,6 +20,9 @@ these can show real data.
 - **Work board:** the runs are an `AgentInbox` by state; "Open run" opens the run, where the decision is made.
 - **History:** the audit trail and the list of runs are `DataTable`s (the list picks runs with the table's own checkboxes).
 - **Settings:** the setup checklist is a `SetupGuide`, grouped by what the checks look at.
+- **Approvals:** a CLI provider's request to run a command or use a tool is a `PermissionRequest` (allow once, or for the rest
+  of the run when the provider lets it); a model's questions are a `DecisionCardView`, one at a time, with the suggested
+  answer marked and a line for your own words. The schedule's time of day is a `TimePicker`.
 - **Memory:** `MemoryPanel`, by scope.
 - **Sidebar:** the navigation is the kit's `AppNav`.
 - **Home:** the latest draft is an `AgentPlan` in its edit phase; renaming or reordering its steps changes the factory that is
@@ -41,12 +44,14 @@ these can show real data.
 - Every kit item needs its `source/<name>.css` import in `styles/index.css`, or it renders without styles and without an error
   (the number ticker's digits showed as a column of 0 to 9 until its source was added).
 
-- Also lost: the card's project name and cost on the board, shift-click ranges and the `j`/`k` keys on the history list, and the
+- Also lost: the reason typed when denying a request, and the typed answer to an agent's own question (that one keeps the old
+  panel, since the kit's prompt has no text field); the card's project name and cost on the board, shift-click ranges and the `j`/`k` keys on the history list, and the
   hover preview.
 
 ## Not converted
 
-The step approval, questions and tool permission panels, the stage strip and the run header of the run console; the flow and
+The approval of a prompt or an output (editing the command or the text before it goes), the stage strip and the run header of
+the run console; the flow and
 the step list; the Work inbox and the needs-you rows; skills, models and schedules; the rest of settings. The kit has items for some of
 them (approval card, decision card, permission request, flow builder, scheduled runs, settings screens), but each is a
 recording of a demo that cannot hold the app's data without losing what the app does (editing a command before approving,
