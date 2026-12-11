@@ -25,7 +25,7 @@ export function CodeBlock({ children, label, maxHeight = 'md', copy, empty = 'No
           {copy && !isEmpty ? <CopyButton text={children} label={label ? `Copy ${label.toLowerCase()}` : 'Copy'} /> : null}
         </div>
       ) : null}
-      {isEmpty ? <p className="code-block__empty faint">{empty}</p> : <pre className="code-block__text">{children}</pre>}
+      {isEmpty ? <p className="code-block__empty faint">{empty}</p> : <pre className="code-block__text" tabIndex={0}>{children}</pre>}
     </div>
   )
 }

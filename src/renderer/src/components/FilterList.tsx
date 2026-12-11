@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { filterByWords, LIST_FILTER_THRESHOLD, pinSelectedFirst } from '@/lib/listFilter'
 import { pluralize } from '@/lib/format'
+import { Button } from './Button'
 import { SearchInput } from './SearchInput'
 
 interface Props<T> {
@@ -76,7 +77,7 @@ export function FilterList<T>({ items, getKey, getText, renderItem, label, noun,
       ) : (
         <p className="filter-list__empty">
           No {noun} matches “{query.trim()}”.{' '}
-          <button type="button" className="link-button" onClick={() => setQuery('')}>Clear the filter</button>
+          <Button variant="link" onClick={() => setQuery('')}>Clear the filter</Button>
         </p>
       )}
     </div>

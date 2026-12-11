@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '@/api'
+import { Button } from '@/components/Button'
 import { Switch } from '@/components/Fields'
 import { errorMessage } from '@/lib/errors'
 import { toast } from '@/state/toasts'
@@ -42,7 +43,7 @@ export function PauseAutonomy() {
       {readError ? (
         <p className="field__error" role="alert">
           Could not read whether autonomy is paused ({readError}). Turning it on still pauses it.{' '}
-          <button type="button" className="link-button" onClick={() => setAttempt((n) => n + 1)}>Retry</button>
+          <Button variant="link" onClick={() => setAttempt((n) => n + 1)}>Retry</Button>
         </p>
       ) : null}
     </>

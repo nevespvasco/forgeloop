@@ -57,3 +57,11 @@ in the same yellow as an ordinary warning.
 * Something waiting for the user may pulse twice and then stays still. Loops are for work in progress only (spinner, shimmer), never for decoration, and the streaming cursor is neutral.
 * Live timers read one shared clock (`lib/clock.ts`); model output is never animated per token.
 * Small feedback is one-shot and tokenised: a status icon pops in when it changes and a succeeded check draws itself; a copy button pops to a green check; a chevron turns instead of swapping; grids of cards and empty states arrive in a short stagger (the first dozen only); a step added to the editor rises into place. An empty state's heading may reveal word by word and sit on a faint drifting grid; both stay neutral and still under reduced motion. None of this runs on model output.
+
+## The kit covers the small pieces too (addendum)
+
+* A feature builds a screen from `components/`, not from its own classes. The same role has one component: `Card`/`CardHeader`, `ListRow`, `Toolbar` with `ResultCount`, `MetaRow` (the `a · b · c` line), `KeyValue`, `DataTable`, `CodeBlock`, `Meter`, `Checkbox`, `Disclosure`, `StatusLabel`/`StatusDot`/`KindBadge`, `CountBadge`, `RelativeTime`/`Duration`, `SectionHeading` (section, sub or overline) and `Button variant="link"`. Reach for these before adding a class.
+* Kit CSS lives in `styles/components.css`; a kit component never imports from a feature, and a feature never borrows another feature's class.
+* Spacing, weights and the pill radius are tokens (`--space-*`, `--weight-*`, `--radius-pill`); a raw value in feature CSS is a review smell.
+* A screen that can load or fail has a state for each: a skeleton while loading, an empty state, and an error with retry. When a refresh fails the data stays and a warning shows.
+* Known gaps, kept local on purpose: a radio card group, a slider, a callout, a stat tile and a range bar.
