@@ -15,7 +15,8 @@ All notable changes to this project are documented here. The format follows
 - **Usage, the run's tool calls, plan and timeline, the audit trail, Memory and the sidebar navigation use the kit's own
   charts and lists** ([ADR-0087](docs/adr/0087-kit-charts-and-agent-items.md)). Usage has stat cards, a line per factory per
   day and daily-limit meters; a run's timeline shows its steps nested; the drafted factory on Home is a plan you can rename and
-  reorder before creating it. Memory no longer edits a note's title, pins it or pauses it.
+  reorder before creating it. The Work board is an agent inbox by run state, the history list is a data table you tick runs
+  in, and the setup checklist is a guide with sections. Memory no longer edits a note's title, pins it or pauses it.
 - **The factory, work and list pages are rebuilt from the kit's pieces** ([ADR-0086](docs/adr/0086-pages-composed-from-kit-primitives.md)).
   The factory page has a breadcrumb, cards with headers for the task, model, skills and schedule, a flow whose steps are
   real buttons over one drawing, and step cards on the kit's card. The work board and its needs-you rows, and the lists of

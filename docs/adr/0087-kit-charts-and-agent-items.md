@@ -17,7 +17,9 @@ these can show real data.
   per day), `UsageMeter` (today against a daily limit) and `DataTable` (the breakdown).
 - **Run console:** `ToolCallGroup` (an agent's tool calls), `AgentTrail` (an agent's plan) and `TraceWaterfall` (the run on one
   time axis, nested like its loops and parallel groups; the playhead is the run's own clock).
-- **History:** the audit trail is a `DataTable`.
+- **Work board:** the runs are an `AgentInbox` by state; "Open run" opens the run, where the decision is made.
+- **History:** the audit trail and the list of runs are `DataTable`s (the list picks runs with the table's own checkboxes).
+- **Settings:** the setup checklist is a `SetupGuide`, grouped by what the checks look at.
 - **Memory:** `MemoryPanel`, by scope.
 - **Sidebar:** the navigation is the kit's `AppNav`.
 - **Home:** the latest draft is an `AgentPlan` in its edit phase; renaming or reordering its steps changes the factory that is
@@ -39,10 +41,13 @@ these can show real data.
 - Every kit item needs its `source/<name>.css` import in `styles/index.css`, or it renders without styles and without an error
   (the number ticker's digits showed as a column of 0 to 9 until its source was added).
 
+- Also lost: the card's project name and cost on the board, shift-click ranges and the `j`/`k` keys on the history list, and the
+  hover preview.
+
 ## Not converted
 
 The step approval, questions and tool permission panels, the stage strip and the run header of the run console; the flow and
-the step list; the Work inbox and board; the history list; skills, models and schedules; settings. The kit has items for some of
+the step list; the Work inbox and the needs-you rows; skills, models and schedules; the rest of settings. The kit has items for some of
 them (approval card, decision card, permission request, flow builder, scheduled runs, settings screens), but each is a
 recording of a demo that cannot hold the app's data without losing what the app does (editing a command before approving,
 loops and parallel groups, cron-like schedules). They stay as they are until the kit can carry that.
