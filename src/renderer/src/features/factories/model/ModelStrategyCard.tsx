@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { CardHeader } from '@nevespvasco/dark-ui-kit'
 import { BUILT_IN_PRESETS, modelLevels } from '@shared/domain-helpers'
 import type { Factory, SavedPreset } from '@shared/domain'
 import {
@@ -24,10 +25,10 @@ import { prefKey, readPref } from '@/lib/storageKeys'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
-import { addPreset } from './presetActions'
-import { PresetEditorDialog } from './PresetEditorDialog'
+import { addPreset } from '@/features/models/presetActions'
+import { PresetEditorDialog } from '@/features/models/PresetEditorDialog'
 import { StepModelTable } from './StepModelTable'
-import { SuggestTiersDialog } from './SuggestTiersDialog'
+import { SuggestTiersDialog } from '@/features/models/SuggestTiersDialog'
 import { Card } from '@/components/Card'
 
 interface Props {
@@ -123,13 +124,17 @@ export function ModelStrategyCard({ factory, update }: Props) {
         : 'Each level uses the factory’s or app’s provider, with its model for the level (Settings → Models).'
 
   return (
-    <Card as="section" className="model-strategy" aria-labelledby="model-strategy-heading">
-      <div className="model-strategy__head">
-        <h2 id="model-strategy-heading" className="design__heading">Model strategy</h2>
-        <Button size="sm" variant="ghost" icon={advanced ? 'chevronUp' : 'chevronDown'} aria-expanded={advanced} aria-controls="model-strategy-advanced" onClick={toggleAdvanced}>
-          What each step will use
-        </Button>
-      </div>
+    <Card as="section" className="model-strategy" aria-label="Model strategy">
+      <CardHeader
+        icon={<Icon name="sliders" size={18} />}
+        title="Model strategy"
+        description="How much model each kind of step gets."
+        action={
+          <Button size="sm" variant="ghost" icon={advanced ? 'chevronUp' : 'chevronDown'} aria-expanded={advanced} aria-controls="model-strategy-advanced" onClick={toggleAdvanced}>
+            What each step will use
+          </Button>
+        }
+      />
 
       <Field label="Preset" hint="Sets how demanding each kind of step is and which model each level uses. Make and edit presets in Settings → Models.">
         {(id) => (

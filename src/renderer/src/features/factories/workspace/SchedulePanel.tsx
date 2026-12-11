@@ -11,7 +11,8 @@ import { useAsync } from '@/lib/hooks'
 import { describeSchedule, MAX_INTERVAL_MINUTES, MIN_INTERVAL_MINUTES, validateSchedule } from '@/lib/schedule'
 import { countCommandSteps, countDeviceSteps } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
-import type { FactoryDraft } from './useFactoryDraft'
+import type { FactoryDraft } from '../useFactoryDraft'
+import { CardHeader } from '@nevespvasco/dark-ui-kit'
 import { Card } from '@/components/Card'
 
 interface Form {
@@ -50,7 +51,7 @@ function buildSchedule(form: Form): { schedule: Schedule; problems: ReturnType<t
 }
 
 /** Per-factory schedule: when, what task, and when it last ran / will run next. */
-export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
+export function SchedulePanel({ draft }: { draft: FactoryDraft }) {
   const { factory, update } = draft
   const [form, setForm] = useState<Form>(() => toForm(factory?.schedule))
   const settings = useCatalog((s) => s.settings.data)
@@ -79,10 +80,10 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
   const atError = form.kind === 'daily' ? built.problems.at : undefined
 
   return (
-    <div className="tab-scroll">
+    <>
       <div className="schedule">
-        <Card as="section" className="schedule__form" aria-labelledby="schedule-heading">
-          <h2 id="schedule-heading" className="design__heading">Schedule</h2>
+        <Card as="section" className="schedule__form" aria-label="Schedule">
+          <CardHeader icon={<Icon name="clock" size={18} />} title="Schedule" description="Run this factory by itself, at a time or at an interval." />
           <div className="callout callout--info" role="note">
             <Icon name="info" size={16} />
             <div className="callout__body">
@@ -217,7 +218,7 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
           )}
         </Card>
       </div>
-    </div>
+    </>
   )
 }
 

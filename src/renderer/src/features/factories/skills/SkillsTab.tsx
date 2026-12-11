@@ -1,8 +1,10 @@
+import { CardHeader } from '@nevespvasco/dark-ui-kit'
 import { Switch } from '@/components/Fields'
+import { Icon } from '@/components/Icon'
 import { SkillPicker } from '@/features/skills/SkillPicker'
 import { confirm } from '@/state/confirm'
-import { SaveAsDefault } from './SaveAsDefault'
-import type { FactoryDraft } from './useFactoryDraft'
+import { SaveAsDefault } from '../SaveAsDefault'
+import type { FactoryDraft } from '../useFactoryDraft'
 import { InfoTip } from '@/components/InfoTip'
 import { Card } from '@/components/Card'
 
@@ -27,11 +29,13 @@ export function FactorySkills({ draft }: { draft: FactoryDraft }) {
   }
 
   return (
-    <Card as="section" className="factory-settings" aria-labelledby="skills-heading">
-      <div className="card__head">
-        <h2 id="skills-heading" className="design__heading">Skills</h2>
-        <SaveAsDefault factory={factory} section="skills" />
-      </div>
+    <Card as="section" className="factory-settings" aria-label="Skills">
+      <CardHeader
+        icon={<Icon name="sparkles" size={18} />}
+        title="Skills"
+        description="A method the model follows, such as a security audit."
+        action={<SaveAsDefault factory={factory} section="skills" />}
+      />
       <div className="stack">
         <p className="muted">
           Skills teach the model a method, such as a security audit. Pick defaults here; any step can choose its own.{' '}
