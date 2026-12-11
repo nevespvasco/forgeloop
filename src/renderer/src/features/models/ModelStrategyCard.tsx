@@ -13,13 +13,15 @@ import {
   type PresetChange
 } from '@shared/model-presets'
 import { Button } from '@/components/Button'
-import { Collapse } from '@/components/Collapse'
+import { Card, CardHeader } from '@/components/Card'
+import { Disclosure } from '@/components/Disclosure'
 import { Field, Select } from '@/components/Fields'
 import { InfoTip } from '@/components/InfoTip'
 import { Link } from '@/components/Link'
 import { applyPresetToFactory, tierOptionLabel } from '@/lib/modelStrategy'
 import { describeBlocker, runBlockers } from '@/lib/factoryFlow'
-import { Icon } from '@/components/Icon'
+import { Toolbar } from '@/components/Toolbar'
+import { Callout } from '@/features/settings/Callout'
 import { prefKey, readPref } from '@/lib/storageKeys'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
@@ -76,8 +78,8 @@ export function ModelStrategyCard({ factory, update }: Props) {
   const blockers = useMemo(() => runBlockers(factory, providers, settings), [factory, providers, settings])
   const levels = useMemo(() => modelLevels(settings?.modelLevels), [settings])
 
-  const toggleAdvanced = (): void => {
-    const next = !advanced
+  /** The open state of "What each step will use" is remembered between visits. */
+  const toggleAdvanced = (next: boolean): void => {
     setAdvanced(next)
     window.localStorage.setItem(prefKey(ADVANCED), next ? '1' : '0')
   }
@@ -122,13 +124,8 @@ export function ModelStrategyCard({ factory, update }: Props) {
         : 'Each level uses the factory’s or app’s provider, with its model for the level (Settings → Models).'
 
   return (
-    <section className="card model-strategy" aria-labelledby="model-strategy-heading">
-      <div className="model-strategy__head">
-        <h2 id="model-strategy-heading" className="design__heading">Model strategy</h2>
-        <Button size="sm" variant="ghost" icon={advanced ? 'chevronUp' : 'chevronDown'} aria-expanded={advanced} aria-controls="model-strategy-advanced" onClick={toggleAdvanced}>
-          What each step will use
-        </Button>
-      </div>
+    <Card className="model-strategy" aria-labelledby="model-strategy-heading">
+      <CardHeader id="model-strategy-heading" title="Model strategy" />
 
       <Field label="Preset" hint="Sets how demanding each kind of step is and which model each level uses. Make and edit presets in Settings → Models.">
         {(id) => (
@@ -156,17 +153,14 @@ export function ModelStrategyCard({ factory, update }: Props) {
         />
       </p>
       {blockers.length > 0 ? (
-        <div className="callout callout--error" role="alert">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">
-            {blockers.map((b) => describeBlocker(b, providers, levels)).join(' ')} Runs wait until then.
-          </div>
-        </div>
+        <Callout tone="error" icon="alert" role="alert">
+          {blockers.map((b) => describeBlocker(b, providers, levels)).join(' ')} Runs wait until then.
+        </Callout>
       ) : null}
       {ownRows ? (
         <p className="faint" role="note">
           This factory has its own model for some levels (from a template or an import).{' '}
-          <button type="button" className="link-button" onClick={() => update((f) => { const { tierModels: _own, ...rest } = f; return rest })}>Remove them</button>
+          <Button variant="link" onClick={() => update((f) => { const { tierModels: _own, ...rest } = f; return rest })}>Remove them</Button>
         </p>
       ) : null}
       {factory.steps.some((s) => s.providerId || s.model) ? <p className="faint" role="note">Some steps name a provider or model of their own (Steps tab). They win over the preset.</p> : null}
@@ -175,17 +169,16 @@ export function ModelStrategyCard({ factory, update }: Props) {
         <Link to={{ page: 'settings', section: 'models' }}>Edit presets in Settings</Link>
       </div>
 
-      <Collapse open={advanced} id="model-strategy-advanced">
+      <Disclosure label="What each step will use" open={advanced} onToggle={toggleAdvanced}>
         <div className="model-strategy__advanced">
-          <div className="model-strategy__head">
-            <h3 id="step-models-heading" className="factory-settings__title">What each step will use</h3>
-            <div className="model-strategy__actions">
-              {single ? null : <Button size="sm" icon="sparkles" onClick={() => setSuggesting(true)}>Suggest tiers…</Button>}
-            </div>
-          </div>
-          <StepModelTable factory={effective} labelledBy="step-models-heading" />
+          {single ? null : (
+            <Toolbar>
+              <Button size="sm" icon="sparkles" onClick={() => setSuggesting(true)}>Suggest tiers…</Button>
+            </Toolbar>
+          )}
+          <StepModelTable factory={effective} label="What each step will use" />
         </div>
-      </Collapse>
+      </Disclosure>
 
       <SuggestTiersDialog open={suggesting} factory={factory} onClose={() => setSuggesting(false)} onApply={(steps) => update((f) => ({ ...f, steps }))} />
       <PresetEditorDialog
@@ -197,6 +190,6 @@ export function ModelStrategyCard({ factory, update }: Props) {
         onClose={() => setCustomizing(false)}
         onSave={saveCustomized}
       />
-    </section>
+    </Card>
   )
 }

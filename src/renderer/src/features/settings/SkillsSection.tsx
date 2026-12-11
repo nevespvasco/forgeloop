@@ -1,13 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { describeCounts } from '@shared/skill-scan'
 import { SKILL_SOURCE_LABEL, MAX_SKILL_BUDGET_CHARS, MIN_SKILL_BUDGET_CHARS } from '@shared/skills-helpers'
+import type { Settings } from '@shared/domain'
 import type { SkillImportChoice, SkillImportPreview, SkillRef, SkillSummary } from '@shared/skills'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
+import { Sha } from '@/components/Bits'
 import { Button } from '@/components/Button'
+import { Card, CardHeader } from '@/components/Card'
+import { Disclosure } from '@/components/Disclosure'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Field, NumberField, Switch } from '@/components/Fields'
+import { ListRow } from '@/components/ListRow'
+import { MetaRow } from '@/components/MetaRow'
+import { Meter } from '@/components/Meter'
 import { SearchInput } from '@/components/SearchInput'
+import { SectionHeading } from '@/components/SectionHeading'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { useImportJob } from '@/features/skills/importJob'
 import { groupPacks, reviewQueue } from '@/features/skills/packs'
@@ -18,32 +26,35 @@ import { SkillImportDialog } from '@/features/skills/SkillImportDialog'
 import { SkillReviewDialog } from '@/features/skills/SkillReviewDialog'
 import { useSkillListing } from '@/features/skills/useSkillListing'
 import { errorMessage } from '@/lib/errors'
+import { pluralize } from '@/lib/format'
 import { filterByWords, LIST_FILTER_THRESHOLD } from '@/lib/listFilter'
-import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
 import '@/features/skills/skills.css'
-import { InfoTip } from '@/components/InfoTip'
+import { Callout } from './Callout'
+import { SettingsGate } from './SettingsGate'
 
 function SkillLine({ skill, onReview, onTrust, onRemove }: { skill: SkillSummary; onReview(): void; onTrust?(): void; onRemove?(): void }) {
   return (
-    <li className="skill-row">
-      <div className="skill-row__main">
-        <span className="skill-row__text">
-          <span className="skill-row__name">{skill.name}</span>
-          <span className="skill-row__desc">{skill.description || 'No description.'}</span>
-          {skill.origin ? <span className="skill-row__desc mono">{skill.origin.url} @ {skill.origin.commit.slice(0, 7)}</span> : <span className="skill-row__desc mono">{skill.location}</span>}
+    <ListRow
+      title={skill.name}
+      meta={
+        <span className="skills-row__meta">
+          <span className="muted">{skill.description || 'No description.'}</span>
+          <MetaRow mono items={[skill.origin ? <>{skill.origin.url} @ <Sha value={skill.origin.commit} /></> : skill.location]} />
         </span>
-      </div>
-      <span className="skill-row__badges">
-        <Badge tone={skill.trusted ? 'success' : 'warning'} icon={skill.trusted ? 'checkCircle' : 'alert'}>{skill.trusted ? 'Trusted' : 'Needs review'}</Badge>
-        {skill.trusted ? null : <ScanBadge scan={skill.scan} />}
-        {onRemove ? <Button size="sm" variant="danger" icon="trash" aria-label={`Remove imported skill ${skill.name}`} onClick={onRemove}>Remove</Button> : null}
-        <Button size="sm" variant="ghost" icon="eye" aria-label={`Review skill ${skill.name}`} onClick={onReview}>Review</Button>
-        {!skill.trusted && onTrust ? <Button size="sm" icon="shield" aria-label={`Trust skill ${skill.name}`} onClick={onTrust}>Trust</Button> : null}
-      </span>
-    </li>
+      }
+      trailing={
+        <>
+          <Badge tone={skill.trusted ? 'success' : 'warning'} icon={skill.trusted ? 'checkCircle' : 'alert'}>{skill.trusted ? 'Trusted' : 'Needs review'}</Badge>
+          {skill.trusted ? null : <ScanBadge scan={skill.scan} />}
+          {onRemove ? <Button size="sm" variant="danger" icon="trash" aria-label={`Remove imported skill ${skill.name}`} onClick={onRemove}>Remove</Button> : null}
+          <Button size="sm" variant="ghost" icon="eye" aria-label={`Review skill ${skill.name}`} onClick={onReview}>Review</Button>
+          {!skill.trusted && onTrust ? <Button size="sm" icon="shield" aria-label={`Trust skill ${skill.name}`} onClick={onTrust}>Trust</Button> : null}
+        </>
+      }
+    />
   )
 }
 
@@ -113,14 +124,15 @@ function ImportPanel({ onSaved }: { onSaved(): void }) {
   const shownError = localError ?? error
 
   return (
-    <section className="card" aria-labelledby="skill-import-heading">
-      <h2 id="skill-import-heading" className="design__heading">Import a skill from GitHub</h2>
-      <p className="muted">
-        Paste a link to a repository or a folder. Nothing is saved until you confirm. A running import carries on if you open another page.{' '}
-        <InfoTip topic="importing a skill" text="The skill is pinned to the exact commit you see. Only text files are downloaded; scripts are never fetched or run. An imported skill never updates by itself." />
-      </p>
+    <Card aria-labelledby="skill-import-heading">
+      <CardHeader
+        id="skill-import-heading"
+        title="Import a skill from GitHub"
+        topic="importing a skill"
+        tip="Paste a link to a repository or a folder. Nothing is saved until you confirm. A running import carries on if you open another page. The skill is pinned to the exact commit you see. Only text files are downloaded; scripts are never fetched or run. An imported skill never updates by itself."
+      />
       <form
-        className="skill-import__form"
+        className="skills-import__form"
         onSubmit={(e) => {
           e.preventDefault()
           if (url.trim()) void find(url.trim())
@@ -130,53 +142,58 @@ function ImportPanel({ onSaved }: { onSaved(): void }) {
         <input id="skill-url" className="input" type="url" inputMode="url" spellCheck={false} placeholder="https://github.com/owner/repo" value={url} onChange={(e) => job.setUrl(e.target.value)} />
         <Button type="submit" variant="primary" icon="search" loading={finding} disabled={!url.trim() || working}>Find skills</Button>
       </form>
-      {shownError ? <p className="field__error" role="alert">{shownError}</p> : null}
+      {shownError ? <Callout tone="error" role="alert">{shownError}</Callout> : null}
       {choices ? (
-        <div className="skill-import__preview" role="region" aria-label="Skills found at that link">
-          <div className="skill-import__bar">
-            <div className="skill-review__meta">
-              <strong>{choices.choices.length}{choices.truncated ? '+' : ''} skills found</strong>
-              <Badge icon="branch">{choices.repo}</Badge>
-              <span className="mono muted" title={choices.commit}>commit {choices.commit.slice(0, 12)}</span>
-            </div>
+        <Card as="div" tone="sunken" className="skills-import__preview" role="region" aria-label="Skills found at that link">
+          <div className="skills-import__bar">
+            <MetaRow
+              tone="muted"
+              items={[
+                <strong key="count">{choices.choices.length}{choices.truncated ? '+' : ''} skills found</strong>,
+                <Badge key="repo" icon="branch">{choices.repo}</Badge>,
+                <span key="commit" className="mono">commit <Sha value={choices.commit} /></span>
+              ]}
+            />
             {batch ? (
               <>
-                <span className="muted" role="status">Saving {Math.min(batch.done + 1, batch.total)} of {batch.total}…</span>
+                <span className="skills-import__progress">
+                  <span className="muted" role="status">Saving {Math.min(batch.done + 1, batch.total)} of {batch.total}…</span>
+                  <Meter label="Skills saved" ratio={batch.total > 0 ? batch.done / batch.total : 0} level="neutral" size="sm" valueText={`${batch.done} of ${batch.total} saved`} />
+                </span>
                 <Button icon="stop" onClick={() => job.stop()}>Stop</Button>
               </>
             ) : (
               <Button variant="primary" icon="download" disabled={working || savedCount === choices.choices.length} onClick={() => void job.saveAll()}>Save all (untrusted)</Button>
             )}
           </div>
-          <ul className="skill-list skill-list--bounded" aria-label="Skills to import">
+          <ul className="skills-list skills-list--bounded" aria-label="Skills to import">
             {choices.choices.map((c) => {
               const name = c.path.split('/').pop() ?? c.path
               const parent = c.path.slice(0, -name.length).replace(/\/$/, '')
               const row = rows[c.path]
               return (
-                <li key={c.path} className="skill-row">
-                  <div className="skill-row__main">
-                    <span className="skill-row__text">
-                      <span className="skill-row__name">{name}</span>
-                      {parent ? <span className="skill-row__desc mono">{parent}</span> : null}
-                    </span>
-                  </div>
-                  <span className="skill-row__badges">
-                    {row?.status === 'saved' ? <Badge tone="success" icon="checkCircle">Saved</Badge> : null}
-                    {row?.status === 'failed' ? <Badge tone="warning" icon="alert" title={row.error}>Failed</Badge> : null}
-                    <Button size="sm" icon="eye" aria-label={`Preview skill ${name}`} loading={busy === c.url} disabled={working || row?.status === 'saving'} onClick={() => void preview(c)}>Preview</Button>
-                    {row?.status === 'saved' ? null : (
-                      <Button size="sm" icon="download" aria-label={`Save skill ${name}`} loading={row?.status === 'saving'} disabled={working} onClick={() => void job.saveOne(c)}>
-                        {row?.status === 'failed' ? 'Retry' : 'Save'}
-                      </Button>
-                    )}
-                  </span>
-                </li>
+                <ListRow
+                  key={c.path}
+                  title={name}
+                  meta={parent ? <MetaRow mono items={[parent]} /> : undefined}
+                  trailing={
+                    <>
+                      {row?.status === 'saved' ? <Badge tone="success" icon="checkCircle">Saved</Badge> : null}
+                      {row?.status === 'failed' ? <Badge tone="warning" icon="alert" title={row.error}>Failed</Badge> : null}
+                      <Button size="sm" icon="eye" aria-label={`Preview skill ${name}`} loading={busy === c.url} disabled={working || row?.status === 'saving'} onClick={() => void preview(c)}>Preview</Button>
+                      {row?.status === 'saved' ? null : (
+                        <Button size="sm" icon="download" aria-label={`Save skill ${name}`} loading={row?.status === 'saving'} disabled={working} onClick={() => void job.saveOne(c)}>
+                          {row?.status === 'failed' ? 'Retry' : 'Save'}
+                        </Button>
+                      )}
+                    </>
+                  }
+                />
               )
             })}
           </ul>
           {choices.truncated ? <p className="field__hint">Only the first {choices.choices.length} are listed. Paste a link to a deeper folder to see the rest.</p> : null}
-        </div>
+        </Card>
       ) : null}
       <SkillImportDialog
         preview={dialog?.preview}
@@ -187,13 +204,15 @@ function ImportPanel({ onSaved }: { onSaved(): void }) {
         }}
         onSave={(p) => void saveFromDialog(p)}
       />
-    </section>
+    </Card>
   )
 }
 
 export function SkillsSection() {
-  const { data: settings, state, error: settingsError } = useCatalog((s) => s.settings)
-  const loadSettings = useCatalog((s) => s.loadSettings)
+  return <SettingsGate>{(settings) => <SkillsPanel settings={settings} />}</SettingsGate>
+}
+
+function SkillsPanel({ settings }: { settings: Settings }) {
   const { listing, loading, error, reload } = useSkillListing({})
   const [reviewing, setReviewing] = useState<SkillRef>()
   const [filter, setFilter] = useState('')
@@ -209,9 +228,6 @@ export function SkillsSection() {
     if (found) setPack({ title: `Review ${found.repo}`, skills: found.skills })
     clearReview()
   }, [reviewRepo, listing, clearReview])
-
-  if (state === 'error' && !settings) return <ErrorState title="Could not load settings" message={settingsError ?? 'Unknown error'} onRetry={() => void loadSettings()} />
-  if (!settings) return <SkeletonBlock rows={5} label="Loading settings" />
 
   const setUserSkills = async (on: boolean): Promise<void> => {
     if (on) {
@@ -269,16 +285,18 @@ export function SkillsSection() {
   const own = match(allOwn)
   const { packs, loose } = groupPacks(imported)
   const queue = reviewQueue(allImported)
-  const counted = (shown: number, all: number): string => (filter.trim() && filterable ? `${shown} of ${all}` : `${all}`)
+  /** "3 of 5" while a filter narrows the list, the plain number otherwise. */
+  const counted = (shown: number, all: number): number | string => (filter.trim() && filterable ? `${shown} of ${all}` : all)
 
   return (
-    <div className="settings-skills stack">
-      <section className="card" aria-labelledby="skills-intro-heading">
-        <h2 id="skills-intro-heading" className="design__heading">Skills</h2>
-        <p className="muted">
-          Skills teach the model how to do part of a step well.{' '}
-          <InfoTip topic="skills" text="A skill is a folder with a SKILL.md. Steps inline its text into their system prompt. Skills are untrusted instructions: they are never executed, and a skill is only used after you trust its exact content. Project skills are looked up in .factory/skills, .claude/skills and .agents/skills." />
-        </p>
+    <>
+      <Card aria-labelledby="skills-intro-heading">
+        <CardHeader
+          id="skills-intro-heading"
+          title="Skills"
+          topic="skills"
+          tip="Skills teach the model how to do part of a step well. A skill is a folder with a SKILL.md. Steps inline its text into their system prompt. Skills are untrusted instructions: they are never executed, and a skill is only used after you trust its exact content. Project skills are looked up in .factory/skills, .claude/skills and .agents/skills."
+        />
         <Switch
           checked={settings.userSkillsEnabled}
           onChange={(on) => void setUserSkills(on)}
@@ -290,10 +308,10 @@ export function SkillsSection() {
             <NumberField id={id} min={MIN_SKILL_BUDGET_CHARS} max={MAX_SKILL_BUDGET_CHARS} step={1000} value={settings.skillBudgetChars} onCommit={(skillBudgetChars) => void saveSettings({ skillBudgetChars })} />
           )}
         </Field>
-      </section>
+      </Card>
 
-      <section className="card" aria-labelledby="skills-installed-heading">
-        <h2 id="skills-installed-heading" className="design__heading">Available skills</h2>
+      <Card aria-labelledby="skills-installed-heading">
+        <CardHeader id="skills-installed-heading" title="Available skills" />
         {error ? (
           <ErrorState compact title="Could not list skills" message={error} onRetry={reload} />
         ) : loading || !listing ? (
@@ -303,71 +321,78 @@ export function SkillsSection() {
             {filterable ? (
               <SearchInput aria-label="Filter skills" placeholder="Filter skills by name or description" value={filter} onChange={setFilter} autoComplete="off" spellCheck={false} />
             ) : null}
-            <h3 className="factory-settings__title">Imported ({counted(imported.length, allImported.length)})</h3>
+            <SectionHeading as="h3" size="sub" count={counted(imported.length, allImported.length)}>Imported</SectionHeading>
             {allImported.length === 0 ? (
               <EmptyState compact icon="download" title="Nothing imported" description="Import a market skill from GitHub below." />
             ) : imported.length === 0 ? (
-              <p className="muted">No imported skill matches “{filter.trim()}”.</p>
+              <EmptyState inline title={`No imported skill matches “${filter.trim()}”.`} />
             ) : (
               <div className="stack">
                 {queue.length > 0 ? (
-                  <div className="skill-pack__head">
-                    <span className="muted" role="status">{queue.length} imported skill{queue.length === 1 ? '' : 's'} need review</span>
+                  <div className="skills-pack__head">
+                    <span className="muted" role="status">{pluralize(queue.length, 'imported skill')} {queue.length === 1 ? 'needs' : 'need'} review</span>
                     <Button size="sm" variant="primary" icon="shield" onClick={() => setPack({ title: 'Imported skills that need review', skills: queue })}>Review {queue.length} one by one</Button>
                   </div>
                 ) : null}
                 {packs.map((p) => (
-                  <details key={p.repo} className="skill-pack" open={packs.length === 1 || undefined}>
-                    <summary className="skill-pack__head">
-                      <span>
-                        <span className="skill-pack__title">{p.repo}</span>{' '}
-                        <span className="muted mono">@ {p.commit.slice(0, 7)} · {p.skills.length} skills · {p.needsReview === 0 ? 'all trusted' : `${p.needsReview} need review`}</span>
+                  <div key={p.repo} className="skills-pack">
+                    <Disclosure
+                      variant="row"
+                      defaultOpen={packs.length === 1}
+                      label={
+                        <span className="skills-pack__label">
+                          <strong>{p.repo}</strong>
+                          <MetaRow tone="muted" mono items={[<>@ <Sha value={p.commit} /></>, pluralize(p.skills.length, 'skill'), p.needsReview === 0 ? 'all trusted' : `${p.needsReview} need review`]} />
+                        </span>
+                      }
+                    >
+                      <ul className="skills-list skills-list--bounded" aria-label={`Skills from ${p.repo}`}>
+                        {p.skills.map((s) => <SkillLine key={s.name} skill={s} onReview={() => setReviewing({ name: s.name, source: 'imported' })} onTrust={() => void trustNow(s)} onRemove={() => void remove(s)} />)}
+                      </ul>
+                    </Disclosure>
+                    {/* KIT GAP: a Disclosure cannot hold a button beside its toggle (a button inside the toggle would nest), so this sits over its end. */}
+                    {p.needsReview > 0 ? (
+                      <span className="skills-pack__action">
+                        <Button size="sm" icon="shield" aria-label={`Review pack ${p.repo}`} onClick={() => setPack({ title: `Review ${p.repo}`, skills: p.skills })}>Review pack…</Button>
                       </span>
-                      {p.needsReview > 0 ? (
-                        <Button size="sm" icon="shield" aria-label={`Review pack ${p.repo}`} onClick={(e) => { e.preventDefault(); setPack({ title: `Review ${p.repo}`, skills: p.skills }) }}>Review pack…</Button>
-                      ) : null}
-                    </summary>
-                    <ul className="skill-list skill-list--bounded" aria-label={`Skills from ${p.repo}`}>
-                      {p.skills.map((s) => <SkillLine key={s.name} skill={s} onReview={() => setReviewing({ name: s.name, source: 'imported' })} onTrust={() => void trustNow(s)} onRemove={() => void remove(s)} />)}
-                    </ul>
-                  </details>
+                    ) : null}
+                  </div>
                 ))}
                 {loose.length > 0 ? (
-                  <ul className="skill-list skill-list--bounded" aria-label="Imported skills">
+                  <ul className="skills-list skills-list--bounded" aria-label="Imported skills">
                     {loose.map((s) => <SkillLine key={s.name} skill={s} onReview={() => setReviewing({ name: s.name, source: 'imported' })} onTrust={() => void trustNow(s)} onRemove={() => void remove(s)} />)}
                   </ul>
                 ) : null}
               </div>
             )}
-            <h3 className="factory-settings__title">{SKILL_SOURCE_LABEL.user} ({counted(own.length, allOwn.length)})</h3>
+            <SectionHeading as="h3" size="sub" count={counted(own.length, allOwn.length)}>{SKILL_SOURCE_LABEL.user}</SectionHeading>
             {listing.userSkills === 'disabled' ? (
-              <p className="muted">Your own skills are off. Turn them on above to list them here.</p>
+              <EmptyState inline title="Your own skills are off. Turn them on above to list them here." />
             ) : listing.userSkills === 'missing' ? (
-              <p className="muted">There is no <span className="mono">~/.claude/skills</span> folder.</p>
+              <EmptyState inline title="There is no ~/.claude/skills folder." />
             ) : allOwn.length === 0 ? (
-              <p className="muted">No skills found in <span className="mono">~/.claude/skills</span>.</p>
+              <EmptyState inline title="No skills found in ~/.claude/skills." />
             ) : own.length === 0 ? (
-              <p className="muted">None of your skills matches “{filter.trim()}”.</p>
+              <EmptyState inline title={`None of your skills matches “${filter.trim()}”.`} />
             ) : (
-              <ul className="skill-list skill-list--bounded" aria-label="My skills">
+              <ul className="skills-list skills-list--bounded" aria-label="My skills">
                 {own.map((s) => <SkillLine key={s.name} skill={s} onReview={() => setReviewing({ name: s.name, source: 'user' })} onTrust={() => void trustNow(s)} />)}
               </ul>
             )}
             {listing.problems.length > 0 ? (
-              <details className="skill-problems">
-                <summary>{listing.problems.length} folder{listing.problems.length === 1 ? '' : 's'} skipped</summary>
-                <ul>{listing.problems.map((p) => <li key={p.location}><span className="mono">{p.location}</span> {p.message}</li>)}</ul>
-              </details>
+              <Disclosure label={`${pluralize(listing.problems.length, 'folder')} skipped`}>
+                <ul className="skills-problems">{listing.problems.map((p) => <li key={p.location}><span className="mono">{p.location}</span> {p.message}</li>)}</ul>
+              </Disclosure>
             ) : null}
             <p className="field__hint">Project skills appear in a factory's step editor once the factory has a project folder.</p>
           </>
         )}
-      </section>
+      </Card>
 
       <ScannerSettings settings={settings.skillScanner} />
       <ImportPanel onSaved={reload} />
       <PackReviewDialog skills={pack?.skills} title={pack?.title ?? ''} onClose={() => setPack(undefined)} onChanged={reload} />
       <SkillReviewDialog skill={reviewing} query={{}} onClose={() => setReviewing(undefined)} onChanged={() => reload()} />
-    </div>
+    </>
   )
 }

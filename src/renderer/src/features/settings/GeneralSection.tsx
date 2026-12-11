@@ -1,17 +1,18 @@
 import { useEffect, useState } from 'react'
-import { Segmented } from '@/components/Fields'
-import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
-import { ErrorState } from '@/components/EmptyState'
-import { SkeletonBlock } from '@/components/Skeleton'
-import { useDebounced } from '@/lib/hooks'
-import { useCatalog } from '@/state/catalog'
-import { saveSettings } from '@/state/theme'
+import type { Settings } from '@shared/domain'
 import { supervisedPolicy } from '@shared/autonomy-helpers'
-import { Field, NumberField, Switch } from '@/components/Fields'
+import { Card, CardHeader } from '@/components/Card'
+import { Field, FieldGroup, NumberField, Segmented, Switch } from '@/components/Fields'
+import { SectionHeading } from '@/components/SectionHeading'
+import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
 import { AutonomyEditor } from '@/features/factories/AutonomyEditor'
 import { PauseAutonomy } from '@/features/factories/PauseAutonomy'
+import { useDebounced } from '@/lib/hooks'
+import { saveSettings } from '@/state/theme'
+import { SettingsGate } from './SettingsGate'
 
-function UiScale({ value }: { value: number }) {
+/** KIT GAP: the kit has no Slider, so the range input stays raw; `id` lets a `Field` label it. */
+function UiScale({ id, value }: { id: string; value: number }) {
   const [local, setLocal] = useState(value)
   const debounced = useDebounced(local, 350)
   useEffect(() => setLocal(value), [value])
@@ -23,7 +24,7 @@ function UiScale({ value }: { value: number }) {
   return (
     <div className="row">
       <input
-        id="ui-scale"
+        id={id}
         type="range"
         className="range"
         min={0.8}
@@ -47,40 +48,38 @@ const TABS: readonly TabItem<GeneralTab>[] = [
 ]
 
 export function GeneralSection() {
+  return <SettingsGate narrow>{(settings) => <GeneralPanel settings={settings} />}</SettingsGate>
+}
+
+function GeneralPanel({ settings }: { settings: Settings }) {
   const [tab, setTab] = useState<GeneralTab>('appearance')
-  const { data: settings, state, error } = useCatalog((s) => s.settings)
-  const loadSettings = useCatalog((s) => s.loadSettings)
-
-  if (state === 'error' && !settings) return <ErrorState title="Could not load settings" message={error ?? 'Unknown error'} onRetry={() => void loadSettings()} />
-  if (!settings) return <SkeletonBlock rows={5} label="Loading settings" />
-
   return (
-    <div className="settings-general stack">
+    <>
       <Tabs<GeneralTab> label="General settings" idPrefix="general" tabs={TABS} value={tab} onChange={setTab} />
       <div className="stack" {...tabPanelProps('general', tab)}>
         {tab === 'appearance' ? (
-          <section className="card" aria-labelledby="appearance-heading">
-            <h2 id="appearance-heading" className="design__heading">Appearance</h2>
-            <div className="field">
-              <span className="field__label">Theme</span>
+          <Card aria-labelledby="appearance-heading">
+            <CardHeader id="appearance-heading" title="Appearance" />
+            <FieldGroup legend="Theme">
               <Segmented
                 label="Theme"
                 value={settings.theme}
                 options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'Follow system' }]}
                 onChange={(theme) => void saveSettings({ theme })}
               />
-            </div>
-            <div className="field">
-              <label className="field__label" htmlFor="ui-scale">Interface scale</label>
-              <UiScale value={settings.uiScale} />
-            </div>
-          </section>
+            </FieldGroup>
+            <Field label="Interface scale">{(id) => <UiScale id={id} value={settings.uiScale} />}</Field>
+          </Card>
         ) : null}
 
         {tab === 'autonomy' ? (
-          <section className="card" aria-labelledby="autonomy-heading">
-            <h2 id="autonomy-heading" className="design__heading">Autonomy</h2>
-            <p className="muted">The default for every factory that does not choose its own: how much a run may do without you. It stays on this computer and is never exported.</p>
+          <Card aria-labelledby="autonomy-heading">
+            <CardHeader
+              id="autonomy-heading"
+              title="Autonomy"
+              topic="autonomy"
+              tip="The default for every factory that does not choose its own: how much a run may do without you. It stays on this computer and is never exported."
+            />
             <AutonomyEditor value={settings.autonomy ?? supervisedPolicy()} onChange={(autonomy) => void saveSettings({ autonomy })} />
             <Switch
               checked={settings.acceptImportedAutonomy}
@@ -90,7 +89,7 @@ export function GeneralSection() {
             />
             <PauseAutonomy />
             <div className="settings-subsection">
-              <h3 className="design__heading">For each item</h3>
+              <SectionHeading as="h3" size="sub">For each item</SectionHeading>
               <Switch
                 checked={settings.forEach.enabled}
                 onChange={(on) => void saveSettings({ forEach: { ...settings.forEach, enabled: on } })}
@@ -106,22 +105,26 @@ export function GeneralSection() {
                 </Field>
               </div>
             </div>
-          </section>
+          </Card>
         ) : null}
 
         {tab === 'editors' ? (
-          <section className="card" aria-labelledby="acp-agent-heading">
-            <h2 id="acp-agent-heading" className="design__heading">Editors</h2>
-            <p className="muted">Let an editor or another ACP client run your factories. Each session is a project folder; its factories run here, with the same gates, and the editor answers the questions.</p>
+          <Card aria-labelledby="acp-agent-heading">
+            <CardHeader
+              id="acp-agent-heading"
+              title="Editors"
+              topic="editors"
+              tip="Let an editor or another ACP client run your factories. Each session is a project folder; its factories run here, with the same gates, and the editor answers the questions."
+            />
             <Switch
               checked={settings.acpAgent === true}
               onChange={(on) => void saveSettings({ acpAgent: on })}
               label="Use Forgeloop from editors (ACP)"
               description="Off by default. While on, the app listens on a private socket that only a program holding a random token can use. The command to give the editor is saved in acp-agent.json in the app’s data folder."
             />
-          </section>
+          </Card>
         ) : null}
       </div>
-    </div>
+    </>
   )
 }

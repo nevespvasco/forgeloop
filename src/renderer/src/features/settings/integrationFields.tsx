@@ -4,7 +4,6 @@ import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { Field } from '@/components/Fields'
-import { Icon } from '@/components/Icon'
 import { SecretInput } from '@/components/SecretInput'
 import { errorMessage } from '@/lib/errors'
 import { describeSecretBackend } from '@/lib/secretStorage'
@@ -12,6 +11,8 @@ import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { INTEGRATION_LABEL, useIntegrations } from '@/state/integrations'
 import { toast } from '@/state/toasts'
+import { Callout } from './Callout'
+import { FixNote } from './FixNote'
 
 /** Text box that saves on blur or Enter, and only when the value is valid. Typing is never overwritten. */
 export function CommitField({
@@ -32,6 +33,11 @@ export function CommitField({
 }) {
   const [text, setText] = useState(value)
   const [error, setError] = useState<string>()
+  /** Back to what is saved, with no message. */
+  const reset = (): void => {
+    setText(value)
+    setError(undefined)
+  }
   useEffect(() => {
     setText(value)
     setError(undefined)
@@ -57,10 +63,7 @@ export function CommitField({
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === 'Enter') commit()
-          else if (e.key === 'Escape') {
-            setText(value)
-            setError(undefined)
-          }
+          else if (e.key === 'Escape') reset()
         }}
       />
       {error ? <p id={`${id}-error`} className="field__error" role="alert">{error}</p> : null}
@@ -168,20 +171,12 @@ export function Connection({ kind, status }: { kind: IntegrationKind; status: In
       </div>
       {status && !status.account ? <p className="muted connection__detail">{status.detail}</p> : null}
       {failure ? (
-        <div className="callout callout--error" role="alert">
-          <Icon name="errorCircle" size={16} />
-          <div className="callout__body"><div className="callout__title">Connection failed</div>{failure}</div>
-        </div>
+        <Callout tone="error" role="alert" title="Connection failed">{failure}</Callout>
       ) : null}
       {status?.warnings.map((warning) => (
-        <div key={warning} className="callout callout--warning" role="note">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">{warning}</div>
-        </div>
+        <Callout key={warning} tone="warning" role="note">{warning}</Callout>
       ))}
-      {status?.fix && !failure ? (
-        <p className="check__fix"><Icon name="arrowRightSmall" size={13} /> <span><strong>Fix:</strong> {status.fix}</span></p>
-      ) : null}
+      {status?.fix && !failure ? <FixNote>{status.fix}</FixNote> : null}
     </div>
   )
 }

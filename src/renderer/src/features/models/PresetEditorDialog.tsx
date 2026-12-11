@@ -5,6 +5,8 @@ import { PRESET_LABELS, PRESET_TIERS, type KindTiers } from '@shared/model-prese
 import { Button } from '@/components/Button'
 import { Field, Select } from '@/components/Fields'
 import { Modal } from '@/components/Modal'
+import { SectionHeading } from '@/components/SectionHeading'
+import { Callout } from '@/features/settings/Callout'
 import { useLevels } from '@/lib/useLevels'
 import { unavailableTierRows } from '@shared/provider-usage'
 import { levelLabel } from '@shared/domain-helpers'
@@ -12,6 +14,7 @@ import { useCatalog } from '@/state/catalog'
 import { KIND_META } from '@/lib/steps'
 import { presetNameProblem } from './presetName'
 import { describePresetTiers } from './presetSummary'
+import { ModelRow } from './ModelRow'
 import { TierModelsEditor } from './TierModelsEditor'
 import './models.css'
 
@@ -149,10 +152,9 @@ export function PresetEditorDialog({ open, mode, builtIn, initial, taken, count,
                 </Select>
               )}
             </Field>
-            <ul className="kind-models__rows" aria-label="Tier for each kind of step">
+            <ul className="model-rows" aria-label="Tier for each kind of step">
               {MODEL_STEP_KINDS.map((kind) => (
-                <li key={kind} className="kind-models__row">
-                  <label htmlFor={`preset-tier-${kind}`} className="kind-models__name">{KIND_META[kind].label}</label>
+                <ModelRow key={kind} name={KIND_META[kind].label} htmlFor={`preset-tier-${kind}`}>
                   <Select
                     id={`preset-tier-${kind}`}
                     value={tiers[kind]}
@@ -165,15 +167,22 @@ export function PresetEditorDialog({ open, mode, builtIn, initial, taken, count,
                       <option key={level.id} value={level.id}>{level.label}</option>
                     ))}
                   </Select>
-                </li>
+                </ModelRow>
               ))}
             </ul>
           </>
         )}
-        <h3 id={headingId} className="factory-settings__title">Model for each level</h3>
-        <p className="faint">Each level can use a different provider. A level left on the factory’s or app’s provider uses that provider’s model for it (Settings → Models, “Default model per level”).</p>
+        <SectionHeading
+          as="h3"
+          size="sub"
+          id={headingId}
+          topic="the model for each level"
+          tip="Each level can use a different provider. A level left on the factory’s or app’s provider uses that provider’s model for it (Settings → Models, “Default model per level”)."
+        >
+          Model for each level
+        </SectionHeading>
         <TierModelsEditor labelledBy={headingId} inheritLabel="Factory’s or app’s provider" value={models} onChange={setModels} />
-        {goneProblem ? <p className="field__error" role="alert">{goneProblem}</p> : null}
+        {goneProblem ? <Callout tone="warning" role="alert">{goneProblem}</Callout> : null}
       </div>
     </Modal>
   )

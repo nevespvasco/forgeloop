@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
-import type { GithubSettings, IntegrationStatus, LinearSettings, NotionSettings, SlackSettings, TypesafeSettings } from '@shared/domain'
+import type { GithubSettings, IntegrationStatus, LinearSettings, NotionSettings, Settings, SlackSettings, TypesafeSettings } from '@shared/domain'
 import { extractNotionId } from '@shared/work'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
+import { Card } from '@/components/Card'
+import { DataTable } from '@/components/DataTable'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Field, Segmented, Switch } from '@/components/Fields'
+import { Field, Segmented, Switch, SwitchControl } from '@/components/Fields'
+import { ExternalLink } from '@/components/Bits'
 import { Icon } from '@/components/Icon'
 import { InfoTip } from '@/components/InfoTip'
 import { Modal } from '@/components/Modal'
@@ -12,6 +15,7 @@ import { SearchInput } from '@/components/SearchInput'
 import { SectionHeading } from '@/components/SectionHeading'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
+import { ResultCount, Toolbar } from '@/components/Toolbar'
 import {
   INTEGRATIONS,
   cardState,
@@ -27,6 +31,8 @@ import { apiUrlProblem, parseOwners } from '@/lib/work'
 import { useCatalog } from '@/state/catalog'
 import { useIntegrations } from '@/state/integrations'
 import { saveSettings } from '@/state/theme'
+import { Callout } from './Callout'
+import { SettingsGate } from './SettingsGate'
 import { CommitField, Connection, TokenField } from './integrationFields'
 
 const STATE_BADGE: Record<IntegrationCardState, { tone: 'success' | 'warning' | 'neutral'; label: string }> = {
@@ -113,7 +119,7 @@ function GithubPanel({ github, status, setGithub }: GithubPanelProps) {
           </div>
         </>
       ) : (
-        <p className="faint">Switch it on to set it up.</p>
+        <EmptyState inline title="Switch it on to set it up." />
       )}
     </div>
   )
@@ -126,12 +132,12 @@ function GithubPermissions({ followingChecks }: { followingChecks: boolean }) {
       <SectionHeading
         topic="the token permissions"
         tip="Classic tokens can reach every repository you can, so you will see a warning if you use one. If your company requires SSO, authorise the token for your organisation after creating it, or use the GitHub CLI login option on the Connection tab."
-        aside={<a className="btn btn--secondary btn--sm" href={githubTokenUrl(followingChecks)} target="_blank" rel="noreferrer noopener">Create a token on GitHub ↗</a>}
+        aside={<ExternalLink button href={githubTokenUrl(followingChecks)}>Create a token on GitHub</ExternalLink>}
       >
         Create a fine-grained token
       </SectionHeading>
       <p className="muted">Limit it to the repositories you work in, then give it only these permissions.</p>
-      <table className="permissions">
+      <DataTable dense>
         <caption className="sr-only">Token permissions Forgeloop needs</caption>
         <thead>
           <tr>
@@ -149,11 +155,8 @@ function GithubPermissions({ followingChecks }: { followingChecks: boolean }) {
             </tr>
           ))}
         </tbody>
-      </table>
-      <div className="callout callout--warning" role="note">
-        <Icon name="alert" size={16} />
-        <div className="callout__body">Do not give it Contents, Administration or Workflows. Pushing a fix uses your own git login, never this token.</div>
-      </div>
+      </DataTable>
+      <Callout tone="warning" role="note">Do not give it Contents, Administration or Workflows. Pushing a fix uses your own git login, never this token.</Callout>
     </>
   )
 }
@@ -232,7 +235,7 @@ function NotionPanel({ notion, status, setNotion }: NotionPanelProps) {
           </div>
         </>
       ) : (
-        <p className="faint">Switch it on to set it up.</p>
+        <EmptyState inline title="Switch it on to set it up." />
       )}
     </div>
   )
@@ -269,7 +272,7 @@ function LinearPanel({ linear, status, setLinear }: LinearPanelProps) {
           <p className="faint">Create a personal API key in Linear under Settings → Account → Security &amp; access. A key with read and comment access is enough.</p>
         </>
       ) : (
-        <p className="faint">Switch it on to set it up.</p>
+        <EmptyState inline title="Switch it on to set it up." />
       )}
     </div>
   )
@@ -288,18 +291,15 @@ function SlackPanel({ slack, status, setSlack }: SlackPanelProps) {
       <Switch checked={slack.enabled} onChange={(enabled) => void setSlack({ enabled })} label="Use Slack" description="Post a run’s result to a channel. Nothing is read from Slack." />
       {slack.enabled ? (
         <>
-          <div className="callout callout--info" role="note">
-            <Icon name="shield" size={16} />
-            <div className="callout__body">
-              Only the text you see in the preview is sent, once you press Send. Mentions such as @channel are neutralised, so a model cannot notify anyone.
-            </div>
-          </div>
+          <Callout tone="info" icon="shield" role="note">
+            Only the text you see in the preview is sent, once you press Send. Mentions such as @channel are neutralised, so a model cannot notify anyone.
+          </Callout>
           <TokenField kind="slack" status={status} />
           <Connection kind="slack" status={status} />
           <p className="faint">In Slack, create an app, turn on Incoming Webhooks and add one for the channel. The webhook URL is the secret: it lets anyone who has it post there.</p>
         </>
       ) : (
-        <p className="faint">Switch it on to set it up.</p>
+        <EmptyState inline title="Switch it on to set it up." />
       )}
     </div>
   )
@@ -323,12 +323,9 @@ function TypesafePanel({ typesafe, status, setTypesafe }: TypesafePanelProps) {
       />
       {typesafe.enabled ? (
         <>
-          <div className="callout callout--info" role="note">
-            <Icon name="shield" size={16} />
-            <div className="callout__body">
-              Only the question you wrote and the one output it is about are sent (long outputs keep their end). No files, no memory, no keys. When TypeSafe is not sure or cannot answer, you are asked.
-            </div>
-          </div>
+          <Callout tone="info" icon="shield" role="note">
+            Only the question you wrote and the one output it is about are sent (long outputs keep their end). No files, no memory, no keys. When TypeSafe is not sure or cannot answer, you are asked.
+          </Callout>
           <Field label="API address" hint="Leave the default unless you run a compatible service." info="Only https is accepted (http only for localhost).">
             {(id) => <CommitField id={id} mono value={typesafe.apiUrl} validate={apiUrlProblem} onCommit={(apiUrl) => void setTypesafe({ apiUrl: trimTrailingSlashes(apiUrl.trim()) })} />}
           </Field>
@@ -351,7 +348,7 @@ function TypesafePanel({ typesafe, status, setTypesafe }: TypesafePanelProps) {
           <Connection kind="typesafe" status={status} />
         </>
       ) : (
-        <p className="faint">Switch it on to set it up.</p>
+        <EmptyState inline title="Switch it on to set it up." />
       )}
     </div>
   )
@@ -361,7 +358,7 @@ function IntegrationCard({ entry, state, account, onOpen, onToggle }: { entry: I
   const badge = STATE_BADGE[state]
   const planned = state === 'planned'
   return (
-    <li className={`integration-card${planned ? ' is-planned' : ''}`}>
+    <Card as="li" interactive flush className={`integration-card${planned ? ' is-planned' : ''}`}>
       <button type="button" className="integration-card__main" disabled={planned} onClick={onOpen} aria-label={planned ? `${entry.name}, planned` : `Configure ${entry.name}`}>
         <span className="integration-card__top">
           <span className="integration-card__icon"><Icon name={entry.icon} size={20} /></span>
@@ -372,26 +369,17 @@ function IntegrationCard({ entry, state, account, onOpen, onToggle }: { entry: I
       </button>
       <div className="integration-card__foot">
         <Button size="sm" disabled={planned} onClick={onOpen}>Configure</Button>
-        {onToggle ? (
-          <button
-            type="button"
-            role="switch"
-            className="switch"
-            aria-checked={state !== 'off'}
-            aria-label={`Use ${entry.name}`}
-            onClick={() => onToggle(state === 'off')}
-          >
-            <span className="switch__thumb" />
-          </button>
-        ) : null}
+        {onToggle ? <SwitchControl checked={state !== 'off'} aria-label={`Use ${entry.name}`} onChange={onToggle} /> : null}
       </div>
-    </li>
+    </Card>
   )
 }
 
 export function IntegrationsSection() {
-  const { data: settings, state, error } = useCatalog((s) => s.settings)
-  const loadSettings = useCatalog((s) => s.loadSettings)
+  return <SettingsGate rows={6}>{(settings) => <IntegrationsPanel settings={settings} />}</SettingsGate>
+}
+
+function IntegrationsPanel({ settings }: { settings: Settings }) {
   const statuses = useIntegrations((s) => s.statuses)
   const loadStatuses = useIntegrations((s) => s.load)
   const statusState = useIntegrations((s) => s.state)
@@ -404,9 +392,6 @@ export function IntegrationsSection() {
   useEffect(() => {
     void loadStatuses()
   }, [loadStatuses])
-
-  if (state === 'error' && !settings) return <ErrorState title="Could not load settings" message={error ?? 'Unknown error'} onRetry={() => void loadSettings()} />
-  if (!settings) return <SkeletonBlock rows={6} label="Loading settings" />
 
   const { github, notion, typesafe, linear, slack } = settings.integrations
   const statusOf = (kind: IntegrationEntry['kind']): IntegrationStatus | undefined => statuses.find((s) => s.kind === kind)
@@ -441,7 +426,7 @@ export function IntegrationsSection() {
   const keyNote = secretBackend === 'basic-text' ? ' This computer has no OS keychain, so tokens are only lightly protected.' : secretBackend === 'unavailable' ? ' Secure storage is unavailable, so tokens cannot be saved.' : ' Tokens are never shown again and stay in your keychain.'
 
   return (
-    <div className="integrations stack">
+    <>
       <p className="integrations__privacy">
         <Icon name="shield" size={16} />
         <span>Off by default. Nothing is sent without your confirmation.</span>
@@ -449,7 +434,7 @@ export function IntegrationsSection() {
       </p>
       {statusFailure}
 
-      <div className="integrations__toolbar">
+      <Toolbar end={statusPending || shown.length === 0 ? undefined : <ResultCount count={shown.length} total={INTEGRATIONS.length} noun="integration" />}>
         <Segmented<IntegrationFilter>
           label="Show integrations"
           value={filter}
@@ -457,7 +442,7 @@ export function IntegrationsSection() {
           onChange={setFilter}
         />
         <SearchInput aria-label="Search integrations" placeholder="Search integrations" value={query} onChange={setQuery} className="integrations__search" />
-      </div>
+      </Toolbar>
 
       {statusPending ? (
         <SkeletonBlock rows={5} label="Checking your integrations" />
@@ -466,10 +451,7 @@ export function IntegrationsSection() {
       ) : (
         sections.map((section) => (
           <section key={section.id} className="integration-section" aria-label={section.label}>
-            <header className="integration-section__head">
-              <h3 className="integration-section__title">{section.label}</h3>
-              <span className="faint">{section.hint}</span>
-            </header>
+            <SectionHeading as="h3" size="sub" topic={section.label.toLowerCase()} tip={section.hint}>{section.label}</SectionHeading>
             <ul className="integration-grid" aria-label={section.label}>
               {section.entries.map((entry) => {
                 const status = statusOf(entry.kind)
@@ -496,6 +478,6 @@ export function IntegrationsSection() {
         {open?.kind === 'linear' ? <LinearPanel linear={linear} status={statusOf('linear')} setLinear={setLinear} /> : null}
         {open?.kind === 'slack' ? <SlackPanel slack={slack} status={statusOf('slack')} setSlack={setSlack} /> : null}
       </Modal>
-    </div>
+    </>
   )
 }

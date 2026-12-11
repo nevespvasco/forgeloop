@@ -2,20 +2,26 @@ import { useEffect, type ReactNode } from 'react'
 import type { DoctorCheck } from '@shared/domain'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
-import { Field, NumberField, Switch } from '@/components/Fields'
+import { Card, CardHeader } from '@/components/Card'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { Field, NumberField, Switch } from '@/components/Fields'
 import { Icon, type IconName } from '@/components/Icon'
+import { ListRow } from '@/components/ListRow'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { pluralize } from '@/lib/format'
 import { navigate } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { summarizeChecks, useDoctor } from '@/state/doctor'
 import { saveSettings } from '@/state/theme'
+import { Callout } from './Callout'
+import { FixNote } from './FixNote'
+import { SettingsSection } from './SettingsGate'
 
-const STATUS: Record<DoctorCheck['status'], { icon: IconName; label: string; className: string }> = {
-  ok: { icon: 'checkCircle', label: 'OK', className: 'check--ok' },
-  warn: { icon: 'alert', label: 'Needs attention', className: 'check--warn' },
-  fail: { icon: 'errorCircle', label: 'Problem', className: 'check--fail' }
+/** The doctor's own three states: an icon and a word each (the icon is named, so colour is never the only signal). */
+const STATUS: Record<DoctorCheck['status'], { icon: IconName; label: string }> = {
+  ok: { icon: 'checkCircle', label: 'OK' },
+  warn: { icon: 'alert', label: 'Needs attention' },
+  fail: { icon: 'errorCircle', label: 'Problem' }
 }
 
 /** Renders `backticked` words as code, so a command name does not show raw backticks. */
@@ -39,7 +45,9 @@ function actionFor(check: DoctorCheck): CheckAction {
 /** The setup checklist: what `app.doctor()` found, with the next step for anything that is not OK. */
 export function SetupSection() {
   const { checks, state, error, load } = useDoctor()
-  const settings = useCatalog((s) => s.settings.data)
+  const settings = useCatalog((s) => s.settings)
+  const loaded = settings.data
+  const loadSettings = useCatalog((s) => s.loadSettings)
 
   useEffect(() => {
     void load()
@@ -56,28 +64,26 @@ export function SetupSection() {
   const checking = state === 'loading'
 
   return (
-    <div className="setup stack">
-      <section className="card" aria-labelledby="setup-heading">
-        <div className="setup__head">
-          <div>
-            <h2 id="setup-heading" className="design__heading">Setup checklist</h2>
-            <p className="muted" role="status" aria-live="polite">
-              {checking
-                ? 'Checking…'
-                : fail > 0
-                  ? `${pluralize(fail, 'problem')} to fix before factories can run.`
-                  : warn > 0
-                    ? `Ready to run, with ${pluralize(warn, 'suggestion')}.`
-                    : 'Everything looks good.'}
-            </p>
-          </div>
-          <Button icon="refresh" loading={checking} onClick={() => void load()}>Re-check</Button>
-        </div>
+    <SettingsSection className="setup">
+      <Card aria-labelledby="setup-heading">
+        <CardHeader
+          id="setup-heading"
+          title="Setup checklist"
+          actions={<Button icon="refresh" loading={checking} onClick={() => void load()}>Re-check</Button>}
+        />
+        <p className="muted" role="status" aria-live="polite">
+          {checking
+            ? 'Checking…'
+            : fail > 0
+              ? `${pluralize(fail, 'problem')} to fix before factories can run.`
+              : warn > 0
+                ? `Ready to run, with ${pluralize(warn, 'suggestion')}.`
+                : 'Everything looks good.'}
+        </p>
         {state === 'error' ? (
-          <div className="callout callout--error" role="alert">
-            <Icon name="errorCircle" size={16} />
-            <div className="callout__body"><div className="callout__title">Could not re-check</div>{error}</div>
-          </div>
+          <Callout tone="error" role="alert" title="Could not re-check">
+            {error}
+          </Callout>
         ) : null}
         <ul className="setup__list" aria-label="Checks" aria-busy={checking}>
           {checks.map((check) => {
@@ -86,46 +92,54 @@ export function SetupSection() {
             const view = optionalCli ? { ...STATUS.warn, label: 'Not installed' } : STATUS[check.status]
             const action = actionFor(check)
             return (
-              <li key={check.id} className={`check ${view.className}`}>
-                <span className="check__icon" role="img" aria-label={view.label}><Icon name={view.icon} size={18} /></span>
-                <div className="check__body">
-                  <div className="check__title">
+              <ListRow
+                key={check.id}
+                className="check-row"
+                leading={<span className={`check-icon check-icon--${check.status}`} role="img" aria-label={view.label}><Icon name={view.icon} size={18} /></span>}
+                title={
+                  <span className="check-row__title">
                     <strong>{check.label}</strong>
                     {check.status !== 'ok' ? <Badge tone={check.status === 'fail' ? 'error' : optionalCli ? 'neutral' : 'warning'}>{view.label}</Badge> : null}
-                  </div>
-                  <p className="check__detail">{withCode(check.detail)}</p>
-                  {check.fix ? (
-                    <p className="check__fix"><Icon name="arrowRightSmall" size={13} /> <span><strong>Fix:</strong> {withCode(check.fix)}</span></p>
-                  ) : null}
-                  {action ? <Button size="sm" onClick={action.run}>{action.label}</Button> : null}
-                </div>
-              </li>
+                  </span>
+                }
+                meta={
+                  <span className="check-row__body">
+                    <span className="muted">{withCode(check.detail)}</span>
+                    {check.fix ? <FixNote>{withCode(check.fix)}</FixNote> : null}
+                  </span>
+                }
+                trailing={action ? <Button size="sm" onClick={action.run}>{action.label}</Button> : undefined}
+              />
             )
           })}
         </ul>
-      </section>
+      </Card>
 
-      {settings ? (
+      {loaded ? (
         <>
-          <section className="card" aria-labelledby="scheduler-heading">
-            <h2 id="scheduler-heading" className="design__heading">Scheduled runs</h2>
+          <Card aria-labelledby="scheduler-heading">
+            <CardHeader id="scheduler-heading" title="Scheduled runs" />
             <Switch
-              checked={settings.schedulerEnabled}
+              checked={loaded.schedulerEnabled}
               onChange={(schedulerEnabled) => void saveSettings({ schedulerEnabled })}
               label="Run scheduled factories"
               description="Master switch for every factory schedule. Turn it off to pause all of them at once."
               info="Each factory sets its own schedule on its Schedule tab. Scheduled runs only fire while Forgeloop is open, and command steps still need trusted commands or wait for your approval."
             />
-          </section>
+          </Card>
 
-          <section className="card" aria-labelledby="history-heading">
-            <h2 id="history-heading" className="design__heading">History</h2>
+          <Card aria-labelledby="history-heading">
+            <CardHeader id="history-heading" title="History" />
             <Field label="Runs kept in history" hint="Oldest runs are pruned beyond this. 0 keeps everything.">
-              {(id) => <NumberField id={id} min={0} max={100_000} step={50} value={settings.maxRunsKept} onCommit={(maxRunsKept) => void saveSettings({ maxRunsKept })} />}
+              {(id) => <NumberField id={id} min={0} max={100_000} step={50} value={loaded.maxRunsKept} onCommit={(maxRunsKept) => void saveSettings({ maxRunsKept })} />}
             </Field>
-          </section>
+          </Card>
         </>
-      ) : null}
-    </div>
+      ) : settings.state === 'error' ? (
+        <ErrorState compact title="Could not load settings" message={settings.error ?? 'Unknown error'} onRetry={() => void loadSettings()} />
+      ) : (
+        <SkeletonBlock rows={2} label="Loading settings" />
+      )}
+    </SettingsSection>
   )
 }

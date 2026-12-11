@@ -3,12 +3,19 @@ import { isCommandProvider, isProviderAdded, listedProviders, newId } from '@sha
 import type { ProviderConfig, ProviderView } from '@shared/domain'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Badge } from '@/components/Badge'
+import { Card, CardHeader } from '@/components/Card'
+import { SwitchControl } from '@/components/Fields'
+import { ListRow } from '@/components/ListRow'
+import { MetaRow } from '@/components/MetaRow'
+import { SectionHeading } from '@/components/SectionHeading'
+import { StatusDot, StatusLabel } from '@/components/StatusLabel'
 import { Icon } from '@/components/Icon'
 import { Menu, type MenuItem } from '@/components/Menu'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
 import { useFlipList } from '@/lib/flip'
+import { pluralize } from '@/lib/format'
 import { useBusy } from '@/lib/useBusy'
 import { orderProviders } from '@/lib/providerOrder'
 import { providerStatus } from '@/lib/providerStatus'
@@ -19,6 +26,7 @@ import { useProviderTests } from '@/state/providerTests'
 import { toast } from '@/state/toasts'
 import { ProvidersOverview } from './ProvidersOverview'
 import { ProviderEditor } from './ProviderEditor'
+import { SettingsSection } from './SettingsGate'
 
 const CUSTOM_DESCRIPTION: Record<ProviderConfig['kind'], string> = {
   'anthropic-api': 'A service that speaks the Anthropic API. Needs a key.',
@@ -146,113 +154,109 @@ export function ProvidersSection() {
     created ?? listed.find((p) => p.id === selectedId) ?? listed[0]
 
   return (
-    <div className="stack">
-    <ProvidersOverview />
-    <div className="providers">
-      <aside className="providers__list" aria-label="Providers">
-        <div className="providers__list-head">
-          <h2 className="design__heading">Providers</h2>
-          <Menu
-            label="Add provider"
-            icon="plus"
-            size="sm"
-            align="end"
-            items={addItems}
-          />
-        </div>
-        <div ref={listRef} className="providers__groups">
-          {created ? (
-            <ul>
-              <li className="provider-row is-active" data-flip-key="new">
-                <span className="provider-row__select">
-                  <Icon name={isCommandProvider(created) ? 'terminal' : 'cloud'} size={16} />
-                  <span className="provider-row__text">
-                    <span className="provider-row__name truncate">{created.name}</span>
-                    <span className="provider-row__status">New, not saved yet</span>
-                  </span>
-                </span>
-              </li>
-            </ul>
-          ) : null}
-          {([['Enabled', enabledProviders], ['Available', availableProviders]] as const).map(([title, group]) =>
-            group.length > 0 ? (
-              <section key={title} className="providers__group" aria-label={`${title} providers`}>
-                <h3 className="providers__group-title">{title} <span className="faint">{group.length}</span></h3>
-                <ul>
-                  {group.map((provider) => {
-                    const { ready: usable, label: status } = providerStatus(provider, checks, tests)
-                    const active = !created && provider.id === selected?.id
-                    const tone = !provider.enabled ? 'off' : usable ? 'ready' : 'warn'
-                    return (
-                      <li key={provider.id} data-flip-key={provider.id} className={`provider-row${active ? ' is-active' : ''}`}>
-                        <button
-                          type="button"
-                          className="provider-row__select"
-                          aria-current={active ? 'true' : undefined}
-                          onClick={() => {
-                            if (provider.id === selected?.id && !created) return
-                            void guard(() => {
-                              setCreated(null)
-                              setSelectedId(provider.id)
-                            })
-                          }}
-                        >
-                          <span className={`provider-row__dot is-${tone}`} aria-hidden="true" />
-                          <Icon name={isCommandProvider(provider) ? 'terminal' : 'cloud'} size={16} />
-                          <span className="provider-row__text">
-                            <span className="provider-row__name truncate">{provider.name}</span>
-                            <span className={`provider-row__status${usable ? ' is-ready' : ''}`}>
-                              {status}{!isCommandProvider(provider) && provider.models.length > 0 ? ` · ${provider.models.length} model${provider.models.length === 1 ? '' : 's'}` : ''}
-                            </span>
-                          </span>
-                          {defaultId === provider.id ? <Badge>Default</Badge> : null}
-                        </button>
-                        <button
-                          type="button"
-                          role="switch"
-                          className="switch"
-                          aria-checked={provider.enabled}
-                          aria-label={`Enable ${provider.name}`}
-                          aria-busy={toggling.busy === provider.id || undefined}
-                          disabled={toggling.busy === provider.id}
-                          onClick={() => void (provider.id === selected?.id ? guard(() => void toggling.run(provider.id, () => setEnabled(provider))) : toggling.run(provider.id, () => setEnabled(provider)))}
-                        >
-                          <span className="switch__thumb" />
-                        </button>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </section>
-            ) : null
-          )}
-        </div>
-      </aside>
+    <SettingsSection>
+      <ProvidersOverview />
+      <div className="providers">
+        <Card as="div" className="providers__list" role="complementary" aria-label="Providers">
+          <CardHeader title="Providers" actions={<Menu label="Add provider" icon="plus" size="sm" align="end" items={addItems} />} />
+          <div ref={listRef} className="providers__groups">
+            {created ? (
+              <ul>
+                <li data-flip-key="new">
+                  <ListRow
+                    as="div"
+                    selected
+                    leading={<Icon name={isCommandProvider(created) ? 'terminal' : 'cloud'} size={16} />}
+                    title={created.name}
+                    meta={<MetaRow items={['New, not saved yet']} />}
+                  />
+                </li>
+              </ul>
+            ) : null}
+            {([['Enabled', enabledProviders], ['Available', availableProviders]] as const).map(([title, group]) =>
+              group.length > 0 ? (
+                <section key={title} className="providers__group" aria-label={`${title} providers`}>
+                  <SectionHeading as="h3" size="overline" count={group.length}>{title}</SectionHeading>
+                  <ul>
+                    {group.map((provider) => {
+                      const { ready: usable, label: status } = providerStatus(provider, checks, tests)
+                      const active = !created && provider.id === selected?.id
+                      const tone = !provider.enabled ? 'neutral' : usable ? 'success' : 'warning'
+                      const command = isCommandProvider(provider)
+                      return (
+                        <li key={provider.id} data-flip-key={provider.id}>
+                          <ListRow
+                            as="div"
+                            selected={active}
+                            leading={
+                              <span className="provider-row__lead">
+                                <StatusDot tone={tone} />
+                                <Icon name={command ? 'terminal' : 'cloud'} size={16} />
+                              </span>
+                            }
+                            title={provider.name}
+                            meta={
+                              <MetaRow
+                                items={[
+                                  <StatusLabel key="status" tone={usable ? 'success' : 'neutral'}>{status}</StatusLabel>,
+                                  !command && provider.models.length > 0 ? pluralize(provider.models.length, 'model') : null
+                                ]}
+                              />
+                            }
+                            trailing={
+                              <>
+                                {defaultId === provider.id ? <Badge>Default</Badge> : null}
+                                <SwitchControl
+                                  checked={provider.enabled}
+                                  aria-label={`Enable ${provider.name}`}
+                                  busy={toggling.busy === provider.id}
+                                  disabled={toggling.busy === provider.id}
+                                  onChange={() => void (provider.id === selected?.id ? guard(() => void toggling.run(provider.id, () => setEnabled(provider))) : toggling.run(provider.id, () => setEnabled(provider)))}
+                                />
+                              </>
+                            }
+                            onSelect={() => {
+                              if (provider.id === selected?.id && !created) return
+                              void guard(() => {
+                                setCreated(null)
+                                setSelectedId(provider.id)
+                              })
+                            }}
+                          />
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </section>
+              ) : null
+            )}
+          </div>
+        </Card>
 
-      <section className="providers__editor" aria-label="Provider settings">
-        {selected ? (
-          <ProviderEditor
-            key={`${selected.id}:${resetCount}`}
-            provider={selected}
-            isNew={created !== null}
-            onDirtyChange={onDirtyChange}
-            onSaved={(saved) => {
-              setCreated(null)
-              setSelectedId(saved.id)
-            }}
-            onCancelNew={() => setCreated(null)}
-            onDeleted={() => {
-              setCreated(null)
-              setSelectedId(undefined)
-            }}
-          />
-        ) : (
-          <EmptyState icon="sparkles" title="No providers" description="Add an API or CLI backend to run factories.">
-            <Menu label="Add provider" icon="plus" variant="primary" items={addItems} />
-          </EmptyState>
-        )}
-      </section>
-    </div>
-    </div>
+        <section className="providers__editor" aria-label="Provider settings">
+          {selected ? (
+            <ProviderEditor
+              key={`${selected.id}:${resetCount}`}
+              provider={selected}
+              isNew={created !== null}
+              onDirtyChange={onDirtyChange}
+              onSaved={(saved) => {
+                setCreated(null)
+                setSelectedId(saved.id)
+              }}
+              onCancelNew={() => setCreated(null)}
+              onDeleted={() => {
+                setCreated(null)
+                setSelectedId(undefined)
+              }}
+            />
+          ) : (
+            <EmptyState icon="sparkles" title="No providers" description="Add an API or CLI backend to run factories.">
+              <Menu label="Add provider" icon="plus" variant="primary" items={addItems} />
+            </EmptyState>
+          )}
+        </section>
+      </div>
+    </SettingsSection>
   )
 }

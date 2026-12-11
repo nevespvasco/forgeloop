@@ -2,9 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import type { SavedPreset } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
-import { ErrorState } from '@/components/EmptyState'
+import { Checkbox } from '@/components/Checkbox'
+import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { FilterList } from '@/components/FilterList'
 import { Modal } from '@/components/Modal'
+import { SkeletonBlock } from '@/components/Skeleton'
+import { Callout } from '@/features/settings/Callout'
 import { errorMessage } from '@/lib/errors'
 import { pluralize } from '@/lib/format'
 import { applyPresetToFactory, presetUse } from '@/lib/modelStrategy'
@@ -88,9 +91,9 @@ export function AssignPresetDialog({ preset, saved, onClose }: Props) {
       {factories.state === 'error' && active.length === 0 ? (
         <ErrorState compact title="Could not load factories" message={factories.error ?? 'Unknown error'} onRetry={() => void loadFactories()} />
       ) : factories.state !== 'ready' && active.length === 0 ? (
-        <p className="muted" role="status">Loading factories…</p>
+        <SkeletonBlock rows={3} label="Loading factories" />
       ) : active.length === 0 ? (
-        <p className="faint">No factories yet. A preset can also be picked in a factory’s Model strategy once you create one.</p>
+        <EmptyState compact icon="layers" title="No factories yet" description="A preset can also be picked in a factory’s Model strategy once you create one." />
       ) : (
         <div className="stack">
           <FilterList
@@ -104,20 +107,23 @@ export function AssignPresetDialog({ preset, saved, onClose }: Props) {
             renderItem={(f) => {
               const use = uses.get(f.id)
               return (
-                <label className="preset-assign__item" title={use === 'uses' ? 'Already uses this preset' : undefined}>
-                  <input type="checkbox" checked={use === 'uses' || chosen.has(f.id)} disabled={use === 'uses' || busy} onChange={() => toggle(f.id)} />
-                  <span className="truncate">{f.name}</span>
-                  <span className="faint truncate">{projectName.get(f.projectId ?? '') ?? ''}</span>
-                  <span className="spacer" />
-                  {use === 'uses' ? <span className="faint">Uses it</span> : use === 'custom' ? <span className="faint">Tiers set by hand</span> : null}
-                </label>
+                <span className="preset-assign__item" title={use === 'uses' ? 'Already uses this preset' : undefined}>
+                  <Checkbox
+                    checked={use === 'uses' || chosen.has(f.id)}
+                    disabled={use === 'uses' || busy}
+                    onChange={() => toggle(f.id)}
+                    label={<span className="truncate">{f.name}</span>}
+                    description={projectName.get(f.projectId ?? '') || undefined}
+                    trailing={use === 'uses' ? <span className="faint">Uses it</span> : use === 'custom' ? <span className="faint">Tiers set by hand</span> : null}
+                  />
+                </span>
               )
             }}
           />
           {replacing > 0 ? (
-            <p className="muted" role="note">
+            <Callout tone="warning" role="note">
               {replacing === 1 ? 'One ticked factory has' : `${replacing} ticked factories have`} tiers set by hand; applying replaces them with the preset’s.
-            </p>
+            </Callout>
           ) : null}
         </div>
       )}

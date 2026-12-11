@@ -3,6 +3,8 @@ import type { Factory, Step } from '@shared/domain'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
+import { Checkbox } from '@/components/Checkbox'
+import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Modal } from '@/components/Modal'
 import { ProviderModelPicker, type ProviderChoice } from '@/components/ProviderModelPicker'
 import { errorMessage } from '@/lib/errors'
@@ -96,30 +98,31 @@ export function SuggestTiersDialog({ open, factory, onClose, onApply }: Props) {
     >
       {changes ? (
         changes.length === 0 ? (
-          <p className="muted">Every step already has the tier the model would pick. Nothing to change.</p>
+          <EmptyState compact icon="check" title="Nothing to change" description="Every step already has the tier the model would pick." />
         ) : (
-          <ul className="proposal-list" aria-label="Suggested tier changes">
+          <ul className="model-checks" aria-label="Suggested tier changes">
             {changes.map((change) => (
-              <li key={change.id} className="proposal">
-                <label className="proposal__label">
-                  <input type="checkbox" checked={selected.has(change.id)} onChange={() => toggle(change.id)} />
-                  <span className="proposal__main">
+              <li key={change.id}>
+                <Checkbox
+                  checked={selected.has(change.id)}
+                  onChange={() => toggle(change.id)}
+                  label={
                     <span className="row">
                       <strong>{change.title}</strong>
                       <span className="faint">{change.from ? tierOptionLabel(change.from) : 'No tier'} →</span>
                       <Badge tone="info">{tierOptionLabel(change.to)}</Badge>
                     </span>
-                    {change.why ? <span className="muted tier-suggestion__why">{change.why}</span> : null}
-                  </span>
-                </label>
+                  }
+                  description={change.why || undefined}
+                />
               </li>
             ))}
           </ul>
         )
       ) : (
         <div className="stack">
-          {steps.length === 0 ? <p className="muted">This factory has no model steps to rate yet.</p> : null}
-          {error ? <p className="field__error" role="alert">{error}</p> : null}
+          {steps.length === 0 ? <EmptyState inline title="This factory has no model steps to rate yet." /> : null}
+          {error ? <ErrorState compact title="Could not suggest tiers" message={error} /> : null}
           <ProviderModelPicker value={choice} onChange={setChoice} inheritLabel="Factory default" fallbackProviderId={factory.providerId} />
           <p className="faint">Tip: a strong model rates best; this is one short call.</p>
         </div>

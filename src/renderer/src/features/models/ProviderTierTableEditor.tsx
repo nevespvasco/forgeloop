@@ -4,9 +4,11 @@ import type { ModelTier } from '@shared/domain-helpers'
 import { tierFit } from '@shared/model-strategy'
 import { Button } from '@/components/Button'
 import { Combobox } from '@/components/Combobox'
+import { Toolbar } from '@/components/Toolbar'
 import { confirm } from '@/state/confirm'
 import { useLevels } from '@/lib/useLevels'
 import { useModelOptions } from '@/lib/useModelOptions'
+import { ModelRow } from './ModelRow'
 import './models.css'
 
 interface Props {
@@ -40,32 +42,8 @@ export function ProviderTierTableEditor({ provider, value, onChange }: Props) {
   }
   const anySuggestion = levels.some((l) => suggestion(l.id))
   return (
-    <div className="kind-models">
-      <ul className="kind-models__rows" aria-label={`${provider.name} models per tier`}>
-        {levels.map((level) => {
-          const tier = level.id
-          const suggested = suggestion(tier)
-          return (
-            <li key={tier} className="kind-models__row">
-              <div className="kind-models__kind">
-                <label className="kind-models__name" htmlFor={`${baseId}-${tier}`}>{level.label}</label>
-                {level.description ? <span className="faint kind-models__tier">{level.description}</span> : null}
-              </div>
-              <Combobox
-                id={`${baseId}-${tier}`}
-                value={value?.[tier] ?? ''}
-                options={models.options}
-                loading={models.loading}
-                placeholder={suggested ? `Suggested: ${suggested}` : provider.defaultModel ? `Default: ${provider.defaultModel}` : 'Provider default'}
-                onChange={(model) => setRow(tier, model)}
-              />
-            </li>
-          )
-        })}
-      </ul>
-      <div className="kind-models__actions">
-        <Button size="sm" icon="sparkles" disabled={!anySuggestion} onClick={useSuggested}>Use suggested</Button>
-        <span className="spacer" />
+    <div className="model-rows-editor">
+      <Toolbar label={`${provider.name} model actions`}>
         <Button
           size="sm"
           variant="danger"
@@ -75,9 +53,28 @@ export function ProviderTierTableEditor({ provider, value, onChange }: Props) {
             if (ok) onChange(undefined)
           }}
         >
-          Clear…
+          Clear all…
         </Button>
-      </div>
+        <Button size="sm" icon="sparkles" disabled={!anySuggestion} onClick={useSuggested}>Use suggested</Button>
+      </Toolbar>
+      <ul className="model-rows" aria-label={`${provider.name} models per tier`}>
+        {levels.map((level) => {
+          const tier = level.id
+          const suggested = suggestion(tier)
+          return (
+            <ModelRow key={tier} name={level.label} htmlFor={`${baseId}-${tier}`} note={level.description}>
+              <Combobox
+                id={`${baseId}-${tier}`}
+                value={value?.[tier] ?? ''}
+                options={models.options}
+                loading={models.loading}
+                placeholder={suggested ? `Suggested: ${suggested}` : provider.defaultModel ? `Default: ${provider.defaultModel}` : 'Provider default'}
+                onChange={(model) => setRow(tier, model)}
+              />
+            </ModelRow>
+          )
+        })}
+      </ul>
     </div>
   )
 }

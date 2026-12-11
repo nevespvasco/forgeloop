@@ -11,16 +11,22 @@ import { SecretInput } from '@/components/SecretInput'
 import { SectionHeading } from '@/components/SectionHeading'
 import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
 import { Tooltip } from '@/components/Tooltip'
-import { Field, NumberField, Segmented, Switch } from '@/components/Fields'
+import { Field, FieldGroup, NumberField, Segmented, Switch } from '@/components/Fields'
+import { Card } from '@/components/Card'
+import { CodeBlock } from '@/components/CodeBlock'
+import { DataTable } from '@/components/DataTable'
+import { Duration } from '@/components/RelativeTime'
 import { Icon } from '@/components/Icon'
-import { InfoTip } from '@/components/InfoTip'
+import { MetaRow } from '@/components/MetaRow'
+import { StatusLabel } from '@/components/StatusLabel'
+import { Toolbar } from '@/components/Toolbar'
 import { LimitInput } from '@/components/LimitInput'
 import { AllowanceMeter } from '@/components/AllowanceMeter'
 import { SpendMeters } from '@/components/SpendMeters'
 import { errorMessage } from '@/lib/errors'
 import { useBusy } from '@/lib/useBusy'
-import { ErrorState } from '@/components/EmptyState'
-import { Skeleton } from '@/components/Skeleton'
+import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { SkeletonBlock } from '@/components/Skeleton'
 import { describeSecretBackend, keyStoredLabel } from '@/lib/secretStorage'
 import { testFailureHint } from '@/lib/providerStatus'
 import { useAsync } from '@/lib/hooks'
@@ -34,6 +40,8 @@ import { useProviderTests } from '@/state/providerTests'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
+import { Callout } from './Callout'
+import { FixNote } from './FixNote'
 
 interface Props {
   provider: ProviderView | ProviderConfig
@@ -61,9 +69,9 @@ function PricingTable({ rows, onChange, errors, models }: { rows: PriceRow[]; on
   const unpriced = models.filter((m) => !rows.some((r) => r.model.trim() === m))
   return (
     <section className="provider-section" aria-labelledby="pricing-heading">
-      <SectionHeading id="pricing-heading" className="provider-section__title" topic="pricing" tip="US dollars per million tokens, used to estimate run cost. Prices also enforce factory budgets. With no rows, runs on this provider are unpriced and show no cost.">Pricing</SectionHeading>
+      <SectionHeading id="pricing-heading" topic="pricing" tip="US dollars per million tokens, used to estimate run cost. Prices also enforce factory budgets. With no rows, runs on this provider are unpriced and show no cost.">Pricing</SectionHeading>
       {rows.length > 0 ? (
-        <table className="pricing">
+        <DataTable dense className="pricing-table">
           <caption className="sr-only">Price per million tokens by model</caption>
           <thead>
             <tr>
@@ -80,7 +88,7 @@ function PricingTable({ rows, onChange, errors, models }: { rows: PriceRow[]; on
                 <tr key={index}>
                   <td>
                     {row.model.trim() === FALLBACK_MODEL ? (
-                      <span className="pricing__model-all" aria-label={`Model for row ${index + 1}: all other models`}>All other models</span>
+                      <span className="pricing-table__all" aria-label={`Model for row ${index + 1}: all other models`}>All other models</span>
                     ) : (
                       <input
                         className="input input--mono"
@@ -126,9 +134,9 @@ function PricingTable({ rows, onChange, errors, models }: { rows: PriceRow[]; on
               )
             })}
           </tbody>
-        </table>
+        </DataTable>
       ) : (
-        <p className="faint">No prices — cost isn’t estimated.</p>
+        <EmptyState inline title="No prices — cost isn’t estimated." />
       )}
       <datalist id="pricing-models">{models.map((m) => <option key={m} value={m} />)}</datalist>
       <div className="row">
@@ -209,7 +217,6 @@ function SecretSection({ provider, requiresKey, onRequiresKeyChange }: { provide
     <section className="provider-section" aria-labelledby="secret-heading">
       <SectionHeading
         id="secret-heading"
-        className="provider-section__title"
         topic="API keys"
         tip={`${backend.where} A key is never written to settings files and never exported.`}
         aside={provider.hasSecret ? <Badge tone={backendId === 'basic-text' ? 'warning' : 'success'} icon="lock">{keyStoredLabel(backendId)}</Badge> : <Badge tone={requiresKey ? 'warning' : 'neutral'} icon="key">{requiresKey ? 'No key stored' : 'No key needed'}</Badge>}
@@ -224,10 +231,7 @@ function SecretSection({ provider, requiresKey, onRequiresKeyChange }: { provide
       ) : (
         <>
       {backend.tone !== 'success' ? (
-        <div className={`callout callout--${backend.tone}`} role="alert">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">{backend.text}</div>
-        </div>
+        <Callout tone={backend.tone} icon="alert" role="alert">{backend.text}</Callout>
       ) : null}
       <div className="row">
         <div className="provider-section__grow">
@@ -254,13 +258,9 @@ function SecretSection({ provider, requiresKey, onRequiresKeyChange }: { provide
         </Button>
       </div>
       {check ? (
-        <div className={`callout ${check.ok ? 'callout--success' : 'callout--error'}`} role={check.ok ? 'status' : 'alert'}>
-          <Icon name={check.ok ? 'checkCircle' : 'errorCircle'} size={16} />
-          <div className="callout__body">
-            <div className="callout__title">{check.ok ? 'Key works' : 'The key did not work'}</div>
-            {check.message}
-          </div>
-        </div>
+        <Callout tone={check.ok ? 'success' : 'error'} role={check.ok ? 'status' : 'alert'} title={check.ok ? 'Key works' : 'The key did not work'}>
+          {check.message}
+        </Callout>
       ) : null}
         </>
       )}
@@ -295,7 +295,7 @@ function TestSection({ config, models, ensureSaved, unsaved }: { config: Provide
 
   return (
     <section className="provider-section" aria-labelledby="test-heading">
-      <SectionHeading id="test-heading" className="provider-section__title" topic="the connection test" tip={`Sends a tiny prompt with the saved settings${isCommandProvider(config) ? ' after probing the command' : ''}.`}>Test connection</SectionHeading>
+      <SectionHeading id="test-heading" topic="the connection test" tip={`Sends a tiny prompt with the saved settings${isCommandProvider(config) ? ' after probing the command' : ''}.`}>Test connection</SectionHeading>
       <div className="row">
         <div className="provider-section__model">
           <Combobox value={model} onChange={setModel} options={models.options} loading={models.loading} placeholder="Model (optional)" aria-label="Model to test" />
@@ -305,18 +305,20 @@ function TestSection({ config, models, ensureSaved, unsaved }: { config: Provide
       {models.loading ? <p className="field__hint" role="status">Detecting models…</p> : null}
       {!models.loading && models.message && models.options.length === 0 ? <p className="field__hint">{models.message}</p> : null}
       {result ? (
-        <div className={`callout ${result.ok ? 'callout--success' : 'callout--error'}`} role={result.ok ? 'status' : 'alert'}>
-          <Icon name={result.ok ? 'checkCircle' : 'errorCircle'} size={16} />
-          <div className="callout__body">
-            <div className="callout__title">
+        <Callout
+          tone={result.ok ? 'success' : 'error'}
+          role={result.ok ? 'status' : 'alert'}
+          title={
+            <>
               {result.ok ? 'Connected' : 'Connection failed'}
-              {result.latencyMs !== undefined ? <span className="faint"> · {result.latencyMs} ms</span> : null}
-            </div>
-            <div>{result.message}</div>
-            {!result.ok && testFailureHint(result.message) ? <p className="check__fix"><Icon name="arrowRightSmall" size={13} /> <span><strong>Fix:</strong> {testFailureHint(result.message)}</span></p> : null}
-            {result.sample ? <pre className="provider-section__sample">{result.sample}</pre> : null}
-          </div>
-        </div>
+              {result.latencyMs !== undefined ? <> · <Duration ms={result.latencyMs} /></> : null}
+            </>
+          }
+        >
+          <div>{result.message}</div>
+          {!result.ok && testFailureHint(result.message) ? <FixNote>{testFailureHint(result.message)}</FixNote> : null}
+          {result.sample ? <CodeBlock maxHeight="sm" label="Sample answer">{result.sample}</CodeBlock> : null}
+        </Callout>
       ) : null}
     </section>
   )
@@ -336,7 +338,7 @@ function DailyLimitsSection({ draft, isNew, onChange }: { draft: ProviderConfig;
   return (
     <>
     <section className="provider-section" aria-labelledby="provider-allowance-heading">
-      <SectionHeading id="provider-allowance-heading" className="provider-section__title" topic="this provider's allowance" tip="How much of what this provider lets you use is spent, and when it resets. A subscription (such as the Claude CLI) reports its own 5-hour and weekly limits when a run uses it, so the figures are as old as the last run. An API key has no balance a key can read: set a daily limit below instead.">Allowance</SectionHeading>
+      <SectionHeading id="provider-allowance-heading" topic="this provider's allowance" tip="How much of what this provider lets you use is spent, and when it resets. A subscription (such as the Claude CLI) reports its own 5-hour and weekly limits when a run uses it, so the figures are as old as the last run. An API key has no balance a key can read: set a daily limit below instead.">Allowance</SectionHeading>
       <Field label="Billed" hint="Per token (an API key), or by subscription with limits that reset. Decides whether a cost the provider reports counts against a dollar limit.">
         {() => (
           <Segmented
@@ -352,11 +354,11 @@ function DailyLimitsSection({ draft, isNew, onChange }: { draft: ProviderConfig;
       ) : allowance.error ? (
         <ErrorState compact title="Could not read the allowance" message={allowance.error} onRetry={allowance.reload} />
       ) : allowance.loading ? (
-        <Skeleton width="60%" height={28} />
+        <SkeletonBlock rows={2} label="Loading the allowance" />
       ) : null}
     </section>
     <section className="provider-section" aria-labelledby="provider-daily-heading">
-      <SectionHeading id="provider-daily-heading" className="provider-section__title" topic="this provider's daily limits" tip="Counted from local midnight for this provider alone. These come on top of the limits for all providers in the overview at the top of Settings → Providers. A run that would call this provider is refused once one is reached. The token limit also works without prices, for example for a CLI on a subscription.">Daily limits</SectionHeading>
+      <SectionHeading id="provider-daily-heading" topic="this provider's daily limits" tip="Counted from local midnight for this provider alone. These come on top of the limits for all providers in the overview at the top of Settings → Providers. A run that would call this provider is refused once one is reached. The token limit also works without prices, for example for a CLI on a subscription.">Daily limits</SectionHeading>
       <div className="form-row">
         <Field label="Daily budget (USD)" hint="Estimated cost today. Empty means no limit.">
           {(id) => (
@@ -487,20 +489,17 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
   }
 
   return (
-    <div className="provider-editor">
+    <Card as="div" className="provider-editor">
       <header className="provider-editor__head">
         <Icon name={isCli ? 'terminal' : 'cloud'} size={20} />
         <div>
-          <h2 className="provider-editor__title">{draft.name || 'Untitled provider'}</h2>
-          <p className="muted">{draft.kind === 'anthropic-api' ? 'Anthropic API' : draft.kind === 'openai-compatible' ? 'OpenAI-compatible API' : isAcp ? 'ACP agent' : 'CLI tool'}{draft.builtin ? ' · built in' : ''}</p>
+          <SectionHeading as="h2">{draft.name || 'Untitled provider'}</SectionHeading>
+          <MetaRow tone="muted" items={[draft.kind === 'anthropic-api' ? 'Anthropic API' : draft.kind === 'openai-compatible' ? 'OpenAI-compatible API' : isAcp ? 'ACP agent' : 'CLI tool', draft.builtin && 'built in']} />
         </div>
         <span className="spacer" />
         {!isNew ? (
           defaultId === draft.id ? (
-            <span className="btn btn--secondary btn--sm btn--current" aria-label="This is the default provider">
-              <Icon name="check" />
-              <span className="btn__label">Default provider</span>
-            </span>
+            <Badge tone="success" icon="check" title="This is the default provider">Default provider</Badge>
           ) : (
             <Button size="sm" onClick={() => void saveSettings({ defaultProviderId: draft.id })}>Set as default</Button>
           )
@@ -581,13 +580,9 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
                   <Field label="Model flag" hint="e.g. --model. Omitted when no model is chosen.">
                     {(id) => <input id={id} className="input input--mono" value={draft.modelFlag ?? ''} placeholder="--model" spellCheck={false} onChange={(e) => set({ modelFlag: e.target.value || undefined })} />}
                   </Field>
-                  <div className="field">
-                    <div className="field__head">
-                      <span className="field__label">How the prompt is sent</span>
-                      <InfoTip topic="how the prompt is sent" text="Piped (stdin) sends the prompt into the tool's standard input; Last argument adds it at the end of the command line. Use what the tool's own docs say: most read standard input." />
-                    </div>
+                  <FieldGroup legend="How the prompt is sent" info="Piped (stdin) sends the prompt into the tool's standard input; Last argument adds it at the end of the command line. Use what the tool's own docs say: most read standard input.">
                     <Segmented label="How the prompt is sent" value={draft.promptVia} options={[{ value: 'stdin', label: 'Piped (stdin)' }, { value: 'arg', label: 'Last argument' }]} onChange={(promptVia) => set({ promptVia })} />
-                  </div>
+                  </FieldGroup>
                   <Field label="Time without output (seconds)" hint="The step stops only if the tool writes nothing for this long. 0 means never.">
                     {(id) => <NumberField id={id} min={0} max={86_400} step={30} value={draft.timeoutSec} onCommit={(timeoutSec) => set({ timeoutSec })} />}
                   </Field>
@@ -601,7 +596,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
             ) : null}
 
             {isNew ? (
-              <p className="faint">Add the provider first, then you can {isCli ? '' : 'store a key and '}test the connection.</p>
+              <EmptyState inline title={`Add the provider first, then you can ${isCli ? '' : 'store a key and '}test the connection.`} />
             ) : (
               <TestSection key={`${draft.id}-${draft.defaultModel}`} config={draft} models={discovered} ensureSaved={async () => (dirty ? save() : true)} unsaved={dirty} />
             )}
@@ -643,16 +638,12 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
         ) : null}
 
         {tab === 'access' ? (
-          <div className="field">
-            <div className="field__head">
-              <span className="field__label">Command access</span>
-              <InfoTip
-                topic="command access"
-                text={`The default for factories that do not choose their own (a factory can change it under Safety and budget on its Safety and budget tab). Lets the tool run shell commands such as your tests, and pauses for your answer on the ask-first list.${isAcp || draft.editArgs?.length ? '' : ' It needs the arguments that allow editing on the Command tab: without them the tool stays read-only.'}`}
-              />
-            </div>
+          <FieldGroup
+            legend="Command access"
+            info={`The default for factories that do not choose their own (a factory can change it under Safety and budget on its Safety and budget tab). Lets the tool run shell commands such as your tests, and pauses for your answer on the ask-first list.${isAcp || draft.editArgs?.length ? '' : ' It needs the arguments that allow editing on the Command tab: without them the tool stays read-only.'}`}
+          >
             <CommandAccessEditor value={draft.commandAccess ?? newCommandAccess()} onChange={(commandAccess) => set({ commandAccess })} />
-          </div>
+          </FieldGroup>
         ) : null}
 
         {tab === 'cost' ? (
@@ -663,16 +654,21 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
         ) : null}
       </div>
 
-      {error ? <div className="callout callout--error" role="alert"><Icon name="errorCircle" size={16} /><div className="callout__body">{error}</div></div> : null}
+      {error ? <Callout tone="error" role="alert">{error}</Callout> : null}
 
-      <div className="provider-editor__actions">
+      <Toolbar
+        className="provider-editor__actions"
+        end={
+          <>
+            {dirty && !isNew ? <StatusLabel tone="warning">Unsaved changes</StatusLabel> : null}
+            <Button variant="primary" loading={saving} disabled={!dirty || !priced.valid} onClick={() => void save()}>{isNew ? 'Add provider' : 'Save changes'}</Button>
+          </>
+        }
+      >
         {isNew ? <Button onClick={onCancelNew}>Cancel</Button> : null}
         {!isNew ? <Button variant="danger" icon="trash" loading={removing.busy !== undefined} onClick={() => void removing.run('remove', remove)}>{draft.builtin ? 'Remove from list' : 'Delete'}</Button> : null}
-        <span className="spacer" />
-        {dirty && !isNew ? <span className="faint">Unsaved changes</span> : null}
-        <Button variant="primary" loading={saving} disabled={!dirty || !priced.valid} onClick={() => void save()}>{isNew ? 'Add provider' : 'Save changes'}</Button>
-      </div>
-    </div>
+      </Toolbar>
+    </Card>
   )
 }
 
@@ -681,10 +677,14 @@ function DetectedModels({ models, saved, onUse }: { models: ModelOptions; saved:
   const fresh = models.detected.filter((id) => !saved.includes(id))
   return (
     <section className="provider-section" aria-labelledby="detected-heading">
-      <div className="row">
-        <SectionHeading id="detected-heading" className="provider-section__title" topic="detected models" tip="Asked of this provider's own endpoint with the saved settings. Nothing is sent but the request for the list.">Detected models</SectionHeading>
-        <Button icon="refresh" loading={models.loading} onClick={models.refresh}>Refresh</Button>
-      </div>
+      <SectionHeading
+        id="detected-heading"
+        topic="detected models"
+        tip="Asked of this provider's own endpoint with the saved settings. Nothing is sent but the request for the list."
+        aside={<Button icon="refresh" loading={models.loading} onClick={models.refresh}>Refresh</Button>}
+      >
+        Detected models
+      </SectionHeading>
       {models.detected.length > 0 ? (
         <>
           <p className="field__hint">{models.detected.length} found · {fresh.length === 0 ? 'all are already in your suggestions.' : `${fresh.length} not yet in your suggestions.`}</p>

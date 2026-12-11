@@ -1,20 +1,24 @@
+import { useState } from 'react'
 import { api } from '@/api'
-import { Button } from '@/components/Button'
-import { Icon } from '@/components/Icon'
 import { Badge } from '@/components/Badge'
+import { Button } from '@/components/Button'
+import { Card, CardHeader } from '@/components/Card'
+import { ErrorState } from '@/components/EmptyState'
 import { Switch } from '@/components/Fields'
+import { type IconName } from '@/components/Icon'
+import { KeyValue } from '@/components/KeyValue'
+import { RelativeTime } from '@/components/RelativeTime'
+import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
-import { formatRelative } from '@/lib/format'
 import { describeSecretBackend } from '@/lib/secretStorage'
 import { describeUpdate } from '@/lib/updates'
-import { useState } from 'react'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
 import { checkForUpdates, installUpdate, loadUpdateStatus, useUpdates } from '@/state/updates'
-import { ErrorState } from '@/components/EmptyState'
-import { Skeleton, SkeletonBlock } from '@/components/Skeleton'
+import { Callout } from './Callout'
+import { SettingsSection } from './SettingsGate'
 
 function UpdatesCard() {
   const status = useUpdates((s) => s.status)
@@ -22,30 +26,28 @@ function UpdatesCard() {
   const settings = useCatalog((s) => s.settings.data)
   if (!status) {
     return (
-      <section className="card" aria-labelledby="updates-heading" aria-busy={statusError ? undefined : true}>
-        <h2 id="updates-heading" className="design__heading">Updates</h2>
+      <Card aria-labelledby="updates-heading" aria-busy={statusError ? undefined : true}>
+        <CardHeader id="updates-heading" title="Updates" />
         {statusError ? (
           <ErrorState compact title="Could not read the update status" message={statusError} onRetry={loadUpdateStatus} />
         ) : (
-          <div role="status" aria-label="Loading update status"><Skeleton width="70%" height={36} /></div>
+          <SkeletonBlock rows={2} label="Loading update status" />
         )}
-      </section>
+      </Card>
     )
   }
   const view = describeUpdate(status)
   const openReleases = () => void window.open(status.releaseUrl, '_blank', 'noopener,noreferrer')
+  const icon: IconName = view.tone === 'error' || view.tone === 'warning' ? 'alert' : view.tone === 'success' ? 'check' : 'download'
   return (
-    <section className="card" aria-labelledby="updates-heading">
-      <h2 id="updates-heading" className="design__heading">Updates</h2>
-      <div className={`callout callout--${view.tone === 'neutral' ? 'info' : view.tone}`} role="status" aria-live="polite">
-        <Icon name={view.tone === 'error' || view.tone === 'warning' ? 'alert' : view.tone === 'success' ? 'check' : 'download'} size={16} />
-        <div className="callout__body">
-          {view.text}
-          {status.checkedAt && status.mode === 'in-place' ? (
-            <div className="muted">Last checked {formatRelative(Date.parse(status.checkedAt))}.</div>
-          ) : null}
-        </div>
-      </div>
+    <Card aria-labelledby="updates-heading">
+      <CardHeader id="updates-heading" title="Updates" />
+      <Callout tone={view.tone === 'neutral' ? 'info' : view.tone} icon={icon} role="status" aria-live="polite">
+        {view.text}
+        {status.checkedAt && status.mode === 'in-place' ? (
+          <div className="muted">Last checked <RelativeTime at={Date.parse(status.checkedAt)} live />.</div>
+        ) : null}
+      </Callout>
       <div className="row updates__actions">
         {view.action === 'install' ? (
           <Button variant="primary" icon="refresh" onClick={() => void installUpdate()}>Restart to update</Button>
@@ -74,10 +76,9 @@ function UpdatesCard() {
           info="Forgeloop asks GitHub for the project's latest release, downloads it and checks its sha512 before installing. GitHub sees the request as it would a browser visit; nothing from your work, settings or accounts is sent."
         />
       ) : null}
-    </section>
+    </Card>
   )
 }
-
 
 /** "Start over" (ADR-0062): erases the data folder and restarts the app. Never touches a project folder. */
 function StartOverCard() {
@@ -100,13 +101,13 @@ function StartOverCard() {
     }
   }
   return (
-    <section className="card" aria-labelledby="start-over-heading">
-      <h2 id="start-over-heading" className="design__heading">Start over</h2>
+    <Card aria-labelledby="start-over-heading">
+      <CardHeader id="start-over-heading" title="Start over" />
       <p className="muted">Erase everything Forgeloop has stored on this computer and begin again from the first launch. Your project folders are left as they are.</p>
       <div className="row">
         <Button variant="danger" icon="trash" loading={busy} disabled={busy} onClick={() => void startOver()}>Erase everything…</Button>
       </div>
-    </section>
+    </Card>
   )
 }
 
@@ -123,30 +124,34 @@ export function AboutSection() {
   }
   const backend = describeSecretBackend(info.secretBackend)
   return (
-    <div className="stack settings-general">
-      <section className="card" aria-labelledby="about-heading">
-        <h2 id="about-heading" className="design__heading">Forgeloop</h2>
-        <dl className="about">
-          <div><dt>Version</dt><dd className="mono">{info.version}</dd></div>
-          <div><dt>Platform</dt><dd className="mono">{info.platform}</dd></div>
-          <div>
-            <dt>Data folder</dt>
-            <dd className="about__path">
-              <code className="truncate" title={info.dataDir}>{info.dataDir}</code>
-              <Button size="sm" variant="ghost" icon="external" onClick={() => void api.project.openInFileManager(info.dataDir).catch((e: unknown) => toast.error('Could not open the folder', errorMessage(e)))}>
-                Reveal
-              </Button>
-            </dd>
-          </div>
-          <div><dt>Secret storage</dt><dd><Badge tone={backend.tone} icon={info.secretBackend === 'os-keychain' ? 'lock' : 'alert'}>{backend.label}</Badge></dd></div>
-        </dl>
-        <div className={`callout callout--${backend.tone === 'success' ? 'info' : backend.tone}`} role={backend.tone === 'success' ? undefined : 'alert'}>
-          <Icon name={backend.tone === 'success' ? 'shield' : 'alert'} size={16} />
-          <div className="callout__body">{backend.text}</div>
-        </div>
-      </section>
+    <SettingsSection narrow>
+      <Card aria-labelledby="about-heading">
+        <CardHeader id="about-heading" title="Forgeloop" />
+        <KeyValue
+          aria-label="About this app"
+          items={[
+            { label: 'Version', value: info.version, mono: true },
+            { label: 'Platform', value: info.platform, mono: true },
+            {
+              label: 'Data folder',
+              value: (
+                <span className="about__path">
+                  <code className="truncate" title={info.dataDir}>{info.dataDir}</code>
+                  <Button size="sm" variant="ghost" icon="external" onClick={() => void api.project.openInFileManager(info.dataDir).catch((e: unknown) => toast.error('Could not open the folder', errorMessage(e)))}>
+                    Reveal
+                  </Button>
+                </span>
+              )
+            },
+            { label: 'Secret storage', value: <Badge tone={backend.tone} icon={info.secretBackend === 'os-keychain' ? 'lock' : 'alert'}>{backend.label}</Badge> }
+          ]}
+        />
+        <Callout tone={backend.tone === 'success' ? 'info' : backend.tone} icon={backend.tone === 'success' ? 'shield' : 'alert'} role={backend.tone === 'success' ? undefined : 'alert'}>
+          {backend.text}
+        </Callout>
+      </Card>
       <UpdatesCard />
       <StartOverCard />
-    </div>
+    </SettingsSection>
   )
 }

@@ -2,6 +2,8 @@ import { useMemo } from 'react'
 import type { Factory } from '@shared/domain'
 import type { ModelTier } from '@shared/domain-helpers'
 import { firstReadyProvider } from '@shared/model-strategy'
+import { DataTable } from '@/components/DataTable'
+import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Select } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -15,15 +17,17 @@ type FactoryModels = Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStra
 
 interface Props {
   factory: FactoryModels
-  labelledBy: string
+  /** Names the table for assistive technology. */
+  label: string
   /** Set to make the tier column editable (Steps tab). */
   onTierChange?(stepId: string, tier: ModelTier | undefined): void
 }
 
 /** Which provider and model each model step of a factory will use, and why. */
-export function StepModelTable({ factory, labelledBy, onTierChange }: Props) {
+export function StepModelTable({ factory, label, onTierChange }: Props) {
   const providers = useCatalog((s) => s.providers)
   const settings = useCatalog((s) => s.settings)
+  const loadProviders = useCatalog((s) => s.loadProviders)
   const levels = useLevels()
   const rows = useMemo(
     () =>
@@ -40,11 +44,11 @@ export function StepModelTable({ factory, labelledBy, onTierChange }: Props) {
 
   if ((providers.state === 'loading' || providers.state === 'idle') && providers.data.length === 0) return <SkeletonBlock rows={3} label="Loading providers" />
   if (providers.state === 'error' && providers.data.length === 0)
-    return <p className="field__error" role="alert">Could not load providers: {providers.error ?? 'unknown error'}.</p>
-  if (rows.length === 0) return <p className="faint">No model steps yet. Add a step to see which model it will use.</p>
+    return <ErrorState compact title="Could not load providers" message={providers.error ?? 'Unknown error'} onRetry={() => void loadProviders()} />
+  if (rows.length === 0) return <EmptyState compact icon="layers" title="No model steps yet" description="Add a step to see which model it will use." />
 
   return (
-    <table className="step-models" aria-labelledby={labelledBy}>
+    <DataTable dense className="step-models" aria-label={label}>
       <thead>
         <tr>
           <th scope="col">Step</th>
@@ -113,6 +117,6 @@ export function StepModelTable({ factory, labelledBy, onTierChange }: Props) {
           )
         })}
       </tbody>
-    </table>
+    </DataTable>
   )
 }

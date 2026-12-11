@@ -1,31 +1,48 @@
+/* Settings: the tab strip, the providers split view and the few layouts the kit does not draw. Tokens only (ADR-0019). */
 .settings__tabs {
   margin-top: var(--space-3);
 }
+
+/* The root of every section (SettingsSection): forms keep a readable line length. */
+.settings-section--narrow {
+  max-width: 40rem;
+}
+
+/* Settings breathes more than the rest of the app: roomier cards, stacks and rows. */
+.settings-page .stack {
+  gap: var(--space-5);
+}
+.settings-page .card {
+  gap: var(--space-4);
+  padding: var(--space-6);
+}
+.settings-page .card--flush {
+  padding: 0;
+}
+.settings-page .form-row {
+  gap: var(--space-5);
+}
+.settings-page .toolbar {
+  margin-bottom: 0;
+}
+
+/* ---------- Providers: the list on the left, the editor on the right ---------- */
 .providers {
   display: grid;
   grid-template-columns: minmax(15rem, 20rem) minmax(0, 1fr);
-  gap: var(--space-5);
+  gap: var(--space-6);
   align-items: start;
 }
-.providers__list {
-  padding: var(--space-3);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+.settings-page .providers__list {
+  padding: var(--space-4);
 }
 .providers__list ul {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-1_5);
   margin: 0;
   padding: 0;
   list-style: none;
-}
-.providers__list-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--space-2);
 }
 .providers__groups {
   display: flex;
@@ -38,116 +55,32 @@
   gap: var(--space-1_5);
   animation: providers-group-in var(--dur-base) var(--ease) both;
 }
-.providers__group-title {
-  margin: 0;
-  padding: 0 var(--space-2_5);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-strong);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-muted);
+.providers__group > .section-heading {
+  padding: 0 var(--space-2);
 }
 @keyframes providers-group-in {
   from {
     opacity: 0;
   }
 }
-.provider-row__dot {
-  flex: none;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: var(--border-strong);
-  transition: background var(--dur-slow) var(--ease);
-}
-.provider-row__dot.is-ready {
-  background: var(--success);
-}
-.provider-row__dot.is-warn {
-  background: var(--warning);
-}
-.provider-row {
-  display: flex;
+.provider-row__lead {
+  display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding-right: var(--space-2);
-  border: 1px solid transparent;
-  border-radius: var(--radius);
-}
-.provider-row:hover {
-  background: var(--bg-hover);
-}
-.provider-row.is-active {
-  background: var(--bg-active);
-  border-color: var(--border-strong);
-}
-.provider-row__select {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--space-2_5);
-  min-width: 0;
-  padding: var(--space-2) var(--space-1) var(--space-2) var(--space-2_5);
-  text-align: left;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius);
-}
-.provider-row__text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.provider-row__name {
-  font-weight: var(--weight-medium);
-}
-.provider-row__status {
-  font-size: var(--text-xs);
-  color: var(--text-faint);
-}
-.provider-row__status.is-ready {
-  color: var(--success);
 }
 .providers__editor {
   min-width: 0;
 }
-.provider-editor {
-  display: flex;
-  flex-direction: column;
+.settings-page .provider-editor {
   gap: var(--space-6);
-  padding: var(--space-6);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
 }
 .provider-editor__head {
   display: flex;
   align-items: center;
   gap: var(--space-3);
 }
-.provider-editor__title {
-  font-size: var(--text-lg);
-  font-weight: var(--weight-strong);
-}
 .provider-editor__actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
   padding-top: var(--space-1);
-}
-.provider-advanced {
-  border-top: 1px solid var(--border);
-  padding-top: var(--space-3);
-}
-.provider-advanced > summary {
-  cursor: pointer;
-  font-weight: var(--weight-strong);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-  padding: var(--space-1) 0;
-}
-.provider-advanced[open] > summary {
-  margin-bottom: var(--space-3);
 }
 .provider-section {
   display: flex;
@@ -155,9 +88,6 @@
   gap: var(--space-2);
   padding-top: var(--space-5);
   border-top: 1px solid var(--border);
-}
-.provider-section__title {
-  font-size: var(--text-md);
 }
 .provider-section__note {
   display: flex;
@@ -172,39 +102,20 @@
   flex: 1;
   max-width: 20rem;
 }
-.provider-section__sample {
-  margin: var(--space-1_5) 0 0;
-  padding: var(--space-2) var(--space-2_5);
-  max-height: 8rem;
-  overflow: auto;
-  font-size: var(--text-xs);
-  white-space: pre-wrap;
-  background: var(--bg-sunken);
-  border-radius: var(--radius-sm);
+.provider-section__grow {
+  flex: 1;
+  min-width: 0;
 }
-.settings-general {
-  max-width: 40rem;
+.provider-tab {
+  gap: var(--space-6);
+}
+.provider-tab > .provider-section:first-child {
+  padding-top: 0;
+  border-top: 0;
 }
 .range {
   flex: 1;
   accent-color: var(--accent);
-}
-.about {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-4);
-}
-.about > div {
-  display: grid;
-  grid-template-columns: 9rem minmax(0, 1fr);
-  align-items: center;
-}
-.about dt {
-  color: var(--text-muted);
-}
-.about dd {
-  margin: 0;
 }
 .about__path {
   display: flex;
@@ -215,58 +126,54 @@
   min-width: 0;
 }
 
+/* Pricing: the kit's table, with fixed columns so the inputs keep their width. */
+.pricing-table {
+  table-layout: fixed;
+}
+.pricing-table th:nth-child(2),
+.pricing-table th:nth-child(3) {
+  width: 6rem;
+}
+.pricing-table th:last-child {
+  width: 2.5rem;
+}
+.pricing-table td {
+  vertical-align: top;
+}
+.pricing-table .input {
+  width: 100%;
+  min-width: 0;
+}
+.pricing-table .field__error {
+  margin-top: var(--space-0_5);
+}
+.pricing-table__all {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+/* ---------- Providers overview: today's use and the limits for all providers ---------- */
+.overview__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+.overview__today {
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-sunken);
+  border-radius: var(--radius);
+}
 @media (max-width: 62rem) {
   .providers {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-
-/* ---------- Pricing table ---------- */
-.pricing {
-  width: 100%;
-  table-layout: fixed;
-  border-collapse: collapse;
-}
-.pricing th:nth-child(2),
-.pricing th:nth-child(3) {
-  width: 4.75rem;
-}
-.pricing th:last-child {
-  width: 1.75rem;
-}
-.pricing .input {
-  width: 100%;
-  min-width: 0;
-}
-.pricing th {
-  padding: 0 var(--space-2) var(--space-1) 0;
-  text-align: left;
-  font-size: var(--text-2xs);
-  font-weight: var(--weight-strong);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  color: var(--text-faint);
-}
-.pricing td {
-  padding: var(--space-1) var(--space-2) var(--space-1) 0;
-  vertical-align: top;
-}
-.pricing td:last-child {
-  padding-right: 0;
-}
-.pricing .field__error {
-  margin-top: var(--space-0_5);
+  .overview__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* ---------- Setup checklist ---------- */
-.setup__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-bottom: var(--space-3);
-}
 .setup__list {
   display: flex;
   flex-direction: column;
@@ -274,72 +181,72 @@
   padding: 0;
   list-style: none;
 }
-.check {
-  display: flex;
-  gap: var(--space-3);
-  padding: var(--space-3) 0;
+.check-row {
+  align-items: flex-start;
+  padding: var(--space-1) 0;
   border-top: 1px solid var(--border);
+  border-radius: 0;
 }
-.check:first-child {
+.check-row:first-child {
   border-top: 0;
 }
-.check__icon {
-  flex: none;
+.check-row:hover {
+  background: transparent;
+}
+.check-row .list-row__main {
+  align-items: flex-start;
+  gap: var(--space-3);
+  cursor: default;
+}
+.check-row .list-row__title {
+  overflow: visible;
+  white-space: normal;
+}
+.check-row .list-row__trailing {
+  align-self: center;
+}
+.check-icon {
+  display: inline-flex;
   margin-top: var(--space-0_5);
 }
-.check--ok .check__icon {
+.check-icon--ok {
   color: var(--success);
 }
-.check--warn .check__icon {
+.check-icon--warn {
   color: var(--warning);
 }
-.check--fail .check__icon {
+.check-icon--fail {
   color: var(--error);
 }
-.check__body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-1);
-  min-width: 0;
-}
-.check__title {
-  display: flex;
+.check-row__title {
+  display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
-.check__detail {
-  margin: 0;
-  color: var(--text-muted);
+.check-row__body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
 }
-.check__fix {
+.fix-note {
   display: flex;
   align-items: flex-start;
   gap: var(--space-1_5);
   margin: 0;
 }
-.check__fix > svg {
+.fix-note > svg {
   flex: none;
   margin-top: var(--space-1);
   color: var(--accent);
 }
+.updates__actions {
+  flex-wrap: wrap;
+  margin: var(--space-3) 0;
+}
 
-/* Integrations */
-.integration__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-}
-.integration__head .design__heading {
-  margin: 0;
-}
-.integration__body {
-  margin-top: var(--space-4);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--border);
-}
+/* ---------- Integrations ---------- */
 .token-row {
   display: flex;
   flex-wrap: wrap;
@@ -363,92 +270,6 @@
 .connection__detail {
   margin: 0;
 }
-.integration__help {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-.integration__help summary {
-  cursor: pointer;
-  color: var(--text);
-  font-weight: var(--weight-strong);
-}
-.integration__help p {
-  margin: var(--space-2) 0 0;
-}
-.integration .segmented {
-  align-self: flex-start;
-}
-
-/* ---------- Providers overview: today's use and the limits for all providers ---------- */
-.overview__grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-  gap: var(--space-6);
-  align-items: start;
-}
-.overview__label {
-  margin: 0 0 var(--space-2);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-strong);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-}
-.overview__today {
-  padding: var(--space-3) var(--space-4);
-  background: var(--bg-sunken);
-  border-radius: var(--radius);
-}
-@media (max-width: 62rem) {
-  .overview__grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.updates__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: var(--space-3) 0;
-}
-.provider-tab {
-  gap: var(--space-6);
-}
-.provider-tab > .provider-section:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-.provider-section__grow {
-  flex: 1;
-  min-width: 0;
-}
-.pricing__model-all {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-
-/* Settings breathes more than the rest of the app: roomier cards, stacks and rows. */
-.settings-page .stack {
-  gap: var(--space-5);
-}
-.settings-page .card {
-  gap: var(--space-4);
-  padding: var(--space-6);
-}
-.settings-page .form-row {
-  gap: var(--space-5);
-}
-.settings-page .providers {
-  gap: var(--space-6);
-}
-.settings-page .providers__list {
-  padding: var(--space-4);
-}
-.settings-page .providers__list ul {
-  gap: var(--space-1_5);
-}
-
-/* ---------- Integrations: card gallery ---------- */
 .integrations__privacy {
   display: flex;
   align-items: center;
@@ -456,13 +277,6 @@
   margin: 0;
   font-size: var(--text-sm);
   color: var(--text-muted);
-}
-.integrations__toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
 }
 .integrations__search {
   flex: 1;
@@ -477,17 +291,8 @@
   padding: 0;
   list-style: none;
 }
-.integration-card {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  transition: border-color var(--dur) var(--ease);
-}
-.integration-card:hover:not(.is-planned) {
-  border-color: var(--border-strong);
+.settings-page .integration-card {
+  gap: 0;
 }
 .integration-card.is-planned {
   opacity: 0.7;
@@ -540,22 +345,6 @@
   background: var(--bg-sunken);
   border-top: 1px solid var(--border);
 }
-.permissions {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-sm);
-}
-.permissions th,
-.permissions td {
-  padding: var(--space-2) var(--space-3) var(--space-2) 0;
-  text-align: left;
-  border-bottom: 1px solid var(--border);
-}
-.permissions thead th {
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-  color: var(--text-faint);
-}
 .integration-steps {
   display: flex;
   flex-direction: column;
@@ -564,21 +353,122 @@
   padding-left: var(--space-5);
   font-size: var(--text-sm);
 }
-
 /* Integrations are grouped by what they are for. */
 .integration-section + .integration-section {
   margin-top: var(--space-5);
 }
-.integration-section__head {
+.integration-section > .section-heading {
+  margin-bottom: var(--space-2);
+}
+
+/* ---------- Skills ---------- */
+.skills-list {
   display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.skills-list--bounded {
+  max-height: min(24rem, 50vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.skills-row__meta {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.skills-problems {
+  margin: 0;
+  padding-left: var(--space-5);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+.skills-pack {
+  position: relative;
+}
+.skills-pack .disclosure__label {
+  padding-right: calc(var(--space-10) * 3);
+}
+.skills-pack__action {
+  position: absolute;
+  top: var(--space-1);
+  right: 0;
+}
+.skills-pack__label {
+  display: inline-flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: var(--space-1) var(--space-3);
-  margin-bottom: var(--space-2);
-  font-size: var(--text-xs);
+  gap: var(--space-2);
 }
-.integration-section__title {
-  font-size: var(--text-sm);
-  font-weight: var(--weight-strong);
-  color: var(--text-muted);
+.skills-pack__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.skills-import__form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+.skills-import__form .input {
+  flex: 1 1 20rem;
+}
+.settings-page .skills-import__preview {
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+.skills-import__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.skills-import__bar > .meta-row {
+  flex: 1 1 auto;
+}
+.skills-import__progress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.skills-import__progress .meter-bar {
+  width: 6rem;
+}
+
+/* ---------- Models: levels and presets ---------- */
+.model-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.model-rows > li > .callout {
+  margin: 0 var(--space-2) var(--space-2);
+}
+.model-rows .list-row {
+  flex-wrap: wrap;
+}
+.model-rows .list-row__trailing {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.model-rows__name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: var(--weight-medium);
+}
+.model-rows__meta {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-xs);
 }

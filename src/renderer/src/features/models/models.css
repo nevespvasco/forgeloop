@@ -1,24 +1,15 @@
-/* Model strategy: kind mapping rows and the per-step "what it will use" table. Tokens only (ADR-0019). */
-.kind-models {
+/* Model strategy: one-row-per-level editors and the per-step "what it will use" table. Tokens only (ADR-0019). */
+.model-rows-editor {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
 }
-.kind-models__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+.model-rows-editor > .toolbar {
+  margin-bottom: 0;
 }
-.kind-models__rows {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.kind-models__row {
+
+/* ModelRow: a name on the left, the control that sets it on the right. */
+.model-row {
   display: grid;
   grid-template-columns: minmax(8rem, 11rem) minmax(0, 1fr);
   gap: var(--space-3);
@@ -26,60 +17,32 @@
   padding: var(--space-2) 0;
   border-top: 1px solid var(--border);
 }
-.kind-models__row:first-child {
+.model-row:first-child {
   border-top: none;
 }
-.kind-models__kind {
+.model-row__kind {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
 }
-.kind-models__name {
+.model-row__name {
   font-size: var(--text-sm);
   font-weight: var(--weight-medium);
   color: var(--text);
 }
-.kind-models__tier {
+.model-row__note {
   font-size: var(--text-xs);
 }
 
-.model-strategy {
+.model-strategy__advanced {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-}
-.model-strategy__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-.model-strategy__head .design__heading {
-  margin: 0;
+  padding-top: var(--space-2);
 }
 
-.step-models {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-sm);
-}
-.step-models th,
-.step-models td {
-  padding: var(--space-2) var(--space-3) var(--space-2) 0;
-  text-align: left;
-  vertical-align: top;
-  border-top: 1px solid var(--border);
-}
-.step-models thead th {
-  border-top: none;
-  font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
-  color: var(--text-faint);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-}
+/* The per-step table: the kit's table, with the columns this one needs. */
 .step-models__step {
   display: flex;
   flex-direction: column;
@@ -113,19 +76,6 @@
   font-size: var(--text-xs);
 }
 
-.models-order {
-  margin: 0 0 var(--space-3);
-  padding-left: var(--space-5);
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-.models-order li + li {
-  margin-top: var(--space-1);
-}
-.model-strategy .factory-settings__title {
-  margin: var(--space-2) 0 0;
-}
-
 /* Tier column and loop escalation (ADR-0037). */
 .step-models__tier {
   display: flex;
@@ -144,34 +94,21 @@
   margin-top: var(--space-1);
   color: var(--text-muted);
 }
-.model-strategy__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-.tier-suggestion__why {
-  font-size: var(--text-sm);
-}
-
-.model-strategy__advanced {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding-top: var(--space-2);
-}
 
 /* Settings → Models: a factory row in "Use in factories". */
 .preset-assign__item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control);
+  display: block;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius);
-  color: var(--text);
-  cursor: pointer;
 }
 .preset-assign__item:hover {
   background: var(--bg-hover);
+}
+.model-checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
