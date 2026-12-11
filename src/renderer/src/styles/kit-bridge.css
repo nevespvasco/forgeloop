@@ -142,7 +142,7 @@
 }
 
 /*
- * What kit components expect of a <button>. Tailwind's reset would supply it; the app does not load that reset (it
+ * What kit components expect of a <button> and of a text field. Tailwind's reset would supply it; the app does not load that reset (it
  * restyles every svg and list), so the three properties a button's own classes never set are set here. In the base
  * layer, so any class of the app overrides them.
  */
@@ -151,5 +151,9 @@
     background-color: transparent;
     border: 0 solid;
     padding: 0;
+  }
+  /* A text field the kit draws without a border class (the command menu's search) must not get the browser's. */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']) {
+    border: 0 solid;
   }
 }
