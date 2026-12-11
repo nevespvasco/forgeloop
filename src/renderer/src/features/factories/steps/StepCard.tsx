@@ -2,6 +2,7 @@ import { useContext, useMemo, type KeyboardEvent, type ReactNode } from 'react'
 import type { Step, StepKind } from '@shared/domain'
 import { appRunOf, describeAppRun } from '@shared/domain-helpers'
 import { Badge } from '@/components/Badge'
+import { Card } from '@/components/Card'
 import { Collapse } from '@/components/Collapse'
 import { KindGlyph } from '@/components/KindGlyph'
 import { KIND_ICON } from '@/lib/kindIcons'
@@ -105,7 +106,7 @@ export function StepCard({ step, index, count, rootSteps, projectPath, expanded,
   else body = <ModelStepBody {...bodyProps} />
 
   return (
-    <article className={`step-card${step.disabled ? ' step-card--disabled' : ''}${expanded ? ' step-card--open' : ''}`} data-step-id={step.id} data-kind={step.kind} data-tone={KIND_TONE[step.kind]} onKeyDown={onKeyDown} aria-label={`Step ${index + 1}: ${step.title}`}>
+    <Card as="article" className={`step-card${step.disabled ? ' step-card--disabled' : ''}${expanded ? ' step-card--open' : ''}`} data-step-id={step.id} data-kind={step.kind} data-tone={KIND_TONE[step.kind]} onKeyDown={onKeyDown} aria-label={`Step ${index + 1}: ${step.title}`}>
       <div className="step-card__header">
         <button type="button" className="step-card__toggle" aria-expanded={expanded} aria-controls={bodyId} aria-label={expanded ? `Collapse step ${index + 1}` : `Expand step ${index + 1}`} onClick={onToggle}>
           <span className="step-card__index" aria-hidden="true">{index + 1}</span>
@@ -151,6 +152,6 @@ export function StepCard({ step, index, count, rootSteps, projectPath, expanded,
           {body}
         </div>
       </Collapse>
-    </article>
+    </Card>
   )
 }
