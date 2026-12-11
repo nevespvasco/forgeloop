@@ -89,3 +89,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0079](0079-order-of-actions.md) | The order of actions: one rule for button rows, title bars and menus | Accepted |
 | [0080](0080-memory-is-for-what-the-project-docs-do-not-say.md) | Memory is for what the project's docs do not say: no run reports, entries grouped by who reads them | Accepted |
 | [0081](0081-unsigned-macos-builds-replace-their-own-bundle.md) | An unsigned macOS build replaces its own bundle to update | Accepted |
+| [0084](0084-renderer-ui-kit.md) | The renderer is built on a shared component kit, in the app's own colours, dark only | Accepted |

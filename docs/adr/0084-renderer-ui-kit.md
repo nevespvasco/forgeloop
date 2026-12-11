@@ -1,0 +1,83 @@
+# ADR-0084: The renderer is built on a shared component kit, in the app's own colours, dark only
+
+* Status: Accepted
+* Date: 2026-12-11
+
+## Context
+
+The renderer draws every control itself: about 25 hand-written components in `src/renderer/src/components/` and
+roughly ten thousand lines of BEM CSS. ADR-0019 fixed what they look like (tokens, one signal colour, a type
+scale) and ADR-0019's motion addendum ruled out an animation library. That has worked, but the same controls
+(buttons, menus, tooltips, tables, dialogs) are now also needed in other projects, and keeping several
+hand-written copies in step is more work than the controls are worth.
+
+The author maintains a component kit, `@nevespvasco/dark-ui-kit`: React components on Radix primitives and
+Tailwind utilities, with a fixed set of shapes, sizes and spacings. It is published privately; only its compiled
+output is distributed. Using it here means the renderer shares one set of components with those projects.
+
+Three things in the renderer pull against that and need a decision: the kit is dark only, its sizes were written
+in pixels, and two lines of ADR-0019 (no animation library, a light theme) no longer fit.
+
+## Decision
+
+* **Components come from the kit where it has an equivalent.** Each shared component in
+  `src/renderer/src/components/` keeps its name and props and renders the kit's component inside, so screens do
+  not change. Where the kit lacks something the renderer needs, the property is added to the kit, not worked
+  around here. Components with behaviour the kit does not have (the command palette's ranking, the file and
+  project trees, the history table's row selection, the run panels) keep their logic and take the kit's shapes
+  and parts.
+* **The look keeps the app's colours.** Surfaces, text, accent and status colours stay those of `tokens.css`
+  (warm graphite, one signal orange). A bridge stylesheet, `styles/kit-bridge.css`, points the kit's colour
+  names at these variables, so the kit renders in the app's colours and the accent keeps the meaning given to it
+  in ADR-0019. Shapes follow the kit: radii, control heights, shadows and the type scale are the kit's values,
+  kept in `tokens.css` so feature CSS still reads tokens only.
+* **Dark only.** The light theme is removed: the `light` colour block, the system option, the animated switch
+  and the setting. A stored `light` or `system` value is read as `dark`. The kit has no light palette and
+  carrying a second palette through every shared component costs more than the option is used for.
+* **Utility classes only inside kit markup.** Tailwind v4 is added without its global reset, and only the
+  utilities of the kit components in use are generated (`@nevespvasco/dark-ui-kit/source/<item>.css`). The
+  renderer's own CSS stays plain CSS and BEM. The app's base stylesheet moves into a lower cascade layer so it
+  never overrides the kit's classes; feature CSS is unlayered and still wins on elements that carry both.
+* **Sizes follow the interface scale.** The kit's pixel sizes are expressed in `rem` in the kit itself, so
+  `--ui-scale` (ADR-0019) scales kit components together with the rest of the renderer.
+* **Fonts stay as they are.** The kit's font files are not imported; the system stack with Inter preferred when
+  installed is kept (ADR-0019, bundled fonts).
+* **Animation: `motion` is allowed.** This replaces the line "No animation library" in ADR-0019's motion
+  addendum. The library uses no `eval`, so the CSP is unchanged. Everything else in that addendum stands:
+  durations and curves come from the `--dur-*` and `--ease*` tokens, exits are shorter than enters, reduced
+  motion is a mode, and model output is never animated.
+* **Icons come from `lucide-react`.** `components/Icon.tsx` keeps its `name` API and maps each name to a lucide
+  icon, so the kit's components and the app's own draw from one set.
+* **Delivery is private.** The kit is a scoped package on GitHub Packages, installed as a dev dependency like
+  every other renderer dependency (they are bundled at build time). CI reads it with the workflow token.
+
+## Consequences
+
+* Superseded in ADR-0019: the line "No animation library", the light theme ("warm paper"), and "both themes" in
+  the contrast rule (the 4.5:1 rule now applies to the one theme). The token rule, the one-accent rule and the
+  selection, tab and "say a thing once" rules stand.
+* Every screen changes shape (radii, control heights, type scale) in one step when `tokens.css` takes the kit's
+  values, then component by component as the shared components move to the kit.
+* The renderer bundle grows by the Radix primitives and `motion`; the size before and after is recorded in the
+  pull request that introduces them.
+* Forgeloop cannot be installed by someone without read access to the kit's package.
+  The kit's code is not under this repository's licence; `THIRD_PARTY.md` says so.
+* `tests/renderer-kit-bridge.test.ts` keeps the bridge honest: every variable it reads exists in `tokens.css`
+  and it holds no colour literals.
+* Anything added to the kit for this app is covered by the kit's own stories and its style-signature check; the
+  renderer relies on the kit's component behaviour (focus, keyboard, ARIA) and keeps its own tests for its own
+  logic.
+
+## Alternatives considered
+
+* **Keep the hand-written components.** No migration, but every improvement to a shared control is made twice or
+  not at all.
+* **Take the kit's colours as well.** One palette to maintain, but it replaces the accent rule of ADR-0019 and the
+  warm graphite the screens were tuned to.
+* **Keep both themes.** Needs a light palette in the kit and an audit of every kit component's fixed colours;
+  deferred until there is a need beyond the setting itself.
+* **Scale the interface with the window zoom factor instead of `rem`.** Moves the scale into the main process,
+  costs a setting round trip and takes the browser's own zoom shortcuts out of the picture; `rem` in the kit needs
+  no change in the app.
+* **Vendor the kit's source into this repository.** Public and self-contained, but publishes code that is
+  not under this licence.
