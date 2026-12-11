@@ -20,7 +20,9 @@ these can show real data.
 - **Work inbox:** each group is a `DataTable` with the item's state and labels in its title cell; the title still opens it.
 - **Work board:** the runs are an `AgentInbox` by state; "Open run" opens the run, where the decision is made.
 - **History:** the audit trail and the list of runs are `DataTable`s (the list picks runs with the table's own checkboxes).
-- **Settings:** the setup checklist is a `SetupGuide`, grouped by what the checks look at.
+- **Settings:** the setup checklist is a `SetupGuide`, grouped by what the checks look at; every card heading is the kit's
+  `CardHeader`; the integration cards, the skill lists and the list of levels are the kit's card parts and data tables; the
+  context patterns are a `TagInput`.
 - **Needs you:** the list is a `DecisionInbox` ("Answer here" opens the same panel under it, "Open run" goes to the run).
 - **Approvals:** before a step runs, its command, device, copies or prompt are an `ApprovalCard`; a CLI provider's request to run a command or use a tool is a `PermissionRequest` (allow once, or for the rest
   of the run when the provider lets it); a model's questions are a `DecisionCardView`, one at a time, with the suggested
