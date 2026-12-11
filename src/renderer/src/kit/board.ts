@@ -50,3 +50,40 @@ export function toInboxItem(run: RunSummary, project: string | undefined, now: n
     ...(status === 'waiting' ? { approval: { approveLabel: 'Open run', rejectLabel: 'Not now' } } : {})
   }
 }
+
+export const BOARD_STATUS_TEXT: Record<KitInboxStatus, string> = {
+  waiting: 'Waiting for you',
+  running: 'Running',
+  done: 'Done',
+  failed: 'Failed or stopped'
+}
+
+/** The board's filter tabs: every run, then each column with its count. */
+export function boardTabs(counts: Record<string, number>): { id: string; label: string; count: number }[] {
+  const all = INBOX_COLUMNS.reduce((n, c) => n + (counts[c.id] ?? 0), 0)
+  return [{ id: 'all', label: 'All', count: all }, ...INBOX_COLUMNS.map((c) => ({ id: c.id, label: c.label, count: counts[c.id] ?? 0 }))]
+}
+
+/** Which column a run is in. */
+export function columnOfRun(run: RunSummary): string {
+  const status = statusOfRun(run.status)
+  return INBOX_COLUMNS.find((c) => c.statuses.includes(status))?.id ?? 'done'
+}
+
+/**
+ * A run as the kit's board takes it. It carries no `approval`: whatever a run waits for (a command to edit, a pull request
+ * plan, a question, a typed reason) is answered in the run itself, so the detail panel only offers *Open run*. The models and
+ * steps stand where the board has its "sources" and "tool calls" counts.
+ */
+export function toBoardTask(run: RunSummary, project: string | undefined, now: number) {
+  const { approval: _approval, ...item } = toInboxItem(run, project, now)
+  const status = item.status
+  return {
+    ...item,
+    status,
+    agent: run.models.join(', ') || 'No model yet',
+    statusText: BOARD_STATUS_TEXT[status],
+    searches: run.models.length,
+    toolCalls: run.stepCount
+  }
+}

@@ -206,7 +206,7 @@
 }
 .hit.is-selected {
   background: var(--bg-active);
-  box-shadow: inset 2px 0 0 var(--accent);
+  border-color: var(--border-strong);
 }
 .hit__link {
   display: flex;
@@ -339,4 +339,31 @@
   .history__meta {
     display: none;
   }
+}
+
+/* The whole row is the link: the name's hit area is stretched over the row (a row that only answers on its name is easy to miss). */
+.history__table tbody tr {
+  position: relative;
+  cursor: pointer;
+}
+.history__table tbody tr:hover {
+  background: var(--bg-hover);
+}
+.history__factory::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.history__table tbody tr input,
+.history__table tbody tr button {
+  position: relative;
+  z-index: 1;
+}
+
+/* The status column holds only an icon: no ellipsis after it, and room for the cell's own padding. */
+.history__table td:first-child,
+.history__table th:first-child {
+  overflow: visible;
+  text-overflow: clip;
+  padding-inline: 0.75rem 0.25rem;
 }

@@ -6,7 +6,7 @@ import { Segmented } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { confirm } from '@/state/confirm'
 import { PatternList } from './PatternList'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 const LEVELS: readonly { value: CommandAccessLevel; label: string }[] = [
   { value: 'edits', label: 'Edits only' },

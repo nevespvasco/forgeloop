@@ -31,7 +31,7 @@ kit items so the app has no hand-drawn UI left where a kit item can do the job.
 
 ## Consequences
 
-- The kit is now a larger dependency of this app: a `file:` tarball (0.5.4) built from the kit's `forgeloop-components`
+- The kit is now a larger dependency of this app: a `file:` tarball (0.5.4, 0.6.0 since [ADR-0091](0091-kit-screen-bodies.md)) built from the kit's `forgeloop-components`
   branch. Publishing it to a registry is still undecided; until then a fresh clone cannot install.
 - The stage cards in the run view keep their accessible names (`Title, Kind: Status. Uses model. Show in the step list.`);
   the end-to-end test finds them by the strip's label.

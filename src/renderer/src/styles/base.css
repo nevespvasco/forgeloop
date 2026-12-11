@@ -4,6 +4,15 @@
   box-sizing: border-box;
 }
 
+/* Lists carry no markers, margins or padding of their own: the kit's markup (breadcrumbs, menus, steps) expects a reset
+   and Tailwind's is not used (ADR-0086). Kit utilities and feature CSS sit above this layer and still win. */
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 html {
   font-size: calc(16px * var(--ui-scale));
   -webkit-text-size-adjust: 100%;

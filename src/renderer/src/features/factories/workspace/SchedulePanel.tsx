@@ -12,7 +12,8 @@ import { describeSchedule, MAX_INTERVAL_MINUTES, MIN_INTERVAL_MINUTES, validateS
 import { countCommandSteps, countDeviceSteps } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import type { FactoryDraft } from '../useFactoryDraft'
-import { CardHeader, TimePicker, Callout } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, TimePicker } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 import { Card } from '@/components/Card'
 
 interface Form {

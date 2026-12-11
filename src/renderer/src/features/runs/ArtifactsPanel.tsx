@@ -17,7 +17,8 @@ import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 import { DiffView } from './DiffView'
 import { TextArea } from '@/components/Fields'
-import { Collapse, Callout } from '@nevespvasco/dark-ui-kit'
+import { Collapse } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 interface Group {
   step: StepRun

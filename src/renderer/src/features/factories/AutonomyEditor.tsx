@@ -6,7 +6,7 @@ import { Icon } from '@/components/Icon'
 import { LimitInput } from '@/components/LimitInput'
 import { confirm } from '@/state/confirm'
 import { PatternList } from './PatternList'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 const PRESETS: readonly { value: AutonomyPresetId; label: string }[] = [
   { value: 'supervised', label: 'Supervised' },

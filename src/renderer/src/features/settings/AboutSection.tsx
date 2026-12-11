@@ -1,4 +1,5 @@
-import { CardHeader, Callout } from '@nevespvasco/dark-ui-kit'
+import { CardHeader } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { Icon } from '@/components/Icon'

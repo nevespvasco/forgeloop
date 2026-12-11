@@ -12,12 +12,28 @@ import { navigate } from '@/lib/router'
 import { prefKey, readPref } from '@/lib/storageKeys'
 import { useCatalog } from '@/state/catalog'
 import { openRun, useLiveSummaries, useRuns } from '@/state/runs'
-import { AgentInbox } from '@nevespvasco/dark-ui-kit'
-import { INBOX_COLUMNS, toInboxItem } from '@/kit/board'
-import { formatDuration } from '@/lib/format'
+import { AgentInboxBoard, type AgentInboxBoardProps } from '@nevespvasco/dark-ui-kit'
+import { boardTabs, columnOfRun, INBOX_COLUMNS, toBoardTask } from '@/kit/board'
 import { useNow } from '@/lib/clock'
 
 const PROJECT_PREF = 'board.project'
+const VIEW_PREF = 'board.view'
+
+function readViewPref(): 'board' | 'list' {
+  try {
+    return readPref(window.localStorage, VIEW_PREF) === 'list' ? 'list' : 'board'
+  } catch {
+    return 'board'
+  }
+}
+
+function writeViewPref(view: 'board' | 'list'): void {
+  try {
+    window.localStorage.setItem(prefKey(VIEW_PREF), view)
+  } catch {
+    /* the choice is a convenience */
+  }
+}
 
 function readProjectPref(): string {
   try {
@@ -79,11 +95,23 @@ export function BoardTab() {
 
   // The kit's inbox edits its own copy of the list when a run is approved or rejected: the list is the app's, so nothing here does.
   const now = useNow()
-  const items = useMemo(() => columns.flatMap((c) => c.runs).map((run) => toInboxItem(run, projectOf?.(run), now)), [columns, projectOf, now])
+  const items = useMemo(() => columns.flatMap((c) => c.runs).map((run) => toBoardTask(run, projectOf?.(run), now)), [columns, projectOf, now])
   const runs = useMemo(() => new Map(columns.flatMap((c) => c.runs).map((r) => [r.id, r])), [columns])
-  const open = (item: { id: string }): void => {
-    const run = runs.get(item.id)
+  const open = (id: string): void => {
+    const run = runs.get(id)
     if (run) openRun(run.factoryId, run.id)
+  }
+  const tabs = useMemo(() => {
+    const counts: Record<string, number> = {}
+    for (const c of columns) for (const r of c.runs) counts[columnOfRun(r)] = (counts[columnOfRun(r)] ?? 0) + 1
+    return boardTabs(counts)
+  }, [columns])
+  const [selected, setSelected] = useState('')
+  const [filter, setFilter] = useState('all')
+  const [view, setView] = useState<NonNullable<AgentInboxBoardProps['view']>>(readViewPref)
+  const changeView = (next: typeof view): void => {
+    setView(next)
+    writeViewPref(next)
   }
   const more = columns.filter((c) => c.total > c.runs.length)
 
@@ -125,19 +153,28 @@ export function BoardTab() {
     <>
       {toolbar}
       <div className="board" aria-busy={loading}>
-        <AgentInbox
+        <AgentInboxBoard
           className="board__inbox"
-          section="Work"
-          title="Runs"
-          items={items}
-          onItemsChange={() => undefined}
+          tasks={items}
           columns={INBOX_COLUMNS}
-          defaultView="board"
-          onApprove={open}
-          onReject={() => undefined}
-          onOpen={open}
-          formatDuration={(seconds) => formatDuration(seconds * 1000)}
-          labels={{ waitingForYou: 'Waiting for you', open: 'Open run' }}
+          tabs={tabs}
+          selectedId={items[0]?.id ?? ''}
+          selected={items.some((t) => t.id === selected) ? selected : items[0]?.id}
+          onSelectTask={(id) => setSelected(id)}
+          filter={filter}
+          onFilterChange={setFilter}
+          view={view}
+          onViewChange={changeView}
+          onOpen={(id) => open(id)}
+          labels={{
+            open: 'Open run',
+            agent: 'Models',
+            sources: 'Models used',
+            read: (n) => `${n}`,
+            tools: 'Steps',
+            calls: (n) => `${n}`,
+            empty: 'No runs in this view.'
+          }}
         />
         {more.map((c) => (
           <p key={c.id} className="board__more faint">{c.title}: showing the latest {c.runs.length} of {c.total}. <button type="button" className="link-button" onClick={() => navigate({ page: 'history' })}>See all in History</button></p>

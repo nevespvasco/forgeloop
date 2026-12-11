@@ -98,3 +98,5 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0088](0088-pages-composed-from-kit-primitives.md) | The factory, work and list pages are composed from the kit's primitives | Accepted |
 | [0089](0089-kit-charts-and-agent-items.md) | Charts, run pieces and indicators are the kit's items, fed with the app's real data | Accepted |
 | [0090](0090-new-kit-items-and-compact-density.md) | Pieces the kit lacked become new kit items; the app runs one density step tighter | Accepted |
+| [0091](0091-kit-screen-bodies.md) | The kit's screens come as frameless bodies; the board uses one, the others stay as they are | Accepted |
+| [0092](0092-one-overflow-menu-and-neutral-notices.md) | One overflow menu per title bar; selection and notices without colour | Accepted |

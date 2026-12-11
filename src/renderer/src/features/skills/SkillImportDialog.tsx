@@ -6,7 +6,7 @@ import { Modal } from '@/components/Modal'
 import { formatBytes } from '@/lib/format'
 import { SkillFindings } from './SkillFindings'
 import './skills.css'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 interface Props {
   /** What `skills.previewImport` returned; the dialog is open while it is set. */

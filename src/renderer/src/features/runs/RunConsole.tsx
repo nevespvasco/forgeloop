@@ -34,7 +34,8 @@ import { WaterfallPanel } from './WaterfallPanel'
 import { FollowUpsPanel } from './FollowUpsPanel'
 import { RunSteps } from './RunSteps'
 import './runs.css'
-import { Collapse, Callout, Disclosure } from '@nevespvasco/dark-ui-kit'
+import { Collapse, Disclosure } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 interface Props {
   runId: string

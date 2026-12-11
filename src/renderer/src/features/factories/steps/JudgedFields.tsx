@@ -3,7 +3,7 @@ import { Field, NumberField, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { fromPercent, toPercent } from '@/lib/condition'
 import { useTypesafeStatus } from '@/state/integrations'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 /** A question TypeSafe answers yes or no, with the two limits that turn its probability into yes, no or "ask me" (ADR-0066). */
 export interface JudgedValue {

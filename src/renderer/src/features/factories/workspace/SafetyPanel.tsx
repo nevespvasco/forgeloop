@@ -1,12 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { Factory } from '@shared/domain'
 import { isClaudeCli, isProviderAdded, newCommandAccess, type CommandAccessLevel } from '@shared/domain-helpers'
 import { api } from '@/api'
-import { Button } from '@/components/Button'
 import { Field, Select, Switch } from '@/components/Fields'
 import { useCatalog } from '@/state/catalog'
 import { CommandAccessEditor } from '../CommandAccessEditor'
-import { Icon } from '@/components/Icon'
+import { Icon, type IconName } from '@/components/Icon'
 import { cleanBudget } from '@/lib/budget'
 import { globalCeilings } from '@shared/spend'
 import { LimitInput } from '@/components/LimitInput'
@@ -20,36 +19,35 @@ import { PauseAutonomy } from '../PauseAutonomy'
 import { supervisedPolicy } from '@shared/autonomy-helpers'
 import type { FactoryDraft } from '../useFactoryDraft'
 import { Card } from '@/components/Card'
-import { Callout, InfoTip } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, InfoTip } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 const LEVEL_NAMES: Record<CommandAccessLevel, string> = { edits: 'Edits only', allowed: 'Allowed commands', all: 'Everything' }
 
-/** Run limits and command trust for one factory. */
-export function SafetyPanel({ draft }: { draft: FactoryDraft }) {
-  // The body calls hooks; returning before them while the draft loads would change their order between renders.
-  return draft.factory ? <FactorySettingsBody draft={draft} factory={draft.factory} /> : null
+export type SettingsPart = 'budget' | 'safety' | 'agents'
+
+/** A group of settings in the drawer: a titled card, so every part reads the same way. */
+function Group({ icon, title, description, action, children }: { icon: IconName; title: string; description?: ReactNode; action?: ReactNode; children: ReactNode }) {
+  return (
+    <Card as="section" className="factory-settings__group" aria-label={title}>
+      <CardHeader icon={<Icon name={icon} size={18} />} title={title} description={description} action={action} />
+      {children}
+    </Card>
+  )
 }
 
-function FactorySettingsBody({ draft, factory }: { draft: FactoryDraft; factory: NonNullable<FactoryDraft['factory']> }) {
+/** Run limits, command trust and agent options for one factory, one part of the drawer at a time. */
+export function SafetyPanel({ draft, part = 'budget' }: { draft: FactoryDraft; part?: SettingsPart }) {
+  // The body calls hooks; returning before them while the draft loads would change their order between renders.
+  return draft.factory ? <FactorySettingsBody draft={draft} factory={draft.factory} part={part} /> : null
+}
+
+function FactorySettingsBody({ draft, factory, part }: { draft: FactoryDraft; factory: NonNullable<FactoryDraft['factory']>; part: SettingsPart }) {
   const appForEachOn = useCatalog((s) => s.settings.data?.forEach?.enabled === true)
   const { update } = draft
   const commands = countCommandSteps(factory.steps) + countDeviceSteps(factory.steps)
   const budget = factory.budget
   const projectPath = factory.context.projectPath
-  const [saving, setSaving] = useState(false)
-
-  const saveIntoProject = async (): Promise<void> => {
-    setSaving(true)
-    try {
-      await draft.saveNow() // export what is on screen, not an older saved copy
-      const { file, created } = await api.factories.exportToProject(factory.id)
-      toast.success(created ? 'Saved into the project' : 'Project file updated', `${file}. Commit it with your code to share this workflow.`)
-    } catch (error) {
-      toast.error('Could not save into the project', errorMessage(error))
-    } finally {
-      setSaving(false)
-    }
-  }
 
   const setBudget = (patch: { maxCostUsd?: number | undefined; maxTokens?: number | undefined }): void =>
     update((f) => {
@@ -122,145 +120,124 @@ function FactorySettingsBody({ draft, factory }: { draft: FactoryDraft; factory:
   }
 
   return (
-    <Card as="section" className="factory-settings" aria-labelledby="safety-heading">
-      <h2 id="safety-heading" className="design__heading">Safety and budget</h2>
-
-      <div className="stack">
-        <div className="factory-settings__block">
-          <div className="card__head">
-            <h3 className="factory-settings__title">Budget</h3>
+    <div className="stack">
+      {part === 'budget' ? (
+        <>
+          <Group icon="barChart" title="Budget" description={<>Stops a run once it passes a limit. Both are optional. <InfoTip topic="the budget" text="The run fails with “Budget exceeded”. Leave a box empty for no limit." /></>}>
+            <div className="form-row">
+              <Field label="Max cost (USD)" hint="Uses provider pricing from Settings. Steps without pricing are not counted.">
+                {(id) => (
+                  <LimitInput id={id} label="Max cost" prefix="$" value={budget?.maxCostUsd} placeholder="No limit" ceilings={ceilings} onCommit={(maxCostUsd) => setBudget({ maxCostUsd })} />
+                )}
+              </Field>
+              <Field label="Max tokens" hint="Input and output tokens of the whole run.">
+                {(id) => (
+                  <LimitInput id={id} label="Max tokens" integer value={budget?.maxTokens} placeholder="No limit" ceilings={ceilings} onCommit={(maxTokens) => setBudget({ maxTokens })} />
+                )}
+              </Field>
+            </div>
             <SaveAsDefault factory={factory} section="budget" />
-          </div>
-          <p className="muted">
-            Stops a run once it passes a limit. Both are optional.{' '}
-            <InfoTip topic="the budget" text="The run fails with “Budget exceeded”. Leave a box empty for no limit." />
-          </p>
-          <div className="form-row">
-            <Field label="Max cost (USD)" hint="Uses provider pricing from Settings. Steps without pricing are not counted.">
+          </Group>
+
+          <Group icon="layers" title="For each item" description="Steps that run once per item.">
+            <Field label="Steps that run once per item" hint="Each copy costs like a run of its own, and you are asked before the copies start unless this factory’s autonomy allows it. Importing always goes back to the app default.">
               {(id) => (
-                <LimitInput id={id} label="Max cost" prefix="$" value={budget?.maxCostUsd} placeholder="No limit" ceilings={ceilings} onCommit={(maxCostUsd) => setBudget({ maxCostUsd })} />
+                <Select id={id} value={factory.forEach ?? 'inherit'} onChange={(e) => update((f) => ({ ...f, forEach: e.target.value as 'inherit' | 'on' | 'off' }))}>
+                  <option value="inherit">Use the app default ({appForEachOn ? 'on' : 'off'})</option>
+                  <option value="on">On for this factory</option>
+                  <option value="off">Off for this factory</option>
+                </Select>
               )}
             </Field>
-            <Field label="Max tokens" hint="Input and output tokens of the whole run.">
-              {(id) => (
-                <LimitInput id={id} label="Max tokens" integer value={budget?.maxTokens} placeholder="No limit" ceilings={ceilings} onCommit={(maxTokens) => setBudget({ maxTokens })} />
-              )}
-            </Field>
-          </div>
-        </div>
+          </Group>
+        </>
+      ) : null}
 
-        <div className="factory-settings__block">
-          <h3 className="factory-settings__title">For each item</h3>
-          <Field label="Steps that run once per item" hint="Each copy costs like a run of its own, and you are asked before the copies start unless this factory’s autonomy allows it. Importing always goes back to the app default.">
-            {(id) => (
-              <Select id={id} value={factory.forEach ?? 'inherit'} onChange={(e) => update((f) => ({ ...f, forEach: e.target.value as 'inherit' | 'on' | 'off' }))}>
-                <option value="inherit">Use the app default ({appForEachOn ? 'on' : 'off'})</option>
-                <option value="on">On for this factory</option>
-                <option value="off">Off for this factory</option>
-              </Select>
-            )}
-          </Field>
-        </div>
-
-        <div className="factory-settings__block">
-          <h3 className="factory-settings__title">Commands</h3>
-          <Switch
-            checked={factory.trustCommands === true}
-            onChange={(on) => void setTrust(on)}
-            label="Trust commands (run without asking)"
-            description={
-              commands > 0
-                ? `Off by default. This factory has ${commands} command or device step${commands === 1 ? '' : 's'}; each one asks for approval before it runs.`
-                : 'Off by default. Applies to command and device steps; this factory has none yet.'
-            }
-          />
-          {factory.trustCommands ? (
-            <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="Commands run without asking">
-Command steps run immediately with your permissions, including on a schedule. Only enable this for factories you wrote or reviewed.{' '}
+      {part === 'safety' ? (
+        <>
+          <Group icon="terminal" title="Commands" description="Whether command and device steps ask before they run.">
+            <Switch
+              checked={factory.trustCommands === true}
+              onChange={(on) => void setTrust(on)}
+              label="Trust commands (run without asking)"
+              showDescription
+              description={
+                commands > 0
+                  ? `Off by default. This factory has ${commands} command or device step${commands === 1 ? '' : 's'}; each one asks for approval before it runs.`
+                  : 'Off by default. Applies to command and device steps; this factory has none yet.'
+              }
+            />
+            {factory.trustCommands ? (
+              <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="Commands run without asking">
+                Command steps run immediately with your permissions, including on a schedule. Only enable this for factories you wrote or reviewed.{' '}
                 <InfoTip topic="trusted commands" text="Exporting never includes this setting, and importing always resets it." />
-              
-</Callout>
-          ) : null}
-        </div>
+              </Callout>
+            ) : null}
+          </Group>
 
-        {showAccess ? (
-          <div className="factory-settings__block">
-            <h3 className="factory-settings__title">What the Claude CLI may run</h3>
-            <p className="muted">
-              While it works on a model step, the Claude CLI can run shell commands such as your tests. Choose how far it may go in this factory.{' '}
-              <InfoTip
-                topic="command access"
-                text="Commands that start with an entry of the ask-first list pause the step and wait for your answer. A command you deny is refused and the model carries on without it. Exporting never includes this setting, and importing always resets it to Edits only."
-              />
-            </p>
-            <Field label="Command access" hint={factory.commandAccess ? 'This factory has its own setting.' : `Following the provider's default${claudeDefault ? ` (${LEVEL_NAMES[claudeDefault.level]})` : ' (Edits only)'}, set in Settings → Providers.`}>
+          {showAccess ? (
+            <Group
+              icon="shield"
+              title="What the Claude CLI may run"
+              description={<>While it works on a model step, the Claude CLI can run shell commands such as your tests. <InfoTip topic="command access" text="Commands that start with an entry of the ask-first list pause the step and wait for your answer. A command you deny is refused and the model carries on without it. Exporting never includes this setting, and importing always resets it to Edits only." /></>}
+            >
+              <Field label="Command access" hint={factory.commandAccess ? 'This factory has its own setting.' : `Following the provider's default${claudeDefault ? ` (${LEVEL_NAMES[claudeDefault.level]})` : ' (Edits only)'}, set in Settings → Providers.`}>
+                {(id) => (
+                  <Select id={id} value={factory.commandAccess ? 'own' : 'inherit'} onChange={(e) => setAccessChoice(e.target.value as 'inherit' | 'own')}>
+                    <option value="inherit">Use the provider's default</option>
+                    <option value="own">Choose for this factory</option>
+                  </Select>
+                )}
+              </Field>
+              {factory.commandAccess ? (
+                <CommandAccessEditor value={factory.commandAccess} suggestions={suggestions} onChange={(commandAccess) => update((f) => ({ ...f, commandAccess }))} />
+              ) : null}
+              {effectiveLevel !== 'edits' ? (
+                <>
+                  <Switch
+                    checked={factory.unattendedCommandAccess === true}
+                    onChange={(on) => void setUnattended(on)}
+                    label="Also on CI and scheduled runs"
+                    showDescription
+                    description="Off by default. Runs started by a followed pull request or a schedule have nobody watching, so they only propose changes."
+                  />
+                  {factory.unattendedCommandAccess ? (
+                    <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="Unattended runs can edit files and run commands">
+                      CI runs read logs and pull request text that other people can write, and the model can be talked into acting on it. Commands on the ask-first list
+                      still wait for you; everything else runs without anyone watching. Only turn this on for repositories where you trust everyone who can open a pull request.
+                    </Callout>
+                  ) : null}
+                </>
+              ) : null}
+            </Group>
+          ) : null}
+
+          <Group icon="shield" title="Autonomy" description={<>How much this factory's runs may do without you. <InfoTip topic="autonomy" text="Supervised is how the app always worked. A policy stays on this computer: exporting never includes it, and importing always resets it to Supervised." /></>}>
+            <Field label="Policy" hint={factory.autonomy ? 'This factory has its own.' : 'Following the default in Settings → General (Supervised unless you changed it).'}>
               {(id) => (
-                <Select id={id} value={factory.commandAccess ? 'own' : 'inherit'} onChange={(e) => setAccessChoice(e.target.value as 'inherit' | 'own')}>
-                  <option value="inherit">Use the provider's default</option>
+                <Select
+                  id={id}
+                  value={factory.autonomy ? 'own' : 'inherit'}
+                  onChange={(e) =>
+                    update((f) => {
+                      const { autonomy: _old, ...rest } = f
+                      return e.target.value === 'own' ? { ...rest, autonomy: supervisedPolicy() } : rest
+                    })
+                  }
+                >
+                  <option value="inherit">Use the app default</option>
                   <option value="own">Choose for this factory</option>
                 </Select>
               )}
             </Field>
-            {factory.commandAccess ? (
-              <CommandAccessEditor
-                value={factory.commandAccess}
-                suggestions={suggestions}
-                onChange={(commandAccess) => update((f) => ({ ...f, commandAccess }))}
-              />
-            ) : null}
-            {effectiveLevel !== 'edits' ? (
-              <>
-                <Switch
-                  checked={factory.unattendedCommandAccess === true}
-                  onChange={(on) => void setUnattended(on)}
-                  label="Also on CI and scheduled runs"
-                  description="Off by default. Runs started by a followed pull request or a schedule have nobody watching, so they only propose changes."
-                />
-                {factory.unattendedCommandAccess ? (
-                  <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="Unattended runs can edit files and run commands">
-CI runs read logs and pull request text that other people can write, and the model can be talked into acting on it. Commands on the ask-first list
-                      still wait for you; everything else runs without anyone watching. Only turn this on for repositories where you trust everyone who can open a pull request.
-                    
-</Callout>
-                ) : null}
-              </>
-            ) : null}
-          </div>
-        ) : null}
+            {factory.autonomy ? <AutonomyEditor value={factory.autonomy} onChange={(autonomy) => update((f) => ({ ...f, autonomy }))} /> : null}
+            <PauseAutonomy />
+          </Group>
+        </>
+      ) : null}
 
-        <div className="factory-settings__block">
-          <h3 className="factory-settings__title">Autonomy</h3>
-          <p className="muted">
-            How much this factory's runs may do without you.{' '}
-            <InfoTip topic="autonomy" text="Supervised is how the app always worked. A policy stays on this computer: exporting never includes it, and importing always resets it to Supervised." />
-          </p>
-          <Field label="Policy" hint={factory.autonomy ? 'This factory has its own.' : 'Following the default in Settings → General (Supervised unless you changed it).'}>
-            {(id) => (
-              <Select
-                id={id}
-                value={factory.autonomy ? 'own' : 'inherit'}
-                onChange={(e) =>
-                  update((f) => {
-                    const { autonomy: _old, ...rest } = f
-                    return e.target.value === 'own' ? { ...rest, autonomy: supervisedPolicy() } : rest
-                  })
-                }
-              >
-                <option value="inherit">Use the app default</option>
-                <option value="own">Choose for this factory</option>
-              </Select>
-            )}
-          </Field>
-          {factory.autonomy ? <AutonomyEditor value={factory.autonomy} onChange={(autonomy) => update((f) => ({ ...f, autonomy }))} /> : null}
-          <PauseAutonomy />
-        </div>
-
-        <div className="factory-settings__block">
-          <h3 className="factory-settings__title">Agent sessions</h3>
-          <p className="muted">
-            For providers that speak the Agent Client Protocol: whether the steps share one conversation with the agent.{' '}
-            <InfoTip topic="agent sessions" text="One session per step is how it always worked. Sharing lets a later step build on what the agent already read and did, and a resumed run can continue the agent's own session when it supports that. Other providers ignore this." />
-          </p>
+      {part === 'agents' ? (
+        <Group icon="sparkles" title="Agent sessions" description={<>For providers that speak the Agent Client Protocol: whether the steps share one conversation with the agent. <InfoTip topic="agent sessions" text="One session per step is how it always worked. Sharing lets a later step build on what the agent already read and did, and a resumed run can continue the agent's own session when it supports that. Other providers ignore this." /></>}>
           <Field label="Sessions">
             {(id) => (
               <Select
@@ -281,6 +258,8 @@ CI runs read logs and pull request text that other people can write, and the mod
           </Field>
           <Switch
             label="Send device screenshots to the agent"
+            showDescription
+            description="When a device step took screenshots, an agent that accepts images gets the latest ones (up to three) with its next prompt."
             checked={factory.attachScreenshots === true}
             onChange={(on) =>
               update((f) => {
@@ -289,22 +268,9 @@ CI runs read logs and pull request text that other people can write, and the mod
               })
             }
           />
-          <p className="faint">When a device step took screenshots, an agent that accepts images gets the latest ones (up to three) with its next prompt.</p>
-        </div>
-
-        <div className="factory-settings__block">
-          <h3 className="factory-settings__title">Project file</h3>
-          <p className="muted">
-            Save this factory as <code>.factory/flows/{'<name>'}.flow.json</code> so it can be committed and imported by teammates.{' '}
-            <InfoTip topic="the project file" text="Teammates import it with New factory → Import from project folder. Importing never trusts commands and always turns the schedule off." />
-          </p>
-          <div className="row">
-            <Button icon="download" loading={saving} disabled={!projectPath} onClick={() => void saveIntoProject()}>Save into project</Button>
-            {!projectPath ? <span className="faint">Set the folder on the project first.</span> : null}
-          </div>
-        </div>
-      </div>
-    </Card>
+        </Group>
+      ) : null}
+    </div>
   )
 }
 

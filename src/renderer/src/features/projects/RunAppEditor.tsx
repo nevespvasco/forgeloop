@@ -10,7 +10,7 @@ import { useDevices } from '@/state/devices'
 import { Check } from '@/features/factories/steps/Check'
 import { SettingRow, SettingsGroup } from '@/features/factories/steps/SettingRow'
 import { WebFields } from '@/features/factories/steps/WebRunFields'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 const MISSING = '__missing__'
 /** What a newly switched-on screenshot waits: enough for most splash screens. */

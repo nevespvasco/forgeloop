@@ -3,7 +3,7 @@ import { Icon } from '@/components/Icon'
 import { neighbours } from '@/lib/factoryFlow'
 import { navigate, type FactoryTab } from '@/lib/router'
 import { useUi } from '@/state/ui'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 export const TAB_LABEL: Record<FactoryTab, string> = {
   task: 'Task',

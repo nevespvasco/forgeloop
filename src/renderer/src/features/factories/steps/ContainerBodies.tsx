@@ -9,7 +9,8 @@ import { ChoiceCards } from './ChoiceCards'
 import { RunsRow } from './commonRows'
 import { JudgedFields } from './JudgedFields'
 import { SettingRow, SettingsGroup } from './SettingRow'
-import { Callout, InfoTip } from '@nevespvasco/dark-ui-kit'
+import { InfoTip } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 export function LoopBody({ step, rootSteps, issues, onChange, renderNested }: BodyProps) {
   const max = step.maxIterations ?? 3

@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { Factory } from '@shared/domain'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 import { Button } from '@/components/Button'
 import { Icon } from '@/components/Icon'
 import { describeMissingFolder, folderBlocksRun, missingFolderUses } from '@/lib/projectFolder'

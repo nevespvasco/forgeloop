@@ -1,4 +1,5 @@
-import { CardHeader, Callout } from '@nevespvasco/dark-ui-kit'
+import { CardHeader } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 import { useEffect, type ReactNode } from 'react'
 import type { DoctorCheck } from '@shared/domain'
 import { Badge } from '@/components/Badge'

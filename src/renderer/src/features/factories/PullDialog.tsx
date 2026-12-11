@@ -10,7 +10,7 @@ import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
 import { defaultPullTarget, pullTargets } from '@/lib/git'
 import { useAsync } from '@/lib/hooks'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 interface Props {
   projectPath: string

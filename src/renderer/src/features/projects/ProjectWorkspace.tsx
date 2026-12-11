@@ -1,4 +1,4 @@
-import { CardHeader } from '@nevespvasco/dark-ui-kit'
+import { Breadcrumb, CardHeader } from '@nevespvasco/dark-ui-kit'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Project, WorkspaceConfig } from '@shared/domain'
 import { api } from '@/api'
@@ -22,13 +22,13 @@ import { errorMessage } from '@/lib/errors'
 import { formatBytes, pluralize } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
 import { useBusy } from '@/lib/useBusy'
-import { navigate, type ProjectTab } from '@/lib/router'
+import { navigate, routeHref, type ProjectTab } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
 import { cleanUpRuns } from '@/features/factories/factoryActions'
 import { archiveProject, deleteProject, newFactoryFromTemplateInProject, newFactoryInProject } from './projectActions'
 import { AutopilotPanel } from './AutopilotPanel'
-import { RunAppButton } from './RunAppButton'
+import { RunAppButton, WithRunApp } from './RunAppButton'
 import '@/features/factories/factories.css'
 import './projects.css'
 import { Card } from '@/components/Card'
@@ -139,11 +139,8 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
   return (
     <div className="page page--fill workspace">
       <header className="workspace__header">
+        <Breadcrumb className="workspace__crumbs" items={[{ id: 'projects', label: 'Projects', href: routeHref({ page: 'projects' }) }, { id: 'project', label: project.name }]} />
         <div className="workspace__title-row">
-          <nav className="workspace__crumbs" aria-label="Breadcrumb">
-            <Link to={{ page: 'projects' }} className="workspace__back">Projects</Link>
-            <span className="workspace__sep" aria-hidden="true">/</span>
-          </nav>
           <h1 className="workspace__title truncate">{project.name}</h1>
           <span
             className={`save-indicator save-indicator--${dirty ? 'dirty' : 'saved'}`}
@@ -154,21 +151,29 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
             {dirty ? 'Unsaved changes' : null}
           </span>
           <span className="spacer" />
-          <RunAppButton project={project} />
-          <Button size="sm" icon="plus" onClick={() => void newFactoryInProject(project)}>New factory here</Button>
-          <Button size="sm" variant="ghost" disabled={!dirty || saving} onClick={() => setDraft(project)}>Revert</Button>
-          <Button size="sm" variant="primary" disabled={!dirty} loading={saving} onClick={() => void save()}>Save project</Button>
-          <Menu
-            iconOnly
-            size="sm"
-            align="end"
-            label="Project actions"
-            items={[
-              { id: 'runs', label: 'Clean up runs…', icon: 'history', onSelect: () => cleanUpRuns({ projectId: project.id }) },
-              { id: 'archive', label: 'Archive', icon: 'archive', separated: true, onSelect: () => void archiveProject(project, true).then((done) => done && navigate({ page: 'projects' })) },
-              { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteProject(project, using.length).then((gone) => gone && navigate({ page: 'projects' })) }
-            ]}
-          />
+          <WithRunApp project={project}>
+            {(app) => (
+              <>
+                <RunAppButton app={app} />
+                <Button size="sm" icon="plus" onClick={() => void newFactoryInProject(project)}>New factory here</Button>
+                <Button size="sm" variant="ghost" disabled={!dirty || saving} onClick={() => setDraft(project)}>Revert</Button>
+                <Button size="sm" variant="primary" disabled={!dirty} loading={saving} onClick={() => void save()}>Save project</Button>
+                <Menu
+                  iconOnly
+                  size="sm"
+                  align="end"
+                  label="Project actions"
+                  items={[
+                    ...app.items,
+                    { id: 'runs', label: 'Clean up runs…', icon: 'history', separated: true, onSelect: () => cleanUpRuns({ projectId: project.id }) },
+                    { id: 'archive', label: 'Archive', icon: 'archive', separated: true, onSelect: () => void archiveProject(project, true).then((done) => done && navigate({ page: 'projects' })) },
+                    { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteProject(project, using.length).then((gone) => gone && navigate({ page: 'projects' })) }
+                  ]}
+                />
+                {app.dialogs}
+              </>
+            )}
+          </WithRunApp>
         </div>
         <Tabs label="Project sections" idPrefix="project" tabs={TABS} value={tab} onChange={go} />
       </header>

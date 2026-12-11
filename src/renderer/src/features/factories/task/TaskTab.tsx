@@ -6,7 +6,7 @@ import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { Card } from '@/components/Card'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { TextArea, TextInput } from '@/components/Fields'
+import { Field, TextArea, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { ProposeSetupDialog, type SetupChange } from '@/features/factories/ProposeSetupDialog'
@@ -167,23 +167,26 @@ export function TaskTab({ factory, runId, draft: factoryDraft }: Props) {
           />
           <MissingFolderNotice factory={factory} />
           <SpendForecastNotice forecast={forecast.data} />
-          <label className="field__label" htmlFor="run-task">Task</label>
-          <TextArea
-            id="run-task"
-            ref={inputRef}
-            data-run-input
-            className="run-form__input"
-            rows={5}
-            placeholder={factory.inputHint || 'Describe the task…'}
-            value={factory.task ?? ''}
-            onChange={(e) => onTaskChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault()
-                void start()
-              }
-            }}
-          />
+          <Field label="Task">
+            {(id) => (
+              <TextArea
+                id={id}
+                ref={inputRef}
+                data-run-input
+                className="run-form__input"
+                rows={5}
+                placeholder={factory.inputHint || 'Describe the task…'}
+                value={factory.task ?? ''}
+                onChange={(e) => onTaskChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault()
+                    void start()
+                  }
+                }}
+              />
+            )}
+          </Field>
           <div className="run-form__options">
             <Disclosure open={hintOpen} onOpenChange={setHintOpen} summary="Placeholder text for this box">
               <div className="run-form__options-body">

@@ -14,7 +14,7 @@ import { useRuns } from '@/state/runs'
 import { useCatalog } from '@/state/catalog'
 import { saveSettings } from '@/state/theme'
 import { Card } from '@/components/Card'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 /** Optional positive limit; empty means none. Saved on blur / Enter when valid, so typing "10" never saves "1" first. */
 function DailyLimitInput({ id, value, label, integer, prefix, onSave }: { id: string; value: number | undefined; label: string; integer?: boolean; prefix?: string; onSave(value: number | undefined): void }) {

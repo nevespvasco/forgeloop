@@ -363,7 +363,7 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
               <DataTable<RunSummary>
                 className="history__table"
                 columns={[
-                  { id: 'state', header: <span className="sr-only">Status</span>, width: '2.25rem', cell: (row) => <StatusIcon status={row.status} /> },
+                  { id: 'state', header: <span className="sr-only">Status</span>, width: '3rem', cell: (row) => <StatusIcon status={row.status} /> },
                   {
                     id: 'run',
                     header: 'Run',

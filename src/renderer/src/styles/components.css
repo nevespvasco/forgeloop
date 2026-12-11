@@ -1258,3 +1258,12 @@ details[open]::details-content {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* Notices (ADR-0092): one quiet surface for every tone; the kit's tone class still colours the icon and the title. */
+.callout {
+  background: var(--bg-raised);
+  border-color: var(--border);
+}
+.callout[role='alert'] {
+  border-color: var(--danger-line, var(--border-strong));
+}
