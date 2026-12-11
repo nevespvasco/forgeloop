@@ -27,7 +27,7 @@ export function readyFactory(id: string, projectId: string, role: 'work' | 'fix'
 }
 
 export function projectWith(over: Partial<Project> = {}): Project {
-  return { id: 'proj', name: 'Proj', path: '/tmp/proj', context: { include: [], exclude: [], maxBytes: 60_000, includeTree: true }, templateIds: [], createdAt: 1, updatedAt: 1, ...over } as Project
+  return { id: 'proj', name: 'Proj', path: '/work/proj', context: { include: [], exclude: [], maxBytes: 60_000, includeTree: true }, templateIds: [], createdAt: 1, updatedAt: 1, ...over } as Project
 }
 
 export const intake = { assigneeProperty: 'Owner', assigneeUserId: NOTION_USER, statusProperty: 'Status', readyValues: ['Ready'] }

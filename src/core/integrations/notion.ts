@@ -167,7 +167,7 @@ export class NotionClient {
         statuses.push({ name, type: prop.type, options: raw.map((o) => o?.name).filter((n): n is string => typeof n === 'string').slice(0, 100) })
       }
     }
-    return { title: containerTitleOf(database), people: people.sort(), statuses: statuses.sort((a, b) => a.name.localeCompare(b.name)) }
+    return { title: containerTitleOf(database), people: people.sort((a, b) => a.localeCompare(b)), statuses: statuses.sort((a, b) => a.name.localeCompare(b.name)) }
   }
 
   /**
