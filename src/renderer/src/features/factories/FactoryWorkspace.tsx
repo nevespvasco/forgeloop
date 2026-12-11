@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Button, IconButton } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Icon } from '@/components/Icon'
 import { Link } from '@/components/Link'
 import { Menu } from '@/components/Menu'
 import { Modal } from '@/components/Modal'
 import { Segmented } from '@/components/Fields'
 import { Spinner } from '@/components/Spinner'
+import { StatusLabel } from '@/components/StatusLabel'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
 import { RunTab } from '@/features/runs/RunTab'
@@ -68,15 +68,15 @@ const shownTabOf = (tab: FactoryTab): FactoryTab => (tab === 'safety' || tab ===
 function SaveIndicator({ draft }: { draft: FactoryDraft }) {
   const { saveState, saveError, saveNow } = draft
   return (
-    <span className={`save-indicator save-indicator--${saveState}`} role="status" aria-live="polite">
-      {saveState === 'saving' ? <><Spinner size={12} /> Saving…</> : null}
-      {saveState === 'saved' ? <><Icon name="check" size={12} /> Saved</> : null}
-      {saveState === 'dirty' ? <>Unsaved changes</> : null}
+    <span className="workspace__save" role="status" aria-live="polite">
+      {saveState === 'saving' ? <StatusLabel tone="neutral"><Spinner size={12} /> Saving…</StatusLabel> : null}
+      {saveState === 'saved' ? <StatusLabel tone="success" icon="check">Saved</StatusLabel> : null}
+      {saveState === 'dirty' ? <StatusLabel tone="warning">Unsaved changes</StatusLabel> : null}
       {saveState === 'error' ? (
-        <>
-          <Icon name="alert" size={12} /> Save failed{saveError ? `: ${saveError}` : ''}
-          <button type="button" className="link-button" onClick={() => void saveNow()}>Retry</button>
-        </>
+        <StatusLabel tone="error" icon="alert">
+          Save failed{saveError ? `: ${saveError}` : ''}
+          <Button variant="link" onClick={() => void saveNow()}>Retry</Button>
+        </StatusLabel>
       ) : null}
     </span>
   )
@@ -117,14 +117,18 @@ export function FactoryWorkspace({ id, tab, runId }: Props) {
     )
   }
   if (load === 'error') {
-    return <div className="page"><ErrorState title="Could not load factory" message={draft.loadError ?? 'Unknown error'} onRetry={draft.reload} /></div>
+    return (
+      <div className="page"><div className="page__inner"><ErrorState title="Could not load factory" message={draft.loadError ?? 'Unknown error'} onRetry={draft.reload} /></div></div>
+    )
   }
   if (load === 'missing' || !factory) {
     return (
       <div className="page">
-        <EmptyState icon="layers" title="Factory not found" description="It may have been deleted or imported on another machine.">
-          <Button variant="primary" onClick={() => navigate({ page: 'factories' })}>Back to factories</Button>
-        </EmptyState>
+        <div className="page__inner">
+          <EmptyState icon="layers" title="Factory not found" description="It may have been deleted or imported on another machine.">
+            <Button variant="primary" onClick={() => navigate({ page: 'factories' })}>Back to factories</Button>
+          </EmptyState>
+        </div>
       </div>
     )
   }

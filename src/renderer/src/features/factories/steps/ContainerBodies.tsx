@@ -2,6 +2,8 @@ import type { Step } from '@shared/domain'
 import { Field, NumberField, Select } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { InfoTip } from '@/components/InfoTip'
+import { LimitInput } from '@/components/LimitInput'
+import { SectionHeading } from '@/components/SectionHeading'
 import { conditionSources, withoutKey } from '@/lib/steps'
 import { FOR_EACH_OFF_HINT, useForEach } from '../forEachContext'
 import { useTypesafeStatus } from '@/state/integrations'
@@ -43,7 +45,7 @@ export function LoopBody({ step, rootSteps, issues, onChange, renderNested }: Bo
         <InfoTip topic="stopping a loop" text="Checked after each pass, in the output of any step in the loop, ignoring upper and lower case. Pick a distinctive word. Leave it empty to always run every pass." />
       </p>
       <div className="nested">
-        <h4 className="nested__title">Inside the loop, in order</h4>
+        <SectionHeading as="h4" size="sub">Inside the loop, in order</SectionHeading>
         {renderNested(step.steps ?? [], (steps) => onChange({ ...step, steps }))}
       </div>
       <SettingsGroup>
@@ -96,7 +98,7 @@ export function ParallelBody({ step, rootSteps, issues, onChange, renderNested }
   return (
     <>
       <div className="nested">
-        <h4 className="nested__title">Run at the same time</h4>
+        <SectionHeading as="h4" size="sub">Run at the same time</SectionHeading>
         <p className="nested__note">
           They start together and cannot read each other&apos;s output.{' '}
           <InfoTip topic="parallel groups" text="The group finishes when all of them have, and passes their combined output on as the previous output." />
@@ -145,7 +147,7 @@ export function ForEachBody({ step, rootSteps, issues, onChange, renderNested }:
         />
       </p>
       <div className="nested">
-        <h4 className="nested__title">For each item, in order</h4>
+        <SectionHeading as="h4" size="sub">For each item, in order</SectionHeading>
         {renderNested(step.steps ?? [], (steps) => onChange({ ...step, steps }))}
       </div>
       <SettingsGroup>
@@ -163,18 +165,7 @@ export function ForEachBody({ step, rootSteps, issues, onChange, renderNested }:
         <SettingRow icon="zap" label="Cost per item" value={config.perItemMaxUsd !== undefined ? `Up to $${config.perItemMaxUsd} each` : 'No limit of its own'}>
           <Field label="Most one item may cost (USD)" hint="Empty: only the factory budget and the daily limits apply. An item that goes over stops; the others go on unless failures stop them.">
             {(id) => (
-              <input
-                id={id}
-                className="input"
-                type="number"
-                min={0}
-                step={0.01}
-                value={config.perItemMaxUsd ?? ''}
-                onChange={(e) => {
-                  const n = Number(e.target.value)
-                  set({ perItemMaxUsd: e.target.value === '' || !Number.isFinite(n) || n <= 0 ? undefined : n })
-                }}
-              />
+              <LimitInput id={id} label="Cost per item" prefix="$" value={config.perItemMaxUsd} placeholder="No limit" onCommit={(perItemMaxUsd) => set({ perItemMaxUsd })} />
             )}
           </Field>
         </SettingRow>

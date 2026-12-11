@@ -1,11 +1,15 @@
 import { useRef, useState } from 'react'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
+import { Sha } from '@/components/Bits'
 import { Button, IconButton } from '@/components/Button'
+import { Card, CardHeader } from '@/components/Card'
+import { Disclosure } from '@/components/Disclosure'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Field } from '@/components/Fields'
-import { Collapse } from '@/components/Collapse'
 import { Icon } from '@/components/Icon'
+import { KeyValue } from '@/components/KeyValue'
+import { ListRow } from '@/components/ListRow'
 import { Modal } from '@/components/Modal'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
@@ -95,18 +99,16 @@ function NewBranchDialog({ projectPath, open, onClose, onCreated }: { projectPat
 /** Compact view of the project's git state: branch, HEAD, changed files, and a new-branch action. */
 export function GitPanel({ projectPath, revision = 0, onChanged }: { projectPath: string; revision?: number; onChanged?(): void }) {
   const { data: status, error, loading, reload } = useAsync(() => api.git.status(projectPath), [projectPath, revision])
-  const [showChanges, setShowChanges] = useState(false)
   const [branchOpen, setBranchOpen] = useState(false)
   const [pullOpen, setPullOpen] = useState(false)
-  const listId = 'git-changes'
 
   return (
-    <section className="card git-panel" aria-labelledby="git-heading">
-      <div className="git-panel__head">
-        <h2 id="git-heading" className="design__heading"><Icon name="branch" size={16} /> Git</h2>
-        <span className="spacer" />
-        <IconButton icon="refresh" label="Refresh git status" size="sm" onClick={reload} disabled={loading} />
-      </div>
+    <Card className="git-panel" aria-labelledby="git-heading">
+      <CardHeader
+        id="git-heading"
+        title={<><Icon name="branch" size={16} /> Git</>}
+        actions={<IconButton icon="refresh" label="Refresh git status" size="sm" onClick={reload} disabled={loading} />}
+      />
 
       {error && !status ? (
         <ErrorState compact title="Could not read git status" message={error} onRetry={reload} />
@@ -123,39 +125,25 @@ export function GitPanel({ projectPath, revision = 0, onChanged }: { projectPath
               <Button size="sm" variant="ghost" icon="refresh" onClick={reload}>Retry</Button>
             </div>
           ) : null}
-          <dl className="git-panel__facts">
-            <div><dt>Branch</dt><dd><Badge tone="accent" icon="branch">{status.branch ?? '(detached)'}</Badge></dd></div>
-            <div><dt>HEAD</dt><dd>{status.head ? <code>{status.head}</code> : <span className="faint">no commits yet</span>}</dd></div>
-            {status.ahead || status.behind ? (
-              <div><dt>Upstream</dt><dd className="mono">{status.ahead ? `↑${status.ahead}` : ''} {status.behind ? `↓${status.behind}` : ''}</dd></div>
-            ) : null}
-            <div>
-              <dt>Changes</dt>
-              <dd>
-                {status.changes.length === 0 ? (
-                  <span className="faint">Working tree clean</span>
-                ) : (
-                  <button type="button" className="link-button" aria-expanded={showChanges} aria-controls={listId} onClick={() => setShowChanges((s) => !s)}>
-                    {pluralize(status.changes.length, 'changed file')} <Icon name="chevronRight" size={12} className="chevron-turn" />
-                  </button>
-                )}
-              </dd>
-            </div>
-          </dl>
+          <KeyValue
+            layout="inline"
+            aria-label="Git state"
+            items={[
+              { label: 'Branch', value: <Badge tone="accent" icon="branch">{status.branch ?? '(detached)'}</Badge> },
+              { label: 'HEAD', value: status.head ? <Sha value={status.head} copy /> : <span className="faint">no commits yet</span> },
+              { label: 'Upstream', value: status.ahead || status.behind ? `${status.ahead ? `↑${status.ahead}` : ''} ${status.behind ? `↓${status.behind}` : ''}`.trim() : undefined, mono: true },
+              { label: 'Changes', value: status.changes.length === 0 ? <span className="faint">Working tree clean</span> : undefined }
+            ]}
+          />
           {status.changes.length > 0 ? (
-            <Collapse open={showChanges} id={listId}>
-            <ul className="git-panel__changes" aria-label="Changed files">
-              {status.changes.map((change) => {
-                const kind = describeChange(change.code)
-                return (
-                  <li key={change.path}>
-                    <Badge tone={kind.tone}>{kind.label}</Badge>
-                    <code className="truncate" title={change.path}>{change.path}</code>
-                  </li>
-                )
-              })}
-            </ul>
-            </Collapse>
+            <Disclosure label={pluralize(status.changes.length, 'changed file')}>
+              <ul className="git-panel__changes" aria-label="Changed files">
+                {status.changes.map((change) => {
+                  const kind = describeChange(change.code)
+                  return <ListRow key={change.path} leading={<Badge tone={kind.tone}>{kind.label}</Badge>} title={<code title={change.path}>{change.path}</code>} />
+                })}
+              </ul>
+            </Disclosure>
           ) : null}
           <div className="row">
             <Button size="sm" icon="plus" onClick={() => setBranchOpen(true)}>New branch…</Button>
@@ -187,6 +175,6 @@ export function GitPanel({ projectPath, revision = 0, onChanged }: { projectPath
           reload()
         }}
       />
-    </section>
+    </Card>
   )
 }

@@ -3,8 +3,10 @@ import type { WebRunConfig } from '@shared/domain'
 import { webConfigIssues } from '@shared/domain-helpers'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
+import { Checkbox } from '@/components/Checkbox'
 import { Field, NumberField, Select } from '@/components/Fields'
-import { Check } from './Check'
+import { SectionHeading } from '@/components/SectionHeading'
+import { TextInput } from './TextInput'
 
 /** What a newly switched-on screenshot waits: enough for most pages to finish drawing. */
 const DEFAULT_SCREENSHOT_DELAY_SEC = 2
@@ -14,10 +16,6 @@ const KEEP_OPTIONS: { value: WebRunConfig['keep']; label: string }[] = [
   { value: 'run', label: 'Until the run ends' },
   { value: 'step', label: 'Only while this step runs' }
 ]
-
-function TextInput({ id, value, placeholder, invalid, onChange }: { id: string; value: string; placeholder?: string; invalid?: boolean; onChange(value: string): void }) {
-  return <input id={id} className="input input--mono" type="text" spellCheck={false} autoComplete="off" value={value} placeholder={placeholder} aria-invalid={invalid ? true : undefined} onChange={(e) => onChange(e.target.value)} />
-}
 
 /** The web part of a "Run the app" step: the dev server's command and address, and what to do once it answers. */
 export function WebFields({ config, projectPath, onChange }: { config: WebRunConfig; projectPath: string | undefined; onChange(next: WebRunConfig): void }) {
@@ -41,7 +39,7 @@ export function WebFields({ config, projectPath, onChange }: { config: WebRunCon
 
   return (
     <section className="block" aria-label="Web">
-      <h4 className="block__title">Web</h4>
+      <SectionHeading as="h4" size="sub">Web</SectionHeading>
       <Field
         label="Dev server command"
         hint="Runs in the project folder, like npm run dev. It starts as a program, not through a shell, so pipes and && do not work."
@@ -69,8 +67,8 @@ export function WebFields({ config, projectPath, onChange }: { config: WebRunCon
           </Select>
         )}
       </Field>
-      <Check label="Open it in my browser" description="When it answers, in a run you are watching." checked={config.open} onChange={(open) => onChange({ ...config, open })} />
-      <Check
+      <Checkbox label="Open it in my browser" description="When it answers, in a run you are watching." checked={config.open} onChange={(open) => onChange({ ...config, open })} />
+      <Checkbox
         label="Take a screenshot of the page"
         description="Saved with the run, so you can see how it looked, also in a run nobody watched."
         checked={config.screenshot}

@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { PresetTiersContext } from '@/features/models/PresetTiers'
 import type { Step, StepKind } from '@shared/domain'
+import { Button } from '@/components/Button'
+import { EmptyState } from '@/components/EmptyState'
 import { Menu, type MenuItem } from '@/components/Menu'
 import { Icon } from '@/components/Icon'
 import { useFlipList } from '@/lib/flip'
@@ -43,9 +45,11 @@ interface ListProps {
   nested?: 'loop' | 'parallel' | 'for-each'
   /** The factory's project folder; command steps need one. */
   projectPath?: string
+  /** Offered in the empty state of the top-level list: draft the steps with a model. */
+  onAddWithAi?(): void
 }
 
-export function StepList({ steps, onChange, rootSteps, nested, projectPath }: ListProps) {
+export function StepList({ steps, onChange, rootSteps, nested, projectPath, onAddWithAi }: ListProps) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
   const justAdded = useRef<string | undefined>(undefined)
   // The step added or duplicated last rises into place; the others do not move.
@@ -126,15 +130,22 @@ export function StepList({ steps, onChange, rootSteps, nested, projectPath }: Li
   return (
     <div className={`step-list${nested ? ' step-list--nested' : ''}`}>
       {steps.length === 0 ? (
-        <p className="step-list__empty">
-          {nested === 'loop'
-            ? 'The loop body is empty. Add a step to repeat.'
-            : nested === 'parallel'
-              ? 'The group is empty. Add steps to run side by side.'
-              : nested === 'for-each'
-                ? 'Nothing runs per item yet. Add a step that uses {{each}}.'
-              : 'No steps yet. Add one to get started.'}
-        </p>
+        nested ? (
+          <EmptyState
+            inline
+            title={
+              nested === 'loop'
+                ? 'The loop body is empty. Add a step to repeat.'
+                : nested === 'parallel'
+                  ? 'The group is empty. Add steps to run side by side.'
+                  : 'Nothing runs per item yet. Add a step that uses {{each}}.'
+            }
+          />
+        ) : (
+          <EmptyState compact icon="layers" title="No steps yet" description="Add one to get started.">
+            {onAddWithAi ? <Button icon="sparkles" onClick={onAddWithAi}>Add steps with AI</Button> : null}
+          </EmptyState>
+        )
       ) : (
         <ol ref={listRef} className="step-list__items">
           {steps.map((step, index) => (

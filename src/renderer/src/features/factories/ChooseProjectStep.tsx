@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { Project } from '@shared/domain'
 import { api } from '@/api'
+import { PathLabel } from '@/components/Bits'
 import { Button } from '@/components/Button'
+import { ErrorState } from '@/components/EmptyState'
 import { Field } from '@/components/Fields'
 import { SearchInput } from '@/components/SearchInput'
+import { SkeletonBlock } from '@/components/Skeleton'
+import { ResultCount } from '@/components/Toolbar'
 import { errorMessage } from '@/lib/errors'
 import { PROJECT_FILTER_THRESHOLD, rankProjects } from '@/lib/projectPicker'
 import { useCatalog } from '@/state/catalog'
@@ -21,6 +25,9 @@ const folderName = (path: string): string => path.split(/[\\/]/).filter(Boolean)
  */
 export function ChooseProjectStep({ onPick, autoFocusFilter = true }: { onPick(project: Project): void; autoFocusFilter?: boolean }) {
   const all = useCatalog((s) => s.projects.data)
+  const projectsState = useCatalog((s) => s.projects.state)
+  const projectsError = useCatalog((s) => s.projects.error)
+  const loadProjects = useCatalog((s) => s.loadProjects)
   const recents = useCatalog((s) => s.settings.data?.recentProjects)
   const loadSettings = useCatalog((s) => s.loadSettings)
   const [query, setQuery] = useState('')
@@ -87,7 +94,11 @@ export function ChooseProjectStep({ onPick, autoFocusFilter = true }: { onPick(p
 
   return (
     <div className="stack">
-      {projects.length > 0 ? (
+      {projects.length === 0 && projectsState === 'error' ? (
+        <ErrorState compact title="Could not load your projects" message={projectsError ?? 'Unknown error'} onRetry={() => void loadProjects()} />
+      ) : projects.length === 0 && (projectsState === 'loading' || projectsState === 'idle') ? (
+        <SkeletonBlock rows={3} label="Loading projects" />
+      ) : projects.length > 0 ? (
         <div className="filter-list">
           {filterable ? (
             <div className="filter-list__bar">
@@ -101,9 +112,7 @@ export function ChooseProjectStep({ onPick, autoFocusFilter = true }: { onPick(p
                 autoComplete="off"
                 spellCheck={false}
               />
-              <span className="filter-list__count" aria-live="polite">
-                {query.trim() ? `${shown.length} of ${projects.length}` : `${projects.length} projects`}
-              </span>
+              <ResultCount count={shown.length} total={projects.length} noun="project" />
             </div>
           ) : null}
           {shown.length > 0 ? (
@@ -113,7 +122,7 @@ export function ChooseProjectStep({ onPick, autoFocusFilter = true }: { onPick(p
                   <button type="button" className="project-pick__option" onClick={() => onPick(p)} title={p.path}>
                     <span className="project-pick__name truncate">{p.name}</span>
                     {/* Cut from the start: paths share their beginning, the end tells them apart. */}
-                    <span className="project-pick__path truncate"><span dir="ltr">{p.path}</span></span>
+                    <PathLabel path={p.path} className="project-pick__path" />
                   </button>
                 </li>
               ))}
@@ -121,7 +130,7 @@ export function ChooseProjectStep({ onPick, autoFocusFilter = true }: { onPick(p
           ) : (
             <p className="filter-list__empty">
               No project matches “{query.trim()}”.{' '}
-              <button type="button" className="link-button" onClick={() => setQuery('')}>Clear the filter</button>
+              <Button variant="link" onClick={() => setQuery('')}>Clear the filter</Button>
             </p>
           )}
         </div>
@@ -129,7 +138,7 @@ export function ChooseProjectStep({ onPick, autoFocusFilter = true }: { onPick(p
       <section className="stack" aria-label="New project">
         {folder ? (
           <>
-            <code className="truncate" title={folder}>{folder}</code>
+            <PathLabel path={folder} />
             <Field label="Project name">
               {(id) => (
                 <input

@@ -1,16 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { forEachEnabled } from '@shared/for-each'
 import { ForEachContext } from './forEachContext'
 import type { Factory, Step } from '@shared/domain'
 import { applyPresetTiers, presetKindTiers, presetName } from '@shared/model-presets'
 import { Button } from '@/components/Button'
-import { Field, NumberField, Segmented, Switch } from '@/components/Fields'
-import { InfoTip } from '@/components/InfoTip'
+import { Card, CardHeader } from '@/components/Card'
+import { FieldGroup, Segmented } from '@/components/Fields'
 import { ProviderModelPicker } from '@/components/ProviderModelPicker'
 import type { StepEditTarget } from '@shared/api'
 import { applySetupChange, applyStepEdit, type StepEdit } from '@/lib/factoryFlow'
 import { toast } from '@/state/toasts'
-import { formatBytes, pluralize } from '@/lib/format'
+import { pluralize } from '@/lib/format'
 import { countCommandSteps, countDeviceSteps, countLeafSteps, createStep, moveWithin } from '@/lib/steps'
 import { ModelStrategyCard } from '@/features/models/ModelStrategyCard'
 import { PresetTiersContext } from '@/features/models/PresetTiers'
@@ -34,9 +34,15 @@ export function ModelSectionBody({ draft }: { draft: FactoryDraft }) {
   if (!factory) return null
   return (
     <>
-      <section className="card design__meta" aria-label="Default model">
-        <div className="field">
-          <span className="field__label">{factory.modelStrategy === 'single' ? 'Default provider and model' : 'Default provider'}</span>
+      <Card className="design__meta" aria-labelledby="default-model-heading">
+        <CardHeader
+          id="default-model-heading"
+          title="Default model"
+          topic="the default model"
+          tip="The provider and model every step uses unless it picks its own."
+          actions={<SaveAsDefault factory={factory} section="model" />}
+        />
+        <FieldGroup legend={factory.modelStrategy === 'single' ? 'Default provider and model' : 'Default provider'}>
           <ProviderModelPicker
             inheritLabel="App default"
             // One model for every step names it here; a preset leaves the model to the provider's tier table (Settings → Models).
@@ -44,11 +50,8 @@ export function ModelSectionBody({ draft }: { draft: FactoryDraft }) {
             value={{ providerId: factory.providerId, model: factory.model }}
             onChange={(choice) => update((f) => ({ ...f, providerId: choice.providerId, model: choice.model }))}
           />
-        </div>
-        <div className="card__head card__head--end">
-          <SaveAsDefault factory={factory} section="model" />
-        </div>
-      </section>
+        </FieldGroup>
+      </Card>
       <ModelStrategyCard factory={factory} update={update} />
     </>
   )
@@ -147,6 +150,7 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
                 rootSteps={factory.steps}
                 projectPath={factory.context.projectPath}
                 onChange={(next) => update((f) => ({ ...f, steps: next }))}
+                onAddWithAi={() => setBreakdownOpen(true)}
               />
             </PresetTiersContext.Provider>
           </SkillScopeContext.Provider>

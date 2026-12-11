@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import type { GitBranches, GitPullResult } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
-import { ErrorState } from '@/components/EmptyState'
+import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Field, Select } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { Modal } from '@/components/Modal'
@@ -110,10 +110,10 @@ interface FormProps {
 }
 
 function PullForm({ data, targets, selected, onChoose, busy, onFetch }: FormProps) {
-  if (!data.isRepo) return <p className="muted">This folder is not a git repository.</p>
+  if (!data.isRepo) return <EmptyState compact icon="branch" title="Not a git repository" description="This folder has no git history to pull into." />
   if (data.remotes.length === 0)
-    return <p className="muted">No remote to pull from. Forgeloop only talks to remotes that use https or ssh; add one with <code>git remote add</code>.</p>
-  if (!data.current) return <p className="muted">The project is not on a branch (detached HEAD). Switch to a branch first.</p>
+    return <EmptyState compact icon="branch" title="No remote to pull from" description="Forgeloop only talks to remotes that use https or ssh; add one with git remote add." />
+  if (!data.current) return <EmptyState compact icon="branch" title="Not on a branch" description="The project is in a detached HEAD state. Switch to a branch first." />
   return (
     <div className="stack">
       <Field label="Pull from" hint={data.upstream ? `${data.current} tracks ${data.upstream}.` : `${data.current} has no upstream.`}>

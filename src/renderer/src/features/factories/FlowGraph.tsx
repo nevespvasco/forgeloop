@@ -1,7 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { useForEach } from './forEachContext'
 import type { Step, StepKind } from '@shared/domain'
+import { Icon } from '@/components/Icon'
 import { Menu } from '@/components/Menu'
+import { KIND_ICON } from '@/lib/kindIcons'
 import { dropIndex, dropMarker, flowSiblings, layoutFlow, type FlowBadge, type FlowBox, type FlowEdge, type FlowNode, type FlowRect } from '@/lib/flowLayout'
 import { KIND_META, KIND_TONE } from '@/lib/steps'
 import { addStepItems } from './StepsEditor'
@@ -50,18 +52,35 @@ interface DragApi {
 
 const DRAG_THRESHOLD = 4
 
-const ICON_PATHS: Partial<Record<StepKind, string>> = {
-  command: 'm7 9 3 3-3 3M13 15h4',
-  device: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
-  'pull-request': 'M7 4v16M17 20V10a4 4 0 0 0-4-4h-3M13 3l-3 3 3 3',
-  generate: 'M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8L11 3z',
-  plan: 'M8 6h12M8 12h12M8 18h12M4 6v.01M4 12v.01M4 18v.01',
-  review: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z',
-  refine: 'M4 20h4L19 9l-4-4L4 16v4z',
-  test: 'm5 12.5 4.5 4.5L19 7.5',
-  document: 'M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z',
-  custom: 'M12 5v14M5 12h14'
-}
+/** Sizes of the drawing, in the graph's own units (pixels of the SVG). */
+const NODE_RADIUS = 8
+const STRIPE_WIDTH = 5
+const STRIPE_RADIUS = 2
+const ICON_SIZE = 16
+const ICON_X = 14
+const ICON_Y = 10
+const TEXT_X = 38
+const TITLE_Y = 21
+const SUBTITLE_Y = 39
+const SKIPPED_INSET = 10
+const SKIPPED_Y = 16
+const BOX_RADIUS = 12
+const BOX_HEADER_INSET = 6
+const BOX_HEADER_TOP = 5
+const BOX_HEADER_MIN_WIDTH = 60
+const BOX_HEADER_HEIGHT = 20
+const BOX_HEADER_RADIUS = 6
+const BOX_TEXT_INSET = 14
+const BOX_TEXT_Y = 19
+const BOX_TITLE_MAX = 28
+const EDGE_LABEL_LINE = 14
+const BADGE_HALF = 8
+const BADGE_TEXT_X = 14
+const GHOST_MAX_WIDTH = 232
+const GHOST_MAX_HEIGHT = 52
+const GHOST_TEXT_Y = 26
+const GHOST_TITLE_MAX = 26
+const ARROW_PATH = 'M0 0 L10 5 L0 10 z'
 
 function pathData(points: readonly { x: number; y: number }[]): string {
   return points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x} ${p.y}`).join(' ')
@@ -110,14 +129,12 @@ function Node({ node, onSelect, dnd }: { node: FlowNode; onSelect(id: string): v
       }}
     >
       <title>{node.fullTitle}</title>
-      <rect className="flow-node__body" x={node.x} y={node.y} width={node.w} height={node.h} rx={8} />
-      <rect className="flow-node__stripe" x={node.x} y={node.y} width={5} height={node.h} rx={2} />
-      <svg x={node.x + 14} y={node.y + 10} width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" className="flow-node__icon">
-        <path d={ICON_PATHS[kind] ?? 'M12 5v14M5 12h14'} />
-      </svg>
-      <text className="flow-node__title" x={node.x + 38} y={node.y + 21}>{node.title}</text>
-      <text className={`flow-node__sub${kind === 'command' ? ' is-mono' : ''}`} x={node.x + 38} y={node.y + 39}>{node.subtitle}</text>
-      {node.disabled ? <text className="flow-node__off" x={node.x + node.w - 10} y={node.y + 16} textAnchor="end">skipped</text> : null}
+      <rect className="flow-node__body" x={node.x} y={node.y} width={node.w} height={node.h} rx={NODE_RADIUS} />
+      <rect className="flow-node__stripe" x={node.x} y={node.y} width={STRIPE_WIDTH} height={node.h} rx={STRIPE_RADIUS} />
+      <Icon name={KIND_ICON[kind]} x={node.x + ICON_X} y={node.y + ICON_Y} size={ICON_SIZE} className="flow-node__icon" />
+      <text className="flow-node__title" x={node.x + TEXT_X} y={node.y + TITLE_Y}>{node.title}</text>
+      <text className={`flow-node__sub${kind === 'command' ? ' is-mono' : ''}`} x={node.x + TEXT_X} y={node.y + SUBTITLE_Y}>{node.subtitle}</text>
+      {node.disabled ? <text className="flow-node__off" x={node.x + node.w - SKIPPED_INSET} y={node.y + SKIPPED_Y} textAnchor="end">skipped</text> : null}
     </g>
   )
 }
@@ -128,7 +145,7 @@ function Box({ box, onSelect, dnd }: { box: FlowBox; onSelect(id: string): void;
   const dragging = dnd.drag?.active === true && dnd.drag.item.stepId === box.stepId
   return (
     <g className={`flow-box flow-box--${box.kind}${box.disabled ? ' is-disabled' : ''}${dragging ? ' is-dragging' : ''}`} data-tone="structure">
-      <rect className="flow-box__frame" x={box.x} y={box.y} width={box.w} height={box.h} rx={12} />
+      <rect className="flow-box__frame" x={box.x} y={box.y} width={box.w} height={box.h} rx={BOX_RADIUS} />
       <g
         className="flow-box__header"
         role="button"
@@ -141,9 +158,9 @@ function Box({ box, onSelect, dnd }: { box: FlowBox; onSelect(id: string): void;
         }}
       >
         <title>{box.title}</title>
-        <rect x={box.x + 6} y={box.y + 5} width={Math.max(60, box.w - 12)} height={20} rx={6} className="flow-box__hit" />
-        <text x={box.x + 14} y={box.y + 19} className="flow-box__title">{box.title.length > 28 ? `${box.title.slice(0, 27)}…` : box.title}</text>
-        <text x={box.x + box.w - 14} y={box.y + 19} textAnchor="end" className="flow-box__sub">{box.subtitle}</text>
+        <rect x={box.x + BOX_HEADER_INSET} y={box.y + BOX_HEADER_TOP} width={Math.max(BOX_HEADER_MIN_WIDTH, box.w - 2 * BOX_HEADER_INSET)} height={BOX_HEADER_HEIGHT} rx={BOX_HEADER_RADIUS} className="flow-box__hit" />
+        <text x={box.x + BOX_TEXT_INSET} y={box.y + BOX_TEXT_Y} className="flow-box__title">{box.title.length > BOX_TITLE_MAX ? `${box.title.slice(0, BOX_TITLE_MAX - 1)}…` : box.title}</text>
+        <text x={box.x + box.w - BOX_TEXT_INSET} y={box.y + BOX_TEXT_Y} textAnchor="end" className="flow-box__sub">{box.subtitle}</text>
       </g>
     </g>
   )
@@ -155,7 +172,7 @@ function Edge({ edge, markerId }: { edge: FlowEdge; markerId: string }) {
       <path d={pathData(edge.points)} markerEnd={`url(#${markerId})`} />
       {edge.label && edge.labelAt ? (
         <text className="flow-edge__label" x={edge.labelAt.x} y={edge.labelAt.y}>
-          {edge.label.map((line, i) => <tspan key={i} x={edge.labelAt?.x} dy={i === 0 ? 0 : 14}>{line}</tspan>)}
+          {edge.label.map((line, i) => <tspan key={i} x={edge.labelAt?.x} dy={i === 0 ? 0 : EDGE_LABEL_LINE}>{line}</tspan>)}
         </text>
       ) : null}
     </g>
@@ -166,8 +183,8 @@ function Badge({ badge }: { badge: FlowBadge }) {
   return (
     <g className="flow-condition" aria-hidden="true">
       <title>{`Runs only when: ${badge.fullLabel}`}</title>
-      <path d={`M${badge.x} ${badge.y - 8} L${badge.x + 8} ${badge.y} L${badge.x} ${badge.y + 8} L${badge.x - 8} ${badge.y} Z`} className="flow-condition__diamond" />
-      <text x={badge.x + 14} y={badge.y} dominantBaseline="central" className="flow-condition__label">{badge.label}</text>
+      <path d={`M${badge.x} ${badge.y - BADGE_HALF} L${badge.x + BADGE_HALF} ${badge.y} L${badge.x} ${badge.y + BADGE_HALF} L${badge.x - BADGE_HALF} ${badge.y} Z`} className="flow-condition__diamond" />
+      <text x={badge.x + BADGE_TEXT_X} y={badge.y} dominantBaseline="central" className="flow-condition__label">{badge.label}</text>
     </g>
   )
 }
@@ -286,7 +303,7 @@ export function FlowGraph({ steps, onSelect, onMove, onAdd }: Props) {
           >
             <defs>
               <marker id={markerId} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                <path d="M0 0 L10 5 L0 10 z" className="flow-arrow" />
+                <path d={ARROW_PATH} className="flow-arrow" />
               </marker>
             </defs>
             {layout.boxes.map((box) => <Box key={box.id} box={box} onSelect={onSelect} dnd={dnd} />)}
@@ -296,8 +313,8 @@ export function FlowGraph({ steps, onSelect, onMove, onAdd }: Props) {
             {marker ? <line className="flow-drop" x1={marker.x1} y1={marker.y1} x2={marker.x2} y2={marker.y2} aria-hidden="true" /> : null}
             {ghost && drag ? (
               <g className="flow-ghost" aria-hidden="true" transform={`translate(${drag.dx} ${drag.dy})`}>
-                <rect x={ghost.rect.x} y={ghost.rect.y} width={Math.min(ghost.rect.w, 232)} height={Math.min(ghost.rect.h, 52)} rx={8} />
-                <text x={ghost.rect.x + 14} y={ghost.rect.y + 26} dominantBaseline="central">{ghost.title.length > 26 ? `${ghost.title.slice(0, 25)}…` : ghost.title}</text>
+                <rect x={ghost.rect.x} y={ghost.rect.y} width={Math.min(ghost.rect.w, GHOST_MAX_WIDTH)} height={Math.min(ghost.rect.h, GHOST_MAX_HEIGHT)} rx={NODE_RADIUS} />
+                <text x={ghost.rect.x + BOX_TEXT_INSET} y={ghost.rect.y + GHOST_TEXT_Y} dominantBaseline="central">{ghost.title.length > GHOST_TITLE_MAX ? `${ghost.title.slice(0, GHOST_TITLE_MAX - 1)}…` : ghost.title}</text>
               </g>
             ) : null}
           </svg>
@@ -310,8 +327,10 @@ export function FlowGraph({ steps, onSelect, onMove, onAdd }: Props) {
       </div>
       <ul className="flow__legend" aria-label="Legend">
         <li><span className="flow__swatch flow__swatch--model" /> Model step</li>
-        <li><span className="flow__swatch flow__swatch--command" /> Command (shell)</li>
-        <li><span className="flow__swatch flow__swatch--loop" /> Loop with back edge</li>
+        <li><span className="flow__swatch flow__swatch--command" /> Command or device</li>
+        <li><span className="flow__swatch flow__swatch--pr" /> Pull request</li>
+        <li><span className="flow__swatch flow__swatch--loop" /> Loop or for each, with back edge</li>
+        <li><span className="flow__swatch flow__swatch--parallel" /> Parallel group</li>
         <li><span className="flow__swatch flow__swatch--diamond" /> Runs only when…</li>
         <li><span className="flow__swatch flow__swatch--off" /> Skipped</li>
       </ul>

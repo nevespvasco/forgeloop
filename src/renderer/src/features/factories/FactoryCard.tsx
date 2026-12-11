@@ -2,11 +2,15 @@ import { useMemo } from 'react'
 import type { Factory, ScheduleInfo } from '@shared/domain'
 import { api } from '@/api'
 import { IconButton } from '@/components/Button'
+import { Card } from '@/components/Card'
 import { Icon, type IconName } from '@/components/Icon'
 import { Link } from '@/components/Link'
+import { MetaRow } from '@/components/MetaRow'
 import { Menu } from '@/components/Menu'
+import { RelativeTime } from '@/components/RelativeTime'
 import { Spinner } from '@/components/Spinner'
-import { formatRelative, pluralize } from '@/lib/format'
+import { StatusLabel } from '@/components/StatusLabel'
+import { formatDateTime, pluralize } from '@/lib/format'
 import { describeSchedule } from '@/lib/schedule'
 import { useAsync } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
@@ -19,13 +23,13 @@ import { useSaveAsTemplate } from '@/features/templates/useSaveAsTemplate'
 import { useTree } from '@/state/tree'
 import './factories.css'
 
-/** Undefined until run history has been read: a card must not say "Never run" about a factory whose runs could not be listed. */
-export function useLastRuns(): Map<string, BoardRun> | undefined {
+/** The last run of each factory and, when the history could not be read, why. `runs` is undefined until it has been read once. */
+export function useLastRunsResult(): { runs: Map<string, BoardRun> | undefined; error: string | undefined; reload(): void } {
   const finished = useRuns((s) => s.finishedTick)
   const started = useRuns((s) => s.startedTick)
   const live = useLiveSummaries()
-  const { data } = useAsync(() => api.runs.list({ limit: 200 }), [finished, started])
-  return useMemo(() => {
+  const { data, error, reload } = useAsync(() => api.runs.list({ limit: 200 }), [finished, started])
+  const runs = useMemo(() => {
     if (data === undefined) return undefined
     const byFactory = new Map<string, BoardRun>()
     const consider = (factoryId: string, run: BoardRun): void => {
@@ -36,32 +40,42 @@ export function useLastRuns(): Map<string, BoardRun> | undefined {
     for (const run of Object.values(live)) consider(run.factoryId, { status: run.status, startedAt: run.startedAt })
     return byFactory
   }, [data, live])
+  return { runs, error, reload }
+}
+
+/** Undefined until run history has been read: a card must not say "Never run" about a factory whose runs could not be listed. */
+export function useLastRuns(): Map<string, BoardRun> | undefined {
+  return useLastRunsResult().runs
+}
+
+export function useSchedulesResult(): { schedules: Map<string, ScheduleInfo>; error: string | undefined } {
+  const factories = useCatalog((s) => s.factories.data)
+  const key = factories.map((f) => `${f.id}:${f.updatedAt}`).join('|')
+  const { data, error } = useAsync(() => api.scheduler.list(), [key])
+  const schedules = useMemo(() => new Map((data ?? []).map((info) => [info.factoryId, info])), [data])
+  return { schedules, error }
 }
 
 export function useSchedules(): Map<string, ScheduleInfo> {
-  const factories = useCatalog((s) => s.factories.data)
-  const key = factories.map((f) => `${f.id}:${f.updatedAt}`).join('|')
-  const { data } = useAsync(() => api.scheduler.list(), [key])
-  return useMemo(() => new Map((data ?? []).map((info) => [info.factoryId, info])), [data])
+  return useSchedulesResult().schedules
 }
 
-const STATE_VIEW: Record<BoardState, { label: string; icon: IconName | 'spinner'; tone: 'accent' | 'info' | 'error' | 'muted' }> = {
+const STATE_VIEW: Record<BoardState, { label: string; icon: IconName | 'spinner'; tone: 'accent' | 'info' | 'error' | 'neutral' }> = {
   'needs-you': { label: 'Needs you', icon: 'pause', tone: 'accent' },
   running: { label: 'Running', icon: 'spinner', tone: 'info' },
   failed: { label: 'Last run failed', icon: 'errorCircle', tone: 'error' },
-  draft: { label: 'Draft', icon: 'edit', tone: 'muted' },
+  draft: { label: 'Draft', icon: 'edit', tone: 'neutral' },
   scheduled: { label: 'Scheduled', icon: 'clock', tone: 'info' },
-  idle: { label: 'Ready', icon: 'checkCircle', tone: 'muted' }
+  idle: { label: 'Ready', icon: 'checkCircle', tone: 'neutral' }
 }
 
 /** Status in a list is an icon with coloured text, never a filled lozenge (ADR-0019). */
 function StateLabel({ state }: { state: BoardState }) {
   const view = STATE_VIEW[state]
-  return (
-    <span className={`factory-card__state factory-card__state--${view.tone}`}>
-      {view.icon === 'spinner' ? <Spinner size={12} /> : <Icon name={view.icon} size={12} />}
-      {view.label}
-    </span>
+  return view.icon === 'spinner' ? (
+    <StatusLabel tone={view.tone} className="factory-card__state"><Spinner size={12} />{view.label}</StatusLabel>
+  ) : (
+    <StatusLabel tone={view.tone} icon={view.icon} className="factory-card__state">{view.label}</StatusLabel>
   )
 }
 
@@ -82,8 +96,11 @@ export function FactoryCard({ factory, state, lastRun, runsKnown, schedule, show
   const stepCount = countAllSteps(factory.steps)
   const saveTemplate = useSaveAsTemplate()
   const project = projects.find((p) => p.id === factory.projectId)
+  const scheduleTitle = factory.schedule?.enabled
+    ? `${describeSchedule(factory.schedule)}${schedulerOn ? '' : ' (paused: scheduled runs are off in Settings)'}${schedule?.nextRunAt ? `. Next run ${formatDateTime(schedule.nextRunAt)}` : ''}`
+    : undefined
   return (
-    <li className={`card factory-card${state === 'needs-you' ? ' is-waiting' : ''}`} data-state={state}>
+    <Card as="li" interactive className={`factory-card${state === 'needs-you' ? ' is-waiting' : ''}`} data-state={state}>
       {saveTemplate.dialog}
       <div className="factory-card__head">
         <h3 className="factory-card__title">
@@ -114,38 +131,31 @@ export function FactoryCard({ factory, state, lastRun, runsKnown, schedule, show
         </div>
       </div>
       {showProject && project ? (
-        <p className="factory-card__project">
-          <Icon name="folder" size={12} />
-          <span className="truncate">{project.name}</span>
-        </p>
+        <MetaRow className="factory-card__project" items={[<span key="project" className="factory-card__project-name"><Icon name="folder" size={12} /><span className="truncate">{project.name}</span></span>]} />
       ) : null}
       <p className="factory-card__description">{factory.description || <span className="faint">No description</span>}</p>
       <div className="factory-card__meta">
         <StateLabel state={state} />
-        <span className="factory-card__facts">
-          <span className="truncate">{providerLabel(providers, factory.providerId)}</span>
-          <span aria-hidden="true">·</span>
-          <span>{pluralize(stepCount, 'step')}</span>
-          {factory.schedule?.enabled ? (
-            <>
-              <span aria-hidden="true">·</span>
-              <span
-                className={`factory-card__schedule${schedulerOn ? '' : ' is-paused'}`}
-                title={`${describeSchedule(factory.schedule)}${schedulerOn ? '' : ' (paused: scheduled runs are off in Settings)'}${schedule?.nextRunAt ? `. Next run ${new Date(schedule.nextRunAt).toLocaleString()}` : ''}`}
-              >
+        <MetaRow
+          className="factory-card__facts"
+          items={[
+            <span key="provider" className="truncate">{providerLabel(providers, factory.providerId)}</span>,
+            pluralize(stepCount, 'step'),
+            factory.schedule?.enabled ? (
+              <span key="schedule" className={`factory-card__schedule${schedulerOn ? '' : ' is-paused'}`} title={scheduleTitle}>
                 <Icon name="clock" size={12} />
                 <span className="sr-only">Scheduled: </span>
                 {describeSchedule(factory.schedule)}
               </span>
-            </>
-          ) : null}
-        </span>
+            ) : null
+          ]}
+        />
         {lastRun ? (
-          <time className="factory-card__last faint" dateTime={new Date(lastRun.startedAt).toISOString()}>{formatRelative(lastRun.startedAt)}</time>
+          <span className="factory-card__last faint"><RelativeTime at={lastRun.startedAt} /></span>
         ) : runsKnown ? (
           <span className="factory-card__last faint">Never run</span>
         ) : null}
       </div>
-    </li>
+    </Card>
   )
 }

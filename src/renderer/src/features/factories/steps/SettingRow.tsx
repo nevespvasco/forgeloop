@@ -1,5 +1,7 @@
 import { createContext, useContext, useId, useState, type ReactNode } from 'react'
 import { Collapse } from '@/components/Collapse'
+import { SwitchControl } from '@/components/Fields'
+import { Overline } from '@/components/Bits'
 import { Icon, type IconName } from '@/components/Icon'
 
 /*
@@ -19,7 +21,7 @@ export function SettingsGroup({ label = 'Settings', children }: { label?: string
   return (
     <GroupContext.Provider value={{ open, setOpen }}>
       <section className="step-settings" aria-labelledby={headingId}>
-        <h4 className="step-settings__title" id={headingId}>{label}</h4>
+        <Overline as="h4" className="step-settings__title"><span id={headingId}>{label}</span></Overline>
         <ul className="step-settings__list">{children}</ul>
       </section>
     </GroupContext.Provider>
@@ -80,9 +82,7 @@ export function SettingSwitch({ icon, label, value, checked, onChange, disabled 
         <Icon name={icon} size={15} className="setting__icon" />
         <span className="setting__label" id={labelId}>{label}</span>
         <span className="setting__value">{value}</span>
-        <button type="button" role="switch" aria-checked={checked} aria-labelledby={labelId} disabled={disabled} className="switch" onClick={() => onChange(!checked)}>
-          <span className="switch__thumb" />
-        </button>
+        <SwitchControl checked={checked} onChange={onChange} disabled={disabled} aria-labelledby={labelId} />
       </div>
     </li>
   )

@@ -1,4 +1,6 @@
 import type { Step } from '@shared/domain'
+import { Button } from '@/components/Button'
+import { Checkbox } from '@/components/Checkbox'
 import { Field, Segmented, Select } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { navigate } from '@/lib/router'
@@ -6,7 +8,6 @@ import { afterOpenSummary, branchSummary } from '@/lib/stepSummary'
 import { useCatalog } from '@/state/catalog'
 import type { BodyProps } from './bodies'
 import { ModelRow, RememberRow, RunsRow, SkillsRow } from './commonRows'
-import { Check } from './Check'
 import { FolderCallout } from './FolderCallout'
 import { LintList, PromptEditor } from './PromptEditor'
 import { SettingRow, SettingSwitch, SettingsGroup } from './SettingRow'
@@ -30,8 +31,8 @@ function AfterOpen({ pr, set }: { pr: PullRequest; set(patch: Partial<PullReques
   return (
     <>
       <div className="fields-stack">
-        <Check label="Follow its checks" description="Watches the pull request's checks while the app is open." checked={after.follow} onChange={(follow) => setAfter({ follow })} />
-        <Check
+        <Checkbox label="Follow its checks" description="Watches the pull request's checks while the app is open." checked={after.follow} onChange={(follow) => setAfter({ follow })} />
+        <Checkbox
           label="Propose a fix when checks fail"
           description="Starts a fix run that stops at its approval step. Nothing is applied or pushed without you."
           checked={after.follow && after.autoFix}
@@ -50,7 +51,7 @@ function AfterOpen({ pr, set }: { pr: PullRequest; set(patch: Partial<PullReques
       {after.follow && (watchOff || (after.autoFix && autoFixOff)) ? (
         <p className="field__hint" role="status">
           {watchOff ? 'Following checks is off for the whole app, so nothing will be followed.' : 'Automatic fixing is off for the whole app, so checks are followed but no fix starts.'}{' '}
-          <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Settings → Integrations</button>
+          <Button variant="link" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Settings → Integrations</Button>
         </p>
       ) : null}
     </>

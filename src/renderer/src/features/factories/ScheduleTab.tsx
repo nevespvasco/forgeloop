@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Schedule } from '@shared/domain'
 import { api } from '@/api'
+import { Card, CardHeader } from '@/components/Card'
 import { ErrorState } from '@/components/EmptyState'
 import { SkeletonBlock } from '@/components/Skeleton'
-import { Field, Segmented, Switch } from '@/components/Fields'
+import { Field, FieldGroup, Segmented, Switch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
+import { KeyValue } from '@/components/KeyValue'
 import { Link } from '@/components/Link'
-import { formatDateTime, formatRelative } from '@/lib/format'
+import { RelativeTime } from '@/components/RelativeTime'
+import { formatDateTime, pluralize } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { describeSchedule, MAX_INTERVAL_MINUTES, MIN_INTERVAL_MINUTES, validateSchedule } from '@/lib/schedule'
 import { countCommandSteps, countDeviceSteps } from '@/lib/steps'
@@ -76,12 +79,21 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
   const set = (patch: Partial<Form>): void => setForm((f) => ({ ...f, ...patch }))
   const everyError = form.kind === 'interval' ? built.problems.everyMinutes : undefined
   const atError = form.kind === 'daily' ? built.problems.at : undefined
+  // "Saving…" is only true while the change is on its way; once saved with no next slot the scheduler simply has none.
+  const nextRunNote = !form.enabled
+    ? 'Not scheduled'
+    : settings && !settings.schedulerEnabled
+      ? 'Scheduler is off'
+      : draft.saveState === 'saving' || draft.saveState === 'dirty'
+        ? 'Saving…'
+        : 'Not scheduled'
 
   return (
     <div className="tab-scroll">
       <div className="schedule">
-        <section className="card schedule__form" aria-labelledby="schedule-heading">
-          <h2 id="schedule-heading" className="design__heading">Schedule</h2>
+        <Card className="schedule__form" aria-labelledby="schedule-heading">
+          {/* The drawer's switch already says "Schedule"; the heading stays for screen readers. */}
+          <h2 id="schedule-heading" className="sr-only">Schedule</h2>
           <div className="callout callout--info" role="note">
             <Icon name="info" size={16} />
             <div className="callout__body">
@@ -101,7 +113,7 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
             <div className="callout callout--warning" role="status">
               <Icon name="terminal" size={16} />
               <div className="callout__body">
-                This factory has {commands} command or device step{commands === 1 ? '' : 's'} and does not trust commands, so a scheduled run will pause at the first one until you approve it.
+                This factory has {pluralize(commands, 'command or device step')} and does not trust commands, so a scheduled run will pause at the first one until you approve it.
               </div>
             </div>
           ) : null}
@@ -113,8 +125,7 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
             description={form.enabled ? describeSchedule(built.schedule) : 'Off: this factory only runs when you start it.'}
           />
 
-          <div className="field">
-            <span className="field__label">Repeat</span>
+          <FieldGroup legend="Repeat">
             <Segmented<Schedule['kind']>
               label="Repeat"
               value={form.kind}
@@ -124,7 +135,7 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
               ]}
               onChange={(kind) => set({ kind })}
             />
-          </div>
+          </FieldGroup>
 
           {form.kind === 'interval' ? (
             <Field label="Minutes between runs" error={everyError} hint={`Whole minutes, ${MIN_INTERVAL_MINUTES} to ${MAX_INTERVAL_MINUTES.toLocaleString('en-US')} (one week).`}>
@@ -177,54 +188,44 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
               <Icon name="alert" size={13} /> Not saved yet: fix the highlighted fields to turn the schedule on.
             </p>
           ) : null}
-        </section>
+        </Card>
 
-        <section className="card schedule__status" aria-labelledby="schedule-status-heading">
-          <h2 id="schedule-status-heading" className="design__heading">Status</h2>
+        <Card className="schedule__status" aria-labelledby="schedule-status-heading">
+          <CardHeader id="schedule-status-heading" title="Status" />
           {infos.error && !infos.data ? (
             <ErrorState compact title="Could not load schedule status" message={infos.error} onRetry={infos.reload} />
           ) : infos.loading && !infos.data ? (
             <SkeletonBlock rows={3} label="Loading schedule status" />
           ) : (
-            <dl className="schedule__facts">
-              <div>
-                <dt>Next run</dt>
-                <dd>
-                  {info?.nextRunAt ? (
+            <KeyValue
+              items={[
+                {
+                  label: 'Next run',
+                  value: info?.nextRunAt ? (
                     <>
-                      <strong>{formatDateTime(info.nextRunAt)}</strong> <span className="faint">({inFuture(info.nextRunAt)})</span>
+                      <strong>{formatDateTime(info.nextRunAt)}</strong> <span className="faint">(<RelativeTime at={info.nextRunAt} live />)</span>
                     </>
                   ) : (
-                    <span className="faint">{!form.enabled ? 'Not scheduled' : settings && !settings.schedulerEnabled ? 'Scheduler is off' : 'Saving…'}</span>
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt>Last scheduled run</dt>
-                <dd>
-                  {info?.lastRunAt ? (
+                    <span className="faint">{nextRunNote}</span>
+                  )
+                },
+                {
+                  label: 'Last scheduled run',
+                  value: info?.lastRunAt ? (
                     <>
                       {info.lastRunId ? <Link to={{ page: 'factory', id: factory.id, tab: 'task', runId: info.lastRunId }}>{formatDateTime(info.lastRunAt)}</Link> : formatDateTime(info.lastRunAt)}{' '}
-                      <span className="faint">({formatRelative(info.lastRunAt)})</span>
+                      <span className="faint">(<RelativeTime at={info.lastRunAt} live />)</span>
                     </>
                   ) : (
                     <span className="faint">Never</span>
-                  )}
-                </dd>
-              </div>
-            </dl>
+                  )
+                }
+              ]}
+            />
           )}
-        </section>
+          {infos.error && infos.data ? <p className="field__error" role="alert">Could not refresh the schedule status. {infos.error}</p> : null}
+        </Card>
       </div>
     </div>
   )
-}
-
-function inFuture(ts: number, now = Date.now()): string {
-  const minutes = Math.max(0, Math.round((ts - now) / 60_000))
-  if (minutes < 1) return 'in under a minute'
-  if (minutes < 60) return `in ${minutes} min`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `in ${hours} h ${minutes % 60 ? `${minutes % 60} min` : ''}`.trim()
-  return `in ${Math.floor(hours / 24)} d`
 }

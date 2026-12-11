@@ -1,4 +1,5 @@
 import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, MAX_JUDGED_QUESTION } from '@shared/condition-helpers'
+import { Disclosure } from '@/components/Disclosure'
 import { Field, NumberField } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { fromPercent, toPercent } from '@/lib/condition'
@@ -40,8 +41,7 @@ export function JudgedFields({ value, onChange, about, error, label = 'Question 
           />
         )}
       </Field>
-      <details className="judged-limits">
-        <summary>Limits: at {toPercent(yes)}% or more it counts as yes, at {toPercent(no)}% or less as no</summary>
+      <Disclosure label={`Limits: at ${toPercent(yes)}% or more it counts as yes, at ${toPercent(no)}% or less as no`} className="judged-limits">
         <p className="judged-limits__row">
           <span>Yes from</span>
           <NumberField aria-label="Yes from (percent)" min={0} max={100} value={toPercent(yes)} onCommit={(n) => onChange({ ...value, yesAbove: fromPercent(n) })} />
@@ -50,7 +50,7 @@ export function JudgedFields({ value, onChange, about, error, label = 'Question 
           <span>%</span>
         </p>
         <p className="field__hint">In between, or when the AI cannot answer, you are asked. With nobody to ask, a step is skipped and a loop goes on.</p>
-      </details>
+      </Disclosure>
       {usable ? null : (
         <div className="callout callout--warning" role="note">
           <Icon name="alert" size={16} />

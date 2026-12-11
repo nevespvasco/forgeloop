@@ -1,9 +1,10 @@
 import type { AutonomyPolicy } from '@shared/domain'
 import { AUTONOMY_PRESETS, detectPreset, policyRelaxations } from '@shared/autonomy-helpers'
 import { MAX_COMMAND_PATTERNS, isValidCommandPattern, type AutonomyPresetId } from '@shared/domain-helpers'
-import { Field, NumberField, Segmented, Select, Switch } from '@/components/Fields'
+import { Field, Segmented, Select, Switch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { LimitInput } from '@/components/LimitInput'
+import { SectionHeading } from '@/components/SectionHeading'
 import { confirm } from '@/state/confirm'
 import { PatternList } from './PatternList'
 
@@ -79,7 +80,7 @@ export function AutonomyEditor({ value, onChange }: Props) {
       ) : null}
 
       <div className="factory-settings__block">
-        <h4 className="factory-settings__title">Commands and tools</h4>
+        <SectionHeading as="h4" size="sub">Commands and tools</SectionHeading>
         <PatternList
           label="Always ask before running"
           patterns={value.permissions.askFirst}
@@ -112,7 +113,7 @@ export function AutonomyEditor({ value, onChange }: Props) {
       </div>
 
       <div className="factory-settings__block">
-        <h4 className="factory-settings__title">Files</h4>
+        <SectionHeading as="h4" size="sub">Files</SectionHeading>
         <div className="form-row">
           <Field label="Where runs work">
             {(id) => (
@@ -143,7 +144,7 @@ export function AutonomyEditor({ value, onChange }: Props) {
       </div>
 
       <div className="factory-settings__block">
-        <h4 className="factory-settings__title">Approvals</h4>
+        <SectionHeading as="h4" size="sub">Approvals</SectionHeading>
         <Field label="Step gates">
           {(id) => (
             <Select id={id} value={value.gates.steps} onChange={(e) => set((d) => (d.gates.steps = e.target.value as AutonomyPolicy['gates']['steps']))}>
@@ -172,7 +173,7 @@ export function AutonomyEditor({ value, onChange }: Props) {
       </div>
 
       <div className="factory-settings__block">
-        <h4 className="factory-settings__title">Budget and nobody there</h4>
+        <SectionHeading as="h4" size="sub">Budget and nobody there</SectionHeading>
         <Switch
           checked={value.budget.midStream}
           onChange={(on) => set((d) => (d.budget.midStream = on))}
@@ -184,7 +185,7 @@ export function AutonomyEditor({ value, onChange }: Props) {
             {(id) => <LimitInput id={id} label="Max step cost" prefix="$" value={value.budget.perStepUsd} placeholder="No limit" onCommit={(perStepUsd) => set((d) => (d.budget.perStepUsd = perStepUsd))} />}
           </Field>
           <Field label="Most loop iterations">
-            {(id) => <NumberField id={id} value={value.loops.maxIterations ?? 1000} min={1} max={1000} onCommit={(n) => set((d) => (d.loops.maxIterations = n >= 1000 ? undefined : n))} />}
+            {(id) => <LimitInput id={id} label="Most loop iterations" integer value={value.loops.maxIterations} placeholder="No limit" onCommit={(n) => set((d) => (d.loops.maxIterations = n === undefined || n >= 1000 ? undefined : n))} />}
           </Field>
         </div>
         <Field label="A question nobody can answer (scheduled or CI runs)">

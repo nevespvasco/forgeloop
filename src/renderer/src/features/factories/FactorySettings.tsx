@@ -3,7 +3,9 @@ import type { Factory } from '@shared/domain'
 import { isClaudeCli, isProviderAdded, newCommandAccess, type CommandAccessLevel } from '@shared/domain-helpers'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
+import { Card } from '@/components/Card'
 import { Field, Select, Switch } from '@/components/Fields'
+import { SectionHeading } from '@/components/SectionHeading'
 import { useCatalog } from '@/state/catalog'
 import { CommandAccessEditor } from './CommandAccessEditor'
 import { Icon } from '@/components/Icon'
@@ -19,7 +21,6 @@ import { AutonomyEditor } from './AutonomyEditor'
 import { PauseAutonomy } from './PauseAutonomy'
 import { supervisedPolicy } from '@shared/autonomy-helpers'
 import type { FactoryDraft } from './useFactoryDraft'
-import { InfoTip } from '@/components/InfoTip'
 
 const LEVEL_NAMES: Record<CommandAccessLevel, string> = { edits: 'Edits only', allowed: 'Allowed commands', all: 'Everything' }
 
@@ -121,19 +122,21 @@ function FactorySettingsBody({ draft, factory }: { draft: FactoryDraft; factory:
   }
 
   return (
-    <section className="card factory-settings" aria-labelledby="safety-heading">
-      <h2 id="safety-heading" className="design__heading">Safety and budget</h2>
+    <Card className="factory-settings" aria-labelledby="safety-heading">
+      {/* The drawer's switch already names this section; the heading stays for screen readers and the landmark. */}
+      <h2 id="safety-heading" className="sr-only">Safety and budget</h2>
 
       <div className="stack">
         <div className="factory-settings__block">
-          <div className="card__head">
-            <h3 className="factory-settings__title">Budget</h3>
-            <SaveAsDefault factory={factory} section="budget" />
-          </div>
-          <p className="muted">
-            Stops a run once it passes a limit. Both are optional.{' '}
-            <InfoTip topic="the budget" text="The run fails with “Budget exceeded”. Leave a box empty for no limit." />
-          </p>
+          <SectionHeading
+            as="h3"
+            size="sub"
+            topic="the budget"
+            tip="Stops a run once it passes a limit. Both are optional. The run fails with “Budget exceeded”. Leave a box empty for no limit."
+            aside={<SaveAsDefault factory={factory} section="budget" />}
+          >
+            Budget
+          </SectionHeading>
           <div className="form-row">
             <Field label="Max cost (USD)" hint="Uses provider pricing from Settings. Steps without pricing are not counted.">
               {(id) => (
@@ -149,7 +152,7 @@ function FactorySettingsBody({ draft, factory }: { draft: FactoryDraft; factory:
         </div>
 
         <div className="factory-settings__block">
-          <h3 className="factory-settings__title">For each item</h3>
+          <SectionHeading as="h3" size="sub">For each item</SectionHeading>
           <Field label="Steps that run once per item" hint="Each copy costs like a run of its own, and you are asked before the copies start unless this factory’s autonomy allows it. Importing always goes back to the app default.">
             {(id) => (
               <Select id={id} value={factory.forEach ?? 'inherit'} onChange={(e) => update((f) => ({ ...f, forEach: e.target.value as 'inherit' | 'on' | 'off' }))}>
@@ -162,7 +165,7 @@ function FactorySettingsBody({ draft, factory }: { draft: FactoryDraft; factory:
         </div>
 
         <div className="factory-settings__block">
-          <h3 className="factory-settings__title">Commands</h3>
+          <SectionHeading as="h3" size="sub">Commands</SectionHeading>
           <Switch
             checked={factory.trustCommands === true}
             onChange={(on) => void setTrust(on)}
@@ -179,7 +182,7 @@ function FactorySettingsBody({ draft, factory }: { draft: FactoryDraft; factory:
               <div className="callout__body">
                 <div className="callout__title">Commands run without asking</div>
                 Command steps run immediately with your permissions, including on a schedule. Only enable this for factories you wrote or reviewed.{' '}
-                <InfoTip topic="trusted commands" text="Exporting never includes this setting, and importing always resets it." />
+                Exporting never includes this setting, and importing always resets it.
               </div>
             </div>
           ) : null}
@@ -187,14 +190,14 @@ function FactorySettingsBody({ draft, factory }: { draft: FactoryDraft; factory:
 
         {showAccess ? (
           <div className="factory-settings__block">
-            <h3 className="factory-settings__title">What the Claude CLI may run</h3>
-            <p className="muted">
-              While it works on a model step, the Claude CLI can run shell commands such as your tests. Choose how far it may go in this factory.{' '}
-              <InfoTip
-                topic="command access"
-                text="Commands that start with an entry of the ask-first list pause the step and wait for your answer. A command you deny is refused and the model carries on without it. Exporting never includes this setting, and importing always resets it to Edits only."
-              />
-            </p>
+            <SectionHeading
+              as="h3"
+              size="sub"
+              topic="command access"
+              tip="While it works on a model step, the Claude CLI can run shell commands such as your tests. Choose how far it may go in this factory. Commands that start with an entry of the ask-first list pause the step and wait for your answer. A command you deny is refused and the model carries on without it. Exporting never includes this setting, and importing always resets it to Edits only."
+            >
+              What the Claude CLI may run
+            </SectionHeading>
             <Field label="Command access" hint={factory.commandAccess ? 'This factory has its own setting.' : `Following the provider's default${claudeDefault ? ` (${LEVEL_NAMES[claudeDefault.level]})` : ' (Edits only)'}, set in Settings → Providers.`}>
               {(id) => (
                 <Select id={id} value={factory.commandAccess ? 'own' : 'inherit'} onChange={(e) => setAccessChoice(e.target.value as 'inherit' | 'own')}>
@@ -234,11 +237,14 @@ function FactorySettingsBody({ draft, factory }: { draft: FactoryDraft; factory:
         ) : null}
 
         <div className="factory-settings__block">
-          <h3 className="factory-settings__title">Autonomy</h3>
-          <p className="muted">
-            How much this factory's runs may do without you.{' '}
-            <InfoTip topic="autonomy" text="Supervised is how the app always worked. A policy stays on this computer: exporting never includes it, and importing always resets it to Supervised." />
-          </p>
+          <SectionHeading
+            as="h3"
+            size="sub"
+            topic="autonomy"
+            tip="How much this factory's runs may do without you. Supervised is how the app always worked. A policy stays on this computer: exporting never includes it, and importing always resets it to Supervised."
+          >
+            Autonomy
+          </SectionHeading>
           <Field label="Policy" hint={factory.autonomy ? 'This factory has its own.' : 'Following the default in Settings → General (Supervised unless you changed it).'}>
             {(id) => (
               <Select
@@ -261,11 +267,14 @@ function FactorySettingsBody({ draft, factory }: { draft: FactoryDraft; factory:
         </div>
 
         <div className="factory-settings__block">
-          <h3 className="factory-settings__title">Agent sessions</h3>
-          <p className="muted">
-            For providers that speak the Agent Client Protocol: whether the steps share one conversation with the agent.{' '}
-            <InfoTip topic="agent sessions" text="One session per step is how it always worked. Sharing lets a later step build on what the agent already read and did, and a resumed run can continue the agent's own session when it supports that. Other providers ignore this." />
-          </p>
+          <SectionHeading
+            as="h3"
+            size="sub"
+            topic="agent sessions"
+            tip="For providers that speak the Agent Client Protocol: whether the steps share one conversation with the agent. One session per step is how it always worked. Sharing lets a later step build on what the agent already read and did, and a resumed run can continue the agent's own session when it supports that. Other providers ignore this."
+          >
+            Agent sessions
+          </SectionHeading>
           <Field label="Sessions">
             {(id) => (
               <Select
@@ -286,6 +295,8 @@ function FactorySettingsBody({ draft, factory }: { draft: FactoryDraft; factory:
           </Field>
           <Switch
             label="Send device screenshots to the agent"
+            description="When a device step took screenshots, an agent that accepts images gets the latest ones (up to three) with its next prompt."
+            showDescription
             checked={factory.attachScreenshots === true}
             onChange={(on) =>
               update((f) => {
@@ -294,22 +305,24 @@ function FactorySettingsBody({ draft, factory }: { draft: FactoryDraft; factory:
               })
             }
           />
-          <p className="faint">When a device step took screenshots, an agent that accepts images gets the latest ones (up to three) with its next prompt.</p>
         </div>
 
         <div className="factory-settings__block">
-          <h3 className="factory-settings__title">Project file</h3>
-          <p className="muted">
-            Save this factory as <code>.factory/flows/{'<name>'}.flow.json</code> so it can be committed and imported by teammates.{' '}
-            <InfoTip topic="the project file" text="Teammates import it with New factory → Import from project folder. Importing never trusts commands and always turns the schedule off." />
-          </p>
+          <SectionHeading
+            as="h3"
+            size="sub"
+            topic="the project file"
+            tip="Save this factory as .factory/flows/<name>.flow.json so it can be committed and imported by teammates. Teammates import it with New factory → Import from project folder. Importing never trusts commands and always turns the schedule off."
+          >
+            Project file
+          </SectionHeading>
           <div className="row">
             <Button icon="download" loading={saving} disabled={!projectPath} onClick={() => void saveIntoProject()}>Save into project</Button>
             {!projectPath ? <span className="faint">Set the folder on the project first.</span> : null}
           </div>
         </div>
       </div>
-    </section>
+    </Card>
   )
 }
 

@@ -1,5 +1,6 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Button, IconButton } from '@/components/Button'
+import { FieldGroup } from '@/components/Fields'
 import { CHIP_LIMIT } from '@/lib/listFilter'
 import { splitPatterns } from '@/lib/patterns'
 
@@ -21,7 +22,6 @@ export function PatternList({ label, patterns, placeholder, onChange, decorate, 
   const [draft, setDraft] = useState('')
   const [note, setNote] = useState<string>()
   const [expanded, setExpanded] = useState(false)
-  const labelId = useId()
 
   /** Commas and new lines separate patterns, so a pasted list becomes one entry each. */
   const add = (): void => {
@@ -37,10 +37,9 @@ export function PatternList({ label, patterns, placeholder, onChange, decorate, 
   }
 
   return (
-    <div className="pattern-list">
-      <span className="field__label" id={labelId}>{label}</span>
+    <FieldGroup legend={label} className="pattern-list">
       {patterns.length > 0 ? (
-        <ul className="pattern-list__items" aria-labelledby={labelId}>
+        <ul className="pattern-list__items" aria-label={label}>
           {(expanded ? patterns : patterns.slice(0, CHIP_LIMIT)).map((pattern) => (
             <li key={pattern} className="pattern-list__item">
               <code className="truncate">{pattern}</code>
@@ -53,9 +52,9 @@ export function PatternList({ label, patterns, placeholder, onChange, decorate, 
         <p className="field__hint">{emptyHint ?? 'None yet.'}</p>
       )}
       {patterns.length > CHIP_LIMIT ? (
-        <button type="button" className="link-button pattern-list__more" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
+        <Button variant="link" className="pattern-list__more" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
           {expanded ? 'Show fewer' : `Show all ${patterns.length}`}
-        </button>
+        </Button>
       ) : null}
       <div className="row">
         <input
@@ -81,6 +80,6 @@ export function PatternList({ label, patterns, placeholder, onChange, decorate, 
         <Button size="sm" icon="plus" disabled={draft.trim() === ''} onClick={add}>Add</Button>
       </div>
       {note ? <p className="field__hint" role="status">{note}</p> : null}
-    </div>
+    </FieldGroup>
   )
 }

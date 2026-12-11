@@ -4,10 +4,16 @@ import { applyFactoryDefaults } from '@shared/factory-defaults-helpers'
 import type { Factory } from '@shared/domain'
 import type { ProjectFlow } from '@shared/api'
 import { api } from '@/api'
+import { PathLabel } from '@/components/Bits'
 import { Button } from '@/components/Button'
 import { EmptyState } from '@/components/EmptyState'
+import { Field } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
+import { ListRow } from '@/components/ListRow'
+import { MetaRow } from '@/components/MetaRow'
 import { Modal } from '@/components/Modal'
+import { SectionHeading } from '@/components/SectionHeading'
+import { SkeletonBlock } from '@/components/Skeleton'
 import type { MenuItem } from '@/components/Menu'
 import { errorMessage } from '@/lib/errors'
 import { navigate, type FactoryTab } from '@/lib/router'
@@ -173,26 +179,26 @@ function ImportTextDialog() {
         </>
       }
     >
-      <div className="field">
-        <label className="field__label" htmlFor="import-json">Factory JSON</label>
-        <textarea
-          id="import-json"
-          ref={textRef}
-          className="input input--mono"
-          rows={14}
-          spellCheck={false}
-          value={json}
-          placeholder={'{ "format": "forgeloop.workflow", … }'}
-          onChange={(e) => setJson(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && json.trim()) {
-              e.preventDefault()
-              void submit()
-            }
-          }}
-        />
-        {error ? <p className="field__error" role="alert">{error}</p> : null}
-      </div>
+      <Field label="Factory JSON" error={error}>
+        {(id) => (
+          <textarea
+            id={id}
+            ref={textRef}
+            className="input input--mono"
+            rows={14}
+            spellCheck={false}
+            value={json}
+            placeholder={'{ "format": "forgeloop.workflow", … }'}
+            onChange={(e) => setJson(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && json.trim()) {
+                e.preventDefault()
+                void submit()
+              }
+            }}
+          />
+        )}
+      </Field>
     </Modal>
   )
 }
@@ -242,7 +248,7 @@ function NewFactoryDialog() {
             </button>
           ))}
           <div className="new-factory__more">
-            <h3 className="new-factory__label" id="new-factory-from">Or start from</h3>
+            <SectionHeading as="h3" size="overline" id="new-factory-from">Or start from</SectionHeading>
             <ul className="new-factory__secondary" aria-labelledby="new-factory-from">
               {items.filter((item) => !LEAD.includes(item.id)).map((item) => (
                 <li key={item.id}>
@@ -321,27 +327,35 @@ function ProjectFlowsDialog() {
       <div className="stack">
         <div className="row">
           <Button icon="folder" onClick={() => void choose()}>{folder ? 'Choose another folder…' : 'Choose a folder…'}</Button>
-          {folder ? <code className="truncate" title={folder}>{folder}</code> : null}
+          {folder ? <PathLabel path={folder} /> : null}
         </div>
         {error ? <p className="field__error" role="alert">{error}</p> : null}
-        {folder && flows === undefined && !error ? <p className="muted" role="status">Looking for factories…</p> : null}
+        {folder && flows === undefined && !error ? <SkeletonBlock rows={2} label="Looking for factories" /> : null}
         {flows && flows.length === 0 ? (
           <EmptyState compact icon="folder" title="No factories here" description="Nothing was found in .factory/flows. Use “Save into project” in a factory's settings to add one." />
         ) : null}
         {flows && flows.length > 0 ? (
           <ul className="project-flows" aria-label="Factory files">
             {flows.map((flow) => (
-              <li key={flow.file} className={`project-flow${flow.error ? ' project-flow--invalid' : ''}`}>
-                <Icon name={flow.error ? 'errorCircle' : 'file'} size={16} />
-                <div className="project-flow__text">
-                  <strong>{flow.name ?? flow.file.split('/').pop()}</strong>
-                  <code className="faint">{flow.file}</code>
-                  {flow.error ? <span className="project-flow__error">{flow.error}</span> : null}
-                </div>
-                <Button size="sm" variant="primary" loading={busy === flow.file} disabled={!!flow.error || (busy !== undefined && busy !== flow.file)} onClick={() => void importOne(flow)}>
-                  Import
-                </Button>
-              </li>
+              <ListRow
+                key={flow.file}
+                className={flow.error ? 'project-flow--invalid' : undefined}
+                leading={flow.error ? 'errorCircle' : 'file'}
+                title={flow.name ?? flow.file.split('/').pop()}
+                meta={
+                  <MetaRow
+                    items={[
+                      <code key="file">{flow.file}</code>,
+                      flow.error ? <span key="error" className="project-flow__error">{flow.error}</span> : null
+                    ]}
+                  />
+                }
+                trailing={
+                  <Button size="sm" variant="primary" loading={busy === flow.file} disabled={!!flow.error || (busy !== undefined && busy !== flow.file)} onClick={() => void importOne(flow)}>
+                    Import
+                  </Button>
+                }
+              />
             ))}
           </ul>
         ) : null}

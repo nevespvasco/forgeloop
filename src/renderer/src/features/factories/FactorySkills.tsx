@@ -1,9 +1,10 @@
+import { Card, CardHeader } from '@/components/Card'
+import { EmptyState } from '@/components/EmptyState'
 import { Switch } from '@/components/Fields'
 import { SkillPicker } from '@/features/skills/SkillPicker'
 import { confirm } from '@/state/confirm'
 import { SaveAsDefault } from './SaveAsDefault'
 import type { FactoryDraft } from './useFactoryDraft'
-import { InfoTip } from '@/components/InfoTip'
 
 /** Default skills for the factory's model steps, and the per-factory opt-in to the user's own skills. */
 export function FactorySkills({ draft }: { draft: FactoryDraft }) {
@@ -26,17 +27,16 @@ export function FactorySkills({ draft }: { draft: FactoryDraft }) {
   }
 
   return (
-    <section className="card factory-settings" aria-labelledby="skills-heading">
-      <div className="card__head">
-        <h2 id="skills-heading" className="design__heading">Skills</h2>
-        <SaveAsDefault factory={factory} section="skills" />
-      </div>
+    <Card className="factory-settings" aria-labelledby="skills-heading">
+      <CardHeader
+        id="skills-heading"
+        title="Skills"
+        topic="skills"
+        tip="Skills teach the model a method, such as a security audit. Pick defaults here; any step can choose its own. The skill text is added to the step's system prompt and counts toward its tokens."
+        actions={<SaveAsDefault factory={factory} section="skills" />}
+      />
       <div className="stack">
-        <p className="muted">
-          Skills teach the model a method, such as a security audit. Pick defaults here; any step can choose its own.{' '}
-          <InfoTip topic="skills" text="The skill text is added to the step's system prompt and counts toward its tokens." />
-        </p>
-        {factory.skills === undefined ? <p className="muted">Not chosen yet. You will be asked before the first run.</p> : null}
+        {factory.skills === undefined ? <EmptyState inline title="Not chosen yet." description="You will be asked before the first run." /> : null}
         <SkillPicker
           label="Default skills for model steps"
           value={factory.skills ?? []}
@@ -56,6 +56,6 @@ export function FactorySkills({ draft }: { draft: FactoryDraft }) {
           description="Off by default. You can also allow them for every factory in Settings → Skills."
         />
       </div>
-    </section>
+    </Card>
   )
 }

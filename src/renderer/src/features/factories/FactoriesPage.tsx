@@ -3,11 +3,13 @@ import type { Factory } from '@shared/domain'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Select, Switch } from '@/components/Fields'
+import { Icon } from '@/components/Icon'
 import { SearchInput } from '@/components/SearchInput'
 import { PageHeader } from '@/components/PageHeader'
+import { SectionHeading } from '@/components/SectionHeading'
 import { SkeletonCards } from '@/components/Skeleton'
 import { Tabs, tabPanelProps } from '@/components/Tabs'
-import { pluralize } from '@/lib/format'
+import { ResultCount, Toolbar } from '@/components/Toolbar'
 import { useDocumentTitle } from '@/lib/hooks'
 import { newFactoryInProject } from '@/features/projects/projectActions'
 import {
@@ -27,7 +29,7 @@ import { hasProviderFailure, useDoctor } from '@/state/doctor'
 import { useNewFactoryActions } from './newFactory'
 import { useUi } from '@/state/ui'
 import { useTree } from '@/state/tree'
-import { FactoryCard, useLastRuns, useSchedules } from './FactoryCard'
+import { FactoryCard, useLastRunsResult, useSchedulesResult } from './FactoryCard'
 import { OnboardingCard } from './OnboardingCard'
 import './factories.css'
 
@@ -41,8 +43,8 @@ export function FactoriesPage() {
   const loadFactories = useCatalog((s) => s.loadFactories)
   const actions = useNewFactoryActions()
   const setNewFactoryOpen = useUi((s) => s.setNewFactoryOpen)
-  const lastRuns = useLastRuns()
-  const schedules = useSchedules()
+  const { runs: lastRuns, error: runsError, reload: reloadRuns } = useLastRunsResult()
+  const { schedules, error: schedulesError } = useSchedulesResult()
   const board = useTree((s) => s.board)
   const setBoard = useTree((s) => s.setBoard)
   const [query, setQuery] = useState('')
@@ -97,6 +99,22 @@ export function FactoriesPage() {
       />
       <div className="page__inner">
         {needsProvider ? <OnboardingCard /> : null}
+        {state === 'error' && factories.length > 0 ? (
+          <div className="callout callout--warning" role="alert">
+            <Icon name="alert" size={16} />
+            <div className="callout__body">Could not refresh factories, so this list may be out of date. {error ?? 'Unknown error'}</div>
+            <Button size="sm" variant="ghost" icon="refresh" onClick={() => void loadFactories()}>Retry</Button>
+          </div>
+        ) : null}
+        {factories.length > 0 && (runsError || schedulesError) ? (
+          <div className="callout callout--warning" role="status">
+            <Icon name="alert" size={16} />
+            <div className="callout__body">
+              {runsError ? `Could not read the run history, so last runs are not shown. ${runsError}` : `Could not read the schedules, so next runs are not shown. ${schedulesError ?? ''}`}
+            </div>
+            {runsError ? <Button size="sm" variant="ghost" icon="refresh" onClick={reloadRuns}>Retry</Button> : null}
+          </div>
+        ) : null}
 
         {state === 'error' && factories.length === 0 ? (
           <ErrorState title="Could not load factories" message={error ?? 'Unknown error'} onRetry={() => void loadFactories()} />
@@ -110,7 +128,7 @@ export function FactoriesPage() {
         ) : (
           <>
             <Tabs label="Factory status" idPrefix="board" tabs={tabs} value={board.tab} onChange={(tab: BoardTab) => setBoard({ tab })} />
-            <div className="toolbar board-toolbar">
+            <Toolbar className="board-toolbar" end={<ResultCount count={shown.length} noun="factory" plural="factories" />}>
               <SearchInput aria-label="Search factories" placeholder="Search factories" value={query} onChange={setQuery} hotkey data-search-input />
               {projects.length > 1 ? (
                 <Select aria-label="Project" value={projectId ?? ''} onChange={(e) => setBoard({ projectId: e.target.value || undefined })}>
@@ -122,8 +140,7 @@ export function FactoriesPage() {
                 {BOARD_SORTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
               </Select>
               <Switch label="Group by project" checked={board.groupByProject} onChange={(groupByProject) => setBoard({ groupByProject })} />
-              <span className="muted board-toolbar__count" aria-live="polite">{pluralize(shown.length, 'factory', 'factories')}</span>
-            </div>
+            </Toolbar>
             <div {...tabPanelProps('board', board.tab)}>
               {shown.length === 0 ? (
                 <EmptyState
@@ -137,17 +154,19 @@ export function FactoriesPage() {
               ) : groups ? (
                 groups.map((group) => (
                   <section key={group.key} className="board-group" aria-label={group.name}>
-                    <header className="board-group__head">
-                      <h2 className="board-group__title">{group.name}</h2>
-                      <span className="faint">{group.entries.length}</span>
-                      <span className="spacer" />
-                      {group.projectId ? (
+                    <SectionHeading
+                      as="h2"
+                      size="sub"
+                      count={group.entries.length}
+                      aside={group.projectId ? (
                         <Button size="sm" variant="ghost" icon="plus" onClick={() => {
                           const project = projects.find((p) => p.id === group.projectId)
                           if (project) void newFactoryInProject(project)
                         }}>New factory here</Button>
-                      ) : null}
-                    </header>
+                      ) : undefined}
+                    >
+                      {group.name}
+                    </SectionHeading>
                     <ul className="card-grid factory-grid" aria-label={`Factories in ${group.name}`}>{group.entries.map((e) => renderCard(e, false))}</ul>
                   </section>
                 ))

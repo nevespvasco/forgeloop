@@ -3,10 +3,13 @@ import type { Factory } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { ListRow } from '@/components/ListRow'
+import { MetaRow } from '@/components/MetaRow'
 import { Modal } from '@/components/Modal'
+import { RelativeTime } from '@/components/RelativeTime'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
-import { formatRelative } from '@/lib/format'
+import { formatDateTime, pluralize } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
@@ -23,7 +26,7 @@ export function VersionHistoryDialog({ factory, open, onClose, onRestored }: { f
   const restore = async (id: string, savedAt: number): Promise<void> => {
     const ok = await confirm({
       title: 'Restore this version?',
-      message: `The steps, models and budget go back to how they were ${new Date(savedAt).toLocaleString()}. Trust, schedule and project stay as they are. The current version is kept, so you can go back.`,
+      message: `The steps, models and budget go back to how they were ${formatDateTime(savedAt)}. Trust, schedule and project stay as they are. The current version is kept, so you can go back.`,
       confirmLabel: 'Restore'
     })
     if (!ok) return
@@ -49,15 +52,16 @@ export function VersionHistoryDialog({ factory, open, onClose, onRestored }: { f
       {!loading && data && data.length > 0 ? (
         <ul className="versions">
           {data.map((v) => (
-            <li key={v.id} className="versions__row">
-              <span className="versions__what">
-                <strong className="truncate">{v.name}</strong>
-                <span className="faint">{v.stepCount} {v.stepCount === 1 ? 'step' : 'steps'} · {formatRelative(v.savedAt)} · {new Date(v.savedAt).toLocaleString()}</span>
-              </span>
-              <Button size="sm" icon="refresh" loading={busy === v.id} disabled={busy !== undefined && busy !== v.id} onClick={() => void restore(v.id, v.savedAt)}>
-                Restore
-              </Button>
-            </li>
+            <ListRow
+              key={v.id}
+              title={<strong>{v.name}</strong>}
+              meta={<MetaRow items={[pluralize(v.stepCount, 'step'), <RelativeTime key="when" at={v.savedAt} />]} />}
+              trailing={
+                <Button size="sm" icon="refresh" loading={busy === v.id} disabled={busy !== undefined && busy !== v.id} onClick={() => void restore(v.id, v.savedAt)}>
+                  Restore
+                </Button>
+              }
+            />
           ))}
         </ul>
       ) : null}

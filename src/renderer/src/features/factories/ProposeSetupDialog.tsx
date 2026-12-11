@@ -5,22 +5,22 @@ import type { Factory, ModelStrategy, Step } from '@shared/domain'
 import { applyPresetTiers, presetKindTiers, presetName } from '@shared/model-presets'
 import { MAX_SKILLS_PER_STEP } from '@shared/skills-helpers'
 import { api } from '@/api'
-import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
+import { Checkbox } from '@/components/Checkbox'
 import { ErrorState } from '@/components/EmptyState'
-import { Segmented } from '@/components/Fields'
-import { LogoLoader } from '@/components/LogoLoader'
+import { Field, Segmented } from '@/components/Fields'
 import { Modal } from '@/components/Modal'
-import { ProviderModelPicker, type ProviderChoice } from '@/components/ProviderModelPicker'
+import type { ProviderChoice } from '@/components/ProviderModelPicker'
+import { SectionHeading } from '@/components/SectionHeading'
+import { Tooltip } from '@/components/Tooltip'
 import { errorMessage } from '@/lib/errors'
 import { pluralize } from '@/lib/format'
 import { nameFromTask, type SetupChange } from '@/lib/factoryFlow'
-import { tierOptionLabel } from '@/lib/modelStrategy'
 import { conditionSummary } from '@/lib/stepSummary'
-import { KIND_META, KIND_TONE } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import type { FactoryIdentity } from '@/state/identity'
+import { AiBusy, AiFromLine, AiModelLine, ProposalList } from './AiDraftParts'
 
 interface Props {
   open: boolean
@@ -77,7 +77,6 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', identity, o
   const [mode, setMode] = useState<'append' | 'replace'>('append')
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
-  const [openPrompts, setOpenPrompts] = useState<ReadonlySet<string>>(new Set())
   const requestId = useRef(0)
   const briefRef = useRef<HTMLTextAreaElement>(null)
 
@@ -119,7 +118,6 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', identity, o
       setStepIds(new Set(steps.map((s) => s.id)))
       setSkills(new Set(next.skills.filter((n) => !(factory.skills ?? []).includes(n))))
       setMode('append')
-      setOpenPrompts(new Set())
     } catch (e) {
       if (mine === requestId.current) setError(errorMessage(e))
     } finally {
@@ -179,29 +177,19 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', identity, o
   }
 
   const modelLine = (
-    <div className="setup-model">
-      <span className="setup-model__text">
-        {provider ? (
-          <>
-            <span className="muted">Drafted with</span> <strong>{provider.name}</strong>
-            {model ? <span className="muted"> · {model}</span> : null}
-          </>
-        ) : (
-          <span className="muted">No provider is ready</span>
-        )}
-      </span>
-      <button type="button" className="link-button" aria-expanded={changing || needsModel} onClick={() => setChanging((c) => !c)}>
-        {changing || needsModel ? 'Done' : 'Change'}
-      </button>
-    </div>
+    <AiModelLine
+      verb="Drafted with"
+      providerName={provider?.name}
+      model={model}
+      needsModel={needsModel}
+      needsModelHint="Pick one to draft the setup."
+      choice={choice}
+      onChoice={setChoice}
+      fallbackProviderId={factory.providerId}
+      changing={changing}
+      onChangingChange={setChanging}
+    />
   )
-  const picker =
-    changing || needsModel ? (
-      <div className="stack">
-        {needsModel ? <p className="muted" role="status">{provider?.name} has no model chosen yet. Pick one to draft the setup.</p> : null}
-        <ProviderModelPicker value={choice} onChange={setChoice} inheritLabel="Factory default" fallbackProviderId={factory.providerId} />
-      </div>
-    ) : null
 
   const footer =
     phase === 'brief' ? (
@@ -236,141 +224,97 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', identity, o
     >
       {phase === 'brief' ? (
         <div className="stack">
-          <div className="field">
-            <label className="field__label" htmlFor="setup-brief">What should the steps do?</label>
-            <textarea
-              id="setup-brief"
-              ref={briefRef}
-              className="input"
-              rows={5}
-              value={brief}
-              placeholder="e.g. Add input validation to the signup form, with tests"
-              onChange={(e) => setBrief(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && brief.trim() && !needsModel) {
-                  e.preventDefault()
-                  void run(brief)
-                }
-              }}
-            />
-          </div>
+          <Field label="What should the steps do?">
+            {(id) => (
+              <textarea
+                id={id}
+                ref={briefRef}
+                className="input"
+                rows={5}
+                value={brief}
+                placeholder="e.g. Add input validation to the signup form, with tests"
+                onChange={(e) => setBrief(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && brief.trim() && !needsModel) {
+                    e.preventDefault()
+                    void run(brief)
+                  }
+                }}
+              />
+            )}
+          </Field>
           {modelLine}
-          {picker}
         </div>
       ) : busy ? (
-        <div className="stack" role="status" aria-label="Drafting the setup">
-          <div className="setup-from"><span className="muted">Drafting from</span> <span className="setup-from__text truncate">{brief}</span></div>
-          <div className="setup-loading">
-            <LogoLoader size={64} />
-            <span className="muted">Drafting the steps…</span>
-          </div>
-        </div>
+        <AiBusy from={{ label: 'Drafting from', text: brief }}>Drafting the steps…</AiBusy>
       ) : error ? (
         <div className="stack">
           <ErrorState compact title="Could not draft a setup" message={error} onRetry={() => void run(brief)} />
           {modelLine}
-          {picker}
         </div>
       ) : proposal ? (
         <div className="stack">
-          <div className="setup-from">
-            <span className="muted">From</span> <span className="setup-from__text truncate">{brief}</span>
-            <button type="button" className="link-button" onClick={() => setPhase('brief')}>Edit</button>
-          </div>
+          <AiFromLine label="From" text={brief} onEdit={() => setPhase('brief')} />
 
           {identity ? (
             <section aria-label="Name and description" className="stack">
-              <div className="field">
-                <label className="field__label" htmlFor="setup-name">Name</label>
-                <input id="setup-name" className="input" value={name} maxLength={80} aria-invalid={nameProblem !== undefined} aria-describedby={nameProblem ? 'setup-name-problem' : undefined} onChange={(e) => setName(e.target.value)} />
-                {nameProblem ? <span id="setup-name-problem" className="field__error" role="alert">{nameProblem}</span> : null}
-              </div>
-              <div className="field">
-                <label className="field__label" htmlFor="setup-description">Description <span className="faint">(optional)</span></label>
-                <input id="setup-description" className="input" value={description} maxLength={300} onChange={(e) => setDescription(e.target.value)} />
-              </div>
+              <Field label="Name" error={nameProblem}>
+                {(id) => <input id={id} className="input" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />}
+              </Field>
+              <Field label="Description (optional)">
+                {(id) => <input id={id} className="input" value={description} maxLength={300} onChange={(e) => setDescription(e.target.value)} />}
+              </Field>
             </section>
           ) : null}
 
-          <label className="proposal__label proposal__label--flat">
-            <input type="checkbox" checked={useStrategy} onChange={(e) => setUseStrategy(e.target.checked)} />
-            <span className="proposal__main">
-              <strong>{STRATEGY_LABEL[proposal.modelStrategy]}</strong>
-              <span className="muted">
-                {factory.modelStrategy !== undefined && factory.modelStrategy !== proposal.modelStrategy
-                  ? `Model strategy. This factory uses “${STRATEGY_LABEL[factory.modelStrategy]}”; ticking changes it.`
-                  : 'Model strategy'}
-              </span>
-            </span>
-          </label>
+          <Checkbox
+            checked={useStrategy}
+            onChange={setUseStrategy}
+            label={STRATEGY_LABEL[proposal.modelStrategy]}
+            description={
+              factory.modelStrategy !== undefined && factory.modelStrategy !== proposal.modelStrategy
+                ? `Model strategy. This factory uses “${STRATEGY_LABEL[factory.modelStrategy]}”; ticking changes it.`
+                : 'Model strategy'
+            }
+          />
 
           <section aria-label="Steps" className="stack">
-            <div className="row">
-              <strong>{pluralize(proposal.steps.length, 'step')}</strong>
-              <span className="spacer" />
-              {hasSteps ? (
-                <Segmented<'append' | 'replace'>
-                  label="What to do with the current steps"
-                  size="sm"
-                  value={mode}
-                  onChange={setMode}
-                  options={[
-                    { value: 'append', label: 'Add to current' },
-                    { value: 'replace', label: 'Replace them' }
-                  ]}
-                />
-              ) : null}
-            </div>
-            <ul className="proposal-list">
-              {proposal.steps.map((step) => {
-                const full = step.prompt || step.steps?.map((s) => s.title).join(' → ') || ''
-                const expanded = openPrompts.has(step.id)
-                return (
-                  <li key={step.id} className="proposal">
-                    <label className="proposal__label">
-                      <input type="checkbox" checked={stepIds.has(step.id)} onChange={() => toggle(stepIds, step.id, setStepIds)} />
-                      <span className="proposal__main">
-                        <span className="row">
-                          <strong>{step.title}</strong>
-                          <span className="kind-chip" data-tone={KIND_TONE[step.kind]}><span className="kind-chip__dot" aria-hidden="true" />{KIND_META[step.kind].label}</span>
-                          {step.tier ? <Badge tone="info" title="Suggested difficulty: picks the model through the tier mapping">{tierOptionLabel(step.tier)}</Badge> : null}
-                        </span>
-                        {step.tierReason ? <span className="muted">{step.tierReason}</span> : null}
-                        <span className="faint" data-testid="proposed-step-facts">{proposedFacts(step, proposal.steps).join(' · ')}</span>
-                      </span>
-                    </label>
-                    {full ? (
-                      <div className="proposal__more">
-                        <p className={`proposal__text${expanded ? '' : ' proposal__text--clamped'}`}>{full}</p>
-                        <button type="button" className="link-button" aria-expanded={expanded} onClick={() => toggle(openPrompts, step.id, setOpenPrompts)}>
-                          {expanded ? 'Hide prompt' : 'Show prompt'}
-                        </button>
-                      </div>
-                    ) : null}
-                  </li>
-                )
-              })}
-            </ul>
+            <SectionHeading
+              as="h3"
+              size="sub"
+              aside={
+                hasSteps ? (
+                  <Segmented<'append' | 'replace'>
+                    label="What to do with the current steps"
+                    size="sm"
+                    value={mode}
+                    onChange={setMode}
+                    options={[
+                      { value: 'append', label: 'Add to current' },
+                      { value: 'replace', label: 'Replace them' }
+                    ]}
+                  />
+                ) : undefined
+              }
+            >
+              {pluralize(proposal.steps.length, 'step')}
+            </SectionHeading>
+            <ProposalList steps={proposal.steps} picked={stepIds} onToggle={(id) => toggle(stepIds, id, setStepIds)} label="Proposed steps" facts={proposedFacts} />
           </section>
 
           {proposal.skills.length > 0 ? (
             <section aria-label="Skills" className="stack">
-              <strong>Skills that fit</strong>
+              <SectionHeading as="h3" size="sub">Skills that fit</SectionHeading>
               <div className="setup-skills">
                 {proposal.skills.map((name) => {
                   const have = (factory.skills ?? []).includes(name)
-                  return (
-                    <label key={name} className="setup-skill" title={have ? 'Already on this factory' : undefined}>
-                      <input type="checkbox" checked={have || skills.has(name)} onChange={() => toggle(skills, name, setSkills)} disabled={have} />
-                      <span>{name}</span>
-                    </label>
-                  )
+                  const box = <Checkbox className="setup-skill" label={name} checked={have || skills.has(name)} onChange={() => toggle(skills, name, setSkills)} disabled={have} />
+                  return have ? <Tooltip key={name} label="Already on this factory" side="top">{box}</Tooltip> : <span key={name}>{box}</span>
                 })}
               </div>
             </section>
           ) : null}
           {modelLine}
-          {picker}
         </div>
       ) : null}
     </Modal>

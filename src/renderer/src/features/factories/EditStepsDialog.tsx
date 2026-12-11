@@ -4,19 +4,20 @@ import type { EditStepsRequest, StepEditTarget } from '@shared/api'
 import type { Factory, Step } from '@shared/domain'
 import { applyPresetTiers, presetKindTiers, presetName } from '@shared/model-presets'
 import { api } from '@/api'
-import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
-import { ErrorState } from '@/components/EmptyState'
-import { Segmented, Select } from '@/components/Fields'
-import { LogoLoader } from '@/components/LogoLoader'
+import { Checkbox } from '@/components/Checkbox'
+import { CodeBlock } from '@/components/CodeBlock'
+import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { Field, Segmented, Select } from '@/components/Fields'
 import { Modal } from '@/components/Modal'
-import { ProviderModelPicker, type ProviderChoice } from '@/components/ProviderModelPicker'
+import type { ProviderChoice } from '@/components/ProviderModelPicker'
+import { SectionHeading } from '@/components/SectionHeading'
 import type { StepEdit } from '@/lib/factoryFlow'
 import { errorMessage } from '@/lib/errors'
 import { pluralize } from '@/lib/format'
-import { tierOptionLabel } from '@/lib/modelStrategy'
 import { KIND_META } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
+import { AiBusy, AiFromLine, AiModelLine, ProposalList } from './AiDraftParts'
 
 interface Props {
   open: boolean
@@ -135,29 +136,19 @@ export function EditStepsDialog({ open, factory, target, onClose, onApply, onRed
   const old = asked?.kind === 'change' ? steps[asked.index] : undefined
 
   const modelLine = (
-    <div className="setup-model">
-      <span className="setup-model__text">
-        {provider ? (
-          <>
-            <span className="muted">Written by</span> <strong>{provider.name}</strong>
-            {model ? <span className="muted"> · {model}</span> : null}
-          </>
-        ) : (
-          <span className="muted">No provider is ready</span>
-        )}
-      </span>
-      <button type="button" className="link-button" aria-expanded={changing || needsModel} onClick={() => setChanging((c) => !c)}>
-        {changing || needsModel ? 'Done' : 'Change'}
-      </button>
-    </div>
+    <AiModelLine
+      verb="Written by"
+      providerName={provider?.name}
+      model={model}
+      needsModel={needsModel}
+      needsModelHint="Pick one to write the step."
+      choice={choice}
+      onChoice={setChoice}
+      fallbackProviderId={factory.providerId}
+      changing={changing}
+      onChangingChange={setChanging}
+    />
   )
-  const picker =
-    changing || needsModel ? (
-      <div className="stack">
-        {needsModel ? <p className="muted" role="status">{provider?.name} has no model chosen yet. Pick one to write the step.</p> : null}
-        <ProviderModelPicker value={choice} onChange={setChoice} inheritLabel="Factory default" fallbackProviderId={factory.providerId} />
-      </div>
-    ) : null
 
   const ready = wish.trim() !== '' && !needsModel && usable.length > 0 && !tooBig && !(mode === 'change' && steps.length === 0)
   const footer = proposal ? (
@@ -189,51 +180,40 @@ export function EditStepsDialog({ open, factory, target, onClose, onApply, onRed
       footer={footer}
     >
       {busy ? (
-        <div className="setup-loading" role="status" aria-label="Writing the step">
-          <LogoLoader size={64} />
-          <span className="muted">Writing the {mode === 'change' ? 'step' : 'steps'}…</span>
-        </div>
+        <AiBusy>Writing the {mode === 'change' ? 'step' : 'steps'}…</AiBusy>
       ) : error ? (
         <div className="stack">
           <ErrorState compact title="Could not write the step" message={error} onRetry={() => void run()} />
           {modelLine}
-          {picker}
         </div>
       ) : proposal ? (
         <div className="stack">
-          <p className="setup-from"><span className="muted">You asked</span> <span className="setup-from__text truncate">{wish}</span> <button type="button" className="link-button" onClick={() => setProposal(null)}>Edit</button></p>
+          <AiFromLine label="You asked" text={wish} onEdit={() => setProposal(null)} />
           {asked?.kind === 'change' && old ? (
-            <div className="edit-diff">
-              <section aria-label="Before">
-                <h3 className="skill-review__heading">Now</h3>
-                <p><strong>{old.title}</strong></p>
-                <pre className="skill-review__body">{old.prompt}</pre>
-              </section>
-              <section aria-label="After">
-                <h3 className="skill-review__heading">Proposed</h3>
-                <p><strong>{proposal[0]?.title}</strong></p>
-                <pre className="skill-review__body">{proposal[0]?.prompt}</pre>
-              </section>
-            </div>
+            proposal[0] ? (
+              <div className="edit-diff">
+                <section aria-label="Before">
+                  <SectionHeading as="h3" size="sub">Now</SectionHeading>
+                  <p><strong>{old.title}</strong></p>
+                  <CodeBlock maxHeight="md" empty="No prompt">{old.prompt}</CodeBlock>
+                </section>
+                <section aria-label="After">
+                  <SectionHeading as="h3" size="sub">Proposed</SectionHeading>
+                  <p><strong>{proposal[0].title}</strong></p>
+                  <CodeBlock maxHeight="md" empty="No prompt">{proposal[0].prompt}</CodeBlock>
+                </section>
+              </div>
+            ) : (
+              <EmptyState compact icon="list" title="No step proposed" description="The model did not suggest a replacement. Try again, or say more about what should change." />
+            )
           ) : (
-            <ul className="skill-list" aria-label="Proposed steps">
-              {proposal.map((s) => (
-                <li key={s.id} className="skill-row">
-                  <label className="skill-row__main">
-                    <input type="checkbox" checked={picked.has(s.id)} onChange={() => setPicked((now) => { const next = new Set(now); if (next.has(s.id)) next.delete(s.id); else next.add(s.id); return next })} />
-                    <span className="skill-row__text">
-                      <span className="skill-row__name">{s.title}</span>
-                      <span className="skill-row__desc">
-                        <Badge>{KIND_META[s.kind].label}</Badge> {s.tier ? <Badge>{tierOptionLabel(s.tier)}</Badge> : null}
-                        {s.gate !== 'none' ? <Badge>{s.gate === 'before' ? 'Pauses before' : 'Pauses after'}</Badge> : null}
-                      </span>
-                      {s.tierReason ? <span className="skill-row__desc">{s.tierReason}</span> : null}
-                      <details><summary className="muted">Show prompt</summary><pre className="skill-review__body">{s.prompt}</pre></details>
-                    </span>
-                  </label>
-                </li>
-              ))}
-            </ul>
+            <ProposalList
+              steps={proposal}
+              picked={picked}
+              onToggle={(id) => setPicked((now) => { const next = new Set(now); if (next.has(id)) next.delete(id); else next.add(id); return next })}
+              label="Proposed steps"
+              facts={(s) => (s.gate !== 'none' ? [s.gate === 'before' ? 'Pauses before' : 'Pauses after'] : [])}
+            />
           )}
         </div>
       ) : (
@@ -250,43 +230,40 @@ export function EditStepsDialog({ open, factory, target, onClose, onApply, onRed
               setPlace(next === 'insert' ? steps.length - 1 : Math.min(place < 0 ? 0 : place, Math.max(0, steps.length - 1)))
             }}
           />
-          <div className="field">
-            <label className="field__label" htmlFor="edit-place">{mode === 'insert' ? 'Where' : 'Which step'}</label>
-            <Select id="edit-place" value={String(place)} onChange={(e) => setPlace(Number(e.target.value))}>
-              {mode === 'insert' ? <option value="-1">At the start</option> : null}
-              {steps.map((s, i) => (
-                <option key={s.id} value={i}>{mode === 'insert' ? `After step ${stepLabel(s, i)}${i === steps.length - 1 ? ' (the end)' : ''}` : stepLabel(s, i)}</option>
-              ))}
-            </Select>
-          </div>
-          <div className="field">
-            <label className="field__label" htmlFor="edit-wish">{mode === 'change' ? 'What should change?' : 'What’s missing?'}</label>
-            <textarea
-              id="edit-wish"
-              ref={wishRef}
-              className="input"
-              rows={4}
-              value={wish}
-              placeholder={mode === 'change' ? 'e.g. Also check for accessibility problems, and keep the output short' : 'e.g. A security review of the changed files before the tests'}
-              onChange={(e) => setWish(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ready) {
-                  e.preventDefault()
-                  void run()
-                }
-              }}
-            />
-          </div>
-          {hasTask ? (
-            <label className="check">
-              <input type="checkbox" checked={useTask} onChange={(e) => setUseTask(e.target.checked)} /> Use the factory’s task as background (it is not shown here)
-            </label>
-          ) : null}
+          <Field label={mode === 'insert' ? 'Where' : 'Which step'}>
+            {(id) => (
+              <Select id={id} value={String(place)} onChange={(e) => setPlace(Number(e.target.value))}>
+                {mode === 'insert' ? <option value="-1">At the start</option> : null}
+                {steps.map((s, i) => (
+                  <option key={s.id} value={i}>{mode === 'insert' ? `After step ${stepLabel(s, i)}${i === steps.length - 1 ? ' (the end)' : ''}` : stepLabel(s, i)}</option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field label={mode === 'change' ? 'What should change?' : 'What’s missing?'}>
+            {(id) => (
+              <textarea
+                id={id}
+                ref={wishRef}
+                className="input"
+                rows={4}
+                value={wish}
+                placeholder={mode === 'change' ? 'e.g. Also check for accessibility problems, and keep the output short' : 'e.g. A security review of the changed files before the tests'}
+                onChange={(e) => setWish(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && ready) {
+                    e.preventDefault()
+                    void run()
+                  }
+                }}
+              />
+            )}
+          </Field>
+          {hasTask ? <Checkbox checked={useTask} onChange={setUseTask} label="Use the factory’s task as background (it is not shown here)" /> : null}
           {tooBig ? <p className="field__error" role="alert">This flow is too large to send for an edit (over 60 steps or a very long prompt).</p> : null}
           {modelLine}
-          {picker}
           <p className="field__hint">
-            <button type="button" className="link-button" onClick={onRedraft}>Redraft the whole flow instead…</button>
+            <Button variant="link" onClick={onRedraft}>Redraft the whole flow instead…</Button>
           </p>
         </div>
       )}

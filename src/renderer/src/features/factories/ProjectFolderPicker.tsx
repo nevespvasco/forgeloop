@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { describeProjectPath, recentProjectChoices, removeRecentProject } from '@shared/recent-projects-helpers'
 import { api } from '@/api'
+import { PathLabel } from '@/components/Bits'
 import { Button, IconButton } from '@/components/Button'
-import { Icon } from '@/components/Icon'
+import { EmptyState } from '@/components/EmptyState'
+import { ListRow } from '@/components/ListRow'
+import { MetaRow } from '@/components/MetaRow'
+import { RelativeTime } from '@/components/RelativeTime'
+import { SectionHeading } from '@/components/SectionHeading'
 import { errorMessage } from '@/lib/errors'
-import { formatRelative } from '@/lib/format'
 import { useCatalog } from '@/state/catalog'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
@@ -53,31 +57,28 @@ export function ProjectFolderPicker({ value, onChange, emptyHint, manage = true,
     <div className="folder-picker">
       {value ? (
         <div className="project-path">
-          <Icon name="folder" />
-          <code className="truncate" title={value}>{value}</code>
+          <PathLabel path={value} />
         </div>
       ) : emptyHint ? (
-        <p className="muted">{emptyHint}</p>
+        <EmptyState inline title={emptyHint} />
       ) : null}
 
       {choices.length > 0 ? (
         <div className="folder-picker__recent" role="group" aria-label="Recent project folders">
-          <h3 className="folder-picker__title">{value ? 'Switch to a recent folder' : 'Recent folders'}</h3>
-          <ul>
+          <SectionHeading as="h3" size="overline">{value ? 'Switch to a recent folder' : 'Recent folders'}</SectionHeading>
+          <ul className="folder-picker__list">
             {choices.map((entry) => {
               const { name, parent } = describeProjectPath(entry.path)
               return (
-                <li key={entry.path} className="folder-picker__item">
-                  <button type="button" className="folder-picker__choose" title={entry.path} onClick={() => onChange(entry.path)}>
-                    <Icon name="folder" size={16} />
-                    <span className="folder-picker__text">
-                      <span className="folder-picker__name truncate">{name}</span>
-                      <span className="folder-picker__parent truncate">{parent}</span>
-                    </span>
-                    <span className="folder-picker__when">{formatRelative(entry.lastUsedAt)}</span>
-                  </button>
-                  <IconButton icon="x" size="sm" label={`Remove ${name} from recent folders`} onClick={() => forget(entry.path)} />
-                </li>
+                <ListRow
+                  key={entry.path}
+                  className="folder-picker__item"
+                  leading="folder"
+                  title={<span title={entry.path}>{name}</span>}
+                  meta={<MetaRow items={[<span key="parent" className="truncate" title={entry.path}>{parent}</span>, <RelativeTime key="when" at={entry.lastUsedAt} />]} />}
+                  onSelect={() => onChange(entry.path)}
+                  trailing={<IconButton icon="x" size="sm" label={`Remove ${name} from recent folders`} onClick={() => forget(entry.path)} />}
+                />
               )
             })}
           </ul>

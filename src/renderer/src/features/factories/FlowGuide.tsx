@@ -1,5 +1,5 @@
 import { Button } from '@/components/Button'
-import { Icon } from '@/components/Icon'
+import { Banner } from '@/components/Bits'
 import { neighbours } from '@/lib/factoryFlow'
 import { navigate, type FactoryTab } from '@/lib/router'
 import { useUi } from '@/state/ui'
@@ -37,12 +37,8 @@ export function NewFactoryNote({ factoryId }: { factoryId: string }) {
   const setGuideFor = useUi((s) => s.setGuideFor)
   if (guideFor !== factoryId) return null
   return (
-    <div className="callout callout--info flow-note" role="note">
-      <Icon name="info" size={16} />
-      <div className="callout__body">
-        <strong>New factory.</strong> Follow the tabs from left to right, or jump to any of them. Nothing is required and everything is saved as you go.
-      </div>
-      <Button size="sm" variant="ghost" onClick={() => setGuideFor(null)}>Got it</Button>
-    </div>
+    <Banner icon="info" title="New factory" actions={<Button size="sm" variant="ghost" onClick={() => setGuideFor(null)}>Got it</Button>}>
+      Follow the tabs from left to right, or jump to any of them. Nothing is required and everything is saved as you go.
+    </Banner>
   )
 }

@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import type { ContextConfig, TreeScope } from '@shared/domain'
 import { api } from '@/api'
-import { IconButton } from '@/components/Button'
+import { Button, IconButton } from '@/components/Button'
+import { Checkbox } from '@/components/Checkbox'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
 import { SearchInput } from '@/components/SearchInput'
 import { SkeletonBlock } from '@/components/Skeleton'
-import { formatBytes, pluralize } from '@/lib/format'
+import { ResultCount, Toolbar } from '@/components/Toolbar'
+import { Tooltip } from '@/components/Tooltip'
+import { formatBytes } from '@/lib/format'
 import { useAsync, useDebounced } from '@/lib/hooks'
 import { highlightParts, isGlobQuery, stopIgnoring } from '@/lib/projectFiles'
 import { FileTree } from './FileTree'
@@ -30,17 +33,15 @@ export function ProjectFiles({ projectPath, context, revision, onRefresh, onTogg
 
   return (
     <div className="project-files">
-      <div className="project-files__toolbar">
+      <Toolbar className="project-files__toolbar">
         <SearchInput className="project-files__search" aria-label="Search project files" placeholder="Search by name, path or glob (*.ts)" value={query} onChange={setQuery} spellCheck={false} />
         <IconButton icon="refresh" label="Refresh project files" size="sm" onClick={onRefresh} />
-      </div>
+      </Toolbar>
       {text ? (
         <SearchResults projectPath={projectPath} query={text} scope={scope} include={context.include} revision={revision} onToggle={onToggleInclude} />
       ) : (
         <>
-          <label className="project-files__ignored">
-            <input type="checkbox" checked={showIgnored} onChange={(e) => setShowIgnored(e.target.checked)} /> Show ignored files and folders
-          </label>
+          <Checkbox className="project-files__ignored" checked={showIgnored} onChange={setShowIgnored} label="Show ignored files and folders" />
           <div className="context__tree">
             <FileTree
               projectPath={projectPath}
@@ -71,19 +72,33 @@ function SearchResults({ projectPath, query, scope, include, revision, onToggle 
   const scopeKey = JSON.stringify(scope)
   const { data, error, loading, reload } = useAsync(() => api.project.search(projectPath, query, scope), [projectPath, query, scopeKey, revision])
 
-  if (error) return <ErrorState compact title="Search failed" message={error} onRetry={reload} />
+  // A failed re-run keeps the results already shown and says so; only a first search that failed has nothing to show.
+  if (error && !data) return <ErrorState compact title="Search failed" message={error} onRetry={reload} />
   if (!data) return <SkeletonBlock rows={4} label="Searching" />
   const glob = isGlobQuery(query)
   return (
     <div className="search-results" aria-busy={loading}>
-      <div className="search-results__head" role="status">
-        <span className="faint">{pluralize(data.matches.length, 'match', 'matches')}{data.truncated ? ' (showing the first ones; narrow the search)' : ''}</span>
-        {glob ? (
-          <button type="button" className="link-button" disabled={include.includes(query)} onClick={() => onToggle(query)}>
-            {include.includes(query) ? 'Pattern is in the include list' : 'Add as include pattern'}
-          </button>
-        ) : null}
-      </div>
+      {error ? (
+        <div className="callout callout--warning" role="status">
+          <Icon name="alert" size={16} />
+          <div className="callout__body">Could not refresh the search: {error}. These results may be out of date.</div>
+          <Button size="sm" variant="ghost" icon="refresh" onClick={reload}>Retry</Button>
+        </div>
+      ) : null}
+      <Toolbar
+        className="search-results__head"
+        label="Search results"
+        end={
+          glob ? (
+            <Button variant="link" disabled={include.includes(query)} onClick={() => onToggle(query)}>
+              {include.includes(query) ? 'Pattern is in the include list' : 'Add as include pattern'}
+            </Button>
+          ) : undefined
+        }
+      >
+        <ResultCount count={data.matches.length} noun="match" plural="matches" />
+        {data.truncated ? <span className="faint">Showing the first ones; narrow the search.</span> : null}
+      </Toolbar>
       {data.matches.length === 0 ? (
         <EmptyState compact icon="search" title="No files match" description="Ignored files and folders are not searched. Switch a default off to find them." />
       ) : (
@@ -93,17 +108,9 @@ function SearchResults({ projectPath, query, scope, include, revision, onToggle 
             return (
               <li key={match.path}>
                 <div className="tree__row">
-                  <button
-                    type="button"
-                    role="checkbox"
-                    aria-checked={selected}
-                    className={`tree__check${selected ? ' is-on' : ''}`}
-                    title={selected ? 'Remove from context' : 'Add to context'}
-                    aria-label={`Include ${match.path}`}
-                    onClick={() => onToggle(match.path)}
-                  >
-                    {selected ? <Icon name="check" size={12} /> : null}
-                  </button>
+                  <Tooltip label={selected ? 'Remove from context' : 'Add to context'} side="right">
+                    <Checkbox checked={selected} aria-label={`Include ${match.path}`} onChange={() => onToggle(match.path)} />
+                  </Tooltip>
                   <Icon name={match.type === 'dir' ? 'folder' : 'file'} size={14} />
                   <span className="tree__name truncate" title={match.path}>
                     {highlightParts(match.path, query).map((part, i) => (part.hit ? <mark key={i}>{part.text}</mark> : <span key={i}>{part.text}</span>))}

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { CommandAccess } from '@shared/domain'
 import { DEFAULT_ASK_COMMANDS, MAX_COMMAND_PATTERNS, isValidCommandPattern, type CommandAccessLevel } from '@shared/domain-helpers'
 import { Button } from '@/components/Button'
-import { Segmented } from '@/components/Fields'
+import { FieldGroup, Segmented } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { confirm } from '@/state/confirm'
 import { PatternList } from './PatternList'
@@ -95,16 +95,15 @@ export function CommandAccessEditor({ value, onChange, suggestions = [] }: Props
             Each entry is the start of a command: <code>pnpm test</code> covers <code>pnpm test</code> and <code>pnpm test --run</code>.
           </p>
           {open.length > 0 ? (
-            <div className="stack">
-              <span className="field__label">Suggested for this project</span>
-              <div className="row" role="group" aria-label="Suggested commands">
+            <FieldGroup legend="Suggested for this project">
+              <div className="row">
                 {open.map((command) => (
-                  <button key={command} type="button" className="chip chip--mono" aria-label={`Allow ${command}`} onClick={() => setList('allowed', [...value.allowed, command])}>
-                    + {command}
-                  </button>
+                  <Button key={command} size="sm" variant="secondary" icon="plus" className="mono" aria-label={`Allow ${command}`} onClick={() => setList('allowed', [...value.allowed, command])}>
+                    {command}
+                  </Button>
                 ))}
               </div>
-            </div>
+            </FieldGroup>
           ) : null}
         </>
       ) : null}

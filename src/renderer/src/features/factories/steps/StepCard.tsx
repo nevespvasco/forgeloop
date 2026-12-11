@@ -4,6 +4,7 @@ import { appRunOf, describeAppRun } from '@shared/domain-helpers'
 import { Badge } from '@/components/Badge'
 import { Collapse } from '@/components/Collapse'
 import { KindGlyph } from '@/components/KindGlyph'
+import { MetaRow } from '@/components/MetaRow'
 import { KIND_ICON } from '@/lib/kindIcons'
 import { Icon, type IconName } from '@/components/Icon'
 import { Menu, type MenuItem } from '@/components/Menu'
@@ -133,7 +134,7 @@ export function StepCard({ step, index, count, rootSteps, projectPath, expanded,
       <Collapse open={!expanded}>
         <div className="step-card__summary">
           <p className={`step-card__headline${step.kind === 'command' ? ' mono' : ''} truncate`}>{stepHeadline(step, describeDevice)}</p>
-          {facts.length > 0 ? <p className="step-card__facts">{facts.join(' · ')}</p> : null}
+          <MetaRow items={facts} className="step-card__facts" />
         </div>
       </Collapse>
       <Collapse open={expanded} id={bodyId}>
@@ -146,7 +147,7 @@ export function StepCard({ step, index, count, rootSteps, projectPath, expanded,
               </Select>
             </label>
           ) : (
-            <p className="step-type step-type--fixed">{KIND_META[step.kind].label} · {KIND_META[step.kind].description}</p>
+            <MetaRow items={[KIND_META[step.kind].label, KIND_META[step.kind].description]} className="step-type step-type--fixed" />
           )}
           {body}
         </div>

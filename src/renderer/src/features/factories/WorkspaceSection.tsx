@@ -1,8 +1,10 @@
 import type { WorkspaceConfig } from '@shared/domain'
 import { DEFAULT_BRANCH_PATTERN, branchNameFor } from '@shared/workspace-helpers'
 import { api } from '@/api'
+import { PathLabel } from '@/components/Bits'
 import { Button } from '@/components/Button'
-import { Field, Segmented } from '@/components/Fields'
+import { EmptyState } from '@/components/EmptyState'
+import { Field, FieldGroup, Segmented } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { errorMessage } from '@/lib/errors'
 import { toast } from '@/state/toasts'
@@ -71,22 +73,20 @@ export function WorkspaceFields({ value, onChange, projectPath, factoryName }: {
       ) : null}
 
       {workspace.mode === 'worktree' ? (
-        <div className="field">
-          <span className="field__label">Folder for the worktrees</span>
+        <FieldGroup legend="Folder for the worktrees">
           {workspace.worktreeRoot ? (
             <div className="project-path">
-              <Icon name="folder" />
-              <code className="truncate" title={workspace.worktreeRoot}>{workspace.worktreeRoot}</code>
+              <PathLabel path={workspace.worktreeRoot} />
             </div>
           ) : (
-            <p className="muted">No folder chosen yet. Each run makes a subfolder here, named after its branch.</p>
+            <EmptyState inline title="No folder chosen yet." description="Each run makes a subfolder here, named after its branch." />
           )}
           <div className="row">
             <Button icon="folder" onClick={() => void pickRoot()}>{workspace.worktreeRoot ? 'Change folder…' : 'Choose folder…'}</Button>
             {workspace.worktreeRoot ? <Button variant="ghost" onClick={() => set({ ...workspace, worktreeRoot: undefined })}>Clear</Button> : null}
           </div>
           <p className="field__hint">This folder is not exported with the factory: it belongs to this computer.</p>
-        </div>
+        </FieldGroup>
       ) : null}
     </>
   )

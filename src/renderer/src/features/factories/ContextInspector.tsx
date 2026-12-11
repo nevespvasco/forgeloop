@@ -1,11 +1,14 @@
-import { useState } from 'react'
 import type { ContextConfig } from '@shared/domain'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
+import { Button } from '@/components/Button'
+import { CodeBlock } from '@/components/CodeBlock'
 import { CopyButton } from '@/components/CopyButton'
+import { Disclosure } from '@/components/Disclosure'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Collapse } from '@/components/Collapse'
 import { Icon } from '@/components/Icon'
+import { MetaRow } from '@/components/MetaRow'
+import { Meter } from '@/components/Meter'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { formatBytes, pluralize } from '@/lib/format'
 import { useAsync, useDebounced } from '@/lib/hooks'
@@ -28,12 +31,11 @@ export function ContextInspector({ projectPath, context, revision = 0 }: Props) 
     return api.project.previewContext(projectPath, context)
     // The debounced key is the real dependency; `context` is read through the closure of the latest render.
   }, [key])
-  const [showFiles, setShowFiles] = useState(false)
 
   if (!projectPath) {
     return <EmptyState compact icon="folder" title="No project folder" description="Choose a folder to preview the context that factories will receive." />
   }
-  if (error) return <ErrorState compact title="Could not build the context" message={error} onRetry={reload} />
+  if (error && !data) return <ErrorState compact title="Could not build the context" message={error} onRetry={reload} />
   if (loading && !data) return <SkeletonBlock rows={6} label="Building context preview" />
   if (!data) return null
 
@@ -42,23 +44,26 @@ export function ContextInspector({ projectPath, context, revision = 0 }: Props) 
   return (
     <div className="inspector" aria-busy={loading}>
       <div className="inspector__stats">
-        <Badge icon="file">{pluralize(data.files.length, 'file')}</Badge>
-        <Badge>{formatBytes(data.bytes)} of {formatBytes(context.maxBytes)}</Badge>
-        <Badge>≈ {estimateTokens(data.text).toLocaleString()} tokens</Badge>
-        {data.truncated ? <Badge tone="warning" icon="alert">Truncated</Badge> : null}
+        <MetaRow
+          tone="muted"
+          items={[
+            pluralize(data.files.length, 'file'),
+            `${formatBytes(data.bytes)} of ${formatBytes(context.maxBytes)}`,
+            `≈ ${estimateTokens(data.text).toLocaleString()} tokens`,
+            data.truncated ? <Badge key="truncated" tone="warning" icon="alert">Truncated</Badge> : null
+          ]}
+        />
         <span className="spacer" />
-        <CopyButton text={data.text} label="Copy context" />
+        {clipped ? <CopyButton text={data.text} label="Copy context" /> : null}
       </div>
-      <div
-        className={`meter${ratio >= 1 ? ' meter--full' : ''}`}
-        role="meter"
-        aria-label="Context size"
-        aria-valuemin={0}
-        aria-valuemax={context.maxBytes}
-        aria-valuenow={data.bytes}
-      >
-        <span style={{ width: `${ratio * 100}%` }} />
-      </div>
+      <Meter label="Context size" ratio={ratio} valueText={`${formatBytes(data.bytes)} of ${formatBytes(context.maxBytes)}`} />
+      {error ? (
+        <div className="callout callout--warning" role="status">
+          <Icon name="alert" size={16} />
+          <div className="callout__body">Could not rebuild the preview: {error}. What follows may be out of date.</div>
+          <Button size="sm" variant="ghost" icon="refresh" onClick={reload}>Retry</Button>
+        </div>
+      ) : null}
       {data.sensitive?.length ? (
         <div className="callout callout--warning" role="alert">
           <Icon name="lock" size={16} />
@@ -76,19 +81,18 @@ export function ContextInspector({ projectPath, context, revision = 0 }: Props) 
           </div>
         </div>
       ) : null}
-      <div>
-        <button type="button" className="link-button" aria-expanded={showFiles} onClick={() => setShowFiles((s) => !s)}>
-          {showFiles ? 'Hide' : 'Show'} included files
-        </button>
-        <Collapse open={showFiles}>
-          <ul className="inspector__files">
+      <Disclosure label="Included files">
+        {data.files.length === 0 ? (
+          <EmptyState inline title="No files included." />
+        ) : (
+          <ul className="inspector__files" aria-label="Included files">
             {data.files.map((file) => <li key={file}><code>{file}</code></li>)}
           </ul>
-        </Collapse>
-      </div>
-      <pre className="inspector__text" tabIndex={0} aria-label="Rendered context block">
-        {data.text ? data.text.slice(0, DISPLAY_LIMIT) : 'The context block is empty.'}
-      </pre>
+        )}
+      </Disclosure>
+      <CodeBlock label="Context block" maxHeight="lg" copy={!clipped} empty="The context block is empty.">
+        {data.text.slice(0, DISPLAY_LIMIT)}
+      </CodeBlock>
       {clipped ? <p className="field__hint">Showing the first {DISPLAY_LIMIT.toLocaleString()} characters.</p> : null}
     </div>
   )

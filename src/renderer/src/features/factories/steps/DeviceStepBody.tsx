@@ -2,17 +2,19 @@ import { useEffect, useMemo, type ReactNode } from 'react'
 import type { AppPlatform, AppRunConfig, DeviceStepConfig } from '@shared/domain'
 import { appPlatformsOf, appRunOf, describeAppRun, deviceConfigIssues, deviceStepNeedsProject } from '@shared/domain-helpers'
 import { Button } from '@/components/Button'
+import { Checkbox } from '@/components/Checkbox'
 import { Field, NumberField, Select } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
+import { SectionHeading } from '@/components/SectionHeading'
 import { deviceForTarget, deviceOptionLabel, pickableDevices, targetForDevice, withApp, withPlatformOn, withTests, withoutSetting, withoutTests } from '@/lib/deviceStep'
 import { isMac } from '@/lib/platform'
 import { newWebConfig } from '@/lib/steps'
 import { useDevices } from '@/state/devices'
 import type { BodyProps } from './bodies'
 import { RememberRow, ReviewRow, RunsRow } from './commonRows'
-import { Check } from './Check'
 import { FolderCallout } from './FolderCallout'
 import { SettingRow, SettingsGroup } from './SettingRow'
+import { TextInput } from './TextInput'
 import { WebFields } from './WebRunFields'
 
 const MISSING = '__missing__'
@@ -48,11 +50,11 @@ export function DeviceStepBody({ step, rootSteps, projectPath, issues, onChange 
 
       {anyTests ? (
         <section className="block" aria-label="Tests">
-          <h4 className="block__title">Tests</h4>
+          <SectionHeading as="h4" size="sub">Tests</SectionHeading>
           <Field label="Time limit (seconds)" hint={`The tests are stopped after this long. Default ${DEFAULT_TEST_TIMEOUT_SEC}.`}>
             {(id) => <NumberField id={id} min={1} max={3600} value={step.timeoutSec ?? DEFAULT_TEST_TIMEOUT_SEC} onCommit={(timeoutSec) => onChange({ ...step, timeoutSec: timeoutSec === DEFAULT_TEST_TIMEOUT_SEC ? undefined : timeoutSec })} />}
           </Field>
-          <Check label="Failing tests do not stop the run" description="A later step can read the result, for a test and fix loop." checked={step.allowFailure ?? false} onChange={(allowFailure) => onChange({ ...step, allowFailure: allowFailure || undefined })} />
+          <Checkbox label="Failing tests do not stop the run" description="A later step can read the result, for a test and fix loop." checked={step.allowFailure ?? false} onChange={(allowFailure) => onChange({ ...step, allowFailure: allowFailure || undefined })} />
         </section>
       ) : null}
 
@@ -79,12 +81,11 @@ export function RunAppEditor({ app, projectPath, tests, onChange }: { app: AppRu
   return (
     <>
       <section className="block" aria-label="Where it runs">
-        <h4 className="block__title">Where should it run?</h4>
-        <p className="block__lead">Choose one or more. They run one after the other: web, then Android, then iOS.</p>
+        <SectionHeading as="h4" size="sub" tip="Choose one or more. They run one after the other: web, then Android, then iOS." topic="where it runs">Where should it run?</SectionHeading>
         <ul className="actions">
           {PLATFORMS.map((platform) => (
             <li key={platform.value} className={`action${app[platform.value] ? ' action--on' : ''}`}>
-              <Check label={platform.label} description={platform.description} checked={Boolean(app[platform.value])} onChange={(on) => onChange(withPlatformOn(app, platform.value, on))} />
+              <Checkbox label={platform.label} description={platform.description} checked={Boolean(app[platform.value])} onChange={(on) => onChange(withPlatformOn(app, platform.value, on))} />
             </li>
           ))}
         </ul>
@@ -142,7 +143,7 @@ function MobileFields({ config, tests: offerTests, onConfig }: MobileProps) {
   return (
     <>
       <section className="block" aria-label={android ? 'Android' : 'iOS'}>
-        <h4 className="block__title">{android ? 'Android' : 'iOS'}</h4>
+        <SectionHeading as="h4" size="sub">{android ? 'Android' : 'iOS'}</SectionHeading>
         {config.platform === 'ios' && !isMac ? <p className="field__hint">iOS simulators only run on a Mac. You can set this step up here; it runs on a Mac.</p> : null}
         <Field
           label={config.platform === 'ios' ? 'Simulator' : 'Emulator'}
@@ -177,8 +178,7 @@ function MobileFields({ config, tests: offerTests, onConfig }: MobileProps) {
       </section>
 
       <section className="block" aria-label="What it should do">
-        <h4 className="block__title">What should it do?</h4>
-        <p className="block__lead">Everything here is optional. With nothing ticked, the step only gets the device ready for the steps after it.</p>
+        <SectionHeading as="h4" size="sub" tip="Everything here is optional. With nothing ticked, the step only gets the device ready for the steps after it." topic="what it should do">What should it do?</SectionHeading>
         <ul className="actions">
           <Action
             label={config.platform === 'ios' ? 'Install an app' : 'Install an app (APK)'}
@@ -191,8 +191,8 @@ function MobileFields({ config, tests: offerTests, onConfig }: MobileProps) {
                 <Field label={config.platform === 'ios' ? 'App (.app folder, inside the project)' : 'APK file (inside the project)'} error={problems.installPath}>
                   {(id) => <TextInput id={id} value={config.install?.path ?? ''} placeholder={config.platform === 'ios' ? 'build/Debug-iphonesimulator/MyApp.app' : 'app/build/outputs/apk/debug/app-debug.apk'} invalid={Boolean(problems.installPath)} onChange={(path) => patch({ install: { ...(config.install as NonNullable<DeviceStepConfig['install']>), path } })} />}
                 </Field>
-                <Check label="Uninstall first" description="Removes the old copy and everything it saved, so the install starts from nothing." checked={config.install.reinstall} onChange={(reinstall) => patch({ install: { ...(config.install as NonNullable<DeviceStepConfig['install']>), reinstall } })} />
-                <Check label="Start with no saved data" description={config.platform === 'ios' ? 'iOS clears an app’s data when it is uninstalled, so this uninstalls first.' : 'Clears the app’s data after the install, before it starts.'} checked={config.install.clearData} onChange={(clearData) => patch({ install: { ...(config.install as NonNullable<DeviceStepConfig['install']>), clearData } })} />
+                <Checkbox label="Uninstall first" description="Removes the old copy and everything it saved, so the install starts from nothing." checked={config.install.reinstall} onChange={(reinstall) => patch({ install: { ...(config.install as NonNullable<DeviceStepConfig['install']>), reinstall } })} />
+                <Checkbox label="Start with no saved data" description={config.platform === 'ios' ? 'iOS clears an app’s data when it is uninstalled, so this uninstalls first.' : 'Clears the app’s data after the install, before it starts.'} checked={config.install.clearData} onChange={(clearData) => patch({ install: { ...(config.install as NonNullable<DeviceStepConfig['install']>), clearData } })} />
               </>
             ) : null}
           </Action>
@@ -268,12 +268,12 @@ function MobileFields({ config, tests: offerTests, onConfig }: MobileProps) {
         <SettingRow icon="sliders" label="Device options" value={target ? deviceOptionsSummary(target) : 'Choose a device first'}>
           {target ? (
             <>
-              {target.kind === 'android' ? <Check label="Show the emulator window" description="Off by default: it runs in the background and still takes screenshots." checked={!target.headless} onChange={(show) => patch({ target: { ...target, headless: !show } })} /> : null}
-              <Check label="Keep it for the rest of the run" description="Later steps and loops reuse it instead of starting it again. It is stopped when the run ends." checked={target.keep === 'run'} onChange={(keepRunning) => patch({ target: { ...target, keep: keepRunning ? 'run' : 'step' } })} />
+              {target.kind === 'android' ? <Checkbox label="Show the emulator window" description="Off by default: it runs in the background and still takes screenshots." checked={!target.headless} onChange={(show) => patch({ target: { ...target, headless: !show } })} /> : null}
+              <Checkbox label="Keep it for the rest of the run" description="Later steps and loops reuse it instead of starting it again. It is stopped when the run ends." checked={target.keep === 'run'} onChange={(keepRunning) => patch({ target: { ...target, keep: keepRunning ? 'run' : 'step' } })} />
               <Field label="Start-up time limit (seconds)" hint="How long to wait for the device to finish starting.">
                 {(id) => <NumberField id={id} min={10} max={900} value={target.bootTimeoutSec} onCommit={(bootTimeoutSec) => patch({ target: { ...target, bootTimeoutSec } })} />}
               </Field>
-              {target.kind === 'android' ? <Check label="Cold boot" description="Ignore the saved snapshot and start fresh. Slower, but clean." checked={target.coldBoot} onChange={(coldBoot) => patch({ target: { ...target, coldBoot } })} /> : null}
+              {target.kind === 'android' ? <Checkbox label="Cold boot" description="Ignore the saved snapshot and start fresh. Slower, but clean." checked={target.coldBoot} onChange={(coldBoot) => patch({ target: { ...target, coldBoot } })} /> : null}
             </>
           ) : (
             <p className="field__hint">Pick an emulator or simulator above to set its window, lifetime and start-up options.</p>
@@ -292,12 +292,8 @@ function deviceOptionsSummary(target: NonNullable<DeviceStepConfig['target']>): 
 function Action({ label, description, on, onToggle, children }: { label: string; description: string; on: boolean; onToggle(on: boolean): void; children?: ReactNode }) {
   return (
     <li className={`action${on ? ' action--on' : ''}`}>
-      <Check label={label} description={description} checked={on} onChange={onToggle} />
+      <Checkbox label={label} description={description} checked={on} onChange={onToggle} />
       {on && children ? <div className="action__body">{children}</div> : null}
     </li>
   )
-}
-
-function TextInput({ id, value, placeholder, invalid, onChange }: { id: string; value: string; placeholder?: string; invalid?: boolean; onChange(value: string): void }) {
-  return <input id={id} className="input input--mono" type="text" spellCheck={false} autoComplete="off" value={value} placeholder={placeholder} aria-invalid={invalid ? true : undefined} onChange={(e) => onChange(e.target.value)} />
 }

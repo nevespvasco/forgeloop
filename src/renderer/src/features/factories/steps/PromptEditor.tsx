@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import type { PromptRefineAction } from '@shared/api'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
@@ -7,6 +7,7 @@ import { applySuggestion } from '@/lib/promptRefine'
 import { toast } from '@/state/toasts'
 import type { Step } from '@shared/domain'
 import { Icon } from '@/components/Icon'
+import { Tabs, type TabItem } from '@/components/Tabs'
 import { Menu, type MenuItem } from '@/components/Menu'
 import { flattenSteps, isContainer } from '@/lib/steps'
 import { BASE_VARIABLES } from '@/lib/templateLint'
@@ -113,39 +114,16 @@ export function PromptEditor({ step, rootSteps, issues, intro, onChange }: Props
   }
   const items = useMemo(() => variableItems(rootSteps, step, field, issues.ctx.inLoop, issues.ctx.inEach === true, insert), [rootSteps, step, field, issues.ctx.inLoop, issues.ctx.inEach]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const tabs: { id: Field; label: string; mark: boolean; warn: number }[] = [
-    { id: 'prompt', label: 'Instructions', mark: false, warn: issues.prompt.length },
-    { id: 'system', label: 'System prompt', mark: step.system.trim() !== '', warn: issues.system.length }
+  const tabs: TabItem<Field>[] = [
+    { id: 'prompt', label: 'Instructions', badge: issues.prompt.length },
+    { id: 'system', label: 'System prompt', badge: issues.system.length, done: step.system.trim() !== '' }
   ]
-  const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
-    event.preventDefault()
-    const next = field === 'prompt' ? 'system' : 'prompt'
-    setField(next)
-    requestAnimationFrame(() => document.getElementById(`${tabsId}-${next}`)?.focus())
-  }
 
   return (
     <div className="prompt">
       <div className="prompt__bar">
-        <div className="prompt__tabs" role="tablist" aria-label="Text of this step" onKeyDown={onKeyDown}>
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              id={`${tabsId}-${tab.id}`}
-              type="button"
-              role="tab"
-              aria-selected={field === tab.id}
-              aria-controls={`${tabsId}-panel`}
-              tabIndex={field === tab.id ? 0 : -1}
-              className="prompt__tab"
-              onClick={() => setField(tab.id)}
-            >
-              {tab.label}
-              {tab.mark ? <span className="prompt__dot" aria-label="has text" /> : null}
-              {tab.warn > 0 ? <span className="prompt__warn" aria-label={`${tab.warn} warnings`}>{tab.warn}</span> : null}
-            </button>
-          ))}
+        <div className="prompt__tabs">
+          <Tabs<Field> label="Text of this step" idPrefix={tabsId} tabs={tabs} value={field} onChange={setField} />
         </div>
         <Menu
           label={refining ? 'Working…' : 'Improve selection'}
@@ -163,7 +141,7 @@ export function PromptEditor({ step, rootSteps, issues, intro, onChange }: Props
         />
         <Menu label="Insert variable" icon="braces" size="sm" variant="ghost" align="end" items={items} />
       </div>
-      <div id={`${tabsId}-panel`} role="tabpanel" aria-labelledby={`${tabsId}-${field}`}>
+      <div id={`${tabsId}-panel-${field}`} role="tabpanel" aria-labelledby={`${tabsId}-tab-${field}`}>
         {field === 'system' && !value ? <p className="prompt__intro">Optional. Instructions that frame the whole step, such as a role or house rules.</p> : intro && field === 'prompt' ? <p className="prompt__intro">{intro}</p> : null}
         <textarea
           ref={ref}
