@@ -9,6 +9,7 @@ import { errorMessage } from '@/lib/errors'
 import { pluralize } from '@/lib/format'
 import { applyTierChanges, ratableSteps, tierChanges, tierOptionLabel, type TierChange } from '@/lib/modelStrategy'
 import './models.css'
+import { Checkbox } from '@/components/Checkbox'
 
 interface Props {
   open: boolean
@@ -102,7 +103,7 @@ export function SuggestTiersDialog({ open, factory, onClose, onApply }: Props) {
             {changes.map((change) => (
               <li key={change.id} className="proposal">
                 <label className="proposal__label">
-                  <input type="checkbox" checked={selected.has(change.id)} onChange={() => toggle(change.id)} />
+                  <Checkbox checked={selected.has(change.id)} onChange={() => toggle(change.id)} />
                   <span className="proposal__main">
                     <span className="row">
                       <strong>{change.title}</strong>

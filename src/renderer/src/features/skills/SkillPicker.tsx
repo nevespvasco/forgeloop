@@ -12,6 +12,7 @@ import { navigate } from '@/lib/router'
 import { SkillReviewDialog } from './SkillReviewDialog'
 import { useSkillListing } from './useSkillListing'
 import './skills.css'
+import { Checkbox } from '@/components/Checkbox'
 
 interface Props {
   /** `undefined` = not set (a step then inherits the factory's skills). */
@@ -50,7 +51,7 @@ export function SkillPicker({ value, onChange, inheritFrom, kind, projectPath, a
   const row = (skill: SkillSummary) => (
     <div className="skill-row">
       <label className="skill-row__main">
-        <input type="checkbox" checked={chosen.includes(skill.name)} onChange={(e) => toggle(skill.name, e.target.checked)} />
+        <Checkbox checked={chosen.includes(skill.name)} onChange={(on) => toggle(skill.name, on)} />
         <span className="skill-row__text">
           <span className="skill-row__name">{skill.name}</span>
           <span className="skill-row__desc">{skill.description || 'No description.'}</span>
@@ -94,7 +95,7 @@ export function SkillPicker({ value, onChange, inheritFrom, kind, projectPath, a
               {missing.map((name) => (
                 <li key={`missing:${name}`} className="skill-row skill-row--missing">
                 <label className="skill-row__main">
-                  <input type="checkbox" checked onChange={() => toggle(name, false)} />
+                  <Checkbox checked onChange={() => toggle(name, false)} />
                   <span className="skill-row__text">
                     <span className="skill-row__name">{name}</span>
                     <span className="skill-row__desc">Not found for this project. The step will fail until the skill exists, or untick it.</span>

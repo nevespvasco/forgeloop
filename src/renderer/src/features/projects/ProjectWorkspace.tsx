@@ -30,6 +30,7 @@ import { RunAppButton } from './RunAppButton'
 import '@/features/factories/factories.css'
 import './projects.css'
 import { Card } from '@/components/Card'
+import { Checkbox } from '@/components/Checkbox'
 
 /** Templates shown as quick-start buttons before the rest fold into “+N more”. */
 const START_LIMIT = 6
@@ -66,7 +67,7 @@ function TemplateLinks({ project, onChange }: { project: Project; onChange(templ
           noun="template"
           renderItem={(t) => (
             <label className="project-templates__item">
-              <input type="checkbox" checked={linked.has(t.id)} onChange={() => toggle(t.id)} />
+              <Checkbox checked={linked.has(t.id)} onChange={() => toggle(t.id)} />
               <span className="truncate">{t.name}</span>
               {t.custom ? <span className="faint">yours</span> : null}
             </label>

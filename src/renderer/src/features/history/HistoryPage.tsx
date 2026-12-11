@@ -33,6 +33,7 @@ import { CompareRunsDialog } from './CompareRunsDialog'
 import { SavedViewsMenu } from './SavedViewsMenu'
 import { useRunSearch } from './useRunSearch'
 import './history.css'
+import { Checkbox } from '@/components/Checkbox'
 
 type DetailTab = 'run' | 'audit'
 
@@ -385,18 +386,21 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
                     >
                       {selecting ? (
                         <td className="history__col-pick">
-                          <input
-                            type="checkbox"
-                            aria-label={`Select run of ${row.factoryName}: ${excerpt(row.input, 40) || 'Empty task'}`}
-                            checked={selected.has(row.id)}
-                            disabled={isActiveRun(row)}
+                          {/* Shift-click picks a range, so the click is read here, where the shift key is. */}
+                          <span
                             title={isActiveRun(row) ? 'Cancel the run before archiving or deleting it' : undefined}
                             onClick={(e) => {
                               e.stopPropagation()
-                              pick(row.id, e.shiftKey)
+                              if (!isActiveRun(row)) pick(row.id, e.shiftKey)
                             }}
-                            onChange={() => undefined}
-                          />
+                          >
+                            <Checkbox
+                              aria-label={`Select run of ${row.factoryName}: ${excerpt(row.input, 40) || 'Empty task'}`}
+                              checked={selected.has(row.id)}
+                              disabled={isActiveRun(row)}
+                              onChange={() => undefined}
+                            />
+                          </span>
                         </td>
                       ) : null}
                       <td><StatusIcon status={row.status} /></td>

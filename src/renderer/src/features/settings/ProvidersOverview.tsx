@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { listedProviders } from '@shared/domain-helpers'
 import { parseOptionalPositive } from '@/lib/budget'
-import { Field } from '@/components/Fields'
+import { Field, TextInput } from '@/components/Fields'
 import { ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
 import { SectionHeading } from '@/components/SectionHeading'
@@ -30,9 +30,9 @@ function DailyLimitInput({ id, value, label, integer, prefix, onSave }: { id: st
     <div className="limit">
       <div className="limit__control">
         {prefix ? <span className="limit__prefix" aria-hidden="true">{prefix}</span> : null}
-        <input
+        <TextInput
           id={id}
-          className={`input input--number${prefix ? ' limit__input--prefixed' : ''}`}
+          className={`input--number${prefix ? ' limit__input--prefixed' : ''}`}
           inputMode={integer ? 'numeric' : 'decimal'}
           placeholder="No limit"
           value={text}

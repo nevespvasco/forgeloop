@@ -2,6 +2,7 @@ import { useId } from 'react'
 import { useConfirmState } from '@/state/confirm'
 import { Button } from './Button'
 import { Modal } from './Modal'
+import { Checkbox } from './Checkbox'
 
 /** Renders the dialog behind `confirm()`. Mount once. */
 export function ConfirmHost() {
@@ -30,7 +31,7 @@ export function ConfirmHost() {
       <p id={messageId} className="confirm-message">{request?.message}</p>
       {request?.checkbox ? (
         <label className="confirm-choice">
-          <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
+          <Checkbox checked={checked} onChange={(on) => setChecked(on)} />
           <span>{request.checkbox.label}</span>
         </label>
       ) : null}

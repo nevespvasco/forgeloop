@@ -1,5 +1,6 @@
 import { forwardRef, useState, type InputHTMLAttributes } from 'react'
 import { Icon } from './Icon'
+import { TextInput } from './Fields'
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>
 
@@ -8,9 +9,10 @@ export const SecretInput = forwardRef<HTMLInputElement, Props>(function SecretIn
   const [visible, setVisible] = useState(false)
   return (
     <div className="input-group">
-      <input
+      <TextInput
         ref={ref}
-        className={`input input--mono${className ? ` ${className}` : ''}`}
+        mono
+        className={className}
         type={visible ? 'text' : 'password'}
         autoComplete="off"
         spellCheck={false}

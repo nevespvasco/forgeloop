@@ -52,6 +52,27 @@ in pixels, and two lines of ADR-0019 (no animation library, a light theme) no lo
 * **Delivery is private.** The kit is a scoped package on GitHub Packages, installed as a dev dependency like
   every other renderer dependency (they are bundled at build time). CI reads it with the workflow token.
 
+### What is the kit's, and what stays the app's
+
+The kit draws: buttons, icon buttons, badges, key caps, spinners, switches, checkboxes, segmented controls, tabs, text
+fields, text areas, selects (the native one), cards, empty states, skeletons, tooltips, menus (button and right-click),
+dialogs, toasts, the command palette and code blocks. The app's own logic stays on top of each of them (a menu's items,
+the palette's ranking, the toast queue and its grouping).
+
+These stay the app's own, because the kit has no component that does the same thing, and the kit's nearest one is a
+demonstration that plays scripted data:
+
+* **Run console panels** (approval, tool permission, questions, tool timeline, waterfall, budget, context map, stage
+  strip). The nearest kit components cover less (an approval is approve or deny; a tool call shows JSON, not diffs), keep
+  their own clocks (ADR-0019 has one shared clock) and animate open and close with a library where ADR-0050 has one
+  `Collapse`. They are built from the kit's parts (buttons, fields, cards, badges, tabs, code blocks).
+* **The drawer**, **`Collapse`**, **the trees**, **the history table** (row activation, j/k, range select), **the usage
+  charts**, **the splitter** (widths in pixels, remembered per pane), **the combobox** (free text, the kit's only picks),
+  **the hover card** and **the shortcuts list** (several sections; the kit's is one card with a platform switch).
+
+Moving one of these to the kit means first making the kit's component do what the app's does, with the app's clock and
+`Collapse`; it is a change to the kit, one component at a time.
+
 ## Consequences
 
 * Superseded in ADR-0019: the line "No animation library", the light theme ("warm paper"), and "both themes" in

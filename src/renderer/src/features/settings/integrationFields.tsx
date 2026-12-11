@@ -3,7 +3,7 @@ import type { IntegrationKind, IntegrationStatus } from '@shared/domain'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
-import { Field } from '@/components/Fields'
+import { Field, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { SecretInput } from '@/components/SecretInput'
 import { errorMessage } from '@/lib/errors'
@@ -44,9 +44,9 @@ export function CommitField({
   }
   return (
     <>
-      <input
+      <TextInput
         id={id}
-        className={`input${mono ? ' input--mono' : ''}`}
+        mono={mono}
         value={text}
         placeholder={placeholder}
         spellCheck={false}

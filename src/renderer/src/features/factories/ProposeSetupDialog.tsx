@@ -20,6 +20,7 @@ import { conditionSummary } from '@/lib/stepSummary'
 import { KIND_META, KIND_TONE } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
+import { Checkbox } from '@/components/Checkbox'
 
 interface Props {
   open: boolean
@@ -264,7 +265,7 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', onClose, on
           </div>
 
           <label className="proposal__label proposal__label--flat">
-            <input type="checkbox" checked={useStrategy} onChange={(e) => setUseStrategy(e.target.checked)} />
+            <Checkbox checked={useStrategy} onChange={(on) => setUseStrategy(on)} />
             <span className="proposal__main">
               <strong>{STRATEGY_LABEL[proposal.modelStrategy]}</strong>
               <span className="muted">
@@ -299,7 +300,7 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', onClose, on
                 return (
                   <li key={step.id} className="proposal">
                     <label className="proposal__label">
-                      <input type="checkbox" checked={stepIds.has(step.id)} onChange={() => toggle(stepIds, step.id, setStepIds)} />
+                      <Checkbox checked={stepIds.has(step.id)} onChange={() => toggle(stepIds, step.id, setStepIds)} />
                       <span className="proposal__main">
                         <span className="row">
                           <strong>{step.title}</strong>
@@ -332,7 +333,7 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', onClose, on
                   const have = (factory.skills ?? []).includes(name)
                   return (
                     <label key={name} className="setup-skill" title={have ? 'Already on this factory' : undefined}>
-                      <input type="checkbox" checked={have || skills.has(name)} onChange={() => toggle(skills, name, setSkills)} disabled={have} />
+                      <Checkbox checked={have || skills.has(name)} onChange={() => toggle(skills, name, setSkills)} disabled={have} />
                       <span>{name}</span>
                     </label>
                   )
