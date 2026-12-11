@@ -34,14 +34,14 @@ describe('integration settings', () => {
     expect(settings.integrations.notion.enabled).toBe(false)
     expect(settings.integrations.typesafe).toEqual({ enabled: false, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false })
     const status = await h.api.integrations.status()
-    expect(status.map((s) => [s.kind, s.enabled, s.configured])).toEqual([['github', false, false], ['notion', false, false], ['typesafe', false, false]])
+    expect(status.map((s) => [s.kind, s.enabled, s.configured])).toEqual([['github', false, false], ['notion', false, false], ['typesafe', false, false], ['linear', false, false], ['slack', false, false]])
     expect(await h.api.integrations.listWork()).toMatchObject({ items: [], errors: [] })
   })
 
   it('validates URLs and ids before storing them, and normalises Notion links', async () => {
     const h = await harness()
     const base = (await h.api.settings.get()).integrations
-    const set = (patch: object) => h.api.settings.set({ integrations: { github: { ...base.github, ...((patch as { github?: object }).github ?? {}) }, notion: { ...base.notion, ...((patch as { notion?: object }).notion ?? {}) }, typesafe: { ...base.typesafe, ...((patch as { typesafe?: object }).typesafe ?? {}) } } })
+    const set = (patch: object) => h.api.settings.set({ integrations: { github: { ...base.github, ...((patch as { github?: object }).github ?? {}) }, notion: { ...base.notion, ...((patch as { notion?: object }).notion ?? {}) }, typesafe: { ...base.typesafe, ...((patch as { typesafe?: object }).typesafe ?? {}) }, linear: { ...base.linear, ...((patch as { linear?: object }).linear ?? {}) }, slack: base.slack } })
 
     await expect(set({ github: { apiUrl: 'http://evil.example' } })).rejects.toThrow(/https/)
     await expect(set({ notion: { apiUrl: 'https://user:pw@api.notion.com/v1' } })).rejects.toThrow(/user name/)
@@ -49,6 +49,8 @@ describe('integration settings', () => {
     await expect(set({ notion: { databaseId: 'hello' } })).rejects.toThrow(/link or id/)
     await expect(set({ typesafe: { apiUrl: 'http://evil.example' } })).rejects.toThrow(/https/)
     await expect(set({ typesafe: { apiUrl: 'https://user:pw@api.typesafe.ai' } })).rejects.toThrow(/user name/)
+    await expect(set({ linear: { apiUrl: 'http://evil.example' } })).rejects.toThrow(/https/)
+    await expect(set({ linear: { teamKeys: ['ENG', 'not a key'] } })).rejects.toThrow(/team key/)
 
     const saved = await set({ github: { enabled: true, apiUrl: 'https://ghe.corp.example/api/v3/', owners: ['acme', 'acme', ' '] }, notion: { databaseId: `https://www.notion.so/Board-${DB_ID}?v=1`, parentPageId: '' } })
     expect(saved.integrations.github).toMatchObject({ enabled: true, apiUrl: 'https://ghe.corp.example/api/v3', owners: ['acme'] })
@@ -82,7 +84,7 @@ describe('tokens', () => {
     expect(everything).not.toContain(GH_TOKEN)
     expect(everything).not.toContain(NOTION_TOKEN)
     expect(everything).not.toContain(TYPESAFE_KEY)
-    expect((await h.api.integrations.status()).map((s) => s.hasSecret)).toEqual([true, true, true])
+    expect((await h.api.integrations.status()).map((s) => s.hasSecret)).toEqual([true, true, true, false, false])
 
     const walk = async (dir: string): Promise<string[]> =>
       (await Promise.all((await readdir(dir)).map(async (n) => ((await stat(join(dir, n))).isDirectory() ? walk(join(dir, n)) : [join(dir, n)])))).flat()
@@ -127,7 +129,7 @@ describe('connection test', () => {
 
   it('says what is missing when a switched-on integration has no credential', async () => {
     const h = await harness()
-    await h.api.settings.set({ integrations: { github: { enabled: true, apiUrl: 'https://api.github.com', auth: 'token', owners: [] }, notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }, typesafe: { enabled: false, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false } } })
+    await h.api.settings.set({ integrations: { github: { enabled: true, apiUrl: 'https://api.github.com', auth: 'token', owners: [] }, notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }, typesafe: { enabled: false, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false }, linear: { enabled: false, apiUrl: 'https://api.linear.app', teamKeys: [] }, slack: { enabled: false } } })
     const status = (await h.api.integrations.test('github'))
     expect(status).toMatchObject({ enabled: true, configured: false, detail: expect.stringMatching(/No GitHub token/) })
     const checks = await h.api.app.doctor()
@@ -162,7 +164,7 @@ describe('work inbox', () => {
     const h = await harness()
     await connect(h, { github: gh.url })
     for (const ref of [{ source: 'github', repo: '../../user', number: 1, kind: 'pr' }, { source: 'github', repo: 'a/b', number: 'x', kind: 'pr' }, { source: 'other' }, null]) {
-      await expect(h.api.integrations.getItem(ref as never)).rejects.toThrow(/not a valid GitHub or Notion item/)
+      await expect(h.api.integrations.getItem(ref as never)).rejects.toThrow(/not a valid GitHub, Notion or Linear item/)
     }
     expect(gh.requests).toHaveLength(0)
   })

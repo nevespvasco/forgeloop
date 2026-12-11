@@ -1,0 +1,106 @@
+/* ---------- Home ---------- */
+.home {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  transition: border-color var(--dur) var(--ease);
+}
+.composer:focus-within {
+  border-color: var(--border-strong);
+}
+.composer__input {
+  width: 100%;
+  min-height: 6rem;
+  padding: 0;
+  font: inherit;
+  font-size: var(--text-md);
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  outline: 0;
+  resize: vertical;
+}
+.composer__input::placeholder {
+  color: var(--text-faint);
+}
+.composer__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.composer__project .select {
+  width: auto;
+  min-width: 10rem;
+  max-width: 18rem;
+}
+.home__panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: var(--space-3);
+}
+.home-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.home-panel__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.home-panel__title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.home-panel__more {
+  font-size: var(--text-xs);
+}
+.home-panel__empty {
+  padding: var(--space-2) 0;
+  font-size: var(--text-sm);
+}
+.home-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home-list__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--control);
+  font-size: var(--text-sm);
+  color: var(--text);
+  border-radius: var(--radius-sm);
+}
+.home-list__row:hover {
+  background: var(--bg-hover);
+}
+.home-list__end {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+}
+.home-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}

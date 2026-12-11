@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { IntegrationStatus } from '../src/shared/domain'
-import { INTEGRATIONS, cardState, filterIntegrations, githubPermissions, githubTokenUrl } from '../src/renderer/src/lib/integrations'
+import { INTEGRATIONS, cardState, filterIntegrations, groupIntegrations, githubPermissions, githubTokenUrl } from '../src/renderer/src/lib/integrations'
 import { orderProviders } from '../src/renderer/src/lib/providerOrder'
 
 const status = (kind: 'github' | 'notion', over: Partial<IntegrationStatus> = {}): IntegrationStatus =>
@@ -46,5 +46,23 @@ describe('integrations gallery', () => {
     expect(githubPermissions(true).map((p) => p.name)).toEqual(['Issues', 'Pull requests', 'Checks', 'Actions'])
     expect(githubTokenUrl(false)).not.toContain('checks=')
     expect(githubTokenUrl(true)).toContain('checks=read')
+  })
+})
+
+describe('integrations gallery: Linear, Slack and sections', () => {
+  it('lists Linear and Slack as working integrations, and GitLab and Jira as planned', () => {
+    expect(INTEGRATIONS.find((e) => e.id === 'linear')).toMatchObject({ kind: 'linear', group: 'sources', credential: 'API key' })
+    expect(INTEGRATIONS.find((e) => e.id === 'slack')).toMatchObject({ kind: 'slack', group: 'publish', credential: 'webhook URL' })
+    expect(INTEGRATIONS.filter((e) => !e.kind).map((e) => e.id)).toEqual(['gitlab', 'jira'])
+  })
+
+  it('groups the cards in page order and leaves out empty sections', () => {
+    expect(groupIntegrations(INTEGRATIONS).map((g) => [g.id, g.entries.map((e) => e.id)])).toEqual([
+      ['sources', ['github', 'notion', 'linear']],
+      ['publish', ['slack']],
+      ['judgments', ['typesafe']],
+      ['planned', ['gitlab', 'jira']]
+    ])
+    expect(groupIntegrations(INTEGRATIONS.filter((e) => e.id === 'slack')).map((g) => g.id)).toEqual(['publish'])
   })
 })

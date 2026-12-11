@@ -10,6 +10,8 @@ export type WorkTab = 'decisions' | 'inbox' | 'board'
 export type ProjectTab = 'overview' | 'files' | 'workspace' | 'git'
 
 export type Route =
+  /** Where the app opens: say what a factory should do, then see what needs you (ADR-0082). */
+  | { page: 'home' }
   | { page: 'factories' }
   | { page: 'work'; tab?: WorkTab }
   | { page: 'factory'; id: string; tab: FactoryTab; runId?: string }
@@ -57,11 +59,13 @@ export function parseHash(hash: string): Route {
     }
     case 'templates':
       return { page, ...(a ? { id: a } : {}) }
+    case 'factories':
+      return { page: 'factories' }
     case 'memory':
     case 'usage':
       return { page }
     default:
-      return { page: 'factories' }
+      return { page: 'home' }
   }
 }
 

@@ -189,8 +189,8 @@ describe('reuseSummary', () => {
 })
 
 describe('publish choices', () => {
-  const settings = (patch: { github?: boolean; notion?: boolean; parent?: string }): IntegrationsSettings =>
-    IntegrationsSettingsSchema.parse({ github: { enabled: patch.github ?? false }, notion: { enabled: patch.notion ?? false, parentPageId: patch.parent } })
+  const settings = (patch: { github?: boolean; notion?: boolean; parent?: string; linear?: boolean; slack?: boolean }): IntegrationsSettings =>
+    IntegrationsSettingsSchema.parse({ github: { enabled: patch.github ?? false }, notion: { enabled: patch.notion ?? false, parentPageId: patch.parent }, linear: { enabled: patch.linear ?? false }, slack: { enabled: patch.slack ?? false } })
   const github: WorkOrigin = { ref: { source: 'github', repo: 'acme/api', number: 3, kind: 'pr' }, title: 't', url: 'https://github.com/acme/api/pull/3' }
   const notion: WorkOrigin = { ref: { source: 'notion', pageId: 'a'.repeat(32) }, title: 't', url: 'https://www.notion.so/x' }
 
@@ -202,12 +202,23 @@ describe('publish choices', () => {
   })
 
   it('offers an append for Notion origins and a new page everywhere', () => {
-    const choices = publishChoices(notion, settings({ notion: true, parent: 'p'.repeat(32) }))
-    expect(choices.map((c) => c.id)).toEqual(['notion-append', 'notion-page'])
+    const choices = publishChoices(notion, settings({ notion: true, slack: true, parent: 'p'.repeat(32) }))
+    expect(choices.map((c) => c.id)).toEqual(['notion-append', 'notion-page', 'slack-message'])
     expect(choices.every((c) => c.disabledReason === undefined)).toBe(true)
     const noParent = publishChoices(undefined, settings({ notion: true }))
-    expect(noParent).toHaveLength(1)
+    expect(noParent.map((c) => c.id)).toEqual(['notion-page', 'slack-message'])
     expect(noParent[0]?.disabledReason).toMatch(/parent page/)
+  })
+
+  it('offers a Linear comment on a Linear origin and Slack for any run, each disabled until its switch is on', () => {
+    const linear: WorkOrigin = { ref: { source: 'linear', id: 'ENG-12' }, title: 't', url: 'https://linear.app/a/issue/ENG-12' }
+    const off = publishChoices(linear, settings({}))
+    expect(off.map((c) => c.id)).toEqual(['linear-comment', 'notion-page', 'slack-message'])
+    expect(off[0]).toMatchObject({ label: 'Comment on ENG-12', target: { kind: 'linear-comment', issue: 'ENG-12' } })
+    expect(off[0]?.disabledReason).toMatch(/Linear/)
+    expect(off[2]?.disabledReason).toMatch(/Slack/)
+    const on = publishChoices(linear, settings({ linear: true, slack: true }))
+    expect([on[0], on[2]].every((c) => c?.disabledReason === undefined)).toBe(true)
   })
 })
 

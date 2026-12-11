@@ -32,7 +32,7 @@ function actionFor(check: DoctorCheck): CheckAction {
   if (check.id.startsWith('cli:')) return { label: 'Open provider settings', run: () => navigate({ page: 'settings', section: 'providers' }) }
   if (check.id === 'secrets') return { label: 'About secret storage', run: () => navigate({ page: 'settings', section: 'about' }) }
   if (check.id === 'data-dir') return { label: 'Open About', run: () => navigate({ page: 'settings', section: 'about' }) }
-  if (/^(github|notion)/i.test(check.id)) return { label: 'Open integrations', run: () => navigate({ page: 'settings', section: 'integrations' }) }
+  if (/^(github|notion|linear|slack)/i.test(check.id)) return { label: 'Open integrations', run: () => navigate({ page: 'settings', section: 'integrations' }) }
   return undefined
 }
 

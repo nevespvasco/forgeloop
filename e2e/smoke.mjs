@@ -830,6 +830,31 @@ try {
   })
   await page.getByRole('list', { name: 'Factories in E2E project' }).getByText('E2E tidy').waitFor({ timeout: 5000 })
   await shot('09d-project-tree')
+  // Home (ADR-0082): the app opens on a composer; a sentence becomes a reviewable draft, and nothing exists until Create.
+  const homeDefault = (await api('settings.get')).defaultProviderId
+  await api('settings.set', { defaultProviderId: 'ollama' })
+  await page.evaluate(() => (location.hash = '#/'))
+  await page.locator('#home-task').waitFor({ timeout: 10000 })
+  const beforeHome = (await api('factories.list')).length
+  await page.locator('#home-task').fill('Add retry with backoff to the sync client')
+  await page.getByRole('button', { name: /Draft a factory/ }).click()
+  const homeName = page.getByRole('dialog').getByLabel('Name', { exact: true })
+  await homeName.waitFor({ timeout: 15000 })
+  if ((await api('factories.list')).length !== beforeHome) throw new Error('a factory was saved before Create')
+  await homeName.fill('E2E from home')
+  await page.getByRole('button', { name: 'Create factory' }).click()
+  await page.waitForURL(/#\/factory\/.+\/steps/, { timeout: 10000 })
+  const fromHome = (await api('factories.list')).find((f) => f.name === 'E2E from home')
+  if (!fromHome || fromHome.steps.length === 0 || fromHome.task !== 'Add retry with backoff to the sync client' || !fromHome.projectId) throw new Error(`factory from Home: ${JSON.stringify(fromHome)}`)
+  await api('factories.delete', fromHome.id) // the sidebar lists only the most recent factories; later UI steps look for older ones
+  await api('settings.set', { defaultProviderId: homeDefault })
+  // The Factories board: tabs by state, the project filter and grouping.
+  await page.evaluate(() => (location.hash = '#/factories'))
+  for (const name of ['All', 'Needs you', 'Running', 'Failed', 'Scheduled', 'Drafts']) await page.getByRole('tab', { name: new RegExp(`^${name}`) }).waitFor({ timeout: 5000 })
+  await page.getByRole('switch', { name: 'Group by project' }).click()
+  await page.getByRole('region', { name: 'E2E project' }).waitFor({ timeout: 5000 })
+  await page.getByRole('switch', { name: 'Group by project' }).click()
+  log('home composer drafts a factory for review and creates it only on Create; the board has its tabs and grouping')
   // Cmd-click picks several factories in the sidebar; the right-click menu archives them together and they come back from the bridge.
   const tidyRow = page.getByRole('list', { name: 'Factories in E2E project' }).getByRole('link', { name: 'E2E tidy' })
   const inTidyRow = page.getByRole('list', { name: 'Factories in E2E project' }).getByRole('link', { name: 'E2E in project' })
@@ -1272,6 +1297,8 @@ try {
     await page.getByText('This step opens a pull request').first().waitFor({ timeout: 10000 })
     await page.getByText('feature.txt').first().waitFor({ timeout: 5000 })
     await shot('12-pull-request-approval')
+    // The toast timer pauses while the pointer is over the stack; keep the pointer off it so the toast clears from the button.
+    await page.mouse.move(640, 4)
     await page.getByRole('button', { name: /Commit, push & open PR/ }).click()
     const prDone = await finish(prRun)
     if (prDone.status !== 'succeeded') throw new Error(`pull request run: ${prDone.status} ${prDone.error}`)

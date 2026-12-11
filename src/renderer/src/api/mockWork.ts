@@ -1,7 +1,7 @@
 import type { WorkItem, WorkItemDetail, WorkItemRef, WorkOrigin, WorkReason } from '@shared/domain'
 import { normalizePageId, workItemKey } from '@shared/work'
 
-/** Seed GitHub / Notion content for the in-memory mock API. Nothing here ever leaves the browser. */
+/** Seed GitHub / Notion / Linear content for the in-memory mock API. Nothing here ever leaves the browser. */
 
 const MIN = 60_000
 const HOUR = 3_600_000
@@ -12,6 +12,7 @@ export const MOCK_NOTION_PARENT_ID = '0a1b2c3d4e5f60718293a4b5c6d7e8f9'
 
 const ghRef = (repo: string, number: number, kind: 'issue' | 'pr'): WorkItemRef => ({ source: 'github', repo, number, kind })
 const notionRef = (pageId: string): WorkItemRef => ({ source: 'notion', pageId })
+const linearRef = (id: string): WorkItemRef => ({ source: 'linear', id })
 const ghUrl = (repo: string, number: number, kind: 'issue' | 'pr'): string => `https://github.com/${repo}/${kind === 'pr' ? 'pull' : 'issues'}/${number}`
 
 interface SeedItem {
@@ -120,6 +121,34 @@ export function seedWork(now = Date.now()): SeedItem[] {
     },
     {
       item: {
+        ref: linearRef('ENG-218'),
+        title: 'Session tokens expire too early',
+        url: 'https://linear.app/acme/issue/ENG-218/session-tokens-expire-too-early',
+        state: 'In Progress',
+        reasons: ['assigned'],
+        labels: ['auth', 'bug'],
+        author: 'Sam',
+        container: 'Engineering',
+        updatedAt: now - 70 * MIN
+      },
+      body: 'Sessions end after 20 minutes instead of the expected 24 hours.\n\n**Expected:** the session lasts 24 hours unless the user signs out.',
+      comments: [{ author: 'Ana', createdAt: now - 2 * HOUR, body: 'Reproduced on staging. The refresh job uses seconds where the token store expects milliseconds.' }]
+    },
+    {
+      item: {
+        ref: linearRef('ENG-231'),
+        title: 'Export workspace settings to CSV',
+        url: 'https://linear.app/acme/issue/ENG-231/export-workspace-settings-to-csv',
+        state: 'Todo',
+        reasons: ['assigned'],
+        labels: ['feature'],
+        container: 'Engineering',
+        updatedAt: now - 9 * HOUR
+      },
+      body: 'Admins want to download the workspace settings as a CSV for audits.'
+    },
+    {
+      item: {
         ref: notionRef('1f0e2d3c4b5a69788796a5b4c3d2e1f0'),
         title: 'Q4 launch checklist',
         url: 'https://www.notion.so/Q4-launch-checklist-1f0e2d3c4b5a69788796a5b4c3d2e1f0',
@@ -192,6 +221,19 @@ export function syntheticSeed(ref: WorkItemRef, now = Date.now()): SeedItem {
         ? { pr: { base: 'main', head: 'feature/example', changedFiles: 1, additions: 3, deletions: 1, ci: 'none' as const, diff: 'diff --git a/README.md b/README.md\n@@ -1 +1,3 @@\n-Old\n+New\n+Lines\n', diffTruncated: false } }
         : {})
     }
+  }
+  if (ref.source === 'linear') {
+    const item: WorkItem = {
+      ref,
+      title: `Linear issue ${ref.id}`,
+      url: `https://linear.app/acme/issue/${ref.id}`,
+      state: 'Todo',
+      reasons: [],
+      labels: [],
+      container: 'Linear',
+      updatedAt: now - 2 * HOUR
+    }
+    return { item, body: 'This issue was opened from a pasted link, so the mock has no real description for it.' }
   }
   const item: WorkItem = {
     ref,

@@ -21,7 +21,7 @@ import { WorkDetail } from './WorkDetail'
 type SourceFilter = 'all' | WorkSource
 
 function itemIcon(ref: WorkItemRef): IconName {
-  return ref.source === 'notion' ? 'file' : ref.kind === 'pr' ? 'branch' : 'circle'
+  return ref.source === 'notion' ? 'file' : ref.source === 'github' && ref.kind === 'pr' ? 'branch' : 'circle'
 }
 
 function stateTone(item: WorkItem): 'success' | 'info' | 'neutral' | 'accent' {
@@ -40,7 +40,7 @@ function ItemRow({ item, selected, onSelect }: { item: WorkItem; selected: boole
         <span className="work-item__main">
           <span className="work-item__title truncate">{item.title}</span>
           <span className="work-item__meta">
-            <span className="work-item__where truncate">{item.container ? `${item.container} · ` : ''}{item.ref.source === 'github' ? `#${item.ref.number}` : 'Notion'}</span>
+            <span className="work-item__where truncate">{item.container ? `${item.container} · ` : ''}{item.ref.source === 'github' ? `#${item.ref.number}` : item.ref.source === 'linear' ? item.ref.id : 'Notion'}</span>
             <Badge tone={stateTone(item)}>{item.draft ? 'draft' : item.state}</Badge>
             {item.labels.slice(0, 2).map((label) => <Badge key={label}>{label}</Badge>)}
             <span className="faint work-item__when">{formatRelative(item.updatedAt)}</span>
@@ -66,7 +66,7 @@ export function InboxTab() {
     void loadStatuses()
   }, [loadStatuses])
 
-  const usable = useMemo(() => statuses.filter(isIntegrationUsable).map((s) => s.kind).filter((k): k is WorkSource => k !== 'typesafe'), [statuses])
+  const usable = useMemo(() => statuses.filter(isIntegrationUsable).map((s) => s.kind).filter((k): k is WorkSource => k !== 'typesafe' && k !== 'slack'), [statuses])
   const usableKey = usable.join(',')
   const listing = useAsync(
     () => (usable.length === 0 ? Promise.resolve(undefined) : api.integrations.listWork({ sources: usable })),
@@ -102,11 +102,11 @@ export function InboxTab() {
       <div className="work__fill">
         <EmptyState
           icon="inbox"
-          title={anyEnabled ? 'Add a token to see your work' : 'Connect GitHub or Notion'}
+          title={anyEnabled ? 'Add a token to see your work' : 'Connect GitHub, Notion or Linear'}
           description={
             anyEnabled
               ? 'An integration is turned on but has no token yet. Add one and your assigned issues, review requests and pull requests show up here.'
-              : 'Turn on GitHub or Notion in Settings and your assigned issues, review requests, pull requests and task board appear here. Nothing is sent anywhere until you do.'
+              : 'Turn on GitHub, Notion or Linear in Settings and your assigned issues, review requests, pull requests and task board appear here. Nothing is sent anywhere until you do.'
           }
         >
           <Button variant="primary" icon="sliders" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Open integrations</Button>
@@ -125,7 +125,7 @@ export function InboxTab() {
         ) : null}
         <div className="toolbar">
           <SearchInput
-            aria-label="Filter work items, or paste a GitHub or Notion link to open it"
+            aria-label="Filter work items, or paste a GitHub, Linear or Notion link to open it"
             aria-invalid={looksLikeLink && !linkRef ? true : undefined}
             aria-describedby={looksLikeLink ? 'work-link-hint' : undefined}
             placeholder="Filter, or paste a link"
@@ -156,11 +156,11 @@ export function InboxTab() {
           linkRef ? (
             <button type="button" id="work-link-hint" className="work__link-hint" onClick={openLink}>
               <Icon name="arrowRightSmall" size={14} />
-              <span className="truncate">Open {linkRef.source === 'notion' ? 'Notion page' : linkRef.kind === 'pr' ? `pull request #${linkRef.number}` : `issue #${linkRef.number}`}</span>
+              <span className="truncate">Open {linkRef.source === 'notion' ? 'Notion page' : linkRef.source === 'linear' ? `Linear issue ${linkRef.id}` : linkRef.kind === 'pr' ? `pull request #${linkRef.number}` : `issue #${linkRef.number}`}</span>
               <Kbd shortcut="enter" />
             </button>
           ) : (
-            <p id="work-link-hint" className="field__error" role="alert">That is not a GitHub issue, pull request or Notion page link.</p>
+            <p id="work-link-hint" className="field__error" role="alert">That is not a GitHub issue, pull request, Linear issue or Notion page link.</p>
           )
         ) : null}
 
@@ -214,7 +214,7 @@ export function InboxTab() {
         {selected ? (
           <WorkDetail key={workItemKey(selected)} itemRef={selected} onBack={() => setSelected(null)} />
         ) : (
-          <EmptyState icon="inbox" title="Select an item" description="Pick an issue, pull request or Notion page to read it and start a factory on it. Use j and k to move, Enter to open." />
+          <EmptyState icon="inbox" title="Select an item" description="Pick an issue, pull request or page to read it and start a factory on it. Use j and k to move, Enter to open." />
         )}
       </section>
     </div>

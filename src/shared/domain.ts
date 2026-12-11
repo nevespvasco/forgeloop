@@ -1271,10 +1271,10 @@ export const MemoryEntrySchema = z.object({
 export type MemoryEntry = z.infer<typeof MemoryEntrySchema>
 
 /* -------------------------------------------------------------------------- */
-/* Integrations (GitHub, Notion)                                              */
+/* Integrations (GitHub, Notion, Linear, Slack, TypeSafe)                      */
 /* -------------------------------------------------------------------------- */
 
-export const IntegrationKindSchema = z.enum(['github', 'notion', 'typesafe'])
+export const IntegrationKindSchema = z.enum(['github', 'notion', 'typesafe', 'linear', 'slack'])
 export type IntegrationKind = z.infer<typeof IntegrationKindSchema>
 
 /** Connection settings only. Tokens are NEVER stored here: they live in the secret store (`hasSecret` in the status). */
@@ -1301,6 +1301,22 @@ export const NotionSettingsSchema = z.object({
   parentPageId: z.string().optional()
 })
 export type NotionSettings = z.infer<typeof NotionSettingsSchema>
+
+/** Linear issues as work items (ADR-0083). The personal API key lives in the secret store. */
+export const LinearSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  /** GraphQL host. Must be https (http only for localhost). */
+  apiUrl: z.string().default('https://api.linear.app'),
+  /** Team keys (`ENG`) whose issues are listed. Empty = every team the key can see. */
+  teamKeys: z.array(z.string()).default([])
+})
+export type LinearSettings = z.infer<typeof LinearSettingsSchema>
+
+/** Slack is a place to post a run's result, nothing more (ADR-0083). The incoming-webhook URL is the secret and lives in the secret store. */
+export const SlackSettingsSchema = z.object({
+  enabled: z.boolean().default(false)
+})
+export type SlackSettings = z.infer<typeof SlackSettingsSchema>
 
 /** TypeSafe answers yes/no questions for judged conditions (ADR-0066). Off by default; the key lives in the secret store. */
 export const TypesafeSettingsSchema = z.object({
@@ -1341,7 +1357,9 @@ export const DEFAULT_SKILL_SCANNER_SETTINGS: SkillScannerSettings = { enabled: f
 export const IntegrationsSettingsSchema = z.object({
   github: GithubSettingsSchema.default({ enabled: false, apiUrl: 'https://api.github.com', auth: 'token', owners: [] }),
   notion: NotionSettingsSchema.default({ enabled: false, apiUrl: 'https://api.notion.com/v1' }),
-  typesafe: TypesafeSettingsSchema.default(DEFAULT_TYPESAFE_SETTINGS)
+  typesafe: TypesafeSettingsSchema.default(DEFAULT_TYPESAFE_SETTINGS),
+  linear: LinearSettingsSchema.default({ enabled: false, apiUrl: 'https://api.linear.app', teamKeys: [] }),
+  slack: SlackSettingsSchema.default({ enabled: false })
 })
 export type IntegrationsSettings = z.infer<typeof IntegrationsSettingsSchema>
 
@@ -1360,7 +1378,10 @@ export interface IntegrationStatus {
   fix?: string
 }
 
-/** A reference to one thing in GitHub or Notion. Validated again in core: the renderer is not trusted. */
+/** A Linear issue identifier: the team key, a dash, the number. */
+export const LINEAR_IDENTIFIER = /^[A-Z][A-Z0-9]{0,9}-\d{1,7}$/
+
+/** A reference to one thing in GitHub, Notion or Linear. Validated again in core: the renderer is not trusted. */
 export const WorkItemRefSchema = z.discriminatedUnion('source', [
   z.object({
     source: z.literal('github'),
@@ -1373,6 +1394,11 @@ export const WorkItemRefSchema = z.discriminatedUnion('source', [
     source: z.literal('notion'),
     /** A page id: 32 hex digits, with or without dashes. */
     pageId: z.string().regex(/^[0-9a-fA-F]{32}$|^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/)
+  }),
+  z.object({
+    source: z.literal('linear'),
+    /** The issue identifier, team key and number (`ENG-123`). It is sent as a GraphQL variable, never spliced into a query. */
+    id: z.string().regex(LINEAR_IDENTIFIER)
   })
 ])
 export type WorkItemRef = z.infer<typeof WorkItemRefSchema>
@@ -1445,6 +1471,10 @@ export type PublishTarget =
   | { kind: 'notion-page'; parentPageId?: string }
   /** Text appended to an existing Notion page. */
   | { kind: 'notion-append'; pageId: string }
+  /** A comment on a Linear issue, by identifier (`ENG-123`). */
+  | { kind: 'linear-comment'; issue: string }
+  /** A message to the one Slack channel the saved incoming webhook posts to. */
+  | { kind: 'slack-message' }
 
 export interface PublishRequest {
   runId: string
@@ -1548,7 +1578,9 @@ export const SettingsSchema = z.object({
   integrations: IntegrationsSettingsSchema.default({
     github: { enabled: false, apiUrl: 'https://api.github.com', auth: 'token', owners: [] },
     notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' },
-    typesafe: DEFAULT_TYPESAFE_SETTINGS
+    typesafe: DEFAULT_TYPESAFE_SETTINGS,
+    linear: { enabled: false, apiUrl: 'https://api.linear.app', teamKeys: [] },
+    slack: { enabled: false }
   }),
   /** Allow the user's own skills (`~/.claude/skills`) in every factory. Off by default; a factory can opt in on its own. */
   userSkillsEnabled: z.boolean().default(false),
