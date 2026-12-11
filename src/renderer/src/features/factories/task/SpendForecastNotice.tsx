@@ -1,5 +1,5 @@
 import type { SpendForecast } from '@shared/spend'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 import { Icon } from '@/components/Icon'
 import { SpendMeters } from '@/components/SpendMeters'
 import { describeEstimate, forecastNotice, limitMeterRows } from '@/lib/spend'

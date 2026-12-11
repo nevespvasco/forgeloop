@@ -30,3 +30,15 @@
 .project-factories__link:hover {
   background: var(--bg-hover);
 }
+
+/* Autopilot: the footer buttons sit at the right, the safe one first and the one that starts it last (ADR-0079). */
+.autopilot__actions {
+  justify-content: flex-end;
+}
+.autopilot__tasks {
+  width: 100%;
+  max-width: none;
+}
+.autopilot__tasks > table {
+  min-width: 0;
+}

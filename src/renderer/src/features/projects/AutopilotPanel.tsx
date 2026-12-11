@@ -6,7 +6,9 @@ import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { ErrorState } from '@/components/EmptyState'
-import { Field, NumberField, Switch } from '@/components/Fields'
+import { Checkbox } from '@/components/Checkbox'
+import { Field, NumberField, Select } from '@/components/Fields'
+import { DataTable, type DataTableColumn } from '@nevespvasco/dark-ui-kit'
 import { Skeleton } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
 import { AUTOPILOT_STATE, filterComplete } from '@/lib/autopilot'
@@ -91,6 +93,25 @@ export function AutopilotPanel({ project, factories }: { project: Project; facto
   if (!status) return <Skeleton height={120} />
 
   const on = status.config.enabled
+  const taskColumns: DataTableColumn<(typeof status.records)[number]>[] = [
+    {
+      id: 'task',
+      header: 'Task',
+      cell: (r) => (
+        <span className="truncate"><strong>{r.title}</strong>{r.reason ? <span className="muted"> · {r.reason}</span> : null}</span>
+      )
+    },
+    { id: 'state', header: 'State', width: '9rem', cell: (r) => <Badge tone={AUTOPILOT_STATE[r.state].tone}>{AUTOPILOT_STATE[r.state].label}</Badge> },
+    {
+      id: 'retry',
+      header: <span className="sr-only">Actions</span>,
+      width: '7rem',
+      cell: (r) =>
+        r.state === 'running' || r.state === 'waiting-checks' ? null : (
+          <Button size="sm" loading={busy === `retry:${r.title}`} onClick={() => void run(`retry:${r.title}`, () => api.autopilot.retry(project.id, r.ref), 'It can be taken again')}>Try again</Button>
+        )
+    }
+  ]
   const changed = JSON.stringify(draft) !== JSON.stringify(status.config)
 
   return (
@@ -106,55 +127,59 @@ export function AutopilotPanel({ project, factories }: { project: Project; facto
 
       {boardError ? <p className="field__hint" role="alert">Could not read the board: {boardError}</p> : null}
 
+      <div className="form-row">
       <Field label="Who you are on the board">
         {(id) => (
-          <select id={id} className="input" disabled={on} value={draft.notion?.assigneeUserId ?? ''} onChange={(e) => setNotion({ assigneeUserId: e.target.value })}>
+          <Select id={id} disabled={on} value={draft.notion?.assigneeUserId ?? ''} onChange={(e) => setNotion({ assigneeUserId: e.target.value })}>
             <option value="">Choose yourself…</option>
             {(people ?? []).map((u) => <option key={u.id} value={u.id}>{u.name}{u.email ? ` · ${u.email}` : ''}</option>)}
-          </select>
+          </Select>
         )}
       </Field>
       <Field label="Assignee property">
         {(id) => (
-          <select id={id} className="input" disabled={on} value={draft.notion?.assigneeProperty ?? ''} onChange={(e) => setNotion({ assigneeProperty: e.target.value })}>
+          <Select id={id} disabled={on} value={draft.notion?.assigneeProperty ?? ''} onChange={(e) => setNotion({ assigneeProperty: e.target.value })}>
             <option value="">Choose…</option>
             {(board?.people ?? []).map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
+          </Select>
         )}
       </Field>
       <Field label="Status property">
         {(id) => (
-          <select id={id} className="input" disabled={on} value={draft.notion?.statusProperty ?? ''} onChange={(e) => setNotion({ statusProperty: e.target.value, readyValues: [] })}>
+          <Select id={id} disabled={on} value={draft.notion?.statusProperty ?? ''} onChange={(e) => setNotion({ statusProperty: e.target.value, readyValues: [] })}>
             <option value="">Choose…</option>
             {(board?.statuses ?? []).map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
-          </select>
+          </Select>
         )}
       </Field>
-      <fieldset className="field" disabled={on || !statusProp}>
-        <legend className="field__label">Ready when the status is</legend>
+      </div>
+      <div className="field" role="group" aria-labelledby="autopilot-ready">
+        <span id="autopilot-ready" className="field__label">Ready when the status is</span>
         <div className="row row--wrap">
           {(statusProp?.options ?? []).map((value) => {
             const checked = draft.notion?.readyValues.includes(value) ?? false
             return (
               <label key={value} className="row">
-                <input type="checkbox" checked={checked} onChange={() => setNotion({ readyValues: checked ? (draft.notion?.readyValues ?? []).filter((v) => v !== value) : [...(draft.notion?.readyValues ?? []), value] })} />
+                <Checkbox checked={checked} disabled={on || !statusProp} onChange={() => setNotion({ readyValues: checked ? (draft.notion?.readyValues ?? []).filter((v) => v !== value) : [...(draft.notion?.readyValues ?? []), value] })} />
                 <span>{value}</span>
               </label>
             )
           })}
         </div>
-      </fieldset>
+      </div>
+      <div className="form-row">
       <Field label="Factory that does the work" hint="Review it first: its trust, autonomy and checks are what autopilot runs under. The Autopilot template is a starting point.">
         {(id) => (
-          <select id={id} className="input" disabled={on} value={draft.factoryId ?? ''} onChange={(e) => setDraft((d) => ({ ...d, factoryId: e.target.value || undefined }))}>
+          <Select id={id} disabled={on} value={draft.factoryId ?? ''} onChange={(e) => setDraft((d) => ({ ...d, factoryId: e.target.value || undefined }))}>
             <option value="">Choose a factory…</option>
             {mine.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-          </select>
+          </Select>
         )}
       </Field>
       <Field label="Look at the board every (minutes)" hint="At least 15, and only while the app is open.">
         {(id) => <NumberField id={id} value={draft.intervalMinutes} min={15} max={1440} onCommit={(n) => setDraft((d) => ({ ...d, intervalMinutes: n }))} />}
       </Field>
+      </div>
 
       {status.issues.length > 0 ? (
         <ul className="field__hint" aria-label="What stops autopilot from running">
@@ -162,7 +187,7 @@ export function AutopilotPanel({ project, factories }: { project: Project; facto
         </ul>
       ) : null}
 
-      <div className="row row--wrap">
+      <div className="row row--wrap autopilot__actions">
         {on ? (
           <>
             <Button icon="refresh" loading={busy === 'check'} disabled={status.paused} onClick={() => void run('check', () => api.autopilot.checkNow(project.id))}>Check now</Button>
@@ -180,20 +205,7 @@ export function AutopilotPanel({ project, factories }: { project: Project; facto
       {status.records.length === 0 ? (
         <p className="muted">No task has been taken yet.</p>
       ) : (
-        <ul className="home-list">
-          {status.records.map((r) => {
-            const view = AUTOPILOT_STATE[r.state]
-            return (
-              <li key={`${r.ref.source}:${workItemLabel(r.ref)}`} className="home-list__row">
-                <span className="truncate"><strong>{r.title}</strong>{r.reason ? <span className="muted"> · {r.reason}</span> : null}</span>
-                <Badge tone={view.tone}>{view.label}</Badge>
-                {r.state === 'running' || r.state === 'waiting-checks' ? null : (
-                  <Button size="sm" loading={busy === `retry:${r.title}`} onClick={() => void run(`retry:${r.title}`, () => api.autopilot.retry(project.id, r.ref), 'It can be taken again')}>Try again</Button>
-                )}
-              </li>
-            )
-          })}
-        </ul>
+        <DataTable<(typeof status.records)[number]> className="autopilot__tasks" columns={taskColumns} rows={status.records} getRowId={(r) => `${r.ref.source}:${workItemLabel(r.ref)}`} />
       )}
     </div>
   )

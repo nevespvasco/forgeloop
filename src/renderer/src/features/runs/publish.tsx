@@ -11,7 +11,7 @@ import { formatBytes } from '@/lib/format'
 import { publishChoices, publishRequest, type PublishChoice } from '@/lib/publish'
 import { useCatalog } from '@/state/catalog'
 import { useToasts } from '@/state/toasts'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 interface PublishScope {
   runId: string

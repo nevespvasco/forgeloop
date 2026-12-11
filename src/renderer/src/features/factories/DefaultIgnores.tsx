@@ -4,7 +4,7 @@ import { Icon } from '@/components/Icon'
 import { CHIP_LIMIT } from '@/lib/listFilter'
 import { navigate } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 interface Props {
   /** The factory's switched-off defaults. */

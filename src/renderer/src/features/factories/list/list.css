@@ -169,3 +169,15 @@
     animation: none;
   }
 }
+
+/* The last run wraps instead of clipping "2d ago" in a narrow card. */
+.factory-card__last {
+  flex-wrap: wrap;
+  row-gap: 0.125rem;
+}
+.factory-card__last time {
+  white-space: nowrap;
+}
+.factory-card [class*='stat'] {
+  min-width: 0;
+}

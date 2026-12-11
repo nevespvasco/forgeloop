@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RunSummary } from '../src/shared/domain'
-import { INBOX_COLUMNS, statusOfRun, toInboxItem } from '../src/renderer/src/kit/board'
+import { boardTabs, columnOfRun, INBOX_COLUMNS, statusOfRun, toBoardTask, toInboxItem } from '../src/renderer/src/kit/board'
 
 const run = (over: Partial<RunSummary>): RunSummary =>
   ({ id: 'r1', factoryId: 'f', factoryName: 'Release notes', status: 'succeeded', startedAt: 1_000, finishedAt: 61_000, input: '  Summarise\nthe merged PRs ', stepCount: 2, models: ['claude'], ...over }) as unknown as RunSummary
@@ -23,5 +23,19 @@ describe('the board in the kit', () => {
     const waiting = toInboxItem(run({ status: 'awaiting-approval', finishedAt: undefined }), undefined, 11_000)
     expect(waiting.waitingSeconds).toBe(10)
     expect(waiting.approval?.approveLabel).toBe('Open run')
+  })
+
+  it('gives the board task no approval: whatever a run waits for is answered in the run', () => {
+    const task = toBoardTask(run({ status: 'awaiting-approval', finishedAt: undefined, stepCount: 4, models: ['a', 'b'] }), undefined, 11_000)
+    expect('approval' in task).toBe(false)
+    expect(task).toMatchObject({ status: 'waiting', statusText: 'Waiting for you', agent: 'a, b', searches: 2, toolCalls: 4, waitingSeconds: 10 })
+  })
+
+  it('counts the tabs per column and puts each run in its column', () => {
+    expect(columnOfRun(run({ status: 'cancelled' }))).toBe('failed')
+    expect(columnOfRun(run({ status: 'awaiting-approval' }))).toBe('needs-you')
+    const tabs = boardTabs({ 'needs-you': 1, done: 2 })
+    expect(tabs[0]).toEqual({ id: 'all', label: 'All', count: 3 })
+    expect(tabs.map((t) => t.id)).toEqual(['all', ...INBOX_COLUMNS.map((c) => c.id)])
   })
 })

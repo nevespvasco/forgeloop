@@ -22,7 +22,7 @@ import { useCatalog } from '@/state/catalog'
 import { assertProvidersAvailable } from '@/lib/runGuard'
 import { toast } from '@/state/toasts'
 import { Card } from '@/components/Card'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 /** Choose a factory and a one-line task, then start a run that knows which item it is about. */
 function RunOnItem({ detail }: { detail: WorkItemDetail }) {

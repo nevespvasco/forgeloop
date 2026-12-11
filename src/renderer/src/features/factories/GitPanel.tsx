@@ -14,7 +14,8 @@ import { useAsync } from '@/lib/hooks'
 import { toast } from '@/state/toasts'
 import { PullDialog } from './PullDialog'
 import { Card } from '@/components/Card'
-import { Collapse, Callout } from '@nevespvasco/dark-ui-kit'
+import { Collapse } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 function NewBranchDialog({ projectPath, open, onClose, onCreated }: { projectPath: string; open: boolean; onClose(): void; onCreated(branch: string): void }) {
   const [name, setName] = useState('')

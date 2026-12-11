@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from 'react'
-import { Callout, Meter, RunTimeline, type TimelineStep, type StageStatus, type TimelineBadgeTone } from '@nevespvasco/dark-ui-kit'
+import { Meter, RunTimeline, type TimelineStep, type StageStatus, type TimelineBadgeTone } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 import type { StepRun, StepRunStatus } from '@shared/domain'
 import { explainModelSource } from '@shared/model-strategy'
 import { CostLabel } from '@/components/CostLabel'

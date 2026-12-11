@@ -2,7 +2,7 @@ import type { Factory } from '@shared/domain'
 import { Icon } from '@/components/Icon'
 import { describeBlocker, type ProviderProblems, type runBlockers } from '@/lib/factoryFlow'
 import { navigate } from '@/lib/router'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 interface Props {
   factory: Factory

@@ -11,7 +11,8 @@ import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { INTEGRATION_LABEL, useIntegrations } from '@/state/integrations'
 import { toast } from '@/state/toasts'
-import { Callout, SecretField } from '@nevespvasco/dark-ui-kit'
+import { SecretField } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 /** Text box that saves on blur or Enter, and only when the value is valid. Typing is never overwritten. */
 export function CommitField({

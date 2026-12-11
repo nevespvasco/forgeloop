@@ -6,7 +6,7 @@ import { Field, Segmented, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { errorMessage } from '@/lib/errors'
 import { toast } from '@/state/toasts'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout } from '@/components/Callout'
 
 type Mode = WorkspaceConfig['mode']
 

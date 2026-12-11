@@ -1,30 +1,40 @@
+import { useState } from 'react'
 import { Modal } from '@/components/Modal'
 import { Segmented } from '@/components/Fields'
 import { navigate } from '@/lib/router'
-import { SafetyPanel } from './SafetyPanel'
+import { SafetyPanel, type SettingsPart } from './SafetyPanel'
 import { SchedulePanel } from './SchedulePanel'
 import type { FactoryDraft } from '../useFactoryDraft'
 
 export type DrawerSection = 'safety' | 'schedule'
 
-/** Safety and budget, and the schedule: settings of the factory that are not part of setting it up. */
+type Page = SettingsPart | 'schedule'
+
+/** The factory's settings that are not part of setting it up, one part at a time: budget, safety, agents and the schedule (ADR-0092). */
 export function SettingsDrawer({ draft, section, onClose }: { draft: FactoryDraft; section: DrawerSection | null; onClose(): void }) {
   const id = draft.factory?.id
+  const [part, setPart] = useState<SettingsPart>('budget')
   if (!id) return null
+  const page: Page = section === 'schedule' ? 'schedule' : part
   return (
-    <Modal open={section !== null} onClose={onClose} title="Factory settings" description="Limits, trust and scheduling for this factory." size="lg" variant="drawer">
+    <Modal open={section !== null} onClose={onClose} title="Factory settings" description="Limits, trust, agents and scheduling for this factory." size="lg" variant="drawer">
       <div className="stack">
-        <Segmented<DrawerSection>
+        <Segmented<Page>
           label="Settings"
-          value={section ?? 'safety'}
+          value={page}
           options={[
-            { value: 'safety', label: 'Safety and budget' },
+            { value: 'budget', label: 'Budget' },
+            { value: 'safety', label: 'Safety' },
+            { value: 'agents', label: 'Agents' },
             { value: 'schedule', label: 'Schedule' }
           ]}
-          onChange={(next) => navigate({ page: 'factory', id, tab: next })}
+          onChange={(next) => {
+            if (next === 'schedule') return navigate({ page: 'factory', id, tab: 'schedule' })
+            setPart(next)
+            navigate({ page: 'factory', id, tab: 'safety' })
+          }}
         />
-        {section === 'safety' ? <SafetyPanel draft={draft} /> : null}
-        {section === 'schedule' ? <SchedulePanel draft={draft} /> : null}
+        {page === 'schedule' ? <SchedulePanel draft={draft} /> : section ? <SafetyPanel draft={draft} part={page} /> : null}
       </div>
     </Modal>
   )

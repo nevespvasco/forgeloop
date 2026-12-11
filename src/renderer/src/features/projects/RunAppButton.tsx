@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { AppRunConfig, AppRunStatus, Project } from '@shared/domain'
 import { appPlatformsOf, appRunIssues } from '@shared/domain-helpers'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
-import { Menu } from '@/components/Menu'
+import type { MenuItem } from '@/components/Menu'
 import { Modal } from '@/components/Modal'
 import { Icon } from '@/components/Icon'
 import { RunAppEditor } from './RunAppEditor'
@@ -19,11 +19,8 @@ function describeConfig(config: AppRunConfig | undefined): string {
   return `Runs on ${appPlatformsOf(config).map((p) => LABEL[p]).join(', ')}${config.web ? ` (${config.web.command.trim()})` : ''}`
 }
 
-/**
- * Runs the project's app at any time, without a step (ADR-0065). The first press asks where (web, Android, iOS) and
- * remembers it in the project; after that it starts at once. While it runs the button shows Open and Stop.
- */
-export function RunAppButton({ project }: { project: Project }) {
+/** What the app is doing and the choices over it, shared by the button and the menu entries of a title bar. */
+export function useRunApp(project: Project) {
   const statuses = useProjectApp(project.id)
   const [setup, setSetup] = useState(false)
   const [logs, setLogs] = useState(false)
@@ -34,7 +31,7 @@ export function RunAppButton({ project }: { project: Project }) {
   const failed = statuses.filter((status) => status.state === 'failed')
   const busy = starting || live.some((status) => status.state === 'starting')
 
-  // `target` is the project as just saved by the dialog: this component's own `project` is the one from before the save.
+  // `target` is the project as just saved by the dialog: this hook's own `project` is the one from before the save.
   const start = async (target: Project = project): Promise<void> => {
     if (!target.runApp) return setSetup(true)
     setStarting(true)
@@ -55,33 +52,49 @@ export function RunAppButton({ project }: { project: Project }) {
     }
   }
 
+  /** The two choices over the app, for the title bar's one menu (ADR-0092). */
+  const items: MenuItem[] = [
+    { id: 'run-app-setup', label: 'Run app settings…', icon: 'sliders', onSelect: () => setSetup(true) },
+    { id: 'run-app-logs', label: 'Show what the app printed…', icon: 'terminal', onSelect: () => setLogs(true), disabled: statuses.length === 0 }
+  ]
+  const dialogs = (
+    <>
+      {setup ? <RunAppDialog project={project} onClose={() => setSetup(false)} onRun={(saved) => void start(saved)} /> : null}
+      {logs ? <AppLogDialog project={project} statuses={statuses} onClose={() => setLogs(false)} /> : null}
+    </>
+  )
+  return { project, live, web, failed, busy, stopping, start, stop, items, dialogs }
+}
+
+export type RunApp = ReturnType<typeof useRunApp>
+
+/** Gives a title bar the app's state without it having to call the hook before an early return. */
+export function WithRunApp({ project, children }: { project: Project; children(app: RunApp): ReactNode }) {
+  return <>{children(useRunApp(project))}</>
+}
+
+/**
+ * Runs the project's app at any time, without a step (ADR-0065). The first press asks where (web, Android, iOS) and
+ * remembers it in the project; after that it starts at once. While it runs the button shows Open and Stop. Its settings
+ * and log are entries of the title bar's one menu (`useRunApp().items`).
+ */
+export function RunAppButton({ app }: { app: RunApp }) {
+  const { project, live, web, failed, busy, stopping } = app
   return (
     <>
       {live.length > 0 ? (
         <>
           {web ? <Button size="sm" icon="external" onClick={() => void openProjectApp(project.id)} title={web.url}>Open</Button> : null}
-          <Button size="sm" icon="stop" loading={stopping} onClick={() => void stop()} title={busy ? 'The app is still starting' : undefined}>{stopping ? 'Stopping…' : busy ? 'Starting… Stop' : 'Stop app'}</Button>
+          <Button size="sm" icon="stop" loading={stopping} onClick={() => void app.stop()} title={busy ? 'The app is still starting' : undefined}>{stopping ? 'Stopping…' : busy ? 'Starting… Stop' : 'Stop app'}</Button>
         </>
       ) : (
-        <Button size="sm" icon="play" loading={busy} disabled={Boolean(project.archivedAt)} title={describeConfig(project.runApp)} onClick={() => void start()}>Run app</Button>
+        <Button size="sm" icon="play" loading={busy} disabled={Boolean(project.archivedAt)} title={describeConfig(project.runApp)} onClick={() => void app.start()}>Run app</Button>
       )}
-      <Menu
-        iconOnly
-        size="sm"
-        align="end"
-        label="Run app options"
-        items={[
-          { id: 'setup', label: 'Run app settings…', icon: 'sliders', onSelect: () => setSetup(true) },
-          { id: 'logs', label: 'Show what the app printed…', icon: 'terminal', onSelect: () => setLogs(true), disabled: statuses.length === 0 }
-        ]}
-      />
       {failed.length > 0 && live.length === 0 ? (
         <span className="field__hint" role="status" title={failed.map((s) => `${LABEL[s.platform]}: ${s.detail ?? 'failed'}`).join('\n')}>
           <Icon name="alert" size={14} /> {failed.map((s) => LABEL[s.platform]).join(' and ')} did not start
         </span>
       ) : null}
-      {setup ? <RunAppDialog project={project} onClose={() => setSetup(false)} onRun={(saved) => void start(saved)} /> : null}
-      {logs ? <AppLogDialog project={project} statuses={statuses} onClose={() => setLogs(false)} /> : null}
     </>
   )
 }
