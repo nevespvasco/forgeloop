@@ -36,7 +36,20 @@ import {
   type WorkOrigin
 } from '@shared/domain'
 import type { ApprovalDecision } from '@shared/api'
-import { appPlatformsOf, appRunOf, describeAppRun, describeTarget, isBuiltInTier } from '@shared/domain-helpers'
+import { appPlatformsOf, appRunOf, describeAppRun, describeTarget, isBuiltInTier, isUnattendedTrigger } from '@shared/domain-helpers'
+import { VERIFICATION_ERROR_PREFIX } from '@shared/autopilot-helpers'
+import {
+  VERIFICATION_LABEL,
+  addVerification,
+  classifyByRules,
+  commandVerdict,
+  newVerification,
+  parseVerificationPlan,
+  parseVerificationVerdict,
+  type RunVerification,
+  type VerificationCategory,
+  type VerificationSource
+} from '@shared/verification'
 import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, ConditionError, evaluateTextCondition, formatProbability, judgeOutcome, judgedConditionProblem } from '@shared/condition-helpers'
 import { runLimitExceeded, type QuotaWindow } from '@shared/spend'
 import { promptBreakdown } from '@shared/prompt-breakdown'
@@ -121,6 +134,8 @@ export interface EngineHost {
   buildDiff(factory: Factory): Promise<string>
   /** The `{{item}}` block for the GitHub / Notion item the run was started from. Lazy, at most once per run. */
   buildItem(origin: WorkOrigin): Promise<string>
+  /** The paths the run has changed in its folder so far (empty when there is no repository). Used to widen verification (ADR-0085). */
+  changedPaths?(factory: Factory): Promise<string[]>
   buildMemory(factory: Factory): Promise<string>
   /**
    * The skills a model step asked for: budgeted text, content hash and trust state. Optional so hosts without
@@ -304,7 +319,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   let pendingGates = 0
   // The policy the run froze at its start. Absent means `supervised`: the original behaviour, untouched (ADR-0052).
   const policy = run.autonomy
-  const attended = run.trigger !== 'schedule' && run.trigger !== 'ci'
+  const attended = !isUnattendedTrigger(run.trigger)
   const allowAlways = new Set<string>()
   /** Providers that may hold sessions open for this run; they are closed when it ends (ADR-0055). */
   const usedProviders = new Set<ModelProvider>()
@@ -352,6 +367,28 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
 
   const emit = async (event: EngineEvent) => {
     await host.emit(event)
+  }
+
+  /**
+   * What this run verifies (ADR-0085). Made the first time a verification suite, a classifier or a verified loop asks, from the
+   * task's words; it only ever grows, and every change is one persisted `verification.planned` event.
+   */
+  let verification: RunVerification | undefined = run.verification
+  const planVerification = async (): Promise<RunVerification> => {
+    if (verification) return verification
+    const text = `${run.input}\n${run.origin ? await itemBlock().catch(() => '') : ''}`
+    verification = addVerification(newVerification(), classifyByRules(text).map((hit) => hit.category), 'rules').plan
+    run.verification = verification
+    await emit({ type: 'verification.planned', categories: [...verification.categories], sources: structuredClone(verification.sources) })
+    return verification
+  }
+  const widenVerification = async (categories: Iterable<VerificationCategory>, source: VerificationSource): Promise<void> => {
+    const current = await planVerification()
+    const next = addVerification(current, categories, source).plan
+    if (JSON.stringify(next) === JSON.stringify(current)) return
+    verification = next
+    run.verification = next
+    await emit({ type: 'verification.planned', categories: [...next.categories], sources: structuredClone(next.sources) })
   }
   const sleep = (ms: number, signal: AbortSignal) =>
     new Promise<void>((resolve) => {
@@ -619,6 +656,10 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   const skipIfNeeded = async (step: Step, path: string, iteration: number | undefined, previous: string, ctx: Ctx): Promise<boolean> => {
     if (step.disabled) {
       await skip(step, path, iteration, 'Step is disabled.')
+      return true
+    }
+    if (step.verifies && !(await planVerification()).categories.includes(step.verifies)) {
+      await skip(step, path, iteration, `Not needed for this task: ${VERIFICATION_LABEL[step.verifies]} was not chosen.`)
       return true
     }
     if (!step.when) return false
@@ -1527,6 +1568,38 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     if (failures.length > 0) throw new Stop('failed', failures.join('\n'))
   }
 
+  /** The verification suites of a loop body, with their path below the pass (a parallel group's children are `group/child`). */
+  const verificationSuites = (steps: readonly Step[], base: string): { step: Step; rel: string }[] =>
+    steps.flatMap((s) => [
+      ...(s.verifies && !s.disabled ? [{ step: s, rel: `${base}${s.id}` }] : []),
+      ...(s.kind === 'parallel' ? verificationSuites(s.steps ?? [], `${base}${s.id}/`) : [])
+    ])
+
+  /** Before a pass of a verified loop: widen the plan from what the run changed so far, and refuse a plan the factory cannot check. */
+  const prepareVerificationRound = async (suites: { step: Step }[]): Promise<void> => {
+    const paths = (await host.changedPaths?.(factory).catch(() => [] as string[])) ?? []
+    if (paths.length > 0) await widenVerification(classifyByRules('', paths).map((hit) => hit.category), 'diff')
+    const missing = (await planVerification()).categories.filter((c) => !suites.some((s) => s.step.verifies === c))
+    if (missing.length > 0) throw new Stop('failed', `${VERIFICATION_ERROR_PREFIX}: this factory has no check for ${missing.map((c) => VERIFICATION_LABEL[c]).join(', ')}, which this task needs.`)
+  }
+
+  /** What every selected category came to in one pass. A category with no suite that ran, or a verdict not clearly pass, is a failure. */
+  const verificationResults = (suites: { step: Step; rel: string }[], prefix: string): { category: VerificationCategory; verdict: 'pass' | 'fail'; findings: string[] }[] =>
+    (verification?.categories ?? []).map((category) => {
+      const ran = suites
+        .filter((s) => s.step.verifies === category)
+        .map((s) => ({ step: s.step, stepRun: run.stepRuns.find((r) => r.path === `${prefix}${s.rel}`) }))
+        .filter((x) => x.stepRun && x.stepRun.status !== 'skipped')
+      if (ran.length === 0) return { category, verdict: 'fail' as const, findings: [`No check for ${VERIFICATION_LABEL[category]} ran in this round.`] }
+      const failed = ran.flatMap(({ step: s, stepRun }) => {
+        const sr = stepRun as StepRun
+        if (sr.status !== 'succeeded') return [{ verdict: 'fail' as const, findings: [`${s.title} did not finish${sr.error ? `: ${sr.error}` : ''}.`] }]
+        const v = s.kind === 'command' ? commandVerdict(sr.output, category) : parseVerificationVerdict(sr.output, category)
+        return v.verdict === 'fail' ? [v] : []
+      })
+      return { category, verdict: failed.length > 0 ? ('fail' as const) : ('pass' as const), findings: failed.flatMap((v) => v.findings).slice(0, 20) }
+    })
+
   /** A loop: its body, in order, up to `maxIterations` times or until `stopWhen` appears. */
   const runLoop = async (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previousIn: string): Promise<string> => {
     let previous = previousIn
@@ -1538,12 +1611,17 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     const stopLabel = step.stopWhen?.trim()
     const stopText = stopLabel?.toLowerCase()
     const judgedStop = step.stopWhenJudged
+    const verified = step.stopWhenVerified === true
+    const suites = verified ? verificationSuites(body, '') : []
+    let stoppedVerified = false
+    let failing: VerificationCategory[] = []
     let ran = 0
     let stoppedOnText = false
     let stoppedJudged = false
     try {
       for (let i = 1; i <= max; i++) {
         const prefix = `${path}#${i}/`
+        if (verified) await prepareVerificationRound(suites)
         // Later passes mean the earlier ones did not settle it: from `escalateAfter + 1` on, ask for the strong tier.
         const passCtx = step.escalateAfter !== undefined && i > step.escalateAfter ? { ...ctx, escalate: true } : ctx
         previous = await runSteps(body, prefix, passCtx, previous, i)
@@ -1552,6 +1630,16 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           .map((s) => run.stepRuns.find((r) => r.path === `${prefix}${s.id}` && r.status === 'succeeded')?.output)
           .filter((o): o is string => o !== undefined)
         loopRun.output = produced[produced.length - 1] ?? ''
+        if (verified) {
+          const results = verificationResults(suites, prefix)
+          await emit({ type: 'verification.round', path, round: i, results })
+          failing = results.filter((r) => r.verdict === 'fail').map((r) => r.category)
+          if (failing.length === 0) {
+            stoppedVerified = true
+            break
+          }
+          continue
+        }
         if (stopText && produced.some((o) => o.toLowerCase().includes(stopText))) {
           stoppedOnText = true
           break
@@ -1566,8 +1654,12 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
           if (stoppedJudged) break
         }
       }
+      if (verified && !stoppedVerified)
+        throw new Stop('failed', `${VERIFICATION_ERROR_PREFIX}: ${failing.map((c) => VERIFICATION_LABEL[c]).join(', ')} still failing after ${ran} ${ran === 1 ? 'round' : 'rounds'}.`)
       const judgedQuestion = judgedStop?.question.trim() || undefined
-      loopRun.loopEnd = stoppedOnText
+      loopRun.loopEnd = stoppedVerified
+        ? { reason: 'verified', iterations: ran }
+        : stoppedOnText
         ? { reason: 'stop-text', iterations: ran, stopText: stopLabel }
         : stoppedJudged
           ? { reason: 'judged', iterations: ran, ...(judgedQuestion ? { stopQuestion: judgedQuestion } : {}) }
@@ -1850,6 +1942,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       else if (step.kind === 'parallel') previous = await runParallel(step, path, iteration, ctx, previous)
       else if (step.kind === 'for-each') previous = await runForEach(step, path, ctx, previous)
       else previous = await runLeaf(step, path, iteration, ctx, previous, resumeFrom)
+      if (step.classifies) await widenVerification(parseVerificationPlan(previous), 'model')
       resumeFrom = undefined
     }
     return previous

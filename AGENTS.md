@@ -161,9 +161,11 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   (on by default, one switch, never mid-run; [ADR-0038](docs/adr/0038-the-app-updates-itself-from-github-releases.md)),
   plus the Linear host and the one Slack webhook the user switched on ([ADR-0083](docs/adr/0083-linear-and-slack-integrations.md)), plus the readiness probe and capture of the user's own dev server, on loopback only ([ADR-0065](docs/adr/0065-running-the-app-web-several-platforms-on-demand.md)).
   No telemetry. Background polling exists only for pull requests the user follows
-  ([ADR-0022](docs/adr/0022-following-pull-request-checks-and-proposing-fixes.md)) and the daily update check, only while
+  ([ADR-0022](docs/adr/0022-following-pull-request-checks-and-proposing-fixes.md)), the daily update check and, for a project
+  that switched autopilot on, one Notion query per interval of at least 15 minutes ([ADR-0085](docs/adr/0085-project-autopilot.md)), only while
   the app is open; never poll for anything else or write
   to GitHub without a previewed, confirmed step.
+* **Project autopilot** ([ADR-0085](docs/adr/0085-project-autopilot.md)): off by default, machine-local (`Project.autopilot` and `autopilot.json` are never exported and `projects.save` cannot change them; only `autopilot.configure` can, after `autopilotIssues`). Intake lists only tasks assigned to the chosen Notion person in a ready status, re-verified per row, and never falls back to "recent". Task text is hostile: it is `{{item}}` input only, never a command. Runs use the `autopilot` trigger, which is unattended (`isUnattendedTrigger`), one active task per project, one record per task. A fix is pushed without a dialog only for `autopilot` runs and only when `decide({ kind: 'push' })` allows it under the frozen policy; it never merges and never writes to Notion. Verification categories only grow (`shared/verification.ts`); a verdict passes only on an explicit `pass`, and a command only on the engine's own `exit code: 0` line.
 * **macOS self-update** ([ADR-0081](docs/adr/0081-unsigned-macos-builds-replace-their-own-bundle.md)): only for a copy without a Developer ID
   signature, only on the button. The zip is the sha512-checked download, extracted with `/usr/bin/ditto` as an argument vector next to the
   bundle; one real `.app` with the same bundle id and the announced version, or nothing changes. Never a password prompt, `sudo` or a

@@ -35,14 +35,14 @@ describe('what a model step may do in the project (ADR-0034)', () => {
   })
 
   it('keeps schedule and CI runs to proposals unless the factory opted in', () => {
-    for (const trigger of ['schedule', 'ci'] as const) {
+    for (const trigger of ['schedule', 'ci', 'autopilot'] as const) {
       expect(resolve({ trigger, providerAccess: access('all') }), trigger).toEqual({ allowEdits: false })
       expect(resolve({ trigger, factory: { commandAccess: access('all'), unattendedCommandAccess: false } })).toEqual({ allowEdits: false })
     }
   })
 
   it('gives an opted-in factory’s unattended runs what attended runs get', () => {
-    for (const trigger of ['schedule', 'ci'] as const) {
+    for (const trigger of ['schedule', 'ci', 'autopilot'] as const) {
       expect(resolve({ trigger, providerAccess: access('all'), factory: { unattendedCommandAccess: true } }), trigger).toEqual({
         allowEdits: true,
         commandAccess: access('all')
@@ -133,7 +133,7 @@ describe('a CLI provider asking to run a command during a step', () => {
   })
 
   it('does not offer commands on an unattended run, until the factory opts in', async () => {
-    for (const trigger of ['schedule', 'ci'] as const) {
+    for (const trigger of ['schedule', 'ci', 'autopilot'] as const) {
       const provider = asking([])
       const { h } = host(provider, { resolveProvider: resolver(provider) })
       const r = createRun(factory([step({ id: 'a', prompt: 'a' })], project), 'task', { trigger })
@@ -143,7 +143,7 @@ describe('a CLI provider asking to run a command during a step', () => {
       expect(provider.requests[0]?.onPermission).toBeUndefined()
       expect(r.stepRuns[0]?.cliCommands).toBeUndefined()
     }
-    for (const trigger of ['schedule', 'ci'] as const) {
+    for (const trigger of ['schedule', 'ci', 'autopilot'] as const) {
       const provider = asking([])
       const { h } = host(provider, { resolveProvider: resolver(provider) })
       const r = createRun(factory([step({ id: 'a', prompt: 'a' })], { ...project, unattendedCommandAccess: true }), 'task', { trigger })

@@ -153,7 +153,11 @@ export function reduceRunEvent(live: LiveRun | undefined, event: RunEvent): Live
       return { run: { ...run, stepRuns: upsertStep(run.stepRuns, { ...existing, deviceActions: [...(existing.deviceActions ?? []), result] }) }, gates }
     }
 
+    case 'verification.planned':
+      return { run: { ...run, verification: { categories: [...event.categories], sources: { ...event.sources } } }, gates }
+
     // Audit-trail only: nothing on screen is derived from these, so the run stays as it was.
+    case 'verification.round':
     case 'step.thought':
     case 'condition.judged':
     case 'policy.decision':

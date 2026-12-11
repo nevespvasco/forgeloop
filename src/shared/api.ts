@@ -5,6 +5,7 @@
  * Every method is an async request/response over IPC, except `onRunEvent` which is a push channel.
  * Failures reject with an `Error` whose message is safe to show to the user.
  */
+import type { AutopilotConfigView, AutopilotRecord, AutopilotStatus, NotionBoardInfo, NotionUser } from './autopilot'
 import type {
   AppInfo,
   AppRunConfig,
@@ -308,6 +309,26 @@ export interface FactoryApi {
     saveFromShape(shape: Factory, target: { mode: 'update'; id: string } | { mode: 'copy' }, details?: CustomTemplatePatch): Promise<FactoryTemplate>
     /** Deletes your edited copy of a shipped template, so the shipped one shows again. */
     restoreShipped(shippedId: string): Promise<void>
+  }
+
+  /**
+   * Project autopilot (ADR-0085): works a project's assigned tasks on its own, with the project's reviewed factory. Off by
+   * default. Switching it on checks the factories and the filter first; a saved project never carries it in by itself.
+   */
+  autopilot: {
+    /** The Notion people who can be chosen as "me". The token is a bot, so the person says who they are. */
+    users(): Promise<NotionUser[]>
+    /** The board's people, status and select properties, for the filter. */
+    board(): Promise<NotionBoardInfo>
+    status(projectId: string): Promise<AutopilotStatus>
+    /** Every task autopilot has taken, in every project (for Home). */
+    records(): Promise<AutopilotRecord[]>
+    /** Saves the settings. Rejects with what is missing when it is switched on and cannot run yet. */
+    configure(projectId: string, config: AutopilotConfigView): Promise<AutopilotStatus>
+    /** Looks for tasks now. Starts at most one, and none while another is in progress or autonomy is paused. */
+    checkNow(projectId: string): Promise<AutopilotStatus>
+    /** Forgets a finished task so it can be taken again. */
+    retry(projectId: string, ref: WorkItemRef): Promise<AutopilotStatus>
   }
 
   /** The "pause autonomy" kill switch (ADR-0052): while on, no policy decides anything by itself. Lives for this app session. */

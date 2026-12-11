@@ -3,6 +3,7 @@ import type { FactoryApi, StartRunOptions } from '@shared/api'
 import type { GithubSettings, Run, RunEvent, RunTrigger, Settings } from '@shared/domain'
 import { AppError } from '../errors'
 import { gitPush } from '../git'
+import { decide, describeRequest } from '../policy/decide'
 import type { SecretStore } from '../store/secrets'
 import type { DistributiveOmit } from '../store/stores'
 import type { FailureClassification } from './ci-classify'
@@ -28,6 +29,8 @@ export interface CiServiceDeps {
   logHostAllowed?: (target: URL, api: URL) => boolean
   /** Tests accept local paths as git remotes. Production passes nothing. */
   allowLocalRemote?: boolean
+  /** The kill switch (ADR-0052): while it is on, no push is allowed by the policy. */
+  paused?(): boolean
   /** Tests drive the poller on fake time. */
   timing?: Pick<CiWatcherDeps, 'now' | 'setInterval' | 'clearInterval' | 'activeMs' | 'idleMs'>
 }
@@ -41,6 +44,12 @@ export interface CiService {
   stop(): void
   /** The watcher itself, for tests that drive passes by hand. */
   watcher: CiWatcher
+  /**
+   * Pushes the fix an autopilot run made to the pull request branch, without a person confirming it (ADR-0085). Only a run with the
+   * `autopilot` trigger, only when the policy that run froze allows a push by itself, and only the same push as `pushFix`:
+   * the branch and repository come from GitHub, never forced. Every other run keeps the confirmation of ADR-0021.
+   */
+  pushAutopilotFix(runId: string): Promise<{ remote: string; branch: string; repo: string; sha: string }>
   /** A pull request description was written for `sha`: remember it so drift can be told later. */
   onDescriptionPublished(ref: PrRef, sha: string): Promise<void>
 }
@@ -161,29 +170,47 @@ export function createCiService(deps: CiServiceDeps): CiService {
       return { skipped: after.lastSkip ?? 'Nothing to fix: this commit was already handled, or checks are still running.' }
     },
 
-    async pushFix(runId) {
-      const run = await deps.getRun(runId)
-      if (!run) throw new AppError('Run not found.', 'not-found')
-      const origin = run.origin?.ref
-      if (origin?.source !== 'github' || origin.kind !== 'pr') throw new AppError('Only a run that was started from a pull request can push to it.', 'invalid')
-      const projectPath = run.factory.context.projectPath
-      if (!projectPath) throw new AppError('This run has no project folder to push from.', 'config')
-      const g = await githubSettings()
-      if (!g.enabled) throw new AppError('GitHub is switched off. Turn it on in Settings → Integrations.', 'config')
+    pushFix: (runId) => pushRun(runId),
+  }
 
-      const result = await github.getPrStatus({ repo: origin.repo, number: origin.number })
-      if (result.notModified) throw new AppError('Unexpected answer from GitHub.', 'unknown')
-      const status = result.status
-      if (status.state !== 'open') throw new AppError('This pull request is closed or merged.', 'invalid')
-      // The branch and repository come from GitHub, never from the UI: the renderer only says which run.
-      const pushed = await gitPush({ projectPath, branch: status.headRef, repo: status.headRepo, ...(deps.allowLocalRemote ? { allowLocalRemote: true } : {}) })
-      await deps.appendEvent(runId, { type: 'git.pushed', remote: pushed.remote, branch: pushed.branch, repo: status.headRepo, sha: pushed.sha })
-      return { remote: pushed.remote, branch: pushed.branch, repo: status.headRepo, sha: pushed.sha }
-    }
+  async function pushRun(runId: string): Promise<{ remote: string; branch: string; repo: string; sha: string }> {
+    const run = await deps.getRun(runId)
+    if (!run) throw new AppError('Run not found.', 'not-found')
+    const origin = run.origin?.ref
+    if (origin?.source !== 'github' || origin.kind !== 'pr') throw new AppError('Only a run that was started from a pull request can push to it.', 'invalid')
+    const projectPath = run.factory.context.projectPath
+    if (!projectPath) throw new AppError('This run has no project folder to push from.', 'config')
+    const g = await githubSettings()
+    if (!g.enabled) throw new AppError('GitHub is switched off. Turn it on in Settings → Integrations.', 'config')
+
+    const result = await github.getPrStatus({ repo: origin.repo, number: origin.number })
+    if (result.notModified) throw new AppError('Unexpected answer from GitHub.', 'unknown')
+    const status = result.status
+    if (status.state !== 'open') throw new AppError('This pull request is closed or merged.', 'invalid')
+    // The branch and repository come from GitHub, never from the UI: the renderer only says which run.
+    const pushed = await gitPush({ projectPath, branch: status.headRef, repo: status.headRepo, ...(deps.allowLocalRemote ? { allowLocalRemote: true } : {}) })
+    await deps.appendEvent(runId, { type: 'git.pushed', remote: pushed.remote, branch: pushed.branch, repo: status.headRepo, sha: pushed.sha })
+    return { remote: pushed.remote, branch: pushed.branch, repo: status.headRepo, sha: pushed.sha }
   }
 
   return {
     api,
+    async pushAutopilotFix(runId) {
+      const run = await deps.getRun(runId)
+      if (!run) throw new AppError('Run not found.', 'not-found')
+      if (run.trigger !== 'autopilot') throw new AppError('Only an autopilot run may push without asking.', 'invalid')
+      const request = { kind: 'push' } as const
+      const decision = run.autonomy ? decide(request, { policy: run.autonomy, attended: false, allowEdits: true, paused: deps.paused?.() === true }) : undefined
+      await deps.appendEvent(runId, {
+        type: 'policy.decision',
+        path: '',
+        request: describeRequest(request),
+        verdict: decision?.verdict === 'allow' || decision?.verdict === 'deny' ? decision.verdict : 'ask',
+        ruleId: decision?.ruleId ?? 'no-policy'
+      })
+      if (decision?.verdict !== 'allow') throw new AppError('The autonomy policy does not let this fix be pushed without asking.', 'invalid')
+      return pushRun(runId)
+    },
     watcher,
     start: () => watcher.start(),
     stop: () => watcher.stop(),

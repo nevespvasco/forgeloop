@@ -176,22 +176,41 @@ export const PARENT_ID = '99999999888877776666555555555555'
 export interface FakeNotionOptions {
   databaseShared?: boolean
   createdId?: string
+  /** Rows the database query answers with, instead of the default board (for the autopilot filter). */
+  queryResults?: unknown[]
 }
+
+export const NOTION_ME = 'dddddddd111122223333444444444444'
+export const NOTION_OTHER = 'eeeeeeee111122223333444444444444'
 
 export async function fakeNotion(options: FakeNotionOptions = {}) {
   const dashed = (id: string) => `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}`
   const rich = (text: string) => [{ type: 'text', plain_text: text, text: { content: text } }]
   const created: { parent?: unknown; properties?: unknown; children?: unknown[] }[] = []
   const appended: { id: string; children: unknown[] }[] = []
+  const queries: { filter?: unknown; sorts?: unknown; page_size?: unknown }[] = []
 
   const server = await startServer((req, res, body, url) => {
     if (req.headers.authorization !== `Bearer ${NOTION_TOKEN}`) return json(res, 401, { message: 'API token is invalid.' })
     if (req.headers['notion-version'] !== '2022-06-28') return json(res, 400, { message: 'wrong version' })
     const path = url.pathname
     if (path === '/users/me') return json(res, 200, { name: 'Factory', bot: { workspace_name: 'Acme HQ' } })
+    if (path === '/users' && req.method === 'GET') {
+      const person = (id: string, name: string, email: string) => ({ object: 'user', id: dashed(id), type: 'person', name, person: { email } })
+      if (!url.searchParams.get('start_cursor'))
+        return json(res, 200, { results: [person(NOTION_OTHER, 'Zed', 'zed@example.com'), { object: 'user', id: dashed('ffffffff111122223333444444444444'), type: 'bot', name: 'Factory' }], has_more: true, next_cursor: 'u2' })
+      return json(res, 200, { results: [person(NOTION_ME, 'Ana', 'ana@example.com'), { object: 'user', id: 'nope', type: 'person', name: 'Broken' }], has_more: false })
+    }
     if (path === `/databases/${dashed(DB_ID)}` && req.method === 'GET')
-      return options.databaseShared === false ? json(res, 404, { message: 'Could not find database' }) : json(res, 200, { title: rich('Sprint board') })
-    if (path === `/databases/${dashed(DB_ID)}/query`)
+      return options.databaseShared === false
+        ? json(res, 404, { message: 'Could not find database' })
+        : json(res, 200, {
+            title: rich('Sprint board'),
+            properties: { Name: { type: 'title' }, Status: { type: 'status' }, Phase: { type: 'select' }, Owner: { type: 'people' }, Tags: { type: 'multi_select' }, Notes: { type: 'rich_text' } }
+          })
+    if (path === `/databases/${dashed(DB_ID)}/query`) {
+      queries.push(JSON.parse(body))
+      if (options.queryResults) return json(res, 200, { results: options.queryResults })
       return json(res, 200, {
         results: [
           {
@@ -202,6 +221,7 @@ export async function fakeNotion(options: FakeNotionOptions = {}) {
           { object: 'page', id: dashed('22222222333344445555666666666666'), url: 'https://www.notion.so/Old', archived: true, last_edited_time: '2026-01-01T00:00:00Z', properties: {} }
         ]
       })
+    }
     if (path === `/pages/${dashed(PAGE_ID)}`)
       return json(res, 200, {
         id: dashed(PAGE_ID), url: 'https://www.notion.so/Fix-login-1111', last_edited_time: '2026-03-02T10:00:00Z',
@@ -232,7 +252,7 @@ export async function fakeNotion(options: FakeNotionOptions = {}) {
     }
     return json(res, 404, { message: 'Could not find resource' })
   })
-  return { ...server, created, appended, token: NOTION_TOKEN }
+  return { ...server, created, appended, queries, token: NOTION_TOKEN }
 }
 
 /* -------------------------------- TypeSafe -------------------------------- */

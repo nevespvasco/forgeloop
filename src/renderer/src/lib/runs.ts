@@ -44,7 +44,8 @@ export const TRIGGER_LABEL: Record<RunTrigger, string> = {
   resume: 'Resumed',
   schedule: 'Scheduled',
   ci: 'Failing checks',
-  acp: 'Editor'
+  acp: 'Editor',
+  autopilot: 'Autopilot'
 }
 
 /** Triggers worth a badge (a plain manual start is the default and stays quiet). */
@@ -58,6 +59,8 @@ export function triggerBadge(trigger: RunTrigger | undefined): { label: string; 
       return { label: TRIGGER_LABEL.schedule, icon: 'clock' }
     case 'ci':
       return { label: TRIGGER_LABEL.ci, icon: 'zap' }
+    case 'autopilot':
+      return { label: TRIGGER_LABEL.autopilot, icon: 'zap' }
     default:
       return undefined
   }
@@ -108,6 +111,7 @@ export function latestPerFile<T extends { file: string }>(items: readonly T[]): 
 export function describeLoopEnd(end: LoopEnd): { tone: 'success' | 'warning' | 'neutral'; text: string } {
   const passes = (n: number): string => `${n} ${n === 1 ? 'pass' : 'passes'}`
   if (end.reason === 'stop-text') return { tone: 'success', text: `Stopped after pass ${end.iterations}: "${end.stopText}" appeared in the output.` }
+  if (end.reason === 'verified') return { tone: 'success', text: `Every selected check passed in pass ${end.iterations}.` }
   if (end.reason === 'judged') return { tone: 'success', text: `Stopped after pass ${end.iterations}: the AI said yes to “${end.stopQuestion ?? ''}”.` }
   if (end.reason === 'limit') {
     const waitedFor = [end.stopText ? `"${end.stopText}" appearing` : '', end.stopQuestion ? `the AI saying yes to “${end.stopQuestion}”` : ''].filter(Boolean).join(' or ')
@@ -118,7 +122,7 @@ export function describeLoopEnd(end: LoopEnd): { tone: 'success' | 'warning' | '
 
 /** The short form for a loop's header, where the full sentence does not fit. Nothing for a loop that simply ran every pass. */
 export function loopEndBadge(end: LoopEnd): { tone: 'success' | 'warning'; text: string } | undefined {
-  if (end.reason === 'stop-text' || end.reason === 'judged') return { tone: 'success', text: `Stopped at pass ${end.iterations}` }
+  if (end.reason === 'stop-text' || end.reason === 'judged' || end.reason === 'verified') return { tone: 'success', text: `Stopped at pass ${end.iterations}` }
   if (end.reason === 'limit') return { tone: 'warning', text: 'Limit reached' }
   return undefined
 }

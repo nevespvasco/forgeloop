@@ -34,6 +34,17 @@ const INTERVIEW_ROUND =
 const REVIEW_SUBJECT =
   'Selected files (the project tree only, if no files were chosen):\n{{files}}\n\nUncommitted changes (git diff; empty when there is no repository or nothing changed):\n{{diff}}\n\nIf files are selected, review them. If none are selected, review the uncommitted changes above.'
 
+
+/** The last lines of a verification suite's answer: the only thing the loop reads (ADR-0085). */
+const verdictRule = (category: string): string =>
+  `Review only what this category covers. Finish with one fenced block named verification, holding JSON: {"category":"${category}","verdict":"pass" or "fail","findings":["one short line per problem"]}. Answer "pass" only when nothing is left to fix; a missing or unclear block counts as a failure.`
+
+const suite = (category: string, title: string, focus: string): Step =>
+  step({
+    id: category, title, kind: 'review', system: ENGINEER, verifies: category as Step['verifies'],
+    prompt: `Task:\n{{item}}\n\nWhat changed (git diff):\n{{diff}}\n\nFindings of the previous round (empty in the first round; check each is fixed):\n{{steps.${category}.output}}\n\n${focus}\n\n${verdictRule(category)}`
+  })
+
 export const TEMPLATES: FactoryTemplate[] = [
   {
     id: 'feature',
@@ -449,6 +460,42 @@ export const TEMPLATES: FactoryTemplate[] = [
             prompt: ''
           })
         ]
+      })
+    ]
+  },
+  {
+    id: 'autopilot',
+    name: 'Autopilot: task to pull request',
+    description: 'For a project’s autopilot (ADR-0085): implements an assigned task, verifies it by category until every selected check passes in one round, then opens a pull request. Review it, then set its autonomy before enabling autopilot.',
+    category: 'build',
+    inputHint: 'Autopilot fills this in from the assigned task.',
+    outline: ['Choose the checks the task needs', 'Implement the task', 'Verify by category until all pass in one round', 'Open the pull request and follow its checks'],
+    context: { includeTree: true, include: ['src'] },
+    steps: [
+      step({
+        id: 'classify', title: 'Choose the checks', kind: 'plan', system: ENGINEER, classifies: true,
+        prompt: `Task:\n{{item}}\n\nWhich of these checks does this task call for besides the project's own tests: security, ui, data, api, performance, dependencies? Think about what the change would touch. Answer in a few lines, then end with one fenced block named verification-plan holding a JSON array of the category names, for example ["security","ui"]. Use [] when none apply.`
+      }),
+      step({
+        id: 'implement', title: 'Implement the task', kind: 'generate', system: ENGINEER,
+        prompt: `Project context:\n{{files}}\n\nTask:\n{{item}}\n\nChecks chosen:\n{{steps.classify.output}}\n\nImplement exactly what the task asks, with tests for new behaviour, and nothing else.\n\n${FILE_RULE}`
+      }),
+      step({
+        id: 'verify', title: 'Verify until everything passes', kind: 'loop', prompt: '', maxIterations: 3, stopWhenVerified: true,
+        steps: [
+          step({ id: 'fixes', title: 'Fix what the last round found', kind: 'refine', system: ENGINEER, prompt: `Project context:\n{{files}}\n\nTask:\n{{item}}\n\nFindings of the last round:\n{{steps.baseline.output}}\n{{steps.security.output}}\n{{steps.ui.output}}\n{{steps.data.output}}\n{{steps.api.output}}\n{{steps.performance.output}}\n{{steps.dependencies.output}}\n\nIn the first round there is nothing to fix: answer "Nothing to fix yet." and propose no files. Later, fix every finding, changing as little as possible. Never weaken or delete a test.\n\n${FILE_RULE}` }),
+          step({ id: 'baseline', title: 'Project checks', kind: 'command', command: 'npm test', allowFailure: true, timeoutSec: 900, verifies: 'baseline', prompt: '' }),
+          suite('security', 'Security review', 'Look for injection, unsafe input handling, secrets in code or logs, broken authorisation, unsafe file or process access.'),
+          suite('ui', 'UI review', 'Look at layout, loading, empty and error states, keyboard access, labels and contrast of what changed.'),
+          suite('data', 'Stored data review', 'Look at stored shapes: old data must still load; changes must be additive or migrated.'),
+          suite('api', 'Public contract review', 'Look at public interfaces (APIs, IPC, CLI flags, file formats): compatible, or the break is deliberate and documented.'),
+          suite('performance', 'Performance review', 'Look at hot paths, loops over large inputs, repeated work and start-up cost.'),
+          suite('dependencies', 'Dependency review', 'For each added or upgraded package: is it needed, maintained, licensed compatibly, free of known advisories?')
+        ]
+      }),
+      step({
+        id: 'pr', title: 'Open the pull request', kind: 'pull-request', prompt: '',
+        pullRequest: { writer: 'template', draft: false, afterOpen: { follow: true, autoFix: true } }
       })
     ]
   }

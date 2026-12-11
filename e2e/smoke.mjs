@@ -878,6 +878,17 @@ try {
   await api('runs.deleteMany', keptRuns)
   log('projects: used live and never moved, a setup is proposed from a task; archive, bulk delete and project deletion keep or remove runs as asked')
 
+  // 6f2b. Project autopilot (ADR-0085): off by default; switching it on is refused with what is missing, and a project save
+  // cannot switch it on by itself.
+  const apProject = (await api('projects.list'))[0]
+  const apStatus = await api('autopilot.status', apProject.id)
+  if (apStatus.config.enabled || apStatus.records.length !== 0) throw new Error(`autopilot should start off: ${JSON.stringify(apStatus)}`)
+  const apRefused = await api('autopilot.configure', apProject.id, { enabled: true, source: 'notion', intervalMinutes: 30 }).then(() => 'enabled', (e) => String(e?.message ?? e))
+  if (apRefused === 'enabled') throw new Error('autopilot switched on without a filter or a factory')
+  await api('projects.save', { ...apProject, autopilot: { enabled: true, source: 'notion', intervalMinutes: 30 } })
+  if ((await api('autopilot.status', apProject.id)).config.enabled) throw new Error('projects.save switched autopilot on')
+  log('autopilot: off by default, refuses to switch on without a filter and a reviewed factory, not switchable by a project save')
+
   // 6f3b. Daily limits (ADR-0028): today's use per provider, a forecast from the factory's history, the Run tab warning,
   // and the refusal once a provider's limit is used up. Token limits, so it holds whether or not the provider is priced.
   const limited = await saveFactory('E2E limits', [llm('gen', 'Make code')])

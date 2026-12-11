@@ -9,6 +9,7 @@ import { Link } from '@/components/Link'
 import { PageHeader } from '@/components/PageHeader'
 import { StatusPill } from '@/components/Badge'
 import { errorMessage } from '@/lib/errors'
+import { AUTOPILOT_STATE, autopilotNeedsYou } from '@/lib/autopilot'
 import { pendingDecisions } from '@/lib/decisions'
 import { factoryState } from '@/lib/factoryBoard'
 import { applySetupChange } from '@/lib/factoryFlow'
@@ -154,10 +155,14 @@ function Panel({ title, to, action, children }: { title: string; to?: Parameters
 
 function NeedsYou() {
   const live = useRuns((s) => s.live)
+  const finished = useRuns((s) => s.finishedTick)
   const decisions = useMemo(() => pendingDecisions(live).slice(0, 4), [live])
+  // Tasks autopilot stopped on (ADR-0085). A failed read just shows none: Home must not break over it.
+  const { data: records } = useAsync(() => api.autopilot.records().catch(() => []), [finished])
+  const stuck = useMemo(() => autopilotNeedsYou(records ?? []).slice(0, 4), [records])
   return (
     <Panel title="Needs you" to={{ page: 'work', tab: 'decisions' }} action="Open decisions">
-      {decisions.length === 0 ? (
+      {decisions.length === 0 && stuck.length === 0 ? (
         <p className="muted home-panel__empty">Nothing is waiting for you.</p>
       ) : (
         <ul className="home-list">
@@ -166,6 +171,14 @@ function NeedsYou() {
               <Link to={{ page: 'work', tab: 'decisions' }} className="home-list__row">
                 <span className="truncate"><strong>{d.factoryName}</strong> <span className="muted">· {d.step.title}</span></span>
                 <time className="faint" dateTime={new Date(d.since).toISOString()}>{formatRelative(d.since)}</time>
+              </Link>
+            </li>
+          ))}
+          {stuck.map((r) => (
+            <li key={`autopilot:${r.projectId}:${r.title}:${r.createdAt}`}>
+              <Link to={{ page: 'projects', id: r.projectId, tab: 'workspace' }} className="home-list__row">
+                <span className="truncate"><strong>{r.title}</strong> <span className="muted">· Autopilot: {AUTOPILOT_STATE[r.state].label.toLowerCase()}{r.reason ? ` · ${r.reason}` : ''}</span></span>
+                <time className="faint" dateTime={new Date(r.updatedAt).toISOString()}>{formatRelative(r.updatedAt)}</time>
               </Link>
             </li>
           ))}

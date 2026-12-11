@@ -1,4 +1,5 @@
 import { MAX_FACTORY_VERSIONS, restoreFromVersion, travelingFingerprint, versionOf } from '@shared/factory-versions'
+import { createMockAutopilot } from './mockAutopilot'
 import type { BulkRunResult, FactoryApi } from '@shared/api'
 import { SCHEMA_VERSION, WORKFLOW_FORMAT, isFactoryNameTaken, newId, priceFor, uniqueFactoryName, isCommandProvider, modelLevels } from '@shared/domain-helpers'
 import { toImported } from '@shared/factory-portability'
@@ -806,7 +807,10 @@ export function createMockApi(): FactoryApi {
         if (!project.name.trim()) return Promise.reject(new Error('A project needs a name.'))
         if (!project.path.startsWith('/')) return Promise.reject(new Error('A project needs the full path of its folder.'))
         const existing = projects.get(project.id)
-        const saved: Project = { ...clone(project), createdAt: existing?.createdAt ?? project.createdAt, updatedAt: Date.now() }
+        // Autopilot is switched on only through `autopilot.configure` (ADR-0085): a saved project keeps the one it had.
+        const { autopilot: _ignored, ...rest } = clone(project)
+        void _ignored
+        const saved: Project = { ...rest, ...(existing?.autopilot ? { autopilot: existing.autopilot } : {}), createdAt: existing?.createdAt ?? project.createdAt, updatedAt: Date.now() }
         projects.set(saved.id, saved)
         if (saved.path !== existing?.path) settings = { ...settings, recentProjects: touchRecentProject(settings.recentProjects, saved.path, Date.now()) }
         return latency(clone(saved))
@@ -917,6 +921,8 @@ export function createMockApi(): FactoryApi {
         return latency(undefined)
       }
     },
+
+    autopilot: createMockAutopilot({ projects, factories, paused: () => mockPaused, latency, clone }),
 
     autonomy: {
       paused: async () => mockPaused,

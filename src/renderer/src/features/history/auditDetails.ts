@@ -1,5 +1,6 @@
 import type { DeviceActionName, RunEvent, StepRun, WebActionName } from '@shared/domain'
 import { explainModelSource } from '@shared/model-strategy'
+import { VERIFICATION_LABEL } from '@shared/verification'
 import { formatBytes, formatCost, formatUsage } from '../../lib/format'
 import { currentLevels } from '../../lib/levels'
 
@@ -46,6 +47,8 @@ const EVENT_LABELS: Record<RunEvent['type'], string> = {
   'ci.watch.added': 'Following its checks',
   'integration.published': 'Sent to GitHub or Notion',
   'policy.decision': 'Decided by policy',
+  'verification.planned': 'Checks chosen',
+  'verification.round': 'Verification round',
   'condition.judged': 'AI answered a condition',
   'step.thought': 'Agent reasoning',
   'step.plan': 'Agent plan',
@@ -76,6 +79,10 @@ export function describeEvent(event: RunEvent): string {
       return `${event.path} · ${event.call.kind} · ${event.call.title} · ${event.call.status}`
     case 'condition.judged':
       return `${event.path} · “${event.question}” → ${event.outcome === 'unavailable' ? `no answer${event.reason ? ` (${event.reason})` : ''}` : `${event.outcome}${event.probability !== undefined ? ` · ${Math.round(event.probability * 100)}% yes` : ''}`}`
+    case 'verification.planned':
+      return event.categories.map((c) => `${VERIFICATION_LABEL[c]} (${(event.sources[c] ?? []).join(', ')})`).join(' · ')
+    case 'verification.round':
+      return `round ${event.round} · ${event.results.map((r) => `${VERIFICATION_LABEL[r.category]}: ${r.verdict}${r.findings.length ? ` (${r.findings.length} to fix)` : ''}`).join(' · ')}`
     case 'policy.decision':
       return `${event.path} · ${event.request} → ${event.verdict} (${event.ruleId})`
     case 'approval.requested':
@@ -143,6 +150,10 @@ export function eventTone(event: RunEvent): 'neutral' | 'info' | 'success' | 'wa
       return event.step.status === 'failed' ? 'error' : 'success'
     case 'condition.judged':
       return event.outcome === 'yes' ? 'success' : event.outcome === 'no' ? 'neutral' : 'warning'
+    case 'verification.planned':
+      return 'accent'
+    case 'verification.round':
+      return event.results.every((r) => r.verdict === 'pass') ? 'success' : 'warning'
     case 'policy.decision':
       return event.verdict === 'deny' ? 'warning' : event.verdict === 'allow' ? 'success' : 'info'
     case 'approval.requested':
