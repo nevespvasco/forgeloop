@@ -13,6 +13,7 @@ import { api } from '@/api'
 import { useRuns } from '@/state/runs'
 import { useCatalog } from '@/state/catalog'
 import { saveSettings } from '@/state/theme'
+import { Card } from '@/components/Card'
 
 /** Optional positive limit; empty means none. Saved on blur / Enter when valid, so typing "10" never saves "1" first. */
 function DailyLimitInput({ id, value, label, integer, prefix, onSave }: { id: string; value: number | undefined; label: string; integer?: boolean; prefix?: string; onSave(value: number | undefined): void }) {
@@ -96,7 +97,7 @@ export function ProvidersOverview() {
   if (!settings) return null
 
   return (
-    <section className="card overview" aria-labelledby="overview-heading">
+    <Card as="section" className="overview" aria-labelledby="overview-heading">
       <SectionHeading as="h2" id="overview-heading" className="design__heading" topic="daily limits" tip="Counted from local midnight, all providers together. Limits for one provider are set on that provider. A run is refused when a limit it would use is already reached, and the Task tab warns when one more run of a factory is likely to pass one, judging by that factory's recent runs. Cost needs provider pricing; tokens are always counted.">Usage and daily limits</SectionHeading>
       <div className="overview__grid">
         <TodaySpend />
@@ -123,6 +124,6 @@ export function ProvidersOverview() {
           </div>
         </div>
       ) : null}
-    </section>
+    </Card>
   )
 }

@@ -25,6 +25,7 @@ import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
 import '@/features/skills/skills.css'
 import { InfoTip } from '@/components/InfoTip'
+import { Card } from '@/components/Card'
 
 function SkillLine({ skill, onReview, onTrust, onRemove }: { skill: SkillSummary; onReview(): void; onTrust?(): void; onRemove?(): void }) {
   return (
@@ -113,7 +114,7 @@ function ImportPanel({ onSaved }: { onSaved(): void }) {
   const shownError = localError ?? error
 
   return (
-    <section className="card" aria-labelledby="skill-import-heading">
+    <Card as="section"  aria-labelledby="skill-import-heading">
       <h2 id="skill-import-heading" className="design__heading">Import a skill from GitHub</h2>
       <p className="muted">
         Paste a link to a repository or a folder. Nothing is saved until you confirm. A running import carries on if you open another page.{' '}
@@ -187,7 +188,7 @@ function ImportPanel({ onSaved }: { onSaved(): void }) {
         }}
         onSave={(p) => void saveFromDialog(p)}
       />
-    </section>
+    </Card>
   )
 }
 
@@ -273,7 +274,7 @@ export function SkillsSection() {
 
   return (
     <div className="settings-skills stack">
-      <section className="card" aria-labelledby="skills-intro-heading">
+      <Card as="section"  aria-labelledby="skills-intro-heading">
         <h2 id="skills-intro-heading" className="design__heading">Skills</h2>
         <p className="muted">
           Skills teach the model how to do part of a step well.{' '}
@@ -290,9 +291,9 @@ export function SkillsSection() {
             <NumberField id={id} min={MIN_SKILL_BUDGET_CHARS} max={MAX_SKILL_BUDGET_CHARS} step={1000} value={settings.skillBudgetChars} onCommit={(skillBudgetChars) => void saveSettings({ skillBudgetChars })} />
           )}
         </Field>
-      </section>
+      </Card>
 
-      <section className="card" aria-labelledby="skills-installed-heading">
+      <Card as="section"  aria-labelledby="skills-installed-heading">
         <h2 id="skills-installed-heading" className="design__heading">Available skills</h2>
         {error ? (
           <ErrorState compact title="Could not list skills" message={error} onRetry={reload} />
@@ -362,7 +363,7 @@ export function SkillsSection() {
             <p className="field__hint">Project skills appear in a factory's step editor once the factory has a project folder.</p>
           </>
         )}
-      </section>
+      </Card>
 
       <ScannerSettings settings={settings.skillScanner} />
       <ImportPanel onSaved={reload} />

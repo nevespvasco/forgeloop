@@ -4,6 +4,7 @@ import { confirm } from '@/state/confirm'
 import { SaveAsDefault } from './SaveAsDefault'
 import type { FactoryDraft } from './useFactoryDraft'
 import { InfoTip } from '@/components/InfoTip'
+import { Card } from '@/components/Card'
 
 /** Default skills for the factory's model steps, and the per-factory opt-in to the user's own skills. */
 export function FactorySkills({ draft }: { draft: FactoryDraft }) {
@@ -26,7 +27,7 @@ export function FactorySkills({ draft }: { draft: FactoryDraft }) {
   }
 
   return (
-    <section className="card factory-settings" aria-labelledby="skills-heading">
+    <Card as="section" className="factory-settings" aria-labelledby="skills-heading">
       <div className="card__head">
         <h2 id="skills-heading" className="design__heading">Skills</h2>
         <SaveAsDefault factory={factory} section="skills" />
@@ -56,6 +57,6 @@ export function FactorySkills({ draft }: { draft: FactoryDraft }) {
           description="Off by default. You can also allow them for every factory in Settings → Skills."
         />
       </div>
-    </section>
+    </Card>
   )
 }

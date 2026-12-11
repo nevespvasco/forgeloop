@@ -11,6 +11,7 @@ import { navigate } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { summarizeChecks, useDoctor } from '@/state/doctor'
 import { saveSettings } from '@/state/theme'
+import { Card } from '@/components/Card'
 
 const STATUS: Record<DoctorCheck['status'], { icon: IconName; label: string; className: string }> = {
   ok: { icon: 'checkCircle', label: 'OK', className: 'check--ok' },
@@ -56,7 +57,7 @@ export function SetupSection() {
 
   return (
     <div className="setup stack">
-      <section className="card" aria-labelledby="setup-heading">
+      <Card as="section"  aria-labelledby="setup-heading">
         <div className="setup__head">
           <div>
             <h2 id="setup-heading" className="design__heading">Setup checklist</h2>
@@ -102,11 +103,11 @@ export function SetupSection() {
             )
           })}
         </ul>
-      </section>
+      </Card>
 
       {settings ? (
         <>
-          <section className="card" aria-labelledby="scheduler-heading">
+          <Card as="section"  aria-labelledby="scheduler-heading">
             <h2 id="scheduler-heading" className="design__heading">Scheduled runs</h2>
             <Switch
               checked={settings.schedulerEnabled}
@@ -115,14 +116,14 @@ export function SetupSection() {
               description="Master switch for every factory schedule. Turn it off to pause all of them at once."
               info="Each factory sets its own schedule on its Schedule tab. Scheduled runs only fire while Forgeloop is open, and command steps still need trusted commands or wait for your approval."
             />
-          </section>
+          </Card>
 
-          <section className="card" aria-labelledby="history-heading">
+          <Card as="section"  aria-labelledby="history-heading">
             <h2 id="history-heading" className="design__heading">History</h2>
             <Field label="Runs kept in history" hint="Oldest runs are pruned beyond this. 0 keeps everything.">
               {(id) => <NumberField id={id} min={0} max={100_000} step={50} value={settings.maxRunsKept} onCommit={(maxRunsKept) => void saveSettings({ maxRunsKept })} />}
             </Field>
-          </section>
+          </Card>
         </>
       ) : null}
     </div>

@@ -12,6 +12,7 @@ import { describeSchedule, MAX_INTERVAL_MINUTES, MIN_INTERVAL_MINUTES, validateS
 import { countCommandSteps, countDeviceSteps } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import type { FactoryDraft } from './useFactoryDraft'
+import { Card } from '@/components/Card'
 
 interface Form {
   enabled: boolean
@@ -80,7 +81,7 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
   return (
     <div className="tab-scroll">
       <div className="schedule">
-        <section className="card schedule__form" aria-labelledby="schedule-heading">
+        <Card as="section" className="schedule__form" aria-labelledby="schedule-heading">
           <h2 id="schedule-heading" className="design__heading">Schedule</h2>
           <div className="callout callout--info" role="note">
             <Icon name="info" size={16} />
@@ -177,9 +178,9 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
               <Icon name="alert" size={13} /> Not saved yet: fix the highlighted fields to turn the schedule on.
             </p>
           ) : null}
-        </section>
+        </Card>
 
-        <section className="card schedule__status" aria-labelledby="schedule-status-heading">
+        <Card as="section" className="schedule__status" aria-labelledby="schedule-status-heading">
           <h2 id="schedule-status-heading" className="design__heading">Status</h2>
           {infos.error && !infos.data ? (
             <ErrorState compact title="Could not load schedule status" message={infos.error} onRetry={infos.reload} />
@@ -214,7 +215,7 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
               </div>
             </dl>
           )}
-        </section>
+        </Card>
       </div>
     </div>
   )

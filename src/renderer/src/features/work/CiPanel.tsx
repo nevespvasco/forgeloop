@@ -12,6 +12,7 @@ import { navigate } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { assertProvidersAvailable } from '@/lib/runGuard'
 import { toast } from '@/state/toasts'
+import { Card } from '@/components/Card'
 
 const REFRESH_MS = 15_000
 
@@ -91,7 +92,7 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
   const watch = view?.watch
 
   return (
-    <section className="card ci-panel" aria-labelledby="ci-heading">
+    <Card as="section" className="ci-panel" aria-labelledby="ci-heading">
       <div className="ci-panel__head">
         <h3 id="ci-heading" className="work-run__heading">Checks</h3>
         <Badge tone={ci.tone}>{ci.label}</Badge>
@@ -190,6 +191,6 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
           )}
         </>
       ) : null}
-    </section>
+    </Card>
   )
 }

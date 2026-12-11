@@ -9,6 +9,7 @@ import { PatternList } from '@/features/factories/PatternList'
 import { confirm } from '@/state/confirm'
 import { useCatalog } from '@/state/catalog'
 import { saveSettings } from '@/state/theme'
+import { Card } from '@/components/Card'
 
 /** The app-wide ignore list for the factory context. A project can switch single entries off. */
 export function ContextSection() {
@@ -24,7 +25,7 @@ export function ContextSection() {
 
   return (
     <div className="settings-general stack">
-      <section className="card" aria-labelledby="ignore-heading">
+      <Card as="section"  aria-labelledby="ignore-heading">
         <h2 id="ignore-heading" className="design__heading">Files ignored by default</h2>
         <p className="muted">
           Files and folders that never go into <code>{'{{files}}'}</code> or the file tree, in every factory. A project can switch single entries off and add its own excludes.
@@ -61,14 +62,14 @@ export function ContextSection() {
           </Button>
           {customised ? null : <span className="faint">Using the built-in list, which picks up additions in new versions.</span>}
         </div>
-      </section>
+      </Card>
 
-      <section className="card" aria-labelledby="memory-heading">
+      <Card as="section"  aria-labelledby="memory-heading">
         <h2 id="memory-heading" className="design__heading">Memory in prompts</h2>
         <Field label="Memory budget (characters)" hint="Maximum amount of memory injected into a prompt through {{memory}}.">
           {(id) => <NumberField id={id} min={0} max={100_000} step={500} value={settings.memoryBudgetChars} onCommit={(memoryBudgetChars) => void saveSettings({ memoryBudgetChars })} />}
         </Field>
-      </section>
+      </Card>
     </div>
   )
 }

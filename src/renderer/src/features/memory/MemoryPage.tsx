@@ -22,6 +22,7 @@ import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 import { NoteLength } from './NoteLength'
 import './memory.css'
+import { Card } from '@/components/Card'
 
 type Draft = Pick<MemoryEntry, 'scope' | 'title' | 'text' | 'pinned'> & { id?: string; source?: MemoryEntry['source'] }
 
@@ -293,7 +294,7 @@ export function MemoryPage() {
                     <GroupHead group={group} all={data ?? []} budget={budget} />
                     <ul className="memory-list">
                       {group.entries.map((entry) => (
-                        <li key={entry.id} className="card memory-entry" aria-busy={entryBusy.busy === entry.id || undefined}>
+                        <Card as="li" key={entry.id} className="memory-entry" aria-busy={entryBusy.busy === entry.id || undefined}>
                           <div className="memory-entry__head">
                             <h3 className="memory-entry__title truncate">
                               <button type="button" className="memory-entry__open" data-nav-item onClick={() => setDraft({ ...entry })}>
@@ -322,7 +323,7 @@ export function MemoryPage() {
                               </>
                             ) : null}
                           </div>
-                        </li>
+                        </Card>
                       ))}
                     </ul>
                   </section>

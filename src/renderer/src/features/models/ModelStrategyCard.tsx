@@ -28,6 +28,7 @@ import { addPreset } from './presetActions'
 import { PresetEditorDialog } from './PresetEditorDialog'
 import { StepModelTable } from './StepModelTable'
 import { SuggestTiersDialog } from './SuggestTiersDialog'
+import { Card } from '@/components/Card'
 
 interface Props {
   factory: Factory
@@ -122,7 +123,7 @@ export function ModelStrategyCard({ factory, update }: Props) {
         : 'Each level uses the factory’s or app’s provider, with its model for the level (Settings → Models).'
 
   return (
-    <section className="card model-strategy" aria-labelledby="model-strategy-heading">
+    <Card as="section" className="model-strategy" aria-labelledby="model-strategy-heading">
       <div className="model-strategy__head">
         <h2 id="model-strategy-heading" className="design__heading">Model strategy</h2>
         <Button size="sm" variant="ghost" icon={advanced ? 'chevronUp' : 'chevronDown'} aria-expanded={advanced} aria-controls="model-strategy-advanced" onClick={toggleAdvanced}>
@@ -197,6 +198,6 @@ export function ModelStrategyCard({ factory, update }: Props) {
         onClose={() => setCustomizing(false)}
         onSave={saveCustomized}
       />
-    </section>
+    </Card>
   )
 }

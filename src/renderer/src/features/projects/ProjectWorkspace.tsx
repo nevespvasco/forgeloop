@@ -29,6 +29,7 @@ import { archiveProject, deleteProject, newFactoryFromTemplateInProject, newFact
 import { RunAppButton } from './RunAppButton'
 import '@/features/factories/factories.css'
 import './projects.css'
+import { Card } from '@/components/Card'
 
 /** Templates shown as quick-start buttons before the rest fold into “+N more”. */
 const START_LIMIT = 6
@@ -48,7 +49,7 @@ function TemplateLinks({ project, onChange }: { project: Project; onChange(templ
   const linked = new Set(project.templateIds)
   const toggle = (id: string): void => onChange(linked.has(id) ? project.templateIds.filter((t) => t !== id) : [...project.templateIds, id])
   return (
-    <section className="card" aria-labelledby="project-templates-heading">
+    <Card as="section"  aria-labelledby="project-templates-heading">
       <h3 id="project-templates-heading" className="design__heading">Templates for this project</h3>
       <p className="muted">Ticked templates are offered first when you start a factory here. Every other template still works in this project.</p>
       {error ? (
@@ -72,7 +73,7 @@ function TemplateLinks({ project, onChange }: { project: Project; onChange(templ
           )}
         />
       )}
-    </section>
+    </Card>
   )
 }
 
@@ -173,17 +174,17 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
           <div className="setup-tab">
             {tab === 'overview' ? (
               <>
-                <section className="card" aria-labelledby="project-details-heading">
+                <Card as="section"  aria-labelledby="project-details-heading">
                   <h3 id="project-details-heading" className="design__heading">Project</h3>
                   <Field label="Name">
                     {(id) => <TextInput id={id}  value={draft.name} maxLength={80} onChange={(e) => set({ name: e.target.value })} />}
                   </Field>
                   <ProjectFolderPicker value={draft.path} onChange={(path) => path && set({ path })} manage={false} />
                   <p className="field__hint">Factories in this project work in this folder. Changing it moves all of them.</p>
-                </section>
+                </Card>
 
                 {suggested.length > 0 ? (
-                  <section className="card" aria-labelledby="project-start-heading">
+                  <Card as="section"  aria-labelledby="project-start-heading">
                     <h3 id="project-start-heading" className="design__heading">Start from a template</h3>
                     <div className="row row--wrap">
                       {(showAllStarts ? suggested : suggested.slice(0, START_LIMIT)).map((t) => (
@@ -195,10 +196,10 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
                         </button>
                       ) : null}
                     </div>
-                  </section>
+                  </Card>
                 ) : null}
 
-                <section className="card" aria-labelledby="project-factories-heading">
+                <Card as="section"  aria-labelledby="project-factories-heading">
                   <h3 id="project-factories-heading" className="design__heading">Factories in this project</h3>
                   {using.length === 0 ? (
                     <p className="muted">None yet. Use <strong>New factory here</strong>.</p>
@@ -218,7 +219,7 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
                       )}
                     />
                   )}
-                </section>
+                </Card>
 
                 <TemplateLinks project={draft} onChange={(templateIds) => set({ templateIds })} />
               </>
@@ -226,7 +227,7 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
 
             {tab === 'files' ? (
               <>
-                <section className="card" aria-labelledby="project-files-heading">
+                <Card as="section"  aria-labelledby="project-files-heading">
                   <h3 id="project-files-heading" className="design__heading">Files the model sees</h3>
                   <p className="muted">Every factory in this project reads these files. They are set here and nowhere else.</p>
                   <PatternList multi label="Include" patterns={draft.context.include} placeholder="src/**/*.ts, README.md, docs" onChange={(include) => setContext({ include })} />
@@ -237,9 +238,9 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
                     {(id) => <NumberField id={id} min={1024} max={2_000_000} step={1024} value={draft.context.maxBytes} onCommit={(maxBytes) => setContext({ maxBytes })} />}
                   </Field>
                   <Switch checked={draft.context.includeTree} onChange={(includeTree) => setContext({ includeTree })} label="Include directory tree" description="Adds a folder overview before the file contents." />
-                </section>
+                </Card>
 
-                <section className="card" aria-labelledby="project-tree-heading">
+                <Card as="section"  aria-labelledby="project-tree-heading">
                   <h3 id="project-tree-heading" className="design__heading">Project files</h3>
                   <p className="muted">Click a file or folder to add it to, or remove it from, the include list. Search covers the whole folder.</p>
                   <ProjectFiles
@@ -253,20 +254,20 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
                       setContext(rest)
                     }}
                   />
-                </section>
+                </Card>
 
-                <section className="card" aria-labelledby="project-inspector-heading">
+                <Card as="section"  aria-labelledby="project-inspector-heading">
                   <h3 id="project-inspector-heading" className="design__heading">Context inspector</h3>
                   <ContextInspector projectPath={draft.path} context={{ ...draft.context, projectPath: draft.path }} revision={revision} />
-                </section>
+                </Card>
               </>
             ) : null}
 
             {tab === 'workspace' ? (
-              <section className="card" aria-labelledby="project-workspace-heading">
+              <Card as="section"  aria-labelledby="project-workspace-heading">
                 <h3 id="project-workspace-heading" className="design__heading">Where a run works</h3>
                 <WorkspaceFields value={workspace} onChange={setWorkspace} projectPath={draft.path} factoryName={project.name} />
-              </section>
+              </Card>
             ) : null}
 
             {tab === 'git' ? <GitPanel projectPath={draft.path} revision={revision} onChanged={refresh} /> : null}

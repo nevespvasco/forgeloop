@@ -17,10 +17,11 @@ import { addProjectFromFolder, archiveProject, deleteProject, newFactoryInProjec
 import { MissingProject, ProjectWorkspace } from './ProjectWorkspace'
 import '@/features/factories/factories.css'
 import './projects.css'
+import { Card } from '@/components/Card'
 
 function ProjectCard({ project, factoryCount }: { project: Project; factoryCount: number }) {
   return (
-    <li className="card factory-card">
+    <Card as="li" className="factory-card">
       <div className="factory-card__head">
         <h3 className="factory-card__title">
           <Link to={{ page: 'projects', id: project.id }} className="factory-card__link" data-nav-item>
@@ -56,7 +57,7 @@ function ProjectCard({ project, factoryCount }: { project: Project; factoryCount
           ) : null}
         </span>
       </div>
-    </li>
+    </Card>
   )
 }
 

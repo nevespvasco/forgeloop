@@ -20,6 +20,7 @@ import { PauseAutonomy } from './PauseAutonomy'
 import { supervisedPolicy } from '@shared/autonomy-helpers'
 import type { FactoryDraft } from './useFactoryDraft'
 import { InfoTip } from '@/components/InfoTip'
+import { Card } from '@/components/Card'
 
 const LEVEL_NAMES: Record<CommandAccessLevel, string> = { edits: 'Edits only', allowed: 'Allowed commands', all: 'Everything' }
 
@@ -121,7 +122,7 @@ function FactorySettingsBody({ draft, factory }: { draft: FactoryDraft; factory:
   }
 
   return (
-    <section className="card factory-settings" aria-labelledby="safety-heading">
+    <Card as="section" className="factory-settings" aria-labelledby="safety-heading">
       <h2 id="safety-heading" className="design__heading">Safety and budget</h2>
 
       <div className="stack">
@@ -309,7 +310,7 @@ function FactorySettingsBody({ draft, factory }: { draft: FactoryDraft; factory:
           </div>
         </div>
       </div>
-    </section>
+    </Card>
   )
 }
 

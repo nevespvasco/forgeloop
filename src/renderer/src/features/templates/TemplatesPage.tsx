@@ -23,6 +23,7 @@ import { TemplatePreview } from './TemplatePreview'
 import { byCategory, defaultTab, groupTemplates, type TemplateTab } from './templateGroups'
 import { useTemplateActions } from './useTemplateActions'
 import './templates.css'
+import { Card } from '@/components/Card'
 
 function TemplateCard({ template, projectId, onChanged }: { template: FactoryTemplate; projectId: string; onChanged(): void }) {
   const projects = useCatalog((s) => s.projects.data)
@@ -31,7 +32,7 @@ function TemplateCard({ template, projectId, onChanged }: { template: FactoryTem
   const [editing, setEditing] = useState(false)
   const { busy, use, restore, remove } = useTemplateActions(template, projectId, onChanged)
   return (
-    <li className="card template-card">
+    <Card as="li" className="template-card">
       <div className="template-card__head">
         <h3 className="template-card__title">
           {/* The whole card opens the preview: this button's ::after covers it, the menu and Use button sit above. */}
@@ -77,7 +78,7 @@ function TemplateCard({ template, projectId, onChanged }: { template: FactoryTem
           onClose={() => setEditing(false)}
         />
       ) : null}
-    </li>
+    </Card>
   )
 }
 

@@ -24,6 +24,7 @@ import { useNewFactoryActions } from './newFactory'
 import { useUi } from '@/state/ui'
 import { useTree } from '@/state/tree'
 import './factories.css'
+import { Card } from '@/components/Card'
 
 interface LastRun {
   status: RunStatus
@@ -82,7 +83,7 @@ function FactoryCard({ factory, lastRun, runsKnown, schedule }: { factory: Facto
   const stepCount = countAllSteps(factory.steps)
   const saveTemplate = useSaveAsTemplate()
   return (
-    <li className="card factory-card">
+    <Card as="li" className="factory-card">
       {saveTemplate.dialog}
       <div className="factory-card__head">
         <h3 className="factory-card__title">
@@ -151,7 +152,7 @@ function FactoryCard({ factory, lastRun, runsKnown, schedule }: { factory: Facto
           <span className="factory-card__last faint">Never run</span>
         ) : null}
       </div>
-    </li>
+    </Card>
   )
 }
 

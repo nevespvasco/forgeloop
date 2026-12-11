@@ -24,6 +24,7 @@ import { useCatalog } from '@/state/catalog'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
 import { SectionHeading } from '@/components/SectionHeading'
+import { Card } from '@/components/Card'
 
 /** Edited locally and saved once typing settles, so a slow save can never overwrite what is being typed. */
 function useDraftSetting<T>(saved: T | undefined, save: (value: T | undefined) => void): [T | undefined, (next: T | undefined) => void] {
@@ -141,7 +142,7 @@ export function ModelsSection() {
       {providers.state === 'error' && providers.data.length === 0 ? (
         <p className="field__error" role="alert">Could not load providers: {providers.error ?? 'unknown error'}.</p>
       ) : null}
-      <section className="card" aria-labelledby="levels-heading">
+      <Card as="section"  aria-labelledby="levels-heading">
         <div className="row">
           <SectionHeading
             as="h2"
@@ -173,7 +174,7 @@ export function ModelsSection() {
             </li>
           ))}
         </ul>
-      </section>
+      </Card>
       <LevelEditorDialog
         open={!!editingLevel}
         level={editingLevel?.level}
@@ -181,7 +182,7 @@ export function ModelsSection() {
         onClose={() => setEditingLevel(undefined)}
         onSave={saveLevel}
       />
-      <section className="card" aria-labelledby="saved-presets-heading">
+      <Card as="section"  aria-labelledby="saved-presets-heading">
         <div className="row">
           <h2 id="saved-presets-heading" className="design__heading">Presets</h2>
           <span className="spacer" />
@@ -243,7 +244,7 @@ export function ModelsSection() {
             )
           })}
         </ul>
-      </section>
+      </Card>
       <PresetEditorDialog
         open={!!editing}
         mode={editing?.mode ?? 'new'}
@@ -265,7 +266,7 @@ export function ModelsSection() {
         onSaveModels={(models) => editingBuiltIn && saveBuiltInModels(editingBuiltIn, models)}
       />
       <AssignPresetDialog preset={assigning} saved={settings.savedPresets} onClose={() => setAssigning(undefined)} />
-      <section className="card" aria-labelledby="tier-models-heading">
+      <Card as="section"  aria-labelledby="tier-models-heading">
         <SectionHeading
           as="h2"
           id="tier-models-heading"
@@ -294,7 +295,7 @@ export function ModelsSection() {
             </div>
           ))
         )}
-      </section>
+      </Card>
     </div>
   )
 }

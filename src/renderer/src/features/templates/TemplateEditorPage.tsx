@@ -21,6 +21,7 @@ import { TemplateDetailsDialog } from './TemplateDetailsDialog'
 import { editedFrom } from './templateDraft'
 import { useTemplateDraft } from './useTemplateDraft'
 import './templates.css'
+import { Card } from '@/components/Card'
 
 type Tab = 'details' | 'model' | 'steps' | 'skills' | 'files'
 const TABS: readonly { id: Tab; label: string }[] = [
@@ -121,7 +122,7 @@ function Editor({ template, all }: { template: FactoryTemplate; all: readonly Fa
         <Tabs<Tab> label="Template sections" idPrefix="tpl-edit" value={tab} onChange={setTab} tabs={TABS} />
         <div className="stack" {...tabPanelProps('tpl-edit', tab)}>
           {tab === 'details' ? (
-            <section className="card design__meta" aria-label="Details">
+            <Card as="section" className="design__meta" aria-label="Details">
               <Field label="Name">
                 {(fid) => <TextInput id={fid}  value={factory.name} onChange={(e) => update((f) => ({ ...f, name: e.target.value }))} />}
               </Field>
@@ -139,20 +140,20 @@ function Editor({ template, all }: { template: FactoryTemplate; all: readonly Fa
                 {(fid) => <TextInput id={fid}  value={factory.inputHint} onChange={(e) => update((f) => ({ ...f, inputHint: e.target.value }))} />}
               </Field>
               <p className="faint">A template never keeps a project folder, a task, a schedule, a budget or command trust: factories made from it start without them.</p>
-            </section>
+            </Card>
           ) : null}
           {tab === 'model' ? <ModelSectionBody draft={draft} /> : null}
           {tab === 'steps' ? <StepsSectionBody draft={draft} /> : null}
           {tab === 'skills' ? <FactorySkills draft={draft} /> : null}
           {tab === 'files' ? (
-            <section className="card design__meta" aria-label="Files the model sees">
+            <Card as="section" className="design__meta" aria-label="Files the model sees">
               <p className="muted">Which files a factory made from this template sends to the model, once it has a project folder.</p>
               <PatternList label="Include" patterns={factory.context.include} placeholder="src, README.md" multi onChange={(include) => update((f) => ({ ...f, context: { ...f.context, include } }))} />
               <PatternList label="Leave out" patterns={factory.context.exclude} placeholder="**/*.test.ts" multi onChange={(exclude) => update((f) => ({ ...f, context: { ...f.context, exclude } }))} />
               <Field label="Size limit (bytes)">
                 {(fid) => <NumberField id={fid} value={factory.context.maxBytes} min={1024} max={2_000_000} step={1024} onCommit={(maxBytes) => update((f) => ({ ...f, context: { ...f.context, maxBytes } }))} />}
               </Field>
-            </section>
+            </Card>
           ) : null}
         </div>
       </div>

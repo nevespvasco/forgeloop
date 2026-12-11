@@ -12,6 +12,7 @@ import { useAsync } from '@/lib/hooks'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
+import { Card } from '@/components/Card'
 
 /**
  * The optional second opinion from an installed skill scanner (ADR-0077). Off by default. It runs on the user's computer on a
@@ -71,7 +72,7 @@ export function ScannerSettings({ settings }: { settings: SkillScannerSettings }
   }
 
   return (
-    <section className="card" aria-labelledby="skill-scanner-heading">
+    <Card as="section"  aria-labelledby="skill-scanner-heading">
       <h2 id="skill-scanner-heading" className="design__heading">Deep scan with an installed scanner</h2>
       <p className="muted">
         A second opinion on a skill, from Cisco’s open-source <span className="mono">skill-scanner</span> if you have installed it (<span className="mono">pip install cisco-ai-skill-scanner</span>).{' '}
@@ -128,6 +129,6 @@ export function ScannerSettings({ settings }: { settings: SkillScannerSettings }
           ) : null}
         </>
       ) : null}
-    </section>
+    </Card>
   )
 }
