@@ -5,6 +5,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **The interface is built on a shared component kit** ([ADR-0084](docs/adr/0084-renderer-ui-kit.md)). Buttons, icon
+  buttons, badges, key caps, spinners, switches, segmented controls, tabs, tooltips and menus are the kit's, in
+  Forgeloop's own colours. Corners, control heights and shadows follow the kit, and icons are drawn by one icon set.
+  Menus open where they fit, move with the arrow keys and jump to a letter you type; tooltips open together as you move
+  along a toolbar.
+- Interface scale now also scales the kit's components.
+
+### Added
+- Finished code in TypeScript, JavaScript, JSON and shell blocks is highlighted.
+- A right-click menu also opens from the keyboard (Shift+F10).
+
+### Removed
+- **The light theme.** Forgeloop is dark only: the Light and Follow system choices and the *Toggle Theme* command are
+  gone, and a saved choice is read as dark.
+
 ## [0.14.0] - 2026-12-10
 
 ### Changed
