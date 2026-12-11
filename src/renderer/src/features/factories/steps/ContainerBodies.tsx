@@ -10,6 +10,7 @@ import { ChoiceCards } from './ChoiceCards'
 import { RunsRow } from './commonRows'
 import { JudgedFields } from './JudgedFields'
 import { SettingRow, SettingsGroup } from './SettingRow'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 export function LoopBody({ step, rootSteps, issues, onChange, renderNested }: BodyProps) {
   const max = step.maxIterations ?? 3
@@ -119,13 +120,10 @@ export function ForEachBody({ step, rootSteps, issues, onChange, renderNested }:
   return (
     <>
       {!availability.enabled ? (
-        <div className="callout callout--warning" role="note">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">
-            <div className="callout__title">This step will not run</div>
-            {FOR_EACH_OFF_HINT} A run stops here with a message until then.
-          </div>
-        </div>
+        <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="This step will not run">
+{FOR_EACH_OFF_HINT} A run stops here with a message until then.
+          
+</Callout>
       ) : null}
       <p className="sentence-line">
         <span>Read the list from</span>

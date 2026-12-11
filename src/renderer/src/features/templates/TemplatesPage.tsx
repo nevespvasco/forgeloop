@@ -9,7 +9,6 @@ import { Menu } from '@/components/Menu'
 import { Select, Segmented } from '@/components/Fields'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
-import { SearchInput } from '@/components/SearchInput'
 import { Skeleton, SkeletonCards } from '@/components/Skeleton'
 import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
 import { navigate } from '@/lib/router'
@@ -24,8 +23,9 @@ import { TemplatePreview } from './TemplatePreview'
 import { byCategory, defaultTab, groupTemplates, type TemplateTab } from './templateGroups'
 import { useTemplateActions } from './useTemplateActions'
 import './templates.css'
-import { CardFooter, CardHeader, CardStats } from '@nevespvasco/dark-ui-kit'
+import { CardFooter, CardHeader, CardStats, SearchField } from '@nevespvasco/dark-ui-kit'
 import { Card } from '@/components/Card'
+import { Kbd } from '@/components/Kbd'
 
 function TemplateCard({ template, projectId, onChanged }: { template: FactoryTemplate; projectId: string; onChanged(): void }) {
   const projects = useCatalog((s) => s.projects.data)
@@ -221,7 +221,7 @@ export function TemplatesPage() {
         ) : (
           <>
             <div className="toolbar">
-              <SearchInput aria-label="Search templates" placeholder="Search templates" value={query} onChange={setQuery} hotkey data-search-input />
+              <SearchField aria-label="Search templates" placeholder="Search templates" value={query} onValueChange={setQuery} hint={<Kbd shortcut="/" />} data-search-input />
               <span className="muted" aria-live="polite">{filtering ? `${shown.length} of ${pluralize(total, 'template')}` : pluralize(total, 'template')}</span>
             </div>
             <Tabs<TemplateTab> label="Template groups" tabs={tabs} value={tab} onChange={setPicked} idPrefix="tpl" />

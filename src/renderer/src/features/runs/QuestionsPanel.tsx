@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { DecisionCardView } from '@nevespvasco/dark-ui-kit'
+import { DecisionCardView, Callout } from '@nevespvasco/dark-ui-kit'
 import type { StepRun } from '@shared/domain'
 import { completeAnswers, nextQuestionIndex, recommendedOption, stripQuestions, type QuestionAnswer } from '@shared/questions'
 import { api } from '@/api'
@@ -159,10 +159,9 @@ export function QuestionsPanel({ runId, step }: Props) {
       />
 
       {error ? (
-        <div className="callout callout--error" role="alert">
-          <Icon name="errorCircle" size={16} />
-          <div className="callout__body">{error}</div>
-        </div>
+        <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />}>
+{error}
+</Callout>
       ) : null}
 
       <div className="approval__actions">

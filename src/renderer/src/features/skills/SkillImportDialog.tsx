@@ -6,6 +6,7 @@ import { Modal } from '@/components/Modal'
 import { formatBytes } from '@/lib/format'
 import { SkillFindings } from './SkillFindings'
 import './skills.css'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 interface Props {
   /** What `skills.previewImport` returned; the dialog is open while it is set. */
@@ -46,10 +47,9 @@ export function SkillImportDialog({ preview, saving, error, onClose, onSave }: P
           </div>
           {preview.description ? <p>{preview.description}</p> : null}
           {preview.replaces ? (
-            <div className="callout callout--warning" role="note">
-              <Icon name="alert" size={16} />
-              <div className="callout__body">An imported skill named “{preview.name}” already exists (commit {preview.replaces.commit.slice(0, 7)}). Saving replaces it and resets its trust.</div>
-            </div>
+            <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />}>
+An imported skill named “{preview.name}” already exists (commit {preview.replaces.commit.slice(0, 7)}). Saving replaces it and resets its trust.
+</Callout>
           ) : null}
           <SkillFindings findings={preview.findings} />
           <h3 className="skill-review__heading">Files in the skill</h3>

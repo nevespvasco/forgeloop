@@ -539,21 +539,8 @@
   gap: 0.375rem;
 }
 .project-files__search {
-  position: relative;
-  display: flex;
-  align-items: center;
   flex: 1;
   min-width: 0;
-}
-.project-files__search > svg {
-  position: absolute;
-  left: 0.5rem;
-  color: var(--text-faint);
-  pointer-events: none;
-}
-.project-files__search .input {
-  width: 100%;
-  padding-left: 1.75rem;
 }
 .project-files__ignored {
   display: flex;

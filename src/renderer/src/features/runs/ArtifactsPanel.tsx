@@ -4,7 +4,6 @@ import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { ErrorState } from '@/components/EmptyState'
-import { Collapse } from '@/components/Collapse'
 import { Icon } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { planPreview } from '@/lib/diff'
@@ -18,6 +17,7 @@ import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 import { DiffView } from './DiffView'
 import { TextArea } from '@/components/Fields'
+import { Collapse, Callout } from '@nevespvasco/dark-ui-kit'
 
 interface Group {
   step: StepRun
@@ -161,13 +161,10 @@ function CommitPanel({ run, files, committed, onCommitted }: { run: Run; files: 
 
   if (files.length === 0) {
     return committed ? (
-      <div className="callout callout--success commit" role="status">
-        <Icon name="checkCircle" size={16} />
-        <div className="callout__body">
-          <div className="callout__title">Committed <code>{committed.sha}</code></div>
-          {pluralize(committed.files.length, 'file')} committed from this run.
-        </div>
-      </div>
+      <Callout tone="success" role="status" icon={<Icon name="checkCircle" size={16} />} title={<>Committed <code>{committed.sha}</code></>} className="commit">
+{pluralize(committed.files.length, 'file')} committed from this run.
+        
+</Callout>
     ) : null
   }
 
@@ -197,10 +194,9 @@ function CommitPanel({ run, files, committed, onCommitted }: { run: Run; files: 
         }}
       />
       {error ? (
-        <div className="callout callout--error" role="alert">
-          <Icon name="errorCircle" size={16} />
-          <div className="callout__body"><div className="callout__title">Commit failed</div><pre className="commit__error">{error}</pre></div>
-        </div>
+        <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />} title="Commit failed">
+<pre className="commit__error">{error}</pre>
+</Callout>
       ) : null}
       <div className="commit__actions">
         <span className="faint">Stages only these files; nothing else in the working tree is touched.</span>
@@ -365,7 +361,7 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
                       Apply to project
                     </Button>
                   </div>
-                  <Collapse open={open}><ArtifactPreview artifact={artifact} projectPath={projectPath} /></Collapse>
+                  <Collapse open={open}>{open ? <ArtifactPreview artifact={artifact} projectPath={projectPath} /> : null}</Collapse>
                 </li>
               )
             })}

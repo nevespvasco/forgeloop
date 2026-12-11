@@ -22,6 +22,7 @@ import { useCatalog } from '@/state/catalog'
 import { assertProvidersAvailable } from '@/lib/runGuard'
 import { toast } from '@/state/toasts'
 import { Card } from '@/components/Card'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 const CI_VIEW = {
   success: { tone: 'success', label: 'Checks passed' },
@@ -186,10 +187,9 @@ export function WorkDetail({ itemRef, onBack }: Props) {
           <details className="work-section">
             <summary>What the model receives as {'{{item}}'} <span className="faint">{tokenEstimateLabel(detail.text.length)}</span></summary>
             {detail.truncated ? (
-              <div className="callout callout--warning" role="note">
-                <Icon name="alert" size={16} />
-                <div className="callout__body">This item is long, so the text was cut to fit. The rest is not sent to the model.</div>
-              </div>
+              <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />}>
+This item is long, so the text was cut to fit. The rest is not sent to the model.
+</Callout>
             ) : null}
             <div className="work-text__bar">
               <span className="faint">Comments and descriptions are written by other people. A factory treats them as data, but read them before approving anything it proposes.</span>

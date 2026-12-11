@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { ProviderAllowance } from '@shared/spend'
-import { Bar } from '@/features/runs/BudgetMeter'
 import { allowanceRows, observedText } from '@/lib/allowance'
+import { Meter } from '@nevespvasco/dark-ui-kit'
+import { ratioMeter } from '@/kit/meter'
 
 /** Re-reads the clock now and then, so "resets in 12m" keeps counting down while the screen stays open. */
 function useNow(everyMs = 30_000): number {
@@ -33,7 +34,7 @@ export function AllowanceMeter({ allowance, showName = false }: { allowance: Pro
           {rows.map((row) => (
             <div key={row.key} className={`budget__row budget--${row.level}`} title={row.source}>
               <span className="allowance__title">{row.title}</span>
-              <Bar label={`${allowance.name}: ${row.title}`} ratio={row.ratio} />
+              <Meter label={`${allowance.name}: ${row.title}`} {...ratioMeter(row.ratio)} />
               <span className="budget__label">{[row.used, row.reset].filter(Boolean).join(' · ')}</span>
               {row.level === 'over' ? <span className="budget__flag">Used up</span> : row.level === 'warn' ? <span className="budget__flag budget__flag--warn">Close to the limit</span> : null}
             </div>

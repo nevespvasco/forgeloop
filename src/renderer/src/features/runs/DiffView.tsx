@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { DiffView as KitDiffView, type DiffRow as KitRow } from '@nevespvasco/dark-ui-kit'
 import type { DiffRow, DiffStats } from '@/lib/diff'
 import { pluralize } from '@/lib/format'
 
@@ -8,43 +9,35 @@ interface Props {
   label: string
 }
 
-/** Unified line diff with old/new line numbers; long unchanged stretches are collapsed and can be expanded. */
+/** Unified line diff with old/new line numbers; long unchanged stretches are folded and can be expanded. */
 export function DiffView({ rows, stats, label }: Props) {
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set())
+  // Each entry remembers the index of the source row, so a fold that was opened turns into the lines it hid.
+  const flat = useMemo(() => {
+    const out: Array<KitRow & { source: number }> = []
+    rows.forEach((row, index) => {
+      if (row.kind === 'gap' && !expanded.has(index)) {
+        out.push({ kind: 'gap', text: `⋯ ${pluralize(row.hidden.length, 'unchanged line')} · show`, source: index })
+        return
+      }
+      for (const op of row.kind === 'gap' ? row.hidden : [row.op]) {
+        out.push({
+          kind: op.type === 'add' ? 'add' : op.type === 'del' ? 'del' : 'ctx',
+          ...(op.oldLine !== undefined ? { oldLine: op.oldLine } : {}),
+          ...(op.newLine !== undefined ? { newLine: op.newLine } : {}),
+          text: op.text || ' ',
+          source: index
+        })
+      }
+    })
+    return out
+  }, [rows, expanded])
   return (
-    <div className="diff" role="group" aria-label={label}>
-      <div className="diff__stats" aria-live="polite">
-        <span className="diff__stat diff__stat--add">+{stats.added}</span>
-        <span className="diff__stat diff__stat--del">−{stats.removed}</span>
-        <span className="faint">{pluralize(stats.added + stats.removed, 'changed line')}</span>
-      </div>
-      <pre className="diff__code" tabIndex={0} aria-label={`${label}, unified diff`}>
-        {rows.map((row, index) => {
-          if (row.kind === 'gap' && !expanded.has(index)) {
-            return (
-              <button
-                key={index}
-                type="button"
-                className="diff__gap"
-                onClick={() => setExpanded((current) => new Set(current).add(index))}
-              >
-                ⋯ {pluralize(row.hidden.length, 'unchanged line')} · show
-              </button>
-            )
-          }
-          const ops = row.kind === 'gap' ? row.hidden : [row.op]
-          return ops.map((op, i) => (
-            <span key={`${index}-${i}`} className={`diff__line diff__line--${op.type}`}>
-              <span className="diff__num" aria-hidden="true">{op.oldLine ?? ''}</span>
-              <span className="diff__num" aria-hidden="true">{op.newLine ?? ''}</span>
-              <span className="diff__sign" aria-hidden="true">{op.type === 'add' ? '+' : op.type === 'del' ? '−' : ' '}</span>
-              <span className="sr-only">{op.type === 'add' ? 'Added: ' : op.type === 'del' ? 'Removed: ' : ''}</span>
-              <span className="diff__text">{op.text || ' '}</span>
-              {'\n'}
-            </span>
-          ))
-        })}
-      </pre>
-    </div>
+    <KitDiffView
+      label={label}
+      rows={flat}
+      stats={{ added: stats.added, removed: stats.removed }}
+      onGapExpand={(i) => setExpanded((current) => new Set(current).add(flat[i]?.source ?? -1))}
+    />
   )
 }

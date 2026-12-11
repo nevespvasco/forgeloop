@@ -13,6 +13,7 @@ import { useCatalog } from '@/state/catalog'
 import { assertProvidersAvailable } from '@/lib/runGuard'
 import { toast } from '@/state/toasts'
 import { Card } from '@/components/Card'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 const REFRESH_MS = 15_000
 
@@ -117,8 +118,12 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
         </p>
       ) : null}
 
-      {error ? <div className="callout callout--error" role="alert"><Icon name="errorCircle" size={16} /><div className="callout__body">{error}</div></div> : null}
-      {view?.error ? <div className="callout callout--warning" role="status"><Icon name="alert" size={16} /><div className="callout__body">The last check of GitHub failed: {view.error}. It will be tried again.</div></div> : null}
+      {error ? <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />}>
+{error}
+</Callout> : null}
+      {view?.error ? <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />}>
+The last check of GitHub failed: {view.error}. It will be tried again.
+</Callout> : null}
 
       {status ? (
         <ul className="ci-checks" aria-label="Check runs">
@@ -174,13 +179,11 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
           </div>
 
           {view?.descriptionStale ? (
-            <div className="callout callout--warning" role="status">
-              <Icon name="alert" size={16} />
-              <div className="callout__body">
+            <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />}>
                 The AI-written part of the description was written for an earlier commit ({shortSha(status.descriptionSha ?? watch.describedAtSha)}); the branch is now at {shortSha(status.headSha)}.{' '}
                 <button type="button" className="link-button" disabled={busy === 'describe'} onClick={() => void run('describe', () => startDescriptionRun(pr))}>Draft a new one</button>. You preview it before anything changes, and only that section is edited.
-              </div>
-            </div>
+              
+</Callout>
           ) : !status.hasAiSection ? (
             <p className="faint">
               The description has no AI section.{' '}

@@ -6,6 +6,7 @@ import { Segmented } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { confirm } from '@/state/confirm'
 import { PatternList } from './PatternList'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 const LEVELS: readonly { value: CommandAccessLevel; label: string }[] = [
   { value: 'edits', label: 'Edits only' },
@@ -72,14 +73,11 @@ export function CommandAccessEditor({ value, onChange, suggestions = [] }: Props
       <p className="field__hint">{LEVEL_TEXT[value.level]}</p>
 
       {value.level === 'all' ? (
-        <div className="callout callout--warning" role="note">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">
-            <div className="callout__title">Commands run as you, with no limit beyond the ask-first list</div>
-            The tool can run any command with your permissions and read the environment it was started with. The ask-first list is a safety net, not a wall: a
+        <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="Commands run as you, with no limit beyond the ask-first list">
+The tool can run any command with your permissions and read the environment it was started with. The ask-first list is a safety net, not a wall: a
             command can be wrapped (<code>sh -c "…"</code>) in a way a prefix does not catch. Only use this on projects and factories you trust.
-          </div>
-        </div>
+          
+</Callout>
       ) : null}
 
       {value.level === 'allowed' ? (

@@ -12,6 +12,7 @@ import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { INTEGRATION_LABEL, useIntegrations } from '@/state/integrations'
 import { toast } from '@/state/toasts'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 /** Text box that saves on blur or Enter, and only when the value is valid. Typing is never overwritten. */
 export function CommitField({
@@ -166,16 +167,14 @@ export function Connection({ kind, status }: { kind: IntegrationKind; status: In
       </div>
       {status && !status.account ? <p className="muted connection__detail">{status.detail}</p> : null}
       {failure ? (
-        <div className="callout callout--error" role="alert">
-          <Icon name="errorCircle" size={16} />
-          <div className="callout__body"><div className="callout__title">Connection failed</div>{failure}</div>
-        </div>
+        <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />} title="Connection failed">
+{failure}
+</Callout>
       ) : null}
       {status?.warnings.map((warning) => (
-        <div key={warning} className="callout callout--warning" role="note">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">{warning}</div>
-        </div>
+        <Callout tone="warning" key={warning} role="note" icon={<Icon name="alert" size={16} />}>
+{warning}
+</Callout>
       ))}
       {status?.fix && !failure ? (
         <p className="check__fix"><Icon name="arrowRightSmall" size={13} /> <span><strong>Fix:</strong> {status.fix}</span></p>

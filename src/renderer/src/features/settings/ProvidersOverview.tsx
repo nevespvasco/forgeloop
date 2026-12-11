@@ -14,6 +14,7 @@ import { useRuns } from '@/state/runs'
 import { useCatalog } from '@/state/catalog'
 import { saveSettings } from '@/state/theme'
 import { Card } from '@/components/Card'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 /** Optional positive limit; empty means none. Saved on blur / Enter when valid, so typing "10" never saves "1" first. */
 function DailyLimitInput({ id, value, label, integer, prefix, onSave }: { id: string; value: number | undefined; label: string; integer?: boolean; prefix?: string; onSave(value: number | undefined): void }) {
@@ -115,14 +116,11 @@ export function ProvidersOverview() {
         </div>
       </div>
       {settings.dailyBudgetUsd !== undefined && unpriced.length > 0 ? (
-        <div className="callout callout--warning" role="note">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">
-            <div className="callout__title">The dollar limit does not count everything yet</div>
-            {unpriced.map((p) => p.name).join(', ')} {unpriced.length === 1 ? 'has' : 'have'} no prices, so {unpriced.length === 1 ? 'its' : 'their'} runs are not counted against the budget.
+        <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="The dollar limit does not count everything yet">
+{unpriced.map((p) => p.name).join(', ')} {unpriced.length === 1 ? 'has' : 'have'} no prices, so {unpriced.length === 1 ? 'its' : 'their'} runs are not counted against the budget.
             Add prices on the provider (its Cost &amp; limits tab), or use a daily token limit instead, which always counts.
-          </div>
-        </div>
+          
+</Callout>
       ) : null}
     </Card>
   )

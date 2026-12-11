@@ -3,6 +3,7 @@ import { Icon } from '@/components/Icon'
 import { neighbours } from '@/lib/factoryFlow'
 import { navigate, type FactoryTab } from '@/lib/router'
 import { useUi } from '@/state/ui'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 export const TAB_LABEL: Record<FactoryTab, string> = {
   task: 'Task',
@@ -37,12 +38,9 @@ export function NewFactoryNote({ factoryId }: { factoryId: string }) {
   const setGuideFor = useUi((s) => s.setGuideFor)
   if (guideFor !== factoryId) return null
   return (
-    <div className="callout callout--info flow-note" role="note">
-      <Icon name="info" size={16} />
-      <div className="callout__body">
+    <Callout tone="info" role="note" icon={<Icon name="info" size={16} />} className="flow-note" action={<Button size="sm" variant="ghost" onClick={() => setGuideFor(null)}>Got it</Button>}>
         <strong>New factory.</strong> Follow the tabs from left to right, or jump to any of them. Nothing is required and everything is saved as you go.
-      </div>
-      <Button size="sm" variant="ghost" onClick={() => setGuideFor(null)}>Got it</Button>
-    </div>
+      
+</Callout>
   )
 }

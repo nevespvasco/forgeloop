@@ -34,6 +34,7 @@ import { useProviderTests } from '@/state/providerTests'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 interface Props {
   provider: ProviderView | ProviderConfig
@@ -660,7 +661,9 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
         ) : null}
       </div>
 
-      {error ? <div className="callout callout--error" role="alert"><Icon name="errorCircle" size={16} /><div className="callout__body">{error}</div></div> : null}
+      {error ? <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />}>
+{error}
+</Callout> : null}
 
       <div className="provider-editor__actions">
         {isNew ? <Button onClick={onCancelNew}>Cancel</Button> : null}

@@ -2,6 +2,7 @@ import type { Factory } from '@shared/domain'
 import { Icon } from '@/components/Icon'
 import { describeBlocker, type ProviderProblems, type runBlockers } from '@/lib/factoryFlow'
 import { navigate } from '@/lib/router'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 interface Props {
   factory: Factory
@@ -17,22 +18,18 @@ export function RunBlockers({ factory, blockers, notReady, problems, providers, 
   return (
     <>
       {blockers.map((b) => (
-        <div key={`${b.where}:${b.providerId}:${b.tier ?? ''}`} className="callout callout--error" role="alert">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">
+        <Callout tone="danger" key={`${b.where}:${b.providerId}:${b.tier ?? ''}`} role="alert" icon={<Icon name="alert" size={16} />}>
             {describeBlocker(b, providers, levels)}{' '}
             {b.where === 'level' ? (
               <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'models' })}>Open Settings → Models</button>
             ) : (
               <button type="button" className="link-button" onClick={() => navigate({ page: 'factory', id: factory.id, tab: b.where === 'factory' ? 'model' : 'steps' })}>Choose another provider</button>
             )}
-          </div>
-        </div>
+          
+</Callout>
       ))}
       {notReady.map((p) => (
-        <div key={p.id} className="callout callout--warning" role="status">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">
+        <Callout tone="warning" key={p.id} role="status" icon={<Icon name="alert" size={16} />}>
             {p.name} is not ready ({p.reason}).{' '}
             {p.factoryDefault ? 'This factory names it as its provider' : 'A step or a tier row of this factory names it'}, so the run will fail until it is set up or another provider is chosen.{' '}
             <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Open settings</button>
@@ -42,17 +39,15 @@ export function RunBlockers({ factory, blockers, notReady, problems, providers, 
                 <button type="button" className="link-button" onClick={() => navigate({ page: 'factory', id: factory.id, tab: 'model' })}>Choose another provider</button>
               </>
             ) : null}
-          </div>
-        </div>
+          
+</Callout>
       ))}
       {problems.noneReady ? (
-        <div className="callout callout--warning" role="status">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">
+        <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />}>
             No provider is ready, so the run will fail. Turn one on or add one.{' '}
             <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Open settings</button>
-          </div>
-        </div>
+          
+</Callout>
       ) : null}
     </>
   )

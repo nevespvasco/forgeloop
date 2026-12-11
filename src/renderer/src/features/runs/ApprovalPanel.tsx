@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ApprovalCard } from '@nevespvasco/dark-ui-kit'
+import { ApprovalCard, Callout } from '@nevespvasco/dark-ui-kit'
 import type { StepRun } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
@@ -113,13 +113,10 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
         }}
       >
         {untrustedSkills.length > 0 ? (
-          <div className="callout callout--warning" role="note">
-            <Icon name="alert" size={16} />
-            <div className="callout__body">
-              <div className="callout__title">This step uses skills you have not trusted</div>
-              {untrustedSkills.map((k) => `${k.name} (${k.source}, fingerprint ${k.sha256.slice(0, 12)})`).join(', ')}. Their text is added to the model's instructions. Approving uses them this once; review and trust the exact content in the step's skill picker (Steps tab) or Settings → Skills to stop being asked. Nothing in a skill is run.
-            </div>
-          </div>
+          <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="This step uses skills you have not trusted">
+{untrustedSkills.map((k) => `${k.name} (${k.source}, fingerprint ${k.sha256.slice(0, 12)})`).join(', ')}. Their text is added to the model's instructions. Approving uses them this once; review and trust the exact content in the step's skill picker (Steps tab) or Settings → Skills to stop being asked. Nothing in a skill is run.
+            
+</Callout>
         ) : null}
         <ApprovalCard
           className="approval-kit__card"

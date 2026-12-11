@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { filterByWords, LIST_FILTER_THRESHOLD, pinSelectedFirst } from '@/lib/listFilter'
 import { pluralize } from '@/lib/format'
-import { SearchInput } from './SearchInput'
+import { SearchField } from '@nevespvasco/dark-ui-kit'
 
 interface Props<T> {
   items: readonly T[]
@@ -65,7 +65,7 @@ export function FilterList<T>({ items, getKey, getText, renderItem, label, noun,
     <div className="filter-list">
       {filterable ? (
         <div className="filter-list__bar">
-          <SearchInput aria-label={`Filter ${plural}`} placeholder={`Filter ${plural}`} value={query} onChange={setQuery} autoComplete="off" spellCheck={false} />
+          <SearchField aria-label={`Filter ${plural}`} placeholder={`Filter ${plural}`} value={query} onValueChange={setQuery} autoComplete="off" spellCheck={false} />
           <span className="filter-list__count" aria-live="polite">{countText}</span>
         </div>
       ) : null}

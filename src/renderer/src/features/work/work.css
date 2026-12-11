@@ -63,7 +63,7 @@
 .work__list > .field__error {
   margin: calc(var(--space-1) * -1) 0 var(--space-3);
 }
-.work__list > .callout {
+.work__list > .work__callout {
   margin-bottom: 0.75rem;
 }
 .work__callout-actions {

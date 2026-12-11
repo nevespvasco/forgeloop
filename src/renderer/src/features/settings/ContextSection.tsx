@@ -1,4 +1,4 @@
-import { CardHeader } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, Callout } from '@nevespvasco/dark-ui-kit'
 import { BUILTIN_CONTEXT_IGNORE, isSecretPattern, missingSecretPatterns } from '@shared/context-defaults'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
@@ -32,12 +32,10 @@ export function ContextSection() {
           Files and folders that never go into <code>{'{{files}}'}</code> or the file tree, in every factory. A project can switch single entries off and add its own excludes.
         </p>
         {exposed.length > 0 ? (
-          <div className="callout callout--warning" role="status">
-            <Icon name="alert" size={16} />
-            <div className="callout__body">
+          <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />}>
               These credential patterns are not ignored: <code>{exposed.join(' ')}</code>. A matching file that a factory includes is sent to the model.
-            </div>
-          </div>
+            
+</Callout>
         ) : null}
         <PatternList
           label="Ignored"

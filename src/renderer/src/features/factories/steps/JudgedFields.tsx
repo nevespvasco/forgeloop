@@ -3,6 +3,7 @@ import { Field, NumberField, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { fromPercent, toPercent } from '@/lib/condition'
 import { useTypesafeStatus } from '@/state/integrations'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 /** A question TypeSafe answers yes or no, with the two limits that turn its probability into yes, no or "ask me" (ADR-0066). */
 export interface JudgedValue {
@@ -52,12 +53,10 @@ export function JudgedFields({ value, onChange, about, error, label = 'Question 
         <p className="field__hint">In between, or when the AI cannot answer, you are asked. With nobody to ask, a step is skipped and a loop goes on.</p>
       </details>
       {usable ? null : (
-        <div className="callout callout--warning" role="note">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">
+        <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />}>
             {status?.enabled ? 'TypeSafe has no API key yet.' : 'TypeSafe is switched off.'} Until you set it up in Settings → Integrations, you will be asked each time instead.
-          </div>
-        </div>
+          
+</Callout>
       )}
     </>
   )

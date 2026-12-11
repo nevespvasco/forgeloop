@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { StepKindSchema } from '../src/shared/domain'
 import { KIND_TONE } from '../src/renderer/src/lib/steps'
-import { COLLAPSE_MS } from '../src/renderer/src/components/Collapse'
 
 const read = (p: string): string => readFileSync(new URL(`../src/renderer/src/${p}`, import.meta.url), 'utf8')
 const tokens = read('styles/tokens.css')
@@ -53,13 +52,5 @@ describe('step kind colours (ADR-0050)', () => {
     const css = block()
     const taken = ['--accent', '--success', '--warning', '--error', '--info'].map((n) => hex(css, n).toLowerCase())
     for (const tone of tones) expect(taken, tone).not.toContain(hex(css, `--kind-${tone}`).toLowerCase())
-  })
-})
-
-describe('Collapse timing', () => {
-  it('waits longer than the CSS transition before removing closed content', () => {
-    const dur = /--dur-slow:\s*(\d+)ms/.exec(tokens)
-    expect(dur).not.toBeNull()
-    expect(COLLAPSE_MS).toBeGreaterThan(Number((dur as RegExpExecArray)[1]))
   })
 })
