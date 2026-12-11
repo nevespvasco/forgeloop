@@ -11,7 +11,9 @@ import { navigate } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { summarizeChecks, useDoctor } from '@/state/doctor'
 import { saveSettings } from '@/state/theme'
+import { SetupGuide } from '@nevespvasco/dark-ui-kit'
 import { Card } from '@/components/Card'
+import { groupChecks, sectionsWithWork } from '@/kit/setup'
 
 const STATUS: Record<DoctorCheck['status'], { icon: IconName; label: string; className: string }> = {
   ok: { icon: 'checkCircle', label: 'OK', className: 'check--ok' },
@@ -54,6 +56,8 @@ export function SetupSection() {
   const { fail, warn } = summarizeChecks(checks)
   const providersOk = checks.some((c) => c.id === 'providers' && c.status === 'ok')
   const checking = state === 'loading'
+  const sections = groupChecks(checks)
+  const openSections = sectionsWithWork(sections)
 
   return (
     <div className="setup stack">
@@ -79,30 +83,39 @@ export function SetupSection() {
             <div className="callout__body"><div className="callout__title">Could not re-check</div>{error}</div>
           </div>
         ) : null}
-        <ul className="setup__list" aria-label="Checks" aria-busy={checking}>
-          {checks.map((check) => {
-            // An optional CLI that is not installed is information, not a problem, once another provider can run work.
-            const optionalCli = check.id.startsWith('cli:') && check.status === 'warn' && providersOk
-            const view = optionalCli ? { ...STATUS.warn, label: 'Not installed' } : STATUS[check.status]
-            const action = actionFor(check)
-            return (
-              <li key={check.id} className={`check ${view.className}`}>
-                <span className="check__icon" role="img" aria-label={view.label}><Icon name={view.icon} size={18} /></span>
-                <div className="check__body">
-                  <div className="check__title">
-                    <strong>{check.label}</strong>
-                    {check.status !== 'ok' ? <Badge tone={check.status === 'fail' ? 'error' : optionalCli ? 'neutral' : 'warning'}>{view.label}</Badge> : null}
-                  </div>
-                  <p className="check__detail">{withCode(check.detail)}</p>
-                  {check.fix ? (
-                    <p className="check__fix"><Icon name="arrowRightSmall" size={13} /> <span><strong>Fix:</strong> {withCode(check.fix)}</span></p>
-                  ) : null}
-                  {action ? <Button size="sm" onClick={action.run}>{action.label}</Button> : null}
-                </div>
-              </li>
-            )
-          })}
-        </ul>
+        <SetupGuide
+          className="setup__guide"
+          title="Checks"
+          aria-busy={checking}
+          sections={sections.map((section) => ({
+            id: section.id,
+            title: section.title,
+            items: section.checks.map((check) => {
+              // An optional CLI that is not installed is information, not a problem, once another provider can run work.
+              const optionalCli = check.id.startsWith('cli:') && check.status === 'warn' && providersOk
+              const view = optionalCli ? { ...STATUS.warn, label: 'Not installed' } : STATUS[check.status]
+              const action = actionFor(check)
+              return {
+                id: check.id,
+                done: check.status === 'ok',
+                label: (
+                  <span className={`check ${view.className}`}>
+                    <span className="check__title">
+                      <strong>{check.label}</strong>
+                      {check.status !== 'ok' ? <Badge tone={check.status === 'fail' ? 'error' : optionalCli ? 'neutral' : 'warning'}>{view.label}</Badge> : null}
+                    </span>
+                    <span className="check__detail">{withCode(check.detail)}</span>
+                    {check.fix ? <span className="check__fix"><strong>Fix:</strong> {withCode(check.fix)}</span> : null}
+                    {action ? <Button size="sm" onClick={action.run}>{action.label}</Button> : null}
+                  </span>
+                )
+              }
+            })
+          }))}
+          defaultOpenSections={openSections}
+          // The checks are the app's findings, not boxes to tick: ticking one changes nothing.
+          onItemToggle={() => undefined}
+        />
       </Card>
 
       {settings ? (
