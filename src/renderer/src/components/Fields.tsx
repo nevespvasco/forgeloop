@@ -1,4 +1,5 @@
-import { useEffect, useId, useState, type ReactNode, type SelectHTMLAttributes } from 'react'
+import { useEffect, useId, useState, type ButtonHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
+import { SegmentedControl as KitSegmentedControl, Switch as KitSwitch } from '@nevespvasco/dark-ui-kit'
 import { InfoTip } from './InfoTip'
 
 interface FieldProps {
@@ -46,6 +47,16 @@ export function Field({ label, hint, info, error, children, className }: FieldPr
   )
 }
 
+interface ToggleSwitchProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onChange' | 'onClick' | 'children'> {
+  checked: boolean
+  onChange(checked: boolean): void
+}
+
+/** The kit's switch (Radix: role="switch", Space and Enter). Name it with `aria-label` or `aria-labelledby`. The `switch` class is a hook for layout rules. */
+export function ToggleSwitch({ checked, onChange, className, ...rest }: ToggleSwitchProps) {
+  return <KitSwitch checked={checked} onCheckedChange={onChange} className={`switch${className ? ` ${className}` : ''}`} {...rest} />
+}
+
 interface SwitchProps {
   checked: boolean
   onChange(checked: boolean): void
@@ -71,18 +82,7 @@ export function Switch({ checked, onChange, label, description, info, disabled, 
         </span>
         {description ? <span id={descriptionId} className={showDescription ? 'switch-row__description' : 'sr-only'}>{description}</span> : null}
       </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-labelledby={labelId}
-        aria-describedby={description ? descriptionId : undefined}
-        disabled={disabled}
-        className="switch"
-        onClick={() => onChange(!checked)}
-      >
-        <span className="switch__thumb" />
-      </button>
+      <ToggleSwitch checked={checked} onChange={onChange} aria-labelledby={labelId} aria-describedby={description ? descriptionId : undefined} disabled={disabled} />
     </div>
   )
 }
@@ -95,30 +95,18 @@ interface SegmentedProps<V extends string> {
   size?: 'sm' | 'md'
 }
 
+/** One of a few options, drawn as the kit's segmented track (its `md` and `lg` are the app's `sm` and `md` controls). The `segmented` class is a hook for layout rules. */
 export function Segmented<V extends string>({ label, value, options, onChange, size = 'md' }: SegmentedProps<V>) {
   return (
-    <div className={`segmented segmented--${size}`} role="radiogroup" aria-label={label}>
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          role="radio"
-          aria-checked={option.value === value}
-          className="segmented__option"
-          onClick={() => onChange(option.value)}
-          onKeyDown={(e) => {
-            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
-            e.preventDefault()
-            const i = options.findIndex((o) => o.value === value)
-            const next = options[(i + (e.key === 'ArrowRight' ? 1 : options.length - 1)) % options.length]
-            if (next) onChange(next.value)
-          }}
-          tabIndex={option.value === value ? 0 : -1}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
+    <KitSegmentedControl
+      aria-label={label}
+      variant="track"
+      size={size === 'sm' ? 'md' : 'lg'}
+      value={value}
+      onValueChange={(next) => onChange(next as V)}
+      options={options.map((option) => ({ value: option.value, label: option.label }))}
+      className="segmented"
+    />
   )
 }
 
