@@ -80,8 +80,9 @@ Moving one of these to the kit means first making the kit's component do what th
   selection, tab and "say a thing once" rules stand.
 * Every screen changes shape (radii, control heights, shadows) in one step when `tokens.css` takes the kit's
   values, then component by component as the shared components move to the kit.
-* The renderer bundle grows by the Radix primitives and `motion`; the size before and after is recorded in the
-  pull request that introduces them.
+* The renderer bundle grows by the Radix primitives, `motion` and the icon set. Measured on the build at the time of this
+  decision: JavaScript 313 kB to 427 kB gzipped (+114 kB), CSS 28.8 kB to 33.8 kB gzipped (+5 kB), against the build
+  before the kit.
 * Forgeloop cannot be installed by someone without read access to the kit's package.
   The kit's code is not under this repository's licence; `THIRD_PARTY.md` says so.
 * `tests/renderer-kit-bridge.test.ts` keeps the bridge honest: every variable it reads exists in `tokens.css`
