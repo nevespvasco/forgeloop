@@ -40,11 +40,8 @@
   min-height: 0;
   padding: var(--space-3) var(--space-2) var(--space-2);
   overflow: hidden auto;
-  background: var(--bg-elevated);
-  border-right: 1px solid var(--border);
-}
-:root[data-theme='dark'] .sidebar {
   background: color-mix(in srgb, var(--bg), black 18%);
+  border-right: 1px solid var(--border);
 }
 .sidebar ul {
   margin: 0;
@@ -68,7 +65,7 @@
   font-weight: 600;
   letter-spacing: var(--tracking-title);
 }
-/* The mark (components/LogoMark.tsx): drawn with theme tokens so it follows light and dark. */
+/* The mark (components/LogoMark.tsx): drawn with theme tokens. */
 .sidebar__logo {
   flex: none;
   display: block;
