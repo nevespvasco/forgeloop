@@ -22,6 +22,9 @@
 @import './kit-bridge.css';
 @import '@nevespvasco/dark-ui-kit/source/button.css';
 @import '@nevespvasco/dark-ui-kit/source/icon-button.css';
+@import '@nevespvasco/dark-ui-kit/source/badge.css';
+@import '@nevespvasco/dark-ui-kit/source/kbd.css';
+@import '@nevespvasco/dark-ui-kit/source/spinner.css';
 
 @import './components.css';
 @import './layout.css';
