@@ -1,6 +1,6 @@
 # ADR-0085: Project autopilot: from an assigned task to a green pull request, unattended
 
-* Status: Proposed
+* Status: Accepted
 * Date: 2026-12-11
 * Amends: [ADR-0021](0021-pushing-a-fix-to-the-pull-request-branch.md) (a fix may be pushed without a confirmation, only
   under autopilot), [ADR-0022](0022-following-pull-request-checks-and-proposing-fixes.md) (a second kind of background
@@ -222,3 +222,22 @@ run selected (frozen on the record). A CI fix therefore never skips the security
    concurrency and budgets; the project's *Autopilot* panel with the enable dialog; records on Home under *Needs you*;
    README, `docs/architecture.md`, AGENTS.md (polling and push paragraphs). Tests: autopilot; e2e.
 6. **(Optional) a drafted factory per task**, as described above, after phase 5 has been used for a while.
+
+## Implementation notes
+
+Phases 1 to 5 are built; phase 6 is deliberately left out until autopilot has been used for a while.
+
+* A task's verification set is frozen on the run (`Run.verification`) and on the record (`categories`), so a CI fix run
+  repeats the checks the task needed. The set only grows: the code rules, the model's `verification-plan` block and the real
+  diff paths can add a category, never remove one.
+* A verified loop (`stopWhenVerified`) fails the run with an error that starts with `VERIFICATION_ERROR_PREFIX` when a
+  chosen category has no suite or the rounds run out. That is how the record becomes `not-good-enough` and why no pull
+  request opens.
+* A fix run for an autopilot pull request starts as an `autopilot` run in the work run's worktree. When it finishes, the
+  app applies its proposed files, commits and pushes through `decide({ kind: 'push' })`; a policy that does not say `auto`
+  refuses, and the fix waits for a person as before.
+* Known limit: a fix factory whose pull-request gate is `auto-when-checks-pass` runs its checks before the proposed files
+  are applied, so a red check there stops at the gate (it fails safe and shows under *Needs you*). Give the fix factory a
+  command step that runs the checks after the edits instead.
+* The Autopilot panel lives on the project's *Workspace* tab. Home lists tasks that stopped (`not-good-enough`, `failed`,
+  `gave-up`) under *Needs you*.
