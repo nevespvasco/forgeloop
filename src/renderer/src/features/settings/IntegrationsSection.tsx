@@ -4,7 +4,7 @@ import { extractNotionId } from '@shared/work'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Field, Segmented, Switch } from '@/components/Fields'
+import { Field, Segmented, Switch, ToggleSwitch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { InfoTip } from '@/components/InfoTip'
 import { Modal } from '@/components/Modal'
@@ -312,16 +312,7 @@ function IntegrationCard({ entry, state, account, onOpen, onToggle }: { entry: I
       <div className="integration-card__foot">
         <Button size="sm" disabled={planned} onClick={onOpen}>Configure</Button>
         {onToggle ? (
-          <button
-            type="button"
-            role="switch"
-            className="switch"
-            aria-checked={state !== 'off'}
-            aria-label={`Use ${entry.name}`}
-            onClick={() => onToggle(state === 'off')}
-          >
-            <span className="switch__thumb" />
-          </button>
+          <ToggleSwitch checked={state !== 'off'} aria-label={`Use ${entry.name}`} onChange={() => onToggle(state === 'off')} />
         ) : null}
       </div>
     </li>

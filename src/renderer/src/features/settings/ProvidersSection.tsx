@@ -3,6 +3,7 @@ import { isCommandProvider, isProviderAdded, listedProviders, newId } from '@sha
 import type { ProviderConfig, ProviderView } from '@shared/domain'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Badge } from '@/components/Badge'
+import { ToggleSwitch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { Menu, type MenuItem } from '@/components/Menu'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -207,18 +208,13 @@ export function ProvidersSection() {
                           </span>
                           {defaultId === provider.id ? <Badge>Default</Badge> : null}
                         </button>
-                        <button
-                          type="button"
-                          role="switch"
-                          className="switch"
-                          aria-checked={provider.enabled}
+                        <ToggleSwitch
+                          checked={provider.enabled}
                           aria-label={`Enable ${provider.name}`}
                           aria-busy={toggling.busy === provider.id || undefined}
                           disabled={toggling.busy === provider.id}
-                          onClick={() => void (provider.id === selected?.id ? guard(() => void toggling.run(provider.id, () => setEnabled(provider))) : toggling.run(provider.id, () => setEnabled(provider)))}
-                        >
-                          <span className="switch__thumb" />
-                        </button>
+                          onChange={() => void (provider.id === selected?.id ? guard(() => void toggling.run(provider.id, () => setEnabled(provider))) : toggling.run(provider.id, () => setEnabled(provider)))}
+                        />
                       </li>
                     )
                   })}

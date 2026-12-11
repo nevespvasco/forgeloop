@@ -25,6 +25,8 @@
 @import '@nevespvasco/dark-ui-kit/source/badge.css';
 @import '@nevespvasco/dark-ui-kit/source/kbd.css';
 @import '@nevespvasco/dark-ui-kit/source/spinner.css';
+@import '@nevespvasco/dark-ui-kit/source/switch.css';
+@import '@nevespvasco/dark-ui-kit/source/segmented-control.css';
 
 @import './components.css';
 @import './layout.css';
