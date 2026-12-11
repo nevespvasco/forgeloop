@@ -3,22 +3,29 @@ import type { RunStatus, RunSummary } from '@shared/domain'
 import { api } from '@/api'
 import { Badge, StatusIcon, StatusPill } from '@/components/Badge'
 import { Button } from '@/components/Button'
+import { Checkbox } from '@/components/Checkbox'
 import { CostLabel } from '@/components/CostLabel'
+import { DataTable } from '@/components/DataTable'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Select } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
+import { ListRow } from '@/components/ListRow'
+import { MetaRow } from '@/components/MetaRow'
+import { RelativeTime, Duration } from '@/components/RelativeTime'
 import { SearchInput } from '@/components/SearchInput'
 import { Link } from '@/components/Link'
 import { PageHeader } from '@/components/PageHeader'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { Tabs, tabPanelProps } from '@/components/Tabs'
+import { ResultCount, Toolbar } from '@/components/Toolbar'
+import { Tooltip } from '@/components/Tooltip'
 import { errorMessage } from '@/lib/errors'
 import { workItemLabel } from '@shared/work'
-import { excerpt, formatCount, formatDuration, formatRelative } from '@/lib/format'
+import { excerpt, formatCount, pluralize } from '@/lib/format'
 import { highlightSegments } from '@/lib/highlight'
 import { useAsync, useDebounced, useDocumentTitle } from '@/lib/hooks'
 import { toggleSelection } from '@/lib/projectTree'
-import { navigate } from '@/lib/router'
+import { navigate, routeHref } from '@/lib/router'
 import { RUN_STATUS_LABEL, triggerBadge } from '@/lib/runs'
 import { RunConsole } from '@/features/runs/RunConsole'
 import { useCatalog } from '@/state/catalog'
@@ -27,9 +34,9 @@ import { useTree } from '@/state/tree'
 import { useLiveSummaries, useRuns } from '@/state/runs'
 import { toast } from '@/state/toasts'
 import { AuditTrail } from './AuditTrail'
-import { useSplitter } from '@/components/Splitter'
 import { useBusy } from '@/lib/useBusy'
 import { CompareRunsDialog } from './CompareRunsDialog'
+import { BackLink, MasterDetail } from '../work/MasterDetail'
 import { SavedViewsMenu } from './SavedViewsMenu'
 import { useRunSearch } from './useRunSearch'
 import './history.css'
@@ -49,20 +56,27 @@ function Snippet({ text, query }: { text: string; query: string }) {
 
 function RunMeta({ row }: { row: RunSummary }) {
   const trigger = triggerBadge(row.trigger)
-  if (!row.archivedAt && !trigger && !row.origin && row.models.length === 0 && row.usage.costUsd === undefined) return null
   const [first, ...rest] = row.models
+  const hasBadges = row.archivedAt || trigger || row.origin
   return (
-    <span className="history__meta">
-      {row.archivedAt ? <Badge icon="archive" title="Archived: hidden unless you ask for archived runs">Archived</Badge> : null}
-      {trigger ? <Badge tone="info" icon={trigger.icon}>{trigger.label}</Badge> : null}
-      {row.origin ? <Badge icon={row.origin.ref.source === 'github' ? 'branch' : 'file'} title={row.origin.title}>{workItemLabel(row.origin.ref)}</Badge> : null}
-      {first ? (
-        <span className="history__models truncate" title={row.models.join('\n')}>
-          <Icon name="sparkles" size={12} /> {first}{rest.length > 0 ? ` +${rest.length}` : ''}
-        </span>
-      ) : null}
-      {row.usage.costUsd !== undefined ? <span className="history__meta-cost"><CostLabel usage={row.usage} focusable={false} /></span> : null}
-    </span>
+    <MetaRow
+      className="history__meta"
+      items={[
+        hasBadges ? (
+          <span key="badges" className="history__badges">
+            {row.archivedAt ? <Badge icon="archive" title="Archived: hidden unless you ask for archived runs">Archived</Badge> : null}
+            {trigger ? <Badge tone="info" icon={trigger.icon}>{trigger.label}</Badge> : null}
+            {row.origin ? <Badge icon={row.origin.ref.source === 'github' ? 'branch' : 'file'} title={row.origin.title}>{workItemLabel(row.origin.ref)}</Badge> : null}
+          </span>
+        ) : null,
+        first ? (
+          <span key="models" className="history__models truncate" title={row.models.join('\n')}>
+            <Icon name="sparkles" size={12} /> {first}{rest.length > 0 ? ` +${rest.length}` : ''}
+          </span>
+        ) : null,
+        row.usage.costUsd !== undefined ? <span key="cost" className="history__meta-cost"><CostLabel usage={row.usage} focusable={false} /></span> : null
+      ]}
+    />
   )
 }
 
@@ -102,8 +116,16 @@ function RunDetail({ runId, step, archived, onDeleted, onArchived }: { runId: st
 
   return (
     <div className="history__detail">
-      <div className="history__detail-bar">
-        <Link to={{ page: 'history' }} className="history__back"><Icon name="chevronLeft" size={16} /> All runs</Link>
+      <Toolbar
+        className="history__detail-bar"
+        end={
+          <>
+            <Button variant="ghost" icon={archived ? 'refresh' : 'archive'} disabled={active || detailBusy.busy === 'delete'} loading={detailBusy.busy === 'archive'} onClick={() => void detailBusy.run('archive', archive)}>{archived ? 'Restore' : 'Archive'}</Button>
+            <Button variant="danger" icon="trash" disabled={detailBusy.busy === 'archive'} loading={detailBusy.busy === 'delete'} onClick={() => void detailBusy.run('delete', remove)}>Delete…</Button>
+          </>
+        }
+      >
+        <BackLink onClick={() => navigate({ page: 'history' })}>All runs</BackLink>
         <Tabs<DetailTab>
           label="Run details"
           idPrefix="history"
@@ -111,10 +133,7 @@ function RunDetail({ runId, step, archived, onDeleted, onArchived }: { runId: st
           onChange={setTab}
           tabs={[{ id: 'run', label: 'Run' }, { id: 'audit', label: 'Audit trail' }]}
         />
-        <span className="spacer" />
-        <Button variant="ghost" icon={archived ? 'refresh' : 'archive'} disabled={active || detailBusy.busy === 'delete'} loading={detailBusy.busy === 'archive'} onClick={() => void detailBusy.run('archive', archive)}>{archived ? 'Restore' : 'Archive'}</Button>
-        <Button variant="danger" icon="trash" disabled={detailBusy.busy === 'archive'} loading={detailBusy.busy === 'delete'} onClick={() => void detailBusy.run('delete', remove)}>Delete…</Button>
-      </div>
+      </Toolbar>
       <div className="history__detail-body" {...tabPanelProps('history', tab)}>
         {tab === 'run' ? <RunConsole key={runId} runId={runId} origin="history" focusPath={step} /> : <AuditTrail runId={runId} refreshKey={status} />}
       </div>
@@ -124,7 +143,6 @@ function RunDetail({ runId, step, archived, onDeleted, onArchived }: { runId: st
 
 export function HistoryPage({ runId, step }: { runId?: string; step?: string }) {
   useDocumentTitle('History · Forgeloop')
-  const split = useSplitter('history', { initial: 420, min: 304, max: 720 })
   const [comparing, setComparing] = useState<readonly [string, string] | undefined>(undefined)
   const factories = useCatalog((s) => s.factories.data)
   const projects = useCatalog((s) => s.projects.data)
@@ -203,7 +221,7 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
   const archiveChosen = async (restore: boolean): Promise<void> => {
     try {
       const result = await api.runs.archive(chosen, !restore)
-      toast.success(restore ? 'Runs restored' : 'Runs archived', `${result.done} ${result.done === 1 ? 'run' : 'runs'}${result.skipped > 0 ? `, ${result.skipped} skipped` : ''}`)
+      toast.success(restore ? 'Runs restored' : 'Runs archived', `${pluralize(result.done, 'run')}${result.skipped > 0 ? `, ${result.skipped} skipped` : ''}`)
       leaveSelection()
       reload()
     } catch (error) {
@@ -212,15 +230,15 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
   }
   const deleteChosen = async (): Promise<void> => {
     const ok = await confirm({
-      title: `Delete ${chosen.length} ${chosen.length === 1 ? 'run' : 'runs'}?`,
+      title: `Delete ${pluralize(chosen.length, 'run')}?`,
       message: 'The runs and their audit trails are removed from history. This cannot be undone. To keep them, archive them instead.',
-      confirmLabel: `Delete ${chosen.length} ${chosen.length === 1 ? 'run' : 'runs'}`,
+      confirmLabel: `Delete ${pluralize(chosen.length, 'run')}`,
       danger: true
     })
     if (!ok) return
     try {
       const result = await api.runs.deleteMany(chosen)
-      toast.success('Runs deleted', `${result.done} ${result.done === 1 ? 'run' : 'runs'}${result.skipped > 0 ? `, ${result.skipped} skipped` : ''}`)
+      toast.success('Runs deleted', `${pluralize(result.done, 'run')}${result.skipped > 0 ? `, ${result.skipped} skipped` : ''}`)
       leaveSelection()
       reload()
       if (runId && chosen.includes(runId)) navigate({ page: 'history' })
@@ -236,203 +254,237 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
     [search.state, status, factoryId, live]
   )
 
+  const filterBar = (
+    <Toolbar className="history__filters">
+      <SearchInput aria-label="Search runs" placeholder="Search tasks, prompts and output" value={query} onChange={setQuery} hotkey data-search-input />
+      <Select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value as RunStatus | '')}>
+        <option value="">All statuses</option>
+        {STATUSES.map((s) => <option key={s} value={s}>{RUN_STATUS_LABEL[s]}</option>)}
+      </Select>
+      <Select aria-label="Filter by factory" value={factoryId} onChange={(e) => setFactoryId(e.target.value)}>
+        <option value="">All factories</option>
+        {factories.map((f) => <option key={f.id} value={f.id}>{f.name}{f.archivedAt ? ' (archived)' : ''}</option>)}
+      </Select>
+      {projects.length > 0 ? (
+        <Select aria-label="Filter by project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+          <option value="">All projects</option>
+          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}{p.archivedAt ? ' (archived)' : ''}</option>)}
+        </Select>
+      ) : null}
+      <Select aria-label="Archived runs" value={archived} onChange={(e) => setArchived(e.target.value as 'hide' | 'only' | 'include')}>
+        <option value="hide">Hide archived</option>
+        <option value="include">Include archived</option>
+        <option value="only">Archived only</option>
+      </Select>
+      <SavedViewsMenu
+        current={{ query, status, factoryId, projectId, archived }}
+        active={filtered}
+        factoryName={(id) => factories.find((f) => f.id === id)?.name}
+        projectName={(id) => projects.find((p) => p.id === id)?.name}
+        onApply={(v) => {
+          setQuery(v.query)
+          setStatus(v.status)
+          setFactoryId(v.factoryId)
+          setProjectId(v.projectId)
+          setArchived(v.archived)
+        }}
+      />
+      <Tooltip label={search.active ? 'Clear the search to select runs' : 'Select runs to archive or delete'}>
+        <Button icon="check" aria-pressed={selecting} disabled={search.active} onClick={() => (selecting ? leaveSelection() : setSelecting(true))}>
+          {selecting ? 'Done' : 'Select'}
+        </Button>
+      </Tooltip>
+    </Toolbar>
+  )
+
+  const selectionBar =
+    selecting && !search.active ? (
+      <div className="history__selection" role="region" aria-label="Selected runs">
+        <span role="status" aria-live="polite">{chosen.length === 0 ? 'Choose runs' : `${chosen.length} selected`}</span>
+        <Button size="sm" variant="danger" icon="trash" disabled={chosen.length === 0 || bulk.busy === 'archive'} loading={bulk.busy === 'delete'} onClick={() => void bulk.run('delete', deleteChosen)}>Delete…</Button>
+        <span className="spacer" />
+        <Button size="sm" variant="ghost" onClick={() => setSelected(new Set(chosen.length === ids.length ? [] : ids))} disabled={ids.length === 0}>
+          {chosen.length === ids.length && ids.length > 0 ? 'Clear selection' : `Select all shown (${ids.length})`}
+        </Button>
+        {archived === 'only' ? (
+          <Button size="sm" icon="refresh" disabled={chosen.length === 0 || bulk.busy === 'delete'} loading={bulk.busy === 'archive'} onClick={() => void bulk.run('archive', () => archiveChosen(true))}>Restore</Button>
+        ) : (
+          <Button size="sm" icon="archive" disabled={chosen.length === 0 || bulk.busy === 'delete'} loading={bulk.busy === 'archive'} onClick={() => void bulk.run('archive', () => archiveChosen(false))}>Archive</Button>
+        )}
+        <Tooltip label={chosen.length === 2 ? 'Compare the two selected runs' : 'Select exactly two runs to compare'}>
+          <Button size="sm" icon="layers" disabled={chosen.length !== 2} onClick={() => chosen[0] && chosen[1] && setComparing([chosen[0], chosen[1]])}>Compare</Button>
+        </Tooltip>
+      </div>
+    ) : null
+
+  const hitList = (
+    <section className="history__hits" aria-label="Search results" aria-busy={search.state.status === 'loading'}>
+      {search.state.status === 'loading' || search.state.status === 'idle' ? (
+        <SkeletonBlock rows={6} label="Searching runs" />
+      ) : search.state.status === 'error' ? (
+        <ErrorState title="Search failed" message={search.state.message} onRetry={search.retry} compact />
+      ) : hits.length === 0 ? (
+        <EmptyState compact icon="search" title={`No matches for “${search.term}”`} description="Search covers each run's task, rendered prompts and outputs. Try fewer or different words, or clear the filters.">
+          <Button onClick={clearFilters}>Clear filters</Button>
+        </EmptyState>
+      ) : (
+        <>
+          <div className="history__hits-count">
+            <ResultCount count={hits.length} noun="match" plural="matches" />
+            <span className="muted"> for “{search.term}”</span>
+          </div>
+          <ul className="history__hit-list">
+            {hits.map((hit, index) => {
+              const current = live[hit.run.id]?.status ?? hit.run.status
+              return (
+                <ListRow
+                  key={`${hit.run.id}:${hit.where}:${index}`}
+                  leading={<StatusIcon status={current} />}
+                  title={hit.run.factoryName}
+                  selected={hit.run.id === runId && (step ?? 'input') === hit.where}
+                  href={routeHref({ page: 'history', runId: hit.run.id, step: hit.where })}
+                  meta={
+                    <span className="hit__meta">
+                      <MetaRow items={[<RelativeTime key="when" at={hit.run.startedAt} />, <Badge key="where" tone={hit.where === 'input' ? 'accent' : 'neutral'}>{hit.title}</Badge>]} />
+                      <Snippet text={hit.snippet} query={search.term} />
+                    </span>
+                  }
+                />
+              )
+            })}
+          </ul>
+        </>
+      )}
+    </section>
+  )
+
+  const runsTable = (
+    <div className="history__table-wrap">
+      <DataTable sticky className="history__table">
+        <caption className="sr-only">Runs, newest first</caption>
+        <thead>
+          <tr>
+            {selecting ? <th scope="col" className="history__col-pick"><span className="sr-only">Select</span></th> : null}
+            <th scope="col"><span className="sr-only">Status</span></th>
+            <th scope="col">Run</th>
+            <th scope="col" className="history__col-status">Status</th>
+            <th scope="col" className="history__col-meta">Duration / tokens</th>
+            <th scope="col" className="history__col-when">When</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const pickBox = (
+              <Checkbox
+                className="history__pick"
+                aria-label={`Select run of ${row.factoryName}: ${excerpt(row.input, 40) || 'Empty task'}`}
+                checked={selected.has(row.id)}
+                disabled={isActiveRun(row)}
+                // The click on the row picks (it knows about the shift key); the box itself only reflects it.
+                onChange={() => undefined}
+              />
+            )
+            return (
+              <tr
+                key={row.id}
+                className={`${row.id === runId ? 'is-selected' : ''}${row.archivedAt ? ' is-archived' : ''}`.trim() || undefined}
+                onClick={(e) => (selecting ? (isActiveRun(row) ? undefined : pick(row.id, e.shiftKey)) : navigate({ page: 'history', runId: row.id }))}
+              >
+                {selecting ? (
+                  <td className="history__col-pick">
+                    {isActiveRun(row) ? <Tooltip label="Cancel the run before archiving or deleting it">{pickBox}</Tooltip> : pickBox}
+                  </td>
+                ) : null}
+                <td><StatusIcon status={row.status} /></td>
+                <td>
+                  <div className="history__run">
+                    <Link
+                      to={{ page: 'history', runId: row.id }}
+                      data-nav-item
+                      aria-current={row.id === runId ? 'true' : undefined}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {row.factoryName}
+                    </Link>
+                    <span className="history__task truncate">{excerpt(row.input, 80) || 'Empty task'}</span>
+                    <RunMeta row={row} />
+                  </div>
+                </td>
+                <td className="history__col-status"><StatusPill status={row.status} /></td>
+                <td className="history__col-meta">
+                  <MetaRow
+                    tone="muted"
+                    items={[
+                      <Duration key="duration" ms={(row.finishedAt ?? Date.now()) - row.startedAt} />,
+                      <span key="tokens" className="mono faint">{formatCount(row.usage.inputTokens + row.usage.outputTokens)} tok</span>,
+                      row.usage.costUsd !== undefined ? <CostLabel key="cost" usage={row.usage} focusable={false} /> : null
+                    ]}
+                  />
+                </td>
+                <td className="history__col-when faint"><RelativeTime at={row.startedAt} /></td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </DataTable>
+      {rows.length >= 200 ? <p className="faint history__limit" role="note">Showing the latest 200 runs. Search or use the filters to find older ones.</p> : null}
+    </div>
+  )
+
+  const runList = (
+    <>
+      {error && data ? (
+        <div className="callout callout--warning" role="status">
+          <Icon name="alert" size={16} />
+          <div className="callout__body">
+            Could not refresh the runs: {error}. This is the list from before.{' '}
+            <Button variant="link" onClick={reload}>Try again</Button>
+          </div>
+        </div>
+      ) : null}
+      {error && !data ? (
+        <ErrorState title="Could not load history" message={error} onRetry={reload} />
+      ) : loading && !data ? (
+        <SkeletonBlock rows={8} label="Loading runs" />
+      ) : rows.length === 0 ? (
+        <EmptyState
+          compact
+          icon="history"
+          title={filtered ? 'No runs match these filters' : 'No runs yet'}
+          description={filtered ? 'Try clearing the search or filters.' : 'Runs appear here as soon as you start a factory.'}
+        >
+          {filtered ? (
+            <Button onClick={clearFilters}>Clear filters</Button>
+          ) : (
+            <Button variant="primary" onClick={() => navigate({ page: 'factories' })}>Go to factories</Button>
+          )}
+        </EmptyState>
+      ) : (
+        runsTable
+      )}
+    </>
+  )
+
   return (
-    <div className={`page page--fill history${runId ? ' history--detail' : ''}`}>
+    <div className="page page--fill history">
       <PageHeader title="History" subtitle="Every run, with its prompts, output and audit trail." />
       <CompareRunsDialog ids={comparing} onClose={() => setComparing(undefined)} />
-      <div className="history__layout" style={split.style}>
-        <section className="history__list" aria-label="Runs">
-          <div className="toolbar">
-            <SearchInput aria-label="Search runs" placeholder="Search tasks, prompts and output" value={query} onChange={setQuery} hotkey data-search-input />
-            <Select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value as RunStatus | '')}>
-              <option value="">All statuses</option>
-              {STATUSES.map((s) => <option key={s} value={s}>{RUN_STATUS_LABEL[s]}</option>)}
-            </Select>
-            <Select aria-label="Filter by factory" value={factoryId} onChange={(e) => setFactoryId(e.target.value)}>
-              <option value="">All factories</option>
-              {factories.map((f) => <option key={f.id} value={f.id}>{f.name}{f.archivedAt ? ' (archived)' : ''}</option>)}
-            </Select>
-            {projects.length > 0 ? (
-              <Select aria-label="Filter by project" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-                <option value="">All projects</option>
-                {projects.map((p) => <option key={p.id} value={p.id}>{p.name}{p.archivedAt ? ' (archived)' : ''}</option>)}
-              </Select>
-            ) : null}
-            <Select aria-label="Archived runs" value={archived} onChange={(e) => setArchived(e.target.value as 'hide' | 'only' | 'include')}>
-              <option value="hide">Hide archived</option>
-              <option value="include">Include archived</option>
-              <option value="only">Archived only</option>
-            </Select>
-            <SavedViewsMenu
-              current={{ query, status, factoryId, projectId, archived }}
-              active={filtered}
-              factoryName={(id) => factories.find((f) => f.id === id)?.name}
-              projectName={(id) => projects.find((p) => p.id === id)?.name}
-              onApply={(v) => {
-                setQuery(v.query)
-                setStatus(v.status)
-                setFactoryId(v.factoryId)
-                setProjectId(v.projectId)
-                setArchived(v.archived)
-              }}
-            />
-            <Button
-              icon="check"
-              aria-pressed={selecting}
-              disabled={search.active}
-              title={search.active ? 'Clear the search to select runs' : 'Select runs to archive or delete'}
-              onClick={() => (selecting ? leaveSelection() : setSelecting(true))}
-            >
-              {selecting ? 'Done' : 'Select'}
-            </Button>
-          </div>
-
-          {selecting && !search.active ? (
-            <div className="history__selection" role="region" aria-label="Selected runs">
-              <span role="status" aria-live="polite">{chosen.length === 0 ? 'Choose runs' : `${chosen.length} selected`}</span>
-              <Button size="sm" variant="danger" icon="trash" disabled={chosen.length === 0 || bulk.busy === 'archive'} loading={bulk.busy === 'delete'} onClick={() => void bulk.run('delete', deleteChosen)}>Delete…</Button>
-              <span className="spacer" />
-              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set(chosen.length === ids.length ? [] : ids))} disabled={ids.length === 0}>
-                {chosen.length === ids.length && ids.length > 0 ? 'Clear selection' : `Select all shown (${ids.length})`}
-              </Button>
-              {archived === 'only' ? (
-                <Button size="sm" icon="refresh" disabled={chosen.length === 0 || bulk.busy === 'delete'} loading={bulk.busy === 'archive'} onClick={() => void bulk.run('archive', () => archiveChosen(true))}>Restore</Button>
-              ) : (
-                <Button size="sm" icon="archive" disabled={chosen.length === 0 || bulk.busy === 'delete'} loading={bulk.busy === 'archive'} onClick={() => void bulk.run('archive', () => archiveChosen(false))}>Archive</Button>
-              )}
-              <Button size="sm" icon="layers" disabled={chosen.length !== 2} title={chosen.length === 2 ? 'Compare the two selected runs' : 'Select exactly two runs to compare'} onClick={() => chosen[0] && chosen[1] && setComparing([chosen[0], chosen[1]])}>Compare</Button>
-            </div>
-          ) : null}
-
-          {search.active ? (
-            <section className="history__hits" aria-label="Search results" aria-busy={search.state.status === 'loading'}>
-              {search.state.status === 'loading' || search.state.status === 'idle' ? (
-                <SkeletonBlock rows={6} label="Searching runs" />
-              ) : search.state.status === 'error' ? (
-                <ErrorState title="Search failed" message={search.state.message} onRetry={search.retry} compact />
-              ) : hits.length === 0 ? (
-                <EmptyState compact icon="search" title={`No matches for “${search.term}”`} description="Search covers each run's task, rendered prompts and outputs. Try fewer or different words, or clear the filters.">
-                  <Button onClick={clearFilters}>Clear search</Button>
-                </EmptyState>
-              ) : (
-                <>
-                  <p className="muted history__hits-count" role="status">{hits.length} {hits.length === 1 ? 'match' : 'matches'} for “{search.term}”</p>
-                  <ul className="history__hit-list">
-                    {hits.map((hit, index) => {
-                      const row = live[hit.run.id]?.status ?? hit.run.status
-                      const selected = hit.run.id === runId && (step ?? 'input') === hit.where
-                      return (
-                        <li key={`${hit.run.id}:${hit.where}:${index}`} className={`hit${selected ? ' is-selected' : ''}`}>
-                          <Link
-                            to={{ page: 'history', runId: hit.run.id, step: hit.where }}
-                            className="hit__link"
-                            data-nav-item
-                            aria-current={selected ? 'true' : undefined}
-                          >
-                            <span className="hit__head">
-                              <StatusIcon status={row} />
-                              <span className="hit__factory truncate">{hit.run.factoryName}</span>
-                              <span className="spacer" />
-                              <span className="faint">{formatRelative(hit.run.startedAt)}</span>
-                              <Badge tone={hit.where === 'input' ? 'accent' : 'neutral'}>{hit.title}</Badge>
-                            </span>
-                            <Snippet text={hit.snippet} query={search.term} />
-                          </Link>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                </>
-              )}
-            </section>
-          ) : error ? (
-            <ErrorState title="Could not load history" message={error} onRetry={reload} />
-          ) : loading && !data ? (
-            <SkeletonBlock rows={8} label="Loading runs" />
-          ) : rows.length === 0 ? (
-            <EmptyState
-              compact
-              icon="history"
-              title={filtered ? 'No runs match these filters' : 'No runs yet'}
-              description={filtered ? 'Try clearing the search or filters.' : 'Runs appear here as soon as you start a factory.'}
-            >
-              {filtered ? (
-                <Button onClick={clearFilters}>Clear filters</Button>
-              ) : (
-                <Button variant="primary" onClick={() => navigate({ page: 'factories' })}>Go to factories</Button>
-              )}
-            </EmptyState>
-          ) : (
-            <div className="history__table-wrap">
-              <table className="history__table">
-                <caption className="sr-only">Runs, newest first</caption>
-                <thead>
-                  <tr>
-                    {selecting ? <th scope="col" className="history__col-pick"><span className="sr-only">Select</span></th> : null}
-                    <th scope="col"><span className="sr-only">Status</span></th>
-                    <th scope="col">Run</th>
-                    <th scope="col" className="history__col-status">Status</th>
-                    <th scope="col" className="history__col-meta">Duration / tokens</th>
-                    <th scope="col" className="history__col-when">When</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr
-                      key={row.id}
-                      className={`${row.id === runId ? 'is-selected' : ''}${row.archivedAt ? ' is-archived' : ''}`.trim() || undefined}
-                      onClick={(e) => (selecting ? (isActiveRun(row) ? undefined : pick(row.id, e.shiftKey)) : navigate({ page: 'history', runId: row.id }))}
-                    >
-                      {selecting ? (
-                        <td className="history__col-pick">
-                          <input
-                            type="checkbox"
-                            aria-label={`Select run of ${row.factoryName}: ${excerpt(row.input, 40) || 'Empty task'}`}
-                            checked={selected.has(row.id)}
-                            disabled={isActiveRun(row)}
-                            title={isActiveRun(row) ? 'Cancel the run before archiving or deleting it' : undefined}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              pick(row.id, e.shiftKey)
-                            }}
-                            onChange={() => undefined}
-                          />
-                        </td>
-                      ) : null}
-                      <td><StatusIcon status={row.status} /></td>
-                      <td>
-                        <div className="history__run">
-                          <Link
-                            to={{ page: 'history', runId: row.id }}
-                            data-nav-item
-                            aria-current={row.id === runId ? 'true' : undefined}
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            {row.factoryName}
-                          </Link>
-                          <span className="history__task truncate">{excerpt(row.input, 80) || 'Empty task'}</span>
-                          <RunMeta row={row} />
-                        </div>
-                      </td>
-                      <td className="history__col-status"><StatusPill status={row.status} /></td>
-                      <td className="history__col-meta mono">
-                        {formatDuration((row.finishedAt ?? Date.now()) - row.startedAt)}
-                        <span className="faint"> · {formatCount(row.usage.inputTokens + row.usage.outputTokens)} tok</span>
-                        {row.usage.costUsd !== undefined ? <span className="history__cost"> · <CostLabel usage={row.usage} focusable={false} /></span> : null}
-                      </td>
-                      <td className="history__col-when faint">{formatRelative(row.startedAt)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {rows.length >= 200 ? <p className="faint history__limit" role="note">Showing the latest 200 runs. Search or use the filters to find older ones.</p> : null}
-            </div>
-          )}
-        </section>
-
-        {split.handle}
-        <section className="history__pane" aria-label="Run details">
-          {runId ? (
+      <MasterDetail
+        name="history"
+        hasDetail={runId !== undefined}
+        listLabel="Runs"
+        detailLabel="Run details"
+        listClassName="history__list"
+        paneClassName="history__pane"
+        list={
+          <>
+            {filterBar}
+            {selectionBar}
+            {search.active ? hitList : runList}
+          </>
+        }
+        detail={
+          runId ? (
             <RunDetail
               key={runId}
               runId={runId}
@@ -443,9 +495,9 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
             />
           ) : (
             <EmptyState icon="history" title="Select a run" description="Pick a run on the left to see its steps, output and audit trail. Use j and k to move, Enter to open." />
-          )}
-        </section>
-      </div>
+          )
+        }
+      />
     </div>
   )
 }

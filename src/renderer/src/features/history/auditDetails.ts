@@ -1,7 +1,7 @@
 import type { DeviceActionName, RunEvent, StepRun, WebActionName } from '@shared/domain'
 import { explainModelSource } from '@shared/model-strategy'
 import { VERIFICATION_LABEL } from '@shared/verification'
-import { formatBytes, formatCost, formatUsage } from '../../lib/format'
+import { formatBytes, formatCost, formatUsage, pluralize } from '../../lib/format'
 import { currentLevels } from '../../lib/levels'
 
 /** What a CLI provider asked to run (ADR-0034): `$ pnpm test` for the shell, `Tool: summary` for anything else. Capped for a one-line list. */
@@ -74,7 +74,7 @@ export function describeEvent(event: RunEvent): string {
     case 'step.thought':
       return `${event.path} · reasoning · ${event.text.length} chars`
     case 'step.plan':
-      return `${event.path} · plan · ${event.entries.length} ${event.entries.length === 1 ? 'entry' : 'entries'}`
+      return `${event.path} · plan · ${pluralize(event.entries.length, 'entry', 'entries')}`
     case 'step.tool':
       return `${event.path} · ${event.call.kind} · ${event.call.title} · ${event.call.status}`
     case 'condition.judged':
@@ -94,7 +94,7 @@ export function describeEvent(event: RunEvent): string {
     case 'memory.saved':
       return `entry ${event.entryId} · ${event.path}`
     case 'skill.used':
-      return `${event.name} (${event.source}) · sha256 ${event.sha256.slice(0, 12)} · ${event.files} ${event.files === 1 ? 'file' : 'files'}${event.truncated ? ' · truncated to budget' : ''}${event.trusted ? '' : ' · approved at the gate (not yet trusted)'} · ${event.path}`
+      return `${event.name} (${event.source}) · sha256 ${event.sha256.slice(0, 12)} · ${pluralize(event.files, 'file')}${event.truncated ? ' · truncated to budget' : ''}${event.trusted ? '' : ' · approved at the gate (not yet trusted)'} · ${event.path}`
     case 'device.ready':
       return `${event.device.label}${event.device.reused ? ' · already ready' : event.device.bootedByForgeloop ? ` · booted in ${Math.round(event.device.bootMs / 1000)}s` : ''} · ${event.path}`
     case 'device.action':
@@ -106,7 +106,7 @@ export function describeEvent(event: RunEvent): string {
     case 'artifact.applied':
       return `${event.file} · ${formatBytes(event.bytes)}`
     case 'git.committed':
-      return `${event.sha} · ${event.files.length} ${event.files.length === 1 ? 'file' : 'files'} · ${event.message}`
+      return `${event.sha} · ${pluralize(event.files.length, 'file')} · ${event.message}`
     case 'git.pushed':
       return `${event.repo} · ${event.branch} · ${event.sha.slice(0, 7)} via ${event.remote}`
     case 'workspace.created':

@@ -2,9 +2,14 @@ import { useEffect, useState } from 'react'
 import type { CiWatchView, PrRef } from '@shared/domain'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
-import { Skeleton } from '@/components/Skeleton'
+import { ExternalLink, Sha } from '@/components/Bits'
+import { SkeletonBlock } from '@/components/Skeleton'
 import { Button } from '@/components/Button'
+import { Card, CardHeader } from '@/components/Card'
+import { EmptyState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
+import { ListRow } from '@/components/ListRow'
+import { MetaRow } from '@/components/MetaRow'
 import { Field, Select, Switch } from '@/components/Fields'
 import { errorMessage } from '@/lib/errors'
 import { CI_BADGE, checkBadge, fixSummary, shortSha, sortChecks } from '@/lib/ci'
@@ -90,48 +95,61 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
   const ci = CI_BADGE[status?.ci ?? fallbackCi]
   const watch = view?.watch
 
-  return (
-    <section className="card ci-panel" aria-labelledby="ci-heading">
-      <div className="ci-panel__head">
-        <h3 id="ci-heading" className="work-run__heading">Checks</h3>
-        <Badge tone={ci.tone}>{ci.label}</Badge>
-        {status ? <span className="faint mono" title="Head commit">{shortSha(status.headSha)}</span> : null}
-        {watch ? (
-          <Button size="sm" variant="ghost" loading={busy === 'stop'} onClick={() => void run('stop', async () => { await api.integrations.unwatchPr(pr); setView(undefined) })}>Stop following</Button>
-        ) : null}
-        <span className="spacer" />
-        {!loaded ? (
-          <Skeleton width="7rem" height={26} />
-        ) : watch ? (
-          <Button size="sm" icon="refresh" loading={busy === 'refresh'} onClick={() => void run('refresh', async () => setView(await api.integrations.refreshWatch(pr)))}>Refresh</Button>
-        ) : (
-          <Button size="sm" icon="eye" disabled={!watchOn} loading={busy === 'follow'} onClick={() => void run('follow', async () => setView(await api.integrations.watchPr(pr)))}>Follow checks</Button>
-        )}
-      </div>
+  const fixRun = (): void => {
+    void api.runs.get(watch?.lastFixRunId as string).then((r) => r && navigate({ page: 'factory', id: r.factoryId, tab: 'task', runId: r.id }))
+  }
 
-      {!watchOn && !watch ? (
-        <p className="faint">
-          Following checks is off. It polls GitHub while the app is open, only for pull requests you choose.{' '}
-          <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Turn it on in Settings</button>
-        </p>
+  return (
+    <Card aria-labelledby="ci-heading">
+      <CardHeader
+        id="ci-heading"
+        as="h3"
+        title="Checks"
+        actions={
+          loaded ? (
+            <>
+              {watch ? (
+                <Button size="sm" variant="ghost" loading={busy === 'stop'} onClick={() => void run('stop', async () => { await api.integrations.unwatchPr(pr); setView(undefined) })}>Stop following</Button>
+              ) : null}
+              {watch ? (
+                <Button size="sm" icon="refresh" loading={busy === 'refresh'} onClick={() => void run('refresh', async () => setView(await api.integrations.refreshWatch(pr)))}>Refresh</Button>
+              ) : (
+                <Button size="sm" icon="eye" disabled={!watchOn} loading={busy === 'follow'} onClick={() => void run('follow', async () => setView(await api.integrations.watchPr(pr)))}>Follow checks</Button>
+              )}
+            </>
+          ) : null
+        }
+      />
+      <MetaRow items={[<Badge key="ci" tone={ci.tone}>{ci.label}</Badge>, status ? <Sha key="sha" value={status.headSha} /> : null]} />
+
+      {!loaded ? <SkeletonBlock rows={3} label="Loading checks" /> : null}
+
+      {loaded && !watchOn && !watch ? (
+        <EmptyState inline title="Following checks is off. It polls GitHub while the app is open, only for pull requests you choose.">
+          <Button variant="link" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Turn it on in Settings</Button>
+        </EmptyState>
       ) : null}
 
       {error ? <div className="callout callout--error" role="alert"><Icon name="errorCircle" size={16} /><div className="callout__body">{error}</div></div> : null}
       {view?.error ? <div className="callout callout--warning" role="status"><Icon name="alert" size={16} /><div className="callout__body">The last check of GitHub failed: {view.error}. It will be tried again.</div></div> : null}
 
       {status ? (
-        <ul className="ci-checks" aria-label="Check runs">
-          {sortChecks(status.checks).map((check, i) => {
-            const badge = checkBadge(check)
-            return (
-              <li key={`${check.name}:${i}`} className="ci-check">
-                <Badge tone={badge.tone}>{badge.label}</Badge>
-                {check.detailsUrl ? <a href={check.detailsUrl} target="_blank" rel="noreferrer noopener" className="truncate">{check.name}</a> : <span className="truncate">{check.name}</span>}
-              </li>
-            )
-          })}
-          {status.checks.length === 0 ? <li className="faint">No checks on this commit.</li> : null}
-        </ul>
+        status.checks.length === 0 ? (
+          <EmptyState inline title="No checks on this commit." />
+        ) : (
+          <ul className="ci-checks" aria-label="Check runs">
+            {sortChecks(status.checks).map((check, i) => {
+              const badge = checkBadge(check)
+              return (
+                <ListRow
+                  key={`${check.name}:${i}`}
+                  leading={<Badge tone={badge.tone}>{badge.label}</Badge>}
+                  title={check.detailsUrl ? <ExternalLink href={check.detailsUrl}>{check.name}</ExternalLink> : check.name}
+                />
+              )
+            })}
+          </ul>
+        )
       ) : null}
 
       {watch && status ? (
@@ -169,7 +187,7 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
                 await load()
               })}>Fix now</Button>
             ) : null}
-            {watch.lastFixRunId ? <span className="faint">Last fix run: <button type="button" className="link-button" onClick={() => void api.runs.get(watch.lastFixRunId as string).then((r) => r && navigate({ page: 'factory', id: r.factoryId, tab: 'task', runId: r.id }))}>open</button></span> : null}
+            {watch.lastFixRunId ? <span className="faint">Last fix run: <Button variant="link" onClick={fixRun}>open</Button></span> : null}
           </div>
 
           {view?.descriptionStale ? (
@@ -177,19 +195,18 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
               <Icon name="alert" size={16} />
               <div className="callout__body">
                 The AI-written part of the description was written for an earlier commit ({shortSha(status.descriptionSha ?? watch.describedAtSha)}); the branch is now at {shortSha(status.headSha)}.{' '}
-                <button type="button" className="link-button" disabled={busy === 'describe'} onClick={() => void run('describe', () => startDescriptionRun(pr))}>Draft a new one</button>. You preview it before anything changes, and only that section is edited.
+                <Button variant="link" disabled={busy === 'describe'} onClick={() => void run('describe', () => startDescriptionRun(pr))}>Draft a new one</Button>. You preview it before anything changes, and only that section is edited.
               </div>
             </div>
           ) : !status.hasAiSection ? (
-            <p className="faint">
-              The description has no AI section.{' '}
-              <button type="button" className="link-button" disabled={busy === 'describe'} onClick={() => void run('describe', () => startDescriptionRun(pr))}>Draft one</button>; you preview it first, and what people wrote is never changed.
-            </p>
+            <EmptyState inline title="The description has no AI section.">
+              <Button variant="link" disabled={busy === 'describe'} onClick={() => void run('describe', () => startDescriptionRun(pr))}>Draft one</Button>; you preview it first, and what people wrote is never changed.
+            </EmptyState>
           ) : (
-            <p className="faint">The AI section of the description is up to date.</p>
+            <EmptyState inline title="The AI section of the description is up to date." />
           )}
         </>
       ) : null}
-    </section>
+    </Card>
   )
 }

@@ -5,18 +5,23 @@ import { parseWorkItemUrl, workItemKey } from '@shared/work'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button, IconButton } from '@/components/Button'
+import { ListRow } from '@/components/ListRow'
+import { MetaRow } from '@/components/MetaRow'
+import { RelativeTime } from '@/components/RelativeTime'
+import { SectionHeading } from '@/components/SectionHeading'
+import { ResultCount, Toolbar } from '@/components/Toolbar'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Segmented } from '@/components/Fields'
 import { Icon, type IconName } from '@/components/Icon'
 import { Kbd } from '@/components/Kbd'
 import { SkeletonBlock } from '@/components/Skeleton'
-import { useSplitter } from '@/components/Splitter'
-import { formatRelative } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
 import { filterWorkItems, groupWorkItems, workStateTone } from '@/lib/work'
 import { INTEGRATION_LABEL, isIntegrationUsable, useIntegrations } from '@/state/integrations'
+import { MasterDetail } from './MasterDetail'
 import { WorkDetail } from './WorkDetail'
+import { WorkLabels } from './WorkLabels'
 
 type SourceFilter = 'all' | WorkSource
 
@@ -25,27 +30,30 @@ function itemIcon(ref: WorkItemRef): IconName {
 }
 
 function ItemRow({ item, selected, onSelect }: { item: WorkItem; selected: boolean; onSelect(): void }) {
+  const where = item.ref.source === 'github' ? `#${item.ref.number}` : item.ref.source === 'linear' ? item.ref.id : 'Notion'
   return (
-    <li>
-      <button type="button" className={`work-item${selected ? ' is-selected' : ''}`} data-nav-item aria-current={selected ? 'true' : undefined} onClick={onSelect}>
-        <span className="work-item__icon"><Icon name={itemIcon(item.ref)} size={16} /></span>
-        <span className="work-item__main">
-          <span className="work-item__title truncate">{item.title}</span>
-          <span className="work-item__meta">
-            <span className="work-item__where truncate">{item.container ? `${item.container} · ` : ''}{item.ref.source === 'github' ? `#${item.ref.number}` : item.ref.source === 'linear' ? item.ref.id : 'Notion'}</span>
-            <Badge tone={workStateTone(item)}>{item.draft ? 'draft' : item.state}</Badge>
-            {item.labels.slice(0, 2).map((label) => <Badge key={label}>{label}</Badge>)}
-            <span className="faint work-item__when">{formatRelative(item.updatedAt)}</span>
-          </span>
-        </span>
-      </button>
-    </li>
+    <ListRow
+      leading={itemIcon(item.ref)}
+      title={item.title}
+      selected={selected}
+      onSelect={onSelect}
+      meta={
+        <MetaRow
+          items={[
+            item.container ? <span key="container" className="truncate">{item.container}</span> : null,
+            <span key="where">{where}</span>,
+            <Badge key="state" tone={workStateTone(item)}>{item.draft ? 'draft' : item.state}</Badge>,
+            item.labels.length > 0 ? <WorkLabels key="labels" labels={item.labels} max={2} /> : null,
+            <RelativeTime key="when" at={item.updatedAt} />
+          ]}
+        />
+      }
+    />
   )
 }
 
 /** Everything you could start a factory from: assigned issues, review requests, your pull requests, the Notion board. */
 export function InboxTab() {
-  const split = useSplitter('inbox', { initial: 440, min: 352, max: 760 })
   const statuses = useIntegrations((s) => s.statuses)
   const statusState = useIntegrations((s) => s.state)
   const statusError = useIntegrations((s) => s.error)
@@ -108,108 +116,130 @@ export function InboxTab() {
   }
 
   const selectedKey = selected ? workItemKey(selected) : undefined
+  const settled = !listing.loading || listing.data !== undefined
 
-  return (
-    <div className={`work__layout${selected ? ' work__layout--detail' : ''}`} style={split.style}>
-      <section className="work__list" aria-label="Work items" aria-busy={listing.loading}>
-        {statusState === 'error' ? (
-          <ErrorState compact title="Could not refresh your integrations" message={statusError ?? 'Unknown error'} onRetry={() => void loadStatuses()} />
-        ) : null}
-        <div className="toolbar">
-          <SearchInput
-            aria-label="Filter work items, or paste a GitHub, Linear or Notion link to open it"
-            aria-invalid={looksLikeLink && !linkRef ? true : undefined}
-            aria-describedby={looksLikeLink ? 'work-link-hint' : undefined}
-            placeholder="Filter, or paste a link"
-            value={text}
-            onChange={setText}
-            hotkey
-            data-search-input
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && linkRef) {
-                e.preventDefault()
-                openLink()
-              }
-            }}
+  const list = (
+    <>
+      {statusState === 'error' ? (
+        <ErrorState compact title="Could not refresh your integrations" message={statusError ?? 'Unknown error'} onRetry={() => void loadStatuses()} />
+      ) : null}
+      <Toolbar className="work__toolbar">
+        <SearchInput
+          aria-label="Filter work items, or paste a GitHub, Linear or Notion link to open it"
+          aria-invalid={looksLikeLink && !linkRef ? true : undefined}
+          aria-describedby={looksLikeLink ? 'work-link-hint' : undefined}
+          placeholder="Filter, or paste a link"
+          value={text}
+          onChange={setText}
+          hotkey
+          data-search-input
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && linkRef) {
+              e.preventDefault()
+              openLink()
+            }
+          }}
+        />
+        {usable.length > 1 ? (
+          <Segmented<SourceFilter>
+            size="sm"
+            label="Source"
+            value={source}
+            options={[{ value: 'all', label: 'All' }, ...usable.map((k) => ({ value: k, label: INTEGRATION_LABEL[k] }))]}
+            onChange={setSource}
           />
-          {usable.length > 1 ? (
-            <Segmented<SourceFilter>
-              size="sm"
-              label="Source"
-              value={source}
-              options={[{ value: 'all', label: 'All' }, ...usable.map((k) => ({ value: k, label: INTEGRATION_LABEL[k] }))]}
-              onChange={setSource}
-            />
-          ) : null}
-          <IconButton size="sm" icon="refresh" label="Refresh" disabled={listing.loading} onClick={listing.reload} />
-        </div>
-
-        {looksLikeLink ? (
-          linkRef ? (
-            <button type="button" id="work-link-hint" className="work__link-hint" onClick={openLink}>
-              <Icon name="arrowRightSmall" size={14} />
-              <span className="truncate">Open {linkRef.source === 'notion' ? 'Notion page' : linkRef.source === 'linear' ? `Linear issue ${linkRef.id}` : linkRef.kind === 'pr' ? `pull request #${linkRef.number}` : `issue #${linkRef.number}`}</span>
-              <Kbd shortcut="enter" />
-            </button>
-          ) : (
-            <p id="work-link-hint" className="field__error" role="alert">That is not a GitHub issue, pull request, Linear issue or Notion page link.</p>
-          )
         ) : null}
+        <IconButton size="sm" icon="refresh" label="Refresh" disabled={listing.loading} onClick={listing.reload} />
+      </Toolbar>
+      {settled && items.length > 0 ? (
+        <div className="work__summary"><ResultCount count={visible.length} total={items.length} noun="item" /></div>
+      ) : null}
 
-        {listing.data?.errors.map((e) => (
-          <div key={e.source} className="callout callout--error" role="alert">
-            <Icon name="errorCircle" size={16} />
-            <div className="callout__body">
-              <div className="callout__title">Could not load {INTEGRATION_LABEL[e.source]}</div>
-              {e.message}
-              <div className="work__callout-actions">
-                <button type="button" className="link-button" onClick={listing.reload}>Try again</button>
-                <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Open integrations</button>
-              </div>
+      {looksLikeLink ? (
+        linkRef ? (
+          <button type="button" id="work-link-hint" className="work__link-hint" onClick={openLink}>
+            <Icon name="arrowRightSmall" size={14} />
+            <span className="truncate">Open {linkRef.source === 'notion' ? 'Notion page' : linkRef.source === 'linear' ? `Linear issue ${linkRef.id}` : linkRef.kind === 'pr' ? `pull request #${linkRef.number}` : `issue #${linkRef.number}`}</span>
+            <Kbd shortcut="enter" />
+          </button>
+        ) : (
+          <p id="work-link-hint" className="field__error" role="alert">That is not a GitHub issue, pull request, Linear issue or Notion page link.</p>
+        )
+      ) : null}
+
+      {listing.data?.errors.map((e) => (
+        <div key={e.source} className="callout callout--error" role="alert">
+          <Icon name="errorCircle" size={16} />
+          <div className="callout__body">
+            <div className="callout__title">Could not load {INTEGRATION_LABEL[e.source]}</div>
+            {e.message}
+            <div className="work__callout-actions">
+              <Button variant="link" onClick={listing.reload}>Try again</Button>
+              <Button variant="link" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Open integrations</Button>
             </div>
           </div>
-        ))}
-
-        <div className={`work__scroll${listing.loading && listing.data ? ' is-refreshing' : ''}`}>
-          {listing.error ? (
-            <ErrorState title="Could not load your work" message={listing.error} onRetry={listing.reload} compact />
-          ) : listing.loading && !listing.data ? (
-            <SkeletonBlock rows={8} label="Loading your work" />
-          ) : groups.length === 0 ? (
-            <EmptyState
-              compact
-              icon="inbox"
-              title={filtered ? 'Nothing matches' : 'Nothing assigned to you'}
-              description={filtered ? 'Try another word, or show every source.' : 'Issues assigned to you, review requests, your pull requests and your Notion board show up here. You can still paste a link in the filter.'}
-            >
-              {filtered ? <Button onClick={() => { setText(''); setSource('all') }}>Clear filters</Button> : null}
-            </EmptyState>
-          ) : (
-            groups.map((group) => (
-              <section key={group.reason} className="work__group" aria-labelledby={`work-group-${group.reason}`}>
-                <h2 id={`work-group-${group.reason}`} className="work__group-title">
-                  {group.label} <span className="work__count">{group.items.length}</span>
-                </h2>
-                <ul className="work__items">
-                  {group.items.map((item) => (
-                    <ItemRow key={workItemKey(item.ref)} item={item} selected={workItemKey(item.ref) === selectedKey} onSelect={() => setSelected(item.ref)} />
-                  ))}
-                </ul>
-              </section>
-            ))
-          )}
         </div>
-      </section>
+      ))}
 
-      {split.handle}
-      <section className="work__pane" aria-label="Item details">
-        {selected ? (
+      {listing.error && listing.data ? (
+        <div className="callout callout--warning" role="status">
+          <Icon name="alert" size={16} />
+          <div className="callout__body">
+            Could not refresh your work: {listing.error}. This is the list from before.
+            <div className="work__callout-actions">
+              <Button variant="link" onClick={listing.reload}>Try again</Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <div className={`work__scroll${listing.loading && listing.data ? ' is-refreshing' : ''}`}>
+        {listing.error && !listing.data ? (
+          <ErrorState title="Could not load your work" message={listing.error} onRetry={listing.reload} compact />
+        ) : listing.loading && !listing.data ? (
+          <SkeletonBlock rows={8} label="Loading your work" />
+        ) : groups.length === 0 ? (
+          <EmptyState
+            compact
+            icon="inbox"
+            title={filtered ? 'Nothing matches' : 'Nothing assigned to you'}
+            description={filtered ? 'Try another word, or show every source.' : 'Issues assigned to you, review requests, your pull requests and your Notion board show up here. You can still paste a link in the filter.'}
+          >
+            {filtered ? <Button onClick={() => { setText(''); setSource('all') }}>Clear filters</Button> : null}
+          </EmptyState>
+        ) : (
+          groups.map((group) => (
+            <section key={group.reason} className="work__group" aria-labelledby={`work-group-${group.reason}`}>
+              <SectionHeading as="h2" id={`work-group-${group.reason}`} size="overline" count={group.items.length}>{group.label}</SectionHeading>
+              <ul className="work__items">
+                {group.items.map((item) => (
+                  <ItemRow key={workItemKey(item.ref)} item={item} selected={workItemKey(item.ref) === selectedKey} onSelect={() => setSelected(item.ref)} />
+                ))}
+              </ul>
+            </section>
+          ))
+        )}
+      </div>
+    </>
+  )
+
+  return (
+    <MasterDetail
+      name="inbox"
+      hasDetail={selected !== null}
+      busy={listing.loading}
+      listLabel="Work items"
+      detailLabel="Item details"
+      listClassName="work__list"
+      paneClassName="work__pane"
+      list={list}
+      detail={
+        selected ? (
           <WorkDetail key={workItemKey(selected)} itemRef={selected} onBack={() => setSelected(null)} />
         ) : (
           <EmptyState icon="inbox" title="Select an item" description="Pick an issue, pull request or page to read it and start a factory on it. Use j and k to move, Enter to open." />
-        )}
-      </section>
-    </div>
+        )
+      }
+    />
   )
 }
-

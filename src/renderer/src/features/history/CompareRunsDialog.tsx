@@ -1,48 +1,67 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import type { Run, StepRun } from '@shared/domain'
 import { formatUsd } from '@shared/domain-helpers'
 import { api } from '@/api'
 import { statusLabel } from '@/components/Badge'
+import { EmptyValue } from '@/components/Bits'
 import { Button } from '@/components/Button'
+import { DataTable } from '@/components/DataTable'
 import { ErrorState } from '@/components/EmptyState'
+import { ListRow } from '@/components/ListRow'
+import { MetaRow } from '@/components/MetaRow'
 import { Modal } from '@/components/Modal'
+import { Duration, RelativeTime } from '@/components/RelativeTime'
+import { SectionHeading } from '@/components/SectionHeading'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { figuresOf, pairSteps, relativeDelta, type StepPair } from '@/lib/compareRuns'
 import { collapseDiff, diffLines, diffStats } from '@/lib/diff'
-import { formatCount, formatDuration, formatRelative } from '@/lib/format'
+import { formatCount } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { STEP_STATUS_LABEL } from '@/lib/runs'
 import { DiffView } from '../runs/DiffView'
 
-const modelOf = (s: StepRun | undefined): string => (s?.model ? `${s.providerName ?? s.providerId ?? ''} ${s.model}`.trim() : '–')
+const modelOf = (s: StepRun | undefined): string | undefined => (s?.model ? `${s.providerName ?? s.providerId ?? ''} ${s.model}`.trim() : undefined)
+const durationOf = (s: StepRun | undefined): number | undefined => (s?.startedAt !== undefined && s.finishedAt !== undefined ? s.finishedAt - s.startedAt : undefined)
 
 function StepCompare({ pair }: { pair: StepPair }) {
   const [open, setOpen] = useState(false)
   const l = pair.left
   const r = pair.right
-  const dur = (s: StepRun | undefined): number | undefined => (s?.startedAt !== undefined && s.finishedAt !== undefined ? s.finishedAt - s.startedAt : undefined)
   const diff = useMemo(() => {
     if (!open || !l || !r) return undefined
     const ops = diffLines(l.output, r.output)
     return { rows: collapseDiff(ops), stats: diffStats(ops) }
   }, [open, l, r])
   const changed = l && r && l.output !== r.output
+  const ml = modelOf(l)
+  const mr = modelOf(r)
+  const absent = 'Not in this run'
   return (
     <li className="compare__step">
-      <div className="compare__row">
-        <span className="compare__title truncate">{pair.title}</span>
-        <span>{l ? STEP_STATUS_LABEL[l.status] : 'Not in this run'}</span>
-        <span>{r ? STEP_STATUS_LABEL[r.status] : 'Not in this run'}</span>
-        <span className="faint">{dur(l) !== undefined ? formatDuration(dur(l) as number) : '–'} → {dur(r) !== undefined ? formatDuration(dur(r) as number) : '–'}</span>
-        <span className="faint truncate" title={`${modelOf(l)} → ${modelOf(r)}`}>{modelOf(l) === modelOf(r) ? modelOf(l) : `${modelOf(l)} → ${modelOf(r)}`}</span>
-        {l && r ? (
-          <Button size="sm" variant="ghost" aria-expanded={open} disabled={!changed && !open} onClick={() => setOpen((v) => !v)}>
-            {changed ? (open ? 'Hide diff' : 'Show diff') : 'Same output'}
-          </Button>
-        ) : (
-          <span />
-        )}
-      </div>
+      <ListRow
+        as="div"
+        title={pair.title}
+        meta={
+          <MetaRow
+            tone="muted"
+            items={[
+              <span key="status">{l ? STEP_STATUS_LABEL[l.status] : absent} → {r ? STEP_STATUS_LABEL[r.status] : absent}</span>,
+              <span key="time"><Duration ms={durationOf(l)} /> → <Duration ms={durationOf(r)} /></span>,
+              <span key="model" className="truncate">
+                {ml ?? <EmptyValue />}
+                {ml === mr ? null : <> → {mr ?? <EmptyValue />}</>}
+              </span>
+            ]}
+          />
+        }
+        trailing={
+          l && r ? (
+            <Button size="sm" variant="ghost" aria-expanded={open} disabled={!changed && !open} onClick={() => setOpen((v) => !v)}>
+              {changed ? (open ? 'Hide diff' : 'Show diff') : 'Same output'}
+            </Button>
+          ) : null
+        }
+      />
       {diff ? <DiffView rows={diff.rows} stats={diff.stats} label={`Output of ${pair.title}, first run to second run`} /> : null}
     </li>
   )
@@ -51,16 +70,16 @@ function StepCompare({ pair }: { pair: StepPair }) {
 function Summary({ a, b }: { a: Run; b: Run }) {
   const fa = figuresOf(a)
   const fb = figuresOf(b)
-  const row = (label: string, left: string, right: string, delta: string) => (
+  const row = (label: string, left: ReactNode, right: ReactNode, delta: string) => (
     <tr key={label}>
       <th scope="row">{label}</th>
       <td>{left}</td>
       <td>{right}</td>
-      <td className="faint">{delta}</td>
+      <td className="faint">{delta || null}</td>
     </tr>
   )
   return (
-    <table className="compare__summary">
+    <DataTable className="compare__summary" aria-label="The two runs in figures">
       <thead>
         <tr>
           <th scope="col"><span className="sr-only">Figure</span></th>
@@ -70,13 +89,13 @@ function Summary({ a, b }: { a: Run; b: Run }) {
         </tr>
       </thead>
       <tbody>
-        {row('Started', formatRelative(a.startedAt), formatRelative(b.startedAt), '')}
+        {row('Started', <RelativeTime at={a.startedAt} />, <RelativeTime at={b.startedAt} />, '')}
         {row('Status', statusLabel(a.status), statusLabel(b.status), '')}
-        {row('Time', fa.durationMs !== undefined ? formatDuration(fa.durationMs) : '–', fb.durationMs !== undefined ? formatDuration(fb.durationMs) : '–', relativeDelta(fa.durationMs, fb.durationMs))}
+        {row('Time', <Duration ms={fa.durationMs} />, <Duration ms={fb.durationMs} />, relativeDelta(fa.durationMs, fb.durationMs))}
         {row('Tokens', formatCount(fa.tokens), formatCount(fb.tokens), relativeDelta(fa.tokens, fb.tokens))}
-        {row('Cost', fa.costUsd !== undefined ? formatUsd(fa.costUsd) : '–', fb.costUsd !== undefined ? formatUsd(fb.costUsd) : '–', relativeDelta(fa.costUsd, fb.costUsd))}
+        {row('Cost', fa.costUsd !== undefined ? formatUsd(fa.costUsd) : <EmptyValue />, fb.costUsd !== undefined ? formatUsd(fb.costUsd) : <EmptyValue />, relativeDelta(fa.costUsd, fb.costUsd))}
       </tbody>
-    </table>
+    </DataTable>
   )
 }
 
@@ -93,7 +112,7 @@ export function CompareRunsDialog({ ids, onClose }: { ids: readonly [string, str
       {a && b ? (
         <div className="compare">
           <Summary a={a} b={b} />
-          <h3 className="compare__heading">Steps</h3>
+          <SectionHeading as="h3" size="sub">Steps</SectionHeading>
           <ul className="compare__steps">{pairs.map((p) => <StepCompare key={p.key} pair={p} />)}</ul>
         </div>
       ) : null}

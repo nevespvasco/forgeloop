@@ -3,20 +3,29 @@ import type { WorkItemDetail, WorkItemRef } from '@shared/domain'
 import { workItemKey, workItemLabel } from '@shared/work'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
+import { ExternalLink } from '@/components/Bits'
 import { Button } from '@/components/Button'
-import { CopyButton } from '@/components/CopyButton'
+import { Card, CardHeader } from '@/components/Card'
+import { CodeBlock } from '@/components/CodeBlock'
+import { CountBadge } from '@/components/CountBadge'
+import { Disclosure } from '@/components/Disclosure'
 import { ErrorState } from '@/components/EmptyState'
 import { Field, Select } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
+import { KeyValue } from '@/components/KeyValue'
 import { Markdown } from '@/components/Markdown'
+import { MetaRow } from '@/components/MetaRow'
+import { RelativeTime } from '@/components/RelativeTime'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
-import { formatBytes, formatCount, formatRelative } from '@/lib/format'
+import { formatBytes, formatCount, pluralize } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
 import { CI_BADGE, prRefOf } from '@/lib/ci'
 import { stepsReadVariable } from '@/lib/steps'
 import { CiPanel } from './CiPanel'
+import { BackLink } from './MasterDetail'
+import { WorkLabels } from './WorkLabels'
 import { defaultFactoryId, defaultTask, runRequestId, tokenEstimateLabel, workStateTone } from '@/lib/work'
 import { useCatalog } from '@/state/catalog'
 import { assertProvidersAvailable } from '@/lib/runGuard'
@@ -52,17 +61,17 @@ function RunOnItem({ detail }: { detail: WorkItemDetail }) {
 
   if (factories.length === 0) {
     return (
-      <section className="card work-run" aria-labelledby="work-run-heading">
-        <h3 id="work-run-heading" className="work-run__heading">Run a factory on this</h3>
+      <Card aria-labelledby="work-run-heading">
+        <CardHeader id="work-run-heading" as="h3" title="Run a factory on this" />
         <p className="muted">You have no factories yet. The “Review a pull request” and “Work on an issue” templates are made for this.</p>
         <Button variant="primary" icon="grid" onClick={() => navigate({ page: 'templates' })}>Browse templates</Button>
-      </section>
+      </Card>
     )
   }
 
   return (
-    <section className="card work-run" aria-labelledby="work-run-heading">
-      <h3 id="work-run-heading" className="work-run__heading">Run a factory on this</h3>
+    <Card aria-labelledby="work-run-heading">
+      <CardHeader id="work-run-heading" as="h3" title="Run a factory on this" />
       <div className="work-run__fields">
         <Field label="Factory">
           {(id) => (
@@ -98,7 +107,7 @@ function RunOnItem({ detail }: { detail: WorkItemDetail }) {
       <div className="work-run__actions">
         <Button variant="primary" icon="play" loading={busy} disabled={!factoryId || task.trim() === ''} onClick={() => void start()}>Run</Button>
       </div>
-    </section>
+    </Card>
   )
 }
 
@@ -107,12 +116,26 @@ function Facts({ detail }: { detail: WorkItemDetail }) {
   if (!pr) return null
   const ci = CI_BADGE[pr.ci]
   return (
-    <dl className="work-facts" aria-label="Pull request">
-      <div><dt>Branches</dt><dd className="mono">{pr.base} ← {pr.head}</dd></div>
-      <div><dt>Changes</dt><dd className="mono">{pr.changedFiles} {pr.changedFiles === 1 ? 'file' : 'files'} · <span className="work-facts__add">+{formatCount(pr.additions)}</span> <span className="work-facts__del">−{formatCount(pr.deletions)}</span></dd></div>
-      <div><dt>Checks</dt><dd><Badge tone={ci.tone}>{ci.label}</Badge></dd></div>
-      <div><dt>Diff</dt><dd className="mono">{formatBytes(new TextEncoder().encode(pr.diff).length)}{pr.diffTruncated ? ' (cut to fit)' : ''}</dd></div>
-    </dl>
+    <Card as="div">
+      <KeyValue
+        layout="inline"
+        aria-label="Pull request"
+        items={[
+          { label: 'Branches', mono: true, value: `${pr.base} ← ${pr.head}` },
+          {
+            label: 'Changes',
+            mono: true,
+            value: (
+              <>
+                {pluralize(pr.changedFiles, 'file')} · <span className="work-facts__add">+{formatCount(pr.additions)}</span> <span className="work-facts__del">−{formatCount(pr.deletions)}</span>
+              </>
+            )
+          },
+          { label: 'Checks', value: <Badge tone={ci.tone}>{ci.label}</Badge> },
+          { label: 'Diff', mono: true, value: `${formatBytes(new TextEncoder().encode(pr.diff).length)}${pr.diffTruncated ? ' (cut to fit)' : ''}` }
+        ]}
+      />
+    </Card>
   )
 }
 
@@ -127,9 +150,7 @@ export function WorkDetail({ itemRef, onBack }: Props) {
 
   return (
     <div className="work-detail">
-      <div className="work-detail__bar">
-        <button type="button" className="link-button work-detail__back" onClick={onBack}><Icon name="chevronLeft" size={16} /> All items</button>
-      </div>
+      <BackLink onClick={onBack}>All items</BackLink>
       {error ? (
         <ErrorState title={`Could not open ${workItemLabel(itemRef)}`} message={error} onRetry={reload} />
       ) : loading || !detail ? (
@@ -137,16 +158,23 @@ export function WorkDetail({ itemRef, onBack }: Props) {
       ) : (
         <article className="work-detail__body" aria-labelledby="work-detail-title">
           <header className="work-detail__header">
-            <div className="work-detail__eyebrow">
-              <span className="mono">{workItemLabel(detail.item.ref)}</span>
-              <Badge tone={workStateTone(detail.item)}>{detail.item.draft ? 'draft' : detail.item.state}</Badge>
-              {detail.item.labels.map((l) => <Badge key={l}>{l}</Badge>)}
-            </div>
+            <MetaRow
+              tone="muted"
+              items={[
+                <span key="ref" className="mono">{workItemLabel(detail.item.ref)}</span>,
+                <Badge key="state" tone={workStateTone(detail.item)}>{detail.item.draft ? 'draft' : detail.item.state}</Badge>,
+                detail.item.labels.length > 0 ? <WorkLabels key="labels" labels={detail.item.labels} /> : null
+              ]}
+            />
             <h2 id="work-detail-title" className="work-detail__title">{detail.item.title}</h2>
-            <p className="work-detail__sub faint">
-              {detail.item.author ? `${detail.item.author} · ` : ''}updated {formatRelative(detail.item.updatedAt)} ·{' '}
-              <a href={detail.item.url} target="_blank" rel="noreferrer noopener">Open in browser <Icon name="external" size={12} /></a>
-            </p>
+            <MetaRow
+              tone="muted"
+              items={[
+                detail.item.author,
+                <span key="updated">updated <RelativeTime at={detail.item.updatedAt} /></span>,
+                <ExternalLink key="open" href={detail.item.url}>Open in browser</ExternalLink>
+              ]}
+            />
           </header>
 
           <RunOnItem detail={detail} />
@@ -156,42 +184,45 @@ export function WorkDetail({ itemRef, onBack }: Props) {
             return prRef && detail.pr ? <CiPanel pr={prRef} fallbackCi={detail.pr.ci} /> : null
           })()}
 
-          <details className="work-section" open>
-            <summary>Description</summary>
-            {detail.body.trim() ? <Markdown source={detail.body} /> : <p className="faint">No description.</p>}
-          </details>
+          <Card as="div">
+            <Disclosure variant="row" defaultOpen label="Description">
+              <div className="work-section__body">
+                {detail.body.trim() ? <Markdown source={detail.body} /> : <p className="faint">No description.</p>}
+              </div>
+            </Disclosure>
+          </Card>
 
           {detail.comments.length > 0 ? (
-            <details className="work-section">
-              <summary>Comments <span className="work__count">{detail.comments.length}</span></summary>
-              <ul className="work-comments">
-                {detail.comments.map((c, i) => (
-                  <li key={`${c.author}:${c.createdAt}:${i}`} className="work-comment">
-                    <div className="work-comment__head"><strong>{c.author}</strong> <span className="faint">{formatRelative(c.createdAt)}</span></div>
-                    <Markdown source={c.body} />
-                  </li>
-                ))}
-              </ul>
-            </details>
+            <Card as="div">
+              <Disclosure variant="row" label="Comments" aside={<CountBadge count={detail.comments.length} tone="neutral" label={pluralize(detail.comments.length, 'comment')} />}>
+                <ul className="work-comments work-section__body">
+                  {detail.comments.map((c, i) => (
+                    <li key={`${c.author}:${c.createdAt}:${i}`} className="work-comment">
+                      <div className="work-comment__head"><strong>{c.author}</strong> <span className="faint"><RelativeTime at={c.createdAt} /></span></div>
+                      <Markdown source={c.body} />
+                    </li>
+                  ))}
+                </ul>
+              </Disclosure>
+            </Card>
           ) : null}
 
-          <details className="work-section">
-            <summary>What the model receives as {'{{item}}'} <span className="faint">{tokenEstimateLabel(detail.text.length)}</span></summary>
-            {detail.truncated ? (
-              <div className="callout callout--warning" role="note">
-                <Icon name="alert" size={16} />
-                <div className="callout__body">This item is long, so the text was cut to fit. The rest is not sent to the model.</div>
+          <Card as="div">
+            <Disclosure variant="row" label={<>What the model receives as {'{{item}}'}</>} aside={<span className="faint">{tokenEstimateLabel(detail.text.length)}</span>}>
+              <div className="work-text work-section__body">
+                {detail.truncated ? (
+                  <div className="callout callout--warning" role="note">
+                    <Icon name="alert" size={16} />
+                    <div className="callout__body">This item is long, so the text was cut to fit. The rest is not sent to the model.</div>
+                  </div>
+                ) : null}
+                <p className="faint work-text__note">Comments and descriptions are written by other people. A factory treats them as data, but read them before approving anything it proposes.</p>
+                <CodeBlock label="Text sent to the model" copy maxHeight="lg">{detail.text}</CodeBlock>
               </div>
-            ) : null}
-            <div className="work-text__bar">
-              <span className="faint">Comments and descriptions are written by other people. A factory treats them as data, but read them before approving anything it proposes.</span>
-              <CopyButton text={detail.text} label="Copy text" />
-            </div>
-            <pre className="work-text" tabIndex={0} aria-label="Text sent to the model">{detail.text}</pre>
-          </details>
+            </Disclosure>
+          </Card>
         </article>
       )}
     </div>
   )
 }
-

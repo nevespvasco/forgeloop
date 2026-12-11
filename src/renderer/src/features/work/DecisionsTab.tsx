@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
-import { Collapse } from '@/components/Collapse'
+import { Card } from '@/components/Card'
+import { Disclosure } from '@/components/Disclosure'
 import { EmptyState } from '@/components/EmptyState'
-import { Icon } from '@/components/Icon'
 import { Kbd } from '@/components/Kbd'
+import { RelativeTime } from '@/components/RelativeTime'
+import { StatusDot } from '@/components/StatusLabel'
 import { isTypingTarget } from '@/lib/hotkeys'
-import { formatRelative } from '@/lib/format'
 import { moveSelection, pendingDecisions, selectionAfterRemoval, type Decision } from '@/lib/decisions'
 import { useFlipList } from '@/lib/flip'
-import { useNow } from '@/lib/clock'
 import { useLeaving } from '@/lib/presence'
 import { openRun, useRuns } from '@/state/runs'
 import { gateLabel, GatePanel } from '../runs/GatePanel'
@@ -26,7 +26,6 @@ export function DecisionsTab() {
   const [expanded, setExpanded] = useState<string | undefined>(undefined)
   const previousKeys = useRef<string[]>([])
   const listRef = useRef<HTMLUListElement>(null)
-  const now = useNow()
 
   // When the selected one is answered, the next one takes its place, so a run of answers never loses the cursor.
   useEffect(() => {
@@ -90,7 +89,6 @@ export function DecisionsTab() {
             leaving={leaving}
             selected={selected === d.key}
             open={expanded === d.key}
-            now={now}
             onSelect={() => setSelected(d.key)}
             onToggle={() => {
               setSelected(d.key)
@@ -103,30 +101,47 @@ export function DecisionsTab() {
   )
 }
 
-function DecisionRow({ decision: d, leaving, selected, open, now, onSelect, onToggle }: { decision: Decision; leaving: boolean; selected: boolean; open: boolean; now: number; onSelect(): void; onToggle(): void }) {
-  const panelId = `decision-${d.key.replace(/[^a-zA-Z0-9_-]/g, '_')}`
+function DecisionRow({ decision: d, leaving, selected, open, onSelect, onToggle }: { decision: Decision; leaving: boolean; selected: boolean; open: boolean; onSelect(): void; onToggle(): void }) {
   return (
-    <li className={`decision${selected ? ' is-selected' : ''}`} data-flip-key={d.key} data-decision={d.key} data-closing={leaving || undefined} onMouseEnter={onSelect}>
-      <div className="decision__head">
-        <button type="button" className="decision__toggle" aria-expanded={open} aria-controls={panelId} onClick={onToggle}>
-          <span className="decision__dot" aria-hidden="true" />
-          <span className="decision__what">
-            <span className="decision__factory truncate">{d.factoryName}</span>
-            <span className="decision__step truncate">{d.step.title}</span>
-          </span>
-          <Badge>{gateLabel(d.step, d.gate)}</Badge>
-          <span className="decision__since faint">{formatRelative(d.since, now)}</span>
-          <span className={`chev${open ? ' chev--open' : ''}`}><Icon name="chevronDown" size={14} /></span>
-        </button>
+    <Card
+      as="li"
+      flush
+      className="decision"
+      data-selected={selected || undefined}
+      data-flip-key={d.key}
+      data-decision={d.key}
+      data-closing={leaving || undefined}
+      onMouseEnter={onSelect}
+    >
+      <Disclosure
+        variant="row"
+        open={open}
+        onToggle={onToggle}
+        label={
+          <>
+            <StatusDot tone="accent" />
+            <span className="decision__what">
+              <span className="decision__factory truncate">{d.factoryName}</span>
+              <span className="decision__step truncate">{d.step.title}</span>
+            </span>
+          </>
+        }
+        aside={
+          <>
+            <Badge>{gateLabel(d.step, d.gate)}</Badge>
+            <RelativeTime at={d.since} live className="decision__since faint" />
+          </>
+        }
+      >
+        <div className="decision__body">
+          <GatePanel runId={d.runId} step={d.step} gate={d.gate} projectPath={d.projectPath} />
+        </div>
+      </Disclosure>
+      <div className="decision__open">
         <Button size="sm" variant="ghost" icon="arrowRightSmall" onClick={() => openRun(d.factoryId, d.runId)}>
           Open run
         </Button>
       </div>
-      <Collapse open={open} id={panelId}>
-        <div className="decision__body">
-          <GatePanel runId={d.runId} step={d.step} gate={d.gate} projectPath={d.projectPath} />
-        </div>
-      </Collapse>
-    </li>
+    </Card>
   )
 }
