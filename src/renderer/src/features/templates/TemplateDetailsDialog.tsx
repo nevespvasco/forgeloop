@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CustomTemplatePatch, TemplateCategory } from '@shared/domain'
 import { Button } from '@/components/Button'
-import { Field, Select } from '@/components/Fields'
+import { Field, Select, TextArea, TextInput } from '@/components/Fields'
 import { Modal } from '@/components/Modal'
 import { errorMessage } from '@/lib/errors'
 import { CATEGORY_LABEL, CATEGORY_ORDER } from './categories'
@@ -67,10 +67,10 @@ export function TemplateDetailsDialog({ open, title, description, confirmLabel, 
       <div className="stack">
         <Field label="Name" error={error}>
           {(id) => (
-            <input
+            <TextInput
               id={id}
               ref={nameRef}
-              className="input"
+              
               value={name}
               maxLength={80}
               onChange={(e) => setName(e.target.value)}
@@ -81,7 +81,7 @@ export function TemplateDetailsDialog({ open, title, description, confirmLabel, 
           )}
         </Field>
         <Field label="Description" hint="Shown on the template card.">
-          {(id) => <textarea id={id} className="input" rows={3} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />}
+          {(id) => <TextArea id={id}  rows={3} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />}
         </Field>
         <Field label="Group">
           {(id) => (

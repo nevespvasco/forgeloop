@@ -153,11 +153,6 @@
 .skill-picker > .skill-row__main {
   flex: 0 0 auto;
 }
-.skill-list--bounded {
-  max-height: min(24rem, 50vh);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
 
 /* Reviewing a pack: the list on the left, the selected skill on the right, the actions under both. */
 .pack-review {
@@ -178,7 +173,7 @@
   margin: 0;
 }
 .pack-review__list {
-  max-height: min(60vh, 28rem);
+  max-height: calc(100vh - 12rem);
   overflow-y: auto;
 }
 .pack-review__item {
@@ -207,7 +202,7 @@
 .pack-review__main {
   grid-area: main;
   min-width: 0;
-  max-height: min(60vh, 28rem);
+  max-height: calc(100vh - 12rem);
   overflow-y: auto;
 }
 .pack-review__actions {

@@ -2,10 +2,10 @@ import { useEffect, useMemo } from 'react'
 import type { Step } from '@shared/domain'
 import { Button } from '@/components/Button'
 import { Field, Select, Switch } from '@/components/Fields'
-import { InfoTip } from '@/components/InfoTip'
 import { deviceOptionLabel, targetChoice, targetForChoice } from '@/lib/deviceStep'
 import { withoutKey } from '@/lib/steps'
 import { useDevices } from '@/state/devices'
+import { InfoTip } from '@nevespvasco/dark-ui-kit'
 
 const BROWSERS = [
   { id: 'browser:chromium', label: 'Chromium' },

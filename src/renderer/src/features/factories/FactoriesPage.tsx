@@ -3,7 +3,8 @@ import type { Factory } from '@shared/domain'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Select, Switch } from '@/components/Fields'
-import { SearchInput } from '@/components/SearchInput'
+import { SearchField } from '@nevespvasco/dark-ui-kit'
+import { Kbd } from '@/components/Kbd'
 import { PageHeader } from '@/components/PageHeader'
 import { SkeletonCards } from '@/components/Skeleton'
 import { Tabs, tabPanelProps } from '@/components/Tabs'
@@ -25,11 +26,11 @@ import {
 import { isProviderUsable, useCatalog } from '@/state/catalog'
 import { hasProviderFailure, useDoctor } from '@/state/doctor'
 import { useNewFactoryActions } from './newFactory'
+import { FactoryCard, useLastRuns, useSchedules } from './list/FactoryCard'
+import { OnboardingCard } from './list/OnboardingCard'
 import { useUi } from '@/state/ui'
 import { useTree } from '@/state/tree'
-import { FactoryCard, useLastRuns, useSchedules } from './FactoryCard'
-import { OnboardingCard } from './OnboardingCard'
-import './factories.css'
+import './list/list.css'
 
 export function FactoriesPage() {
   useDocumentTitle('Factories · Forgeloop')
@@ -111,7 +112,7 @@ export function FactoriesPage() {
           <>
             <Tabs label="Factory status" idPrefix="board" tabs={tabs} value={board.tab} onChange={(tab: BoardTab) => setBoard({ tab })} />
             <div className="toolbar board-toolbar">
-              <SearchInput aria-label="Search factories" placeholder="Search factories" value={query} onChange={setQuery} hotkey data-search-input />
+              <SearchField aria-label="Search factories" placeholder="Search factories" value={query} onValueChange={setQuery} hint={<Kbd shortcut="/" />} data-search-input />
               {projects.length > 1 ? (
                 <Select aria-label="Project" value={projectId ?? ''} onChange={(e) => setBoard({ projectId: e.target.value || undefined })}>
                   <option value="">All projects</option>

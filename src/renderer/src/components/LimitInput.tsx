@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { cappedNote, ceilingProblem, type LimitCeilings } from '@shared/spend'
 import { parseOptionalPositive } from '@/lib/budget'
+import { TextInput } from './Fields'
 
 interface LimitProps {
   id: string
@@ -42,9 +43,9 @@ export function LimitInput({ id, label, value, integer, placeholder, prefix, onC
     <div className="limit">
       <div className="limit__control">
         {prefix ? <span className="limit__prefix" aria-hidden="true">{prefix}</span> : null}
-        <input
+        <TextInput
           id={id}
-          className={`input input--number${prefix ? ' limit__input--prefixed' : ''}`}
+          className={`input--number${prefix ? ' limit__input--prefixed' : ''}`}
           inputMode="decimal"
           value={text}
           placeholder={placeholder}

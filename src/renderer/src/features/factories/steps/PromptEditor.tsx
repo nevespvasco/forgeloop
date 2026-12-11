@@ -11,6 +11,7 @@ import { Menu, type MenuItem } from '@/components/Menu'
 import { flattenSteps, isContainer } from '@/lib/steps'
 import { BASE_VARIABLES } from '@/lib/templateLint'
 import type { LintIssues, StepIssues } from './stepIssues'
+import { TextArea } from '@/components/Fields'
 
 type Field = 'prompt' | 'system'
 
@@ -165,9 +166,9 @@ export function PromptEditor({ step, rootSteps, issues, intro, onChange }: Props
       </div>
       <div id={`${tabsId}-panel`} role="tabpanel" aria-labelledby={`${tabsId}-${field}`}>
         {field === 'system' && !value ? <p className="prompt__intro">Optional. Instructions that frame the whole step, such as a role or house rules.</p> : intro && field === 'prompt' ? <p className="prompt__intro">{intro}</p> : null}
-        <textarea
+        <TextArea
           ref={ref}
-          className="input input--mono prompt__textarea"
+          mono className="prompt__textarea"
           aria-label={field === 'prompt' ? 'Instructions' : 'System prompt'}
           rows={field === 'prompt' ? Math.min(16, Math.max(6, step.prompt.split('\n').length + 1)) : 4}
           spellCheck={false}
@@ -181,7 +182,7 @@ export function PromptEditor({ step, rootSteps, issues, intro, onChange }: Props
         {suggestion ? (
           <section className="prompt__suggestion" aria-label="Suggestion from the model">
             <p className="prompt__suggestion-note faint">A suggestion. Nothing changes until you accept it.</p>
-            <textarea className="input input--mono prompt__suggestion-text" aria-label="Suggested text" readOnly rows={Math.min(10, Math.max(3, suggestion.text.split('\n').length))} value={suggestion.text} />
+            <TextArea mono className="prompt__suggestion-text" aria-label="Suggested text" readOnly rows={Math.min(10, Math.max(3, suggestion.text.split('\n').length))} value={suggestion.text} />
             <div className="prompt__suggestion-actions">
               {suggestion.action === 'explain' ? null : suggestion.action === 'tighten' ? <Button size="sm" variant="primary" onClick={() => accept('replace')}>Replace the selection</Button> : <Button size="sm" variant="primary" onClick={() => accept('append')}>Add below the selection</Button>}
               <Button size="sm" variant="ghost" onClick={() => setSuggestion(null)}>Discard</Button>

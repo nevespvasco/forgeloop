@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import type { Factory, Project } from '@shared/domain'
 import { Button, IconButton } from '@/components/Button'
-import { Collapse } from '@/components/Collapse'
 import { Icon } from '@/components/Icon'
 import { ContextMenu } from '@/components/ContextMenu'
 import { Link } from '@/components/Link'
@@ -15,6 +14,7 @@ import { useCatalog } from '@/state/catalog'
 import { useLiveSummaries } from '@/state/runs'
 import { useTree } from '@/state/tree'
 import { useUi } from '@/state/ui'
+import { Collapse } from '@nevespvasco/dark-ui-kit'
 
 /**
  * Cmd/Ctrl-click toggles one factory. Shift-click selects every factory between the one last clicked (or the open one) and this
@@ -44,11 +44,13 @@ function FactoryRow({ factory, running, current, level }: { factory: Factory; ru
   const route = useRoute()
   const setCopying = useTree((s) => s.setCopying)
   const picked = useTree((s) => s.selected[factory.id] === true)
+  // The right-click menu opens without redrawing the row, so the row follows the selection itself: the menu acts on
+  // what is chosen now, not on what was chosen when the row last drew.
+  const selected = useTree((s) => s.selected)
+  const everyFactory = useCatalog((s) => s.factories.data)
   const leave = (gone: boolean): void => {
     if (gone && route.page === 'factory' && route.id === factory.id) navigate({ page: 'factories' })
   }
-  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
-  const closeMenu = useCallback(() => setMenuAt(null), [])
   const items: MenuItem[] = [
     { id: 'pin', label: factory.pinned ? 'Unpin' : 'Pin to top', icon: 'pin', onSelect: () => void togglePin(factory) },
     { id: 'rename', label: 'Rename…', icon: 'edit', onSelect: () => void renameFactory(factory) },
@@ -60,10 +62,6 @@ function FactoryRow({ factory, running, current, level }: { factory: Factory; ru
     { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteFactory(factory).then(leave) }
   ]
   // Right-clicking one of several selected factories acts on all of them; anywhere else it acts on the one clicked.
-  const chosenNow = (): Factory[] => {
-    const { selected } = useTree.getState()
-    return useCatalog.getState().factories.data.filter((f) => selected[f.id])
-  }
   const afterBulk = (done: string[]): void => {
     useTree.getState().clearSelection()
     if (route.page === 'factory' && done.includes(route.id)) navigate({ page: 'factories' })
@@ -72,16 +70,11 @@ function FactoryRow({ factory, running, current, level }: { factory: Factory; ru
     { id: 'archive', label: `Archive ${chosen.length} factories`, icon: 'archive', onSelect: () => void archiveFactories(chosen).then(afterBulk) },
     { id: 'delete', label: `Delete ${chosen.length} factories…`, icon: 'trash', danger: true, separated: true, onSelect: () => void deleteFactories(chosen).then((done) => (done.length > 0 ? afterBulk(done) : undefined)) }
   ]
-  const several = picked && chosenNow().length > 1
+  const chosen = picked ? everyFactory.filter((f) => selected[f.id]) : []
+  const several = chosen.length > 1
   return (
-    <li
-      className={`ptree__item ptree__item--level${level}${picked ? ' is-selected' : ''}`}
-      aria-selected={picked || undefined}
-      onContextMenu={(event) => {
-        event.preventDefault()
-        setMenuAt({ x: event.clientX, y: event.clientY })
-      }}
-    >
+    <ContextMenu items={several ? bulkItems(chosen) : items}>
+    <li className={`ptree__item ptree__item--level${level}${picked ? ' is-selected' : ''}`} aria-selected={picked || undefined}>
       <Link
         to={{ page: 'factory', id: factory.id, tab: 'task' }}
         className={`sidebar__link sidebar__link--factory${current ? ' is-active' : ''}`}
@@ -103,8 +96,8 @@ function FactoryRow({ factory, running, current, level }: { factory: Factory; ru
       <span className="ptree__actions">
         <Menu iconOnly size="sm" align="end" label={`Actions for ${factory.name}`} items={items} />
       </span>
-      <ContextMenu point={menuAt} onClose={closeMenu} label={several ? 'Actions for the selected factories' : `Actions for ${factory.name}`} items={several ? bulkItems(chosenNow()) : items} />
     </li>
+    </ContextMenu>
   )
 }
 

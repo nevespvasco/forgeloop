@@ -1,6 +1,6 @@
 # ADR-0082: Home opens on a composer that drafts a factory for review
 
-* Status: Accepted
+* Status: Accepted, amended by [ADR-0087](0087-home-a-conversation-that-drafts-a-factory.md) (the composer is a conversation; the panels below it stay)
 * Date: 2026-12-10
 
 ## Context

@@ -3,8 +3,7 @@ import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button, IconButton } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Field } from '@/components/Fields'
-import { Collapse } from '@/components/Collapse'
+import { Field, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { Modal } from '@/components/Modal'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -14,6 +13,8 @@ import { describeChange, describePull } from '@/lib/git'
 import { useAsync } from '@/lib/hooks'
 import { toast } from '@/state/toasts'
 import { PullDialog } from './PullDialog'
+import { Card } from '@/components/Card'
+import { Collapse, Callout } from '@nevespvasco/dark-ui-kit'
 
 function NewBranchDialog({ projectPath, open, onClose, onCreated }: { projectPath: string; open: boolean; onClose(): void; onCreated(branch: string): void }) {
   const [name, setName] = useState('')
@@ -72,10 +73,10 @@ function NewBranchDialog({ projectPath, open, onClose, onCreated }: { projectPat
       >
         <Field label="Branch name" error={error} hint="For example feature/rate-limiting">
           {(id) => (
-            <input
+            <TextInput
               id={id}
               ref={input}
-              className="input input--mono"
+              mono
               value={name}
               spellCheck={false}
               autoComplete="off"
@@ -101,7 +102,7 @@ export function GitPanel({ projectPath, revision = 0, onChanged }: { projectPath
   const listId = 'git-changes'
 
   return (
-    <section className="card git-panel" aria-labelledby="git-heading">
+    <Card as="section" className="git-panel" aria-labelledby="git-heading">
       <div className="git-panel__head">
         <h2 id="git-heading" className="design__heading"><Icon name="branch" size={16} /> Git</h2>
         <span className="spacer" />
@@ -117,11 +118,9 @@ export function GitPanel({ projectPath, revision = 0, onChanged }: { projectPath
       ) : status ? (
         <div className="git-panel__body" aria-busy={loading}>
           {error ? (
-            <div className="callout callout--warning" role="status">
-              <Icon name="alert" size={16} />
-              <div className="callout__body">Could not refresh: {error}. What follows may be out of date.</div>
-              <Button size="sm" variant="ghost" icon="refresh" onClick={reload}>Retry</Button>
-            </div>
+            <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />} action={<Button size="sm" variant="ghost" icon="refresh" onClick={reload}>Retry</Button>}>
+Could not refresh: {error}. What follows may be out of date.
+</Callout>
           ) : null}
           <dl className="git-panel__facts">
             <div><dt>Branch</dt><dd><Badge tone="accent" icon="branch">{status.branch ?? '(detached)'}</Badge></dd></div>
@@ -187,6 +186,6 @@ export function GitPanel({ projectPath, revision = 0, onChanged }: { projectPath
           reload()
         }}
       />
-    </section>
+    </Card>
   )
 }

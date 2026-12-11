@@ -1,0 +1,80 @@
+/*
+ * Stylesheet entry (ADR-0086). The order is the cascade:
+ *
+ *   1. Cascade layers for the component kit's utilities. Anything outside a layer (tokens, components, layout and
+ *      every feature's CSS) beats every layered rule, so the app's own classes always win on an element that
+ *      carries both.
+ *   2. tokens.css: the app's variables, unlayered, so they also win over Tailwind's same-named theme variables.
+ *   3. base.css: the app's element defaults, in the base layer. Tailwind's own reset is not used: it restyles
+ *      every svg, list and heading in the app. The few rules kit components need are added to kit-bridge.css.
+ *   4. kit-bridge.css: the kit's colour and shape names, pointed at the app's tokens.
+ *   5. One import per kit component in use (`source/<name>.css` lists that component's code and the kit
+ *      components it renders inside, so Tailwind generates only their classes).
+ *   6. The app's own component and layout CSS.
+ */
+@layer theme, base, components, utilities;
+
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+
+@import './tokens.css';
+@import './base.css' layer(base);
+@import './kit-bridge.css';
+@import '@nevespvasco/dark-ui-kit/source/button.css';
+@import '@nevespvasco/dark-ui-kit/source/icon-button.css';
+@import '@nevespvasco/dark-ui-kit/source/badge.css';
+@import '@nevespvasco/dark-ui-kit/source/kbd.css';
+@import '@nevespvasco/dark-ui-kit/source/spinner.css';
+@import '@nevespvasco/dark-ui-kit/source/switch.css';
+@import '@nevespvasco/dark-ui-kit/source/segmented-control.css';
+@import '@nevespvasco/dark-ui-kit/source/tabs.css';
+@import '@nevespvasco/dark-ui-kit/source/code-block.css';
+@import '@nevespvasco/dark-ui-kit/source/form-field.css';
+@import '@nevespvasco/dark-ui-kit/source/card.css';
+@import '@nevespvasco/dark-ui-kit/source/empty-state.css';
+@import '@nevespvasco/dark-ui-kit/source/skeleton.css';
+@import '@nevespvasco/dark-ui-kit/source/toaster.css';
+@import '@nevespvasco/dark-ui-kit/source/dialog.css';
+@import '@nevespvasco/dark-ui-kit/source/command-menu.css';
+@import '@nevespvasco/dark-ui-kit/source/chat-composer.css';
+@import '@nevespvasco/dark-ui-kit/source/checkbox.css';
+@import '@nevespvasco/dark-ui-kit/source/tooltip.css';
+@import '@nevespvasco/dark-ui-kit/source/dropdown-menu.css';
+@import '@nevespvasco/dark-ui-kit/source/context-menu.css';
+@import '@nevespvasco/dark-ui-kit/source/breadcrumb.css';
+@import '@nevespvasco/dark-ui-kit/source/stat-card.css';
+@import '@nevespvasco/dark-ui-kit/source/kpi-chart.css';
+@import '@nevespvasco/dark-ui-kit/source/usage-meter.css';
+@import '@nevespvasco/dark-ui-kit/source/data-table.css';
+@import '@nevespvasco/dark-ui-kit/source/tag-input.css';
+@import '@nevespvasco/dark-ui-kit/source/decision-inbox.css';
+@import '@nevespvasco/dark-ui-kit/source/approval-card.css';
+@import '@nevespvasco/dark-ui-kit/source/time-picker.css';
+@import '@nevespvasco/dark-ui-kit/source/decision-card.css';
+@import '@nevespvasco/dark-ui-kit/source/permission-request.css';
+@import '@nevespvasco/dark-ui-kit/source/setup-guide.css';
+@import '@nevespvasco/dark-ui-kit/source/agent-inbox.css';
+@import '@nevespvasco/dark-ui-kit/source/agent-plan.css';
+@import '@nevespvasco/dark-ui-kit/source/number-ticker.css';
+@import '@nevespvasco/dark-ui-kit/source/shimmer-loader.css';
+@import '@nevespvasco/dark-ui-kit/source/text-reveal.css';
+@import '@nevespvasco/dark-ui-kit/source/memory-panel.css';
+@import '@nevespvasco/dark-ui-kit/source/app-shell.css';
+@import '@nevespvasco/dark-ui-kit/source/tool-call-card.css';
+@import '@nevespvasco/dark-ui-kit/source/agent-trail.css';
+@import '@nevespvasco/dark-ui-kit/source/trace-waterfall.css';
+@import '@nevespvasco/dark-ui-kit/source/scroll-area.css';
+@import '@nevespvasco/dark-ui-kit/source/callout.css';
+@import '@nevespvasco/dark-ui-kit/source/disclosure.css';
+@import '@nevespvasco/dark-ui-kit/source/meter.css';
+@import '@nevespvasco/dark-ui-kit/source/search-field.css';
+@import '@nevespvasco/dark-ui-kit/source/stage-strip.css';
+@import '@nevespvasco/dark-ui-kit/source/diff-view.css';
+@import '@nevespvasco/dark-ui-kit/source/run-timeline.css';
+@import '@nevespvasco/dark-ui-kit/source/info-tip.css';
+@import '@nevespvasco/dark-ui-kit/source/copy-button.css';
+@import '@nevespvasco/dark-ui-kit/source/suggest-input.css';
+@import '@nevespvasco/dark-ui-kit/source/secret-field.css';
+
+@import './components.css';
+@import './layout.css';

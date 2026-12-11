@@ -1,5 +1,5 @@
+import { CardHeader } from '@nevespvasco/dark-ui-kit'
 import { useEffect, useState } from 'react'
-import { Segmented } from '@/components/Fields'
 import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
 import { ErrorState } from '@/components/EmptyState'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -10,6 +10,7 @@ import { supervisedPolicy } from '@shared/autonomy-helpers'
 import { Field, NumberField, Switch } from '@/components/Fields'
 import { AutonomyEditor } from '@/features/factories/AutonomyEditor'
 import { PauseAutonomy } from '@/features/factories/PauseAutonomy'
+import { Card } from '@/components/Card'
 
 function UiScale({ value }: { value: number }) {
   const [local, setLocal] = useState(value)
@@ -59,27 +60,18 @@ export function GeneralSection() {
       <Tabs<GeneralTab> label="General settings" idPrefix="general" tabs={TABS} value={tab} onChange={setTab} />
       <div className="stack" {...tabPanelProps('general', tab)}>
         {tab === 'appearance' ? (
-          <section className="card" aria-labelledby="appearance-heading">
-            <h2 id="appearance-heading" className="design__heading">Appearance</h2>
-            <div className="field">
-              <span className="field__label">Theme</span>
-              <Segmented
-                label="Theme"
-                value={settings.theme}
-                options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'Follow system' }]}
-                onChange={(theme) => void saveSettings({ theme })}
-              />
-            </div>
+          <Card as="section"  aria-label="Appearance">
+            <CardHeader title="Appearance" />
             <div className="field">
               <label className="field__label" htmlFor="ui-scale">Interface scale</label>
               <UiScale value={settings.uiScale} />
             </div>
-          </section>
+          </Card>
         ) : null}
 
         {tab === 'autonomy' ? (
-          <section className="card" aria-labelledby="autonomy-heading">
-            <h2 id="autonomy-heading" className="design__heading">Autonomy</h2>
+          <Card as="section"  aria-label="Autonomy">
+            <CardHeader title="Autonomy" />
             <p className="muted">The default for every factory that does not choose its own: how much a run may do without you. It stays on this computer and is never exported.</p>
             <AutonomyEditor value={settings.autonomy ?? supervisedPolicy()} onChange={(autonomy) => void saveSettings({ autonomy })} />
             <Switch
@@ -90,7 +82,7 @@ export function GeneralSection() {
             />
             <PauseAutonomy />
             <div className="settings-subsection">
-              <h3 className="design__heading">For each item</h3>
+              <CardHeader title="For each item" />
               <Switch
                 checked={settings.forEach.enabled}
                 onChange={(on) => void saveSettings({ forEach: { ...settings.forEach, enabled: on } })}
@@ -106,12 +98,12 @@ export function GeneralSection() {
                 </Field>
               </div>
             </div>
-          </section>
+          </Card>
         ) : null}
 
         {tab === 'editors' ? (
-          <section className="card" aria-labelledby="acp-agent-heading">
-            <h2 id="acp-agent-heading" className="design__heading">Editors</h2>
+          <Card as="section"  aria-label="Editors">
+            <CardHeader title="Editors" />
             <p className="muted">Let an editor or another ACP client run your factories. Each session is a project folder; its factories run here, with the same gates, and the editor answers the questions.</p>
             <Switch
               checked={settings.acpAgent === true}
@@ -119,7 +111,7 @@ export function GeneralSection() {
               label="Use Forgeloop from editors (ACP)"
               description="Off by default. While on, the app listens on a private socket that only a program holding a random token can use. The command to give the editor is saved in acp-agent.json in the app’s data folder."
             />
-          </section>
+          </Card>
         ) : null}
       </div>
     </div>

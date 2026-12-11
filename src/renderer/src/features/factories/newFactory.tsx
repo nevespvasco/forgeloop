@@ -20,22 +20,10 @@ import { askFactoryIdentity, type FactoryIdentity } from '@/state/identity'
 import { IdentityDialog } from './IdentityDialog'
 import { rememberProject } from '@/features/home/homeProject'
 import './factories.css'
+import { TextArea } from '@/components/Fields'
 
-export function blankFactory(identity: Partial<FactoryIdentity> = {}): Factory {
-  const now = Date.now()
-  return {
-    id: newId('factory'),
-    name: identity.name ?? 'New factory',
-    description: identity.description ?? '',
-    inputHint: 'Describe the task…',
-    context: { include: [], exclude: [], maxBytes: 60_000, includeTree: true },
-    // A new factory starts empty: the steps come from "Set up with AI" or are added by hand.
-    steps: [],
-    createdAt: now,
-    updatedAt: now,
-    pinned: false
-  }
-}
+export { blankFactory } from '@/lib/blankFactory'
+import { blankFactory } from '@/lib/blankFactory'
 
 /** Opens a factory that was just created or imported, on its first tab, with the short note about following the tabs. */
 export function openFactory(factory: Factory, tab: FactoryTab = 'task'): void {
@@ -175,10 +163,10 @@ function ImportTextDialog() {
     >
       <div className="field">
         <label className="field__label" htmlFor="import-json">Factory JSON</label>
-        <textarea
+        <TextArea
           id="import-json"
           ref={textRef}
-          className="input input--mono"
+          mono
           rows={14}
           spellCheck={false}
           value={json}

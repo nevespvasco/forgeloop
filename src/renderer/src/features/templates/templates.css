@@ -6,17 +6,8 @@
   padding: 0;
   list-style: none;
 }
-.template-card {
-  gap: var(--space-2);
-  padding-bottom: var(--space-3);
-}
-.template-card__title {
-  font-size: var(--text-md);
-  font-weight: 600;
-}
-.template-card__description {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
+.card.template-card {
+  gap: 0;
 }
 /* The outline is the template's real content: numbered like a recipe, quiet enough to skim. */
 .template-card__outline {
@@ -45,24 +36,10 @@
   color: var(--text-faint);
   text-align: right;
 }
-.template-card__footer {
-  display: flex;
-  align-items: center;
-  margin-top: auto;
-  padding-top: var(--space-3);
-  font-size: var(--text-xs);
-  border-top: 1px solid var(--border);
-}
 .template-card__skill {
   margin-top: 0.25rem;
 }
 
-.template-card__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
 
 .template-project {
 }
@@ -126,11 +103,15 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.template-card__head .menu,
-.template-card__head > :last-child,
-.template-card__footer .btn {
+.template-card__menu,
+.template-card__use {
   position: relative;
   z-index: 1;
+}
+.template-card__category {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
 }
 .template-card__description {
   display: -webkit-box;

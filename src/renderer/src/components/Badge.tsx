@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Badge as KitBadge } from '@nevespvasco/dark-ui-kit'
 import type { RunStatus, StepRunStatus } from '@shared/domain'
 import { RUN_STATUS_LABEL, STEP_STATUS_LABEL } from '@/lib/runs'
 import { Icon, type IconName } from './Icon'
@@ -13,12 +14,14 @@ interface BadgeProps {
   title?: string
 }
 
+/** The kit has no `accent` badge in the app's colours: an accent badge is the outlined neutral one (ADR-0019), made by `.badge--accent`. */
+const KIT_VARIANT = { neutral: 'neutral', accent: 'neutral', success: 'success', warning: 'warning', error: 'danger', info: 'info' } as const
+
 export function Badge({ tone = 'neutral', icon, children, title }: BadgeProps) {
   return (
-    <span className={`badge badge--${tone}`} title={title}>
-      {icon ? <Icon name={icon} size={12} /> : null}
+    <KitBadge variant={KIT_VARIANT[tone]} icon={icon ? <Icon name={icon} size={12} /> : undefined} title={title} className={`badge${tone === 'accent' ? ' badge--accent' : ''}`}>
       {children}
-    </span>
+    </KitBadge>
   )
 }
 
@@ -50,13 +53,17 @@ export function StatusIcon({ status }: { status: AnyStatus }) {
   )
 }
 
-/** Status shown as color + icon + text, never color alone. */
+/** Status shown as colour + icon (or a pulsing dot while it runs) + text, never colour alone: the kit's badge. */
 export function StatusPill({ status }: { status: AnyStatus }) {
   const view = STATUS_VIEW[status]
+  const running = view.icon === 'spinner'
   return (
-    <span className={`badge badge--${view.tone} badge--pill`}>
-      {view.icon === 'spinner' ? <Spinner size={12} /> : <Icon name={view.icon} size={12} />}
+    <KitBadge
+      variant={KIT_VARIANT[view.tone]}
+      className={`status-pill${view.tone === 'accent' ? ' badge--accent' : ''}`}
+      {...(running ? { pulse: true } : { icon: <Icon name={view.icon as IconName} size={12} /> })}
+    >
       {statusLabel(status)}
-    </span>
+    </KitBadge>
   )
 }

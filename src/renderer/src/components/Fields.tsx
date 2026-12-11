@@ -1,5 +1,5 @@
-import { useEffect, useId, useState, type ReactNode, type SelectHTMLAttributes } from 'react'
-import { InfoTip } from './InfoTip'
+import { forwardRef, useEffect, useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { FieldInput, FieldSelect, FieldTextarea, SegmentedControl as KitSegmentedControl, Switch as KitSwitch, InfoTip } from '@nevespvasco/dark-ui-kit'
 
 interface FieldProps {
   label: string
@@ -46,6 +46,16 @@ export function Field({ label, hint, info, error, children, className }: FieldPr
   )
 }
 
+interface ToggleSwitchProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onChange' | 'onClick' | 'children'> {
+  checked: boolean
+  onChange(checked: boolean): void
+}
+
+/** The kit's switch (Radix: role="switch", Space and Enter). Name it with `aria-label` or `aria-labelledby`. The `switch` class is a hook for layout rules. */
+export function ToggleSwitch({ checked, onChange, className, ...rest }: ToggleSwitchProps) {
+  return <KitSwitch checked={checked} onCheckedChange={onChange} className={`switch${className ? ` ${className}` : ''}`} {...rest} />
+}
+
 interface SwitchProps {
   checked: boolean
   onChange(checked: boolean): void
@@ -71,18 +81,7 @@ export function Switch({ checked, onChange, label, description, info, disabled, 
         </span>
         {description ? <span id={descriptionId} className={showDescription ? 'switch-row__description' : 'sr-only'}>{description}</span> : null}
       </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-labelledby={labelId}
-        aria-describedby={description ? descriptionId : undefined}
-        disabled={disabled}
-        className="switch"
-        onClick={() => onChange(!checked)}
-      >
-        <span className="switch__thumb" />
-      </button>
+      <ToggleSwitch checked={checked} onChange={onChange} aria-labelledby={labelId} aria-describedby={description ? descriptionId : undefined} disabled={disabled} />
     </div>
   )
 }
@@ -95,40 +94,52 @@ interface SegmentedProps<V extends string> {
   size?: 'sm' | 'md'
 }
 
+/** One of a few options, drawn as the kit's segmented track (its `md` and `lg` are the app's `sm` and `md` controls). The `segmented` class is a hook for layout rules. */
 export function Segmented<V extends string>({ label, value, options, onChange, size = 'md' }: SegmentedProps<V>) {
   return (
-    <div className={`segmented segmented--${size}`} role="radiogroup" aria-label={label}>
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          role="radio"
-          aria-checked={option.value === value}
-          className="segmented__option"
-          onClick={() => onChange(option.value)}
-          onKeyDown={(e) => {
-            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
-            e.preventDefault()
-            const i = options.findIndex((o) => o.value === value)
-            const next = options[(i + (e.key === 'ArrowRight' ? 1 : options.length - 1)) % options.length]
-            if (next) onChange(next.value)
-          }}
-          tabIndex={option.value === value ? 0 : -1}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
+    <KitSegmentedControl
+      aria-label={label}
+      variant="track"
+      size={size === 'sm' ? 'md' : 'lg'}
+      value={value}
+      onValueChange={(next) => onChange(next as V)}
+      options={options.map((option) => ({ value: option.value, label: option.label }))}
+      className="segmented"
+    />
   )
 }
 
+/**
+ * The kit's native select (a real `<select>`, so the platform's list, type-ahead and `selectOption` all work).
+ * The `select` class is a hook for layout rules (flex, width) and sits on the box the kit puts around the select;
+ * a `className` passed here styles the select itself.
+ */
 export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select className={`input select${className ? ` ${className}` : ''}`} {...rest}>
+    <FieldSelect className={`input${className ? ` ${className}` : ''}`} wrapperClassName="select-wrap select" {...rest}>
       {children}
-    </select>
+    </FieldSelect>
   )
 }
+
+interface TextInputProps extends InputHTMLAttributes<HTMLInputElement> {
+  /** Code, paths and identifiers: the mono face. */
+  mono?: boolean
+}
+
+/** A single-line text field, the kit's. Name it with a `Field` label or `aria-label`. `input` is a hook for layout rules. */
+export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function TextInput({ mono, className, ...rest }, ref) {
+  return <FieldInput ref={ref} className={`input${mono ? ' input--mono' : ''}${className ? ` ${className}` : ''}`} {...rest} />
+})
+
+interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
+  mono?: boolean
+}
+
+/** A multi-line text field, the kit's. */
+export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(function TextArea({ mono, className, ...rest }, ref) {
+  return <FieldTextarea ref={ref} className={`input input--area${mono ? ' input--mono' : ''}${className ? ` ${className}` : ''}`} {...rest} />
+})
 
 interface NumberFieldProps {
   value: number
@@ -155,9 +166,9 @@ export function NumberField({ value, onCommit, min, max, step = 1, id, ...aria }
     if (clamped !== value) onCommit(clamped)
   }
   return (
-    <input
+    <TextInput
       id={id}
-      className="input input--number"
+      className="input--number"
       type="number"
       inputMode="numeric"
       min={min}

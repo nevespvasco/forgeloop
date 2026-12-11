@@ -43,7 +43,6 @@ export function buildMenu(appName: string, dev: boolean, send: (command: MenuCom
       label: 'View',
       submenu: [
         cmd('Command Palette…', 'open-palette', 'CommandOrControl+K'),
-        cmd('Toggle Theme', 'toggle-theme', 'CommandOrControl+Shift+L'),
         { type: 'separator' },
         { role: 'resetZoom' },
         { role: 'zoomIn' },

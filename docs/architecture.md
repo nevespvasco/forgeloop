@@ -31,6 +31,10 @@ the few things only the host can do (dialogs, keychain, file reveal) come in thr
 [`src/core/app-services.ts`](../src/core/app-services.ts). That is what makes the end-to-end service tests
 in `tests/services.test.ts` possible without a display.
 
+**The renderer's controls come from a component kit** ([ADR-0086](adr/0086-renderer-ui-kit.md)). Shared components in
+`src/renderer/src/components/` render the kit's components inside, in the app's colours through `styles/kit-bridge.css`;
+feature CSS stays plain BEM on the `tokens.css` variables. The theme is dark only.
+
 **Zod stays out of the renderer.** `domain.ts`, `ci.ts` and `skills.ts` build their schemas when they are evaluated, so
 importing anything from them at runtime loads Zod and every schema. Their plain helpers (constants, `formatUsd`,
 `newId`, `summariseChecks`, `suggestSkills`…) therefore live in `domain-helpers.ts`, `ci-helpers.ts` and

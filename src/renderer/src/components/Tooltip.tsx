@@ -1,110 +1,33 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import type { ReactNode } from 'react'
+import { Tooltip as KitTooltip, TooltipProvider as KitTooltipProvider } from '@nevespvasco/dark-ui-kit'
 import { shortcutText } from '@/lib/platform'
+
+/** Delay before a tooltip opens on hover. Moving to a neighbouring control within a moment opens its tooltip at once. */
+const DELAY_MS = 450
+
+/** Once, at the root of the app: the kit's tooltips share their open delay through it. */
+export function TooltipProvider({ children }: { children: ReactNode }) {
+  return <KitTooltipProvider delayDuration={DELAY_MS}>{children}</KitTooltipProvider>
+}
 
 interface TooltipProps {
   label: string
   shortcut?: string
   side?: 'top' | 'bottom' | 'right'
+  /** Let a long label wrap onto several lines (the "i" help next to a field). */
+  wrap?: boolean
   children: ReactNode
 }
 
-const GAP = 6
-const MARGIN = 6
-const DELAY_MS = 450
-
-interface Placement {
-  left: number
-  top: number
-}
-
 /**
- * Tooltip shown on hover and keyboard focus. It is rendered in a portal on `document.body` with fixed
- * positioning, so it is never clipped by an `overflow` ancestor (the collapsed sidebar, scrolling panels)
- * and is nudged back inside the window when it would overflow an edge. The trigger must carry its own
- * accessible name; the tooltip itself is presentational.
+ * Tooltip shown on hover and keyboard focus, placed by the kit so it is never clipped by an `overflow` ancestor and
+ * stays inside the window. The trigger must carry its own accessible name; the tooltip is announced as its description.
+ * The host `span` makes any child a trigger (a disabled button, a component that does not forward refs).
  */
-export function Tooltip({ label, shortcut, side = 'bottom', children }: TooltipProps) {
-  const hostRef = useRef<HTMLSpanElement>(null)
-  const tipRef = useRef<HTMLSpanElement>(null)
-  const timer = useRef(0)
-  const [open, setOpen] = useState(false)
-  const [placement, setPlacement] = useState<Placement>()
-
-  const show = (): void => {
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setOpen(true), DELAY_MS)
-  }
-  const hide = (): void => {
-    window.clearTimeout(timer.current)
-    setOpen(false)
-    setPlacement(undefined)
-  }
-
-  useEffect(() => () => window.clearTimeout(timer.current), [])
-
-  useLayoutEffect(() => {
-    if (!open) return
-    const host = hostRef.current?.getBoundingClientRect()
-    const tip = tipRef.current?.getBoundingClientRect()
-    if (!host || !tip) return
-    let left: number
-    let top: number
-    if (side === 'right') {
-      left = host.right + GAP
-      top = host.top + host.height / 2 - tip.height / 2
-      if (left + tip.width > window.innerWidth - MARGIN) left = Math.max(MARGIN, host.left - GAP - tip.width)
-    } else {
-      left = host.left + host.width / 2 - tip.width / 2
-      top = side === 'top' ? host.top - GAP - tip.height : host.bottom + GAP
-      // Flip when there is no room on the preferred side.
-      if (side === 'top' && top < MARGIN) top = host.bottom + GAP
-      else if (side === 'bottom' && top + tip.height > window.innerHeight - MARGIN) top = host.top - GAP - tip.height
-    }
-    left = Math.min(Math.max(MARGIN, left), Math.max(MARGIN, window.innerWidth - tip.width - MARGIN))
-    top = Math.min(Math.max(MARGIN, top), Math.max(MARGIN, window.innerHeight - tip.height - MARGIN))
-    setPlacement({ left, top })
-  }, [open, side, label])
-
-  // A scroll or resize would leave the fixed tooltip behind its trigger.
-  useEffect(() => {
-    if (!open) return
-    window.addEventListener('scroll', hide, true)
-    window.addEventListener('resize', hide)
-    return () => {
-      window.removeEventListener('scroll', hide, true)
-      window.removeEventListener('resize', hide)
-    }
-  }, [open])
-
+export function Tooltip({ label, shortcut, side = 'bottom', wrap, children }: TooltipProps) {
   return (
-    <span
-      ref={hostRef}
-      className="tooltip-host"
-      onMouseEnter={show}
-      onMouseLeave={hide}
-      onFocus={show}
-      onBlur={hide}
-      onPointerDown={hide}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') hide()
-      }}
-    >
-      {children}
-      {open
-        ? createPortal(
-            <span
-              ref={tipRef}
-              className="tooltip"
-              role="presentation"
-              style={placement ? { left: placement.left, top: placement.top } : { left: 0, top: 0, visibility: 'hidden' }}
-            >
-              {label}
-              {shortcut ? <span className="tooltip__shortcut">{shortcutText(shortcut)}</span> : null}
-            </span>,
-            document.body
-          )
-        : null}
-    </span>
+    <KitTooltip content={label} shortcut={shortcut ? shortcutText(shortcut) : undefined} side={side} variant="raised" wrap={wrap}>
+      <span className="tooltip-host">{children}</span>
+    </KitTooltip>
   )
 }

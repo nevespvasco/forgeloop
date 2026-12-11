@@ -6,7 +6,7 @@ import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { CopyButton } from '@/components/CopyButton'
 import { ErrorState } from '@/components/EmptyState'
-import { Field, Select } from '@/components/Fields'
+import { Field, Select, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { Markdown } from '@/components/Markdown'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -21,6 +21,8 @@ import { defaultFactoryId, defaultTask, runRequestId, tokenEstimateLabel } from 
 import { useCatalog } from '@/state/catalog'
 import { assertProvidersAvailable } from '@/lib/runGuard'
 import { toast } from '@/state/toasts'
+import { Card } from '@/components/Card'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 const CI_VIEW = {
   success: { tone: 'success', label: 'Checks passed' },
@@ -59,16 +61,16 @@ function RunOnItem({ detail }: { detail: WorkItemDetail }) {
 
   if (factories.length === 0) {
     return (
-      <section className="card work-run" aria-labelledby="work-run-heading">
+      <Card as="section" className="work-run" aria-labelledby="work-run-heading">
         <h3 id="work-run-heading" className="work-run__heading">Run a factory on this</h3>
         <p className="muted">You have no factories yet. The “Review a pull request” and “Work on an issue” templates are made for this.</p>
         <Button variant="primary" icon="grid" onClick={() => navigate({ page: 'templates' })}>Browse templates</Button>
-      </section>
+      </Card>
     )
   }
 
   return (
-    <section className="card work-run" aria-labelledby="work-run-heading">
+    <Card as="section" className="work-run" aria-labelledby="work-run-heading">
       <h3 id="work-run-heading" className="work-run__heading">Run a factory on this</h3>
       <div className="work-run__fields">
         <Field label="Factory">
@@ -87,9 +89,9 @@ function RunOnItem({ detail }: { detail: WorkItemDetail }) {
           }
         >
           {(id) => (
-            <input
+            <TextInput
               id={id}
-              className="input"
+              
               value={task}
               onChange={(e) => setTask(e.target.value)}
               onKeyDown={(e) => {
@@ -105,7 +107,7 @@ function RunOnItem({ detail }: { detail: WorkItemDetail }) {
       <div className="work-run__actions">
         <Button variant="primary" icon="play" loading={busy} disabled={!factoryId || task.trim() === ''} onClick={() => void start()}>Run</Button>
       </div>
-    </section>
+    </Card>
   )
 }
 
@@ -185,10 +187,9 @@ export function WorkDetail({ itemRef, onBack }: Props) {
           <details className="work-section">
             <summary>What the model receives as {'{{item}}'} <span className="faint">{tokenEstimateLabel(detail.text.length)}</span></summary>
             {detail.truncated ? (
-              <div className="callout callout--warning" role="note">
-                <Icon name="alert" size={16} />
-                <div className="callout__body">This item is long, so the text was cut to fit. The rest is not sent to the model.</div>
-              </div>
+              <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />}>
+This item is long, so the text was cut to fit. The rest is not sent to the model.
+</Callout>
             ) : null}
             <div className="work-text__bar">
               <span className="faint">Comments and descriptions are written by other people. A factory treats them as data, but read them before approving anything it proposes.</span>

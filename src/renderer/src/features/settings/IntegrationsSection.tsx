@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { GithubSettings, IntegrationStatus, LinearSettings, NotionSettings, SlackSettings, TypesafeSettings } from '@shared/domain'
 import { extractNotionId } from '@shared/work'
+import { CardFooter, CardHeader, SearchField, Callout, InfoTip } from '@nevespvasco/dark-ui-kit'
+import { Card } from '@/components/Card'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Field, Segmented, Switch } from '@/components/Fields'
+import { Field, Segmented, Switch, ToggleSwitch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
-import { InfoTip } from '@/components/InfoTip'
 import { Modal } from '@/components/Modal'
-import { SearchInput } from '@/components/SearchInput'
 import { SectionHeading } from '@/components/SectionHeading'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
@@ -126,7 +126,7 @@ function GithubPermissions({ followingChecks }: { followingChecks: boolean }) {
       <SectionHeading
         topic="the token permissions"
         tip="Classic tokens can reach every repository you can, so you will see a warning if you use one. If your company requires SSO, authorise the token for your organisation after creating it, or use the GitHub CLI login option on the Connection tab."
-        aside={<a className="btn btn--secondary btn--sm" href={githubTokenUrl(followingChecks)} target="_blank" rel="noreferrer noopener">Create a token on GitHub ↗</a>}
+        aside={<Button asChild size="sm"><a href={githubTokenUrl(followingChecks)} target="_blank" rel="noreferrer noopener">Create a token on GitHub ↗</a></Button>}
       >
         Create a fine-grained token
       </SectionHeading>
@@ -150,10 +150,9 @@ function GithubPermissions({ followingChecks }: { followingChecks: boolean }) {
           ))}
         </tbody>
       </table>
-      <div className="callout callout--warning" role="note">
-        <Icon name="alert" size={16} />
-        <div className="callout__body">Do not give it Contents, Administration or Workflows. Pushing a fix uses your own git login, never this token.</div>
-      </div>
+      <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />}>
+Do not give it Contents, Administration or Workflows. Pushing a fix uses your own git login, never this token.
+</Callout>
     </>
   )
 }
@@ -323,12 +322,10 @@ function TypesafePanel({ typesafe, status, setTypesafe }: TypesafePanelProps) {
       />
       {typesafe.enabled ? (
         <>
-          <div className="callout callout--info" role="note">
-            <Icon name="shield" size={16} />
-            <div className="callout__body">
+          <Callout tone="info" role="note" icon={<Icon name="shield" size={16} />}>
               Only the question you wrote and the one output it is about are sent (long outputs keep their end). No files, no memory, no keys. When TypeSafe is not sure or cannot answer, you are asked.
-            </div>
-          </div>
+            
+</Callout>
           <Field label="API address" hint="Leave the default unless you run a compatible service." info="Only https is accepted (http only for localhost).">
             {(id) => <CommitField id={id} mono value={typesafe.apiUrl} validate={apiUrlProblem} onCommit={(apiUrl) => void setTypesafe({ apiUrl: trimTrailingSlashes(apiUrl.trim()) })} />}
           </Field>
@@ -361,31 +358,24 @@ function IntegrationCard({ entry, state, account, onOpen, onToggle }: { entry: I
   const badge = STATE_BADGE[state]
   const planned = state === 'planned'
   return (
-    <li className={`integration-card${planned ? ' is-planned' : ''}`}>
-      <button type="button" className="integration-card__main" disabled={planned} onClick={onOpen} aria-label={planned ? `${entry.name}, planned` : `Configure ${entry.name}`}>
-        <span className="integration-card__top">
-          <span className="integration-card__icon"><Icon name={entry.icon} size={20} /></span>
-          <Badge tone={badge.tone}>{state === 'connected' && account ? `Connected as ${account}` : badge.label}</Badge>
-        </span>
-        <span className="integration-card__name">{entry.name}</span>
-        <span className="integration-card__desc">{entry.description}</span>
-      </button>
-      <div className="integration-card__foot">
-        <Button size="sm" disabled={planned} onClick={onOpen}>Configure</Button>
-        {onToggle ? (
-          <button
-            type="button"
-            role="switch"
-            className="switch"
-            aria-checked={state !== 'off'}
-            aria-label={`Use ${entry.name}`}
-            onClick={() => onToggle(state === 'off')}
-          >
-            <span className="switch__thumb" />
-          </button>
-        ) : null}
-      </div>
-    </li>
+    <Card as="li" className={`integration-card${planned ? ' is-planned' : ''}`}>
+      <CardHeader
+        icon={<Icon name={entry.icon} size={18} />}
+        title={entry.name}
+        description={<span title={entry.description}>{entry.description}</span>}
+        action={<Badge tone={badge.tone}>{state === 'connected' && account ? `Connected as ${account}` : badge.label}</Badge>}
+      />
+      <CardFooter
+        action={
+          <span className="integration-card__foot">
+            <Button size="sm" disabled={planned} onClick={onOpen} aria-label={planned ? `${entry.name}, planned` : `Configure ${entry.name}`}>Configure</Button>
+            {onToggle ? <ToggleSwitch checked={state !== 'off'} aria-label={`Use ${entry.name}`} onChange={() => onToggle(state === 'off')} /> : null}
+          </span>
+        }
+      >
+        {planned ? 'Planned' : state === 'off' ? 'Off' : 'On'}
+      </CardFooter>
+    </Card>
   )
 }
 
@@ -454,7 +444,7 @@ export function IntegrationsSection() {
           options={[{ value: 'all', label: 'All' }, { value: 'connected', label: 'Connected' }, { value: 'not-connected', label: 'Available' }]}
           onChange={setFilter}
         />
-        <SearchInput aria-label="Search integrations" placeholder="Search integrations" value={query} onChange={setQuery} className="integrations__search" />
+        <SearchField aria-label="Search integrations" placeholder="Search integrations" value={query} onValueChange={setQuery} wrapperClassName="integrations__search" />
       </div>
 
       {shown.length === 0 ? (

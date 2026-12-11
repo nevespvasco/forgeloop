@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RunStatus, RunSummary } from '@shared/domain'
 import { api } from '@/api'
-import { Badge, StatusIcon, StatusPill } from '@/components/Badge'
+import { Badge, StatusIcon } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { CostLabel } from '@/components/CostLabel'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Select } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
-import { SearchInput } from '@/components/SearchInput'
 import { Link } from '@/components/Link'
 import { PageHeader } from '@/components/PageHeader'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -28,12 +27,14 @@ import { useTree } from '@/state/tree'
 import { useLiveSummaries, useRuns } from '@/state/runs'
 import { toast } from '@/state/toasts'
 import { AuditTrail } from './AuditTrail'
-import { useSplitter } from '@/components/Splitter'
+import { DataTable, SearchField } from '@nevespvasco/dark-ui-kit'
+import { listWidth, useSplitter } from '@/components/Splitter'
 import { useBusy } from '@/lib/useBusy'
 import { CompareRunsDialog } from './CompareRunsDialog'
 import { SavedViewsMenu } from './SavedViewsMenu'
 import { useRunSearch } from './useRunSearch'
 import './history.css'
+import { Kbd } from '@/components/Kbd'
 
 type DetailTab = 'run' | 'audit'
 
@@ -63,7 +64,6 @@ function RunMeta({ row }: { row: RunSummary }) {
           <Icon name="sparkles" size={12} /> {first}{rest.length > 0 ? ` +${rest.length}` : ''}
         </span>
       ) : null}
-      {row.usage.costUsd !== undefined ? <span className="history__meta-cost"><CostLabel usage={row.usage} focusable={false} /></span> : null}
     </span>
   )
 }
@@ -126,7 +126,7 @@ function RunDetail({ runId, step, archived, onDeleted, onArchived }: { runId: st
 
 export function HistoryPage({ runId, step }: { runId?: string; step?: string }) {
   useDocumentTitle('History · Forgeloop')
-  const split = useSplitter('history', { initial: 420, min: 304, max: 720 })
+  const split = useSplitter('history', { initial: listWidth(420), min: 304, max: 900 })
   const [comparing, setComparing] = useState<readonly [string, string] | undefined>(undefined)
   const factories = useCatalog((s) => s.factories.data)
   const projects = useCatalog((s) => s.projects.data)
@@ -138,7 +138,6 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
   // Selection mode: pick runs, then archive or delete them together (ADR-0044).
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
-  const anchor = useRef<string | undefined>(undefined)
   const scope = useTree((s) => s.historyScope)
   const setScope = useTree((s) => s.setHistoryScope)
   useEffect(() => {
@@ -195,11 +194,6 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
   const leaveSelection = (): void => {
     setSelecting(false)
     setSelected(new Set())
-    anchor.current = undefined
-  }
-  const pick = (id: string, shift: boolean): void => {
-    setSelected(toggleSelection(selected, ids, id, { shift, anchor: anchor.current }))
-    anchor.current = id
   }
   const bulk = useBusy<'archive' | 'delete'>()
   const archiveChosen = async (restore: boolean): Promise<void> => {
@@ -245,7 +239,7 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
       <div className="history__layout" style={split.style}>
         <section className="history__list" aria-label="Runs">
           <div className="toolbar">
-            <SearchInput aria-label="Search runs" placeholder="Search tasks, prompts and output" value={query} onChange={setQuery} hotkey data-search-input />
+            <SearchField aria-label="Search runs" placeholder="Search tasks, prompts and output" value={query} onValueChange={setQuery} hint={<Kbd shortcut="/" />} data-search-input />
             <Select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value as RunStatus | '')}>
               <option value="">All statuses</option>
               {STATUSES.map((s) => <option key={s} value={s}>{RUN_STATUS_LABEL[s]}</option>)}
@@ -366,67 +360,37 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
             </EmptyState>
           ) : (
             <div className="history__table-wrap">
-              <table className="history__table">
-                <caption className="sr-only">Runs, newest first</caption>
-                <thead>
-                  <tr>
-                    {selecting ? <th scope="col" className="history__col-pick"><span className="sr-only">Select</span></th> : null}
-                    <th scope="col"><span className="sr-only">Status</span></th>
-                    <th scope="col">Run</th>
-                    <th scope="col" className="history__col-status">Status</th>
-                    <th scope="col" className="history__col-meta">Duration / tokens</th>
-                    <th scope="col" className="history__col-when">When</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr
-                      key={row.id}
-                      className={`${row.id === runId ? 'is-selected' : ''}${row.archivedAt ? ' is-archived' : ''}`.trim() || undefined}
-                      onClick={(e) => (selecting ? (isActiveRun(row) ? undefined : pick(row.id, e.shiftKey)) : navigate({ page: 'history', runId: row.id }))}
-                    >
-                      {selecting ? (
-                        <td className="history__col-pick">
-                          <input
-                            type="checkbox"
-                            aria-label={`Select run of ${row.factoryName}: ${excerpt(row.input, 40) || 'Empty task'}`}
-                            checked={selected.has(row.id)}
-                            disabled={isActiveRun(row)}
-                            title={isActiveRun(row) ? 'Cancel the run before archiving or deleting it' : undefined}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              pick(row.id, e.shiftKey)
-                            }}
-                            onChange={() => undefined}
-                          />
-                        </td>
-                      ) : null}
-                      <td><StatusIcon status={row.status} /></td>
-                      <td>
-                        <div className="history__run">
-                          <Link
-                            to={{ page: 'history', runId: row.id }}
-                            data-nav-item
-                            aria-current={row.id === runId ? 'true' : undefined}
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            {row.factoryName}
-                          </Link>
-                          <span className="history__task truncate">{excerpt(row.input, 80) || 'Empty task'}</span>
-                          <RunMeta row={row} />
-                        </div>
-                      </td>
-                      <td className="history__col-status"><StatusPill status={row.status} /></td>
-                      <td className="history__col-meta mono">
-                        {formatDuration((row.finishedAt ?? Date.now()) - row.startedAt)}
-                        <span className="faint"> · {formatCount(row.usage.inputTokens + row.usage.outputTokens)} tok</span>
-                        {row.usage.costUsd !== undefined ? <span className="history__cost"> · <CostLabel usage={row.usage} focusable={false} /></span> : null}
-                      </td>
-                      <td className="history__col-when faint">{formatRelative(row.startedAt)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <DataTable<RunSummary>
+                className="history__table"
+                columns={[
+                  { id: 'state', header: <span className="sr-only">Status</span>, width: '2.25rem', cell: (row) => <StatusIcon status={row.status} /> },
+                  {
+                    id: 'run',
+                    header: 'Run',
+                    cell: (row) => (
+                      <div className={`history__run${row.archivedAt ? ' is-archived' : ''}`}>
+                        <Link to={{ page: 'history', runId: row.id }} className="history__factory truncate" data-nav-item aria-current={row.id === runId ? 'true' : undefined}>
+                          {row.factoryName}
+                        </Link>
+                        <span className="history__task truncate" title={row.input}>{excerpt(row.input, 120) || 'Empty task'}</span>
+                        <RunMeta row={row} />
+                        <span className="history__figures mono">
+                          {formatDuration((row.finishedAt ?? Date.now()) - row.startedAt)}
+                          <span className="faint"> · {formatCount(row.usage.inputTokens + row.usage.outputTokens)} tok</span>
+                          {row.usage.costUsd !== undefined ? <span className="history__cost"> · <CostLabel usage={row.usage} focusable={false} /></span> : null}
+                          <span className="faint history__when"> · {formatRelative(row.startedAt)}</span>
+                        </span>
+                      </div>
+                    )
+                  }
+                ]}
+                rows={rows}
+                getRowId={(row) => row.id}
+                selectable={selecting}
+                selectedIds={chosen}
+                // A run that is still going cannot be archived or deleted, so it is never picked.
+                onSelectedIdsChange={(next) => setSelected(new Set(next.filter((id) => ids.includes(id))))}
+              />
               {rows.length >= 200 ? <p className="faint history__limit" role="note">Showing the latest 200 runs. Search or use the filters to find older ones.</p> : null}
             </div>
           )}

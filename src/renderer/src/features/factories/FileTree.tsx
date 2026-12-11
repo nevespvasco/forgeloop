@@ -2,12 +2,12 @@ import { useMemo, useState, type ReactElement } from 'react'
 import type { TreeNode, TreeScope } from '@shared/domain'
 import { api } from '@/api'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Collapse } from '@/components/Collapse'
 import { Icon } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { formatBytes } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { countIgnored, withoutIgnored } from '@/lib/projectFiles'
+import { Collapse } from '@nevespvasco/dark-ui-kit'
 
 interface Props {
   projectPath: string

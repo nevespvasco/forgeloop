@@ -194,7 +194,7 @@ describe('app services (end to end, no Electron)', () => {
     await api.factories.delete(f.id)
     expect(await api.factories.get(f.id)).toBeNull()
     expect(await api.memory.list(f.id)).toEqual([])
-    expect((await api.settings.set({ theme: 'light' })).theme).toBe('light')
+    expect((await api.settings.set({ uiScale: 1.25 })).uiScale).toBe(1.25)
     await expect(api.providers.delete('anthropic')).rejects.toThrow(/Built-in/)
   })
 

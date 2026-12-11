@@ -13,6 +13,7 @@ import { DeepScanPanel } from './DeepScanPanel'
 import { ScanBadge } from './SkillFindings'
 import { SkillPreviewPane } from './SkillReviewDialog'
 import './skills.css'
+import { Checkbox } from '@/components/Checkbox'
 
 interface Props {
   /** `undefined` keeps it closed. The skills to go through: a pack, or everything that needs review. */
@@ -112,7 +113,7 @@ function Body({ skills, title, onClose, onChanged }: { skills: SkillSummary[]; t
         <ul className="skill-list pack-review__list" aria-label="Skills to review">
           {skills.map((s) => (
             <li key={s.name} className="pack-review__item" data-selected={s.name === selected || undefined}>
-              <input type="checkbox" aria-label={`Include ${s.name}`} checked={checked.has(s.name) && !isTrusted(s)} disabled={isTrusted(s)} onChange={() => toggle(s.name)} />
+              <Checkbox aria-label={`Include ${s.name}`} checked={checked.has(s.name) && !isTrusted(s)} disabled={isTrusted(s)} onChange={() => toggle(s.name)} />
               <button type="button" className="pack-review__name" aria-current={s.name === selected} onClick={() => setSelected(s.name)}>
                 {s.name}
               </button>

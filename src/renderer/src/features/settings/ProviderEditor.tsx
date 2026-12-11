@@ -6,14 +6,11 @@ import { deleteImpactLines, providerUsage } from '@shared/provider-usage'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button, IconButton } from '@/components/Button'
-import { Combobox } from '@/components/Combobox'
-import { SecretInput } from '@/components/SecretInput'
 import { SectionHeading } from '@/components/SectionHeading'
 import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
 import { Tooltip } from '@/components/Tooltip'
-import { Field, NumberField, Segmented, Switch } from '@/components/Fields'
+import { Field, NumberField, Segmented, Switch, TextArea, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
-import { InfoTip } from '@/components/InfoTip'
 import { LimitInput } from '@/components/LimitInput'
 import { AllowanceMeter } from '@/components/AllowanceMeter'
 import { SpendMeters } from '@/components/SpendMeters'
@@ -34,6 +31,7 @@ import { useProviderTests } from '@/state/providerTests'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
+import { Callout, InfoTip, SuggestInput, SecretField } from '@nevespvasco/dark-ui-kit'
 
 interface Props {
   provider: ProviderView | ProviderConfig
@@ -82,8 +80,8 @@ function PricingTable({ rows, onChange, errors, models }: { rows: PriceRow[]; on
                     {row.model.trim() === FALLBACK_MODEL ? (
                       <span className="pricing__model-all" aria-label={`Model for row ${index + 1}: all other models`}>All other models</span>
                     ) : (
-                      <input
-                        className="input input--mono"
+                      <TextInput
+                        mono
                         aria-label={`Model for row ${index + 1}`}
                         aria-invalid={e?.model ? true : undefined}
                         value={row.model}
@@ -96,8 +94,8 @@ function PricingTable({ rows, onChange, errors, models }: { rows: PriceRow[]; on
                     {e?.model ? <p className="field__error" role="alert">{e.model}</p> : null}
                   </td>
                   <td>
-                    <input
-                      className="input input--number"
+                    <TextInput
+                      className="input--number"
                       aria-label={`Input price per million tokens for ${row.model || `row ${index + 1}`}`}
                       aria-invalid={e?.input ? true : undefined}
                       inputMode="decimal"
@@ -108,8 +106,8 @@ function PricingTable({ rows, onChange, errors, models }: { rows: PriceRow[]; on
                     {e?.input ? <p className="field__error" role="alert">{e.input}</p> : null}
                   </td>
                   <td>
-                    <input
-                      className="input input--number"
+                    <TextInput
+                      className="input--number"
                       aria-label={`Output price per million tokens for ${row.model || `row ${index + 1}`}`}
                       aria-invalid={e?.output ? true : undefined}
                       inputMode="decimal"
@@ -224,14 +222,13 @@ function SecretSection({ provider, requiresKey, onRequiresKeyChange }: { provide
       ) : (
         <>
       {backend.tone !== 'success' ? (
-        <div className={`callout callout--${backend.tone}`} role="alert">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">{backend.text}</div>
-        </div>
+        <Callout tone={backend.tone === 'error' ? 'danger' : backend.tone} role="alert" icon={<Icon name="alert" size={16} />}>
+          {backend.text}
+        </Callout>
       ) : null}
       <div className="row">
         <div className="provider-section__grow">
-          <SecretInput
+          <SecretField labels={{ show: 'Show key', hide: 'Hide key' }}
             aria-label={provider.hasSecret ? 'Replace API key' : 'API key'}
             placeholder={provider.hasSecret ? 'Paste a new key to replace the stored one' : 'Paste your API key'}
             disabled={unavailable}
@@ -254,13 +251,9 @@ function SecretSection({ provider, requiresKey, onRequiresKeyChange }: { provide
         </Button>
       </div>
       {check ? (
-        <div className={`callout ${check.ok ? 'callout--success' : 'callout--error'}`} role={check.ok ? 'status' : 'alert'}>
-          <Icon name={check.ok ? 'checkCircle' : 'errorCircle'} size={16} />
-          <div className="callout__body">
-            <div className="callout__title">{check.ok ? 'Key works' : 'The key did not work'}</div>
-            {check.message}
-          </div>
-        </div>
+        <Callout tone={check.ok ? 'success' : 'danger'} role={check.ok ? 'status' : 'alert'} icon={<Icon name={check.ok ? 'checkCircle' : 'errorCircle'} size={16} />} title={check.ok ? 'Key works' : 'The key did not work'}>
+          {check.message}
+        </Callout>
       ) : null}
         </>
       )}
@@ -298,25 +291,23 @@ function TestSection({ config, models, ensureSaved, unsaved }: { config: Provide
       <SectionHeading id="test-heading" className="provider-section__title" topic="the connection test" tip={`Sends a tiny prompt with the saved settings${isCommandProvider(config) ? ' after probing the command' : ''}.`}>Test connection</SectionHeading>
       <div className="row">
         <div className="provider-section__model">
-          <Combobox value={model} onChange={setModel} options={models.options} loading={models.loading} placeholder="Model (optional)" aria-label="Model to test" />
+          <SuggestInput value={model} onValueChange={setModel} mono options={models.options} loading={models.loading} placeholder="Model (optional)" aria-label="Model to test" />
         </div>
         <Button icon="zap" loading={testing} onClick={() => void test()}>{unsaved ? 'Save and test' : 'Test connection'}</Button>
       </div>
       {models.loading ? <p className="field__hint" role="status">Detecting models…</p> : null}
       {!models.loading && models.message && models.options.length === 0 ? <p className="field__hint">{models.message}</p> : null}
       {result ? (
-        <div className={`callout ${result.ok ? 'callout--success' : 'callout--error'}`} role={result.ok ? 'status' : 'alert'}>
-          <Icon name={result.ok ? 'checkCircle' : 'errorCircle'} size={16} />
-          <div className="callout__body">
-            <div className="callout__title">
-              {result.ok ? 'Connected' : 'Connection failed'}
-              {result.latencyMs !== undefined ? <span className="faint"> · {result.latencyMs} ms</span> : null}
-            </div>
-            <div>{result.message}</div>
-            {!result.ok && testFailureHint(result.message) ? <p className="check__fix"><Icon name="arrowRightSmall" size={13} /> <span><strong>Fix:</strong> {testFailureHint(result.message)}</span></p> : null}
-            {result.sample ? <pre className="provider-section__sample">{result.sample}</pre> : null}
-          </div>
-        </div>
+        <Callout
+          tone={result.ok ? 'success' : 'danger'}
+          role={result.ok ? 'status' : 'alert'}
+          icon={<Icon name={result.ok ? 'checkCircle' : 'errorCircle'} size={16} />}
+          title={<>{result.ok ? 'Connected' : 'Connection failed'}{result.latencyMs !== undefined ? <span className="faint"> · {result.latencyMs} ms</span> : null}</>}
+        >
+          <div>{result.message}</div>
+          {!result.ok && testFailureHint(result.message) ? <p className="check__fix"><Icon name="arrowRightSmall" size={13} /> <span><strong>Fix:</strong> {testFailureHint(result.message)}</span></p> : null}
+          {result.sample ? <pre className="provider-section__sample">{result.sample}</pre> : null}
+        </Callout>
       ) : null}
     </section>
   )
@@ -497,10 +488,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
         <span className="spacer" />
         {!isNew ? (
           defaultId === draft.id ? (
-            <span className="btn btn--secondary btn--sm btn--current" aria-label="This is the default provider">
-              <Icon name="check" />
-              <span className="btn__label">Default provider</span>
-            </span>
+            <Button size="sm" icon="check" disabled>Default provider</Button>
           ) : (
             <Button size="sm" onClick={() => void saveSettings({ defaultProviderId: draft.id })}>Set as default</Button>
           )
@@ -512,11 +500,11 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
       <div className="stack provider-tab" {...tabPanelProps('provider', tab)}>
         {tab === 'connection' || tab === 'command' ? (
           <>
-            <Field label="Name">{(id) => <input id={id} className="input" value={draft.name} onChange={(e) => set({ name: e.target.value })} />}</Field>
+            <Field label="Name">{(id) => <TextInput id={id}  value={draft.name} onChange={(e) => set({ name: e.target.value })} />}</Field>
 
             {!isCli ? (
               <Field label="Base URL" hint={draft.kind === 'anthropic-api' ? 'The address of the API, with no path (for example https://api.anthropic.com).' : 'Usually ends in /v1. A local server such as Ollama is http://localhost:11434/v1.'}>
-                {(id) => <input id={id} className="input input--mono" value={draft.baseUrl ?? ''} spellCheck={false} placeholder={draft.kind === 'anthropic-api' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'} onChange={(e) => set({ baseUrl: e.target.value })} />}
+                {(id) => <TextInput id={id} mono value={draft.baseUrl ?? ''} spellCheck={false} placeholder={draft.kind === 'anthropic-api' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'} onChange={(e) => set({ baseUrl: e.target.value })} />}
               </Field>
             ) : null}
 
@@ -532,7 +520,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
             {isCli ? (
               <>
                 <Field label="Command" hint="Executable name on your PATH, or an absolute path.">
-                  {(id) => <input id={id} className="input input--mono" value={draft.command ?? ''} placeholder={isAcp ? 'claude-agent-acp' : 'claude'} spellCheck={false} onChange={(e) => set({ command: e.target.value })} />}
+                  {(id) => <TextInput id={id} mono value={draft.command ?? ''} placeholder={isAcp ? 'claude-agent-acp' : 'claude'} spellCheck={false} onChange={(e) => set({ command: e.target.value })} />}
                 </Field>
                 <Field
                   label="Arguments (one per line)"
@@ -540,9 +528,9 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
                   info="Leave {model} out and use the model flag below instead if the tool prefers that."
                 >
                   {(id) => (
-                    <textarea
+                    <TextArea
                       id={id}
-                      className="input input--mono"
+                      mono
                       rows={4}
                       spellCheck={false}
                       value={argsText}
@@ -561,9 +549,9 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
                   info="Without these a command-line tool that runs without a person at the keyboard is refused every file edit. Scheduled and CI-started runs never get them."
                 >
                   {(id) => (
-                    <textarea
+                    <TextArea
                       id={id}
-                      className="input input--mono"
+                      mono
                       rows={2}
                       spellCheck={false}
                       value={editArgsText}
@@ -579,7 +567,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
                 {!isAcp ? (
                 <div className="form-row">
                   <Field label="Model flag" hint="e.g. --model. Omitted when no model is chosen.">
-                    {(id) => <input id={id} className="input input--mono" value={draft.modelFlag ?? ''} placeholder="--model" spellCheck={false} onChange={(e) => set({ modelFlag: e.target.value || undefined })} />}
+                    {(id) => <TextInput id={id} mono value={draft.modelFlag ?? ''} placeholder="--model" spellCheck={false} onChange={(e) => set({ modelFlag: e.target.value || undefined })} />}
                   </Field>
                   <div className="field">
                     <div className="field__head">
@@ -611,7 +599,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
         {tab === 'models' ? (
           <>
             <Field label="Default model">
-              {(id) => <Combobox id={id} value={draft.defaultModel} options={discovered.options.length ? discovered.options : draft.models} loading={discovered.loading} placeholder={draft.kind === 'anthropic-api' ? 'e.g. claude-sonnet-5-5' : 'e.g. gpt-5'} onChange={(defaultModel) => set({ defaultModel })} />}
+              {(id) => <SuggestInput id={id} value={draft.defaultModel} mono options={discovered.options.length ? discovered.options : draft.models} loading={discovered.loading} placeholder={draft.kind === 'anthropic-api' ? 'e.g. claude-sonnet-5-5' : 'e.g. gpt-5'} onValueChange={(defaultModel) => set({ defaultModel })} />}
             </Field>
             {!isCli && !isNew ? (
               <DetectedModels
@@ -626,9 +614,9 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
             ) : null}
             <Field label="Suggested models (one per line)" hint="Shown in model pickers. Free text is always allowed.">
               {(id) => (
-                <textarea
+                <TextArea
                   id={id}
-                  className="input input--mono"
+                  mono
                   rows={4}
                   spellCheck={false}
                   value={modelsText}
@@ -663,7 +651,9 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
         ) : null}
       </div>
 
-      {error ? <div className="callout callout--error" role="alert"><Icon name="errorCircle" size={16} /><div className="callout__body">{error}</div></div> : null}
+      {error ? <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />}>
+{error}
+</Callout> : null}
 
       <div className="provider-editor__actions">
         {isNew ? <Button onClick={onCancelNew}>Cancel</Button> : null}

@@ -1,15 +1,13 @@
 import type { ReactNode } from 'react'
 import { Icon } from '@/components/Icon'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 /** Shown above a step that works in the project folder when the project has none. */
 export function FolderCallout({ children }: { children: ReactNode }) {
   return (
-    <div className="callout callout--warning" role="alert">
-      <Icon name="alert" size={16} />
-      <div className="callout__body">
-        <div className="callout__title">This step needs a project folder</div>
-        {children}
-      </div>
-    </div>
+    <Callout tone="warning" role="alert" icon={<Icon name="alert" size={16} />} title="This step needs a project folder">
+{children}
+      
+</Callout>
   )
 }
