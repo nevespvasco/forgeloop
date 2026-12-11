@@ -168,9 +168,9 @@
   background: var(--info);
   border-radius: 50%;
   box-shadow: 0 0 0 3px var(--info-soft);
-  animation: pulse 1.6s ease-in-out infinite;
+  animation: dim-pulse 1.6s ease-in-out infinite;
 }
-@keyframes pulse {
+@keyframes dim-pulse {
   50% {
     opacity: 0.35;
   }

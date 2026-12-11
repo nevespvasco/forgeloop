@@ -262,17 +262,17 @@
 }
 
 /* ---- blocks (device) ---- */
-.block {
+.device-block {
   display: grid;
   gap: var(--space-3);
 }
-.block__title {
+.device-block__title {
   margin: 0;
   font-size: var(--text-md);
   font-weight: var(--weight-strong);
   letter-spacing: var(--tracking-title);
 }
-.block__lead {
+.device-block__lead {
   margin: calc(var(--space-2) * -1) 0 0;
   font-size: var(--text-sm);
   color: var(--text-muted);

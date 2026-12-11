@@ -236,7 +236,7 @@
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   pointer-events: none;
-  animation: fade-in 120ms var(--ease);
+  animation: appear 120ms var(--ease);
 }
 .tooltip__shortcut {
   color: var(--text-faint);
@@ -253,7 +253,7 @@
   justify-content: center;
   padding: 1.5rem;
   background: var(--scrim);
-  animation: fade-in 120ms var(--ease);
+  animation: appear 120ms var(--ease);
 }
 .modal-backdrop--palette {
   align-items: flex-start;
@@ -273,7 +273,7 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
-  animation: pop-in 140ms var(--ease);
+  animation: rise-in 140ms var(--ease);
 }
 .modal:focus {
   outline: none;
@@ -356,12 +356,12 @@
   color: var(--text-muted);
   white-space: pre-wrap;
 }
-@keyframes fade-in {
+@keyframes appear {
   from {
     opacity: 0;
   }
 }
-@keyframes pop-in {
+@keyframes rise-in {
   from {
     opacity: 0;
     transform: translateY(6px) scale(0.985);
@@ -378,7 +378,7 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
-  animation: pop-in 100ms var(--ease);
+  animation: rise-in 100ms var(--ease);
   /* A long menu scrolls inside itself instead of running off the window. */
   max-height: min(24rem, 60vh);
   overflow-y: auto;
@@ -618,7 +618,7 @@
   /* Arrives late: a load that settles within the delay never flashes a placeholder. */
   animation:
     skeleton-late var(--dur-base) var(--ease) var(--skeleton-delay) both,
-    shimmer 1.6s linear infinite;
+    shimmer-sweep 1.6s linear infinite;
 }
 @keyframes skeleton-late {
   from {
@@ -631,7 +631,7 @@
   gap: 0.625rem;
   padding: 0.5rem 0;
 }
-@keyframes shimmer {
+@keyframes shimmer-sweep {
   from {
     background-position: 100vw 0;
   }
@@ -736,7 +736,7 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
-  animation: pop-in 160ms var(--ease-out);
+  animation: rise-in 160ms var(--ease-out);
 }
 .toast--success .toast__icon {
   color: var(--success);
@@ -804,7 +804,7 @@
   animation: status-pop var(--dur-base) var(--ease-out) both;
 }
 .toast__text {
-  animation: fade-in var(--dur-base) var(--ease) both;
+  animation: appear var(--dur-base) var(--ease) both;
 }
 /* The time left, as a hairline that runs out; it holds while the stack is hovered or focused. */
 .toast__timer {
@@ -1756,7 +1756,7 @@ details[open]::details-content {
   box-shadow: var(--shadow);
   font-size: var(--text-sm);
   pointer-events: none;
-  animation: pop-in var(--dur-fast) var(--ease-out);
+  animation: rise-in var(--dur-fast) var(--ease-out);
 }
 .hovercard__title {
   margin: 0 0 var(--space-1);
