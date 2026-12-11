@@ -147,6 +147,8 @@ try {
   if (recents[0]?.path !== project) throw new Error(`recent project folders: ${JSON.stringify(recents)}`)
   log('recent project folders: the folder of a new project is remembered')
 
+  // The app opens on Home (ADR-0085): open the list of factories, whose card is the first match.
+  await page.evaluate(() => (location.hash = '#/factories'))
   await page.reload()
   await page.waitForLoadState('domcontentloaded')
   await page.getByText('E2E factory').first().click()
@@ -921,6 +923,7 @@ try {
   log('providers: a shipped provider is added from the menu, removed again')
 
   // 6g. The new UI surfaces render against the real bridge without console errors.
+  await page.evaluate(() => (location.hash = '#/factories'))
   await page.reload()
   await page.waitForLoadState('domcontentloaded')
   await page.getByText('E2E command').first().click()
