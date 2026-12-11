@@ -142,8 +142,8 @@
   width: 100%;
   max-height: min(46rem, 100%);
   background: var(--bg-elevated);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2xl);
   box-shadow: var(--shadow);
   animation: rise-in 140ms var(--ease);
 }
@@ -168,7 +168,9 @@
   animation: drawer-in 160ms var(--ease);
 }
 .modal--drawer .modal__footer {
-  border-radius: 0;
+  padding-bottom: var(--space-3);
+  background: color-mix(in srgb, var(--bg-elevated), var(--bg) 50%);
+  border-top: 1px solid var(--border);
 }
 @keyframes drawer-in {
   from {
@@ -187,12 +189,13 @@
   padding: var(--space-5) var(--space-4) var(--space-3) var(--space-6);
 }
 .modal__title {
-  font-size: var(--text-lg);
-  font-weight: 600;
+  font-size: var(--text-md);
+  font-weight: 500;
 }
 .modal__description {
   margin-top: 0.125rem;
   color: var(--text-muted);
+  font-size: var(--text-sm);
 }
 .modal__body {
   flex: 1;
@@ -208,10 +211,7 @@
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-6);
-  background: color-mix(in srgb, var(--bg-elevated), var(--bg) 50%);
-  border-top: 1px solid var(--border);
-  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  padding: var(--space-3) var(--space-6) var(--space-5);
 }
 .confirm-choice {
   display: flex;
@@ -253,76 +253,41 @@
 }
 
 /* ---------- Tabs ---------- */
+/* The tab row is the kit's (components/Tabs.tsx); this is what the app adds: the line under the row, the rule in the signal colour, the count and the done mark. */
 .tabs {
-  display: flex;
   gap: var(--space-5);
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
   scrollbar-width: none;
-}
-.tabs {
-  position: relative;
-}
-.tabs[data-ink] .tabs__tab[aria-selected='true']::after {
-  content: none;
-}
-.tabs__ink {
-  position: absolute;
-  left: 0;
-  bottom: -1px;
-  height: 2px;
-  background: var(--accent);
-  pointer-events: none;
-  transition:
-    transform var(--dur-base) var(--ease-out),
-    width var(--dur-base) var(--ease-out);
+  --tabs-rule: var(--accent);
 }
 .tabs::-webkit-scrollbar {
   display: none;
 }
-.tabs__tab {
-  display: inline-flex;
-  align-items: center;
+/* Inside the row's box: the row scrolls sideways, which would clip a rule drawn below it. */
+.tabs > [role='tab']::after {
+  bottom: 0;
+  height: 2px;
+}
+.tabs > [role='tab'] {
+  flex: none;
   gap: var(--space-2);
-  position: relative;
   height: 2.375rem;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
   font-size: var(--text-sm);
   font-weight: 500;
 }
-.tabs__tab > svg {
+.tabs > [role='tab'] > svg {
   color: var(--text-faint);
 }
-.tabs__tab:hover {
-  color: var(--text);
-}
-.tabs__tab[aria-selected='true'] {
-  color: var(--text);
-}
-.tabs__tab[aria-selected='true'] > svg {
+.tabs > [role='tab'][aria-selected='true'] > svg {
   color: var(--text-muted);
 }
-.tabs__tab[aria-selected='true']::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 2px;
-  background: var(--accent);
-}
-.tabs__tab {
-  flex: none;
+.tabs > [role='tab']:focus-visible {
+  outline-offset: -2px;
 }
 .tabs__done {
   display: inline-flex;
   color: var(--success, var(--text-faint));
-}
-.tabs__tab:focus-visible {
-  outline-offset: -2px;
 }
 .tabs__badge {
   min-width: 1.125rem;
