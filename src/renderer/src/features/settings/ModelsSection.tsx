@@ -1,3 +1,4 @@
+import { CardHeader } from '@nevespvasco/dark-ui-kit'
 import { useEffect, useRef, useState } from 'react'
 import { isProviderAdded } from '@shared/domain-helpers'
 import type { ModelLevel, ProviderTierModels, SavedPreset, TierModels } from '@shared/domain'
@@ -182,14 +183,14 @@ export function ModelsSection() {
         onClose={() => setEditingLevel(undefined)}
         onSave={saveLevel}
       />
-      <Card as="section"  aria-labelledby="saved-presets-heading">
+      <Card as="section"  aria-label="Presets">
         <div className="row">
-          <h2 id="saved-presets-heading" className="design__heading">Presets</h2>
+          <CardHeader title="Presets" />
           <span className="spacer" />
           <Button size="sm" icon="plus" disabled={savedPresets.length >= MAX_SAVED_PRESETS} onClick={() => setEditing({ mode: 'new' })}>New preset…</Button>
         </div>
         <p className="muted">A preset says how demanding each kind of step is and which provider and model each level uses, so one preset can mix every provider you have connected. A factory just picks one, and follows it when you change it here.</p>
-        <ul className="kind-models__rows" aria-labelledby="saved-presets-heading">
+        <ul className="kind-models__rows" aria-label="Presets">
           {BUILT_IN_PRESETS.map((id) => (
             <li key={id} className="kind-models__row">
               <div className="kind-models__kind">

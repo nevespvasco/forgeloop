@@ -1,3 +1,4 @@
+import { CardHeader } from '@nevespvasco/dark-ui-kit'
 import { BUILTIN_CONTEXT_IGNORE, isSecretPattern, missingSecretPatterns } from '@shared/context-defaults'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
@@ -25,8 +26,8 @@ export function ContextSection() {
 
   return (
     <div className="settings-general stack">
-      <Card as="section"  aria-labelledby="ignore-heading">
-        <h2 id="ignore-heading" className="design__heading">Files ignored by default</h2>
+      <Card as="section"  aria-label="Files ignored by default">
+        <CardHeader title="Files ignored by default" />
         <p className="muted">
           Files and folders that never go into <code>{'{{files}}'}</code> or the file tree, in every factory. A project can switch single entries off and add its own excludes.
         </p>
@@ -64,8 +65,8 @@ export function ContextSection() {
         </div>
       </Card>
 
-      <Card as="section"  aria-labelledby="memory-heading">
-        <h2 id="memory-heading" className="design__heading">Memory in prompts</h2>
+      <Card as="section"  aria-label="Memory in prompts">
+        <CardHeader title="Memory in prompts" />
         <Field label="Memory budget (characters)" hint="Maximum amount of memory injected into a prompt through {{memory}}.">
           {(id) => <NumberField id={id} min={0} max={100_000} step={500} value={settings.memoryBudgetChars} onCommit={(memoryBudgetChars) => void saveSettings({ memoryBudgetChars })} />}
         </Field>

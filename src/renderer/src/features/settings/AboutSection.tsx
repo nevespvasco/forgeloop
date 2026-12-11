@@ -1,3 +1,4 @@
+import { CardHeader } from '@nevespvasco/dark-ui-kit'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { Icon } from '@/components/Icon'
@@ -23,8 +24,8 @@ function UpdatesCard() {
   const settings = useCatalog((s) => s.settings.data)
   if (!status) {
     return (
-      <Card as="section"  aria-labelledby="updates-heading" aria-busy={statusError ? undefined : true}>
-        <h2 id="updates-heading" className="design__heading">Updates</h2>
+      <Card as="section"  aria-label="Updates" aria-busy={statusError ? undefined : true}>
+        <CardHeader title="Updates" />
         {statusError ? (
           <ErrorState compact title="Could not read the update status" message={statusError} onRetry={loadUpdateStatus} />
         ) : (
@@ -36,8 +37,8 @@ function UpdatesCard() {
   const view = describeUpdate(status)
   const openReleases = () => void window.open(status.releaseUrl, '_blank', 'noopener,noreferrer')
   return (
-    <Card as="section"  aria-labelledby="updates-heading">
-      <h2 id="updates-heading" className="design__heading">Updates</h2>
+    <Card as="section"  aria-label="Updates">
+      <CardHeader title="Updates" />
       <div className={`callout callout--${view.tone === 'neutral' ? 'info' : view.tone}`} role="status" aria-live="polite">
         <Icon name={view.tone === 'error' || view.tone === 'warning' ? 'alert' : view.tone === 'success' ? 'check' : 'download'} size={16} />
         <div className="callout__body">
@@ -101,8 +102,8 @@ function StartOverCard() {
     }
   }
   return (
-    <Card as="section"  aria-labelledby="start-over-heading">
-      <h2 id="start-over-heading" className="design__heading">Start over</h2>
+    <Card as="section"  aria-label="Start over">
+      <CardHeader title="Start over" />
       <p className="muted">Erase everything Forgeloop has stored on this computer and begin again from the first launch. Your project folders are left as they are.</p>
       <div className="row">
         <Button variant="danger" icon="trash" loading={busy} disabled={busy} onClick={() => void startOver()}>Erase everything…</Button>
@@ -125,8 +126,8 @@ export function AboutSection() {
   const backend = describeSecretBackend(info.secretBackend)
   return (
     <div className="stack settings-general">
-      <Card as="section"  aria-labelledby="about-heading">
-        <h2 id="about-heading" className="design__heading">Forgeloop</h2>
+      <Card as="section"  aria-label="Forgeloop">
+        <CardHeader title="Forgeloop" />
         <dl className="about">
           <div><dt>Version</dt><dd className="mono">{info.version}</dd></div>
           <div><dt>Platform</dt><dd className="mono">{info.platform}</dd></div>

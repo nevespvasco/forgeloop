@@ -1,3 +1,4 @@
+import { CardHeader } from '@nevespvasco/dark-ui-kit'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isCommandProvider, isProviderAdded, listedProviders, newId } from '@shared/domain-helpers'
 import type { ProviderConfig, ProviderView } from '@shared/domain'
@@ -152,7 +153,7 @@ export function ProvidersSection() {
     <div className="providers">
       <aside className="providers__list" aria-label="Providers">
         <div className="providers__list-head">
-          <h2 className="design__heading">Providers</h2>
+          <CardHeader title="Providers" />
           <Menu
             label="Add provider"
             icon="plus"

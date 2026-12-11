@@ -1,3 +1,4 @@
+import { CardHeader } from '@nevespvasco/dark-ui-kit'
 import { useEffect, useState } from 'react'
 import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
 import { ErrorState } from '@/components/EmptyState'
@@ -59,8 +60,8 @@ export function GeneralSection() {
       <Tabs<GeneralTab> label="General settings" idPrefix="general" tabs={TABS} value={tab} onChange={setTab} />
       <div className="stack" {...tabPanelProps('general', tab)}>
         {tab === 'appearance' ? (
-          <Card as="section"  aria-labelledby="appearance-heading">
-            <h2 id="appearance-heading" className="design__heading">Appearance</h2>
+          <Card as="section"  aria-label="Appearance">
+            <CardHeader title="Appearance" />
             <div className="field">
               <label className="field__label" htmlFor="ui-scale">Interface scale</label>
               <UiScale value={settings.uiScale} />
@@ -69,8 +70,8 @@ export function GeneralSection() {
         ) : null}
 
         {tab === 'autonomy' ? (
-          <Card as="section"  aria-labelledby="autonomy-heading">
-            <h2 id="autonomy-heading" className="design__heading">Autonomy</h2>
+          <Card as="section"  aria-label="Autonomy">
+            <CardHeader title="Autonomy" />
             <p className="muted">The default for every factory that does not choose its own: how much a run may do without you. It stays on this computer and is never exported.</p>
             <AutonomyEditor value={settings.autonomy ?? supervisedPolicy()} onChange={(autonomy) => void saveSettings({ autonomy })} />
             <Switch
@@ -81,7 +82,7 @@ export function GeneralSection() {
             />
             <PauseAutonomy />
             <div className="settings-subsection">
-              <h3 className="design__heading">For each item</h3>
+              <CardHeader title="For each item" />
               <Switch
                 checked={settings.forEach.enabled}
                 onChange={(on) => void saveSettings({ forEach: { ...settings.forEach, enabled: on } })}
@@ -101,8 +102,8 @@ export function GeneralSection() {
         ) : null}
 
         {tab === 'editors' ? (
-          <Card as="section"  aria-labelledby="acp-agent-heading">
-            <h2 id="acp-agent-heading" className="design__heading">Editors</h2>
+          <Card as="section"  aria-label="Editors">
+            <CardHeader title="Editors" />
             <p className="muted">Let an editor or another ACP client run your factories. Each session is a project folder; its factories run here, with the same gates, and the editor answers the questions.</p>
             <Switch
               checked={settings.acpAgent === true}

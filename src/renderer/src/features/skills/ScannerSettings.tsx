@@ -1,3 +1,4 @@
+import { CardHeader } from '@nevespvasco/dark-ui-kit'
 import { useState } from 'react'
 import type { SkillScannerSettings } from '@shared/domain'
 import { api } from '@/api'
@@ -72,8 +73,8 @@ export function ScannerSettings({ settings }: { settings: SkillScannerSettings }
   }
 
   return (
-    <Card as="section"  aria-labelledby="skill-scanner-heading">
-      <h2 id="skill-scanner-heading" className="design__heading">Deep scan with an installed scanner</h2>
+    <Card as="section"  aria-label="Deep scan with an installed scanner">
+      <CardHeader title="Deep scan with an installed scanner" />
       <p className="muted">
         A second opinion on a skill, from Cisco’s open-source <span className="mono">skill-scanner</span> if you have installed it (<span className="mono">pip install cisco-ai-skill-scanner</span>).{' '}
         <InfoTip topic="the skill scanner" text="It runs only when you press Deep scan in a skill’s review, on a private copy of that skill’s text, with no shell. Its findings are hints; they never change trust. Forgeloop’s own offline scan always runs without it." />
