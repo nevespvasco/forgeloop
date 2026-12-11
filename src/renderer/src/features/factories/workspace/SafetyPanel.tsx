@@ -19,9 +19,8 @@ import { AutonomyEditor } from '../AutonomyEditor'
 import { PauseAutonomy } from '../PauseAutonomy'
 import { supervisedPolicy } from '@shared/autonomy-helpers'
 import type { FactoryDraft } from '../useFactoryDraft'
-import { InfoTip } from '@/components/InfoTip'
 import { Card } from '@/components/Card'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout, InfoTip } from '@nevespvasco/dark-ui-kit'
 
 const LEVEL_NAMES: Record<CommandAccessLevel, string> = { edits: 'Edits only', allowed: 'Allowed commands', all: 'Everything' }
 

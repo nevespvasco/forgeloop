@@ -1,12 +1,10 @@
-import { CardHeader } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, InfoTip, SecretField } from '@nevespvasco/dark-ui-kit'
 import { useState } from 'react'
 import type { SkillScannerSettings } from '@shared/domain'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { Field, Switch } from '@/components/Fields'
-import { InfoTip } from '@/components/InfoTip'
-import { SecretInput } from '@/components/SecretInput'
 import { CommitField } from '@/features/settings/integrationFields'
 import { errorMessage } from '@/lib/errors'
 import { useAsync } from '@/lib/hooks'
@@ -105,7 +103,7 @@ export function ScannerSettings({ settings }: { settings: SkillScannerSettings }
             <Field label="AI Defense API key" hint={status.data?.hasToken ? 'A key is stored in your keychain. Paste a new one to replace it.' : 'Paste your key. It is encrypted with your keychain and never shown again.'}>
               {(id) => (
                 <div className="token-row">
-                  <SecretInput
+                  <SecretField labels={{ show: 'Show key', hide: 'Hide key' }}
                     id={id}
                     placeholder={status.data?.hasToken ? '•••••••••••• (stored)' : 'Paste API key'}
                     value={token}

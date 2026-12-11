@@ -6,14 +6,11 @@ import { deleteImpactLines, providerUsage } from '@shared/provider-usage'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button, IconButton } from '@/components/Button'
-import { Combobox } from '@/components/Combobox'
-import { SecretInput } from '@/components/SecretInput'
 import { SectionHeading } from '@/components/SectionHeading'
 import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
 import { Tooltip } from '@/components/Tooltip'
 import { Field, NumberField, Segmented, Switch, TextArea, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
-import { InfoTip } from '@/components/InfoTip'
 import { LimitInput } from '@/components/LimitInput'
 import { AllowanceMeter } from '@/components/AllowanceMeter'
 import { SpendMeters } from '@/components/SpendMeters'
@@ -34,7 +31,7 @@ import { useProviderTests } from '@/state/providerTests'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout, InfoTip, SuggestInput, SecretField } from '@nevespvasco/dark-ui-kit'
 
 interface Props {
   provider: ProviderView | ProviderConfig
@@ -225,14 +222,13 @@ function SecretSection({ provider, requiresKey, onRequiresKeyChange }: { provide
       ) : (
         <>
       {backend.tone !== 'success' ? (
-        <div className={`callout callout--${backend.tone}`} role="alert">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">{backend.text}</div>
-        </div>
+        <Callout tone={backend.tone === 'error' ? 'danger' : backend.tone} role="alert" icon={<Icon name="alert" size={16} />}>
+          {backend.text}
+        </Callout>
       ) : null}
       <div className="row">
         <div className="provider-section__grow">
-          <SecretInput
+          <SecretField labels={{ show: 'Show key', hide: 'Hide key' }}
             aria-label={provider.hasSecret ? 'Replace API key' : 'API key'}
             placeholder={provider.hasSecret ? 'Paste a new key to replace the stored one' : 'Paste your API key'}
             disabled={unavailable}
@@ -255,13 +251,9 @@ function SecretSection({ provider, requiresKey, onRequiresKeyChange }: { provide
         </Button>
       </div>
       {check ? (
-        <div className={`callout ${check.ok ? 'callout--success' : 'callout--error'}`} role={check.ok ? 'status' : 'alert'}>
-          <Icon name={check.ok ? 'checkCircle' : 'errorCircle'} size={16} />
-          <div className="callout__body">
-            <div className="callout__title">{check.ok ? 'Key works' : 'The key did not work'}</div>
-            {check.message}
-          </div>
-        </div>
+        <Callout tone={check.ok ? 'success' : 'danger'} role={check.ok ? 'status' : 'alert'} icon={<Icon name={check.ok ? 'checkCircle' : 'errorCircle'} size={16} />} title={check.ok ? 'Key works' : 'The key did not work'}>
+          {check.message}
+        </Callout>
       ) : null}
         </>
       )}
@@ -299,25 +291,23 @@ function TestSection({ config, models, ensureSaved, unsaved }: { config: Provide
       <SectionHeading id="test-heading" className="provider-section__title" topic="the connection test" tip={`Sends a tiny prompt with the saved settings${isCommandProvider(config) ? ' after probing the command' : ''}.`}>Test connection</SectionHeading>
       <div className="row">
         <div className="provider-section__model">
-          <Combobox value={model} onChange={setModel} options={models.options} loading={models.loading} placeholder="Model (optional)" aria-label="Model to test" />
+          <SuggestInput value={model} onValueChange={setModel} mono options={models.options} loading={models.loading} placeholder="Model (optional)" aria-label="Model to test" />
         </div>
         <Button icon="zap" loading={testing} onClick={() => void test()}>{unsaved ? 'Save and test' : 'Test connection'}</Button>
       </div>
       {models.loading ? <p className="field__hint" role="status">Detecting models…</p> : null}
       {!models.loading && models.message && models.options.length === 0 ? <p className="field__hint">{models.message}</p> : null}
       {result ? (
-        <div className={`callout ${result.ok ? 'callout--success' : 'callout--error'}`} role={result.ok ? 'status' : 'alert'}>
-          <Icon name={result.ok ? 'checkCircle' : 'errorCircle'} size={16} />
-          <div className="callout__body">
-            <div className="callout__title">
-              {result.ok ? 'Connected' : 'Connection failed'}
-              {result.latencyMs !== undefined ? <span className="faint"> · {result.latencyMs} ms</span> : null}
-            </div>
-            <div>{result.message}</div>
-            {!result.ok && testFailureHint(result.message) ? <p className="check__fix"><Icon name="arrowRightSmall" size={13} /> <span><strong>Fix:</strong> {testFailureHint(result.message)}</span></p> : null}
-            {result.sample ? <pre className="provider-section__sample">{result.sample}</pre> : null}
-          </div>
-        </div>
+        <Callout
+          tone={result.ok ? 'success' : 'danger'}
+          role={result.ok ? 'status' : 'alert'}
+          icon={<Icon name={result.ok ? 'checkCircle' : 'errorCircle'} size={16} />}
+          title={<>{result.ok ? 'Connected' : 'Connection failed'}{result.latencyMs !== undefined ? <span className="faint"> · {result.latencyMs} ms</span> : null}</>}
+        >
+          <div>{result.message}</div>
+          {!result.ok && testFailureHint(result.message) ? <p className="check__fix"><Icon name="arrowRightSmall" size={13} /> <span><strong>Fix:</strong> {testFailureHint(result.message)}</span></p> : null}
+          {result.sample ? <pre className="provider-section__sample">{result.sample}</pre> : null}
+        </Callout>
       ) : null}
     </section>
   )
@@ -609,7 +599,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
         {tab === 'models' ? (
           <>
             <Field label="Default model">
-              {(id) => <Combobox id={id} value={draft.defaultModel} options={discovered.options.length ? discovered.options : draft.models} loading={discovered.loading} placeholder={draft.kind === 'anthropic-api' ? 'e.g. claude-sonnet-5-5' : 'e.g. gpt-5'} onChange={(defaultModel) => set({ defaultModel })} />}
+              {(id) => <SuggestInput id={id} value={draft.defaultModel} mono options={discovered.options.length ? discovered.options : draft.models} loading={discovered.loading} placeholder={draft.kind === 'anthropic-api' ? 'e.g. claude-sonnet-5-5' : 'e.g. gpt-5'} onValueChange={(defaultModel) => set({ defaultModel })} />}
             </Field>
             {!isCli && !isNew ? (
               <DetectedModels

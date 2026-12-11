@@ -1,11 +1,10 @@
-import { CardHeader } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, InfoTip } from '@nevespvasco/dark-ui-kit'
 import { Switch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { SkillPicker } from '@/features/skills/SkillPicker'
 import { confirm } from '@/state/confirm'
 import { SaveAsDefault } from '../SaveAsDefault'
 import type { FactoryDraft } from '../useFactoryDraft'
-import { InfoTip } from '@/components/InfoTip'
 import { Card } from '@/components/Card'
 
 /** Default skills for the factory's model steps, and the per-factory opt-in to the user's own skills. */

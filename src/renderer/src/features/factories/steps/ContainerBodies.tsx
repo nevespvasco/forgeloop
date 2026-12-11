@@ -1,7 +1,6 @@
 import type { Step } from '@shared/domain'
 import { Field, NumberField, Select, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
-import { InfoTip } from '@/components/InfoTip'
 import { conditionSources, withoutKey } from '@/lib/steps'
 import { FOR_EACH_OFF_HINT, useForEach } from '../forEachContext'
 import { useTypesafeStatus } from '@/state/integrations'
@@ -10,7 +9,7 @@ import { ChoiceCards } from './ChoiceCards'
 import { RunsRow } from './commonRows'
 import { JudgedFields } from './JudgedFields'
 import { SettingRow, SettingsGroup } from './SettingRow'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout, InfoTip } from '@nevespvasco/dark-ui-kit'
 
 export function LoopBody({ step, rootSteps, issues, onChange, renderNested }: BodyProps) {
   const max = step.maxIterations ?? 3

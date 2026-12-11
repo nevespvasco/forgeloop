@@ -19,8 +19,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 /**
- * The kit's button (ADR-0084). The `btn` class is a hook for layout rules in feature CSS (`.callout > .btn`); it
- * carries no look of its own.
+ * The kit's button (ADR-0084). `btn--sm` and `btn--md` carry the app's compact control heights (kit-bridge.css); `btn` is a hook for feature layout rules.
  */
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
   { variant = 'secondary', size = 'md', icon, loading, shortcut, asChild, children, className, ...rest },
@@ -36,7 +35,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       aria-keyshortcuts={shortcut ? shortcut.replace('mod', 'Control') : undefined}
       leadingIcon={icon ? <Icon name={icon} /> : undefined}
       trailingIcon={shortcut ? <Kbd shortcut={shortcut} /> : undefined}
-      className={`btn${loading ? ' btn--busy' : ''}${className ? ` ${className}` : ''}`}
+      className={`btn btn--${size}${loading ? ' btn--busy' : ''}${className ? ` ${className}` : ''}`}
       {...rest}
     >
       {asChild ? children : children ? <span className="btn__label">{children}</span> : null}
@@ -61,8 +60,8 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
 ) {
   return (
     <Tooltip label={label} shortcut={shortcut} side={tooltipSide}>
-      {/* The kit's icon button sizes are 28 and 32px: the app's `sm` and `md` controls. */}
-      <KitIconButton ref={ref} aria-label={label} pressed={active} variant={variant} size={size === 'sm' ? 'md' : 'lg'} className={`btn${className ? ` ${className}` : ''}`} {...rest}>
+      {/* The kit's icon buttons are 28px (sm) and 32px (md); `btn--icon-*` in kit-bridge.css makes them the app's compact 24 and 28px. */}
+      <KitIconButton ref={ref} aria-label={label} pressed={active} variant={variant} size={size === 'sm' ? 'sm' : 'md'} className={`btn btn--icon-${size}${className ? ` ${className}` : ''}`} {...rest}>
         <Icon name={icon} />
       </KitIconButton>
     </Tooltip>

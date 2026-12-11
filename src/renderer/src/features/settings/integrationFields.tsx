@@ -5,14 +5,13 @@ import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { Field, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
-import { SecretInput } from '@/components/SecretInput'
 import { errorMessage } from '@/lib/errors'
 import { describeSecretBackend } from '@/lib/secretStorage'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { INTEGRATION_LABEL, useIntegrations } from '@/state/integrations'
 import { toast } from '@/state/toasts'
-import { Callout } from '@nevespvasco/dark-ui-kit'
+import { Callout, SecretField } from '@nevespvasco/dark-ui-kit'
 
 /** Text box that saves on blur or Enter, and only when the value is valid. Typing is never overwritten. */
 export function CommitField({
@@ -118,7 +117,7 @@ export function TokenField({ kind, status }: { kind: IntegrationKind; status: In
     >
       {(id) => (
         <div className="token-row">
-          <SecretInput
+          <SecretField labels={{ show: 'Show key', hide: 'Hide key' }}
             id={id}
             placeholder={status?.hasSecret ? '•••••••••••• (stored)' : `Paste ${word}`}
             value={token}
