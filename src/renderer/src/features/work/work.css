@@ -479,3 +479,12 @@
   width: 100%;
   max-width: none;
 }
+.work__table {
+  width: 100%;
+  max-width: none;
+}
+.work-item__badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
