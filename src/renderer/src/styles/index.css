@@ -64,6 +64,13 @@
 @import '@nevespvasco/dark-ui-kit/source/agent-trail.css';
 @import '@nevespvasco/dark-ui-kit/source/trace-waterfall.css';
 @import '@nevespvasco/dark-ui-kit/source/scroll-area.css';
+@import '@nevespvasco/dark-ui-kit/source/callout.css';
+@import '@nevespvasco/dark-ui-kit/source/disclosure.css';
+@import '@nevespvasco/dark-ui-kit/source/meter.css';
+@import '@nevespvasco/dark-ui-kit/source/search-field.css';
+@import '@nevespvasco/dark-ui-kit/source/stage-strip.css';
+@import '@nevespvasco/dark-ui-kit/source/diff-view.css';
+@import '@nevespvasco/dark-ui-kit/source/run-timeline.css';
 
 @import './components.css';
 @import './layout.css';

@@ -6,6 +6,7 @@ import { Icon } from '@/components/Icon'
 import { LimitInput } from '@/components/LimitInput'
 import { confirm } from '@/state/confirm'
 import { PatternList } from './PatternList'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 const PRESETS: readonly { value: AutonomyPresetId; label: string }[] = [
   { value: 'supervised', label: 'Supervised' },
@@ -65,17 +66,14 @@ export function AutonomyEditor({ value, onChange }: Props) {
       <Segmented<AutonomyPresetId> label="Autonomy preset" value={preset} options={PRESETS} onChange={(id) => void choosePreset(id)} />
       <p className="muted">{PRESET_TEXT[preset]}</p>
       {relaxed.length > 0 ? (
-        <div className="callout callout--warning" role="note">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">
-            <div className="callout__title">What this switches off</div>
-            <ul>
+        <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="What this switches off">
+<ul>
               {relaxed.map((line) => (
                 <li key={line}>{line}</li>
               ))}
             </ul>
-          </div>
-        </div>
+          
+</Callout>
       ) : null}
 
       <div className="factory-settings__block">

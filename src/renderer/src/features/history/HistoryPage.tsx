@@ -7,7 +7,6 @@ import { CostLabel } from '@/components/CostLabel'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Select } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
-import { SearchInput } from '@/components/SearchInput'
 import { Link } from '@/components/Link'
 import { PageHeader } from '@/components/PageHeader'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -27,13 +26,14 @@ import { useTree } from '@/state/tree'
 import { useLiveSummaries, useRuns } from '@/state/runs'
 import { toast } from '@/state/toasts'
 import { AuditTrail } from './AuditTrail'
-import { DataTable } from '@nevespvasco/dark-ui-kit'
+import { DataTable, SearchField } from '@nevespvasco/dark-ui-kit'
 import { useSplitter } from '@/components/Splitter'
 import { useBusy } from '@/lib/useBusy'
 import { CompareRunsDialog } from './CompareRunsDialog'
 import { SavedViewsMenu } from './SavedViewsMenu'
 import { useRunSearch } from './useRunSearch'
 import './history.css'
+import { Kbd } from '@/components/Kbd'
 
 type DetailTab = 'run' | 'audit'
 
@@ -238,7 +238,7 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
       <div className="history__layout" style={split.style}>
         <section className="history__list" aria-label="Runs">
           <div className="toolbar">
-            <SearchInput aria-label="Search runs" placeholder="Search tasks, prompts and output" value={query} onChange={setQuery} hotkey data-search-input />
+            <SearchField aria-label="Search runs" placeholder="Search tasks, prompts and output" value={query} onValueChange={setQuery} hint={<Kbd shortcut="/" />} data-search-input />
             <Select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value as RunStatus | '')}>
               <option value="">All statuses</option>
               {STATUSES.map((s) => <option key={s} value={s}>{RUN_STATUS_LABEL[s]}</option>)}

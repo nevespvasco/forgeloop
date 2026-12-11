@@ -3,7 +3,6 @@ import type { Step, StepKind } from '@shared/domain'
 import { appRunOf, describeAppRun } from '@shared/domain-helpers'
 import { Badge } from '@/components/Badge'
 import { Card } from '@/components/Card'
-import { Collapse } from '@/components/Collapse'
 import { KindGlyph } from '@/components/KindGlyph'
 import { KIND_ICON } from '@/lib/kindIcons'
 import { Icon, type IconName } from '@/components/Icon'
@@ -22,6 +21,7 @@ import { ModelStepBody } from './ModelStepBody'
 import { PullRequestStepBody } from './PullRequestStepBody'
 import { useStepIssues } from './stepIssues'
 import './steps.css'
+import { Collapse } from '@nevespvasco/dark-ui-kit'
 
 export { KIND_ICON }
 

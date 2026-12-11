@@ -10,6 +10,7 @@ import { useDevices } from '@/state/devices'
 import { Check } from '@/features/factories/steps/Check'
 import { SettingRow, SettingsGroup } from '@/features/factories/steps/SettingRow'
 import { WebFields } from '@/features/factories/steps/WebRunFields'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 const MISSING = '__missing__'
 /** What a newly switched-on screenshot waits: enough for most splash screens. */
@@ -115,15 +116,21 @@ function MobileFields({ config, tests: offerTests, onConfig }: MobileProps) {
           )}
         </Field>
         {state === 'error' ? (
-          <div className="callout callout--error" role="alert"><Icon name="errorCircle" size={16} /><div className="callout__body">Could not list devices: {error}</div></div>
+          <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />}>
+Could not list devices: {error}
+</Callout>
         ) : null}
         {state !== 'loading' && state !== 'error' && listed.length === 0
           ? unavailable.map((row) => (
-              <div className="callout callout--info" role="status" key={row.id}><Icon name="info" size={16} /><div className="callout__body">{row.reason ?? 'No devices found.'}</div></div>
+              <Callout tone="info" role="status" key={row.id} icon={<Icon name="info" size={16} />}>
+{row.reason ?? 'No devices found.'}
+</Callout>
             ))
           : null}
         {target && !current && state === 'ready' ? (
-          <div className="callout callout--warning" role="status"><Icon name="alert" size={16} /><div className="callout__body">This computer has no device with that name. Pick one of the listed ones, or create it first.</div></div>
+          <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />}>
+This computer has no device with that name. Pick one of the listed ones, or create it first.
+</Callout>
         ) : null}
       </section>
 

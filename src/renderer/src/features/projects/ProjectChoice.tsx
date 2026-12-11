@@ -2,6 +2,7 @@ import { Icon } from '@/components/Icon'
 import type { FactoryDraft } from '@/features/factories/useFactoryDraft'
 import { useCatalog } from '@/state/catalog'
 import './projects.css'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 /**
  * A factory shows nothing about its project (ADR-0046): it is chosen when the factory is created and settled from then on. This
@@ -14,10 +15,9 @@ export function MissingProjectNotice({ draft }: { draft: FactoryDraft }) {
 
   if (!exists) {
     return (
-      <div className="callout callout--warning" role="alert">
-        <Icon name="alert" size={16} />
-        <div className="callout__body">The project of this factory is gone. Delete the factory, or restore the project if it was archived.</div>
-      </div>
+      <Callout tone="warning" role="alert" icon={<Icon name="alert" size={16} />}>
+The project of this factory is gone. Delete the factory, or restore the project if it was archived.
+</Callout>
     )
   }
   return null

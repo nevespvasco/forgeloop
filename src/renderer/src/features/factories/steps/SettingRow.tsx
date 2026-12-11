@@ -1,7 +1,7 @@
 import { createContext, useContext, useId, useState, type ReactNode } from 'react'
-import { Collapse } from '@/components/Collapse'
 import { ToggleSwitch } from '@/components/Fields'
 import { Icon, type IconName } from '@/components/Icon'
+import { Collapse } from '@nevespvasco/dark-ui-kit'
 
 /*
  * The one pattern for every optional setting of a step: a line that names the setting and says its current value in plain

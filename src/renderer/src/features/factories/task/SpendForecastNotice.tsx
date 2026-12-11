@@ -1,4 +1,5 @@
 import type { SpendForecast } from '@shared/spend'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 import { Icon } from '@/components/Icon'
 import { SpendMeters } from '@/components/SpendMeters'
 import { describeEstimate, forecastNotice, limitMeterRows } from '@/lib/spend'
@@ -21,21 +22,18 @@ export function SpendForecastNotice({ forecast }: { forecast: SpendForecast | un
         {limited.length > 0 ? ` Today: ${limited.map((l) => `${l.name} ${limitMeterRows(l).map((r) => r.label).join(', ')}`).join('; ')}.` : ''}
       </p>
     )
-  const tone = notice.tone === 'blocked' ? 'callout--error' : notice.tone === 'warning' ? 'callout--warning' : 'callout--info'
+  const tone = notice.tone === 'blocked' ? 'danger' : notice.tone === 'warning' ? 'warning' : 'info'
   return (
-    <div className={`callout ${tone} run-form__spend`} role="status" data-spend-notice={notice.tone}>
-      <Icon name={notice.tone === 'caution' ? 'info' : 'alert'} size={16} />
-      <div className="callout__body">
-        <p><strong>{notice.title}</strong></p>
-        <ul className="run-form__spend-list">
-          {notice.lines.map((line) => <li key={line}>{line}</li>)}
-        </ul>
-        {estimate && notice.tone !== 'blocked' ? <p className="muted">{estimate}</p> : null}
-        <div className="row">
-          {limited.map((line) => <SpendMeters key={line.providerId ?? 'all'} line={{ ...line, name: line.name }} showUsage={false} />)}
-        </div>
-        <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Daily limits in Settings</button>
+    <Callout tone={tone} role="status" data-spend-notice={notice.tone} className="run-form__spend" icon={<Icon name={notice.tone === 'caution' ? 'info' : 'alert'} size={16} />}>
+      <p><strong>{notice.title}</strong></p>
+      <ul className="run-form__spend-list">
+        {notice.lines.map((line) => <li key={line}>{line}</li>)}
+      </ul>
+      {estimate && notice.tone !== 'blocked' ? <p className="muted">{estimate}</p> : null}
+      <div className="row">
+        {limited.map((line) => <SpendMeters key={line.providerId ?? 'all'} line={{ ...line, name: line.name }} showUsage={false} />)}
       </div>
-    </div>
+      <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Daily limits in Settings</button>
+    </Callout>
   )
 }

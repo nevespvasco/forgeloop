@@ -6,6 +6,7 @@ import { Field, Segmented, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { errorMessage } from '@/lib/errors'
 import { toast } from '@/state/toasts'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 type Mode = WorkspaceConfig['mode']
 
@@ -44,13 +45,10 @@ export function WorkspaceFields({ value, onChange, projectPath, factoryName }: {
       {workspace.mode !== 'folder' ? (
         <>
           {!projectPath ? (
-            <div className="callout callout--warning" role="alert">
-              <Icon name="alert" size={16} />
-              <div className="callout__body">
-                <div className="callout__title">Choose a project folder first</div>
-                The branch is made in the project folder, which also has to be a git repository.
-              </div>
-            </div>
+            <Callout tone="warning" role="alert" icon={<Icon name="alert" size={16} />} title="Choose a project folder first">
+The branch is made in the project folder, which also has to be a git repository.
+              
+</Callout>
           ) : null}
           <Field
             label="Branch name"

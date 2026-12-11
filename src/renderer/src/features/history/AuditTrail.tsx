@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react'
-import { DataTable } from '@nevespvasco/dark-ui-kit'
+import { DataTable, SearchField } from '@nevespvasco/dark-ui-kit'
 import type { RunEvent } from '@shared/domain'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { CopyButton } from '@/components/CopyButton'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Segmented } from '@/components/Fields'
-import { SearchInput } from '@/components/SearchInput'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { formatClock } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
@@ -34,7 +33,7 @@ export function AuditTrail({ runId, refreshKey }: { runId: string; refreshKey: s
       <div className="audit__bar">
         <Segmented<View> size="sm" label="View" value={view} options={[{ value: 'table', label: 'Timeline' }, { value: 'json', label: 'JSON' }]} onChange={setView} />
         {view === 'table' && events.length > 12 ? (
-          <SearchInput aria-label="Filter events" placeholder="Filter events" value={query} onChange={setQuery} autoComplete="off" spellCheck={false} />
+          <SearchField aria-label="Filter events" placeholder="Filter events" value={query} onValueChange={setQuery} autoComplete="off" spellCheck={false} />
         ) : null}
         <span className="muted" aria-live="polite">{view === 'table' && query.trim() ? `${shown.length} of ${events.length} events` : `${events.length} events`}</span>
         <span className="spacer" />

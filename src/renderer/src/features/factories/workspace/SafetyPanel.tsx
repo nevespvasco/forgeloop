@@ -21,6 +21,7 @@ import { supervisedPolicy } from '@shared/autonomy-helpers'
 import type { FactoryDraft } from '../useFactoryDraft'
 import { InfoTip } from '@/components/InfoTip'
 import { Card } from '@/components/Card'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 const LEVEL_NAMES: Record<CommandAccessLevel, string> = { edits: 'Edits only', allowed: 'Allowed commands', all: 'Everything' }
 
@@ -175,14 +176,11 @@ function FactorySettingsBody({ draft, factory }: { draft: FactoryDraft; factory:
             }
           />
           {factory.trustCommands ? (
-            <div className="callout callout--warning" role="note">
-              <Icon name="alert" size={16} />
-              <div className="callout__body">
-                <div className="callout__title">Commands run without asking</div>
-                Command steps run immediately with your permissions, including on a schedule. Only enable this for factories you wrote or reviewed.{' '}
+            <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="Commands run without asking">
+Command steps run immediately with your permissions, including on a schedule. Only enable this for factories you wrote or reviewed.{' '}
                 <InfoTip topic="trusted commands" text="Exporting never includes this setting, and importing always resets it." />
-              </div>
-            </div>
+              
+</Callout>
           ) : null}
         </div>
 
@@ -220,14 +218,11 @@ function FactorySettingsBody({ draft, factory }: { draft: FactoryDraft; factory:
                   description="Off by default. Runs started by a followed pull request or a schedule have nobody watching, so they only propose changes."
                 />
                 {factory.unattendedCommandAccess ? (
-                  <div className="callout callout--warning" role="note">
-                    <Icon name="alert" size={16} />
-                    <div className="callout__body">
-                      <div className="callout__title">Unattended runs can edit files and run commands</div>
-                      CI runs read logs and pull request text that other people can write, and the model can be talked into acting on it. Commands on the ask-first list
+                  <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="Unattended runs can edit files and run commands">
+CI runs read logs and pull request text that other people can write, and the model can be talked into acting on it. Commands on the ask-first list
                       still wait for you; everything else runs without anyone watching. Only turn this on for repositories where you trust everyone who can open a pull request.
-                    </div>
-                  </div>
+                    
+</Callout>
                 ) : null}
               </>
             ) : null}

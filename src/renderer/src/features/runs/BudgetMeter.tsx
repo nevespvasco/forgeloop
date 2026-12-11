@@ -3,17 +3,8 @@ import { formatUsd } from '@shared/domain-helpers'
 import { NumberTicker } from '@/components/NumberTicker'
 import { formatCount } from '@/lib/format'
 import type { BudgetProgress } from '@/lib/budget'
-
-const pct = (ratio: number | undefined): number => Math.min(100, Math.round((ratio ?? 0) * 100))
-
-/** A bar with `role="meter"`; drawn by hand so its colour can follow the budget level in every browser. */
-export function Bar({ label, ratio }: { label: string; ratio: number | undefined }) {
-  return (
-    <span className="budget__bar" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct(ratio)} aria-valuetext={`${Math.round((ratio ?? 0) * 100)}% of the limit`}>
-      <span className="budget__fill" style={{ width: `${pct(ratio)}%` }} />
-    </span>
-  )
-}
+import { Meter } from '@nevespvasco/dark-ui-kit'
+import { ratioMeter } from '@/kit/meter'
 
 type Level = 'ok' | 'warn' | 'over'
 
@@ -29,7 +20,7 @@ function MeterRow({ name, used, limit, ratio, label }: { name: string; used: Rea
   return (
     <div className={`budget-meter__row budget-meter__row--${level}`}>
       <span className="budget-meter__name">{name}</span>
-      <Bar label={label} ratio={ratio} />
+      <Meter label={label} {...ratioMeter(ratio)} />
       <span className="budget-meter__value">
         <span className="budget-meter__used">{used}</span>
         <span className="budget-meter__limit"> / {limit}</span>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { CardHeader } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, Collapse, Callout } from '@nevespvasco/dark-ui-kit'
 import { BUILT_IN_PRESETS, modelLevels } from '@shared/domain-helpers'
 import type { Factory, SavedPreset } from '@shared/domain'
 import {
@@ -14,7 +14,6 @@ import {
   type PresetChange
 } from '@shared/model-presets'
 import { Button } from '@/components/Button'
-import { Collapse } from '@/components/Collapse'
 import { Field, Select } from '@/components/Fields'
 import { InfoTip } from '@/components/InfoTip'
 import { Link } from '@/components/Link'
@@ -162,12 +161,10 @@ export function ModelStrategyCard({ factory, update }: Props) {
         />
       </p>
       {blockers.length > 0 ? (
-        <div className="callout callout--error" role="alert">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">
+        <Callout tone="danger" role="alert" icon={<Icon name="alert" size={16} />}>
             {blockers.map((b) => describeBlocker(b, providers, levels)).join(' ')} Runs wait until then.
-          </div>
-        </div>
+          
+</Callout>
       ) : null}
       {ownRows ? (
         <p className="faint" role="note">

@@ -574,26 +574,6 @@ textarea.input--mono,
 input[type='search']::-webkit-search-cancel-button {
   display: none;
 }
-.search {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-.search > svg {
-  position: absolute;
-  left: 0.625rem;
-  color: var(--text-faint);
-  pointer-events: none;
-}
-.search .input {
-  padding-left: 2rem;
-  padding-right: 2rem;
-}
-.search__hint {
-  position: absolute;
-  right: 0.5rem;
-}
-
 .switch-row {
   display: flex;
   align-items: center;
@@ -809,55 +789,6 @@ input[type='search']::-webkit-search-cancel-button {
   flex-direction: column;
   gap: 0.75rem;
 }
-.callout {
-  display: flex;
-  gap: 0.625rem;
-  padding: 0.625rem var(--space-3);
-  font-size: var(--text-sm);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-hover);
-}
-.callout--info {
-  background: var(--info-soft);
-  border-color: color-mix(in srgb, var(--info) 24%, transparent);
-}
-.callout > svg {
-  flex: none;
-  margin-top: 0.1875rem;
-}
-.callout--warning {
-  color: var(--text);
-  background: var(--warning-soft);
-  border-color: color-mix(in srgb, var(--warning) 30%, transparent);
-}
-.callout--warning > svg {
-  color: var(--warning);
-}
-.callout--error {
-  background: var(--error-soft);
-  border-color: color-mix(in srgb, var(--error) 30%, transparent);
-}
-.callout--error > svg {
-  color: var(--error);
-}
-.callout--success {
-  background: var(--success-soft);
-  border-color: color-mix(in srgb, var(--success) 30%, transparent);
-}
-.callout--success > svg {
-  color: var(--success);
-}
-.callout--info > svg {
-  color: var(--info);
-}
-.callout__title {
-  font-weight: 600;
-}
-.callout__body {
-  flex: 1;
-  min-width: 0;
-}
 
 /* ---------- Cost & exit chips ---------- */
 .cost {
@@ -870,29 +801,6 @@ input[type='search']::-webkit-search-cancel-button {
 }
 .cost--unknown {
   color: var(--text-faint);
-}
-.exit-chip {
-  display: inline-flex;
-  align-items: center;
-  height: 1.25rem;
-  padding: 0 0.4375rem;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  white-space: nowrap;
-  border-radius: var(--radius-sm);
-}
-.exit-chip--success {
-  color: var(--success);
-  background: var(--success-soft);
-}
-.exit-chip--warning {
-  color: var(--warning);
-  background: var(--warning-soft);
-}
-.exit-chip--error {
-  color: var(--error);
-  background: var(--error-soft);
 }
 
 /* ---------- Daily limits: one scope's use against its limits ---------- */
@@ -960,7 +868,7 @@ input[type='search']::-webkit-search-cancel-button {
   padding: var(--space-2);
   border-bottom: 1px solid var(--border);
 }
-.filter-list__bar .search {
+.filter-list__bar > :first-child {
   flex: 1;
 }
 .filter-list__count {
@@ -1024,35 +932,6 @@ input[type='search']::-webkit-search-cancel-button {
 [data-tone='structure'] { --kind: var(--kind-structure); }
 [data-tone='machine'] { --kind: var(--kind-machine); }
 [data-tone='pr'] { --kind: var(--kind-pr); }
-
-/* ---------- Open and close (components/Collapse.tsx) ---------- */
-/* `visibility`: Tailwind turns the word "collapse" in a kit component's code (the breadcrumb) into a `.collapse` utility
-   that hides the element; this class is ours, so it states the value itself. */
-.collapse {
-  visibility: visible;
-  display: grid;
-  /* A single column that may shrink below its content: without it, a wide child (a code preview with a long line) widens the
-     implicit `auto` column past the container instead of scrolling inside itself. */
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: 0fr;
-  transition: grid-template-rows var(--dur-slow) var(--ease-out);
-}
-.collapse[data-open='true'] {
-  grid-template-rows: 1fr;
-}
-.collapse__inner {
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-  opacity: 0;
-  transition: opacity var(--dur) var(--ease);
-}
-/* Open: the content fades in, and may overflow (focus rings, popups) once it has finished growing. */
-.collapse[data-open='true'] > .collapse__inner {
-  overflow: visible;
-  opacity: 1;
-  transition: opacity var(--dur-slow) var(--ease), overflow 0s linear var(--dur-slow) allow-discrete;
-}
 
 /* Disclosure arrows turn instead of swapping icons. */
 .chevron-turn {

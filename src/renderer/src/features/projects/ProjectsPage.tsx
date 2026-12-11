@@ -6,7 +6,6 @@ import { Icon } from '@/components/Icon'
 import { Link } from '@/components/Link'
 import { Menu } from '@/components/Menu'
 import { PageHeader } from '@/components/PageHeader'
-import { SearchInput } from '@/components/SearchInput'
 import { SkeletonCards } from '@/components/Skeleton'
 import { pluralize } from '@/lib/format'
 import { useDocumentTitle } from '@/lib/hooks'
@@ -18,6 +17,8 @@ import { ProjectCard } from './ProjectCard'
 import { MissingProject, ProjectWorkspace } from './ProjectWorkspace'
 import '@/features/factories/list/list.css'
 import './projects.css'
+import { SearchField } from '@nevespvasco/dark-ui-kit'
+import { Kbd } from '@/components/Kbd'
 
 export function ProjectsPage({ id, tab }: { id?: string; tab?: ProjectTab }) {
   const slice = useCatalog((s) => s.projects)
@@ -75,7 +76,7 @@ export function ProjectsPage({ id, tab }: { id?: string; tab?: ProjectTab }) {
         ) : (
           <>
             <div className="toolbar">
-              <SearchInput aria-label="Search projects" placeholder="Search projects" value={query} onChange={setQuery} hotkey data-search-input />
+              <SearchField aria-label="Search projects" placeholder="Search projects" value={query} onValueChange={setQuery} hint={<Kbd shortcut="/" />} data-search-input />
               <span className="muted" aria-live="polite">{pluralize(filtered.length, 'project')}</span>
             </div>
             {filtered.length === 0 ? (

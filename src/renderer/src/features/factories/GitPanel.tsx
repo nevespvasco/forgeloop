@@ -4,7 +4,6 @@ import { Badge } from '@/components/Badge'
 import { Button, IconButton } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Field, TextInput } from '@/components/Fields'
-import { Collapse } from '@/components/Collapse'
 import { Icon } from '@/components/Icon'
 import { Modal } from '@/components/Modal'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -15,6 +14,7 @@ import { useAsync } from '@/lib/hooks'
 import { toast } from '@/state/toasts'
 import { PullDialog } from './PullDialog'
 import { Card } from '@/components/Card'
+import { Collapse, Callout } from '@nevespvasco/dark-ui-kit'
 
 function NewBranchDialog({ projectPath, open, onClose, onCreated }: { projectPath: string; open: boolean; onClose(): void; onCreated(branch: string): void }) {
   const [name, setName] = useState('')
@@ -118,11 +118,9 @@ export function GitPanel({ projectPath, revision = 0, onChanged }: { projectPath
       ) : status ? (
         <div className="git-panel__body" aria-busy={loading}>
           {error ? (
-            <div className="callout callout--warning" role="status">
-              <Icon name="alert" size={16} />
-              <div className="callout__body">Could not refresh: {error}. What follows may be out of date.</div>
-              <Button size="sm" variant="ghost" icon="refresh" onClick={reload}>Retry</Button>
-            </div>
+            <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />} action={<Button size="sm" variant="ghost" icon="refresh" onClick={reload}>Retry</Button>}>
+Could not refresh: {error}. What follows may be out of date.
+</Callout>
           ) : null}
           <dl className="git-panel__facts">
             <div><dt>Branch</dt><dd><Badge tone="accent" icon="branch">{status.branch ?? '(detached)'}</Badge></dd></div>

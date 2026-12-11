@@ -197,7 +197,7 @@ try {
   log('run finished and streamed output rendered')
 
   // 3b. The stage strip: one card per step, in order, finished, naming the model each used.
-  const stages = await page.locator('.stages .stage__card').evaluateAll((cards) => cards.map((c) => c.getAttribute('aria-label')))
+  const stages = await page.locator('[aria-label="Run stages"] button[aria-label]').evaluateAll((cards) => cards.map((c) => c.getAttribute('aria-label')))
   if (stages.length !== 2 || !stages[0]?.startsWith('Generate, Generate: Succeeded') || !stages[1]?.startsWith('PR, ') || !stages.every((s) => s?.includes('· fake')))
     throw new Error(`stage strip: ${JSON.stringify(stages)}`)
   log('stage strip shows every step with its status and model')

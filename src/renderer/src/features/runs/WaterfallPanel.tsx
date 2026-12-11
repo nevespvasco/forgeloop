@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
-import { TraceWaterfall } from '@nevespvasco/dark-ui-kit'
+import { TraceWaterfall, Collapse } from '@nevespvasco/dark-ui-kit'
 import type { Run } from '@shared/domain'
-import { Collapse } from '@/components/Collapse'
 import { useNow } from '@/lib/clock'
 import { barsToSpans } from '@/kit/run'
 import { buildWaterfall } from '@/lib/waterfall'

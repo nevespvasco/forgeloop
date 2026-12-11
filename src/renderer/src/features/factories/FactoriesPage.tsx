@@ -3,7 +3,6 @@ import type { ScheduleInfo } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { SearchInput } from '@/components/SearchInput'
 import { PageHeader } from '@/components/PageHeader'
 import { SkeletonCards } from '@/components/Skeleton'
 import { pluralize } from '@/lib/format'
@@ -16,6 +15,8 @@ import { FactoryCard, type LastRun } from './list/FactoryCard'
 import { OnboardingCard } from './list/OnboardingCard'
 import { useUi } from '@/state/ui'
 import './list/list.css'
+import { SearchField } from '@nevespvasco/dark-ui-kit'
+import { Kbd } from '@/components/Kbd'
 
 /** Undefined until run history has been read: a card must not say "Never run" about a factory whose runs could not be listed. */
 function useLastRuns(): Map<string, LastRun> | undefined {
@@ -97,7 +98,7 @@ export function FactoriesPage() {
         ) : (
           <>
             <div className="toolbar">
-              <SearchInput aria-label="Search factories" placeholder="Search factories" value={query} onChange={setQuery} hotkey data-search-input />
+              <SearchField aria-label="Search factories" placeholder="Search factories" value={query} onValueChange={setQuery} hint={<Kbd shortcut="/" />} data-search-input />
               <span className="muted" aria-live="polite">{pluralize(filtered.length, 'factory', 'factories')}</span>
             </div>
             {filtered.length === 0 ? (

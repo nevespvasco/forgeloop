@@ -1,4 +1,4 @@
-import { CardHeader, DataTable, type DataTableColumn } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, DataTable, type DataTableColumn, SearchField } from '@nevespvasco/dark-ui-kit'
 import { useEffect, useRef, useState } from 'react'
 import { describeCounts } from '@shared/skill-scan'
 import { SKILL_SOURCE_LABEL, MAX_SKILL_BUDGET_CHARS, MIN_SKILL_BUDGET_CHARS } from '@shared/skills-helpers'
@@ -8,7 +8,6 @@ import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Field, NumberField, Switch, TextInput } from '@/components/Fields'
-import { SearchInput } from '@/components/SearchInput'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { useImportJob } from '@/features/skills/importJob'
 import { groupPacks, reviewQueue } from '@/features/skills/packs'
@@ -329,7 +328,7 @@ export function SkillsSection() {
         ) : (
           <>
             {filterable ? (
-              <SearchInput aria-label="Filter skills" placeholder="Filter skills by name or description" value={filter} onChange={setFilter} autoComplete="off" spellCheck={false} />
+              <SearchField aria-label="Filter skills" placeholder="Filter skills by name or description" value={filter} onValueChange={setFilter} autoComplete="off" spellCheck={false} />
             ) : null}
             <h3 className="factory-settings__title">Imported ({counted(imported.length, allImported.length)})</h3>
             {allImported.length === 0 ? (

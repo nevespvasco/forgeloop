@@ -1,4 +1,4 @@
-import { CardHeader } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, Callout } from '@nevespvasco/dark-ui-kit'
 import { useEffect, type ReactNode } from 'react'
 import type { DoctorCheck } from '@shared/domain'
 import { Badge } from '@/components/Badge'
@@ -79,10 +79,9 @@ export function SetupSection() {
           <Button icon="refresh" loading={checking} onClick={() => void load()}>Re-check</Button>
         </div>
         {state === 'error' ? (
-          <div className="callout callout--error" role="alert">
-            <Icon name="errorCircle" size={16} />
-            <div className="callout__body"><div className="callout__title">Could not re-check</div>{error}</div>
-          </div>
+          <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />} title="Could not re-check">
+{error}
+</Callout>
         ) : null}
         <SetupGuide
           className="setup__guide"

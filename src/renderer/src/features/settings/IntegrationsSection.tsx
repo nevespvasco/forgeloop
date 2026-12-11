@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { GithubSettings, IntegrationStatus, NotionSettings, TypesafeSettings } from '@shared/domain'
 import { extractNotionId } from '@shared/work'
-import { CardFooter, CardHeader } from '@nevespvasco/dark-ui-kit'
+import { CardFooter, CardHeader, SearchField, Callout } from '@nevespvasco/dark-ui-kit'
 import { Card } from '@/components/Card'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
@@ -10,7 +10,6 @@ import { Field, Segmented, Switch, ToggleSwitch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { InfoTip } from '@/components/InfoTip'
 import { Modal } from '@/components/Modal'
-import { SearchInput } from '@/components/SearchInput'
 import { SectionHeading } from '@/components/SectionHeading'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
@@ -151,10 +150,9 @@ function GithubPermissions({ followingChecks }: { followingChecks: boolean }) {
           ))}
         </tbody>
       </table>
-      <div className="callout callout--warning" role="note">
-        <Icon name="alert" size={16} />
-        <div className="callout__body">Do not give it Contents, Administration or Workflows. Pushing a fix uses your own git login, never this token.</div>
-      </div>
+      <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />}>
+Do not give it Contents, Administration or Workflows. Pushing a fix uses your own git login, never this token.
+</Callout>
     </>
   )
 }
@@ -264,12 +262,10 @@ function TypesafePanel({ typesafe, status, setTypesafe }: TypesafePanelProps) {
       />
       {typesafe.enabled ? (
         <>
-          <div className="callout callout--info" role="note">
-            <Icon name="shield" size={16} />
-            <div className="callout__body">
+          <Callout tone="info" role="note" icon={<Icon name="shield" size={16} />}>
               Only the question you wrote and the one output it is about are sent (long outputs keep their end). No files, no memory, no keys. When TypeSafe is not sure or cannot answer, you are asked.
-            </div>
-          </div>
+            
+</Callout>
           <Field label="API address" hint="Leave the default unless you run a compatible service." info="Only https is accepted (http only for localhost).">
             {(id) => <CommitField id={id} mono value={typesafe.apiUrl} validate={apiUrlProblem} onCommit={(apiUrl) => void setTypesafe({ apiUrl: trimTrailingSlashes(apiUrl.trim()) })} />}
           </Field>
@@ -378,7 +374,7 @@ export function IntegrationsSection() {
           options={[{ value: 'all', label: 'All' }, { value: 'connected', label: 'Connected' }, { value: 'not-connected', label: 'Not connected' }]}
           onChange={setFilter}
         />
-        <SearchInput aria-label="Search integrations" placeholder="Search integrations" value={query} onChange={setQuery} className="integrations__search" />
+        <SearchField aria-label="Search integrations" placeholder="Search integrations" value={query} onValueChange={setQuery} wrapperClassName="integrations__search" />
       </div>
 
       {shown.length === 0 ? (

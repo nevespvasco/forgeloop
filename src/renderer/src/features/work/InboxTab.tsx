@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { DataTable, type DataTableColumn } from '@nevespvasco/dark-ui-kit'
-import { SearchInput } from '@/components/SearchInput'
+import { DataTable, type DataTableColumn, SearchField, Callout } from '@nevespvasco/dark-ui-kit'
 import type { WorkItem, WorkItemRef, WorkSource } from '@shared/domain'
 import { parseWorkItemUrl, workItemKey } from '@shared/work'
 import { api } from '@/api'
@@ -134,14 +133,14 @@ export function InboxTab() {
           <ErrorState compact title="Could not refresh your integrations" message={statusError ?? 'Unknown error'} onRetry={() => void loadStatuses()} />
         ) : null}
         <div className="toolbar">
-          <SearchInput
+          <SearchField
             aria-label="Filter work items, or paste a GitHub or Notion link to open it"
             aria-invalid={looksLikeLink && !linkRef ? true : undefined}
             aria-describedby={looksLikeLink ? 'work-link-hint' : undefined}
             placeholder="Filter, or paste a link"
             value={text}
-            onChange={setText}
-            hotkey
+            onValueChange={setText}
+            hint={<Kbd shortcut="/" />}
             data-search-input
             onKeyDown={(e) => {
               if (e.key === 'Enter' && linkRef) {
@@ -175,17 +174,14 @@ export function InboxTab() {
         ) : null}
 
         {listing.data?.errors.map((e) => (
-          <div key={e.source} className="callout callout--error" role="alert">
-            <Icon name="errorCircle" size={16} />
-            <div className="callout__body">
-              <div className="callout__title">Could not load {INTEGRATION_LABEL[e.source]}</div>
-              {e.message}
+          <Callout tone="danger" key={e.source} role="alert" className="work__callout" icon={<Icon name="errorCircle" size={16} />} title={<>Could not load {INTEGRATION_LABEL[e.source]}</>}>
+{e.message}
               <div className="work__callout-actions">
                 <button type="button" className="link-button" onClick={listing.reload}>Try again</button>
                 <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Open integrations</button>
               </div>
-            </div>
-          </div>
+            
+</Callout>
         ))}
 
         <div className={`work__scroll${listing.loading && listing.data ? ' is-refreshing' : ''}`}>

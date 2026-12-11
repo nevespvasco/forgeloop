@@ -4,6 +4,7 @@ import { Icon } from '@/components/Icon'
 import { CHIP_LIMIT } from '@/lib/listFilter'
 import { navigate } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 interface Props {
   /** The factory's switched-off defaults. */
@@ -52,12 +53,10 @@ export function DefaultIgnores({ disabled, onChange }: Props) {
         <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'context' })}>Edit the defaults in Settings</button>
       </p>
       {exposed.length > 0 ? (
-        <div className="callout callout--warning" role="status">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">
+        <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />}>
             Credential files such as <code>{exposed.slice(0, 4).join(' ')}</code> are no longer ignored here. If you include one, its contents are sent to the model.
-          </div>
-        </div>
+          
+</Callout>
       ) : null}
     </div>
   )

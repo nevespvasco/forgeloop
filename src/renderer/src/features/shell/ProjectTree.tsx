@@ -1,7 +1,6 @@
 import { useEffect, useId, useMemo, useState } from 'react'
 import type { Factory, Project } from '@shared/domain'
 import { Button, IconButton } from '@/components/Button'
-import { Collapse } from '@/components/Collapse'
 import { Icon } from '@/components/Icon'
 import { ContextMenu } from '@/components/ContextMenu'
 import { Link } from '@/components/Link'
@@ -15,6 +14,7 @@ import { useCatalog } from '@/state/catalog'
 import { useLiveSummaries } from '@/state/runs'
 import { useTree } from '@/state/tree'
 import { useUi } from '@/state/ui'
+import { Collapse } from '@nevespvasco/dark-ui-kit'
 
 /**
  * Cmd/Ctrl-click toggles one factory. Shift-click selects every factory between the one last clicked (or the open one) and this

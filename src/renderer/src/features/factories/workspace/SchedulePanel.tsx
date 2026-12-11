@@ -12,7 +12,7 @@ import { describeSchedule, MAX_INTERVAL_MINUTES, MIN_INTERVAL_MINUTES, validateS
 import { countCommandSteps, countDeviceSteps } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import type { FactoryDraft } from '../useFactoryDraft'
-import { CardHeader, TimePicker } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, TimePicker, Callout } from '@nevespvasco/dark-ui-kit'
 import { Card } from '@/components/Card'
 
 interface Form {
@@ -84,28 +84,22 @@ export function SchedulePanel({ draft }: { draft: FactoryDraft }) {
       <div className="schedule">
         <Card as="section" className="schedule__form" aria-label="Schedule">
           <CardHeader icon={<Icon name="clock" size={18} />} title="Schedule" description="Run this factory by itself, at a time or at an interval." />
-          <div className="callout callout--info" role="note">
-            <Icon name="info" size={16} />
-            <div className="callout__body">
+          <Callout tone="info" role="note" icon={<Icon name="info" size={16} />}>
               Runs only while Forgeloop is open; command and device steps still need trusted commands or wait for approval.
-            </div>
-          </div>
+            
+</Callout>
 
           {settings && !settings.schedulerEnabled ? (
-            <div className="callout callout--warning" role="status">
-              <Icon name="alert" size={16} />
-              <div className="callout__body">
+            <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />}>
                 Scheduled runs are switched off for the whole app. <Link to={{ page: 'settings', section: 'general' }}>Turn them on in Settings</Link>.
-              </div>
-            </div>
+              
+</Callout>
           ) : null}
           {commands > 0 && !factory.trustCommands ? (
-            <div className="callout callout--warning" role="status">
-              <Icon name="terminal" size={16} />
-              <div className="callout__body">
+            <Callout tone="warning" role="status" icon={<Icon name="terminal" size={16} />}>
                 This factory has {commands} command or device step{commands === 1 ? '' : 's'} and does not trust commands, so a scheduled run will pause at the first one until you approve it.
-              </div>
-            </div>
+              
+</Callout>
           ) : null}
 
           <Switch
