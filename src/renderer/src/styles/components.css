@@ -359,16 +359,10 @@
 }
 
 /* ---------- Skeleton ---------- */
+/* The placeholder (shape, colour and the light sweep) is the kit's (components/Skeleton.tsx); the app adds when it arrives. */
 .skeleton {
-  display: block;
-  border-radius: var(--radius-sm);
-  /* One viewport-pinned gradient: every skeleton on screen shares the same light sweep. */
-  background: linear-gradient(90deg, var(--bg-hover) 30%, var(--bg-active) 50%, var(--bg-hover) 70%) fixed;
-  background-size: 200vw 100%;
   /* Arrives late: a load that settles within the delay never flashes a placeholder. */
-  animation:
-    skeleton-late var(--dur-base) var(--ease) var(--skeleton-delay) both,
-    shimmer-sweep 1.6s linear infinite;
+  animation: skeleton-late var(--dur-base) var(--ease) var(--skeleton-delay) both;
 }
 @keyframes skeleton-late {
   from {
@@ -380,14 +374,6 @@
   flex-direction: column;
   gap: 0.625rem;
   padding: 0.5rem 0;
-}
-@keyframes shimmer-sweep {
-  from {
-    background-position: 100vw 0;
-  }
-  to {
-    background-position: -100vw 0;
-  }
 }
 
 /* ---------- Empty / error states ---------- */
@@ -413,28 +399,20 @@
   background: var(--bg-hover);
   border-radius: var(--radius-lg);
 }
-.empty--error .empty__icon {
+/* The tile, title and text of an empty state are the kit's (components/EmptyState.tsx); these are what the app adds. */
+.empty > p {
+  max-width: none;
+}
+.empty--error > div:first-child {
   color: var(--error);
   background: var(--error-soft);
-  border-color: transparent;
 }
-.empty__title {
-  font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: 1.25rem;
-}
-.empty__description {
-  margin-top: var(--space-1);
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-  line-height: 1.25rem;
-}
-.empty__actions {
+/* One or several actions, side by side. */
+.empty > div:last-child {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.5rem;
-  margin-top: 1rem;
 }
 
 .crash {
@@ -469,155 +447,9 @@
 }
 
 /* ---------- Toasts ---------- */
+/* The stack is the kit's (components/Toasts.tsx). Above dialogs, which sit at 50. */
 .toasts {
-  position: fixed;
-  right: 1rem;
-  bottom: 1rem;
   z-index: 90;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  width: min(24rem, calc(100vw - 2rem));
-}
-.toast {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.625rem;
-  padding: 0.625rem 0.5rem 0.625rem 0.75rem;
-  background: var(--bg-raised);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow);
-  animation: rise-in 160ms var(--ease-out);
-}
-.toast--success .toast__icon {
-  color: var(--success);
-}
-.toast--error .toast__icon {
-  color: var(--error);
-}
-.toast--warning .toast__icon {
-  color: var(--warning);
-}
-.toast--info .toast__icon {
-  color: var(--info);
-}
-.toast__icon {
-  padding-top: 1px;
-}
-.toast__text {
-  flex: 1;
-  min-width: 0;
-}
-.toast__title {
-  font-weight: 600;
-}
-.toast__message {
-  color: var(--text-muted);
-  overflow-wrap: anywhere;
-}
-.toast__action {
-  align-self: center;
-  padding: 0.25rem 0.5rem;
-  color: var(--accent);
-  font-weight: 600;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-sm);
-}
-.toast__action:hover {
-  background: var(--accent-soft);
-}
-.toasts:focus-visible {
-  outline: 2px solid var(--accent-line);
-  outline-offset: 4px;
-  border-radius: var(--radius-lg);
-}
-.toasts__more {
-  align-self: flex-end;
-  padding: 0.125rem 0.5rem;
-  font-size: var(--text-2xs);
-  color: var(--text-muted);
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  box-shadow: var(--shadow-sm);
-}
-.toast {
-  position: relative;
-  overflow: hidden;
-}
-.toast--loading .toast__icon {
-  color: var(--text-muted);
-}
-/* A toast that turns into its result: the icon pops in its new shape and the text crossfades. */
-.toast__icon {
-  display: inline-flex;
-  animation: status-pop var(--dur-base) var(--ease-out) both;
-}
-.toast__text {
-  animation: appear var(--dur-base) var(--ease) both;
-}
-/* The time left, as a hairline that runs out; it holds while the stack is hovered or focused. */
-.toast__timer {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 1px;
-  background: currentColor;
-  opacity: 0.35;
-  transform-origin: left;
-  animation: toast-timer var(--toast-life) linear forwards;
-}
-.toast--success .toast__timer {
-  color: var(--success);
-}
-.toast--info .toast__timer {
-  color: var(--info);
-}
-.toast--warning .toast__timer {
-  color: var(--warning);
-}
-.toast__timer[data-paused] {
-  animation-play-state: paused;
-}
-@keyframes toast-timer {
-  to {
-    transform: scaleX(0);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .toast__timer {
-    display: none;
-  }
-}
-
-/* A closed stack is a pile: the newest toast in full, the older ones as edges behind it. It takes no extra height. */
-.toasts[data-pile] {
-  isolation: isolate;
-}
-.toasts[data-pile] .toast[data-depth]:not([data-depth='0']) {
-  position: absolute;
-  inset: auto 0 0 0;
-  height: 100%;
-  pointer-events: none;
-  transform-origin: bottom center;
-  transition: transform var(--dur-base) var(--ease-out);
-}
-.toasts[data-pile] .toast[data-depth='1'] {
-  z-index: -1;
-  transform: translateY(-0.375rem) scale(0.96);
-}
-.toasts[data-pile] .toast[data-depth='2'] {
-  z-index: -2;
-  transform: translateY(-0.75rem) scale(0.92);
-}
-.toasts[data-pile] .toast[data-depth]:not([data-depth='0']) > * {
-  visibility: hidden;
-}
-.toasts[data-pile] .toast[data-depth]:not([data-depth='0']) .toast__timer {
-  display: none;
 }
 
 /* ---------- Fields ---------- */
@@ -1311,10 +1143,6 @@ details[open]::details-content {
 }
 .modal-backdrop[data-closing] > .modal--drawer {
   animation: drawer-out var(--dur-exit) var(--ease-exit) forwards;
-}
-.toast[data-closing] {
-  pointer-events: none;
-  animation: pop-out var(--dur-exit) var(--ease-exit) forwards;
 }
 @keyframes fade-out {
   to {

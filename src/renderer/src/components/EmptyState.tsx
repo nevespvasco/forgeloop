@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { EmptyState as KitEmptyState } from '@nevespvasco/dark-ui-kit'
 import { Button } from './Button'
 import { Icon, type IconName } from './Icon'
 import { TextReveal } from './TextReveal'
@@ -11,14 +12,20 @@ interface EmptyStateProps {
   compact?: boolean
 }
 
+/**
+ * The kit's empty state, without its card. The `empty` class is a hook: feature CSS adds the entrance stagger, the faint
+ * drifting grid behind a full-size one, and the heading that reveals word by word (a compact one just shows it).
+ */
 export function EmptyState({ icon, title, description, children, compact }: EmptyStateProps) {
   return (
-    <div className={`empty${compact ? ' empty--compact' : ''}`}>
-      <span className="empty__icon"><Icon name={icon} size={22} /></span>
-      <h3 className="empty__title">{compact ? title : <TextReveal text={title} />}</h3>
-      {description ? <p className="empty__description">{description}</p> : null}
-      {children ? <div className="empty__actions">{children}</div> : null}
-    </div>
+    <KitEmptyState
+      variant="bare"
+      className={`empty${compact ? ' empty--compact' : ''}`}
+      icon={<Icon name={icon} size={22} />}
+      title={compact ? title : <TextReveal text={title} />}
+      description={description}
+      action={children}
+    />
   )
 }
 
@@ -31,15 +38,14 @@ interface ErrorStateProps {
 
 export function ErrorState({ title = 'Something went wrong', message, onRetry, compact }: ErrorStateProps) {
   return (
-    <div className={`empty empty--error${compact ? ' empty--compact' : ''}`} role="alert">
-      <span className="empty__icon"><Icon name="alert" size={22} /></span>
-      <h3 className="empty__title">{title}</h3>
-      <p className="empty__description">{message}</p>
-      {onRetry ? (
-        <div className="empty__actions">
-          <Button icon="refresh" onClick={onRetry}>Retry</Button>
-        </div>
-      ) : null}
-    </div>
+    <KitEmptyState
+      variant="bare"
+      role="alert"
+      className={`empty empty--error${compact ? ' empty--compact' : ''}`}
+      icon={<Icon name="alert" size={22} />}
+      title={title}
+      description={message}
+      action={onRetry ? <Button icon="refresh" onClick={onRetry}>Retry</Button> : undefined}
+    />
   )
 }
