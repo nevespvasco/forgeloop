@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Collapse } from '@/components/Collapse'
+import { DataTable } from '@nevespvasco/dark-ui-kit'
+import type { RunEvent } from '@shared/domain'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { CopyButton } from '@/components/CopyButton'
@@ -18,7 +19,6 @@ type View = 'table' | 'json'
 export function AuditTrail({ runId, refreshKey }: { runId: string; refreshKey: string }) {
   const { data: events, error, loading, reload } = useAsync(() => api.runs.events(runId), [runId, refreshKey])
   const [view, setView] = useState<View>('table')
-  const [open, setOpen] = useState<ReadonlySet<number>>(new Set())
   const [query, setQuery] = useState('')
   const shown = useMemo(() => filterByWords(events ?? [], query, (e) => `${eventLabel(e.type)} ${e.type} ${describeEvent(e)}`), [events, query])
 
@@ -44,45 +44,27 @@ export function AuditTrail({ runId, refreshKey }: { runId: string; refreshKey: s
         <pre className="audit__json" tabIndex={0} aria-label="Audit trail as JSON">{json}</pre>
       ) : (
         <div className="audit__table-wrap">
-          <table className="audit__table">
-            <caption className="sr-only">Run events in order</caption>
-            <thead>
-              <tr><th scope="col">#</th><th scope="col">Time</th><th scope="col">Event</th><th scope="col">Details</th></tr>
-            </thead>
-            <tbody>
-              {shown.map((event) => {
-                const isOpen = open.has(event.seq)
-                return (
-                  <tr key={event.seq} className="audit__row">
-                    <td className="mono faint">{event.seq}</td>
-                    <td className="mono">
-                      {formatClock(event.ts)}
-                      <span className="faint"> +{((event.ts - start) / 1000).toFixed(1)}s</span>
-                    </td>
-                    <td><Badge tone={eventTone(event)} title={event.type}>{eventLabel(event.type)}</Badge></td>
-                    <td>
-                      <button
-                        type="button"
-                        className="audit__detail"
-                        aria-expanded={isOpen}
-                        onClick={() =>
-                          setOpen((current) => {
-                            const next = new Set(current)
-                            if (next.has(event.seq)) next.delete(event.seq)
-                            else next.add(event.seq)
-                            return next
-                          })
-                        }
-                      >
-                        {describeEvent(event)}
-                      </button>
-                      <Collapse open={isOpen}><pre className="audit__event-json">{JSON.stringify(event, null, 2)}</pre></Collapse>
-                    </td>
-                  </tr>
+          <DataTable<RunEvent>
+            className="audit__table"
+            columns={[
+              { id: 'seq', header: '#', width: '3.5rem', cell: (e) => <span className="mono faint">{e.seq}</span> },
+              {
+                id: 'time',
+                header: 'Time',
+                width: '11rem',
+                cell: (e) => (
+                  <span className="mono">
+                    {formatClock(e.ts)}
+                    <span className="faint"> +{((e.ts - start) / 1000).toFixed(1)}s</span>
+                  </span>
                 )
-              })}
-            </tbody>
-          </table>
+              },
+              { id: 'event', header: 'Event', width: '11rem', cell: (e) => <Badge tone={eventTone(e)} title={e.type}>{eventLabel(e.type)}</Badge> },
+              { id: 'details', header: 'Details', cell: (e) => <span title={describeEvent(e)}>{describeEvent(e)}</span> }
+            ]}
+            rows={shown}
+            getRowId={(e) => String(e.seq)}
+          />
           {shown.length === 0 ? (
             <p className="muted audit__none">
               No event matches “{query.trim()}”. <button type="button" className="link-button" onClick={() => setQuery('')}>Clear the filter</button>
