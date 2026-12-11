@@ -405,76 +405,6 @@
 }
 
 /* ---------- Decisions: one list of everything waiting on you ---------- */
-.decisions__hint {
-  margin: 0 0 var(--space-3);
-}
-.decisions__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.card.decision {
-  gap: 0;
-  padding: 0;
-}
-.decision.is-selected {
-  /* A selected row is a neutral fill plus a 2px accent edge (ADR-0019). */
-  background: var(--bg-hover);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-.decision[data-closing] {
-  pointer-events: none;
-  animation: pop-out var(--dur-exit) var(--ease-exit) forwards;
-}
-.decision__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding-right: var(--space-2);
-}
-.decision__toggle {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-.decision__dot {
-  flex: none;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: var(--accent);
-}
-.decision__what {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.decision__factory {
-  font-weight: 600;
-}
-.decision__step {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
-.decision__since {
-  flex: none;
-  font-variant-numeric: tabular-nums;
-}
-.decision__body {
-  padding: 0 var(--space-3) var(--space-3);
-}
 .board__inbox {
   width: 100%;
   max-width: none;
@@ -487,4 +417,16 @@
   display: inline-flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+}
+.decisions__inbox {
+  width: 100%;
+  max-width: none;
+}
+.decisions__answer {
+  margin-top: var(--space-4);
+}
+.decisions__answer-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
