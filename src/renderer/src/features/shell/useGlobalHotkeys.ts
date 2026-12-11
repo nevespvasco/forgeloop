@@ -4,7 +4,8 @@ import { navigate, type Route } from '@/lib/router'
 import { useUi } from '@/state/ui'
 import { PAGE_SHORTCUTS } from '@/features/palette/commands'
 
-const modalOpen = (): boolean => document.getElementById('root')?.hasAttribute('inert') ?? false
+/** A modal is open, or a menu is: either one owns the keyboard. */
+const modalOpen = (): boolean => (document.getElementById('root')?.hasAttribute('inert') ?? false) || document.querySelector('[role="menu"]') !== null
 
 function moveListFocus(direction: 1 | -1): void {
   const items = [...document.querySelectorAll<HTMLElement>('[data-nav-item]')].filter((el) => el.offsetParent !== null)

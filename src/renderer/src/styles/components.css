@@ -109,31 +109,10 @@
 }
 
 /* ---------- Tooltip ---------- */
+/* The bubble is the kit's (components/Tooltip.tsx); the host makes any child a trigger. */
 .tooltip-host {
   position: relative;
   display: inline-flex;
-}
-/* Rendered in a portal with fixed coordinates (see Tooltip.tsx), so no ancestor can clip it. */
-.tooltip {
-  position: fixed;
-  z-index: 70;
-  display: flex;
-  gap: 0.5rem;
-  max-width: min(22rem, calc(100vw - 1rem));
-  padding: 0.3125rem var(--space-2);
-  font-size: var(--text-xs);
-  line-height: 1.3;
-  color: var(--text);
-  background: var(--bg-raised);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  pointer-events: none;
-  animation: appear 120ms var(--ease);
-}
-.tooltip__shortcut {
-  color: var(--text-faint);
-  white-space: nowrap;
 }
 
 /* ---------- Modal ---------- */
@@ -262,79 +241,15 @@
 }
 
 /* ---------- Menu ---------- */
-.menu {
-  position: fixed;
-  z-index: 70;
-  min-width: 13rem;
-  padding: 0.25rem;
-  background: var(--bg-raised);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow);
-  animation: rise-in 100ms var(--ease);
-  /* A long menu scrolls inside itself instead of running off the window. */
-  max-height: min(24rem, 60vh);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-.menu__item {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  width: 100%;
-  min-height: var(--control);
-  padding: 0.3125rem 0.625rem;
-  font-size: var(--text-sm);
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  text-align: left;
-}
-.menu__item:hover:not(:disabled),
-.menu__item:focus-visible {
-  background: var(--bg-active);
-  outline: none;
-}
-.menu__item > svg {
-  color: var(--text-faint);
-}
+/* The menu is the kit's (components/Menu.tsx); these two are what the app adds to an item. */
+/* An icon in a step kind's colour (ADR-0050). */
 .menu__tone {
   display: inline-flex;
   color: var(--kind);
 }
-.menu__item--danger > svg {
-  color: currentColor;
-}
-.menu__item:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.menu__item--danger {
-  color: var(--error);
-}
-.menu__label {
-  flex: 1;
-}
-.menu__text {
-  display: flex;
-  flex: 1;
-  max-width: 20rem;
-  flex-direction: column;
-  gap: 0.0625rem;
-  padding: 0.125rem 0;
-}
-.menu__desc {
-  font-size: var(--text-xs);
-  color: var(--text-faint);
-  white-space: normal;
-}
+/* Where an icon would be, in a menu where other items have one: labels stay aligned. */
 .menu__icon-gap {
   width: 16px;
-}
-.menu__separator {
-  height: 1px;
-  margin: 0.25rem -0.25rem;
-  background: var(--border);
 }
 
 /* ---------- Tabs ---------- */

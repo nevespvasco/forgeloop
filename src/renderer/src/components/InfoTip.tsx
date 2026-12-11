@@ -16,7 +16,7 @@ interface Props {
 export function InfoTip({ text, topic }: Props) {
   const descriptionId = useId()
   return (
-    <Tooltip label={text} side="top">
+    <Tooltip label={text} side="top" wrap>
       <button type="button" className="info-tip" aria-label={`More about ${topic}`} aria-describedby={descriptionId}>
         <Icon name="info" size={14} />
         <span id={descriptionId} className="sr-only">{text}</span>

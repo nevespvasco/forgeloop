@@ -7,6 +7,9 @@ import { IconButton } from './Button'
 const FOCUSABLE =
   'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'
 
+/** A menu or list the kit opens in a portal on `body`, outside any dialog: its keys belong to it (ADR-0084). */
+const KIT_LAYER = '[role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]'
+
 /** Open modals, topmost last; only the topmost reacts to Escape and Tab. */
 const stack = hotSingleton(import.meta.hot, 'modal.stack', () => [] as symbol[])
 
@@ -59,6 +62,7 @@ export function Modal({ open, onClose, title, description, describedBy, size = '
 
     const onKeyDown = (event: KeyboardEvent): void => {
       if (stack[stack.length - 1] !== token) return
+      if (event.target instanceof Element && event.target.closest(KIT_LAYER)) return
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()

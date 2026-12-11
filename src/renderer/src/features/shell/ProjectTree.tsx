@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import type { Factory, Project } from '@shared/domain'
 import { Button, IconButton } from '@/components/Button'
 import { Collapse } from '@/components/Collapse'
@@ -47,8 +47,6 @@ function FactoryRow({ factory, running, current, level }: { factory: Factory; ru
   const leave = (gone: boolean): void => {
     if (gone && route.page === 'factory' && route.id === factory.id) navigate({ page: 'factories' })
   }
-  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null)
-  const closeMenu = useCallback(() => setMenuAt(null), [])
   const items: MenuItem[] = [
     { id: 'pin', label: factory.pinned ? 'Unpin' : 'Pin to top', icon: 'pin', onSelect: () => void togglePin(factory) },
     { id: 'rename', label: 'Rename…', icon: 'edit', onSelect: () => void renameFactory(factory) },
@@ -74,14 +72,8 @@ function FactoryRow({ factory, running, current, level }: { factory: Factory; ru
   ]
   const several = picked && chosenNow().length > 1
   return (
-    <li
-      className={`ptree__item ptree__item--level${level}${picked ? ' is-selected' : ''}`}
-      aria-selected={picked || undefined}
-      onContextMenu={(event) => {
-        event.preventDefault()
-        setMenuAt({ x: event.clientX, y: event.clientY })
-      }}
-    >
+    <ContextMenu items={several ? bulkItems(chosenNow()) : items}>
+    <li className={`ptree__item ptree__item--level${level}${picked ? ' is-selected' : ''}`} aria-selected={picked || undefined}>
       <Link
         to={{ page: 'factory', id: factory.id, tab: 'task' }}
         className={`sidebar__link sidebar__link--factory${current ? ' is-active' : ''}`}
@@ -103,8 +95,8 @@ function FactoryRow({ factory, running, current, level }: { factory: Factory; ru
       <span className="ptree__actions">
         <Menu iconOnly size="sm" align="end" label={`Actions for ${factory.name}`} items={items} />
       </span>
-      <ContextMenu point={menuAt} onClose={closeMenu} label={several ? 'Actions for the selected factories' : `Actions for ${factory.name}`} items={several ? bulkItems(chosenNow()) : items} />
     </li>
+    </ContextMenu>
   )
 }
 
