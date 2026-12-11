@@ -112,6 +112,12 @@
 
   --input-bg: var(--bg-sunken);
   --code-bg: #100f0e;
+  /* Syntax colours of the kit's code block. Each is at least 4.5:1 on --code-bg (tests/renderer-syntax.test.ts). */
+  --syntax-keyword: #c5a8f6;
+  --syntax-string: #5fd3b9;
+  --syntax-number: #f0a26e;
+  --syntax-function: #82b4f2;
+  --syntax-comment: var(--text-faint);
   --diff-add: rgb(92 192 143 / 0.12);
   --diff-del: rgb(240 114 114 / 0.12);
   --highlight: rgb(226 184 74 / 0.3);

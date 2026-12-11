@@ -52,6 +52,15 @@
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
 
+  /* Code blocks */
+  --color-code-bg: var(--code-bg);
+  --color-code-plain: var(--text);
+  --color-code-keyword: var(--syntax-keyword);
+  --color-code-string: var(--syntax-string);
+  --color-code-number: var(--syntax-number);
+  --color-code-comment: var(--syntax-comment);
+  --color-code-function: var(--syntax-function);
+
   /* Shape: the kit's values */
   --radius-xs: 0.25rem;
   --radius-sm: 0.375rem;
