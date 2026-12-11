@@ -152,8 +152,9 @@
     border: 0 solid;
     padding: 0;
   }
-  /* A text field the kit draws without a border class (the command menu's search) must not get the browser's. */
-  input:not([type='checkbox']):not([type='radio']):not([type='range']) {
+  /* A text field the kit draws without a border class (the command menu's search, the chat composer's textarea) must not get the browser's. */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  textarea {
     border: 0 solid;
   }
 }
