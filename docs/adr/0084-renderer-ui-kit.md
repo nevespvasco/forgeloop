@@ -29,8 +29,9 @@ in pixels, and two lines of ADR-0019 (no animation library, a light theme) no lo
 * **The look keeps the app's colours.** Surfaces, text, accent and status colours stay those of `tokens.css`
   (warm graphite, one signal orange). A bridge stylesheet, `styles/kit-bridge.css`, points the kit's colour
   names at these variables, so the kit renders in the app's colours and the accent keeps the meaning given to it
-  in ADR-0019. Shapes follow the kit: radii, control heights, shadows and the type scale are the kit's values,
-  kept in `tokens.css` so feature CSS still reads tokens only.
+  in ADR-0019. Shapes follow the kit: radii (6, 8, 10, 12 and 16px), control heights (28, 32 and 36px) and shadows are the kit's
+  values, kept in `tokens.css` so feature CSS still reads tokens only. The type scale already matches the sizes the
+  kit uses (11 to 15px) and is unchanged.
 * **Dark only.** The light theme is removed: the `light` colour block, the system option, the animated switch
   and the setting. A stored `light` or `system` value is read as `dark`. The kit has no light palette and
   carrying a second palette through every shared component costs more than the option is used for.
@@ -56,7 +57,7 @@ in pixels, and two lines of ADR-0019 (no animation library, a light theme) no lo
 * Superseded in ADR-0019: the line "No animation library", the light theme ("warm paper"), and "both themes" in
   the contrast rule (the 4.5:1 rule now applies to the one theme). The token rule, the one-accent rule and the
   selection, tab and "say a thing once" rules stand.
-* Every screen changes shape (radii, control heights, type scale) in one step when `tokens.css` takes the kit's
+* Every screen changes shape (radii, control heights, shadows) in one step when `tokens.css` takes the kit's
   values, then component by component as the shared components move to the kit.
 * The renderer bundle grows by the Radix primitives and `motion`; the size before and after is recorded in the
   pull request that introduces them.
