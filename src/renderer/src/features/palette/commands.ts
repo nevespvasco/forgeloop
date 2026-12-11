@@ -3,7 +3,6 @@ import type { IconName } from '@/components/Icon'
 import { navigate, useRoute, type FactoryTab, type Route } from '@/lib/router'
 import { useAwaitingCount } from '@/state/runs'
 import { useNewFactoryActions } from '@/features/factories/newFactory'
-import { toggleTheme } from '@/state/theme'
 import { useUi } from '@/state/ui'
 
 export type PaletteGroup = 'Here' | 'Actions' | 'Go to' | 'Factories' | 'Runs'
@@ -51,13 +50,12 @@ export function useStaticCommands(): PaletteItem[] {
       { id: 'open-models', title: 'Open model strategy settings', group: 'Actions', icon: 'sliders', keywords: 'models provider per step kind plan review recommended best fit codex gemini ollama claude', run: () => navigate({ page: 'settings', section: 'models' }) },
       { id: 'open-integrations', title: 'Open GitHub and Notion settings', group: 'Actions', icon: 'inbox', keywords: 'integrations github notion token connect', run: () => navigate({ page: 'settings', section: 'integrations' }) },
       { id: 'open-providers', title: 'Open providers (API keys)', group: 'Actions', icon: 'sliders', keywords: 'provider api key token add claude openai ollama codex gemini cli test connection price', run: () => navigate({ page: 'settings', section: 'providers' }) },
-      { id: 'open-general', title: 'Open general settings (theme, history, memory)', group: 'Actions', icon: 'sliders', keywords: 'theme dark light scale zoom history memory schedules', run: () => navigate({ page: 'settings', section: 'general' }) },
+      { id: 'open-general', title: 'Open general settings (scale, history, memory)', group: 'Actions', icon: 'sliders', keywords: 'scale zoom history memory schedules', run: () => navigate({ page: 'settings', section: 'general' }) },
       { id: 'open-context', title: 'Open context settings (ignored files)', group: 'Actions', icon: 'sliders', keywords: 'ignore env credentials files size project default', run: () => navigate({ page: 'settings', section: 'context' }) },
       { id: 'open-skills', title: 'Open skills settings', group: 'Actions', icon: 'sliders', keywords: 'skills import market github instructions', run: () => navigate({ page: 'settings', section: 'skills' }) },
       { id: 'open-about', title: 'Open About (data folder, secret storage)', group: 'Actions', icon: 'sliders', keywords: 'version data folder keychain storage secrets', run: () => navigate({ page: 'settings', section: 'about' }) },
       { id: 'import-project', title: 'Import factory from project folder…', group: 'Actions', icon: 'folder', keywords: '.factory flows committed repository', run: actions.fromProject },
       { id: 'open-setup', title: 'Open setup checklist', group: 'Actions', icon: 'clipboard', keywords: 'doctor check providers git keychain first run', run: () => navigate({ page: 'settings', section: 'setup' }) },
-      { id: 'toggle-theme', title: 'Toggle theme', group: 'Actions', icon: 'sun', keywords: 'dark light appearance', run: toggleTheme },
       { id: 'toggle-sidebar', title: 'Toggle sidebar', group: 'Actions', icon: 'sidebar', shortcut: 'mod+b', run: toggleSidebar },
       { id: 'shortcuts', title: 'Show keyboard shortcuts', group: 'Actions', icon: 'help', shortcut: '?', keywords: 'help cheat sheet', run: () => setShortcutsOpen(true) },
       { id: 'go-decisions', title: 'Go to Needs you', group: 'Go to', icon: 'inbox', shortcut: 'g d', keywords: 'waiting approvals decisions answer inbox', run: () => navigate({ page: 'work', tab: 'decisions' }) },

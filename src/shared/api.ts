@@ -537,7 +537,6 @@ export type MenuCommand =
   | 'import-factory'
   | 'open-settings'
   | 'open-palette'
-  | 'toggle-theme'
 
 declare global {
   interface Window {

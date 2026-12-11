@@ -1,4 +1,4 @@
-/** Keys for the small preferences the renderer caches in localStorage (theme, sidebar). */
+/** Keys for the small preferences the renderer caches in localStorage (sidebar). */
 export const PREF_PREFIX = 'forgeloop.'
 
 export const prefKey = (name: string): string => PREF_PREFIX + name

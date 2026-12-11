@@ -56,8 +56,7 @@ function Page({ route }: { route: Route }) {
 const MENU_TO_COMMAND: Partial<Record<MenuCommand, string>> = {
   'new-factory': 'new-factory',
   'import-factory': 'import-file',
-  'open-settings': 'open-settings',
-  'toggle-theme': 'toggle-theme'
+  'open-settings': 'open-settings'
 }
 
 function useMenuCommands(): void {

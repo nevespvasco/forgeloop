@@ -8,9 +8,9 @@ const read = (p: string): string => readFileSync(new URL(`../src/renderer/src/${
 const tokens = read('styles/tokens.css')
 const components = read('styles/components.css')
 
-/** The text of one theme block of tokens.css: `:root[data-theme='dark']` or `:root[data-theme='light']`. */
-const block = (theme: 'dark' | 'light'): string => {
-  const start = tokens.indexOf(`:root[data-theme='${theme}'] {`)
+/** The colour block of tokens.css: the one starting with `color-scheme: dark` (the app has one theme, ADR-0084). */
+const block = (): string => {
+  const start = tokens.indexOf('color-scheme: dark;')
   expect(start).toBeGreaterThan(-1)
   return tokens.slice(start, tokens.indexOf('\n}', start))
 }
@@ -36,28 +36,23 @@ describe('step kind colours (ADR-0050)', () => {
     expect(Object.keys(KIND_TONE).sort()).toEqual([...StepKindSchema.options].sort())
   })
 
-  it('defines each tone as a token in both themes and as a data-tone rule', () => {
+  it('defines each tone as a token and as a data-tone rule', () => {
     for (const tone of tones) {
-      expect(block('dark')).toContain(`--kind-${tone}:`)
-      expect(block('light')).toContain(`--kind-${tone}:`)
+      expect(block()).toContain(`--kind-${tone}:`)
       expect(components).toContain(`[data-tone='${tone}'] { --kind: var(--kind-${tone}); }`)
     }
   })
 
-  it('keeps every kind colour readable as an icon on the card surface, in both themes', () => {
-    for (const theme of ['dark', 'light'] as const) {
-      const css = block(theme)
-      const surface = hex(css, '--bg-elevated')
-      for (const tone of tones) expect(contrast(hex(css, `--kind-${tone}`), surface), `${theme} ${tone}`).toBeGreaterThanOrEqual(3)
-    }
+  it('keeps every kind colour readable as an icon on the card surface', () => {
+    const css = block()
+    const surface = hex(css, '--bg-elevated')
+    for (const tone of tones) expect(contrast(hex(css, `--kind-${tone}`), surface), tone).toBeGreaterThanOrEqual(3)
   })
 
   it('does not reuse the accent or a status colour for a kind', () => {
-    for (const theme of ['dark', 'light'] as const) {
-      const css = block(theme)
-      const taken = ['--accent', '--success', '--warning', '--error', '--info'].map((n) => hex(css, n).toLowerCase())
-      for (const tone of tones) expect(taken, `${theme} ${tone}`).not.toContain(hex(css, `--kind-${tone}`).toLowerCase())
-    }
+    const css = block()
+    const taken = ['--accent', '--success', '--warning', '--error', '--info'].map((n) => hex(css, n).toLowerCase())
+    for (const tone of tones) expect(taken, tone).not.toContain(hex(css, `--kind-${tone}`).toLowerCase())
   })
 })
 

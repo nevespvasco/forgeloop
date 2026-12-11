@@ -1519,7 +1519,6 @@ export const FactoryDefaultsSchema = z.object({
 export type FactoryDefaults = z.infer<typeof FactoryDefaultsSchema>
 
 export const SettingsSchema = z.object({
-  theme: z.enum(['dark', 'light', 'system']).default('dark'),
   /** Provider used when a factory has none. */
   defaultProviderId: z.string().optional(),
   /** Each provider's model per difficulty tier (ADR-0051). Applies to every factory whose strategy is not `single`. */

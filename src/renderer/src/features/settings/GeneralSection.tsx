@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { Segmented } from '@/components/Fields'
 import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
 import { ErrorState } from '@/components/EmptyState'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -61,15 +60,6 @@ export function GeneralSection() {
         {tab === 'appearance' ? (
           <section className="card" aria-labelledby="appearance-heading">
             <h2 id="appearance-heading" className="design__heading">Appearance</h2>
-            <div className="field">
-              <span className="field__label">Theme</span>
-              <Segmented
-                label="Theme"
-                value={settings.theme}
-                options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'Follow system' }]}
-                onChange={(theme) => void saveSettings({ theme })}
-              />
-            </div>
             <div className="field">
               <label className="field__label" htmlFor="ui-scale">Interface scale</label>
               <UiScale value={settings.uiScale} />

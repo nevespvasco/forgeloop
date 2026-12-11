@@ -134,24 +134,3 @@ hr {
     transform: none;
   }
 }
-
-/* ---------- Theme switch (see lib/themeTransition.ts) ---------- */
-/* The browser's default cross-fade is replaced by a clip-path circle animated from script. */
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation: none;
-  mix-blend-mode: normal;
-}
-/* Shrinking into the click point: the old (light) snapshot has to stay above the new one. */
-:root[data-theme-transition='shrink']::view-transition-old(root) {
-  z-index: 2;
-}
-:root[data-theme-transition='shrink']::view-transition-new(root) {
-  z-index: 1;
-}
-/* The circle is the transition: element-level colour fades would tween inside it. */
-:root[data-theme-transition] *,
-:root[data-theme-transition] *::before,
-:root[data-theme-transition] *::after {
-  transition: none !important;
-}

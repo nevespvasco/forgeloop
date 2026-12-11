@@ -394,14 +394,6 @@
   --data-5: #d9b66a;
   --data-other: #8f8a83;
 }
-:root[data-theme='light'] .usage {
-  --data-1: #2f6fd6;
-  --data-2: #0b7f7c;
-  --data-3: #6d4fc7;
-  --data-4: #b23a8a;
-  --data-5: #9a6b12;
-  --data-other: #8a857e;
-}
 .usage [data-slot='1'] { --slot: var(--data-1); }
 .usage [data-slot='2'] { --slot: var(--data-2); }
 .usage [data-slot='3'] { --slot: var(--data-3); }
