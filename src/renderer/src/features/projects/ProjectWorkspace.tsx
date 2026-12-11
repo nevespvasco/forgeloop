@@ -1,3 +1,4 @@
+import { CardHeader } from '@nevespvasco/dark-ui-kit'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Project, WorkspaceConfig } from '@shared/domain'
 import { api } from '@/api'
@@ -50,8 +51,8 @@ function TemplateLinks({ project, onChange }: { project: Project; onChange(templ
   const linked = new Set(project.templateIds)
   const toggle = (id: string): void => onChange(linked.has(id) ? project.templateIds.filter((t) => t !== id) : [...project.templateIds, id])
   return (
-    <Card as="section"  aria-labelledby="project-templates-heading">
-      <h3 id="project-templates-heading" className="design__heading">Templates for this project</h3>
+    <Card as="section"  aria-label="Templates for this project">
+      <CardHeader title="Templates for this project" />
       <p className="muted">Ticked templates are offered first when you start a factory here. Every other template still works in this project.</p>
       {error ? (
         <ErrorState compact title="Could not load templates" message={error} onRetry={reload} />
@@ -175,8 +176,8 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
           <div className="setup-tab">
             {tab === 'overview' ? (
               <>
-                <Card as="section"  aria-labelledby="project-details-heading">
-                  <h3 id="project-details-heading" className="design__heading">Project</h3>
+                <Card as="section"  aria-label="Project">
+                  <CardHeader title="Project" />
                   <Field label="Name">
                     {(id) => <TextInput id={id}  value={draft.name} maxLength={80} onChange={(e) => set({ name: e.target.value })} />}
                   </Field>
@@ -185,8 +186,8 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
                 </Card>
 
                 {suggested.length > 0 ? (
-                  <Card as="section"  aria-labelledby="project-start-heading">
-                    <h3 id="project-start-heading" className="design__heading">Start from a template</h3>
+                  <Card as="section"  aria-label="Start from a template">
+                    <CardHeader title="Start from a template" />
                     <div className="row row--wrap">
                       {(showAllStarts ? suggested : suggested.slice(0, START_LIMIT)).map((t) => (
                         <Button key={t.id} icon="grid" loading={quickStart.busy === t.id} onClick={() => void quickStart.run(t.id, () => newFactoryFromTemplateInProject(t.id, project))}>{t.name}</Button>
@@ -200,8 +201,8 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
                   </Card>
                 ) : null}
 
-                <Card as="section"  aria-labelledby="project-factories-heading">
-                  <h3 id="project-factories-heading" className="design__heading">Factories in this project</h3>
+                <Card as="section"  aria-label="Factories in this project">
+                  <CardHeader title="Factories in this project" />
                   {using.length === 0 ? (
                     <p className="muted">None yet. Use <strong>New factory here</strong>.</p>
                   ) : (
@@ -228,8 +229,8 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
 
             {tab === 'files' ? (
               <>
-                <Card as="section"  aria-labelledby="project-files-heading">
-                  <h3 id="project-files-heading" className="design__heading">Files the model sees</h3>
+                <Card as="section"  aria-label="Files the model sees">
+                  <CardHeader title="Files the model sees" />
                   <p className="muted">Every factory in this project reads these files. They are set here and nowhere else.</p>
                   <PatternList multi label="Include" patterns={draft.context.include} placeholder="src/**/*.ts, README.md, docs" onChange={(include) => setContext({ include })} />
                   <PatternList multi label="Exclude" patterns={draft.context.exclude} placeholder="**/*.test.ts, dist" onChange={(exclude) => setContext({ exclude })} />
@@ -241,8 +242,8 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
                   <Switch checked={draft.context.includeTree} onChange={(includeTree) => setContext({ includeTree })} label="Include directory tree" description="Adds a folder overview before the file contents." />
                 </Card>
 
-                <Card as="section"  aria-labelledby="project-tree-heading">
-                  <h3 id="project-tree-heading" className="design__heading">Project files</h3>
+                <Card as="section"  aria-label="Project files">
+                  <CardHeader title="Project files" />
                   <p className="muted">Click a file or folder to add it to, or remove it from, the include list. Search covers the whole folder.</p>
                   <ProjectFiles
                     projectPath={draft.path}
@@ -257,16 +258,16 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
                   />
                 </Card>
 
-                <Card as="section"  aria-labelledby="project-inspector-heading">
-                  <h3 id="project-inspector-heading" className="design__heading">Context inspector</h3>
+                <Card as="section"  aria-label="Context inspector">
+                  <CardHeader title="Context inspector" />
                   <ContextInspector projectPath={draft.path} context={{ ...draft.context, projectPath: draft.path }} revision={revision} />
                 </Card>
               </>
             ) : null}
 
             {tab === 'workspace' ? (
-              <Card as="section"  aria-labelledby="project-workspace-heading">
-                <h3 id="project-workspace-heading" className="design__heading">Where a run works</h3>
+              <Card as="section"  aria-label="Where a run works">
+                <CardHeader title="Where a run works" />
                 <WorkspaceFields value={workspace} onChange={setWorkspace} projectPath={draft.path} factoryName={project.name} />
               </Card>
             ) : null}

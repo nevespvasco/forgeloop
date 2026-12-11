@@ -1,3 +1,4 @@
+import { CardHeader } from '@nevespvasco/dark-ui-kit'
 import { useEffect, type ReactNode } from 'react'
 import type { DoctorCheck } from '@shared/domain'
 import { Badge } from '@/components/Badge'
@@ -61,10 +62,10 @@ export function SetupSection() {
 
   return (
     <div className="setup stack">
-      <Card as="section"  aria-labelledby="setup-heading">
+      <Card as="section"  aria-label="Setup checklist">
         <div className="setup__head">
           <div>
-            <h2 id="setup-heading" className="design__heading">Setup checklist</h2>
+            <CardHeader title="Setup checklist" />
             <p className="muted" role="status" aria-live="polite">
               {checking
                 ? 'Checking…'
@@ -120,8 +121,8 @@ export function SetupSection() {
 
       {settings ? (
         <>
-          <Card as="section"  aria-labelledby="scheduler-heading">
-            <h2 id="scheduler-heading" className="design__heading">Scheduled runs</h2>
+          <Card as="section"  aria-label="Scheduled runs">
+            <CardHeader title="Scheduled runs" />
             <Switch
               checked={settings.schedulerEnabled}
               onChange={(schedulerEnabled) => void saveSettings({ schedulerEnabled })}
@@ -131,8 +132,8 @@ export function SetupSection() {
             />
           </Card>
 
-          <Card as="section"  aria-labelledby="history-heading">
-            <h2 id="history-heading" className="design__heading">History</h2>
+          <Card as="section"  aria-label="History">
+            <CardHeader title="History" />
             <Field label="Runs kept in history" hint="Oldest runs are pruned beyond this. 0 keeps everything.">
               {(id) => <NumberField id={id} min={0} max={100_000} step={50} value={settings.maxRunsKept} onCommit={(maxRunsKept) => void saveSettings({ maxRunsKept })} />}
             </Field>

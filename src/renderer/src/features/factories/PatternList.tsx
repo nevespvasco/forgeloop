@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from 'react'
+import { TagInput } from '@nevespvasco/dark-ui-kit'
 import { Button, IconButton } from '@/components/Button'
 import { CHIP_LIMIT } from '@/lib/listFilter'
 import { splitPatterns } from '@/lib/patterns'
@@ -19,6 +20,25 @@ interface Props {
 
 /** Editable list of path patterns (files, folders or simple globs). */
 export function PatternList({ label, patterns, placeholder, onChange, decorate, emptyHint, multi }: Props) {
+  // A list where commas and new lines separate entries, and where nothing is added after an entry, is the kit's tag input.
+  if (multi && !decorate) {
+    return (
+      <TagInput
+        className="pattern-list pattern-list--tags"
+        label={label}
+        value={[...patterns]}
+        onValueChange={onChange}
+        placeholder={placeholder}
+        hint={patterns.length === 0 ? (emptyHint ?? 'None yet.') : undefined}
+        labels={{ added: label, remove: (tag) => `Remove ${tag}` }}
+      />
+    )
+  }
+  return <PatternListFree label={label} patterns={patterns} placeholder={placeholder} onChange={onChange} decorate={decorate} emptyHint={emptyHint} multi={multi} />
+}
+
+/** The same list for entries that may hold commas (commands) or carry a badge: a text box and an Add button. */
+function PatternListFree({ label, patterns, placeholder, onChange, decorate, emptyHint, multi }: Props) {
   const [draft, setDraft] = useState('')
   const [note, setNote] = useState<string>()
   const [expanded, setExpanded] = useState(false)

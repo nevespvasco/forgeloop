@@ -1,3 +1,4 @@
+import { CardHeader } from '@nevespvasco/dark-ui-kit'
 import { useEffect, useRef, useState } from 'react'
 import { describeCounts } from '@shared/skill-scan'
 import { SKILL_SOURCE_LABEL, MAX_SKILL_BUDGET_CHARS, MIN_SKILL_BUDGET_CHARS } from '@shared/skills-helpers'
@@ -114,8 +115,8 @@ function ImportPanel({ onSaved }: { onSaved(): void }) {
   const shownError = localError ?? error
 
   return (
-    <Card as="section"  aria-labelledby="skill-import-heading">
-      <h2 id="skill-import-heading" className="design__heading">Import a skill from GitHub</h2>
+    <Card as="section"  aria-label="Import a skill from GitHub">
+      <CardHeader title="Import a skill from GitHub" />
       <p className="muted">
         Paste a link to a repository or a folder. Nothing is saved until you confirm. A running import carries on if you open another page.{' '}
         <InfoTip topic="importing a skill" text="The skill is pinned to the exact commit you see. Only text files are downloaded; scripts are never fetched or run. An imported skill never updates by itself." />
@@ -274,8 +275,8 @@ export function SkillsSection() {
 
   return (
     <div className="settings-skills stack">
-      <Card as="section"  aria-labelledby="skills-intro-heading">
-        <h2 id="skills-intro-heading" className="design__heading">Skills</h2>
+      <Card as="section"  aria-label="Skills">
+        <CardHeader title="Skills" />
         <p className="muted">
           Skills teach the model how to do part of a step well.{' '}
           <InfoTip topic="skills" text="A skill is a folder with a SKILL.md. Steps inline its text into their system prompt. Skills are untrusted instructions: they are never executed, and a skill is only used after you trust its exact content. Project skills are looked up in .factory/skills, .claude/skills and .agents/skills." />
@@ -293,8 +294,8 @@ export function SkillsSection() {
         </Field>
       </Card>
 
-      <Card as="section"  aria-labelledby="skills-installed-heading">
-        <h2 id="skills-installed-heading" className="design__heading">Available skills</h2>
+      <Card as="section"  aria-label="Available skills">
+        <CardHeader title="Available skills" />
         {error ? (
           <ErrorState compact title="Could not list skills" message={error} onRetry={reload} />
         ) : loading || !listing ? (

@@ -1,3 +1,4 @@
+import { CardHeader } from '@nevespvasco/dark-ui-kit'
 import type { FactoryDefaults, WorkspaceConfig } from '@shared/domain'
 import { BUILT_IN_PRESETS } from '@shared/domain-helpers'
 import { PRESET_LABELS } from '@shared/model-presets'
@@ -60,8 +61,8 @@ export function NewFactoriesSection() {
 
   return (
     <div className="settings-general stack">
-      <Card as="section"  aria-labelledby="newf-intro">
-        <h2 id="newf-intro" className="design__heading">New factories</h2>
+      <Card as="section"  aria-label="New factories">
+        <CardHeader title="New factories" />
         <p className="muted">
           What a new factory starts with, so you stop setting the same things every time. A template keeps what it brings (its steps and context);
           these fill in what it leaves open. You can also remember a choice from a factory's own tabs with “Use as default for new factories”.
@@ -69,8 +70,8 @@ export function NewFactoriesSection() {
         <p className="muted">Trusting commands, command access and automatic fixes always start off: choose those on each factory.</p>
       </Card>
 
-      <Card as="section"  aria-labelledby="newf-model">
-        <h2 id="newf-model" className="design__heading">Provider and model</h2>
+      <Card as="section"  aria-label="Provider and model">
+        <CardHeader title="Provider and model" />
         <ProviderModelPicker
           inheritLabel="App default"
           // A model is named here only for “One model for every step”; a preset takes it from its own levels (Settings → Models).
@@ -108,8 +109,8 @@ export function NewFactoriesSection() {
         </Field>
       </Card>
 
-      <Card as="section"  aria-labelledby="newf-workspace">
-        <h2 id="newf-workspace" className="design__heading">Where a run works</h2>
+      <Card as="section"  aria-label="Where a run works">
+        <CardHeader title="Where a run works" />
         <WorkspaceFields
           value={workspace}
           onChange={(next) => remember('workspace', { workspace: next })}
@@ -117,8 +118,8 @@ export function NewFactoriesSection() {
         />
       </Card>
 
-      <Card as="section"  aria-labelledby="newf-budget">
-        <h2 id="newf-budget" className="design__heading">Budget</h2>
+      <Card as="section"  aria-label="Budget">
+        <CardHeader title="Budget" />
         <div className="form-row">
           <Field label="Max cost per run (USD)" hint="Uses provider pricing. Empty means no limit.">
             {(id) => (
@@ -133,8 +134,8 @@ export function NewFactoriesSection() {
         </div>
       </Card>
 
-      <Card as="section"  aria-labelledby="newf-skills">
-        <h2 id="newf-skills" className="design__heading">Skills</h2>
+      <Card as="section"  aria-label="Skills">
+        <CardHeader title="Skills" />
         <SkillPicker
           label="Default skills for model steps"
           value={defaults.skills ?? []}
@@ -143,8 +144,8 @@ export function NewFactoriesSection() {
         />
       </Card>
 
-      <Card as="section"  aria-labelledby="newf-files">
-        <h2 id="newf-files" className="design__heading">Files the model sees</h2>
+      <Card as="section"  aria-label="Files the model sees">
+        <CardHeader title="Files the model sees" />
         <PatternList multi label="Exclude" patterns={context.exclude} placeholder="**/*.test.ts, dist" onChange={(exclude) => remember('files', { context: { ...context, exclude } })} />
         <StandardExcludes exclude={context.exclude} onChange={(exclude) => remember('files', { context: { ...context, exclude } })} />
         <Field label="Size limit (bytes)" hint={`Currently ${formatBytes(context.maxBytes)}. Larger limits cost more tokens.`}>
