@@ -19,70 +19,9 @@
 .history__list .toolbar {
   flex: none;
 }
-.history__table-wrap {
-  container: history-list / inline-size;
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-.history__table {
-  width: 100%;
-  table-layout: fixed;
-  border-collapse: collapse;
-}
-.history__table th:first-child {
-  width: 2.75rem;
-}
-.history__table th.history__col-when {
-  width: 5.5rem;
-}
-.history__table th.history__col-status {
-  width: 9.5rem;
-}
-.history__table th.history__col-meta {
-  width: 15rem;
-}
 .history__limit {
   padding: var(--space-3);
   text-align: center;
-}
-.history__table th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  padding: 0.5rem 0.75rem;
-  text-align: left;
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  color: var(--text-faint);
-  background: var(--bg-elevated);
-  border-bottom: 1px solid var(--border);
-}
-.history__table td {
-  padding: 0.5rem 0.75rem;
-  border-bottom: 1px solid var(--border);
-  vertical-align: middle;
-  overflow: hidden;
-}
-.history__table tbody tr {
-  cursor: pointer;
-}
-.history__table tbody tr:hover {
-  background: var(--bg-hover);
-}
-.history__table tbody tr.is-selected {
-  background: var(--bg-active);
-}
-.history__table tbody tr.is-selected > td:first-child {
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-.history__table tbody tr:last-child td {
-  border-bottom: 0;
 }
 .history__run {
   display: flex;
@@ -96,22 +35,6 @@
 .history__task {
   color: var(--text-muted);
   font-size: var(--text-sm);
-}
-.history__col-meta,
-.history__col-when {
-  white-space: nowrap;
-  font-size: var(--text-sm);
-}
-/* Secondary columns only appear when the list is wide enough to hold them. */
-.history__col-status,
-.history__col-meta {
-  display: none;
-}
-@container history-list (min-width: 44rem) {
-  .history__col-status,
-  .history__col-meta {
-    display: table-cell;
-  }
 }
 .history__pane {
   background: var(--bg-elevated);
@@ -328,12 +251,6 @@
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
-.history__table th.history__col-pick {
-  width: 2.25rem;
-}
-.history__table tbody tr.is-archived {
-  opacity: 0.7;
-}
 .audit__none {
   margin: 0;
   padding: var(--space-4) var(--space-3);
@@ -386,4 +303,11 @@
 }
 .compare__title {
   font-weight: 600;
+}
+.history__table {
+  width: 100%;
+  max-width: none;
+}
+.history__run.is-archived {
+  opacity: 0.6;
 }
