@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { GithubSettings, IntegrationStatus, NotionSettings, TypesafeSettings } from '@shared/domain'
 import { extractNotionId } from '@shared/work'
+import { CardFooter, CardHeader } from '@nevespvasco/dark-ui-kit'
+import { Card } from '@/components/Card'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
@@ -300,22 +302,24 @@ function IntegrationCard({ entry, state, account, onOpen, onToggle }: { entry: I
   const badge = STATE_BADGE[state]
   const planned = state === 'planned'
   return (
-    <li className={`integration-card${planned ? ' is-planned' : ''}`}>
-      <button type="button" className="integration-card__main" disabled={planned} onClick={onOpen} aria-label={planned ? `${entry.name}, planned` : `Configure ${entry.name}`}>
-        <span className="integration-card__top">
-          <span className="integration-card__icon"><Icon name={entry.icon} size={20} /></span>
-          <Badge tone={badge.tone}>{state === 'connected' && account ? `Connected as ${account}` : badge.label}</Badge>
-        </span>
-        <span className="integration-card__name">{entry.name}</span>
-        <span className="integration-card__desc">{entry.description}</span>
-      </button>
-      <div className="integration-card__foot">
-        <Button size="sm" disabled={planned} onClick={onOpen}>Configure</Button>
-        {onToggle ? (
-          <ToggleSwitch checked={state !== 'off'} aria-label={`Use ${entry.name}`} onChange={() => onToggle(state === 'off')} />
-        ) : null}
-      </div>
-    </li>
+    <Card as="li" className={`integration-card${planned ? ' is-planned' : ''}`}>
+      <CardHeader
+        icon={<Icon name={entry.icon} size={18} />}
+        title={entry.name}
+        description={<span title={entry.description}>{entry.description}</span>}
+        action={<Badge tone={badge.tone}>{state === 'connected' && account ? `Connected as ${account}` : badge.label}</Badge>}
+      />
+      <CardFooter
+        action={
+          <span className="integration-card__foot">
+            <Button size="sm" disabled={planned} onClick={onOpen} aria-label={planned ? `${entry.name}, planned` : `Configure ${entry.name}`}>Configure</Button>
+            {onToggle ? <ToggleSwitch checked={state !== 'off'} aria-label={`Use ${entry.name}`} onChange={() => onToggle(state === 'off')} /> : null}
+          </span>
+        }
+      >
+        {planned ? 'Planned' : state === 'off' ? 'Off' : 'On'}
+      </CardFooter>
+    </Card>
   )
 }
 

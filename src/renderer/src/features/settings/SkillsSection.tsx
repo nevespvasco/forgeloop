@@ -1,4 +1,4 @@
-import { CardHeader } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, DataTable, type DataTableColumn } from '@nevespvasco/dark-ui-kit'
 import { useEffect, useRef, useState } from 'react'
 import { describeCounts } from '@shared/skill-scan'
 import { SKILL_SOURCE_LABEL, MAX_SKILL_BUDGET_CHARS, MIN_SKILL_BUDGET_CHARS } from '@shared/skills-helpers'
@@ -28,24 +28,50 @@ import '@/features/skills/skills.css'
 import { InfoTip } from '@/components/InfoTip'
 import { Card } from '@/components/Card'
 
-function SkillLine({ skill, onReview, onTrust, onRemove }: { skill: SkillSummary; onReview(): void; onTrust?(): void; onRemove?(): void }) {
-  return (
-    <li className="skill-row">
-      <div className="skill-row__main">
+/** A list of skills as the kit's table: what it is, where it stands (trusted, or needs review and what the scan found), and what to do. */
+function SkillTable({ label, skills, source, onReview, onTrust, onRemove }: { label: string; skills: readonly SkillSummary[]; source: SkillSummary['source']; onReview(skill: SkillSummary): void; onTrust(skill: SkillSummary): void; onRemove?(skill: SkillSummary): void }) {
+  const columns: DataTableColumn<SkillSummary>[] = [
+    {
+      id: 'skill',
+      header: 'Skill',
+      width: '46%',
+      cell: (skill) => (
         <span className="skill-row__text">
           <span className="skill-row__name">{skill.name}</span>
-          <span className="skill-row__desc">{skill.description || 'No description.'}</span>
-          {skill.origin ? <span className="skill-row__desc mono">{skill.origin.url} @ {skill.origin.commit.slice(0, 7)}</span> : <span className="skill-row__desc mono">{skill.location}</span>}
+          <span className="skill-row__desc" title={skill.description}>{skill.description || 'No description.'}</span>
+          <span className="skill-row__desc mono">{skill.origin ? `${skill.origin.url} @ ${skill.origin.commit.slice(0, 7)}` : skill.location}</span>
         </span>
-      </div>
-      <span className="skill-row__badges">
-        <Badge tone={skill.trusted ? 'success' : 'warning'} icon={skill.trusted ? 'checkCircle' : 'alert'}>{skill.trusted ? 'Trusted' : 'Needs review'}</Badge>
-        {skill.trusted ? null : <ScanBadge scan={skill.scan} />}
-        {onRemove ? <Button size="sm" variant="danger" icon="trash" aria-label={`Remove imported skill ${skill.name}`} onClick={onRemove}>Remove</Button> : null}
-        <Button size="sm" variant="ghost" icon="eye" aria-label={`Review skill ${skill.name}`} onClick={onReview}>Review</Button>
-        {!skill.trusted && onTrust ? <Button size="sm" icon="shield" aria-label={`Trust skill ${skill.name}`} onClick={onTrust}>Trust</Button> : null}
-      </span>
-    </li>
+      ),
+      sortValue: (skill) => skill.name
+    },
+    {
+      id: 'status',
+      header: 'Status',
+      width: '18%',
+      cell: (skill) => (
+        <span className="skill-row__badges">
+          <Badge tone={skill.trusted ? 'success' : 'warning'} icon={skill.trusted ? 'checkCircle' : 'alert'}>{skill.trusted ? 'Trusted' : 'Needs review'}</Badge>
+          {skill.trusted ? null : <ScanBadge scan={skill.scan} />}
+        </span>
+      ),
+      sortValue: (skill) => (skill.trusted ? 1 : 0)
+    },
+    {
+      id: 'actions',
+      header: <span className="sr-only">Actions</span>,
+      cell: (skill) => (
+        <span className="skill-row__badges">
+          <Button size="sm" variant="ghost" icon="eye" aria-label={`Review skill ${skill.name}`} onClick={() => onReview(skill)}>Review</Button>
+          {!skill.trusted ? <Button size="sm" icon="shield" aria-label={`Trust skill ${skill.name}`} onClick={() => onTrust(skill)}>Trust</Button> : null}
+          {onRemove ? <Button size="sm" variant="danger" icon="trash" aria-label={`Remove imported skill ${skill.name}`} onClick={() => onRemove(skill)}>Remove</Button> : null}
+        </span>
+      )
+    }
+  ]
+  return (
+    <div className="skill-table" aria-label={label} data-source={source}>
+      <DataTable<SkillSummary> className="skill-table__table" columns={columns} rows={[...skills]} getRowId={(skill) => `${skill.source}:${skill.name}`} />
+    </div>
   )
 }
 
@@ -329,15 +355,11 @@ export function SkillsSection() {
                         <Button size="sm" icon="shield" aria-label={`Review pack ${p.repo}`} onClick={(e) => { e.preventDefault(); setPack({ title: `Review ${p.repo}`, skills: p.skills }) }}>Review pack…</Button>
                       ) : null}
                     </summary>
-                    <ul className="skill-list skill-list--bounded" aria-label={`Skills from ${p.repo}`}>
-                      {p.skills.map((s) => <SkillLine key={s.name} skill={s} onReview={() => setReviewing({ name: s.name, source: 'imported' })} onTrust={() => void trustNow(s)} onRemove={() => void remove(s)} />)}
-                    </ul>
+                    <SkillTable label={`Skills from ${p.repo}`} skills={p.skills} source="imported" onReview={(s) => setReviewing({ name: s.name, source: 'imported' })} onTrust={(s) => void trustNow(s)} onRemove={(s) => void remove(s)} />
                   </details>
                 ))}
                 {loose.length > 0 ? (
-                  <ul className="skill-list skill-list--bounded" aria-label="Imported skills">
-                    {loose.map((s) => <SkillLine key={s.name} skill={s} onReview={() => setReviewing({ name: s.name, source: 'imported' })} onTrust={() => void trustNow(s)} onRemove={() => void remove(s)} />)}
-                  </ul>
+                  <SkillTable label="Imported skills" skills={loose} source="imported" onReview={(s) => setReviewing({ name: s.name, source: 'imported' })} onTrust={(s) => void trustNow(s)} onRemove={(s) => void remove(s)} />
                 ) : null}
               </div>
             )}
@@ -351,9 +373,7 @@ export function SkillsSection() {
             ) : own.length === 0 ? (
               <p className="muted">None of your skills matches “{filter.trim()}”.</p>
             ) : (
-              <ul className="skill-list skill-list--bounded" aria-label="My skills">
-                {own.map((s) => <SkillLine key={s.name} skill={s} onReview={() => setReviewing({ name: s.name, source: 'user' })} onTrust={() => void trustNow(s)} />)}
-              </ul>
+              <SkillTable label="My skills" skills={own} source="user" onReview={(s) => setReviewing({ name: s.name, source: 'user' })} onTrust={(s) => void trustNow(s)} />
             )}
             {listing.problems.length > 0 ? (
               <details className="skill-problems">
