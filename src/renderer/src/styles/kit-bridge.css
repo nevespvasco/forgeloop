@@ -206,3 +206,27 @@
   width: 1rem;
   height: 1rem;
 }
+
+/*
+ * Compact density for kit text and the sidebar (ADR-0090). The kit sets most of its type with arbitrary sizes
+ * (`text-[0.875rem]`), which the app's type tokens never reached, so kit parts stayed one step above the app's own
+ * text. Unlayered, so these win over the kit's layered utilities. The four sizes the kit uses above the app's body
+ * (13 px) come down; 13 px and smaller are already the app's scale and stay.
+ */
+.text-\[0\.84375rem\],
+.text-\[0\.875rem\],
+.text-\[0\.90625rem\] {
+  font-size: var(--text-base);
+}
+.text-\[0\.9375rem\] {
+  font-size: var(--text-md);
+}
+/* The kit's navigation rows (`AppNav`): the same row as the app's own sidebar links. */
+.sidebar nav button {
+  height: 1.875rem;
+  font-size: var(--text-sm);
+}
+.sidebar nav button svg {
+  width: 1rem;
+  height: 1rem;
+}
