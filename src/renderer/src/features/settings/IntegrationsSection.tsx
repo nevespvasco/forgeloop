@@ -423,6 +423,8 @@ export function IntegrationsSection() {
     statusState === 'error' ? (
       <ErrorState compact title="Could not check your integrations" message={statusError ?? 'Unknown error'} onRetry={() => void loadStatuses()} />
     ) : null
+  // Before the first answer every card would read "off": show a placeholder instead of a state that may not be true.
+  const statusPending = statuses.length === 0 && (statusState === 'idle' || statusState === 'loading')
   const shown = filterIntegrations(INTEGRATIONS, statuses, filter, query)
   const sections = groupIntegrations(shown)
   const open = INTEGRATIONS.find((e) => e.id === openId)
@@ -447,7 +449,9 @@ export function IntegrationsSection() {
         <SearchField aria-label="Search integrations" placeholder="Search integrations" value={query} onValueChange={setQuery} wrapperClassName="integrations__search" />
       </div>
 
-      {shown.length === 0 ? (
+      {statusPending ? (
+        <SkeletonBlock rows={5} label="Checking your integrations" />
+      ) : shown.length === 0 ? (
         <EmptyState icon="search" title="No integrations match" description="Try another search, or show all integrations." />
       ) : (
         sections.map((section) => (

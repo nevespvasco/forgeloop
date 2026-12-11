@@ -3,7 +3,7 @@ import type { SkillSummary } from '@shared/skills'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
-import { ErrorState } from '@/components/EmptyState'
+import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Modal } from '@/components/Modal'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
@@ -123,7 +123,7 @@ function Body({ skills, title, onClose, onChanged }: { skills: SkillSummary[]; t
         </ul>
       </div>
       <div className="pack-review__main stack">
-        {error ? <ErrorState compact title="Could not read the skill" message={error} onRetry={reload} /> : loading || !data ? <SkeletonBlock rows={6} label="Loading skill" /> : <><SkillPreviewPane data={data} />{current ? <DeepScanPanel skill={{ name: current.name, source: current.source }} query={{}} /> : null}</>}
+        {!current ? <EmptyState compact icon="sparkles" title="No skills to review" /> : error ? <ErrorState compact title="Could not read the skill" message={error} onRetry={reload} /> : loading || !data ? <SkeletonBlock rows={6} label="Loading skill" /> : <><SkillPreviewPane data={data} />{current ? <DeepScanPanel skill={{ name: current.name, source: current.source }} query={{}} /> : null}</>}
       </div>
       <div className="pack-review__actions">
         {problem ? <p className="field__error" role="alert">{problem}</p> : null}

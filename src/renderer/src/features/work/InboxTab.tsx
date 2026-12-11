@@ -14,7 +14,7 @@ import { listWidth, useSplitter } from '@/components/Splitter'
 import { formatRelative } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
-import { filterWorkItems, groupWorkItems } from '@/lib/work'
+import { filterWorkItems, groupWorkItems, workStateTone } from '@/lib/work'
 import { INTEGRATION_LABEL, isIntegrationUsable, useIntegrations } from '@/state/integrations'
 import { WorkDetail } from './WorkDetail'
 
@@ -22,14 +22,6 @@ type SourceFilter = 'all' | WorkSource
 
 function itemIcon(ref: WorkItemRef): IconName {
   return ref.source === 'notion' ? 'file' : ref.source === 'github' && ref.kind === 'pr' ? 'branch' : 'circle'
-}
-
-function stateTone(item: WorkItem): 'success' | 'info' | 'neutral' | 'accent' {
-  const state = item.state.toLowerCase()
-  if (state === 'open' || state === 'in progress') return 'success'
-  if (state === 'merged') return 'accent'
-  if (state === 'closed' || state === 'done') return 'neutral'
-  return 'info'
 }
 
 /** One reason's items as the kit's table: the title opens the item (the selected one is marked), the rest is read off the row. */
@@ -47,7 +39,7 @@ function ItemTable({ items, selectedKey, onSelect }: { items: readonly WorkItem[
             <span className="work-item__main">
               <span className="work-item__title truncate" title={item.title}>{item.title}</span>
               <span className="work-item__meta">
-                <Badge tone={stateTone(item)}>{item.draft ? 'draft' : item.state}</Badge>
+                <Badge tone={workStateTone(item)}>{item.draft ? 'draft' : item.state}</Badge>
                 {item.labels.map((label) => <Badge key={label}>{label}</Badge>)}
               </span>
               <span className="faint work-item__where truncate">{item.container ? `${item.container} · ` : ''}{item.ref.source === 'github' ? `#${item.ref.number}` : item.ref.source === 'linear' ? item.ref.id : 'Notion'} · {formatRelative(item.updatedAt)}</span>

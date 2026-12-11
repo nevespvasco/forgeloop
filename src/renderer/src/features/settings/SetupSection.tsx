@@ -4,7 +4,7 @@ import type { DoctorCheck } from '@shared/domain'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { Field, NumberField, Switch } from '@/components/Fields'
-import { ErrorState } from '@/components/EmptyState'
+import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Icon, type IconName } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { pluralize } from '@/lib/format'
@@ -52,7 +52,8 @@ export function SetupSection() {
   if (state === 'error' && checks.length === 0) {
     return <ErrorState title="Could not run the setup checks" message={error ?? 'Unknown error'} onRetry={() => void load()} />
   }
-  if (checks.length === 0) return <SkeletonBlock rows={5} label="Checking your setup" />
+  if (checks.length === 0 && state !== 'ready') return <SkeletonBlock rows={5} label="Checking your setup" />
+  if (checks.length === 0) return <EmptyState compact icon="check" title="No setup checks to show" description="The checks came back empty. Run them again in a moment." />
 
   const { fail, warn } = summarizeChecks(checks)
   const providersOk = checks.some((c) => c.id === 'providers' && c.status === 'ok')
