@@ -196,3 +196,14 @@
 .memory-length--long {
   color: var(--warning);
 }
+
+.memory-panel {
+  width: 100%;
+  max-width: none;
+}
+/* The kit's list can pause a note and switch memory off; Forgeloop has neither, so those two controls are not shown. */
+.memory-panel [role='switch'],
+.memory-panel [aria-label='Pause is not available'],
+.memory-panel [aria-label='Resume is not available'] {
+  display: none;
+}
