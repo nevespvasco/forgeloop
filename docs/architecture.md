@@ -504,9 +504,11 @@ each integration that is switched on (credential present or not; no network), a 
 a headed browser would get a screen) and whether the data folder is writable,
 each with a short `fix`. Details never contain key material.
 
-## 8b. Integrations: GitHub and Notion
+## 8b. Integrations: GitHub, Notion, Linear and Slack
 
-Decision and reasons: [ADR-0016](adr/0016-github-and-notion-integrations.md). Code: `src/core/integrations/`.
+Decision and reasons: [ADR-0016](adr/0016-github-and-notion-integrations.md); Linear and Slack: [ADR-0083](adr/0083-linear-and-slack-integrations.md). Code: `src/core/integrations/`. Linear is a work source (`linear.ts`, GraphQL through `ApiHttp`); Slack is a publish target only (`slack.ts`, one incoming webhook, text escaped so output cannot mention anyone).
+
+The renderer opens on Home and lists factories as a board: [ADR-0082](adr/0082-home-composer-drafts-a-factory-for-review.md).
 
 ```
 settings.integrations ─┐                 ┌─ GithubClient ─┐

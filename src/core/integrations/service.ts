@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import {
+  LINEAR_IDENTIFIER,
   WorkItemRefSchema,
   type DoctorCheck,
   type IntegrationKind,
@@ -30,12 +31,24 @@ import { GithubClient, ghHostFor } from './github'
 import { buildDescriptionPreview } from './pr-description-publish'
 import { createPullRequestService, type PullRequestDeps, type PullRequestService } from './pull-request'
 import { NotionClient } from './notion'
+import { LinearClient } from './linear'
+import { SLACK_TEXT_LIMIT, SlackClient, isSlackWebhookUrl } from './slack'
 import { TypesafeClient } from './typesafe'
 import { NOTION_MAX_BLOCKS, markdownToNotionBlocks } from './notion-blocks'
 import { ApiHttp, validateApiUrl } from './net'
 
-const SECRET_KEY: Record<IntegrationKind, string> = { github: 'integration:github', notion: 'integration:notion', typesafe: 'integration:typesafe' }
-const LABEL: Record<IntegrationKind, string> = { github: 'GitHub', notion: 'Notion', typesafe: 'TypeSafe' }
+const SECRET_KEY: Record<IntegrationKind, string> = {
+  github: 'integration:github',
+  notion: 'integration:notion',
+  typesafe: 'integration:typesafe',
+  linear: 'integration:linear',
+  slack: 'integration:slack'
+}
+const LABEL: Record<IntegrationKind, string> = { github: 'GitHub', notion: 'Notion', typesafe: 'TypeSafe', linear: 'Linear', slack: 'Slack' }
+/** What the secret is called to a person: Slack's is a webhook URL, not a token. */
+const CREDENTIAL: Record<IntegrationKind, string> = { github: 'token', notion: 'token', typesafe: 'API key', linear: 'API key', slack: 'webhook URL' }
+const ALL_KINDS = ['github', 'notion', 'typesafe', 'linear', 'slack'] as const
+const LINEAR_COMMENT_LIMIT = 60_000
 const ITEM_CACHE_MS = 2 * 60_000
 const GITHUB_COMMENT_LIMIT = 60_000
 const FOOTER = (runId: string) => `\n\n---\n_Sent from Forgeloop · run ${runId}_`
@@ -117,7 +130,12 @@ export function normalizeIntegrationSettings(next: IntegrationsSettings): Integr
     apiUrl: validateApiUrl(next.typesafe.apiUrl, 'The TypeSafe API URL'),
     model: next.typesafe.model.trim() || 'jev-latest'
   }
-  return { github, notion, typesafe }
+  const teamKeys = [...new Set(next.linear.teamKeys.map((k) => k.trim().toUpperCase()).filter(Boolean))]
+  for (const key of teamKeys)
+    if (!/^[A-Z][A-Z0-9]{0,9}$/.test(key)) throw new AppError(`"${key}" is not a Linear team key (letters and digits, like ENG).`, 'invalid')
+  if (teamKeys.length > 20) throw new AppError('List at most 20 Linear teams.', 'invalid')
+  const linear = { ...next.linear, apiUrl: validateApiUrl(next.linear.apiUrl, 'The Linear API URL'), teamKeys }
+  return { github, notion, typesafe, linear, slack: { ...next.slack } }
 }
 
 export function createIntegrationService(deps: IntegrationDeps): IntegrationService {
@@ -133,6 +151,13 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
     token: () => deps.secrets.get(SECRET_KEY.notion),
     fetch: deps.fetch
   })
+
+  const linear = new LinearClient({
+    settings: async () => (await integrations()).linear,
+    token: () => deps.secrets.get(SECRET_KEY.linear),
+    fetch: deps.fetch
+  })
+  const slack = new SlackClient({ webhook: () => deps.secrets.get(SECRET_KEY.slack), fetch: deps.fetch })
 
   const typesafe = new TypesafeClient({
     settings: async () => (await integrations()).typesafe,
@@ -161,9 +186,9 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
         enabled: true,
         configured,
         hasSecret,
-        detail: usesCli ? 'The GitHub CLI (gh) was not found.' : `No ${label} ${kind === 'typesafe' ? 'API key' : 'token'} is saved yet.`,
+        detail: usesCli ? 'The GitHub CLI (gh) was not found.' : `No ${label} ${CREDENTIAL[kind]} is saved yet.`,
         warnings: [],
-        fix: usesCli ? 'Install gh and run `gh auth login`, or switch to a personal access token.' : `Paste a ${label} ${kind === 'typesafe' ? 'API key' : 'token'} in Settings → Integrations and press Test connection.`
+        fix: usesCli ? 'Install gh and run `gh auth login`, or switch to a personal access token.' : `Paste a ${label} ${CREDENTIAL[kind]} in Settings → Integrations and press Test connection.`
       }
     }
     return {
@@ -171,7 +196,7 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
       enabled: true,
       configured,
       hasSecret,
-      detail: usesCli ? 'Using the GitHub CLI login. Press Test connection to verify it.' : `${kind === 'typesafe' ? 'An API key' : 'A token'} is saved. Press Test connection to verify it.`,
+      detail: usesCli ? 'Using the GitHub CLI login. Press Test connection to verify it.' : `${kind === 'typesafe' || kind === 'linear' ? 'An API key' : kind === 'slack' ? 'A webhook URL' : 'A token'} is saved. Press Test connection to verify it.`,
       warnings: []
     }
   }
@@ -182,10 +207,10 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
 
   const fetchItem = async (rawRef: WorkItemRef): Promise<WorkItemDetail> => {
     const parsed = WorkItemRefSchema.safeParse(rawRef)
-    if (!parsed.success) throw new AppError('That is not a valid GitHub or Notion item.', 'invalid')
+    if (!parsed.success) throw new AppError('That is not a valid GitHub, Notion or Linear item.', 'invalid')
     const ref = parsed.data
     await requireEnabled(ref.source)
-    const detail = ref.source === 'github' ? await github.getItem(ref) : await notion.getItem(ref)
+    const detail = ref.source === 'github' ? await github.getItem(ref) : ref.source === 'linear' ? await linear.getItem(ref) : await notion.getItem(ref)
     cache.set(workItemKey(ref), { at: Date.now(), detail })
     return detail
   }
@@ -233,6 +258,23 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
       await requireEnabled('github')
       const draft = await buildDescriptionPreview({ github, run, output: chosen.output, target: t })
       ;({ target, destination, title, body, truncated, describedAtSha } = draft)
+    } else if (t.kind === 'linear-comment') {
+      if (!LINEAR_IDENTIFIER.test(t.issue)) throw new AppError('That is not a valid Linear issue.', 'invalid')
+      await requireEnabled('linear')
+      target = { kind: 'linear-comment', issue: t.issue }
+      destination = `Linear · ${t.issue}`
+      if (body.length > LINEAR_COMMENT_LIMIT) {
+        body = `${chosen.output.trim().slice(0, LINEAR_COMMENT_LIMIT - 200)}\n\n… (cut to fit a Linear comment)${FOOTER(run.id)}`
+        truncated = true
+      }
+    } else if (t.kind === 'slack-message') {
+      await requireEnabled('slack')
+      target = { kind: 'slack-message' }
+      destination = 'Slack · the channel of the saved webhook'
+      const footer = `\n\n_Sent from Forgeloop · run ${run.id}_`
+      const text = chosen.output.trim()
+      truncated = text.length > SLACK_TEXT_LIMIT
+      body = `${truncated ? `${text.slice(0, SLACK_TEXT_LIMIT)}\n\n… (cut to fit a Slack message)` : text}${footer}`
     } else {
       await requireEnabled('notion')
       if (t.kind === 'notion-page') {
@@ -268,11 +310,13 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
   /* ---------------------------------- api ---------------------------------- */
 
   const api: IntegrationsApi = {
-    status: async () => Promise.all((['github', 'notion', 'typesafe'] as const).map(statusOf)),
+    status: async () => Promise.all(ALL_KINDS.map(statusOf)),
 
     async setSecret(kind, secret) {
       const value = secret.trim()
-      if (!value) throw new AppError(`The ${kind === 'typesafe' ? 'API key' : 'token'} is empty.`, 'invalid')
+      if (!value) throw new AppError(`The ${CREDENTIAL[kind]} is empty.`, 'invalid')
+      if (kind === 'slack' && !isSlackWebhookUrl(value))
+        throw new AppError('That is not a Slack incoming-webhook URL. It looks like https://hooks.slack.com/services/T…/B…/…', 'invalid')
       if (value.length > 600 || /\s/.test(value)) throw new AppError('That does not look like a token (it contains spaces or is far too long).', 'invalid')
       await deps.secrets.set(SECRET_KEY[kind], value)
       return statusOf(kind)
@@ -288,27 +332,28 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
       if (!base.enabled) return { ...base, fix: `Switch ${LABEL[kind]} on first.` }
       if (!base.configured) return base
       try {
-        const who = kind === 'github' ? await github.whoami() : kind === 'notion' ? await notion.whoami() : await typesafe.whoami()
+        const who =
+          kind === 'github' ? await github.whoami() : kind === 'notion' ? await notion.whoami() : kind === 'linear' ? await linear.whoami() : kind === 'slack' ? await slack.whoami() : await typesafe.whoami()
         return { ...base, account: who.account, detail: `Connected as ${who.account}.`, warnings: who.warnings }
       } catch (error) {
         const code = error instanceof AppError ? error.code : 'unknown'
         return {
           ...base,
           detail: errorMessage(error),
-          fix: code === 'auth' ? `Create a new ${kind === 'typesafe' ? 'API key' : 'token'} and save it here.` : code === 'network' || code === 'timeout' ? 'Check the API URL and your connection.' : undefined
+          fix: code === 'auth' ? `Create a new ${CREDENTIAL[kind]} and save it here.` : code === 'network' || code === 'timeout' ? 'Check the API URL and your connection.' : undefined
         }
       }
     },
 
     async listWork(options) {
       const settings = await integrations()
-      const sources: WorkSource[] = (options?.sources ?? ['github', 'notion']).filter((s) => settings[s].enabled)
+      const sources: WorkSource[] = (options?.sources ?? ['github', 'notion', 'linear']).filter((s) => settings[s].enabled)
       const items: WorkItem[] = []
       const errors: WorkListing['errors'] = []
       await Promise.all(
         sources.map(async (source) => {
           try {
-            items.push(...(source === 'github' ? await github.listWork() : await notion.listBoard()))
+            items.push(...(source === 'github' ? await github.listWork() : source === 'linear' ? await linear.listWork() : await notion.listBoard()))
           } catch (error) {
             errors.push({ source, message: errorMessage(error) })
           }
@@ -337,6 +382,8 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
           url = await github.setPrBody({ repo: t.repo, number: t.number }, preview.body)
           if (describedAtSha) await deps.onDescriptionPublished?.({ repo: t.repo, number: t.number }, describedAtSha).catch(() => undefined)
         }
+        else if (t.kind === 'linear-comment') url = await linear.postComment(t.issue, preview.body)
+        else if (t.kind === 'slack-message') await slack.post(preview.body)
         else if (t.kind === 'notion-page') url = await notion.createPage(t.parentPageId as string, preview.title ?? 'Forgeloop', preview.body)
         else url = await notion.appendToPage(t.pageId, preview.body)
         await deps.appendEvent(request.runId, { type: 'integration.published', destination: preview.destination, ...(url ? { url } : {}), bytes: preview.bytes, path })
@@ -414,7 +461,7 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
 
     async doctorChecks() {
       const checks: DoctorCheck[] = []
-      for (const kind of ['github', 'notion', 'typesafe'] as const) {
+      for (const kind of ALL_KINDS) {
         const s = await statusOf(kind)
         if (!s.enabled) continue
         const label = LABEL[kind]

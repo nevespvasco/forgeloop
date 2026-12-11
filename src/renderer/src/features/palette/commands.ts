@@ -19,9 +19,11 @@ export interface PaletteItem {
   run(): void
 }
 
-type TopLevelRoute = Extract<Route, { page: 'factories' | 'work' | 'history' | 'usage' | 'projects' | 'templates' | 'memory' | 'settings' }>
+type TopLevelRoute = Extract<Route, { page: 'home' | 'factories' | 'work' | 'history' | 'usage' | 'projects' | 'templates' | 'memory' | 'settings' }>
 
 export const PAGE_SHORTCUTS: { route: TopLevelRoute; label: string; icon: IconName; key: string }[] = [
+  // Home is new and takes a new key, so the keys people already know do not move.
+  { route: { page: 'home' }, label: 'Home', icon: 'sparkles', key: 'mod+9' },
   { route: { page: 'factories' }, label: 'Factories', icon: 'layers', key: 'mod+1' },
   // Work is listed second in the sidebar but takes the new key, so the keys people already know do not move.
   { route: { page: 'work' }, label: 'Work', icon: 'inbox', key: 'mod+6' },
@@ -49,7 +51,7 @@ export function useStaticCommands(): PaletteItem[] {
       { id: 'import-text', title: 'Import factory from pasted JSON…', group: 'Actions', icon: 'braces', keywords: 'paste', run: actions.fromText },
       { id: 'open-settings', title: 'Open settings', group: 'Actions', icon: 'sliders', shortcut: 'mod+,', keywords: 'preferences providers api key budget', run: () => navigate({ page: 'settings' }) },
       { id: 'open-models', title: 'Open model strategy settings', group: 'Actions', icon: 'sliders', keywords: 'models provider per step kind plan review recommended best fit codex gemini ollama claude', run: () => navigate({ page: 'settings', section: 'models' }) },
-      { id: 'open-integrations', title: 'Open GitHub and Notion settings', group: 'Actions', icon: 'inbox', keywords: 'integrations github notion token connect', run: () => navigate({ page: 'settings', section: 'integrations' }) },
+      { id: 'open-integrations', title: 'Open integration settings', group: 'Actions', icon: 'inbox', keywords: 'integrations github notion linear slack token connect', run: () => navigate({ page: 'settings', section: 'integrations' }) },
       { id: 'open-providers', title: 'Open providers (API keys)', group: 'Actions', icon: 'sliders', keywords: 'provider api key token add claude openai ollama codex gemini cli test connection price', run: () => navigate({ page: 'settings', section: 'providers' }) },
       { id: 'open-general', title: 'Open general settings (theme, history, memory)', group: 'Actions', icon: 'sliders', keywords: 'theme dark light scale zoom history memory schedules', run: () => navigate({ page: 'settings', section: 'general' }) },
       { id: 'open-context', title: 'Open context settings (ignored files)', group: 'Actions', icon: 'sliders', keywords: 'ignore env credentials files size project default', run: () => navigate({ page: 'settings', section: 'context' }) },

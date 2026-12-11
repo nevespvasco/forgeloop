@@ -1,7 +1,7 @@
 import { AppError } from '../errors'
 
 /**
- * The only door to GitHub and Notion. Everything that talks to those services goes through `ApiHttp`, which
+ * The only door to GitHub, Notion, Linear, Slack and TypeSafe. Everything that talks to those services goes through `ApiHttp`, which
  *  - only ever contacts the one host the user configured (the URL is validated; redirects to another origin are refused,
  *    so the bearer token can never be forwarded elsewhere),
  *  - has a timeout and a response size cap,
@@ -54,7 +54,7 @@ export interface HttpResponse {
 
 export interface ApiHttpOptions {
   base: string
-  service: 'GitHub' | 'Notion' | 'TypeSafe'
+  service: 'GitHub' | 'Notion' | 'TypeSafe' | 'Linear' | 'Slack'
   /** Authorization and friends, resolved per request so a rotated token is picked up. */
   headers(): Promise<Record<string, string>>
   /** Strings (the token) that must never appear in an error message. */
@@ -200,6 +200,23 @@ export class ApiHttp {
       if (status === 429) return new AppError(`TypeSafe rate limit reached${suffix}. Try again in a few minutes.`, 'rate-limit', { retryable: true })
       if (status === 529 || status >= 500) return new AppError(`TypeSafe is unavailable (HTTP ${status})${suffix}`, 'overloaded', { retryable: true })
       return new AppError(`TypeSafe did not accept the request (HTTP ${status})${suffix}`, 'bad-request')
+    }
+    if (service === 'Slack') {
+      // Slack answers with a short code in plain text (`invalid_payload`, `no_service`, ...); it is shown as it is, capped.
+      if (status === 400) return new AppError(`Slack did not accept the message${suffix}.`, 'bad-request')
+      if (status === 403 || status === 404 || status === 410)
+        return new AppError(`Slack no longer accepts this webhook (HTTP ${status})${suffix}. Create a new incoming webhook and save it in Settings → Integrations.`, 'auth')
+      if (status === 429) return new AppError(`Slack rate limit reached${suffix}. Try again in a minute.`, 'rate-limit', { retryable: true })
+      if (status >= 500) return new AppError(`Slack is unavailable (HTTP ${status})${suffix}`, 'overloaded', { retryable: true })
+      return new AppError(`Slack request failed (HTTP ${status})${suffix}`, 'bad-request')
+    }
+    if (service === 'Linear') {
+      // Linear reports most problems as HTTP 200 with an `errors` list, which the client turns into an error itself.
+      if (status === 400 || status === 401 || status === 403)
+        return new AppError(`Linear rejected the API key (HTTP ${status})${suffix}. Replace it in Settings → Integrations.`, 'auth')
+      if (status === 429) return new AppError(`Linear rate limit reached${suffix}. Try again in a few minutes.`, 'rate-limit', { retryable: true })
+      if (status >= 500) return new AppError(`Linear is unavailable (HTTP ${status})${suffix}`, 'overloaded', { retryable: true })
+      return new AppError(`Linear request failed (HTTP ${status})${suffix}`, 'bad-request')
     }
     if (status === 401) return new AppError(`${service} rejected the token (HTTP 401)${suffix}. Replace it in Settings → Integrations.`, 'auth')
     if (status === 403 || status === 429) {

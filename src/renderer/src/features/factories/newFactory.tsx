@@ -18,6 +18,7 @@ import { useUi } from '@/state/ui'
 import { ChooseProjectStep } from './ChooseProjectStep'
 import { askFactoryIdentity, type FactoryIdentity } from '@/state/identity'
 import { IdentityDialog } from './IdentityDialog'
+import { rememberProject } from '@/features/home/homeProject'
 import './factories.css'
 
 export function blankFactory(identity: Partial<FactoryIdentity> = {}): Factory {
@@ -51,6 +52,8 @@ async function nameImported(imported: Factory): Promise<Factory> {
 }
 
 export interface NewFactoryActions {
+  /** Opens Home with the project chosen here, to say what the factory should do (ADR-0082). */
+  describe(): void
   start(): Promise<void>
   fromTemplate(): Promise<void>
   fromFile(): Promise<void>
@@ -63,6 +66,12 @@ export function useNewFactoryActions(): NewFactoryActions {
   const setNewFactoryOpen = useUi((s) => s.setNewFactoryOpen)
   const setProjectFlowsOpen = useUi((s) => s.setProjectFlowsOpen)
   return {
+    describe: () => {
+      setNewFactoryOpen(false)
+      const projectId = useUi.getState().newFactoryProjectId
+      if (projectId) rememberProject(projectId)
+      navigate({ page: 'home' })
+    },
     start: async () => {
       setNewFactoryOpen(false)
       const projectId = useUi.getState().newFactoryProjectId
@@ -108,6 +117,7 @@ export function useNewFactoryActions(): NewFactoryActions {
 
 export function newFactoryMenuItems(actions: NewFactoryActions): MenuItem[] {
   return [
+    { id: 'describe', label: 'Describe it', icon: 'sparkles', onSelect: actions.describe },
     { id: 'new', label: 'Start a new factory', icon: 'plus', onSelect: () => void actions.start() },
     { id: 'template', label: 'From template…', icon: 'grid', separated: true, onSelect: () => void actions.fromTemplate() },
     { id: 'file', label: 'Import file…', icon: 'upload', separated: true, onSelect: () => void actions.fromFile() },
@@ -188,8 +198,9 @@ function ImportTextDialog() {
 }
 
 /** Building one from nothing is the single lead choice; the rest start from something that exists. */
-const LEAD = 'new'
+const LEAD = ['describe', 'new']
 const SHORT: Record<string, { label: string; hint?: string }> = {
+  describe: { label: 'Describe it', hint: 'Say what it should do; a model drafts the steps' },
   new: { label: 'Start a new factory', hint: 'Name it, then describe the task' },
   template: { label: 'Template' },
   file: { label: 'File' },
@@ -222,7 +233,7 @@ function NewFactoryDialog() {
             <span className="truncate">{project.name}</span>
             <span className="new-factory__change">Change</span>
           </button>
-          {items.filter((item) => item.id === LEAD).map((item) => (
+          {items.filter((item) => LEAD.includes(item.id)).map((item) => (
             <button key={item.id} type="button" className="new-factory__tile new-factory__tile--lead new-factory__tile--wide" onClick={item.onSelect} data-autofocus="">
               <span className="new-factory__icon" aria-hidden="true">{item.icon ? <Icon name={item.icon} size={16} /> : null}</span>
               <span className="new-factory__go" aria-hidden="true"><Icon name="arrowRightSmall" size={14} /></span>
@@ -233,7 +244,7 @@ function NewFactoryDialog() {
           <div className="new-factory__more">
             <h3 className="new-factory__label" id="new-factory-from">Or start from</h3>
             <ul className="new-factory__secondary" aria-labelledby="new-factory-from">
-              {items.filter((item) => item.id !== LEAD).map((item) => (
+              {items.filter((item) => !LEAD.includes(item.id)).map((item) => (
                 <li key={item.id}>
                   <button type="button" className="new-factory__option" onClick={item.onSelect} title={item.label}>
                     {item.icon ? <Icon name={item.icon} size={14} /> : null}

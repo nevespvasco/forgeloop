@@ -1,6 +1,6 @@
 # ADR-0047: One way to start a factory, unique and editable names, one AI setup dialog
 
-* Status: Accepted
+* Status: Accepted (the AI never proposes a name: amended by [ADR-0082](0082-home-composer-drafts-a-factory-for-review.md), which lets it suggest one the user confirms)
 * Date: 2026-12-05
 
 ## Context

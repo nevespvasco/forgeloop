@@ -1,4 +1,5 @@
 import { hotStore } from './hot'
+import type { BoardSort, BoardTab } from '@/lib/factoryBoard'
 
 /** What History opens with when it is reached from the sidebar's "Clean up runs…" (ADR-0044). Consumed once. */
 export interface HistoryScope {
@@ -33,6 +34,17 @@ interface TreeState {
   /** The factory being copied to another project, when the dialog is open. */
   copying: string | null
   setCopying(id: string | null): void
+  /** How the Factories page is laid out. Kept here so it survives leaving the page. */
+  board: BoardView
+  setBoard(patch: Partial<BoardView>): void
+}
+
+export interface BoardView {
+  tab: BoardTab
+  sort: BoardSort
+  groupByProject: boolean
+  /** Undefined shows every project. */
+  projectId: string | undefined
 }
 
 export const useTree = hotStore<TreeState>(import.meta.hot, 'tree', (set) => ({
@@ -62,5 +74,7 @@ export const useTree = hotStore<TreeState>(import.meta.hot, 'tree', (set) => ({
   setSelection: (ids, anchor) => set({ selected: Object.fromEntries([...ids].map((id) => [id, true as const])), anchor }),
   clearSelection: () => set((s) => (Object.keys(s.selected).length === 0 && s.anchor === undefined ? s : { selected: {}, anchor: undefined })),
   copying: null,
-  setCopying: (copying) => set({ copying })
+  setCopying: (copying) => set({ copying }),
+  board: { tab: 'all', sort: 'recent', groupByProject: false, projectId: undefined },
+  setBoard: (patch) => set((s) => ({ board: { ...s.board, ...patch } }))
 }))

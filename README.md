@@ -59,7 +59,7 @@ flowchart LR
 | 🛂 **Stay in control** | Approve prompts or outputs, approve commands, confirm every file write. |
 | 💰 **Budgets** | Tokens and cost per step and run, per-run caps and daily limits, and for the Claude CLI its own 5-hour and weekly allowance with when each resets. |
 | 🌿 **Git-aware** | Branch status, real diffs, commit applied files, pull from a remote, open a pull request from a run. |
-| 📬 **GitHub & Notion** *(opt-in)* | Work inbox, start runs from issues or PRs, follow CI, send results back after a preview. |
+| 📬 **GitHub, Notion, Linear & Slack** *(opt-in)* | Work inbox, start runs from issues or PRs, follow CI, send results back to an item or a Slack channel after a preview. |
 | ✋ **Needs you** | Everything waiting on an approval or an answer in one list, answered in place with the keyboard. |
 | 📈 **Usage** | Tokens, cost and time per day, factory, model and project, from your local history. |
 | 🔀 **For each item** *(opt-in)* | One step reads a list and runs the same steps per item, a few at a time, with caps, a gate and a budget per item. |
@@ -168,8 +168,8 @@ The first time you press **Run** on a factory with no skills chosen, Forgeloop a
 | **Escalation** | A loop can switch its later passes to the most capable tier when the first passes did not settle it. |
 | **Run** | One execution, saved with prompts, outputs, cost and audit log. |
 | **Memory** | Short notes for what your project's docs don't say, read by steps whose prompt has `{{memory}}`. Global notes reach every factory; the rest only their own factory. |
-| **Work item** | A GitHub issue or PR, or a Notion page, that a run starts from. |
-| **Publish** | Send a step's output back to GitHub or Notion, always previewed first. |
+| **Work item** | A GitHub issue or PR, a Linear issue or a Notion page, that a run starts from. |
+| **Publish** | Send a step's output back to GitHub, Linear, Notion or a Slack channel, always previewed first. |
 
 <details>
 <summary><b>Prompt variables</b></summary>
@@ -231,9 +231,9 @@ The first time you press **Run** on a factory with no skills chosen, Forgeloop a
 * Everything is stored **on your machine** (*Settings → About* shows where). *Settings → About → Start over* erases all of it
   (factories, runs, projects, memory, providers and their keys, skills, settings) and restarts the app as new; your project folders are not touched.
 * **No telemetry, no account.**
-* The app only talks to the model endpoints you set up, GitHub, Notion and TypeSafe if you switch them on (TypeSafe only receives the question and the one output a *judged* condition looks at, plus the task and step prompts if you also switch on “Also help the planner”, and scrubbed failing-check logs if you switch on “Also read failing checks”), and GitHub's release
+* The app only talks to the model endpoints you set up, GitHub, Notion, Linear, Slack and TypeSafe if you switch them on (TypeSafe only receives the question and the one output a *judged* condition looks at, plus the task and step prompts if you also switch on “Also help the planner”, and scrubbed failing-check logs if you switch on “Also read failing checks”), and GitHub's release
   page for this project to look for updates (switch that off in *Settings → About*).
-* It writes to GitHub or Notion **only after you confirm a preview**.
+* It writes to GitHub, Linear, Notion or Slack **only after you confirm a preview**.
 
 ## 🧪 Develop
 
