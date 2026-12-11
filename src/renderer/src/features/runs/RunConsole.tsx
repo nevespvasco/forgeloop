@@ -33,7 +33,7 @@ import { StageStrip } from './StageStrip'
 import { WaterfallPanel } from './WaterfallPanel'
 import { RunSteps } from './RunSteps'
 import './runs.css'
-import { Collapse, Callout } from '@nevespvasco/dark-ui-kit'
+import { Collapse, Callout, Disclosure } from '@nevespvasco/dark-ui-kit'
 
 interface Props {
   runId: string
@@ -258,26 +258,24 @@ Continues{' '}
             </div>
           ) : null}
         </dl>
-        <div>
-          <button type="button" className="link-button" aria-expanded={showInput} onClick={() => setShowInput((s) => !s)}>
-            {showInput ? 'Hide task' : 'Show task'}
-          </button>
-          <Collapse open={showInput}><pre className="run__input">{run.input || '(empty task)'}</pre></Collapse>
-        </div>
+        <Disclosure open={showInput} onOpenChange={setShowInput} summary={showInput ? 'Hide task' : 'Show task'}>
+          <pre className="run__input">{run.input || '(empty task)'}</pre>
+        </Disclosure>
       </header>
 
       <StageStrip stages={stages} onSelect={(path) => void reveal(path)} />
       <WaterfallPanel run={run} active={active} onSelect={(path) => void reveal(path)} />
 
       {run.error ? (
-        <div className={`callout ${run.status === 'failed' ? 'callout--error' : 'callout--warning'}`} role="alert">
-          <Icon name={run.status === 'failed' ? 'errorCircle' : 'ban'} size={16} />
-          <div className="callout__body">
-            <div className="callout__title">{budgetFailed ? 'Budget exceeded' : `Run ${run.status === 'cancelled' ? 'cancelled' : 'failed'}`}</div>
-            {budgetFailed ? run.error.replace(/^budget exceeded:?\s*/i, '') : run.error}
-            {budgetFailed ? <p className="faint">The run stopped to keep spending under the factory budget, or under a daily limit, which no run budget can go above. Resume keeps this run's factory budget, so raising it on the Safety and budget tab only helps a new run: use Run with current design.</p> : null}
-          </div>
-        </div>
+        <Callout
+          tone={run.status === 'failed' ? 'danger' : 'warning'}
+          role="alert"
+          icon={<Icon name={run.status === 'failed' ? 'errorCircle' : 'ban'} size={16} />}
+          title={budgetFailed ? 'Budget exceeded' : `Run ${run.status === 'cancelled' ? 'cancelled' : 'failed'}`}
+        >
+          {budgetFailed ? run.error.replace(/^budget exceeded:?\s*/i, '') : run.error}
+          {budgetFailed ? <p className="faint">The run stopped to keep spending under the factory budget, or under a daily limit, which no run budget can go above. Resume keeps this run's factory budget, so raising it on the Safety and budget tab only helps a new run: use Run with current design.</p> : null}
+        </Callout>
       ) : null}
       {awaiting > 0 ? (
         <Callout tone="warning" role="status" icon={<Icon name="pause" size={16} />} title="Waiting for you" action={<>{firstWaiting ? <Button size="sm" onClick={() => void reveal(firstWaiting)}>Go to it</Button> : null}</>}>

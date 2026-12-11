@@ -960,39 +960,6 @@ details[open]::details-content {
   background: var(--accent);
 }
 
-/* ---------- Hover card ---------- */
-.hovercard-host {
-  display: block;
-  min-width: 0;
-}
-.hovercard {
-  position: fixed;
-  z-index: 80;
-  max-width: 22rem;
-  padding: var(--space-3);
-  color: var(--text);
-  background: var(--bg-raised);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow);
-  font-size: var(--text-sm);
-  pointer-events: none;
-  animation: rise-in var(--dur-fast) var(--ease-out);
-}
-.hovercard__title {
-  margin: 0 0 var(--space-1);
-  font-weight: 600;
-}
-.hovercard__text {
-  margin: 0 0 var(--space-2);
-  color: var(--text-muted);
-  white-space: pre-wrap;
-}
-.hovercard__meta {
-  margin: 0;
-  color: var(--text-faint);
-}
-
 /* ---------- Small motion: status, copy, chevrons, lists, empty states ---------- */
 .status-icon__glyph {
   display: inline-flex;
