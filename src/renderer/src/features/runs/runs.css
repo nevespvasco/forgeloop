@@ -835,42 +835,6 @@ button.device-run__shot--zoom {
   flex-direction: column;
   gap: var(--space-2);
 }
-.ctxmap__bar {
-  display: flex;
-  gap: 2px;
-  height: 0.5rem;
-  overflow: hidden;
-  background: var(--bg-hover);
-  border-radius: 999px;
-}
-.ctxmap__seg,
-.ctxmap__key {
-  --tone: color-mix(in srgb, var(--text) 85%, transparent);
-  background: var(--tone);
-}
-.ctxmap__seg {
-  min-width: 2px;
-}
-.ctxmap__seg[data-rank='1'],
-.ctxmap__key[data-rank='1'] {
-  --tone: color-mix(in srgb, var(--text) 62%, transparent);
-}
-.ctxmap__seg[data-rank='2'],
-.ctxmap__key[data-rank='2'] {
-  --tone: color-mix(in srgb, var(--text) 45%, transparent);
-}
-.ctxmap__seg[data-rank='3'],
-.ctxmap__key[data-rank='3'] {
-  --tone: color-mix(in srgb, var(--text) 32%, transparent);
-}
-.ctxmap__seg[data-rank='4'],
-.ctxmap__key[data-rank='4'] {
-  --tone: color-mix(in srgb, var(--text) 22%, transparent);
-}
-.ctxmap__seg[data-rank='5'],
-.ctxmap__key[data-rank='5'] {
-  --tone: color-mix(in srgb, var(--text) 14%, transparent);
-}
 .ctxmap__legend {
   display: flex;
   flex-wrap: wrap;
@@ -880,17 +844,8 @@ button.device-run__shot--zoom {
   list-style: none;
   font-size: var(--text-xs);
 }
-.ctxmap__legend li {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: 1.5rem;
-  padding: 0 var(--space-2);
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
 .ctxmap__key {
+  display: inline-block;
   width: 0.5rem;
   height: 0.5rem;
   border-radius: 999px;
