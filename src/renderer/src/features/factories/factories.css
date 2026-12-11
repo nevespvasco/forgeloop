@@ -166,8 +166,6 @@
   font-size: var(--text-xs);
 }
 .context__tree {
-  max-height: 22rem;
-  overflow: auto;
   margin-top: 0.25rem;
   padding: 0.25rem;
   background: var(--bg-sunken);
@@ -251,7 +249,6 @@
   gap: 0.375rem;
 }
 .inspector__files {
-  max-height: 10rem;
   margin: 0.375rem 0 0;
   padding: 0.375rem 0.75rem;
   overflow: auto;
@@ -389,10 +386,8 @@
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-  max-height: 12rem;
   margin: 0;
   padding: 0.5rem;
-  overflow: auto;
   list-style: none;
   font-size: var(--text-sm);
   background: var(--bg-sunken);
@@ -561,8 +556,6 @@
   font-size: var(--text-xs);
 }
 .search-results .tree {
-  max-height: 22rem;
-  overflow: auto;
   padding: 0.25rem;
   background: var(--bg-sunken);
   border: 1px solid var(--border);

@@ -48,7 +48,7 @@
 
   --sidebar-width: 14.5rem;
   --sidebar-width-collapsed: 3.25rem;
-  --content-width: 80rem;
+  --content-width: min(100%, 120rem);
 
   /* Motion: every duration and curve in the renderer comes from here (ADR-0019). Exits run shorter than enters. */
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);

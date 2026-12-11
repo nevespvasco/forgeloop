@@ -778,17 +778,9 @@ textarea.input--mono,
   white-space: nowrap;
 }
 .filter-list__items {
-  max-height: min(22rem, 50vh);
   margin: 0;
   padding: var(--space-1);
-  overflow-y: auto;
-  overscroll-behavior: contain;
   list-style: none;
-}
-/* A soft edge at the bottom while there is more below. */
-.filter-list__items[data-more] {
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent);
 }
 .filter-list__empty {
   margin: 0;

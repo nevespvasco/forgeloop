@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RunStatus, RunSummary } from '@shared/domain'
 import { api } from '@/api'
-import { Badge, StatusIcon, StatusPill } from '@/components/Badge'
+import { Badge, StatusIcon } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { CostLabel } from '@/components/CostLabel'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
@@ -27,7 +27,7 @@ import { useLiveSummaries, useRuns } from '@/state/runs'
 import { toast } from '@/state/toasts'
 import { AuditTrail } from './AuditTrail'
 import { DataTable, SearchField } from '@nevespvasco/dark-ui-kit'
-import { useSplitter } from '@/components/Splitter'
+import { listWidth, useSplitter } from '@/components/Splitter'
 import { useBusy } from '@/lib/useBusy'
 import { CompareRunsDialog } from './CompareRunsDialog'
 import { SavedViewsMenu } from './SavedViewsMenu'
@@ -50,7 +50,7 @@ function Snippet({ text, query }: { text: string; query: string }) {
 
 function RunMeta({ row }: { row: RunSummary }) {
   const trigger = triggerBadge(row.trigger)
-  if (!row.archivedAt && !trigger && !row.origin && row.models.length === 0 && row.usage.costUsd === undefined) return null
+  if (!row.archivedAt && !trigger && !row.origin && row.models.length === 0) return null
   const [first, ...rest] = row.models
   return (
     <span className="history__meta">
@@ -62,7 +62,6 @@ function RunMeta({ row }: { row: RunSummary }) {
           <Icon name="sparkles" size={12} /> {first}{rest.length > 0 ? ` +${rest.length}` : ''}
         </span>
       ) : null}
-      {row.usage.costUsd !== undefined ? <span className="history__meta-cost"><CostLabel usage={row.usage} focusable={false} /></span> : null}
     </span>
   )
 }
@@ -125,7 +124,7 @@ function RunDetail({ runId, step, archived, onDeleted, onArchived }: { runId: st
 
 export function HistoryPage({ runId, step }: { runId?: string; step?: string }) {
   useDocumentTitle('History · Forgeloop')
-  const split = useSplitter('history', { initial: 420, min: 304, max: 720 })
+  const split = useSplitter('history', { initial: listWidth(420), min: 304, max: 900 })
   const [comparing, setComparing] = useState<readonly [string, string] | undefined>(undefined)
   const factories = useCatalog((s) => s.factories.data)
   const projects = useCatalog((s) => s.projects.data)
@@ -368,28 +367,20 @@ export function HistoryPage({ runId, step }: { runId?: string; step?: string }) 
                     header: 'Run',
                     cell: (row) => (
                       <div className={`history__run${row.archivedAt ? ' is-archived' : ''}`}>
-                        <Link to={{ page: 'history', runId: row.id }} data-nav-item aria-current={row.id === runId ? 'true' : undefined}>
+                        <Link to={{ page: 'history', runId: row.id }} className="history__factory truncate" data-nav-item aria-current={row.id === runId ? 'true' : undefined}>
                           {row.factoryName}
                         </Link>
-                        <span className="history__task truncate">{excerpt(row.input, 80) || 'Empty task'}</span>
+                        <span className="history__task truncate" title={row.input}>{excerpt(row.input, 120) || 'Empty task'}</span>
                         <RunMeta row={row} />
+                        <span className="history__figures mono">
+                          {formatDuration((row.finishedAt ?? Date.now()) - row.startedAt)}
+                          <span className="faint"> · {formatCount(row.usage.inputTokens + row.usage.outputTokens)} tok</span>
+                          {row.usage.costUsd !== undefined ? <span className="history__cost"> · <CostLabel usage={row.usage} focusable={false} /></span> : null}
+                          <span className="faint history__when"> · {formatRelative(row.startedAt)}</span>
+                        </span>
                       </div>
                     )
-                  },
-                  { id: 'status', header: 'Status', width: '8.5rem', cell: (row) => <StatusPill status={row.status} /> },
-                  {
-                    id: 'meta',
-                    header: 'Duration / tokens',
-                    width: '11rem',
-                    cell: (row) => (
-                      <span className="mono">
-                        {formatDuration((row.finishedAt ?? Date.now()) - row.startedAt)}
-                        <span className="faint"> · {formatCount(row.usage.inputTokens + row.usage.outputTokens)} tok</span>
-                        {row.usage.costUsd !== undefined ? <span className="history__cost"> · <CostLabel usage={row.usage} focusable={false} /></span> : null}
-                      </span>
-                    )
-                  },
-                  { id: 'when', header: 'When', width: '6rem', cell: (row) => <span className="faint">{formatRelative(row.startedAt)}</span>, sortValue: (row) => row.startedAt }
+                  }
                 ]}
                 rows={rows}
                 getRowId={(row) => row.id}

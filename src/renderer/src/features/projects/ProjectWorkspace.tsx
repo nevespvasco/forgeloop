@@ -34,7 +34,7 @@ import { Card } from '@/components/Card'
 import { Checkbox } from '@/components/Checkbox'
 
 /** Templates shown as quick-start buttons before the rest fold into “+N more”. */
-const START_LIMIT = 6
+const START_LIMIT = Number.POSITIVE_INFINITY
 
 const same = (a: Project, b: Project): boolean => JSON.stringify(a) === JSON.stringify(b)
 

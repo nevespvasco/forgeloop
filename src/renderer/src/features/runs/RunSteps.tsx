@@ -192,5 +192,5 @@ export function RunSteps({ timeline, isOpen, onToggle, runId, projectPath, gates
     },
     [openIds, all, onToggle]
   )
-  return <RunTimeline steps={steps} openIds={openIds} onOpenIdsChange={change} labels={{ steps: 'Steps', status: STATUS_LABELS }} />
+  return <RunTimeline className="run-steps" steps={steps} openIds={openIds} onOpenIdsChange={change} labels={{ steps: 'Steps', status: STATUS_LABELS }} />
 }

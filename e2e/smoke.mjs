@@ -202,6 +202,14 @@ try {
     throw new Error(`stage strip: ${JSON.stringify(stages)}`)
   log('stage strip shows every step with its status and model')
 
+  // 3c. A step header is one line (title, badges and figures side by side) and the stage strip does not scroll sideways.
+  const lines = await page.evaluate(() => ({
+    headers: [...document.querySelectorAll('.run-steps [data-step-id] > div > button')].map((b) => Math.round(b.getBoundingClientRect().height)),
+    strip: (() => { const o = document.querySelector('.run__stages ol'); return o ? o.scrollWidth - o.clientWidth : 0 })()
+  }))
+  if (lines.headers.length === 0 || lines.headers.some((h) => h > 40) || lines.strip > 1) throw new Error(`one-line rows: ${JSON.stringify(lines)}`)
+  log('step headers fit on one line and the stage strip does not scroll')
+
   // 4. Apply the proposed file through the UI (the stage card opens its step in the list).
   await page.getByRole('button', { name: /^Generate, Generate: Succeeded/ }).click()
   await sleep(400)

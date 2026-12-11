@@ -70,3 +70,9 @@ export function useSplitter(name: string, { initial, min, max }: { initial: numb
   )
   return { style: { ['--split' as string]: `${width}px` }, handle }
 }
+
+/** The list pane's starting width: a third of a wide window instead of a narrow column, never below `floor` and never above 900px. */
+export function listWidth(floor: number): number {
+  const wide = typeof window === 'undefined' ? 0 : Math.round(window.innerWidth * 0.3)
+  return Math.min(900, Math.max(floor, wide))
+}
