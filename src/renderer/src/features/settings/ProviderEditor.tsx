@@ -497,10 +497,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
         <span className="spacer" />
         {!isNew ? (
           defaultId === draft.id ? (
-            <span className="btn btn--secondary btn--sm btn--current" aria-label="This is the default provider">
-              <Icon name="check" />
-              <span className="btn__label">Default provider</span>
-            </span>
+            <Button size="sm" icon="check" disabled>Default provider</Button>
           ) : (
             <Button size="sm" onClick={() => void saveSettings({ defaultProviderId: draft.id })}>Set as default</Button>
           )

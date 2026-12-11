@@ -125,7 +125,7 @@ function GithubPermissions({ followingChecks }: { followingChecks: boolean }) {
       <SectionHeading
         topic="the token permissions"
         tip="Classic tokens can reach every repository you can, so you will see a warning if you use one. If your company requires SSO, authorise the token for your organisation after creating it, or use the GitHub CLI login option on the Connection tab."
-        aside={<a className="btn btn--secondary btn--sm" href={githubTokenUrl(followingChecks)} target="_blank" rel="noreferrer noopener">Create a token on GitHub ↗</a>}
+        aside={<Button asChild size="sm"><a href={githubTokenUrl(followingChecks)} target="_blank" rel="noreferrer noopener">Create a token on GitHub ↗</a></Button>}
       >
         Create a fine-grained token
       </SectionHeading>

@@ -1,7 +1,7 @@
 import { forwardRef, type ButtonHTMLAttributes } from 'react'
+import { Button as KitButton, IconButton as KitIconButton } from '@nevespvasco/dark-ui-kit'
 import { Icon, type IconName } from './Icon'
 import { Kbd } from './Kbd'
-import { Spinner } from './Spinner'
 import { Tooltip } from './Tooltip'
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
@@ -10,39 +10,37 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant
   size?: 'sm' | 'md'
   icon?: IconName
+  /** A busy button keeps focus and ignores clicks (including the implicit click of Enter in a form) until the work settles. */
   loading?: boolean
   /** Shortcut hint shown on the button, e.g. `mod+enter`. Display only; bind the key elsewhere. */
   shortcut?: string
+  /** Give the child element (a link) the button's look instead of rendering a `<button>`. */
+  asChild?: boolean
 }
 
+/**
+ * The kit's button (ADR-0084). The `btn` class is a hook for layout rules in feature CSS (`.callout > .btn`); it
+ * carries no look of its own.
+ */
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = 'secondary', size = 'md', icon, loading, shortcut, children, className, disabled, type = 'button', onClick, ...rest },
+  { variant = 'secondary', size = 'md', icon, loading, shortcut, asChild, children, className, ...rest },
   ref
 ) {
-  // A busy button keeps focus (it is not `disabled`, which would drop focus to the body mid-action); it ignores
-  // clicks, including the implicit click of a form submitted with Enter, until the work settles.
   return (
-    <button
+    <KitButton
       ref={ref}
-      type={type}
-      className={`btn btn--${variant} btn--${size}${loading ? ' btn--busy' : ''}${className ? ` ${className}` : ''}`}
-      disabled={disabled}
-      aria-busy={loading || undefined}
-      aria-disabled={loading || undefined}
+      variant={variant}
+      size={size}
+      loading={loading}
+      asChild={asChild}
       aria-keyshortcuts={shortcut ? shortcut.replace('mod', 'Control') : undefined}
-      onClick={(event) => {
-        if (loading) {
-          event.preventDefault()
-          return
-        }
-        onClick?.(event)
-      }}
+      leadingIcon={icon ? <Icon name={icon} /> : undefined}
+      trailingIcon={shortcut ? <Kbd shortcut={shortcut} /> : undefined}
+      className={`btn${loading ? ' btn--busy' : ''}${className ? ` ${className}` : ''}`}
       {...rest}
     >
-      {loading ? <Spinner /> : icon ? <Icon name={icon} /> : null}
-      {children ? <span className="btn__label">{children}</span> : null}
-      {shortcut ? <Kbd shortcut={shortcut} /> : null}
-    </button>
+      {asChild ? children : children ? <span className="btn__label">{children}</span> : null}
+    </KitButton>
   )
 })
 
@@ -58,21 +56,15 @@ interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 
 }
 
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
-  { icon, label, shortcut, size = 'md', variant = 'ghost', active, tooltipSide, className, type = 'button', ...rest },
+  { icon, label, shortcut, size = 'md', variant = 'ghost', active, tooltipSide, className, ...rest },
   ref
 ) {
   return (
     <Tooltip label={label} shortcut={shortcut} side={tooltipSide}>
-      <button
-        ref={ref}
-        type={type}
-        aria-label={label}
-        aria-pressed={active}
-        className={`btn btn--icon btn--${variant} btn--${size}${className ? ` ${className}` : ''}`}
-        {...rest}
-      >
-        <Icon name={icon} size={size === 'sm' ? 14 : 16} />
-      </button>
+      {/* The kit's icon button sizes are 28 and 32px: the app's `sm` and `md` controls. */}
+      <KitIconButton ref={ref} aria-label={label} pressed={active} variant={variant} size={size === 'sm' ? 'md' : 'lg'} className={`btn${className ? ` ${className}` : ''}`} {...rest}>
+        <Icon name={icon} />
+      </KitIconButton>
     </Tooltip>
   )
 })
