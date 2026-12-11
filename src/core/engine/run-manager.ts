@@ -8,6 +8,7 @@ import type { DeviceProvider } from '../devices/types'
 import { AppError } from '../errors'
 import { QuestionAnswersSchema } from '@shared/domain'
 import { resolveAnswers } from '@shared/questions'
+import type { RunVerification } from '@shared/verification'
 import { withCurrentModelChoice } from '@shared/project-helpers'
 import type { DistributiveOmit } from '../store/stores'
 import { RunStore } from '../store/stores'
@@ -21,6 +22,8 @@ export interface RunManagerDeps {
   resolveProvider: EngineHost['resolveProvider']
   buildFiles: EngineHost['buildFiles']
   buildDiff: EngineHost['buildDiff']
+  /** The paths the run changed in its folder so far (ADR-0085). */
+  changedPaths?: EngineHost['changedPaths']
   buildItem: EngineHost['buildItem']
   /** Fetches the GitHub / Notion item a new run is about (validates the ref, checks the integration is on). */
   resolveOrigin(ref: NonNullable<StartRunOptions['origin']>): Promise<WorkOrigin>
@@ -98,7 +101,7 @@ export class RunManager {
     }
   }
 
-  async start(options: StartRunOptions, trigger: RunTrigger = 'manual', inherit?: { workspace: RunWorkspace }): Promise<{ runId: string }> {
+  async start(options: StartRunOptions, trigger: RunTrigger = 'manual', inherit?: { workspace: RunWorkspace; verification?: RunVerification }): Promise<{ runId: string }> {
     const requestId = options.requestId?.trim()
     if (requestId !== undefined && !/^[\w.:#/@-]{1,100}$/.test(requestId))
       throw new AppError('The request id may only contain letters, digits and . _ : # / @ - (max 100 characters).', 'invalid')
@@ -119,7 +122,7 @@ export class RunManager {
     }
   }
 
-  private async startNew(options: StartRunOptions, trigger: RunTrigger, requestId: string | undefined, inherit?: { workspace: RunWorkspace }): Promise<{ runId: string }> {
+  private async startNew(options: StartRunOptions, trigger: RunTrigger, requestId: string | undefined, inherit?: { workspace: RunWorkspace; verification?: RunVerification }): Promise<{ runId: string }> {
     const factory = await this.deps.getFactory(options.factoryId)
     if (!factory) throw new AppError('Factory not found.', 'not-found')
     if (factory.archivedAt) throw new AppError('Restore this factory before running it.', 'invalid')
@@ -129,7 +132,7 @@ export class RunManager {
     await this.deps.assertDailyLimits?.(factory, override, providerTierModels)
     const origin = options.origin ? await this.deps.resolveOrigin(options.origin) : undefined
     const autonomy = factory.autonomy ?? (await this.deps.appAutonomy?.())
-    return this.launch(factory, options.input, override, { trigger, origin, requestId, providerTierModels, autonomy, ...(inherit ? { workspace: inherit.workspace } : {}) })
+    return this.launch(factory, options.input, override, { trigger, origin, requestId, providerTierModels, autonomy, ...(inherit ? { workspace: inherit.workspace, ...(inherit.verification ? { verification: inherit.verification } : {}) } : {}) })
   }
 
   async rerun(runId: string): Promise<{ runId: string }> {
@@ -178,7 +181,7 @@ export class RunManager {
     factory: Factory,
     input: string,
     override: { providerId?: string; model?: string },
-    extra: { trigger: RunTrigger; resumedFrom?: string; seed?: StepRun[]; origin?: WorkOrigin; requestId?: string; providerTierModels?: ProviderTierModels; autonomy?: AutonomyPolicy; workspace?: RunWorkspace }
+    extra: { trigger: RunTrigger; resumedFrom?: string; seed?: StepRun[]; origin?: WorkOrigin; requestId?: string; providerTierModels?: ProviderTierModels; autonomy?: AutonomyPolicy; workspace?: RunWorkspace; verification?: RunVerification }
   ): Promise<{ runId: string }> {
     const run = createRun(factory, input, {
       trigger: extra.trigger,
@@ -190,6 +193,8 @@ export class RunManager {
       autonomy: extra.autonomy,
       forEach: await this.frozenForEach(factory)
     })
+    // A fix run goes on with the checks the task needed (ADR-0085).
+    if (extra.verification) run.verification = structuredClone(extra.verification)
     // The branch or worktree is made before anything is saved, so a failure here leaves no half-started run behind.
     let created = false
     if (extra.workspace) run.workspace = extra.workspace // resume: the folder the finished steps worked in
@@ -221,6 +226,7 @@ export class RunManager {
       resolveProvider: (selector, f) => this.deps.resolveProvider(selector, f),
       buildFiles: (f) => this.deps.buildFiles(f),
       buildDiff: (f) => this.deps.buildDiff(f),
+      ...(this.deps.changedPaths ? { changedPaths: (f) => this.deps.changedPaths!(f) } : {}),
       buildItem: (o) => this.deps.buildItem(o),
       runCommand: (command, options) => this.deps.runCommand(command, options),
       ...(this.deps.devices ? { devices: { acquire: (target, signal) => (this.deps.devices as DeviceProvider).acquire(target, { runId: run.id, signal }) } } : {}),

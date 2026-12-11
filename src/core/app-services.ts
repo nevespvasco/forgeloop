@@ -265,6 +265,11 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       return (await buildProjectContext(projectPath, factory.context, (await settings.get()).contextIgnore)).text
     },
     buildDiff: (factory) => buildDiffBlock(factory.context.projectPath),
+    changedPaths: async (factory) => {
+      const folder = factory.context.projectPath
+      if (!folder) return []
+      return (await gitStatus(folder).catch(() => undefined))?.changes.map((c) => c.path) ?? []
+    },
     buildItem: (origin) => integrations.itemText(origin),
     resolveOrigin: async (ref) => (await integrations.resolveOrigin(ref)).origin,
     assertDailyLimits: (factory, override, providerTierModels) => spend.assertCanStart(factory, override, providerTierModels),

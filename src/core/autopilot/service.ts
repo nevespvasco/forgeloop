@@ -12,6 +12,7 @@ import type { StartRunOptions } from '@shared/api'
 import type { CiWatchView, PrRef } from '@shared/ci'
 import { AutopilotConfigSchema, type AutopilotConfig, type Factory, type Project, type Run, type RunEvent, type RunTrigger, type RunWorkspace, type WorkItem, type WorkItemRef } from '@shared/domain'
 import { normalizePageId } from '@shared/work'
+import { addVerification, isVerificationCategory, newVerification, type RunVerification } from '@shared/verification'
 import { AppError, errorMessage } from '../errors'
 import type { AutopilotStore } from './store'
 
@@ -32,7 +33,7 @@ export interface AutopilotDeps {
     listAssigned(filter: NotionIntakeFilter): Promise<WorkItem[]>
   }
   /** Starts a run. `inherit` runs it in the folder of an earlier run (a fix goes on in the worktree that has the branch). */
-  startRun(options: StartRunOptions, trigger: RunTrigger, inherit?: { workspace: RunWorkspace }): Promise<{ runId: string }>
+  startRun(options: StartRunOptions, trigger: RunTrigger, inherit?: { workspace: RunWorkspace; verification?: RunVerification }): Promise<{ runId: string }>
   getRun(id: string): Promise<Run | null>
   /** The pull requests being followed, with their last known checks. */
   ciWatches(): Promise<CiWatchView[]>
@@ -220,11 +221,16 @@ export function createAutopilotService(deps: AutopilotDeps): AutopilotService {
   }
 
   const handleEvent = async (event: RunEvent): Promise<void> => {
-    if (event.type !== 'pr.opened' && event.type !== 'run.finished') return
+    if (event.type !== 'pr.opened' && event.type !== 'run.finished' && event.type !== 'verification.planned') return
     const all = await deps.store.list()
     const record = all.find((r) => r.runId === event.runId || r.fixRunId === event.runId)
     if (!record) return
     const isFix = record.fixRunId === event.runId && record.runId !== event.runId
+
+    if (event.type === 'verification.planned') {
+      if (!isFix) await deps.store.update(record.projectId, record.ref, { categories: [...event.categories] })
+      return
+    }
 
     if (event.type === 'pr.opened') {
       if (isFix) return
@@ -298,7 +304,7 @@ export function createAutopilotService(deps: AutopilotDeps): AutopilotService {
     },
 
     onRunEvent(event) {
-      if (event.type !== 'pr.opened' && event.type !== 'run.finished') return
+      if (event.type !== 'pr.opened' && event.type !== 'run.finished' && event.type !== 'verification.planned') return
       queue = queue.catch(() => undefined).then(() => handleEvent(event)).catch(() => undefined)
     },
 
@@ -314,7 +320,9 @@ export function createAutopilotService(deps: AutopilotDeps): AutopilotService {
     async startFix(record, options) {
       const work = record.runId ? await deps.getRun(record.runId) : null
       if (!work?.workspace) throw new AppError('The run that opened this pull request has no worktree to continue in.', 'invalid')
-      const { runId } = await deps.startRun(options, 'autopilot', { workspace: work.workspace })
+      // The fix goes on with the checks the task needed, so a fix never skips the security or UI review the work had.
+      const categories = record.categories.filter(isVerificationCategory)
+      const { runId } = await deps.startRun(options, 'autopilot', { workspace: work.workspace, verification: addVerification(newVerification(), categories, 'rules').plan })
       await deps.store.update(record.projectId, record.ref, { fixRunId: runId, reason: 'A fix run is working on the failing checks.' })
       return { runId }
     },
