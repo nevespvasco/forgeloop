@@ -1,49 +1,36 @@
 import { useMemo, useState } from 'react'
+import { DataTable, KpiChart, StatCard, UsageMeter, type DataTableColumn, type DataTableSort } from '@nevespvasco/dark-ui-kit'
+import type { RunSummary } from '@shared/domain'
 import { formatUsd } from '@shared/domain-helpers'
 import { api } from '@/api'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Segmented } from '@/components/Fields'
-import { NumberTicker } from '@/components/NumberTicker'
 import { PageHeader } from '@/components/PageHeader'
 import { SkeletonBlock } from '@/components/Skeleton'
-import { change, dailySeries, formatChange, groupRuns, splitPeriods, topN, totalsOf, type GroupBy, type Period, type Totals } from '@/lib/analytics'
+import { change, dailySeries, formatChange, groupRuns, splitPeriods, topN, totalsOf, type Group, type GroupBy, type Period, type Totals } from '@/lib/analytics'
 import { formatCount, formatDuration } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
+import { navigate } from '@/lib/router'
+import { shortNumber } from '@/lib/usageInsights'
+import { dayTick, deltaOf, factoryLines, niceYTicks, OTHER_COLOR, SERIES_COLORS } from '@/kit/usage'
 import { useCatalog } from '@/state/catalog'
 import { useRuns } from '@/state/runs'
-import { colorSlots, sparkline } from '@/lib/usageInsights'
-import { DailyChart, ForecastTile, METRIC_LABEL, TodayMeters, valueOfPoint, type Metric } from './UsageCharts'
 import './usage.css'
 
+type Metric = 'cost' | 'tokens' | 'runs'
+const METRIC_LABEL: Record<Metric, string> = { cost: 'Cost', tokens: 'Tokens', runs: 'Runs' }
 const valueOf = (t: Totals, metric: Metric): number => (metric === 'cost' ? t.costUsd : metric === 'tokens' ? t.tokens : t.runs)
+const valueOfRun = (run: RunSummary, metric: Metric): number =>
+  metric === 'cost' ? (run.usage?.costUsd ?? 0) : metric === 'tokens' ? (run.usage ? run.usage.inputTokens + run.usage.outputTokens : 0) : 1
+const formatMetric = (n: number, metric: Metric): string => (metric === 'cost' ? formatUsd(n) : formatCount(Math.round(n)))
 
-function Tile({ label, value, previous, metric, format, trend, tone }: { label: string; value: number; previous: number; metric?: Metric; format: (n: number) => string; trend: readonly number[]; tone: number }) {
-  const delta = change(value, previous)
-  const direction = delta === undefined || Math.round(delta * 100) === 0 ? 'flat' : delta > 0 ? 'up' : 'down'
-  return (
-    <div className="usage-tile" data-slot={tone}>
-      <dt>{label}</dt>
-      <dd>
-        <span className="usage-tile__value">{metric ? <NumberTicker value={value} digits={metric === 'cost' ? 4 : 0} format={format} /> : format(value)}</span>
-        <span className={`usage-tile__delta usage-tile__delta--${direction}`} title="Compared with the period before">
-          {direction === 'up' ? '↑ ' : direction === 'down' ? '↓ ' : ''}
-          {formatChange(delta, value > 0)}
-        </span>
-      </dd>
-      <svg className="usage-tile__spark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
-        <polyline points={`0,24 ${sparkline(trend)} 100,24`} className="usage-tile__area" />
-        <polyline points={sparkline(trend)} className="usage-tile__line" />
-      </svg>
-    </div>
-  )
-}
-
-/** Where the cost, tokens and time went: today against the daily limits, the period day by day, a forecast, and who used it. */
+/** Where the cost, tokens and time went: today against the daily limits, the period day by day, and who used it. */
 export function UsagePage() {
   useDocumentTitle('Usage · Forgeloop')
   const [period, setPeriod] = useState<Period>('30d')
   const [by, setBy] = useState<GroupBy>('factory')
   const [metric, setMetric] = useState<Metric>('cost')
+  const [sort, setSort] = useState<DataTableSort | null>(null)
   const projects = useCatalog((s) => s.projects.data)
   const finished = useRuns((s) => s.finishedTick)
   const { data, error, loading, reload } = useAsync(() => api.runs.list({ archived: 'include' }), [finished])
@@ -55,15 +42,42 @@ export function UsagePage() {
     const { current, previous } = splitPeriods(data, period, now)
     const names = new Map(projects.map((p) => [p.id, p.name]))
     const groups = topN(groupRuns(current, by, (id) => (id ? (names.get(id) ?? 'Deleted project') : 'No project')), 8)
-    return { now, runs: current, current: totalsOf(current), previous: totalsOf(previous), series: dailySeries(current, period, now), groups }
+    return { runs: current, current: totalsOf(current), previous: totalsOf(previous), series: dailySeries(current, period, now), groups }
   }, [data, period, by, projects])
 
   // Cost with nothing priced would be an empty chart: show tokens instead, and say so with the switch.
   const shownMetric: Metric = metric === 'cost' && model && model.current.pricedRuns === 0 ? 'tokens' : metric
-  const max = model ? Math.max(...model.groups.map((g) => valueOf(g, shownMetric)), 0) : 0
-  const factoryKeys = useMemo(() => (model ? groupRuns(model.runs, 'factory', () => '').filter((g) => valueOf(g, shownMetric) > 0).sort((a, b) => valueOf(b, shownMetric) - valueOf(a, shownMetric)).map((g) => g.label) : []), [model, shownMetric])
-  const slots = useMemo(() => colorSlots(factoryKeys), [factoryKeys])
-  const limit = shownMetric === 'cost' ? today.data?.all.limit.maxCostUsd : shownMetric === 'tokens' ? today.data?.all.limit.maxTokens : undefined
+  const lines = useMemo(() => (model ? factoryLines(model.runs, model.series, (run) => valueOfRun(run, shownMetric)) : []), [model, shownMetric])
+  const dayValues = useMemo(() => (model ? model.series.map((p) => valueOf(p, shownMetric)) : []), [model, shownMetric])
+  const ticks = useMemo(() => niceYTicks(Math.max(...dayValues, 0)), [dayValues])
+  const labels = useMemo(() => (model ? model.series.map((p) => dayTick(p.day)) : []), [model])
+  const colorOf = (label: string): string => SERIES_COLORS[lines.findIndex((l) => l.label === label)] ?? OTHER_COLOR
+
+  const report = today.data?.all
+  const meters = report
+    ? ([
+        { id: 'cost' as const, name: 'Cost today', used: report.costUsd, limit: report.limit.maxCostUsd, unit: 'USD', format: (n: number) => formatUsd(n) },
+        { id: 'tokens' as const, name: 'Tokens today', used: report.tokens, limit: report.limit.maxTokens, unit: 'tokens', format: (n: number) => shortNumber(n) }
+      ])
+    : []
+
+  const columns: DataTableColumn<Group>[] = [
+    {
+      id: 'name',
+      header: by === 'factory' ? 'Factory' : by === 'model' ? 'Model' : 'Project',
+      width: '38%',
+      cell: (g) => (
+        <span className="usage-name">
+          <span className="usage-dot" style={{ background: by === 'factory' ? colorOf(g.label) : SERIES_COLORS[0] }} aria-hidden="true" />
+          {g.label}
+        </span>
+      ),
+      sortValue: (g) => g.label
+    },
+    { id: 'runs', header: 'Runs', cell: (g) => formatCount(Math.round(g.runs)), sortValue: (g) => g.runs },
+    { id: 'tokens', header: 'Tokens', cell: (g) => formatCount(Math.round(g.tokens)), sortValue: (g) => g.tokens },
+    { id: 'cost', header: 'Cost', cell: (g) => (g.pricedRuns > 0 ? formatUsd(g.costUsd) : '–'), sortValue: (g) => g.costUsd }
+  ]
 
   return (
     <div className="page usage">
@@ -74,75 +88,87 @@ export function UsagePage() {
       </PageHeader>
 
       <div className="page__inner usage__body">
-      {today.error && !today.data ? (
-        <ErrorState compact title="Could not read today's spending" message={today.error} onRetry={today.reload} />
-      ) : (
-        <TodayMeters report={today.data} />
-      )}
-
-      {error && !data ? <ErrorState title="Could not load usage" message={error} onRetry={reload} /> : null}
-      {loading && !data ? <SkeletonBlock rows={8} label="Loading usage" /> : null}
-      {model && model.current.runs === 0 && model.previous.runs === 0 ? (
-        <EmptyState icon="barChart" title="No runs in this period" description="Start a factory and its tokens, cost and time show up here." />
-      ) : null}
-
-      {model && (model.current.runs > 0 || model.previous.runs > 0) ? (
-        <>
-          <dl className="usage-tiles">
-            <Tile label="Runs" tone={1} trend={model.series.map((p) => valueOfPoint(p, 'runs'))} value={model.current.runs} previous={model.previous.runs} format={(n) => formatCount(n)} />
-            <Tile label="Tokens" tone={2} trend={model.series.map((p) => valueOfPoint(p, 'tokens'))} value={model.current.tokens} previous={model.previous.tokens} metric="tokens" format={(n) => formatCount(Math.round(n))} />
-            <Tile label="Cost" tone={3} trend={model.series.map((p) => valueOfPoint(p, 'cost'))} value={model.current.costUsd} previous={model.previous.costUsd} metric="cost" format={formatUsd} />
-            <Tile label="Time" tone={4} trend={model.series.map((p) => p.durationMs)} value={model.current.durationMs} previous={model.previous.durationMs} format={formatDuration} />
-          </dl>
-          {model.current.pricedRuns < model.current.runs ? (
-            <p className="faint usage__note">{model.current.runs - model.current.pricedRuns} of {model.current.runs} runs had no price (a subscription or an unpriced model), so cost is a lower bound.</p>
-          ) : null}
-
-          <section className="usage__section" aria-label="Per day">
-            <div className="usage__section-head">
-              <h2>Per day</h2>
-              <Segmented<Metric> size="sm" label="Show per day" value={shownMetric} options={(['cost', 'tokens', 'runs'] as const).map((m) => ({ value: m, label: METRIC_LABEL[m] }))} onChange={setMetric} />
-            </div>
-            <DailyChart points={model.series} metric={shownMetric} runs={model.runs} keys={factoryKeys} slots={slots} {...(limit !== undefined ? { limit } : {})} />
-            {shownMetric !== 'runs' ? <ForecastTile points={model.series} metric={shownMetric} /> : null}
+        {today.error && !today.data ? <ErrorState compact title="Could not read today's spending" message={today.error} onRetry={today.reload} /> : null}
+        {meters.length > 0 ? (
+          <section className="usage-today" aria-label="Today">
+            {meters.map((m) =>
+              m.limit !== undefined && m.limit > 0 ? (
+                <UsageMeter
+                  key={m.id}
+                  className="usage-meter-card"
+                  name={m.name}
+                  description={`${report?.runs ?? 0} ${report?.runs === 1 ? 'run' : 'runs'} since midnight`}
+                  unit={m.unit}
+                  periods={[{ id: 'today', label: 'Today', used: m.used, limit: m.limit, breakdown: [], daily: dayValuesFor(model?.series, m.id) }]}
+                  formatNumber={(n) => m.format(n)}
+                  duration={0}
+                  labels={{ upgrade: 'Change daily limits' }}
+                  onUpgrade={() => navigate({ page: 'settings', section: 'providers' })}
+                />
+              ) : (
+                <StatCard key={m.id} className="usage-meter-card" label={m.name} value={m.used} format={m.format} animate={false} deltaCaption="no daily limit" />
+              )
+            )}
           </section>
+        ) : null}
+        {report && report.unpricedTokens > 0 ? <p className="faint usage__note">{formatCount(report.unpricedTokens)} tokens today had no price, so cost is a lower bound.</p> : null}
 
-          <section className="usage__section" aria-label="Breakdown">
-            <div className="usage__section-head">
-              <h2>By</h2>
-              <Segmented<GroupBy> size="sm" label="Group by" value={by} options={[{ value: 'factory', label: 'Factory' }, { value: 'model', label: 'Model' }, { value: 'project', label: 'Project' }]} onChange={setBy} />
+        {error && !data ? <ErrorState title="Could not load usage" message={error} onRetry={reload} /> : null}
+        {loading && !data ? <SkeletonBlock rows={8} label="Loading usage" /> : null}
+        {model && model.current.runs === 0 && model.previous.runs === 0 ? (
+          <EmptyState icon="barChart" title="No runs in this period" description="Start a factory and its tokens, cost and time show up here." />
+        ) : null}
+
+        {model && (model.current.runs > 0 || model.previous.runs > 0) ? (
+          <>
+            <div className="usage-tiles">
+              <StatCard label="Runs" color={SERIES_COLORS[0]} value={model.current.runs} format={(n) => formatCount(Math.round(n))} data={model.series.map((p) => p.runs)} animate={false} {...deltaProps(change(model.current.runs, model.previous.runs), model.current.runs, 'good-up')} />
+              <StatCard label="Tokens" color={SERIES_COLORS[1]} value={model.current.tokens} format={(n) => formatCount(Math.round(n))} data={model.series.map((p) => p.tokens)} animate={false} {...deltaProps(change(model.current.tokens, model.previous.tokens), model.current.tokens, 'good-up')} />
+              <StatCard label="Cost" color={SERIES_COLORS[2]} value={model.current.costUsd} format={formatUsd} data={model.series.map((p) => p.costUsd)} animate={false} {...deltaProps(change(model.current.costUsd, model.previous.costUsd), model.current.costUsd, 'bad-up')} />
+              <StatCard label="Time" color={SERIES_COLORS[3]} value={model.current.durationMs} format={formatDuration} data={model.series.map((p) => p.durationMs)} animate={false} {...deltaProps(change(model.current.durationMs, model.previous.durationMs), model.current.durationMs, 'bad-up')} />
             </div>
-            <table className="usage-table">
-              <thead>
-                <tr>
-                  <th scope="col">{by === 'factory' ? 'Factory' : by === 'model' ? 'Model' : 'Project'}</th>
-                  <th scope="col" className="usage-table__bar-col"><span className="sr-only">{METRIC_LABEL[shownMetric]} share</span></th>
-                  <th scope="col" className="num">Runs</th>
-                  <th scope="col" className="num">Tokens</th>
-                  <th scope="col" className="num">Cost</th>
-                </tr>
-              </thead>
-              <tbody>
-                {model.groups.map((g) => (
-                  <tr key={g.key}>
-                    <th scope="row" className="truncate">
-                      <span className="usage-dot" data-slot={by === 'factory' ? (slots.get(g.label) ?? 'other') : 1} aria-hidden="true" /> {g.label}
-                    </th>
-                    <td className="usage-table__bar-col">
-                      <span className="usage-table__track" aria-hidden="true"><span className="usage-table__fill" data-slot={by === 'factory' ? (slots.get(g.label) ?? 'other') : 1} style={{ width: `${max === 0 ? 0 : (valueOf(g, shownMetric) / max) * 100}%` }} /></span>
-                    </td>
-                    <td className="num">{formatCount(Math.round(g.runs))}</td>
-                    <td className="num">{formatCount(Math.round(g.tokens))}</td>
-                    <td className="num">{g.pricedRuns > 0 ? formatUsd(g.costUsd) : '–'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {by === 'model' ? <p className="faint usage__note">A run that used several models is shared evenly between them.</p> : null}
-          </section>
-        </>
-      ) : null}
+            {model.current.pricedRuns < model.current.runs ? (
+              <p className="faint usage__note">{model.current.runs - model.current.pricedRuns} of {model.current.runs} runs had no price (a subscription or an unpriced model), so cost is a lower bound.</p>
+            ) : null}
+
+            <section className="usage__section" aria-label="Per day">
+              <div className="usage__section-head">
+                <h2>Per day</h2>
+                <Segmented<Metric> size="sm" label="Show per day" value={shownMetric} options={(['cost', 'tokens', 'runs'] as const).map((m) => ({ value: m, label: METRIC_LABEL[m] }))} onChange={setMetric} />
+              </div>
+              <KpiChart
+                title={`${METRIC_LABEL[shownMetric]} per day`}
+                value={formatMetric(valueOf(model.current, shownMetric), shownMetric)}
+                series={lines.length > 0 ? lines : [{ id: 'none', label: METRIC_LABEL[shownMetric], color: SERIES_COLORS[0], values: dayValues }]}
+                labels={labels}
+                yTicks={ticks}
+                formatValue={(v) => (shownMetric === 'cost' ? formatUsd(v) : shortNumber(v))}
+                footer={lines.map((l) => l.label).join(' · ')}
+                width="full"
+                className="usage-kpi"
+              />
+            </section>
+
+            <section className="usage__section" aria-label="Breakdown">
+              <div className="usage__section-head">
+                <h2>By</h2>
+                <Segmented<GroupBy> size="sm" label="Group by" value={by} options={[{ value: 'factory', label: 'Factory' }, { value: 'model', label: 'Model' }, { value: 'project', label: 'Project' }]} onChange={setBy} />
+              </div>
+              <DataTable<Group> className="usage-table" columns={columns} rows={model.groups} getRowId={(g) => g.key} sort={sort} onSortChange={setSort} />
+              {by === 'model' ? <p className="faint usage__note">A run that used several models is shared evenly between them.</p> : null}
+            </section>
+          </>
+        ) : null}
       </div>
     </div>
   )
+}
+
+function dayValuesFor(series: readonly { costUsd: number; tokens: number }[] | undefined, id: 'cost' | 'tokens'): number[] {
+  return (series ?? []).slice(-14).map((p) => (id === 'cost' ? p.costUsd : p.tokens))
+}
+
+function deltaProps(fraction: number | undefined, value: number, kind: 'good-up' | 'bad-up'): { delta?: NonNullable<ReturnType<typeof deltaOf>>; deltaCaption?: string } {
+  const delta = deltaOf(fraction, formatChange(fraction, value > 0), kind)
+  return delta ? { delta, deltaCaption: 'vs the period before' } : {}
 }

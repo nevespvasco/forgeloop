@@ -4,9 +4,9 @@ import { ArchivedDialog, CopyToProjectDialog } from '@/features/shell/ProjectDia
 import { ConfirmHost } from '@/components/ConfirmHost'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { Toasts } from '@/components/Toasts'
-import { FactoryWorkspace } from '@/features/factories/FactoryWorkspace'
-import { HomePage } from '@/features/home/HomePage'
+import { FactoryWorkspace } from '@/features/factories/workspace/FactoryPage'
 import { FactoriesPage } from '@/features/factories/FactoriesPage'
+import { HomePage } from '@/features/home/HomePage'
 import { NewFactoryHost } from '@/features/factories/newFactory'
 import { HistoryPage } from '@/features/history/HistoryPage'
 import { MemoryPage } from '@/features/memory/MemoryPage'
@@ -59,8 +59,7 @@ function Page({ route }: { route: Route }) {
 const MENU_TO_COMMAND: Partial<Record<MenuCommand, string>> = {
   'new-factory': 'new-factory',
   'import-factory': 'import-file',
-  'open-settings': 'open-settings',
-  'toggle-theme': 'toggle-theme'
+  'open-settings': 'open-settings'
 }
 
 function useMenuCommands(): void {

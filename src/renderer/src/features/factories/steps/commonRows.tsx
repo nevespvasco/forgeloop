@@ -3,7 +3,7 @@ import type { Condition, Gate, Step } from '@shared/domain'
 import { type ModelTier } from '@shared/domain-helpers'
 import { isModelStepKind, RECOMMENDED_TIERS } from '@shared/model-strategy'
 import { Button } from '@/components/Button'
-import { Field, Select } from '@/components/Fields'
+import { Field, Select, TextInput } from '@/components/Fields'
 import { ProviderModelPicker } from '@/components/ProviderModelPicker'
 import { CONDITION_OPS, TEXT_CONDITION_OPS, validateCondition } from '@/lib/condition'
 import { tierOptionLabel } from '@/lib/modelStrategy'
@@ -183,9 +183,9 @@ export function RunsRow({ step, rootSteps, issue, onChange }: RowProps & { rootS
           {judged ? null : (
             <Field label={when.op === 'matches' ? 'Pattern' : 'Text'} error={valueError} hint={when.op === 'matches' ? 'Case-insensitive, e.g. ^(ok|LGTM)' : 'Case-insensitive.'}>
               {(id) => (
-                <input
+                <TextInput
                   id={id}
-                  className={`input${when.op === 'matches' ? ' input--mono' : ''}`}
+                  mono={when.op === 'matches'}
                   value={when.value}
                   spellCheck={false}
                   placeholder={when.op === 'matches' ? 'LGTM|approved' : 'e.g. LGTM'}

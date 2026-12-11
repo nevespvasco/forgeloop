@@ -1,6 +1,7 @@
 import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 import { relaxDevCsp } from './src/renderer/vite.dev-csp'
 
 const alias = {
@@ -39,7 +40,7 @@ export default defineConfig({
   renderer: {
     root: resolve('src/renderer'),
     resolve: { alias: { ...alias, '@': resolve('src/renderer/src') } },
-    plugins: [react(), relaxDevCsp()],
+    plugins: [react(), tailwindcss(), relaxDevCsp()],
     // The in-memory mock API is only for `npm run dev:ui`; Electron always has the preload bridge, so the
     // mock (and its top-level await) is dead code and is dropped from this build.
     define: { __MOCK_API__: 'false' },

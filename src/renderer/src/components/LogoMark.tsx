@@ -1,7 +1,7 @@
 /**
  * The Forgeloop mark, simplified for small sizes: the work loop (accent ring ending in an arrow), the human
  * gate it stops at (diamond) and the spark of model output at its centre. Colours come from the theme tokens,
- * so it follows light and dark. The full-detail artwork lives in docs/assets/forgeloop-mark.svg.
+ * so it follows any change to them. The full-detail artwork lives in docs/assets/forgeloop-mark.svg.
  */
 export function LogoMark({ size = 18, className }: { size?: number; className?: string }) {
   return (

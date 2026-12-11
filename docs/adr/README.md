@@ -93,3 +93,8 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0083](0083-linear-and-slack-integrations.md) | Linear as a work source and Slack as a publish target | Accepted |
 | [0084](0084-follow-ups-the-agent-proposes.md) | Follow-ups the agent proposes: written down, never started by the run | Accepted |
 | [0085](0085-project-autopilot.md) | Project autopilot: from an assigned task to a green pull request, unattended | Accepted |
+| [0086](0086-renderer-ui-kit.md) | The renderer is built on a shared component kit, in the app's own colours, dark only | Accepted |
+| [0087](0087-home-a-conversation-that-drafts-a-factory.md) | The first page is a conversation that drafts a factory; nothing is saved until Create | Accepted (amends 0082) |
+| [0088](0088-pages-composed-from-kit-primitives.md) | The factory, work and list pages are composed from the kit's primitives | Accepted |
+| [0089](0089-kit-charts-and-agent-items.md) | Charts, run pieces and indicators are the kit's items, fed with the app's real data | Accepted |
+| [0090](0090-new-kit-items-and-compact-density.md) | Pieces the kit lacked become new kit items; the app runs one density step tighter | Accepted |

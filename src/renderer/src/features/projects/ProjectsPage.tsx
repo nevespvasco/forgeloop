@@ -6,59 +6,19 @@ import { Icon } from '@/components/Icon'
 import { Link } from '@/components/Link'
 import { Menu } from '@/components/Menu'
 import { PageHeader } from '@/components/PageHeader'
-import { SearchInput } from '@/components/SearchInput'
 import { SkeletonCards } from '@/components/Skeleton'
 import { pluralize } from '@/lib/format'
 import { useDocumentTitle } from '@/lib/hooks'
 import { navigate, PROJECT_TABS, type ProjectTab } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { cleanUpRuns } from '@/features/factories/factoryActions'
-import { addProjectFromFolder, archiveProject, deleteProject, newFactoryInProject } from './projectActions'
+import { addProjectFromFolder } from './projectActions'
+import { ProjectCard } from './ProjectCard'
 import { MissingProject, ProjectWorkspace } from './ProjectWorkspace'
-import '@/features/factories/factories.css'
+import '@/features/factories/list/list.css'
 import './projects.css'
-
-function ProjectCard({ project, factoryCount }: { project: Project; factoryCount: number }) {
-  return (
-    <li className="card factory-card">
-      <div className="factory-card__head">
-        <h3 className="factory-card__title">
-          <Link to={{ page: 'projects', id: project.id }} className="factory-card__link" data-nav-item>
-            <Icon name="folder" size={14} />
-            <span className="truncate">{project.name}</span>
-          </Link>
-        </h3>
-        <div className="factory-card__actions">
-          <Menu
-            iconOnly
-            size="sm"
-            align="end"
-            label={`Actions for ${project.name}`}
-            items={[
-              { id: 'open', label: 'Open', icon: 'folder', onSelect: () => navigate({ page: 'projects', id: project.id }) },
-              { id: 'new', label: 'New factory here', icon: 'plus', onSelect: () => void newFactoryInProject(project) },
-              { id: 'runs', label: 'Clean up runs…', icon: 'history', onSelect: () => cleanUpRuns({ projectId: project.id }) },
-              { id: 'archive', label: 'Archive', icon: 'archive', separated: true, onSelect: () => void archiveProject(project, true) },
-              { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteProject(project, factoryCount) }
-            ]}
-          />
-        </div>
-      </div>
-      <p className="factory-card__description truncate" title={project.path}>{project.path}</p>
-      <div className="factory-card__meta">
-        <span className="factory-card__facts">
-          <span>{pluralize(factoryCount, 'factory', 'factories')}</span>
-          {project.templateIds.length > 0 ? (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{pluralize(project.templateIds.length, 'template')}</span>
-            </>
-          ) : null}
-        </span>
-      </div>
-    </li>
-  )
-}
+import { SearchField } from '@nevespvasco/dark-ui-kit'
+import { Kbd } from '@/components/Kbd'
 
 export function ProjectsPage({ id, tab }: { id?: string; tab?: ProjectTab }) {
   const slice = useCatalog((s) => s.projects)
@@ -116,7 +76,7 @@ export function ProjectsPage({ id, tab }: { id?: string; tab?: ProjectTab }) {
         ) : (
           <>
             <div className="toolbar">
-              <SearchInput aria-label="Search projects" placeholder="Search projects" value={query} onChange={setQuery} hotkey data-search-input />
+              <SearchField aria-label="Search projects" placeholder="Search projects" value={query} onValueChange={setQuery} hint={<Kbd shortcut="/" />} data-search-input />
               <span className="muted" aria-live="polite">{pluralize(filtered.length, 'project')}</span>
             </div>
             {filtered.length === 0 ? (

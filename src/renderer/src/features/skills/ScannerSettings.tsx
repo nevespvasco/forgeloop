@@ -1,17 +1,17 @@
+import { CardHeader, InfoTip, SecretField } from '@nevespvasco/dark-ui-kit'
 import { useState } from 'react'
 import type { SkillScannerSettings } from '@shared/domain'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { Field, Switch } from '@/components/Fields'
-import { InfoTip } from '@/components/InfoTip'
-import { SecretInput } from '@/components/SecretInput'
 import { CommitField } from '@/features/settings/integrationFields'
 import { errorMessage } from '@/lib/errors'
 import { useAsync } from '@/lib/hooks'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
+import { Card } from '@/components/Card'
 
 /**
  * The optional second opinion from an installed skill scanner (ADR-0077). Off by default. It runs on the user's computer on a
@@ -71,8 +71,8 @@ export function ScannerSettings({ settings }: { settings: SkillScannerSettings }
   }
 
   return (
-    <section className="card" aria-labelledby="skill-scanner-heading">
-      <h2 id="skill-scanner-heading" className="design__heading">Deep scan with an installed scanner</h2>
+    <Card as="section"  aria-label="Deep scan with an installed scanner">
+      <CardHeader title="Deep scan with an installed scanner" />
       <p className="muted">
         A second opinion on a skill, from Cisco’s open-source <span className="mono">skill-scanner</span> if you have installed it (<span className="mono">pip install cisco-ai-skill-scanner</span>).{' '}
         <InfoTip topic="the skill scanner" text="It runs only when you press Deep scan in a skill’s review, on a private copy of that skill’s text, with no shell. Its findings are hints; they never change trust. Forgeloop’s own offline scan always runs without it." />
@@ -103,7 +103,7 @@ export function ScannerSettings({ settings }: { settings: SkillScannerSettings }
             <Field label="AI Defense API key" hint={status.data?.hasToken ? 'A key is stored in your keychain. Paste a new one to replace it.' : 'Paste your key. It is encrypted with your keychain and never shown again.'}>
               {(id) => (
                 <div className="token-row">
-                  <SecretInput
+                  <SecretField labels={{ show: 'Show key', hide: 'Hide key' }}
                     id={id}
                     placeholder={status.data?.hasToken ? '•••••••••••• (stored)' : 'Paste API key'}
                     value={token}
@@ -128,6 +128,6 @@ export function ScannerSettings({ settings }: { settings: SkillScannerSettings }
           ) : null}
         </>
       ) : null}
-    </section>
+    </Card>
   )
 }

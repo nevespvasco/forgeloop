@@ -1,3 +1,4 @@
+import { CardHeader, Callout } from '@nevespvasco/dark-ui-kit'
 import { BUILTIN_CONTEXT_IGNORE, isSecretPattern, missingSecretPatterns } from '@shared/context-defaults'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
@@ -9,6 +10,7 @@ import { PatternList } from '@/features/factories/PatternList'
 import { confirm } from '@/state/confirm'
 import { useCatalog } from '@/state/catalog'
 import { saveSettings } from '@/state/theme'
+import { Card } from '@/components/Card'
 
 /** The app-wide ignore list for the factory context. A project can switch single entries off. */
 export function ContextSection() {
@@ -24,18 +26,16 @@ export function ContextSection() {
 
   return (
     <div className="settings-general stack">
-      <section className="card" aria-labelledby="ignore-heading">
-        <h2 id="ignore-heading" className="design__heading">Files ignored by default</h2>
+      <Card as="section"  aria-label="Files ignored by default">
+        <CardHeader title="Files ignored by default" />
         <p className="muted">
           Files and folders that never go into <code>{'{{files}}'}</code> or the file tree, in every factory. A project can switch single entries off and add its own excludes.
         </p>
         {exposed.length > 0 ? (
-          <div className="callout callout--warning" role="status">
-            <Icon name="alert" size={16} />
-            <div className="callout__body">
+          <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />}>
               These credential patterns are not ignored: <code>{exposed.join(' ')}</code>. A matching file that a factory includes is sent to the model.
-            </div>
-          </div>
+            
+</Callout>
         ) : null}
         <PatternList
           label="Ignored"
@@ -61,14 +61,14 @@ export function ContextSection() {
           </Button>
           {customised ? null : <span className="faint">Using the built-in list, which picks up additions in new versions.</span>}
         </div>
-      </section>
+      </Card>
 
-      <section className="card" aria-labelledby="memory-heading">
-        <h2 id="memory-heading" className="design__heading">Memory in prompts</h2>
+      <Card as="section"  aria-label="Memory in prompts">
+        <CardHeader title="Memory in prompts" />
         <Field label="Memory budget (characters)" hint="Maximum amount of memory injected into a prompt through {{memory}}.">
           {(id) => <NumberField id={id} min={0} max={100_000} step={500} value={settings.memoryBudgetChars} onCommit={(memoryBudgetChars) => void saveSettings({ memoryBudgetChars })} />}
         </Field>
-      </section>
+      </Card>
     </div>
   )
 }

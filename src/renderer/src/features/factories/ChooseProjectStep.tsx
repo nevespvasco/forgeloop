@@ -2,14 +2,14 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { Project } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
-import { Field } from '@/components/Fields'
-import { SearchInput } from '@/components/SearchInput'
+import { Field, TextInput } from '@/components/Fields'
 import { errorMessage } from '@/lib/errors'
 import { PROJECT_FILTER_THRESHOLD, rankProjects } from '@/lib/projectPicker'
 import { useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
 import { pickProjectFolder } from './factoryActions'
 import './factories.css'
+import { SearchField } from '@nevespvasco/dark-ui-kit'
 
 const folderName = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path
 
@@ -91,11 +91,11 @@ export function ChooseProjectStep({ onPick, autoFocusFilter = true }: { onPick(p
         <div className="filter-list">
           {filterable ? (
             <div className="filter-list__bar">
-              <SearchInput
+              <SearchField
                 aria-label="Filter projects"
                 placeholder="Filter by name or folder"
                 value={query}
-                onChange={setQuery}
+                onValueChange={setQuery}
                 onKeyDown={onFilterKeyDown}
                 autoFocus={autoFocusFilter}
                 autoComplete="off"
@@ -132,10 +132,10 @@ export function ChooseProjectStep({ onPick, autoFocusFilter = true }: { onPick(p
             <code className="truncate" title={folder}>{folder}</code>
             <Field label="Project name">
               {(id) => (
-                <input
+                <TextInput
                   id={id}
                   ref={nameRef}
-                  className="input"
+                  
                   value={name}
                   maxLength={80}
                   onChange={(e) => setName(e.target.value)}

@@ -11,6 +11,7 @@ import { formatBytes } from '@/lib/format'
 import { publishChoices, publishRequest, type PublishChoice } from '@/lib/publish'
 import { useCatalog } from '@/state/catalog'
 import { useToasts } from '@/state/toasts'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 interface PublishScope {
   runId: string
@@ -88,10 +89,9 @@ export function PublishDialog({ request, choice, onClose }: { request: PublishRe
     >
       {state.status === 'loading' ? <SkeletonBlock rows={7} label="Preparing the preview" /> : null}
       {state.status === 'error' ? (
-        <div className="callout callout--error" role="alert">
-          <Icon name="errorCircle" size={16} />
-          <div className="callout__body"><div className="callout__title">Nothing can be sent yet</div>{state.message}</div>
-        </div>
+        <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />} title="Nothing can be sent yet">
+{state.message}
+</Callout>
       ) : null}
       {state.status === 'ready' ? (
         <div className="publish">
@@ -101,20 +101,18 @@ export function PublishDialog({ request, choice, onClose }: { request: PublishRe
             <div><dt>Size</dt><dd className="mono">{formatBytes(state.preview.bytes)}</dd></div>
           </dl>
           {state.preview.truncated ? (
-            <div className="callout callout--warning" role="note">
-              <Icon name="alert" size={16} />
-              <div className="callout__body">The text is longer than the destination accepts, so it was cut. Only what is shown below is sent.</div>
-            </div>
+            <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />}>
+The text is longer than the destination accepts, so it was cut. Only what is shown below is sent.
+</Callout>
           ) : null}
           <pre className="publish__body" tabIndex={0} aria-label="Text that will be sent">{state.preview.body}</pre>
           <p className="faint publish__note">Mentions such as @name can notify people when posted. Edit the step's output first if that is not what you want.</p>
         </div>
       ) : null}
       {sendError ? (
-        <div className="callout callout--error" role="alert">
-          <Icon name="errorCircle" size={16} />
-          <div className="callout__body"><div className="callout__title">Could not send</div>{sendError}</div>
-        </div>
+        <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />} title="Could not send">
+{sendError}
+</Callout>
       ) : null}
     </Modal>
   )

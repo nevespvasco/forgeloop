@@ -6,7 +6,6 @@ import { Badge, StatusPill } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { CostLabel } from '@/components/CostLabel'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Collapse } from '@/components/Collapse'
 import { Icon } from '@/components/Icon'
 import { Link } from '@/components/Link'
 import { workItemLabel } from '@shared/work'
@@ -33,8 +32,9 @@ import { PublishScopeProvider, SendToMenu } from './publish'
 import { StageStrip } from './StageStrip'
 import { WaterfallPanel } from './WaterfallPanel'
 import { FollowUpsPanel } from './FollowUpsPanel'
-import { StepItem } from './StepItem'
+import { RunSteps } from './RunSteps'
 import './runs.css'
+import { Collapse, Callout, Disclosure } from '@nevespvasco/dark-ui-kit'
 
 interface Props {
   runId: string
@@ -82,7 +82,7 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
   const reveal = useCallback((path: string): (() => void) => {
     setToggled((t) => ({ ...t, [path]: true }))
     const id = window.requestAnimationFrame(() => {
-      const el = [...document.querySelectorAll<HTMLElement>('[data-step-path]')].find((e) => e.dataset.stepPath === path)
+      const el = [...document.querySelectorAll<HTMLElement>('[data-step-id]')].find((e) => e.dataset.stepId === path)
       el?.scrollIntoView({ block: 'start', behavior: 'smooth' })
       el?.classList.add('is-flash')
       window.setTimeout(() => el?.classList.remove('is-flash'), 1800)
@@ -230,24 +230,18 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
           </p>
         ) : null}
         {!active && designChanged ? (
-          <div className="callout callout--warning" role="status">
-            <Icon name="alert" size={16} />
-            <div className="callout__body">
-              <div className="callout__title">This factory was edited after this run started</div>
-              Resume and Re-run use the version this run had; <strong>Run with current design</strong> puts the task back in the Task tab for the edited one.
-            </div>
-          </div>
+          <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />} title="This factory was edited after this run started">
+Resume and Re-run use the version this run had; <strong>Run with current design</strong> puts the task back in the Task tab for the edited one.
+            
+</Callout>
         ) : null}
         {run.resumedFrom ? (
-          <div className="callout callout--info" role="status">
-            <Icon name="skip" size={16} />
-            <div className="callout__body">
-              <div className="callout__title">Resumed run</div>
-              Continues{' '}
+          <Callout tone="info" role="status" icon={<Icon name="skip" size={16} />} title="Resumed run">
+Continues{' '}
               <Link to={origin === 'history' ? { page: 'history', runId: run.resumedFrom } : { page: 'factory', id: run.factoryId, tab: 'task', runId: run.resumedFrom }}>the original run</Link>
               ; steps that had already finished were reused.
-            </div>
-          </div>
+            
+</Callout>
         ) : null}
         <dl className="run__stats">
           <div><dt>Started</dt><dd>{formatDateTime(run.startedAt)}</dd></div>
@@ -265,65 +259,50 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
             </div>
           ) : null}
         </dl>
-        <div>
-          <button type="button" className="link-button" aria-expanded={showInput} onClick={() => setShowInput((s) => !s)}>
-            {showInput ? 'Hide task' : 'Show task'}
-          </button>
-          <Collapse open={showInput}><pre className="run__input">{run.input || '(empty task)'}</pre></Collapse>
-        </div>
+        <Disclosure open={showInput} onOpenChange={setShowInput} summary={showInput ? 'Hide task' : 'Show task'}>
+          <pre className="run__input">{run.input || '(empty task)'}</pre>
+        </Disclosure>
       </header>
 
       <StageStrip stages={stages} onSelect={(path) => void reveal(path)} />
       <WaterfallPanel run={run} active={active} onSelect={(path) => void reveal(path)} />
 
       {run.error ? (
-        <div className={`callout ${run.status === 'failed' ? 'callout--error' : 'callout--warning'}`} role="alert">
-          <Icon name={run.status === 'failed' ? 'errorCircle' : 'ban'} size={16} />
-          <div className="callout__body">
-            <div className="callout__title">{budgetFailed ? 'Budget exceeded' : `Run ${run.status === 'cancelled' ? 'cancelled' : 'failed'}`}</div>
-            {budgetFailed ? run.error.replace(/^budget exceeded:?\s*/i, '') : run.error}
-            {budgetFailed ? <p className="faint">The run stopped to keep spending under the factory budget, or under a daily limit, which no run budget can go above. Resume keeps this run's factory budget, so raising it on the Safety and budget tab only helps a new run: use Run with current design.</p> : null}
-          </div>
-        </div>
+        <Callout
+          tone={run.status === 'failed' ? 'danger' : 'warning'}
+          role="alert"
+          icon={<Icon name={run.status === 'failed' ? 'errorCircle' : 'ban'} size={16} />}
+          title={budgetFailed ? 'Budget exceeded' : `Run ${run.status === 'cancelled' ? 'cancelled' : 'failed'}`}
+        >
+          {budgetFailed ? run.error.replace(/^budget exceeded:?\s*/i, '') : run.error}
+          {budgetFailed ? <p className="faint">The run stopped to keep spending under the factory budget, or under a daily limit, which no run budget can go above. Resume keeps this run's factory budget, so raising it on the Safety and budget tab only helps a new run: use Run with current design.</p> : null}
+        </Callout>
       ) : null}
       {awaiting > 0 ? (
-        <div className="callout callout--warning" role="status">
-          <Icon name="pause" size={16} />
-          <div className="callout__body">
-            <div className="callout__title">Waiting for you</div>
-            {awaiting === 1 ? 'One step is' : `${awaiting} steps are`} paused at an approval gate. The run continues once you decide.
-          </div>
-          {firstWaiting ? <Button size="sm" onClick={() => void reveal(firstWaiting)}>Go to it</Button> : null}
-        </div>
+        <Callout tone="warning" role="status" icon={<Icon name="pause" size={16} />} title="Waiting for you" action={<>{firstWaiting ? <Button size="sm" onClick={() => void reveal(firstWaiting)}>Go to it</Button> : null}</>}>
+{awaiting === 1 ? 'One step is' : `${awaiting} steps are`} paused at an approval gate. The run continues once you decide.
+          
+</Callout>
       ) : null}
 
       {!active && run.status === 'succeeded' && proposed.pending > 0 ? (
-        <div className="callout callout--info" role="status">
-          <Icon name="file" size={16} />
-          <div className="callout__body">
-            <div className="callout__title">Nothing has been changed in your project yet</div>
-            {proposed.pending === 1 ? 'One file was proposed' : `${proposed.pending} files were proposed`} and not applied. Review them, then apply what you want.
-          </div>
-          <Button size="sm" onClick={() => document.getElementById('proposed-files')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Review proposed files</Button>
-        </div>
+        <Callout tone="info" role="status" icon={<Icon name="file" size={16} />} title="Nothing has been changed in your project yet" action={<Button size="sm" onClick={() => document.getElementById('proposed-files')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Review proposed files</Button>}>
+{proposed.pending === 1 ? 'One file was proposed' : `${proposed.pending} files were proposed`} and not applied. Review them, then apply what you want.
+          
+</Callout>
       ) : null}
 
-      <ol className="timeline timeline--root" aria-label="Steps">
-        {timeline.map((node) => (
-          <StepItem
-            key={node.stepRun.path}
-            runId={run.id}
-            projectPath={run.factory.context.projectPath}
-            node={node}
-            gates={gates}
-            now={now}
-            isOpen={isOpen}
-            onToggle={(step) => setToggled((t) => ({ ...t, [step.path]: !isOpen(step) }))}
-            onSaveToMemory={setMemoryStep}
-            defaultModel={models.length === 1 ? models[0] : undefined}
-          />
-        ))}
-      </ol>
+      <RunSteps
+        timeline={timeline}
+        runId={run.id}
+        projectPath={run.factory.context.projectPath}
+        gates={gates}
+        now={now}
+        isOpen={isOpen}
+        onToggle={(step, open) => setToggled((t) => ({ ...t, [step.path]: open }))}
+        onSaveToMemory={setMemoryStep}
+        defaultModel={models.length === 1 ? models[0] : undefined}
+      />
 
       <FollowUpsPanel run={run} />
       <ArtifactsPanel run={run} onSummary={setProposed} />

@@ -1,6 +1,7 @@
 import { createContext, useContext, useId, useState, type ReactNode } from 'react'
-import { Collapse } from '@/components/Collapse'
+import { ToggleSwitch } from '@/components/Fields'
 import { Icon, type IconName } from '@/components/Icon'
+import { Collapse } from '@nevespvasco/dark-ui-kit'
 
 /*
  * The one pattern for every optional setting of a step: a line that names the setting and says its current value in plain
@@ -80,9 +81,7 @@ export function SettingSwitch({ icon, label, value, checked, onChange, disabled 
         <Icon name={icon} size={15} className="setting__icon" />
         <span className="setting__label" id={labelId}>{label}</span>
         <span className="setting__value">{value}</span>
-        <button type="button" role="switch" aria-checked={checked} aria-labelledby={labelId} disabled={disabled} className="switch" onClick={() => onChange(!checked)}>
-          <span className="switch__thumb" />
-        </button>
+        <ToggleSwitch checked={checked} aria-labelledby={labelId} disabled={disabled} onChange={onChange} />
       </div>
     </li>
   )

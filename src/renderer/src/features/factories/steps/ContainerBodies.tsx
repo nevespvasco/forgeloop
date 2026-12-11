@@ -1,7 +1,6 @@
 import type { Step } from '@shared/domain'
-import { Field, NumberField, Select } from '@/components/Fields'
+import { Field, NumberField, Select, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
-import { InfoTip } from '@/components/InfoTip'
 import { conditionSources, withoutKey } from '@/lib/steps'
 import { FOR_EACH_OFF_HINT, useForEach } from '../forEachContext'
 import { useTypesafeStatus } from '@/state/integrations'
@@ -10,6 +9,7 @@ import { ChoiceCards } from './ChoiceCards'
 import { RunsRow } from './commonRows'
 import { JudgedFields } from './JudgedFields'
 import { SettingRow, SettingsGroup } from './SettingRow'
+import { Callout, InfoTip } from '@nevespvasco/dark-ui-kit'
 
 export function LoopBody({ step, rootSteps, issues, onChange, renderNested }: BodyProps) {
   const max = step.maxIterations ?? 3
@@ -33,8 +33,8 @@ export function LoopBody({ step, rootSteps, issues, onChange, renderNested }: Bo
           }}
         />
         <span>times, and stop early when the output contains</span>
-        <input
-          className="input sentence-line__text"
+        <TextInput
+          className="sentence-line__text"
           aria-label="Stop when the output contains"
           value={step.stopWhen ?? ''}
           placeholder="e.g. LGTM"
@@ -119,13 +119,10 @@ export function ForEachBody({ step, rootSteps, issues, onChange, renderNested }:
   return (
     <>
       {!availability.enabled ? (
-        <div className="callout callout--warning" role="note">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">
-            <div className="callout__title">This step will not run</div>
-            {FOR_EACH_OFF_HINT} A run stops here with a message until then.
-          </div>
-        </div>
+        <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="This step will not run">
+{FOR_EACH_OFF_HINT} A run stops here with a message until then.
+          
+</Callout>
       ) : null}
       <p className="sentence-line">
         <span>Read the list from</span>
@@ -163,9 +160,9 @@ export function ForEachBody({ step, rootSteps, issues, onChange, renderNested }:
         <SettingRow icon="zap" label="Cost per item" value={config.perItemMaxUsd !== undefined ? `Up to $${config.perItemMaxUsd} each` : 'No limit of its own'}>
           <Field label="Most one item may cost (USD)" hint="Empty: only the factory budget and the daily limits apply. An item that goes over stops; the others go on unless failures stop them.">
             {(id) => (
-              <input
+              <TextInput
                 id={id}
-                className="input"
+                
                 type="number"
                 min={0}
                 step={0.01}

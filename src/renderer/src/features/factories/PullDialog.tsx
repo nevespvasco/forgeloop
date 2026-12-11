@@ -10,6 +10,7 @@ import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
 import { defaultPullTarget, pullTargets } from '@/lib/git'
 import { useAsync } from '@/lib/hooks'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 interface Props {
   projectPath: string
@@ -91,10 +92,9 @@ export function PullDialog({ projectPath, onClose, onPulled }: Props) {
         </p>
       ) : null}
       {problem ? (
-        <div className="callout callout--error" role="alert">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">{problem}</div>
-        </div>
+        <Callout tone="danger" role="alert" icon={<Icon name="alert" size={16} />}>
+{problem}
+</Callout>
       ) : null}
     </Modal>
   )

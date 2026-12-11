@@ -1,8 +1,10 @@
+import { CardHeader } from '@nevespvasco/dark-ui-kit'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isCommandProvider, isProviderAdded, listedProviders, newId } from '@shared/domain-helpers'
 import type { ProviderConfig, ProviderView } from '@shared/domain'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Badge } from '@/components/Badge'
+import { ToggleSwitch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { Menu, type MenuItem } from '@/components/Menu'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -151,7 +153,7 @@ export function ProvidersSection() {
     <div className="providers">
       <aside className="providers__list" aria-label="Providers">
         <div className="providers__list-head">
-          <h2 className="design__heading">Providers</h2>
+          <CardHeader title="Providers" />
           <Menu
             label="Add provider"
             icon="plus"
@@ -207,18 +209,13 @@ export function ProvidersSection() {
                           </span>
                           {defaultId === provider.id ? <Badge>Default</Badge> : null}
                         </button>
-                        <button
-                          type="button"
-                          role="switch"
-                          className="switch"
-                          aria-checked={provider.enabled}
+                        <ToggleSwitch
+                          checked={provider.enabled}
                           aria-label={`Enable ${provider.name}`}
                           aria-busy={toggling.busy === provider.id || undefined}
                           disabled={toggling.busy === provider.id}
-                          onClick={() => void (provider.id === selected?.id ? guard(() => void toggling.run(provider.id, () => setEnabled(provider))) : toggling.run(provider.id, () => setEnabled(provider)))}
-                        >
-                          <span className="switch__thumb" />
-                        </button>
+                          onChange={() => void (provider.id === selected?.id ? guard(() => void toggling.run(provider.id, () => setEnabled(provider))) : toggling.run(provider.id, () => setEnabled(provider)))}
+                        />
                       </li>
                     )
                   })}

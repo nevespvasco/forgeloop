@@ -8,7 +8,7 @@ import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { ErrorState } from '@/components/EmptyState'
-import { Segmented } from '@/components/Fields'
+import { Segmented, TextArea } from '@/components/Fields'
 import { LogoLoader } from '@/components/LogoLoader'
 import { Modal } from '@/components/Modal'
 import { ProviderModelPicker, type ProviderChoice } from '@/components/ProviderModelPicker'
@@ -21,6 +21,7 @@ import { KIND_META, KIND_TONE } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import type { FactoryIdentity } from '@/state/identity'
+import { Checkbox } from '@/components/Checkbox'
 
 interface Props {
   open: boolean
@@ -238,10 +239,10 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', identity, o
         <div className="stack">
           <div className="field">
             <label className="field__label" htmlFor="setup-brief">What should the steps do?</label>
-            <textarea
+            <TextArea
               id="setup-brief"
               ref={briefRef}
-              className="input"
+              
               rows={5}
               value={brief}
               placeholder="e.g. Add input validation to the signup form, with tests"
@@ -293,7 +294,7 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', identity, o
           ) : null}
 
           <label className="proposal__label proposal__label--flat">
-            <input type="checkbox" checked={useStrategy} onChange={(e) => setUseStrategy(e.target.checked)} />
+            <Checkbox checked={useStrategy} onChange={(on) => setUseStrategy(on)} />
             <span className="proposal__main">
               <strong>{STRATEGY_LABEL[proposal.modelStrategy]}</strong>
               <span className="muted">
@@ -328,7 +329,7 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', identity, o
                 return (
                   <li key={step.id} className="proposal">
                     <label className="proposal__label">
-                      <input type="checkbox" checked={stepIds.has(step.id)} onChange={() => toggle(stepIds, step.id, setStepIds)} />
+                      <Checkbox checked={stepIds.has(step.id)} onChange={() => toggle(stepIds, step.id, setStepIds)} />
                       <span className="proposal__main">
                         <span className="row">
                           <strong>{step.title}</strong>
@@ -361,7 +362,7 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', identity, o
                   const have = (factory.skills ?? []).includes(name)
                   return (
                     <label key={name} className="setup-skill" title={have ? 'Already on this factory' : undefined}>
-                      <input type="checkbox" checked={have || skills.has(name)} onChange={() => toggle(skills, name, setSkills)} disabled={have} />
+                      <Checkbox checked={have || skills.has(name)} onChange={() => toggle(skills, name, setSkills)} disabled={have} />
                       <span>{name}</span>
                     </label>
                   )

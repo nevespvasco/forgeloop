@@ -1,3 +1,4 @@
+import { AppNav, Badge, type AppNavItem, type AppNavSection } from '@nevespvasco/dark-ui-kit'
 import { Icon } from '@/components/Icon'
 import { LogoMark } from '@/components/LogoMark'
 import { IconButton } from '@/components/Button'
@@ -5,10 +6,9 @@ import { AllowanceDock } from './AllowanceDock'
 import { SetupRing } from './SetupRing'
 import { ProjectTree } from './ProjectTree'
 import { Kbd } from '@/components/Kbd'
-import { Link } from '@/components/Link'
 import { Tooltip } from '@/components/Tooltip'
 import { PAGE_SHORTCUTS } from '@/features/palette/commands'
-import { useRoute, type Route } from '@/lib/router'
+import { navigate, useRoute } from '@/lib/router'
 import { readyVersion } from '@/lib/updates'
 import { useAwaitingCount } from '@/state/runs'
 import { useUi } from '@/state/ui'
@@ -28,32 +28,25 @@ export function Sidebar() {
   const awaiting = useAwaitingCount()
   const updateVersion = useUpdates((s) => readyVersion(s.status))
 
-  const navItem = (page: NavPage) => {
+  const item = (page: NavPage): AppNavItem | null => {
     const entry = PAGE_SHORTCUTS.find((p) => p.route.page === page)
     if (!entry) return null
-    const current = route.page === page || (page === 'factories' && route.page === 'factory')
     // Something is waiting for you: the Work link opens straight onto the board where it is.
     const badge = page === 'work' ? awaiting : 0
-    const to: Route = badge > 0 ? { page: 'work', tab: 'decisions' } : entry.route
-    return (
-      <li key={page}>
-        <Tooltip label={badge > 0 ? `${entry.label} · ${badge} waiting for you` : entry.label} shortcut={entry.key} side="right">
-          <Link
-            to={to}
-            className={`sidebar__link sidebar__link--nav${current ? ' is-active' : ''}`}
-            aria-current={route.page === page ? 'page' : undefined}
-            aria-label={collapsed ? entry.label : undefined}
-          >
-            <Icon name={entry.icon} size={16} />
-            <span className="sidebar__link-label">{entry.label}</span>
-            {badge > 0 ? (
-              <span className="sidebar__badge" aria-label={`${badge} awaiting approval`}>{badge}</span>
-            ) : null}
-            {page === 'settings' ? <SetupRing /> : null}
-          </Link>
-        </Tooltip>
-      </li>
-    )
+    return {
+      id: page,
+      label: entry.label,
+      icon: <Icon name={entry.icon} size={18} />,
+      trailing: badge > 0 ? <Badge shape="count" variant="accent" aria-label={`${badge} awaiting approval`}>{badge}</Badge> : page === 'settings' ? <SetupRing /> : undefined
+    }
+  }
+  const section = (id: string, pages: readonly NavPage[]): AppNavSection => ({ id, items: pages.map(item).filter((i): i is AppNavItem => i !== null) })
+  const activeId = route.page === 'factory' ? 'factories' : route.page
+
+  const go = (page: string): void => {
+    const entry = PAGE_SHORTCUTS.find((p) => p.route.page === page)
+    if (!entry) return
+    navigate(page === 'work' && awaiting > 0 ? { page: 'work', tab: 'decisions' } : entry.route)
   }
 
   return (
@@ -81,17 +74,15 @@ export function Sidebar() {
         </button>
       </Tooltip>
 
-      <nav className="sidebar__nav" aria-label="Main">
-        {NAV_GROUPS.map((group, index) => (
-          <ul key={index} className="sidebar__group">{group.map(navItem)}</ul>
-        ))}
-      </nav>
+      <div className="sidebar__nav">
+        <AppNav label="Main" sections={NAV_GROUPS.map((group, index) => section(`group-${index}`, group))} activeId={activeId} onNavigate={go} collapsed={collapsed} gap={12} />
+      </div>
 
       {!collapsed ? <ProjectTree /> : null}
 
       {!collapsed ? <AllowanceDock /> : null}
 
-      <nav className="sidebar__footer" aria-label="App">
+      <div className="sidebar__footer">
         {updateVersion ? (
           <Tooltip label={`Restart to install Forgeloop ${updateVersion}`} side="right">
             <button
@@ -105,8 +96,8 @@ export function Sidebar() {
             </button>
           </Tooltip>
         ) : null}
-        <ul className="sidebar__group">{navItem(FOOTER_PAGE)}</ul>
-      </nav>
+        <AppNav label="App" sections={[section('app', [FOOTER_PAGE])]} activeId={activeId} onNavigate={go} collapsed={collapsed} />
+      </div>
     </aside>
   )
 }

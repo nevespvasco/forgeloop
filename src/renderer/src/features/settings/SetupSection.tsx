@@ -1,3 +1,4 @@
+import { CardHeader, Callout } from '@nevespvasco/dark-ui-kit'
 import { useEffect, type ReactNode } from 'react'
 import type { DoctorCheck } from '@shared/domain'
 import { Badge } from '@/components/Badge'
@@ -11,6 +12,9 @@ import { navigate } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { summarizeChecks, useDoctor } from '@/state/doctor'
 import { saveSettings } from '@/state/theme'
+import { SetupGuide } from '@nevespvasco/dark-ui-kit'
+import { Card } from '@/components/Card'
+import { groupChecks, sectionsWithWork } from '@/kit/setup'
 
 const STATUS: Record<DoctorCheck['status'], { icon: IconName; label: string; className: string }> = {
   ok: { icon: 'checkCircle', label: 'OK', className: 'check--ok' },
@@ -53,13 +57,15 @@ export function SetupSection() {
   const { fail, warn } = summarizeChecks(checks)
   const providersOk = checks.some((c) => c.id === 'providers' && c.status === 'ok')
   const checking = state === 'loading'
+  const sections = groupChecks(checks)
+  const openSections = sectionsWithWork(sections)
 
   return (
     <div className="setup stack">
-      <section className="card" aria-labelledby="setup-heading">
+      <Card as="section"  aria-label="Setup checklist">
         <div className="setup__head">
           <div>
-            <h2 id="setup-heading" className="design__heading">Setup checklist</h2>
+            <CardHeader title="Setup checklist" />
             <p className="muted" role="status" aria-live="polite">
               {checking
                 ? 'Checking…'
@@ -73,41 +79,49 @@ export function SetupSection() {
           <Button icon="refresh" loading={checking} onClick={() => void load()}>Re-check</Button>
         </div>
         {state === 'error' ? (
-          <div className="callout callout--error" role="alert">
-            <Icon name="errorCircle" size={16} />
-            <div className="callout__body"><div className="callout__title">Could not re-check</div>{error}</div>
-          </div>
+          <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />} title="Could not re-check">
+{error}
+</Callout>
         ) : null}
-        <ul className="setup__list" aria-label="Checks" aria-busy={checking}>
-          {checks.map((check) => {
-            // An optional CLI that is not installed is information, not a problem, once another provider can run work.
-            const optionalCli = check.id.startsWith('cli:') && check.status === 'warn' && providersOk
-            const view = optionalCli ? { ...STATUS.warn, label: 'Not installed' } : STATUS[check.status]
-            const action = actionFor(check)
-            return (
-              <li key={check.id} className={`check ${view.className}`}>
-                <span className="check__icon" role="img" aria-label={view.label}><Icon name={view.icon} size={18} /></span>
-                <div className="check__body">
-                  <div className="check__title">
-                    <strong>{check.label}</strong>
-                    {check.status !== 'ok' ? <Badge tone={check.status === 'fail' ? 'error' : optionalCli ? 'neutral' : 'warning'}>{view.label}</Badge> : null}
-                  </div>
-                  <p className="check__detail">{withCode(check.detail)}</p>
-                  {check.fix ? (
-                    <p className="check__fix"><Icon name="arrowRightSmall" size={13} /> <span><strong>Fix:</strong> {withCode(check.fix)}</span></p>
-                  ) : null}
-                  {action ? <Button size="sm" onClick={action.run}>{action.label}</Button> : null}
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-      </section>
+        <SetupGuide
+          className="setup__guide"
+          title="Checks"
+          aria-busy={checking}
+          sections={sections.map((section) => ({
+            id: section.id,
+            title: section.title,
+            items: section.checks.map((check) => {
+              // An optional CLI that is not installed is information, not a problem, once another provider can run work.
+              const optionalCli = check.id.startsWith('cli:') && check.status === 'warn' && providersOk
+              const view = optionalCli ? { ...STATUS.warn, label: 'Not installed' } : STATUS[check.status]
+              const action = actionFor(check)
+              return {
+                id: check.id,
+                done: check.status === 'ok',
+                label: (
+                  <span className={`check ${view.className}`}>
+                    <span className="check__title">
+                      <strong>{check.label}</strong>
+                      {check.status !== 'ok' ? <Badge tone={check.status === 'fail' ? 'error' : optionalCli ? 'neutral' : 'warning'}>{view.label}</Badge> : null}
+                    </span>
+                    <span className="check__detail">{withCode(check.detail)}</span>
+                    {check.fix ? <span className="check__fix"><strong>Fix:</strong> {withCode(check.fix)}</span> : null}
+                    {action ? <Button size="sm" onClick={action.run}>{action.label}</Button> : null}
+                  </span>
+                )
+              }
+            })
+          }))}
+          defaultOpenSections={openSections}
+          // The checks are the app's findings, not boxes to tick: ticking one changes nothing.
+          onItemToggle={() => undefined}
+        />
+      </Card>
 
       {settings ? (
         <>
-          <section className="card" aria-labelledby="scheduler-heading">
-            <h2 id="scheduler-heading" className="design__heading">Scheduled runs</h2>
+          <Card as="section"  aria-label="Scheduled runs">
+            <CardHeader title="Scheduled runs" />
             <Switch
               checked={settings.schedulerEnabled}
               onChange={(schedulerEnabled) => void saveSettings({ schedulerEnabled })}
@@ -115,14 +129,14 @@ export function SetupSection() {
               description="Master switch for every factory schedule. Turn it off to pause all of them at once."
               info="Each factory sets its own schedule on its Schedule tab. Scheduled runs only fire while Forgeloop is open, and command steps still need trusted commands or wait for your approval."
             />
-          </section>
+          </Card>
 
-          <section className="card" aria-labelledby="history-heading">
-            <h2 id="history-heading" className="design__heading">History</h2>
+          <Card as="section"  aria-label="History">
+            <CardHeader title="History" />
             <Field label="Runs kept in history" hint="Oldest runs are pruned beyond this. 0 keeps everything.">
               {(id) => <NumberField id={id} min={0} max={100_000} step={50} value={settings.maxRunsKept} onCommit={(maxRunsKept) => void saveSettings({ maxRunsKept })} />}
             </Field>
-          </section>
+          </Card>
         </>
       ) : null}
     </div>

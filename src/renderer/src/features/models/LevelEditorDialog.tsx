@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { MAX_LEVEL_DESCRIPTION_CHARS, MAX_LEVEL_LABEL_CHARS, type ModelLevel } from '@shared/domain-helpers'
 import { Button } from '@/components/Button'
-import { Field } from '@/components/Fields'
+import { Field, TextInput } from '@/components/Fields'
 import { Modal } from '@/components/Modal'
 import { levelNameProblem } from './levelHelpers'
 
@@ -52,9 +52,9 @@ export function LevelEditorDialog({ open, level, taken, onClose, onSave }: Props
       <div className="stack">
         <Field label="Name" error={touched ? problem : undefined}>
           {(id) => (
-            <input
+            <TextInput
               id={id}
-              className="input"
+              
               value={label}
               maxLength={MAX_LEVEL_LABEL_CHARS + 20}
               placeholder="e.g. Deep reasoning"
@@ -70,9 +70,9 @@ export function LevelEditorDialog({ open, level, taken, onClose, onSave }: Props
         </Field>
         <Field label="What it is for" hint="Shown beside the level wherever you choose its model.">
           {(id) => (
-            <input
+            <TextInput
               id={id}
-              className="input"
+              
               value={description}
               maxLength={MAX_LEVEL_DESCRIPTION_CHARS}
               placeholder="e.g. Architecture decisions and tricky bugs"

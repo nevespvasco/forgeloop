@@ -147,6 +147,8 @@ try {
   if (recents[0]?.path !== project) throw new Error(`recent project folders: ${JSON.stringify(recents)}`)
   log('recent project folders: the folder of a new project is remembered')
 
+  // The app opens on Home (ADR-0087): open the list of factories, whose card is the first match.
+  await page.evaluate(() => (location.hash = '#/factories'))
   await page.reload()
   await page.waitForLoadState('domcontentloaded')
   await page.getByText('E2E factory').first().click()
@@ -195,10 +197,18 @@ try {
   log('run finished and streamed output rendered')
 
   // 3b. The stage strip: one card per step, in order, finished, naming the model each used.
-  const stages = await page.locator('.stages .stage__card').evaluateAll((cards) => cards.map((c) => c.getAttribute('aria-label')))
+  const stages = await page.locator('[aria-label="Run stages"] button[aria-label]').evaluateAll((cards) => cards.map((c) => c.getAttribute('aria-label')))
   if (stages.length !== 2 || !stages[0]?.startsWith('Generate, Generate: Succeeded') || !stages[1]?.startsWith('PR, ') || !stages.every((s) => s?.includes('· fake')))
     throw new Error(`stage strip: ${JSON.stringify(stages)}`)
   log('stage strip shows every step with its status and model')
+
+  // 3c. A step header is one line (title, badges and figures side by side) and the stage strip does not scroll sideways.
+  const lines = await page.evaluate(() => ({
+    headers: [...document.querySelectorAll('.run-steps [data-step-id] > div > button')].map((b) => Math.round(b.getBoundingClientRect().height)),
+    strip: (() => { const o = document.querySelector('.run__stages ol'); return o ? o.scrollWidth - o.clientWidth : 0 })()
+  }))
+  if (lines.headers.length === 0 || lines.headers.some((h) => h > 40) || lines.strip > 1) throw new Error(`one-line rows: ${JSON.stringify(lines)}`)
+  log('step headers fit on one line and the stage strip does not scroll')
 
   // 4. Apply the proposed file through the UI (the stage card opens its step in the list).
   await page.getByRole('button', { name: /^Generate, Generate: Succeeded/ }).click()
@@ -830,22 +840,23 @@ try {
   })
   await page.getByRole('list', { name: 'Factories in E2E project' }).getByText('E2E tidy').waitFor({ timeout: 5000 })
   await shot('09d-project-tree')
-  // Home (ADR-0082): the app opens on a composer; a sentence becomes a reviewable draft, and nothing exists until Create.
+  // Home (ADR-0082, ADR-0087): the app opens on a conversation; a sentence becomes a draft to review, and nothing exists until Create.
   const homeDefault = (await api('settings.get')).defaultProviderId
   await api('settings.set', { defaultProviderId: 'ollama' })
   await page.evaluate(() => (location.hash = '#/'))
-  await page.locator('#home-task').waitFor({ timeout: 10000 })
+  const homeTask = page.getByRole('textbox', { name: /Describe what the factory should do/ })
+  await homeTask.waitFor({ timeout: 10000 })
+  await page.getByRole('region', { name: 'Needs you' }).waitFor({ timeout: 5000 })
   const beforeHome = (await api('factories.list')).length
-  await page.locator('#home-task').fill('Add retry with backoff to the sync client')
-  await page.getByRole('button', { name: /Draft a factory/ }).click()
-  const homeName = page.getByRole('dialog').getByLabel('Name', { exact: true })
-  await homeName.waitFor({ timeout: 15000 })
+  await homeTask.fill('Add retry with backoff to the sync client')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  const homeCreate = page.getByRole('button', { name: 'Create factory' })
+  await homeCreate.waitFor({ timeout: 15000 })
   if ((await api('factories.list')).length !== beforeHome) throw new Error('a factory was saved before Create')
-  await homeName.fill('E2E from home')
-  await page.getByRole('button', { name: 'Create factory' }).click()
+  await homeCreate.click()
   await page.waitForURL(/#\/factory\/.+\/steps/, { timeout: 10000 })
-  const fromHome = (await api('factories.list')).find((f) => f.name === 'E2E from home')
-  if (!fromHome || fromHome.steps.length === 0 || fromHome.task !== 'Add retry with backoff to the sync client' || !fromHome.projectId) throw new Error(`factory from Home: ${JSON.stringify(fromHome)}`)
+  const fromHome = (await api('factories.list')).find((f) => f.task === 'Add retry with backoff to the sync client')
+  if (!fromHome || fromHome.steps.length === 0 || !fromHome.projectId || (await api('factories.list')).length !== beforeHome + 1) throw new Error(`factory from Home: ${JSON.stringify(fromHome)}`)
   await api('factories.delete', fromHome.id) // the sidebar lists only the most recent factories; later UI steps look for older ones
   await api('settings.set', { defaultProviderId: homeDefault })
   // The Factories board: tabs by state, the project filter and grouping.
@@ -854,7 +865,7 @@ try {
   await page.getByRole('switch', { name: 'Group by project' }).click()
   await page.getByRole('region', { name: 'E2E project' }).waitFor({ timeout: 5000 })
   await page.getByRole('switch', { name: 'Group by project' }).click()
-  log('home composer drafts a factory for review and creates it only on Create; the board has its tabs and grouping')
+  log('home conversation drafts a factory and creates it only on Create; the board has its tabs and grouping')
   // Cmd-click picks several factories in the sidebar; the right-click menu archives them together and they come back from the bridge.
   const tidyRow = page.getByRole('list', { name: 'Factories in E2E project' }).getByRole('link', { name: 'E2E tidy' })
   const inTidyRow = page.getByRole('list', { name: 'Factories in E2E project' }).getByRole('link', { name: 'E2E in project' })
@@ -957,6 +968,7 @@ try {
   log('providers: a shipped provider is added from the menu, removed again')
 
   // 6g. The new UI surfaces render against the real bridge without console errors.
+  await page.evaluate(() => (location.hash = '#/factories'))
   await page.reload()
   await page.waitForLoadState('domcontentloaded')
   await page.getByText('E2E command').first().click()

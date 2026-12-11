@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Run, StepRun } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
-import { Field, Select } from '@/components/Fields'
+import { Field, Select, TextArea, TextInput } from '@/components/Fields'
 import { Modal } from '@/components/Modal'
 import { errorMessage } from '@/lib/errors'
 import { toast } from '@/state/toasts'
@@ -62,10 +62,10 @@ export function SaveMemoryDialog({ run, step, onClose }: Props) {
       <div className="stack">
         <Field label="Title">
           {(id) => (
-            <input
+            <TextInput
               id={id}
               ref={titleRef}
-              className="input"
+              
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               onKeyDown={(e) => {
@@ -83,7 +83,7 @@ export function SaveMemoryDialog({ run, step, onClose }: Props) {
           )}
         </Field>
         <Field label="Content" error={error}>
-          {(id) => <textarea id={id} className="input input--mono" rows={8} value={text} onChange={(e) => setText(e.target.value)} />}
+          {(id) => <TextArea id={id} mono rows={8} value={text} onChange={(e) => setText(e.target.value)} />}
         </Field>
         <NoteLength text={text} />
       </div>

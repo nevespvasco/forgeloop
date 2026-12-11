@@ -4,12 +4,12 @@ import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { CopyButton } from '@/components/CopyButton'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Collapse } from '@/components/Collapse'
 import { Icon } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { formatBytes, pluralize } from '@/lib/format'
 import { useAsync, useDebounced } from '@/lib/hooks'
 import { estimateTokens } from '@shared/domain-helpers'
+import { Collapse, Callout, Disclosure } from '@nevespvasco/dark-ui-kit'
 
 const DISPLAY_LIMIT = 200_000
 
@@ -60,32 +60,22 @@ export function ContextInspector({ projectPath, context, revision = 0 }: Props) 
         <span style={{ width: `${ratio * 100}%` }} />
       </div>
       {data.sensitive?.length ? (
-        <div className="callout callout--warning" role="alert">
-          <Icon name="lock" size={16} />
-          <div className="callout__body">
-            <div className="callout__title">Credentials may be sent to the model</div>
-            These included files look like they hold secrets: <code>{data.sensitive.join(' ')}</code>. Remove them from the include list, or ignore them again.
-          </div>
-        </div>
+        <Callout tone="warning" role="alert" icon={<Icon name="lock" size={16} />} title="Credentials may be sent to the model">
+These included files look like they hold secrets: <code>{data.sensitive.join(' ')}</code>. Remove them from the include list, or ignore them again.
+          
+</Callout>
       ) : null}
       {data.truncated ? (
-        <div className="callout callout--warning">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">
+        <Callout tone="warning" icon={<Icon name="alert" size={16} />}>
             The context hit the size limit, so some files are cut off or missing. Raise the limit, narrow the include list or add excludes.
-          </div>
-        </div>
+          
+</Callout>
       ) : null}
-      <div>
-        <button type="button" className="link-button" aria-expanded={showFiles} onClick={() => setShowFiles((s) => !s)}>
-          {showFiles ? 'Hide' : 'Show'} included files
-        </button>
-        <Collapse open={showFiles}>
-          <ul className="inspector__files">
-            {data.files.map((file) => <li key={file}><code>{file}</code></li>)}
-          </ul>
-        </Collapse>
-      </div>
+      <Disclosure open={showFiles} onOpenChange={setShowFiles} summary={`${showFiles ? 'Hide' : 'Show'} included files`}>
+        <ul className="inspector__files">
+          {data.files.map((file) => <li key={file}><code>{file}</code></li>)}
+        </ul>
+      </Disclosure>
       <pre className="inspector__text" tabIndex={0} aria-label="Rendered context block">
         {data.text ? data.text.slice(0, DISPLAY_LIMIT) : 'The context block is empty.'}
       </pre>

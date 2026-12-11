@@ -11,8 +11,9 @@ import { countAllSteps } from '@/lib/steps'
 import { templateSkillHints, type TemplateSkillHint } from '@/lib/templateSkills'
 import { CATEGORY_LABEL } from './categories'
 import { useTemplateActions } from './useTemplateActions'
+import { Checkbox } from '@/components/Checkbox'
 
-const LINKED_SHOWN = 4
+const LINKED_SHOWN = Number.POSITIVE_INFINITY
 
 /**
  * "Use a skill if one is available": nothing is chosen until the user ticks the box, and the match is shown
@@ -123,7 +124,7 @@ export function TemplatePreview({ template, projectId, linkedProjects, open, onC
           <section className="template-card__skill" aria-labelledby="tpl-skill">
             <h3 id="tpl-skill" className="section-title">Skills</h3>
             <label className="skill-row__main">
-              <input type="checkbox" checked={wantSkill} onChange={(e) => setWantSkill(e.target.checked)} />
+              <Checkbox checked={wantSkill} onChange={(on) => setWantSkill(on)} />
               <span className="skill-row__text"><span className="skill-row__name">{hints.length === 1 ? hints[0]?.label : 'Use skills if they are available'}</span></span>
             </label>
             {wantSkill

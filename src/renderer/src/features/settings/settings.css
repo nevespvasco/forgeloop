@@ -267,13 +267,6 @@
   gap: 0.75rem;
   margin-bottom: 0.75rem;
 }
-.setup__list {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 .check {
   display: flex;
   gap: 0.75rem;
@@ -488,68 +481,16 @@
   padding: 0;
   list-style: none;
 }
-.integration-card {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  transition: border-color var(--dur) var(--ease);
-}
-.integration-card:hover:not(.is-planned) {
-  border-color: var(--border-strong);
+.card.integration-card {
+  gap: 0;
 }
 .integration-card.is-planned {
   opacity: 0.7;
 }
-.integration-card__main {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.5rem;
-  padding: 1.25rem;
-  text-align: left;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-}
-.integration-card__main:disabled {
-  cursor: default;
-}
-.integration-card__top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  width: 100%;
-  margin-bottom: 0.25rem;
-}
-.integration-card__icon {
-  display: grid;
-  place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  color: var(--text-muted);
-  background: var(--bg-sunken);
-  border-radius: var(--radius);
-}
-.integration-card__name {
-  font-size: var(--text-md);
-  font-weight: 600;
-}
-.integration-card__desc {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
 .integration-card__foot {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  min-height: 3.25rem;
-  padding: 0.75rem 1.25rem;
-  background: var(--bg-sunken);
-  border-top: 1px solid var(--border);
+  gap: var(--space-2);
 }
 .permissions {
   width: 100%;
@@ -574,6 +515,34 @@
   margin: 0;
   padding-left: 1.25rem;
   font-size: var(--text-sm);
+}
+.setup__guide {
+  width: 100%;
+  max-width: none;
+}
+.setup__guide .check {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  align-items: flex-start;
+}
+.setup__guide .check__title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.skill-table__table {
+  width: 100%;
+  max-width: none;
+}
+.skill-table .skill-row__text {
+  white-space: normal;
+}
+
+.levels-table {
+  width: 100%;
+  max-width: none;
 }
 
 /* Integrations are grouped by what they are for. */

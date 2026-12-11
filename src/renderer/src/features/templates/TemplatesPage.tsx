@@ -3,12 +3,12 @@ import type { FactoryTemplate, TemplateCategory } from '@shared/domain'
 import { projectsForTemplate } from '@shared/project-helpers'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
+import { Icon } from '@/components/Icon'
 import { Button } from '@/components/Button'
 import { Menu } from '@/components/Menu'
 import { Select, Segmented } from '@/components/Fields'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { PageHeader } from '@/components/PageHeader'
-import { SearchInput } from '@/components/SearchInput'
 import { Skeleton, SkeletonCards } from '@/components/Skeleton'
 import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
 import { navigate } from '@/lib/router'
@@ -23,6 +23,9 @@ import { TemplatePreview } from './TemplatePreview'
 import { byCategory, defaultTab, groupTemplates, type TemplateTab } from './templateGroups'
 import { useTemplateActions } from './useTemplateActions'
 import './templates.css'
+import { CardFooter, CardHeader, CardStats, SearchField } from '@nevespvasco/dark-ui-kit'
+import { Card } from '@/components/Card'
+import { Kbd } from '@/components/Kbd'
 
 function TemplateCard({ template, projectId, onChanged }: { template: FactoryTemplate; projectId: string; onChanged(): void }) {
   const projects = useCatalog((s) => s.projects.data)
@@ -31,37 +34,48 @@ function TemplateCard({ template, projectId, onChanged }: { template: FactoryTem
   const [editing, setEditing] = useState(false)
   const { busy, use, restore, remove } = useTemplateActions(template, projectId, onChanged)
   return (
-    <li className="card template-card">
-      <div className="template-card__head">
-        <h3 className="template-card__title">
-          {/* The whole card opens the preview: this button's ::after covers it, the menu and Use button sit above. */}
+    <Card as="li" className="template-card">
+      <CardHeader
+        icon={<Icon name="grid" size={18} />}
+        title={
+          // The whole card opens the preview: this button's ::after covers it, the menu and Use button sit above.
           <button type="button" className="template-card__open" onClick={() => setPreviewing(true)} aria-label={`Preview template ${template.name}`}>{template.name}</button>
-        </h3>
-        <Menu
-          iconOnly
-          size="sm"
-          align="end"
-          label={`Actions for template ${template.name}`}
-          items={[
-            { id: 'edit', label: 'Edit template…', icon: 'edit', onSelect: () => navigate({ page: 'templates', id: template.id }) },
-            ...(template.custom ? [{ id: 'details', label: 'Rename or recategorise…', icon: 'edit' as const, onSelect: () => setEditing(true) }] : []),
-            ...(template.replaces ? [{ id: 'restore', label: 'Restore original…', icon: 'refresh' as const, danger: true, separated: true, onSelect: () => void restore() }] : []),
-            ...(template.custom && !template.replaces ? [{ id: 'delete', label: 'Delete…', icon: 'trash' as const, danger: true, separated: true, onSelect: () => void remove() }] : [])
-          ]}
-        />
-      </div>
-      <p className="template-card__description">{template.description || <span className="faint">No description</span>}</p>
-      <div className="template-card__footer">
-        <span className="template-card__meta faint">
-          <Badge>{CATEGORY_LABEL[template.category]}</Badge>
-          {template.replaces ? <Badge tone="info" title="Your edited version of a built-in template">Edited</Badge> : null}
-          <span>{pluralize(countAllSteps(template.steps), 'step')}</span>
-        </span>
-        <span className="spacer" />
-        <Button size="sm" variant="primary" loading={busy} disabled={!projectId} data-nav-item onClick={() => void use()} aria-label={`Use template ${template.name}`}>
-          Use template
-        </Button>
-      </div>
+        }
+        description={template.description || <span className="faint">No description</span>}
+        action={
+          <span className="template-card__menu">
+            <Menu
+              iconOnly
+              size="sm"
+              align="end"
+              label={`Actions for template ${template.name}`}
+              items={[
+                { id: 'edit', label: 'Edit template…', icon: 'edit', onSelect: () => navigate({ page: 'templates', id: template.id }) },
+                ...(template.custom ? [{ id: 'details', label: 'Rename or recategorise…', icon: 'edit' as const, onSelect: () => setEditing(true) }] : []),
+                ...(template.replaces ? [{ id: 'restore', label: 'Restore original…', icon: 'refresh' as const, danger: true, separated: true, onSelect: () => void restore() }] : []),
+                ...(template.custom && !template.replaces ? [{ id: 'delete', label: 'Delete…', icon: 'trash' as const, danger: true, separated: true, onSelect: () => void remove() }] : [])
+              ]}
+            />
+          </span>
+        }
+      />
+      <CardStats
+        items={[
+          { label: 'Category', value: <span className="template-card__category"><Badge>{CATEGORY_LABEL[template.category]}</Badge>{template.replaces ? <Badge tone="info" title="Your edited version of a built-in template">Edited</Badge> : null}</span> },
+          { label: 'Steps', value: pluralize(countAllSteps(template.steps), 'step') }
+        ]}
+      />
+      <CardFooter
+        action={
+          <span className="template-card__use">
+            <Button size="sm" variant="primary" loading={busy} disabled={!projectId} data-nav-item onClick={() => void use()} aria-label={`Use template ${template.name}`}>
+              Use template
+            </Button>
+          </span>
+        }
+      >
+        {template.custom ? 'Yours' : 'Built-in'}
+      </CardFooter>
       <TemplatePreview template={template} projectId={projectId} linkedProjects={linked} open={previewing} onClose={() => setPreviewing(false)} onRename={() => setEditing(true)} onChanged={onChanged} />
       {template.custom ? (
         <TemplateDetailsDialog
@@ -77,7 +91,7 @@ function TemplateCard({ template, projectId, onChanged }: { template: FactoryTem
           onClose={() => setEditing(false)}
         />
       ) : null}
-    </li>
+    </Card>
   )
 }
 
@@ -207,7 +221,7 @@ export function TemplatesPage() {
         ) : (
           <>
             <div className="toolbar">
-              <SearchInput aria-label="Search templates" placeholder="Search templates" value={query} onChange={setQuery} hotkey data-search-input />
+              <SearchField aria-label="Search templates" placeholder="Search templates" value={query} onValueChange={setQuery} hint={<Kbd shortcut="/" />} data-search-input />
               <span className="muted" aria-live="polite">{filtering ? `${shown.length} of ${pluralize(total, 'template')}` : pluralize(total, 'template')}</span>
             </div>
             <Tabs<TemplateTab> label="Template groups" tabs={tabs} value={tab} onChange={setPicked} idPrefix="tpl" />

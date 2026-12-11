@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { listedProviders } from '@shared/domain-helpers'
 import { parseOptionalPositive } from '@/lib/budget'
-import { Field } from '@/components/Fields'
+import { Field, TextInput } from '@/components/Fields'
 import { ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
 import { SectionHeading } from '@/components/SectionHeading'
@@ -13,6 +13,8 @@ import { api } from '@/api'
 import { useRuns } from '@/state/runs'
 import { useCatalog } from '@/state/catalog'
 import { saveSettings } from '@/state/theme'
+import { Card } from '@/components/Card'
+import { Callout } from '@nevespvasco/dark-ui-kit'
 
 /** Optional positive limit; empty means none. Saved on blur / Enter when valid, so typing "10" never saves "1" first. */
 function DailyLimitInput({ id, value, label, integer, prefix, onSave }: { id: string; value: number | undefined; label: string; integer?: boolean; prefix?: string; onSave(value: number | undefined): void }) {
@@ -29,9 +31,9 @@ function DailyLimitInput({ id, value, label, integer, prefix, onSave }: { id: st
     <div className="limit">
       <div className="limit__control">
         {prefix ? <span className="limit__prefix" aria-hidden="true">{prefix}</span> : null}
-        <input
+        <TextInput
           id={id}
-          className={`input input--number${prefix ? ' limit__input--prefixed' : ''}`}
+          className={`input--number${prefix ? ' limit__input--prefixed' : ''}`}
           inputMode={integer ? 'numeric' : 'decimal'}
           placeholder="No limit"
           value={text}
@@ -96,7 +98,7 @@ export function ProvidersOverview() {
   if (!settings) return null
 
   return (
-    <section className="card overview" aria-labelledby="overview-heading">
+    <Card as="section" className="overview" aria-labelledby="overview-heading">
       <SectionHeading as="h2" id="overview-heading" className="design__heading" topic="daily limits" tip="Counted from local midnight, all providers together. Limits for one provider are set on that provider. A run is refused when a limit it would use is already reached, and the Task tab warns when one more run of a factory is likely to pass one, judging by that factory's recent runs. Cost needs provider pricing; tokens are always counted.">Usage and daily limits</SectionHeading>
       <div className="overview__grid">
         <TodaySpend />
@@ -114,15 +116,12 @@ export function ProvidersOverview() {
         </div>
       </div>
       {settings.dailyBudgetUsd !== undefined && unpriced.length > 0 ? (
-        <div className="callout callout--warning" role="note">
-          <Icon name="alert" size={16} />
-          <div className="callout__body">
-            <div className="callout__title">The dollar limit does not count everything yet</div>
-            {unpriced.map((p) => p.name).join(', ')} {unpriced.length === 1 ? 'has' : 'have'} no prices, so {unpriced.length === 1 ? 'its' : 'their'} runs are not counted against the budget.
+        <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="The dollar limit does not count everything yet">
+{unpriced.map((p) => p.name).join(', ')} {unpriced.length === 1 ? 'has' : 'have'} no prices, so {unpriced.length === 1 ? 'its' : 'their'} runs are not counted against the budget.
             Add prices on the provider (its Cost &amp; limits tab), or use a daily token limit instead, which always counts.
-          </div>
-        </div>
+          
+</Callout>
       ) : null}
-    </section>
+    </Card>
   )
 }

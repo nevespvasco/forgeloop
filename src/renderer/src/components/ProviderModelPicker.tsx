@@ -5,8 +5,8 @@ import { providerAvailability } from '@shared/provider-usage'
 import type { ProviderView } from '@shared/domain'
 import { useModelOptions } from '@/lib/useModelOptions'
 import { useCatalog } from '@/state/catalog'
-import { Combobox } from './Combobox'
 import { Select } from './Fields'
+import { SuggestInput } from '@nevespvasco/dark-ui-kit'
 
 export interface ProviderChoice {
   providerId?: string
@@ -81,13 +81,13 @@ export function ProviderModelPicker({ value, onChange, inheritLabel, fallbackPro
       {hideModel ? null : (
       <div className="field">
         <label className={labelClass} htmlFor={modelId}>{label('Model')}</label>
-        <Combobox
+        <SuggestInput mono
           id={modelId}
           value={value.model ?? ''}
           options={models.options}
           loading={models.loading}
           placeholder={modelPlaceholder}
-          onChange={(model) => onChange({ ...value, model: model || undefined })}
+          onValueChange={(model) => onChange({ ...value, model: model || undefined })}
         />
         {models.loading ? <p className="field__hint" role="status">Detecting models…</p> : null}
       </div>

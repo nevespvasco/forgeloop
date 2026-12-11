@@ -7,7 +7,7 @@ import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { ErrorState } from '@/components/EmptyState'
-import { Segmented, Select } from '@/components/Fields'
+import { Segmented, Select, TextArea } from '@/components/Fields'
 import { LogoLoader } from '@/components/LogoLoader'
 import { Modal } from '@/components/Modal'
 import { ProviderModelPicker, type ProviderChoice } from '@/components/ProviderModelPicker'
@@ -17,6 +17,7 @@ import { pluralize } from '@/lib/format'
 import { tierOptionLabel } from '@/lib/modelStrategy'
 import { KIND_META } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
+import { Checkbox } from '@/components/Checkbox'
 
 interface Props {
   open: boolean
@@ -220,7 +221,7 @@ export function EditStepsDialog({ open, factory, target, onClose, onApply, onRed
               {proposal.map((s) => (
                 <li key={s.id} className="skill-row">
                   <label className="skill-row__main">
-                    <input type="checkbox" checked={picked.has(s.id)} onChange={() => setPicked((now) => { const next = new Set(now); if (next.has(s.id)) next.delete(s.id); else next.add(s.id); return next })} />
+                    <Checkbox checked={picked.has(s.id)} onChange={() => setPicked((now) => { const next = new Set(now); if (next.has(s.id)) next.delete(s.id); else next.add(s.id); return next })} />
                     <span className="skill-row__text">
                       <span className="skill-row__name">{s.title}</span>
                       <span className="skill-row__desc">
@@ -261,10 +262,10 @@ export function EditStepsDialog({ open, factory, target, onClose, onApply, onRed
           </div>
           <div className="field">
             <label className="field__label" htmlFor="edit-wish">{mode === 'change' ? 'What should change?' : 'What’s missing?'}</label>
-            <textarea
+            <TextArea
               id="edit-wish"
               ref={wishRef}
-              className="input"
+              
               rows={4}
               value={wish}
               placeholder={mode === 'change' ? 'e.g. Also check for accessibility problems, and keep the output short' : 'e.g. A security review of the changed files before the tests'}
@@ -279,7 +280,7 @@ export function EditStepsDialog({ open, factory, target, onClose, onApply, onRed
           </div>
           {hasTask ? (
             <label className="check">
-              <input type="checkbox" checked={useTask} onChange={(e) => setUseTask(e.target.checked)} /> Use the factory’s task as background (it is not shown here)
+              <Checkbox checked={useTask} onChange={(on) => setUseTask(on)} /> Use the factory’s task as background (it is not shown here)
             </label>
           ) : null}
           {tooBig ? <p className="field__error" role="alert">This flow is too large to send for an edit (over 60 steps or a very long prompt).</p> : null}

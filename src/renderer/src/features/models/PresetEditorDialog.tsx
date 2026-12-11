@@ -3,7 +3,7 @@ import { BUILT_IN_PRESETS, MAX_PRESET_NAME_CHARS, MAX_SAVED_PRESETS, MODEL_STEP_
 import type { SavedPreset, TierModels } from '@shared/domain'
 import { PRESET_LABELS, PRESET_TIERS, type KindTiers } from '@shared/model-presets'
 import { Button } from '@/components/Button'
-import { Field, Select } from '@/components/Fields'
+import { Field, Select, TextInput } from '@/components/Fields'
 import { Modal } from '@/components/Modal'
 import { useLevels } from '@/lib/useLevels'
 import { unavailableTierRows } from '@shared/provider-usage'
@@ -115,9 +115,9 @@ export function PresetEditorDialog({ open, mode, builtIn, initial, taken, count,
           <>
             <Field label="Name" error={touched || full ? problem : undefined}>
               {(id) => (
-                <input
+                <TextInput
                   id={id}
-                  className="input"
+                  
                   value={name}
                   maxLength={MAX_PRESET_NAME_CHARS + 20}
                   placeholder="e.g. Careful reviews"

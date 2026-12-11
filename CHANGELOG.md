@@ -5,6 +5,40 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- **Notice boxes, open/close regions, search boxes, the run's stage strip and step timeline, diffs, limit bars, help "i"s, the
+  copy button, suggestion fields and key fields are new items in the component kit** ([ADR-0090](docs/adr/0090-new-kit-items-and-compact-density.md)),
+  and the hand-drawn versions are gone. The whole app is one density step tighter: smaller text, 28 px controls and less
+  padding, so a run shows more at once. A step in a run's timeline now builds its output when you first open it.
+- **The interface is built on a shared component kit** ([ADR-0086](docs/adr/0086-renderer-ui-kit.md)). Buttons, icon
+  buttons, badges, key caps, spinners, switches, segmented controls, tabs, tooltips and menus are the kit's, in
+  Forgeloop's own colours. Corners, control heights and shadows follow the kit, and icons are drawn by one icon set.
+  Menus open where they fit, move with the arrow keys and jump to a letter you type; tooltips open together as you move
+  along a toolbar.
+- Interface scale now also scales the kit's components.
+- **Usage, the run's tool calls, plan and timeline, the audit trail, Memory and the sidebar navigation use the kit's own
+  charts and lists** ([ADR-0089](docs/adr/0089-kit-charts-and-agent-items.md)). Usage has stat cards, a line per factory per
+  day and daily-limit meters; a run's timeline shows its steps nested; the drafted factory on Home is a plan you can rename and
+  reorder before creating it. The Work board is an agent inbox by run state, the history list is a data table you tick runs
+  in, and the setup checklist is a guide with sections. The approval before a step runs is the kit's approval card, Needs you is its decision list, a request to run a command is its permission prompt, the model's questions are its decision card, and the schedule's time is
+  its time picker. Stopping a run or denying a request no longer takes a reason. Memory no longer edits a note's title, pins it or pauses it.
+- **The factory, work and list pages are rebuilt from the kit's pieces** ([ADR-0088](docs/adr/0088-pages-composed-from-kit-primitives.md)).
+  The factory page has a breadcrumb, cards with headers for the task, model, skills and schedule, a flow whose steps are
+  real buttons over one drawing, and step cards on the kit's card. The work board and its needs-you rows, and the lists of
+  factories, projects and templates, are kit cards with a header, figures and a footer.
+
+### Added
+- **A home page that drafts a factory from a conversation** ([ADR-0087](docs/adr/0087-home-a-conversation-that-drafts-a-factory.md)).
+  Describe the work, reply to change the draft, and create the factory when it looks right. Nothing is saved until you
+  create it. It replaces the one-shot composer (ADR-0082); what needs you, recent runs and recent factories stay below
+  it, and *Draft a factory* on a follow-up still fills it in.
+- Finished code in TypeScript, JavaScript, JSON and shell blocks is highlighted.
+- A right-click menu also opens from the keyboard (Shift+F10).
+
+### Removed
+- **The light theme.** Forgeloop is dark only: the Light and Follow system choices and the *Toggle Theme* command are
+  gone, and a saved choice is read as dark.
+
 ## [0.14.0] - 2026-12-10
 
 ### Changed

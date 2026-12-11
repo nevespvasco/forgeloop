@@ -1,15 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { toast, useToasts, visibleToasts } from '../src/renderer/src/state/toasts'
+import { toast, useToasts } from '../src/renderer/src/state/toasts'
 
 describe('toasts', () => {
   beforeEach(() => useToasts.setState({ toasts: [] }))
-
-  it('shows the newest three and counts the rest, unless the stack is open', () => {
-    const list = [1, 2, 3, 4, 5]
-    expect(visibleToasts(list, false)).toEqual({ shown: [3, 4, 5], hidden: 2 })
-    expect(visibleToasts(list, true)).toEqual({ shown: list, hidden: 0 })
-    expect(visibleToasts([1, 2], false)).toEqual({ shown: [1, 2], hidden: 0 })
-  })
 
   it('keeps errors and loading until dismissed, and times the rest', () => {
     toast.error('Broke')

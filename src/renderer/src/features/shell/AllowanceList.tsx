@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { Segmented } from '@/components/Fields'
 import { Modal } from '@/components/Modal'
-import { SearchInput } from '@/components/SearchInput'
 import { filterDockRows, sliceWindow, type DockFilter, type DockRow } from '@/lib/allowance'
 import { navigate } from '@/lib/router'
 import { MeterBar } from './AllowanceMeterBar'
+import { SearchField } from '@nevespvasco/dark-ui-kit'
 
 /** Every row is this tall, which is what lets the list draw only the rows in view. */
 const ROW_HEIGHT = 52
@@ -87,7 +87,7 @@ export function AllowanceList({ open, onClose, rows }: { open: boolean; onClose(
     <Modal open={open} onClose={onClose} title="Provider allowance" description={`${rows.length.toLocaleString()} providers, the closest to their limit first.`} size="lg">
       <div className="allowance-list">
         <div className="allowance-list__toolbar">
-          <SearchInput value={query} onChange={setQuery} placeholder="Search providers" aria-label="Search providers" data-autofocus />
+          <SearchField value={query} onValueChange={setQuery} placeholder="Search providers" aria-label="Search providers" data-autofocus />
           <Segmented size="sm" label="Show" value={filter} options={FILTERS} onChange={(next) => setFilter(next)} />
         </div>
         <p className="allowance-list__count faint" aria-live="polite">

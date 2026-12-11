@@ -1,3 +1,4 @@
+import { CardHeader } from '@nevespvasco/dark-ui-kit'
 import type { FactoryDefaults, WorkspaceConfig } from '@shared/domain'
 import { BUILT_IN_PRESETS } from '@shared/domain-helpers'
 import { PRESET_LABELS } from '@shared/model-presets'
@@ -19,6 +20,7 @@ import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
+import { Card } from '@/components/Card'
 
 /**
  * What a new factory starts with. The same choices can be remembered from a factory's own tabs ("Use as default for new
@@ -59,17 +61,17 @@ export function NewFactoriesSection() {
 
   return (
     <div className="settings-general stack">
-      <section className="card" aria-labelledby="newf-intro">
-        <h2 id="newf-intro" className="design__heading">New factories</h2>
+      <Card as="section"  aria-label="New factories">
+        <CardHeader title="New factories" />
         <p className="muted">
           What a new factory starts with, so you stop setting the same things every time. A template keeps what it brings (its steps and context);
           these fill in what it leaves open. You can also remember a choice from a factory's own tabs with “Use as default for new factories”.
         </p>
         <p className="muted">Trusting commands, command access and automatic fixes always start off: choose those on each factory.</p>
-      </section>
+      </Card>
 
-      <section className="card" aria-labelledby="newf-model">
-        <h2 id="newf-model" className="design__heading">Provider and model</h2>
+      <Card as="section"  aria-label="Provider and model">
+        <CardHeader title="Provider and model" />
         <ProviderModelPicker
           inheritLabel="App default"
           // A model is named here only for “One model for every step”; a preset takes it from its own levels (Settings → Models).
@@ -105,19 +107,19 @@ export function NewFactoriesSection() {
             </Select>
           )}
         </Field>
-      </section>
+      </Card>
 
-      <section className="card" aria-labelledby="newf-workspace">
-        <h2 id="newf-workspace" className="design__heading">Where a run works</h2>
+      <Card as="section"  aria-label="Where a run works">
+        <CardHeader title="Where a run works" />
         <WorkspaceFields
           value={workspace}
           onChange={(next) => remember('workspace', { workspace: next })}
           factoryName="Your factory"
         />
-      </section>
+      </Card>
 
-      <section className="card" aria-labelledby="newf-budget">
-        <h2 id="newf-budget" className="design__heading">Budget</h2>
+      <Card as="section"  aria-label="Budget">
+        <CardHeader title="Budget" />
         <div className="form-row">
           <Field label="Max cost per run (USD)" hint="Uses provider pricing. Empty means no limit.">
             {(id) => (
@@ -130,27 +132,27 @@ export function NewFactoriesSection() {
             )}
           </Field>
         </div>
-      </section>
+      </Card>
 
-      <section className="card" aria-labelledby="newf-skills">
-        <h2 id="newf-skills" className="design__heading">Skills</h2>
+      <Card as="section"  aria-label="Skills">
+        <CardHeader title="Skills" />
         <SkillPicker
           label="Default skills for model steps"
           value={defaults.skills ?? []}
           allowUserSkills={settings.userSkillsEnabled}
           onChange={(skills) => remember('skills', { skills })}
         />
-      </section>
+      </Card>
 
-      <section className="card" aria-labelledby="newf-files">
-        <h2 id="newf-files" className="design__heading">Files the model sees</h2>
+      <Card as="section"  aria-label="Files the model sees">
+        <CardHeader title="Files the model sees" />
         <PatternList multi label="Exclude" patterns={context.exclude} placeholder="**/*.test.ts, dist" onChange={(exclude) => remember('files', { context: { ...context, exclude } })} />
         <StandardExcludes exclude={context.exclude} onChange={(exclude) => remember('files', { context: { ...context, exclude } })} />
         <Field label="Size limit (bytes)" hint={`Currently ${formatBytes(context.maxBytes)}. Larger limits cost more tokens.`}>
           {(id) => <NumberField id={id} min={1024} max={2_000_000} step={1024} value={context.maxBytes} onCommit={(maxBytes) => remember('files', { context: { ...context, maxBytes } })} />}
         </Field>
         <Switch checked={context.includeTree} onChange={(includeTree) => remember('files', { context: { ...context, includeTree } })} label="Include directory tree" description="Adds a folder overview before the file contents." />
-      </section>
+      </Card>
 
       <div className="row">
         <Button variant="danger" disabled={!hasAnyDefault(defaults)} onClick={() => void reset()}>Reset to the built-in starting point</Button>

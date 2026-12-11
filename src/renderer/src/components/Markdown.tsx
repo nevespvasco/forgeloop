@@ -1,4 +1,6 @@
 import { memo, useMemo, useRef, type ReactNode } from 'react'
+import { CodeBlock } from '@nevespvasco/dark-ui-kit'
+import { highlightLanguage } from '@/lib/codeLanguage'
 import { createIncrementalParser, type Block, type Inline } from '@/lib/markdown'
 import { CopyButton } from './CopyButton'
 
@@ -28,7 +30,14 @@ function renderBlock(block: Block, key: number, streaming = false): ReactNode {
     }
     case 'paragraph':
       return <p key={key} className="md-p">{renderInlines(block.inlines)}</p>
-    case 'code':
+    case 'code': {
+      // Finished code in a language the kit highlights gets the kit's block; anything still being written, or
+      // in another language, keeps the plain one (no re-colouring on every chunk, nothing guessed).
+      const language = !streaming && block.closed ? highlightLanguage(block.lang) : undefined
+      if (language) {
+        const title = block.file ? `${block.file} · ${block.lang}` : block.lang
+        return <CodeBlock key={key} code={block.text} language={language} title={title} fluid />
+      }
       return (
         <figure key={key} className="md-code">
           <figcaption className="md-code__header">
@@ -40,6 +49,7 @@ function renderBlock(block: Block, key: number, streaming = false): ReactNode {
           <pre className="md-code__pre" tabIndex={0}><code>{block.text}{block.closed || !streaming ? '' : '▍'}</code></pre>
         </figure>
       )
+    }
     case 'list': {
       const Tag = block.ordered ? 'ol' : 'ul'
       return (

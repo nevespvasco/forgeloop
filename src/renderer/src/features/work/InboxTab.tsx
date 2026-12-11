@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { SearchInput } from '@/components/SearchInput'
+import { DataTable, type DataTableColumn, SearchField, Callout } from '@nevespvasco/dark-ui-kit'
 import type { WorkItem, WorkItemRef, WorkSource } from '@shared/domain'
 import { parseWorkItemUrl, workItemKey } from '@shared/work'
 import { api } from '@/api'
@@ -10,7 +10,7 @@ import { Segmented } from '@/components/Fields'
 import { Icon, type IconName } from '@/components/Icon'
 import { Kbd } from '@/components/Kbd'
 import { SkeletonBlock } from '@/components/Skeleton'
-import { useSplitter } from '@/components/Splitter'
+import { listWidth, useSplitter } from '@/components/Splitter'
 import { formatRelative } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
@@ -32,28 +32,37 @@ function stateTone(item: WorkItem): 'success' | 'info' | 'neutral' | 'accent' {
   return 'info'
 }
 
-function ItemRow({ item, selected, onSelect }: { item: WorkItem; selected: boolean; onSelect(): void }) {
-  return (
-    <li>
-      <button type="button" className={`work-item${selected ? ' is-selected' : ''}`} data-nav-item aria-current={selected ? 'true' : undefined} onClick={onSelect}>
-        <span className="work-item__icon"><Icon name={itemIcon(item.ref)} size={16} /></span>
-        <span className="work-item__main">
-          <span className="work-item__title truncate">{item.title}</span>
-          <span className="work-item__meta">
-            <span className="work-item__where truncate">{item.container ? `${item.container} · ` : ''}{item.ref.source === 'github' ? `#${item.ref.number}` : item.ref.source === 'linear' ? item.ref.id : 'Notion'}</span>
-            <Badge tone={stateTone(item)}>{item.draft ? 'draft' : item.state}</Badge>
-            {item.labels.slice(0, 2).map((label) => <Badge key={label}>{label}</Badge>)}
-            <span className="faint work-item__when">{formatRelative(item.updatedAt)}</span>
-          </span>
-        </span>
-      </button>
-    </li>
-  )
+/** One reason's items as the kit's table: the title opens the item (the selected one is marked), the rest is read off the row. */
+function ItemTable({ items, selectedKey, onSelect }: { items: readonly WorkItem[]; selectedKey: string | undefined; onSelect(ref: WorkItemRef): void }) {
+  // One line per item: the title leads and shrinks, the state, labels, where it is from and when sit on its right.
+  const columns: DataTableColumn<WorkItem>[] = [
+    {
+      id: 'title',
+      header: 'Item',
+      cell: (item) => {
+        const selected = workItemKey(item.ref) === selectedKey
+        return (
+          <button type="button" className={`work-item${selected ? ' is-selected' : ''}`} data-nav-item aria-current={selected ? 'true' : undefined} onClick={() => onSelect(item.ref)}>
+            <Icon name={itemIcon(item.ref)} size={16} />
+            <span className="work-item__main">
+              <span className="work-item__title truncate" title={item.title}>{item.title}</span>
+              <span className="work-item__meta">
+                <Badge tone={stateTone(item)}>{item.draft ? 'draft' : item.state}</Badge>
+                {item.labels.map((label) => <Badge key={label}>{label}</Badge>)}
+              </span>
+              <span className="faint work-item__where truncate">{item.container ? `${item.container} · ` : ''}{item.ref.source === 'github' ? `#${item.ref.number}` : item.ref.source === 'linear' ? item.ref.id : 'Notion'} · {formatRelative(item.updatedAt)}</span>
+            </span>
+          </button>
+        )
+      }
+    }
+  ]
+  return <DataTable<WorkItem> className="work__table" columns={columns} rows={[...items]} getRowId={(item) => workItemKey(item.ref)} />
 }
 
 /** Everything you could start a factory from: assigned issues, review requests, your pull requests, the Notion board. */
 export function InboxTab() {
-  const split = useSplitter('inbox', { initial: 440, min: 352, max: 760 })
+  const split = useSplitter('inbox', { initial: listWidth(440), min: 352, max: 900 })
   const statuses = useIntegrations((s) => s.statuses)
   const statusState = useIntegrations((s) => s.state)
   const statusError = useIntegrations((s) => s.error)
@@ -124,14 +133,14 @@ export function InboxTab() {
           <ErrorState compact title="Could not refresh your integrations" message={statusError ?? 'Unknown error'} onRetry={() => void loadStatuses()} />
         ) : null}
         <div className="toolbar">
-          <SearchInput
+          <SearchField
             aria-label="Filter work items, or paste a GitHub, Linear or Notion link to open it"
             aria-invalid={looksLikeLink && !linkRef ? true : undefined}
             aria-describedby={looksLikeLink ? 'work-link-hint' : undefined}
             placeholder="Filter, or paste a link"
             value={text}
-            onChange={setText}
-            hotkey
+            onValueChange={setText}
+            hint={<Kbd shortcut="/" />}
             data-search-input
             onKeyDown={(e) => {
               if (e.key === 'Enter' && linkRef) {
@@ -165,17 +174,14 @@ export function InboxTab() {
         ) : null}
 
         {listing.data?.errors.map((e) => (
-          <div key={e.source} className="callout callout--error" role="alert">
-            <Icon name="errorCircle" size={16} />
-            <div className="callout__body">
-              <div className="callout__title">Could not load {INTEGRATION_LABEL[e.source]}</div>
-              {e.message}
+          <Callout tone="danger" key={e.source} role="alert" className="work__callout" icon={<Icon name="errorCircle" size={16} />} title={<>Could not load {INTEGRATION_LABEL[e.source]}</>}>
+{e.message}
               <div className="work__callout-actions">
                 <button type="button" className="link-button" onClick={listing.reload}>Try again</button>
                 <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Open integrations</button>
               </div>
-            </div>
-          </div>
+            
+</Callout>
         ))}
 
         <div className={`work__scroll${listing.loading && listing.data ? ' is-refreshing' : ''}`}>
@@ -198,11 +204,7 @@ export function InboxTab() {
                 <h2 id={`work-group-${group.reason}`} className="work__group-title">
                   {group.label} <span className="work__count">{group.items.length}</span>
                 </h2>
-                <ul className="work__items">
-                  {group.items.map((item) => (
-                    <ItemRow key={workItemKey(item.ref)} item={item} selected={workItemKey(item.ref) === selectedKey} onSelect={() => setSelected(item.ref)} />
-                  ))}
-                </ul>
+                <ItemTable items={group.items} selectedKey={selectedKey} onSelect={setSelected} />
               </section>
             ))
           )}

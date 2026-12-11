@@ -11,6 +11,7 @@ import { applyPresetToFactory, presetUse } from '@/lib/modelStrategy'
 import { useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
 import './models.css'
+import { Checkbox } from '@/components/Checkbox'
 
 interface Props {
   /** The preset to hand out; the dialog is closed while this is unset. */
@@ -105,7 +106,7 @@ export function AssignPresetDialog({ preset, saved, onClose }: Props) {
               const use = uses.get(f.id)
               return (
                 <label className="preset-assign__item" title={use === 'uses' ? 'Already uses this preset' : undefined}>
-                  <input type="checkbox" checked={use === 'uses' || chosen.has(f.id)} disabled={use === 'uses' || busy} onChange={() => toggle(f.id)} />
+                  <Checkbox checked={use === 'uses' || chosen.has(f.id)} disabled={use === 'uses' || busy} onChange={() => toggle(f.id)} />
                   <span className="truncate">{f.name}</span>
                   <span className="faint truncate">{projectName.get(f.projectId ?? '') ?? ''}</span>
                   <span className="spacer" />

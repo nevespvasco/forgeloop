@@ -4,12 +4,13 @@ import { api } from '@/api'
 import { IconButton } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
-import { SearchInput } from '@/components/SearchInput'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { formatBytes, pluralize } from '@/lib/format'
 import { useAsync, useDebounced } from '@/lib/hooks'
 import { highlightParts, isGlobQuery, stopIgnoring } from '@/lib/projectFiles'
 import { FileTree } from './FileTree'
+import { Checkbox } from '@/components/Checkbox'
+import { SearchField } from '@nevespvasco/dark-ui-kit'
 
 interface Props {
   projectPath: string
@@ -31,7 +32,7 @@ export function ProjectFiles({ projectPath, context, revision, onRefresh, onTogg
   return (
     <div className="project-files">
       <div className="project-files__toolbar">
-        <SearchInput className="project-files__search" aria-label="Search project files" placeholder="Search by name, path or glob (*.ts)" value={query} onChange={setQuery} spellCheck={false} />
+        <SearchField wrapperClassName="project-files__search" aria-label="Search project files" placeholder="Search by name, path or glob (*.ts)" value={query} onValueChange={setQuery} spellCheck={false} />
         <IconButton icon="refresh" label="Refresh project files" size="sm" onClick={onRefresh} />
       </div>
       {text ? (
@@ -39,7 +40,7 @@ export function ProjectFiles({ projectPath, context, revision, onRefresh, onTogg
       ) : (
         <>
           <label className="project-files__ignored">
-            <input type="checkbox" checked={showIgnored} onChange={(e) => setShowIgnored(e.target.checked)} /> Show ignored files and folders
+            <Checkbox checked={showIgnored} onChange={(on) => setShowIgnored(on)} /> Show ignored files and folders
           </label>
           <div className="context__tree">
             <FileTree

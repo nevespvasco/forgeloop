@@ -93,12 +93,6 @@ export const useToasts = hotStore<ToastState>(import.meta.hot, 'toasts', (set, g
   dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }))
 }))
 
-/** The newest `max` toasts, unless the stack is open (hovered or focused), in which case all of them; plus how many are folded away. */
-export function visibleToasts<T>(toasts: readonly T[], open: boolean, max = 3): { shown: T[]; hidden: number } {
-  if (open || toasts.length <= max) return { shown: [...toasts], hidden: 0 }
-  return { shown: toasts.slice(-max), hidden: toasts.length - max }
-}
-
 const push = (toast: NewToast): number => useToasts.getState().push(toast)
 
 export const toast = {

@@ -1,3 +1,4 @@
+import { CardHeader, DataTable } from '@nevespvasco/dark-ui-kit'
 import { useEffect, useRef, useState } from 'react'
 import { isProviderAdded } from '@shared/domain-helpers'
 import type { ModelLevel, ProviderTierModels, SavedPreset, TierModels } from '@shared/domain'
@@ -24,6 +25,7 @@ import { useCatalog } from '@/state/catalog'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
 import { SectionHeading } from '@/components/SectionHeading'
+import { Card } from '@/components/Card'
 
 /** Edited locally and saved once typing settles, so a slow save can never overwrite what is being typed. */
 function useDraftSetting<T>(saved: T | undefined, save: (value: T | undefined) => void): [T | undefined, (next: T | undefined) => void] {
@@ -141,7 +143,7 @@ export function ModelsSection() {
       {providers.state === 'error' && providers.data.length === 0 ? (
         <p className="field__error" role="alert">Could not load providers: {providers.error ?? 'unknown error'}.</p>
       ) : null}
-      <section className="card" aria-labelledby="levels-heading">
+      <Card as="section"  aria-labelledby="levels-heading">
         <div className="row">
           <SectionHeading
             as="h2"
@@ -155,25 +157,28 @@ export function ModelsSection() {
           <span className="spacer" />
           <Button size="sm" icon="plus" disabled={levels.length >= MAX_MODEL_LEVELS} onClick={() => setEditingLevel({})}>New level…</Button>
         </div>
-        <ul className="kind-models__rows" aria-labelledby="levels-heading">
-          {levels.map((level) => (
-            <li key={level.id} className="kind-models__row">
-              <div className="kind-models__kind">
-                <span className="kind-models__name">{level.label}</span>
-                <span className="faint kind-models__tier">{isBuiltInTier(level.id) ? 'Built in' : 'Yours'}</span>
-              </div>
-              <div className="row">
-                <span className="muted">{level.description ?? 'No description'}</span>
-                <span className="spacer" />
-                <Button size="sm" aria-label={`Edit level ${level.label}`} onClick={() => setEditingLevel({ level })}>Edit…</Button>
-                {isLocalLevel(level.id) ? (
-                  <Button size="sm" variant="danger" icon="trash" aria-label={`Delete level ${level.label}`} onClick={() => void removeLevel(level)}>Delete</Button>
-                ) : null}
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
+        <DataTable<ModelLevel>
+          className="levels-table"
+          columns={[
+            { id: 'level', header: 'Level', width: '30%', cell: (level) => <span className="kind-models__name">{level.label}</span>, sortValue: (level) => level.label },
+            { id: 'source', header: 'Kind', width: '9rem', cell: (level) => <span className="faint">{isBuiltInTier(level.id) ? 'Built in' : 'Yours'}</span> },
+            { id: 'description', header: 'Description', cell: (level) => <span className="muted" title={level.description ?? undefined}>{level.description ?? 'No description'}</span> },
+            {
+              id: 'actions',
+              header: <span className="sr-only">Actions</span>,
+              width: '13rem',
+              cell: (level) => (
+                <span className="row">
+                  <Button size="sm" aria-label={`Edit level ${level.label}`} onClick={() => setEditingLevel({ level })}>Edit…</Button>
+                  {isLocalLevel(level.id) ? <Button size="sm" variant="danger" icon="trash" aria-label={`Delete level ${level.label}`} onClick={() => void removeLevel(level)}>Delete</Button> : null}
+                </span>
+              )
+            }
+          ]}
+          rows={levels}
+          getRowId={(level) => level.id}
+        />
+      </Card>
       <LevelEditorDialog
         open={!!editingLevel}
         level={editingLevel?.level}
@@ -181,14 +186,14 @@ export function ModelsSection() {
         onClose={() => setEditingLevel(undefined)}
         onSave={saveLevel}
       />
-      <section className="card" aria-labelledby="saved-presets-heading">
+      <Card as="section"  aria-label="Presets">
         <div className="row">
-          <h2 id="saved-presets-heading" className="design__heading">Presets</h2>
+          <CardHeader title="Presets" />
           <span className="spacer" />
           <Button size="sm" icon="plus" disabled={savedPresets.length >= MAX_SAVED_PRESETS} onClick={() => setEditing({ mode: 'new' })}>New preset…</Button>
         </div>
         <p className="muted">A preset says how demanding each kind of step is and which provider and model each level uses, so one preset can mix every provider you have connected. A factory just picks one, and follows it when you change it here.</p>
-        <ul className="kind-models__rows" aria-labelledby="saved-presets-heading">
+        <ul className="kind-models__rows" aria-label="Presets">
           {BUILT_IN_PRESETS.map((id) => (
             <li key={id} className="kind-models__row">
               <div className="kind-models__kind">
@@ -243,7 +248,7 @@ export function ModelsSection() {
             )
           })}
         </ul>
-      </section>
+      </Card>
       <PresetEditorDialog
         open={!!editing}
         mode={editing?.mode ?? 'new'}
@@ -265,7 +270,7 @@ export function ModelsSection() {
         onSaveModels={(models) => editingBuiltIn && saveBuiltInModels(editingBuiltIn, models)}
       />
       <AssignPresetDialog preset={assigning} saved={settings.savedPresets} onClose={() => setAssigning(undefined)} />
-      <section className="card" aria-labelledby="tier-models-heading">
+      <Card as="section"  aria-labelledby="tier-models-heading">
         <SectionHeading
           as="h2"
           id="tier-models-heading"
@@ -294,7 +299,7 @@ export function ModelsSection() {
             </div>
           ))
         )}
-      </section>
+      </Card>
     </div>
   )
 }
