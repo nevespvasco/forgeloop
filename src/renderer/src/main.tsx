@@ -3,10 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { applyCachedTheme } from './state/theme'
-import './styles/tokens.css'
-import './styles/base.css'
-import './styles/components.css'
-import './styles/layout.css'
+import './styles/index.css'
 
 applyCachedTheme()
 

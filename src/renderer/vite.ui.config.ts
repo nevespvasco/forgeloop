@@ -1,12 +1,13 @@
 import { resolve } from 'node:path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 import { relaxDevCsp } from './vite.dev-csp'
 
 /** Runs the renderer in a normal browser against the in-memory mock API (`npm run dev:ui`). */
 export default defineConfig({
   root: resolve(import.meta.dirname),
-  plugins: [react(), relaxDevCsp()],
+  plugins: [react(), tailwindcss(), relaxDevCsp()],
   define: { __MOCK_API__: 'true' },
   resolve: {
     alias: {

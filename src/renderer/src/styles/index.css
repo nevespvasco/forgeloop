@@ -1,0 +1,25 @@
+/*
+ * Stylesheet entry (ADR-0084). The order is the cascade:
+ *
+ *   1. Cascade layers for the component kit's utilities. Anything outside a layer (tokens, components, layout and
+ *      every feature's CSS) beats every layered rule, so the app's own classes always win on an element that
+ *      carries both.
+ *   2. tokens.css: the app's variables, unlayered, so they also win over Tailwind's same-named theme variables.
+ *   3. base.css: the app's element defaults, in the base layer. Tailwind's own reset is not used: it restyles
+ *      every svg, list and heading in the app. The few rules kit components need are added to kit-bridge.css.
+ *   4. kit-bridge.css: the kit's colour and shape names, pointed at the app's tokens.
+ *   5. One import per kit component in use (`source/<name>.css` lists that component's code and the kit
+ *      components it renders inside, so Tailwind generates only their classes).
+ *   6. The app's own component and layout CSS.
+ */
+@layer theme, base, components, utilities;
+
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+
+@import './tokens.css';
+@import './base.css' layer(base);
+@import './kit-bridge.css';
+
+@import './components.css';
+@import './layout.css';
