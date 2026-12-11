@@ -1,20 +1,5 @@
 .memory-budget {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1_5);
   margin-bottom: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-.memory-budget__warn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1_5);
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--warning);
 }
 .memory-list {
   display: flex;
@@ -27,23 +12,13 @@
 .memory-entry {
   gap: var(--space-1_5);
 }
-.memory-entry__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.memory-entry__title {
-  min-width: 0;
-  font-size: var(--text-md);
-  font-weight: var(--weight-strong);
-}
 .memory-entry__open {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1_5);
   max-width: 100%;
   padding: 0;
-  font-weight: inherit;
+  font: inherit;
   color: var(--text);
   background: none;
   border: 0;
@@ -61,21 +36,6 @@
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
 }
-.memory-entry__meta {
-  font-size: var(--text-xs);
-}
-
-.memory__readers {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1_5);
-  margin-bottom: var(--space-3);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-.memory__readers--none {
-  color: var(--warning);
-}
 
 /* What belongs here and what belongs in the project: two short columns, quiet. */
 .memory-guide {
@@ -83,19 +43,13 @@
   grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
   gap: var(--space-3) var(--space-6);
   margin-bottom: var(--space-4);
-  padding: var(--space-3) var(--space-4);
   font-size: var(--text-sm);
   color: var(--text-muted);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
 }
 .memory-guide__title {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: var(--space-1_5);
-  margin: 0 0 var(--space-1);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-strong);
   color: var(--text);
 }
 .memory-guide__title > svg {
@@ -105,15 +59,14 @@
   color: var(--text-muted);
 }
 .memory-guide ul {
-  margin: 0;
-  padding-left: 1.125rem;
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-5);
 }
 .memory-guide li + li {
   margin-top: var(--space-0_5);
 }
-.memory-guide p {
-  margin: var(--space-2) 0 0;
-  font-size: var(--text-xs);
+.memory-guide .meta-row {
+  margin-top: var(--space-2);
 }
 
 /* One section per reader: global, each factory, notes nobody reads. The left rule says who reads them. */
@@ -142,8 +95,8 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 2rem;
-  height: 2rem;
+  width: var(--control);
+  height: var(--control);
   color: var(--text-muted);
   background: var(--bg-hover);
   border-radius: var(--radius);
@@ -160,16 +113,6 @@
   flex: 1;
   min-width: 0;
 }
-.memory-group__title {
-  margin: 0;
-  font-size: var(--text-md);
-  font-weight: var(--weight-strong);
-}
-.memory-group__reach {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
 .memory-group__size {
   flex: none;
   font-size: var(--text-xs);
@@ -179,20 +122,10 @@
   color: var(--warning);
 }
 
-.memory-entry__hint {
-  margin: 0;
-  font-size: var(--text-xs);
-  color: var(--warning);
-}
-
 .memory-length {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1_5);
-  margin: calc(-1 * var(--space-2)) 0 0;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-.memory-length--long {
-  color: var(--warning);
+  gap: var(--space-1_5) var(--space-3);
+  margin-top: calc(-1 * var(--space-2));
 }

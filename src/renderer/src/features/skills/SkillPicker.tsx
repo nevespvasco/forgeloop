@@ -4,12 +4,19 @@ import { SKILL_SOURCE_LABEL, STEP_KIND_KEYWORDS, suggestSkills } from '@shared/s
 import type { SkillRef, SkillSummary } from '@shared/skills'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
+import { Checkbox } from '@/components/Checkbox'
+import { Disclosure } from '@/components/Disclosure'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { FilterList } from '@/components/FilterList'
 import { Segmented } from '@/components/Fields'
+import { Icon } from '@/components/Icon'
+import { ListRow } from '@/components/ListRow'
+import { MetaRow } from '@/components/MetaRow'
 import { SkeletonBlock } from '@/components/Skeleton'
+import { pluralize } from '@/lib/format'
 import { navigate } from '@/lib/router'
 import { SkillReviewDialog } from './SkillReviewDialog'
+import { TrustBadge } from './TrustBadge'
 import { useSkillListing } from './useSkillListing'
 import './skills.css'
 
@@ -49,19 +56,21 @@ export function SkillPicker({ value, onChange, inheritFrom, kind, projectPath, a
 
   const row = (skill: SkillSummary) => (
     <div className="skill-row">
-      <label className="skill-row__main">
-        <input type="checkbox" checked={chosen.includes(skill.name)} onChange={(e) => toggle(skill.name, e.target.checked)} />
-        <span className="skill-row__text">
-          <span className="skill-row__name">{skill.name}</span>
-          <span className="skill-row__desc">{skill.description || 'No description.'}</span>
-        </span>
-      </label>
-      <span className="skill-row__badges">
-        {suggested.has(skill.name) ? <Badge tone="info" icon="sparkles">Suggested</Badge> : null}
-        <Badge>{SKILL_SOURCE_LABEL[skill.source]}</Badge>
-        <Badge tone={skill.trusted ? 'success' : 'warning'} icon={skill.trusted ? 'checkCircle' : 'alert'}>{skill.trusted ? 'Trusted' : 'Needs review'}</Badge>
-        <Button size="sm" variant="ghost" icon="eye" aria-label={`Review skill ${skill.name}`} onClick={() => setReviewing({ name: skill.name, source: skill.source })}>Review</Button>
-      </span>
+      <Checkbox
+        className="skill-row__check"
+        checked={chosen.includes(skill.name)}
+        onChange={(on) => toggle(skill.name, on)}
+        label={skill.name}
+        description={skill.description || 'No description.'}
+        trailing={
+          <span className="skill-row__badges">
+            {suggested.has(skill.name) ? <Badge tone="info" icon="sparkles">Suggested</Badge> : null}
+            <Badge>{SKILL_SOURCE_LABEL[skill.source]}</Badge>
+            <TrustBadge trusted={skill.trusted} />
+            <Button size="sm" variant="ghost" icon="eye" aria-label={`Review skill ${skill.name}`} onClick={() => setReviewing({ name: skill.name, source: skill.source })}>Review</Button>
+          </span>
+        }
+      />
     </div>
   )
 
@@ -78,7 +87,7 @@ export function SkillPicker({ value, onChange, inheritFrom, kind, projectPath, a
         />
       ) : null}
       {inherits ? (
-        <p className="field__hint">{inheritFrom && inheritFrom.length > 0 ? `Uses the factory's skills: ${inheritFrom.join(', ')}.` : 'The factory has no default skills, so this step uses none.'}</p>
+        <MetaRow tone="muted" items={[inheritFrom && inheritFrom.length > 0 ? `Uses the factory's skills: ${inheritFrom.join(', ')}.` : 'The factory has no default skills, so this step uses none.']} />
       ) : error ? (
         <ErrorState compact title="Could not load skills" message={error} onRetry={reload} />
       ) : loading || !listing ? (
@@ -93,15 +102,15 @@ export function SkillPicker({ value, onChange, inheritFrom, kind, projectPath, a
             <ul className="skill-list" aria-label="Skills that were not found">
               {missing.map((name) => (
                 <li key={`missing:${name}`} className="skill-row skill-row--missing">
-                <label className="skill-row__main">
-                  <input type="checkbox" checked onChange={() => toggle(name, false)} />
-                  <span className="skill-row__text">
-                    <span className="skill-row__name">{name}</span>
-                    <span className="skill-row__desc">Not found for this project. The step will fail until the skill exists, or untick it.</span>
-                  </span>
-                </label>
-                <Badge tone="error" icon="alert">Missing</Badge>
-              </li>
+                  <Checkbox
+                    className="skill-row__check"
+                    checked
+                    onChange={() => toggle(name, false)}
+                    label={name}
+                    description="Not found for this project. The step will fail until the skill exists, or untick it."
+                    trailing={<Badge tone="error" icon="alert">Missing</Badge>}
+                  />
+                </li>
               ))}
             </ul>
           ) : null}
@@ -115,13 +124,17 @@ export function SkillPicker({ value, onChange, inheritFrom, kind, projectPath, a
             renderItem={row}
           />
           {listing.problems.length > 0 ? (
-            <details className="skill-problems">
-              <summary>{listing.problems.length} skill {listing.problems.length === 1 ? 'folder was' : 'folders were'} skipped</summary>
-              <ul>{listing.problems.map((p) => <li key={p.location}><span className="mono">{p.location}</span> {p.message}</li>)}</ul>
-            </details>
+            <Disclosure label={`${pluralize(listing.problems.length, 'skill folder')} ${listing.problems.length === 1 ? 'was' : 'were'} skipped`}>
+              <ul className="skill-list" aria-label="Skipped skill folders">
+                {listing.problems.map((p) => <ListRow key={p.location} leading="ban" title={<span className="mono">{p.location}</span>} meta={p.message} />)}
+              </ul>
+            </Disclosure>
           ) : null}
           {chosen.some((n) => usable.find((s) => s.name === n && !s.trusted)) ? (
-            <p className="field__hint">A skill that is not trusted makes the step pause for your approval each time. Review it to trust its current content.</p>
+            <div className="callout callout--warning" role="note">
+              <Icon name="alert" size={16} />
+              <div className="callout__body">A skill that is not trusted makes the step pause for your approval each time. Review it to trust its current content.</div>
+            </div>
           ) : null}
         </>
       )}

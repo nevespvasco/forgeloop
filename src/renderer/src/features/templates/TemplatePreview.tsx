@@ -3,7 +3,12 @@ import type { FactoryTemplate, Project } from '@shared/domain'
 import { SKILL_SOURCE_LABEL, suggestSkills } from '@shared/skills-helpers'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
+import { Checkbox } from '@/components/Checkbox'
+import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { MetaRow } from '@/components/MetaRow'
 import { Modal } from '@/components/Modal'
+import { SectionHeading } from '@/components/SectionHeading'
+import { SkeletonBlock } from '@/components/Skeleton'
 import { useSkillListing } from '@/features/skills/useSkillListing'
 import { navigate } from '@/lib/router'
 import { pluralize } from '@/lib/format'
@@ -28,31 +33,30 @@ function SkillHint({ hint, group, selected, onSelect }: { hint: TemplateSkillHin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listing])
   return (
-    <div className="skill-hint" aria-live="polite">
+    <div className="template-skill" aria-live="polite">
       {error ? (
-        <p className="field__error" role="alert">{error} <Button size="sm" variant="ghost" onClick={reload}>Retry</Button></p>
+        <ErrorState compact title="Could not look for skills" message={error} onRetry={reload} />
       ) : loading || !listing ? (
-        <p className="muted" role="status">Looking for skills…</p>
+        <SkeletonBlock rows={2} label="Looking for skills" />
       ) : matches.length === 0 ? (
-        <p className="muted">
-          No matching skill found, so the factory will be created without one.{' '}
-          <Button size="sm" variant="ghost" onClick={() => navigate({ page: 'settings', section: 'skills' })}>Import or enable skills</Button>
-        </p>
+        <EmptyState compact icon="sparkles" title="No matching skill found" description="The factory will be created without one.">
+          <Button size="sm" onClick={() => navigate({ page: 'settings', section: 'skills' })}>Import or enable skills</Button>
+        </EmptyState>
       ) : (
-        <fieldset className="skill-picker">
+        <fieldset className="template-skill__options">
           <legend className="field__label">Skill for the {hint.stepIds.length === 1 ? 'step' : 'steps'} that use it</legend>
           {matches.map((m) => (
-            <label key={`${m.source}:${m.name}`} className="skill-row__main">
+            <label key={`${m.source}:${m.name}`} className="template-skill__option">
               <input type="radio" name={`hint-${group}-${hint.stepIds.join('-')}`} checked={selected === m.name} onChange={() => onSelect(m.name)} />
-              <span className="skill-row__text">
-                <span className="skill-row__name">{m.name} <span className="muted">· {SKILL_SOURCE_LABEL[m.source]}{m.trusted ? '' : ' · needs review before it is used'}</span></span>
-                <span className="skill-row__desc">{m.description}</span>
+              <span className="template-skill__text">
+                <span className="template-skill__name">{m.name} <MetaRow tone="muted" items={[SKILL_SOURCE_LABEL[m.source], !m.trusted && 'needs review before it is used']} /></span>
+                <span className="template-skill__desc">{m.description}</span>
               </span>
             </label>
           ))}
-          <label className="skill-row__main">
+          <label className="template-skill__option">
             <input type="radio" name={`hint-${group}-${hint.stepIds.join('-')}`} checked={selected === undefined} onChange={() => onSelect(undefined)} />
-            <span className="skill-row__text"><span className="skill-row__name">None</span></span>
+            <span className="template-skill__text"><span className="template-skill__name">None</span></span>
           </label>
         </fieldset>
       )}
@@ -105,31 +109,34 @@ export function TemplatePreview({ template, projectId, linkedProjects, open, onC
       }
     >
       <div className="template-preview">
-        <div className="template-preview__meta">
-          <Badge>{CATEGORY_LABEL[template.category]}</Badge>
-          <span className="faint">{pluralize(countAllSteps(template.steps), 'step')}</span>
-          {template.custom && !template.replaces ? <Badge tone="info">Yours</Badge> : null}
-          {template.replaces ? <Badge tone="info" title="Your edited version of a built-in template">Edited</Badge> : null}
-        </div>
+        <MetaRow
+          items={[
+            <Badge key="category">{CATEGORY_LABEL[template.category]}</Badge>,
+            pluralize(countAllSteps(template.steps), 'step'),
+            template.custom && !template.replaces && <Badge key="yours" tone="info">Yours</Badge>,
+            template.replaces && <Badge key="edited" tone="info" title="Your edited version of a built-in template">Edited</Badge>
+          ]}
+        />
 
         <section aria-labelledby="tpl-outline">
-          <h3 id="tpl-outline" className="section-title">What it does</h3>
-          <ol className="template-card__outline">
-            {template.outline.map((line) => <li key={line}>{line}</li>)}
-          </ol>
+          <SectionHeading as="h3" size="overline" id="tpl-outline">What it does</SectionHeading>
+          {template.outline.length === 0 ? (
+            <EmptyState inline title="This template has no outline." />
+          ) : (
+            <ol className="template-preview__outline">
+              {template.outline.map((line) => <li key={line}>{line}</li>)}
+            </ol>
+          )}
         </section>
 
         {hints.length > 0 ? (
-          <section className="template-card__skill" aria-labelledby="tpl-skill">
-            <h3 id="tpl-skill" className="section-title">Skills</h3>
-            <label className="skill-row__main">
-              <input type="checkbox" checked={wantSkill} onChange={(e) => setWantSkill(e.target.checked)} />
-              <span className="skill-row__text"><span className="skill-row__name">{hints.length === 1 ? hints[0]?.label : 'Use skills if they are available'}</span></span>
-            </label>
+          <section aria-labelledby="tpl-skill">
+            <SectionHeading as="h3" size="overline" id="tpl-skill">Skills</SectionHeading>
+            <Checkbox checked={wantSkill} onChange={setWantSkill} label={hints.length === 1 ? hints[0]?.label : 'Use skills if they are available'} />
             {wantSkill
               ? hints.map((hint, i) => (
                   <div key={i}>
-                    {hints.length > 1 ? <p className="field__label">{hint.label}</p> : null}
+                    {hints.length > 1 ? <p className="template-skill__label">{hint.label}</p> : null}
                     <SkillHint hint={hint} group={`${template.id}-${i}`} selected={chosen[i]} onSelect={(name) => setChosen((c) => ({ ...c, [i]: name }))} />
                   </div>
                 ))
@@ -138,14 +145,11 @@ export function TemplatePreview({ template, projectId, linkedProjects, open, onC
         ) : null}
 
         <section aria-labelledby="tpl-linked">
-          <h3 id="tpl-linked" className="section-title">Linked projects</h3>
+          <SectionHeading as="h3" size="overline" id="tpl-linked" count={linkedProjects.length}>Linked projects</SectionHeading>
           {linkedProjects.length === 0 ? (
-            <p className="muted">Not linked to any project. It still works in every project.</p>
+            <EmptyState inline title="Not linked to any project." description="It still works in every project." />
           ) : (
-            <p className="muted">
-              {shownLinked.map((p) => p.name).join(', ')}
-              {more > 0 ? ` and ${more} more` : ''}
-            </p>
+            <MetaRow tone="muted" items={[...shownLinked.map((p) => p.name), more > 0 && `and ${more} more`]} />
           )}
         </section>
 

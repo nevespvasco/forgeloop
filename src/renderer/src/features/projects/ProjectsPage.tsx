@@ -2,12 +2,16 @@ import { useMemo, useState } from 'react'
 import type { Project } from '@shared/domain'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { Card, CardHeader } from '@/components/Card'
 import { Icon } from '@/components/Icon'
 import { Link } from '@/components/Link'
 import { Menu } from '@/components/Menu'
+import { MetaRow } from '@/components/MetaRow'
 import { PageHeader } from '@/components/PageHeader'
+import { PathLabel } from '@/components/Bits'
 import { SearchInput } from '@/components/SearchInput'
 import { SkeletonCards } from '@/components/Skeleton'
+import { ResultCount, Toolbar } from '@/components/Toolbar'
 import { pluralize } from '@/lib/format'
 import { useDocumentTitle } from '@/lib/hooks'
 import { navigate, PROJECT_TABS, type ProjectTab } from '@/lib/router'
@@ -15,48 +19,42 @@ import { useCatalog } from '@/state/catalog'
 import { cleanUpRuns } from '@/features/factories/factoryActions'
 import { addProjectFromFolder, archiveProject, deleteProject, newFactoryInProject } from './projectActions'
 import { MissingProject, ProjectWorkspace } from './ProjectWorkspace'
-import '@/features/factories/factories.css'
 import './projects.css'
 
 function ProjectCard({ project, factoryCount }: { project: Project; factoryCount: number }) {
   return (
-    <li className="card factory-card">
-      <div className="factory-card__head">
-        <h3 className="factory-card__title">
-          <Link to={{ page: 'projects', id: project.id }} className="factory-card__link" data-nav-item>
+    <Card as="li" interactive className="project-card">
+      <CardHeader
+        as="h3"
+        title={
+          <Link to={{ page: 'projects', id: project.id }} className="project-card__link" data-nav-item>
             <Icon name="folder" size={14} />
             <span className="truncate">{project.name}</span>
           </Link>
-        </h3>
-        <div className="factory-card__actions">
-          <Menu
-            iconOnly
-            size="sm"
-            align="end"
-            label={`Actions for ${project.name}`}
-            items={[
-              { id: 'open', label: 'Open', icon: 'folder', onSelect: () => navigate({ page: 'projects', id: project.id }) },
-              { id: 'new', label: 'New factory here', icon: 'plus', onSelect: () => void newFactoryInProject(project) },
-              { id: 'runs', label: 'Clean up runs…', icon: 'history', onSelect: () => cleanUpRuns({ projectId: project.id }) },
-              { id: 'archive', label: 'Archive', icon: 'archive', separated: true, onSelect: () => void archiveProject(project, true) },
-              { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteProject(project, factoryCount) }
-            ]}
-          />
-        </div>
+        }
+        actions={
+          <div className="project-card__actions">
+            <Menu
+              iconOnly
+              size="sm"
+              align="end"
+              label={`Actions for ${project.name}`}
+              items={[
+                { id: 'open', label: 'Open', icon: 'folder', onSelect: () => navigate({ page: 'projects', id: project.id }) },
+                { id: 'new', label: 'New factory here', icon: 'plus', onSelect: () => void newFactoryInProject(project) },
+                { id: 'runs', label: 'Clean up runs…', icon: 'history', onSelect: () => cleanUpRuns({ projectId: project.id }) },
+                { id: 'archive', label: 'Archive', icon: 'archive', separated: true, onSelect: () => void archiveProject(project, true) },
+                { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteProject(project, factoryCount) }
+              ]}
+            />
+          </div>
+        }
+      />
+      <PathLabel path={project.path} />
+      <div className="project-card__meta">
+        <MetaRow items={[pluralize(factoryCount, 'factory', 'factories'), project.templateIds.length > 0 && pluralize(project.templateIds.length, 'template')]} />
       </div>
-      <p className="factory-card__description truncate" title={project.path}>{project.path}</p>
-      <div className="factory-card__meta">
-        <span className="factory-card__facts">
-          <span>{pluralize(factoryCount, 'factory', 'factories')}</span>
-          {project.templateIds.length > 0 ? (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{pluralize(project.templateIds.length, 'template')}</span>
-            </>
-          ) : null}
-        </span>
-      </div>
-    </li>
+    </Card>
   )
 }
 
@@ -115,16 +113,15 @@ export function ProjectsPage({ id, tab }: { id?: string; tab?: ProjectTab }) {
           </EmptyState>
         ) : (
           <>
-            <div className="toolbar">
+            <Toolbar end={<ResultCount count={filtered.length} total={projects.length} noun="project" />}>
               <SearchInput aria-label="Search projects" placeholder="Search projects" value={query} onChange={setQuery} hotkey data-search-input />
-              <span className="muted" aria-live="polite">{pluralize(filtered.length, 'project')}</span>
-            </div>
+            </Toolbar>
             {filtered.length === 0 ? (
               <EmptyState compact icon="search" title="No matching projects" description={`Nothing matches “${query}”.`}>
                 <Button onClick={() => setQuery('')}>Clear search</Button>
               </EmptyState>
             ) : (
-              <ul className="card-grid factory-grid" aria-label="Projects">
+              <ul className="card-grid project-grid" aria-label="Projects">
                 {filtered.map((p) => (
                   <ProjectCard key={p.id} project={p} factoryCount={counts.get(p.id) ?? 0} />
                 ))}

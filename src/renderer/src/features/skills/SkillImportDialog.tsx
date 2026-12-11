@@ -1,8 +1,13 @@
 import type { SkillImportPreview } from '@shared/skills'
 import { Badge } from '@/components/Badge'
+import { Sha } from '@/components/Bits'
 import { Button } from '@/components/Button'
+import { CodeBlock } from '@/components/CodeBlock'
 import { Icon } from '@/components/Icon'
+import { ListRow } from '@/components/ListRow'
+import { MetaRow } from '@/components/MetaRow'
 import { Modal } from '@/components/Modal'
+import { SectionHeading } from '@/components/SectionHeading'
 import { formatBytes } from '@/lib/format'
 import { SkillFindings } from './SkillFindings'
 import './skills.css'
@@ -38,12 +43,13 @@ export function SkillImportDialog({ preview, saving, error, onClose, onSave }: P
     >
       {preview ? (
         <div className="skill-import__dialog">
-          {error ? <p className="field__error" role="alert">{error}</p> : null}
-          <div className="skill-review__meta">
-            <Badge icon="branch">{preview.repo}</Badge>
-            <span className="mono muted" title={preview.commit}>commit {preview.commit.slice(0, 12)}</span>
-            <span className="muted">{formatBytes(preview.bytes)}</span>
-          </div>
+          {error ? (
+            <div className="callout callout--error" role="alert">
+              <Icon name="alert" size={16} />
+              <div className="callout__body">{error}</div>
+            </div>
+          ) : null}
+          <MetaRow tone="muted" items={[<Badge key="repo" icon="branch">{preview.repo}</Badge>, <span key="commit">commit <Sha value={preview.commit} /></span>, formatBytes(preview.bytes)]} />
           {preview.description ? <p>{preview.description}</p> : null}
           {preview.replaces ? (
             <div className="callout callout--warning" role="note">
@@ -52,17 +58,14 @@ export function SkillImportDialog({ preview, saving, error, onClose, onSave }: P
             </div>
           ) : null}
           <SkillFindings findings={preview.findings} />
-          <h3 className="skill-review__heading">Files in the skill</h3>
+          <SectionHeading as="h3" size="sub">Files in the skill</SectionHeading>
           <ul className="skill-files" aria-label="Files in the skill">
             {preview.files.map((f) => (
-              <li key={f.path} className={f.loaded ? undefined : 'muted'}>
-                <Icon name={f.loaded ? 'file' : 'ban'} size={13} /> <span className="mono">{f.path}</span>{' '}
-                <span className="muted">{f.loaded ? formatBytes(f.bytes) : f.note}</span>
-              </li>
+              <ListRow key={f.path} leading={f.loaded ? 'file' : 'ban'} title={<span className="mono">{f.path}</span>} meta={f.loaded ? formatBytes(f.bytes) : f.note} />
             ))}
           </ul>
-          <h3 className="skill-review__heading">SKILL.md</h3>
-          <pre className="skill-review__body" tabIndex={0} aria-label="Contents of SKILL.md">{preview.body}</pre>
+          <SectionHeading as="h3" size="sub">SKILL.md</SectionHeading>
+          <CodeBlock copy maxHeight="lg" empty="This skill has no text.">{preview.body}</CodeBlock>
         </div>
       ) : null}
     </Modal>

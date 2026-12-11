@@ -1,7 +1,6 @@
 import { Icon } from '@/components/Icon'
 import type { FactoryDraft } from '@/features/factories/useFactoryDraft'
 import { useCatalog } from '@/state/catalog'
-import './projects.css'
 
 /**
  * A factory shows nothing about its project (ADR-0046): it is chosen when the factory is created and settled from then on. This

@@ -1,17 +1,21 @@
 import { useState } from 'react'
 import type { SkillSummary } from '@shared/skills'
 import { api } from '@/api'
-import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
+import { Checkbox } from '@/components/Checkbox'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { Icon } from '@/components/Icon'
+import { ListRow } from '@/components/ListRow'
 import { Modal } from '@/components/Modal'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
+import { pluralize } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { toast } from '@/state/toasts'
 import { DeepScanPanel } from './DeepScanPanel'
 import { ScanBadge } from './SkillFindings'
 import { SkillPreviewPane } from './SkillReviewDialog'
+import { TrustBadge } from './TrustBadge'
 import './skills.css'
 
 interface Props {
@@ -107,17 +111,27 @@ function Body({ skills, title, onClose, onChanged }: { skills: SkillSummary[]; t
   return (
     <div className="pack-review">
       <div className="pack-review__side">
-        <p className="muted pack-review__count" role="status">{remaining} of {skills.length} still need review</p>
-        {skills.some((s) => s.scan?.high) ? <p className="field__hint">Skills with high findings start unticked: read them, then tick them yourself.</p> : null}
+        <p className="muted pack-review__count" role="status">{remaining} of {pluralize(skills.length, 'skill')} still {remaining === 1 ? 'needs' : 'need'} review</p>
+        {skills.some((s) => s.scan?.high) ? (
+          <div className="callout callout--info" role="note">
+            <Icon name="info" size={16} />
+            <div className="callout__body">Skills with high findings start unticked: read them, then tick them yourself.</div>
+          </div>
+        ) : null}
         <ul className="skill-list pack-review__list" aria-label="Skills to review">
           {skills.map((s) => (
-            <li key={s.name} className="pack-review__item" data-selected={s.name === selected || undefined}>
-              <input type="checkbox" aria-label={`Include ${s.name}`} checked={checked.has(s.name) && !isTrusted(s)} disabled={isTrusted(s)} onChange={() => toggle(s.name)} />
-              <button type="button" className="pack-review__name" aria-current={s.name === selected} onClick={() => setSelected(s.name)}>
-                {s.name}
-              </button>
-              {isTrusted(s) ? <Badge tone="success" icon="checkCircle">Trusted</Badge> : <ScanBadge scan={s.scan} />}
-            </li>
+            <ListRow
+              key={s.name}
+              title={s.name}
+              selected={s.name === selected}
+              onSelect={() => setSelected(s.name)}
+              trailing={
+                <>
+                  {isTrusted(s) ? <TrustBadge trusted /> : <ScanBadge scan={s.scan} />}
+                  <Checkbox aria-label={`Include ${s.name}`} checked={checked.has(s.name) && !isTrusted(s)} disabled={isTrusted(s)} onChange={() => toggle(s.name)} />
+                </>
+              }
+            />
           ))}
         </ul>
       </div>
@@ -125,7 +139,12 @@ function Body({ skills, title, onClose, onChanged }: { skills: SkillSummary[]; t
         {!current ? <EmptyState compact icon="sparkles" title="No skills to review" /> : error ? <ErrorState compact title="Could not read the skill" message={error} onRetry={reload} /> : loading || !data ? <SkeletonBlock rows={6} label="Loading skill" /> : <><SkillPreviewPane data={data} />{current ? <DeepScanPanel skill={{ name: current.name, source: current.source }} query={{}} /> : null}</>}
       </div>
       <div className="pack-review__actions">
-        {problem ? <p className="field__error" role="alert">{problem}</p> : null}
+        {problem ? (
+          <div className="callout callout--error pack-review__problem" role="alert">
+            <Icon name="alert" size={16} />
+            <div className="callout__body">{problem}</div>
+          </div>
+        ) : null}
         <Button variant="ghost" onClick={() => advance(selected, trustedNow)} disabled={busy || remaining === 0}>Skip</Button>
         <Button onClick={onClose}>Close</Button>
         <Button icon="shield" loading={busy} disabled={toTrust.length === 0} onClick={() => void trustTicked()}>

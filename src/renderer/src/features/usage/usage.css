@@ -42,33 +42,8 @@
   margin: 0;
   font-size: var(--text-sm);
 }
-.usage__section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-bottom: var(--space-3);
-}
-.usage__section-head h2 {
-  margin: 0;
-  font-size: var(--text-md);
-}
 .usage-chart {
   margin: 0;
-}
-.usage-chart svg {
-  display: block;
-  width: 100%;
-  height: 9rem;
-}
-.usage-chart__bar {
-  fill: var(--text-muted);
-  transform-box: fill-box;
-  transform-origin: bottom;
-  animation: bar-rise var(--dur-slow) var(--ease-out) both;
-}
-.usage-chart__bar:hover {
-  fill: var(--text);
 }
 @keyframes bar-rise {
   from {
@@ -81,63 +56,9 @@
   margin-top: var(--space-1);
   font-size: var(--text-2xs);
 }
-.usage-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-sm);
-}
-.usage-table th,
-.usage-table td {
-  padding: var(--space-2) var(--space-3);
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-  font-weight: var(--weight-regular);
-}
-.usage-table thead th {
-  color: var(--text-muted);
-  font-weight: var(--weight-medium);
-}
-.usage-table .num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.usage-table__bar-col {
-  width: 30%;
-}
-.usage-table__track {
-  display: block;
-  height: 0.5rem;
-  background: var(--bg-hover);
-  border-radius: var(--radius-sm);
-}
-.usage-table__fill {
-  display: block;
-  height: 100%;
-  background: var(--text-muted);
-  border-radius: inherit;
-  transition: width var(--dur-slow) var(--ease-out);
-}
-
 /* ---------- Today against the daily limits ---------- */
-.usage-today {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-.usage-today__head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-}
-.usage-today__head h2 {
-  margin: 0;
-  font-size: var(--text-md);
-}
 .usage-today__meters {
+  margin-top: var(--space-1);
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
   gap: var(--space-4);
@@ -161,39 +82,25 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.usage-meter__track {
-  position: relative;
-  display: block;
-  height: 0.5rem;
-  overflow: hidden;
-  background: var(--bg-hover);
-  border-radius: var(--radius-pill);
+/* The bar of a figure with no limit: an open, striped track, so "of no limit" reads at a glance without a fill that means nothing. */
+.usage-meter__open {
+  background: repeating-linear-gradient(135deg, var(--bg-hover) 0 var(--space-1_5), transparent var(--space-1_5) var(--space-3));
 }
-/* No limit: an open, striped track, so "of no limit" reads at a glance without a fill that means nothing. */
-.usage-meter__track--open {
-  background: repeating-linear-gradient(135deg, var(--bg-hover) 0 6px, transparent 6px 12px);
+
+/* ---------- The breakdown table ---------- */
+.usage-table {
+  margin-top: var(--space-2);
 }
-.usage-meter__fill {
-  position: absolute;
-  inset: 0;
-  background: var(--success);
-  transform-origin: left center;
-  transition: transform var(--dur-slower) var(--ease-out);
+.usage-table .usage-table__name {
+  font-size: inherit;
+  font-weight: var(--weight-regular);
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--text);
+  background: transparent;
 }
-.usage-meter--warn .usage-meter__fill {
-  background: var(--warning);
-}
-.usage-meter--over .usage-meter__fill {
-  background: var(--error);
-}
-.usage-meter__state {
-  font-size: var(--text-sm);
-}
-.usage-meter__state--warn {
-  color: var(--warning);
-}
-.usage-meter__state--over {
-  color: var(--error);
+.usage-table__bar-col {
+  width: 30%;
 }
 
 /* ---------- Tiles: the change says its direction in a glyph too ---------- */
@@ -213,7 +120,7 @@
 .usage-chart__plot svg {
   display: block;
   width: 100%;
-  height: 10rem;
+  height: var(--usage-chart-height);
   overflow: visible;
   border-radius: var(--radius-sm);
 }
@@ -290,7 +197,7 @@
   background: var(--bg-hover);
   border-radius: var(--radius);
   font-size: var(--text-sm);
-  min-height: 4.5rem;
+  min-height: calc(var(--control) * 2.25);
 }
 .usage-tag__day {
   color: var(--text-muted);
@@ -311,20 +218,16 @@
   list-style: none;
 }
 .usage-tag__shares li {
-  position: relative;
   display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.usage-tag__share {
+  display: flex;
+  align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  padding-bottom: 4px;
-}
-.usage-tag__bar {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  height: 2px;
-  background: var(--text-muted);
-  border-radius: 1px;
-  transition: width var(--dur-base) var(--ease-out);
 }
 
 /* ---------- Forecast: a likely band inside a possible one ---------- */
@@ -353,7 +256,7 @@
 }
 .usage-forecast__fan {
   position: relative;
-  height: 0.75rem;
+  height: var(--space-3);
   background: var(--bg-hover);
   border-radius: var(--radius-pill);
 }
@@ -371,7 +274,7 @@
   background: color-mix(in srgb, var(--text-muted) 70%, transparent);
   animation: empty-in var(--dur-slow) var(--ease-out) both;
 }
-@container (max-width: 520px) {
+@container (max-width: 32.5rem) {
   .usage-forecast {
     grid-template-columns: 1fr;
   }
@@ -387,6 +290,7 @@
    table. Picked to stay clear of the accent (what you can act on) and of the status colours (good, warning, over), which
    keep their own meaning here. */
 .usage {
+  --usage-chart-height: 10rem;
   --data-1: #6ea8fe;
   --data-2: #45c4bf;
   --data-3: #b39bf2;
@@ -412,9 +316,9 @@
 .usage-dot {
   display: inline-block;
   flex: none;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 2px;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-radius: var(--radius-sm);
   background: var(--slot, var(--data-other));
   vertical-align: 0.05em;
 }
@@ -454,17 +358,8 @@
   min-width: 0;
   max-width: 14rem;
 }
-.usage-tag__bar[data-slot] {
+.usage [data-slot] .meter-bar__fill {
   background: var(--slot);
-}
-.usage-tag__shares li {
-  align-items: center;
-}
-.usage-table__fill[data-slot] {
-  background: var(--slot);
-}
-.usage-table th .usage-dot {
-  margin-right: var(--space-2);
 }
 
 /* Tiles: a coloured trend line of the period under the number. */
@@ -475,7 +370,7 @@
 .usage-tile__spark {
   display: block;
   width: 100%;
-  height: 1.75rem;
+  height: var(--space-6);
   margin-top: var(--space-2);
 }
 .usage-tile__line {

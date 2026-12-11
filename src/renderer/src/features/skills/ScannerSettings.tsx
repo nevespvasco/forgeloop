@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import type { SkillScannerSettings } from '@shared/domain'
 import { api } from '@/api'
-import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
+import { Card, CardHeader } from '@/components/Card'
+import { ErrorState } from '@/components/EmptyState'
 import { Field, Switch } from '@/components/Fields'
-import { InfoTip } from '@/components/InfoTip'
+import { MetaRow } from '@/components/MetaRow'
 import { SecretInput } from '@/components/SecretInput'
+import { SkeletonBlock } from '@/components/Skeleton'
+import { StatusLabel } from '@/components/StatusLabel'
 import { CommitField } from '@/features/settings/integrationFields'
 import { errorMessage } from '@/lib/errors'
 import { useAsync } from '@/lib/hooks'
@@ -71,11 +74,15 @@ export function ScannerSettings({ settings }: { settings: SkillScannerSettings }
   }
 
   return (
-    <section className="card" aria-labelledby="skill-scanner-heading">
-      <h2 id="skill-scanner-heading" className="design__heading">Deep scan with an installed scanner</h2>
+    <Card aria-labelledby="skill-scanner-heading">
+      <CardHeader
+        id="skill-scanner-heading"
+        title="Deep scan with an installed scanner"
+        topic="the skill scanner"
+        tip="It runs only when you press Deep scan in a skill’s review, on a private copy of that skill’s text, with no shell. Its findings are hints; they never change trust. Forgeloop’s own offline scan always runs without it."
+      />
       <p className="muted">
-        A second opinion on a skill, from Cisco’s open-source <span className="mono">skill-scanner</span> if you have installed it (<span className="mono">pip install cisco-ai-skill-scanner</span>).{' '}
-        <InfoTip topic="the skill scanner" text="It runs only when you press Deep scan in a skill’s review, on a private copy of that skill’s text, with no shell. Its findings are hints; they never change trust. Forgeloop’s own offline scan always runs without it." />
+        A second opinion on a skill, from Cisco’s open-source <span className="mono">skill-scanner</span> if you have installed it (<span className="mono">pip install cisco-ai-skill-scanner</span>).
       </p>
       <Switch checked={settings.enabled} onChange={(enabled) => patch({ enabled })} label="Use the skill scanner" description="Off by default. Adds a Deep scan button to a skill’s review." />
       {settings.enabled ? (
@@ -121,13 +128,23 @@ export function ScannerSettings({ settings }: { settings: SkillScannerSettings }
               )}
             </Field>
           ) : null}
-          {status.data ? (
-            <p className="muted" role="status">
-              <Badge tone={status.data.ready ? 'success' : 'warning'} icon={status.data.ready ? 'checkCircle' : 'alert'}>{status.data.ready ? 'Ready' : 'Needs a key'}</Badge> {status.data.detail}
-            </p>
-          ) : null}
+          {status.error ? (
+            <ErrorState compact title="Could not check the scanner" message={status.error} onRetry={status.reload} />
+          ) : status.data ? (
+            <div role="status">
+              <MetaRow
+                tone="muted"
+                items={[
+                  <StatusLabel key="state" tone={status.data.ready ? 'success' : 'warning'} icon={status.data.ready ? 'checkCircle' : 'alert'}>{status.data.ready ? 'Ready' : 'Needs a key'}</StatusLabel>,
+                  status.data.detail
+                ]}
+              />
+            </div>
+          ) : (
+            <SkeletonBlock rows={1} label="Checking the scanner" />
+          )}
         </>
       ) : null}
-    </section>
+    </Card>
   )
 }

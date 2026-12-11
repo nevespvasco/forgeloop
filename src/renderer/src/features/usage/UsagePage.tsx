@@ -1,42 +1,26 @@
 import { useMemo, useState } from 'react'
 import { formatUsd } from '@shared/domain-helpers'
 import { api } from '@/api'
+import { EmptyValue } from '@/components/Bits'
+import { DataTable } from '@/components/DataTable'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Segmented } from '@/components/Fields'
-import { NumberTicker } from '@/components/NumberTicker'
+import { MetaRow } from '@/components/MetaRow'
+import { Meter } from '@/components/Meter'
 import { PageHeader } from '@/components/PageHeader'
+import { SectionHeading } from '@/components/SectionHeading'
 import { SkeletonBlock } from '@/components/Skeleton'
-import { change, dailySeries, formatChange, groupRuns, splitPeriods, topN, totalsOf, type GroupBy, type Period, type Totals } from '@/lib/analytics'
-import { formatCount, formatDuration } from '@/lib/format'
+import { dailySeries, groupRuns, splitPeriods, topN, totalsOf, type GroupBy, type Period, type Totals } from '@/lib/analytics'
+import { formatCount, formatDuration, pluralize } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
 import { useCatalog } from '@/state/catalog'
 import { useRuns } from '@/state/runs'
-import { colorSlots, sparkline } from '@/lib/usageInsights'
+import { colorSlots } from '@/lib/usageInsights'
+import { StatTile } from './StatTile'
 import { DailyChart, ForecastTile, METRIC_LABEL, TodayMeters, valueOfPoint, type Metric } from './UsageCharts'
 import './usage.css'
 
 const valueOf = (t: Totals, metric: Metric): number => (metric === 'cost' ? t.costUsd : metric === 'tokens' ? t.tokens : t.runs)
-
-function Tile({ label, value, previous, metric, format, trend, tone }: { label: string; value: number; previous: number; metric?: Metric; format: (n: number) => string; trend: readonly number[]; tone: number }) {
-  const delta = change(value, previous)
-  const direction = delta === undefined || Math.round(delta * 100) === 0 ? 'flat' : delta > 0 ? 'up' : 'down'
-  return (
-    <div className="usage-tile" data-slot={tone}>
-      <dt>{label}</dt>
-      <dd>
-        <span className="usage-tile__value">{metric ? <NumberTicker value={value} digits={metric === 'cost' ? 4 : 0} format={format} /> : format(value)}</span>
-        <span className={`usage-tile__delta usage-tile__delta--${direction}`} title="Compared with the period before">
-          {direction === 'up' ? '↑ ' : direction === 'down' ? '↓ ' : ''}
-          {formatChange(delta, value > 0)}
-        </span>
-      </dd>
-      <svg className="usage-tile__spark" viewBox="0 0 100 24" preserveAspectRatio="none" aria-hidden="true">
-        <polyline points={`0,24 ${sparkline(trend)} 100,24`} className="usage-tile__area" />
-        <polyline points={sparkline(trend)} className="usage-tile__line" />
-      </svg>
-    </div>
-  )
-}
 
 /** Where the cost, tokens and time went: today against the daily limits, the period day by day, a forecast, and who used it. */
 export function UsagePage() {
@@ -89,30 +73,24 @@ export function UsagePage() {
       {model && (model.current.runs > 0 || model.previous.runs > 0) ? (
         <>
           <dl className="usage-tiles">
-            <Tile label="Runs" tone={1} trend={model.series.map((p) => valueOfPoint(p, 'runs'))} value={model.current.runs} previous={model.previous.runs} format={(n) => formatCount(n)} />
-            <Tile label="Tokens" tone={2} trend={model.series.map((p) => valueOfPoint(p, 'tokens'))} value={model.current.tokens} previous={model.previous.tokens} metric="tokens" format={(n) => formatCount(Math.round(n))} />
-            <Tile label="Cost" tone={3} trend={model.series.map((p) => valueOfPoint(p, 'cost'))} value={model.current.costUsd} previous={model.previous.costUsd} metric="cost" format={formatUsd} />
-            <Tile label="Time" tone={4} trend={model.series.map((p) => p.durationMs)} value={model.current.durationMs} previous={model.previous.durationMs} format={formatDuration} />
+            <StatTile label="Runs" slot={1} trend={model.series.map((p) => valueOfPoint(p, 'runs'))} value={model.current.runs} previous={model.previous.runs} format={(n) => formatCount(n)} />
+            <StatTile label="Tokens" slot={2} trend={model.series.map((p) => valueOfPoint(p, 'tokens'))} value={model.current.tokens} previous={model.previous.tokens} metric="tokens" format={(n) => formatCount(Math.round(n))} />
+            <StatTile label="Cost" slot={3} trend={model.series.map((p) => valueOfPoint(p, 'cost'))} value={model.current.costUsd} previous={model.previous.costUsd} metric="cost" format={formatUsd} />
+            <StatTile label="Time" slot={4} trend={model.series.map((p) => p.durationMs)} value={model.current.durationMs} previous={model.previous.durationMs} format={formatDuration} />
           </dl>
           {model.current.pricedRuns < model.current.runs ? (
-            <p className="faint usage__note">{model.current.runs - model.current.pricedRuns} of {model.current.runs} runs had no price (a subscription or an unpriced model), so cost is a lower bound.</p>
+            <MetaRow tone="muted" items={[`${model.current.runs - model.current.pricedRuns} of ${pluralize(model.current.runs, 'run')} had no price (a subscription or an unpriced model), so cost is a lower bound.`]} />
           ) : null}
 
           <section className="usage__section" aria-label="Per day">
-            <div className="usage__section-head">
-              <h2>Per day</h2>
-              <Segmented<Metric> size="sm" label="Show per day" value={shownMetric} options={(['cost', 'tokens', 'runs'] as const).map((m) => ({ value: m, label: METRIC_LABEL[m] }))} onChange={setMetric} />
-            </div>
+            <SectionHeading as="h2" aside={<Segmented<Metric> size="sm" label="Show per day" value={shownMetric} options={(['cost', 'tokens', 'runs'] as const).map((m) => ({ value: m, label: METRIC_LABEL[m] }))} onChange={setMetric} />}>Per day</SectionHeading>
             <DailyChart points={model.series} metric={shownMetric} runs={model.runs} keys={factoryKeys} slots={slots} {...(limit !== undefined ? { limit } : {})} />
             {shownMetric !== 'runs' ? <ForecastTile points={model.series} metric={shownMetric} /> : null}
           </section>
 
           <section className="usage__section" aria-label="Breakdown">
-            <div className="usage__section-head">
-              <h2>By</h2>
-              <Segmented<GroupBy> size="sm" label="Group by" value={by} options={[{ value: 'factory', label: 'Factory' }, { value: 'model', label: 'Model' }, { value: 'project', label: 'Project' }]} onChange={setBy} />
-            </div>
-            <table className="usage-table">
+            <SectionHeading as="h2" aside={<Segmented<GroupBy> size="sm" label="Group by" value={by} options={[{ value: 'factory', label: 'Factory' }, { value: 'model', label: 'Model' }, { value: 'project', label: 'Project' }]} onChange={setBy} />}>By</SectionHeading>
+            <DataTable className="usage-table" aria-label="Usage breakdown">
               <thead>
                 <tr>
                   <th scope="col">{by === 'factory' ? 'Factory' : by === 'model' ? 'Model' : 'Project'}</th>
@@ -125,20 +103,20 @@ export function UsagePage() {
               <tbody>
                 {model.groups.map((g) => (
                   <tr key={g.key}>
-                    <th scope="row" className="truncate">
+                    <th scope="row" className="usage-table__name truncate">
                       <span className="usage-dot" data-slot={by === 'factory' ? (slots.get(g.label) ?? 'other') : 1} aria-hidden="true" /> {g.label}
                     </th>
-                    <td className="usage-table__bar-col">
-                      <span className="usage-table__track" aria-hidden="true"><span className="usage-table__fill" data-slot={by === 'factory' ? (slots.get(g.label) ?? 'other') : 1} style={{ width: `${max === 0 ? 0 : (valueOf(g, shownMetric) / max) * 100}%` }} /></span>
+                    <td className="usage-table__bar-col" data-slot={by === 'factory' ? (slots.get(g.label) ?? 'other') : 1}>
+                      <span aria-hidden="true"><Meter label={`${g.label}: ${METRIC_LABEL[shownMetric]} share`} ratio={max === 0 ? 0 : valueOf(g, shownMetric) / max} level="neutral" /></span>
                     </td>
                     <td className="num">{formatCount(Math.round(g.runs))}</td>
                     <td className="num">{formatCount(Math.round(g.tokens))}</td>
-                    <td className="num">{g.pricedRuns > 0 ? formatUsd(g.costUsd) : '–'}</td>
+                    <td className="num">{g.pricedRuns > 0 ? formatUsd(g.costUsd) : <EmptyValue label="no price" />}</td>
                   </tr>
                 ))}
               </tbody>
-            </table>
-            {by === 'model' ? <p className="faint usage__note">A run that used several models is shared evenly between them.</p> : null}
+            </DataTable>
+            {by === 'model' ? <MetaRow tone="muted" items={['A run that used several models is shared evenly between them.']} /> : null}
           </section>
         </>
       ) : null}

@@ -2,16 +2,19 @@ import { useEffect, useState } from 'react'
 import type { FactoryTemplate, TemplateCategory } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
-import { ErrorState } from '@/components/EmptyState'
+import { Card, CardHeader } from '@/components/Card'
+import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Field, NumberField, Select } from '@/components/Fields'
 import { Link } from '@/components/Link'
+import { MetaRow } from '@/components/MetaRow'
 import { PageHeader } from '@/components/PageHeader'
-import { SkeletonCards } from '@/components/Skeleton'
+import { SkeletonBlock } from '@/components/Skeleton'
 import { Tabs, tabPanelProps } from '@/components/Tabs'
 import { FactorySkills } from '@/features/factories/FactorySkills'
 import { ModelSectionBody, StepsSectionBody } from '@/features/factories/FactorySections'
 import { PatternList } from '@/features/factories/PatternList'
 import { errorMessage } from '@/lib/errors'
+import { formatBytes } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
 import { confirm } from '@/state/confirm'
@@ -41,12 +44,14 @@ export function TemplateEditorPage({ id }: { id: string }) {
   useDocumentTitle(template ? `Edit ${template.name} · Forgeloop` : 'Edit template · Forgeloop')
 
   if (error) return <div className="page"><div className="page__inner"><ErrorState title="Could not load the template" message={error} onRetry={reload} /></div></div>
-  if (loading && !data) return <div className="page"><div className="page__inner"><SkeletonCards label="Loading template" /></div></div>
+  if (loading && !data) return <div className="page"><div className="page__inner"><SkeletonBlock rows={6} label="Loading template" /></div></div>
   if (!template || !data) {
     return (
       <div className="page">
         <div className="page__inner">
-          <ErrorState title="Template not found" message="It may have been deleted, or replaced by your edited copy." onRetry={reload} />
+          <EmptyState icon="grid" title="Template not found" description="It may have been deleted, or replaced by your edited copy.">
+            <Button variant="primary" onClick={() => navigate({ page: 'templates' })}>Back to templates</Button>
+          </EmptyState>
         </div>
       </div>
     )
@@ -98,7 +103,11 @@ function Editor({ template, all }: { template: FactoryTemplate; all: readonly Fa
   return (
     <div className="page">
       <PageHeader
-        eyebrow={<Link to={{ page: 'templates' }} className="muted" onClick={(e) => { if (changed) { e.preventDefault(); void back() } }}>← Templates</Link>}
+        eyebrow={
+          <nav className="template-crumbs" aria-label="Breadcrumb">
+            <Link to={{ page: 'templates' }} onClick={(e) => { if (changed) { e.preventDefault(); void back() } }}>Templates</Link>
+          </nav>
+        }
         title={`Edit template`}
         subtitle={
           from
@@ -121,9 +130,10 @@ function Editor({ template, all }: { template: FactoryTemplate; all: readonly Fa
         <Tabs<Tab> label="Template sections" idPrefix="tpl-edit" value={tab} onChange={setTab} tabs={TABS} />
         <div className="stack" {...tabPanelProps('tpl-edit', tab)}>
           {tab === 'details' ? (
-            <section className="card design__meta" aria-label="Details">
+            <Card aria-labelledby="tpl-edit-details">
+              <CardHeader id="tpl-edit-details" title="Details" />
               <Field label="Name">
-                {(fid) => <input id={fid} className="input" value={factory.name} onChange={(e) => update((f) => ({ ...f, name: e.target.value }))} />}
+                {(fid) => <input id={fid} className="input" value={factory.name} maxLength={80} onChange={(e) => update((f) => ({ ...f, name: e.target.value }))} />}
               </Field>
               <Field label="Description">
                 {(fid) => <textarea id={fid} className="input" rows={2} value={factory.description} onChange={(e) => update((f) => ({ ...f, description: e.target.value }))} />}
@@ -138,21 +148,21 @@ function Editor({ template, all }: { template: FactoryTemplate; all: readonly Fa
               <Field label="Hint in the task box" hint="Shown as the placeholder where the task is written.">
                 {(fid) => <input id={fid} className="input" value={factory.inputHint} onChange={(e) => update((f) => ({ ...f, inputHint: e.target.value }))} />}
               </Field>
-              <p className="faint">A template never keeps a project folder, a task, a schedule, a budget or command trust: factories made from it start without them.</p>
-            </section>
+              <MetaRow tone="muted" items={['A template never keeps a project folder, a task, a schedule, a budget or command trust: factories made from it start without them.']} />
+            </Card>
           ) : null}
           {tab === 'model' ? <ModelSectionBody draft={draft} /> : null}
           {tab === 'steps' ? <StepsSectionBody draft={draft} /> : null}
           {tab === 'skills' ? <FactorySkills draft={draft} /> : null}
           {tab === 'files' ? (
-            <section className="card design__meta" aria-label="Files the model sees">
-              <p className="muted">Which files a factory made from this template sends to the model, once it has a project folder.</p>
+            <Card aria-labelledby="tpl-edit-files">
+              <CardHeader id="tpl-edit-files" title="Files the model sees" tip="Which files a factory made from this template sends to the model, once it has a project folder." />
               <PatternList label="Include" patterns={factory.context.include} placeholder="src, README.md" multi onChange={(include) => update((f) => ({ ...f, context: { ...f.context, include } }))} />
               <PatternList label="Leave out" patterns={factory.context.exclude} placeholder="**/*.test.ts" multi onChange={(exclude) => update((f) => ({ ...f, context: { ...f.context, exclude } }))} />
-              <Field label="Size limit (bytes)">
+              <Field label="Size limit (bytes)" hint={`Currently ${formatBytes(factory.context.maxBytes)}. Larger limits cost more tokens.`}>
                 {(fid) => <NumberField id={fid} value={factory.context.maxBytes} min={1024} max={2_000_000} step={1024} onCommit={(maxBytes) => update((f) => ({ ...f, context: { ...f.context, maxBytes } }))} />}
               </Field>
-            </section>
+            </Card>
           ) : null}
         </div>
       </div>

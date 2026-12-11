@@ -1,16 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { FactoryTemplate, TemplateCategory } from '@shared/domain'
+import type { FactoryTemplate, Project, TemplateCategory } from '@shared/domain'
 import { projectsForTemplate } from '@shared/project-helpers'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
+import { Card, CardHeader } from '@/components/Card'
 import { Menu } from '@/components/Menu'
+import { MetaRow } from '@/components/MetaRow'
 import { Select, Segmented } from '@/components/Fields'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { Link } from '@/components/Link'
 import { PageHeader } from '@/components/PageHeader'
 import { SearchInput } from '@/components/SearchInput'
+import { SectionHeading } from '@/components/SectionHeading'
 import { Skeleton, SkeletonCards } from '@/components/Skeleton'
 import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
+import { ResultCount, Toolbar } from '@/components/Toolbar'
 import { navigate } from '@/lib/router'
 import { pluralize } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
@@ -31,32 +36,37 @@ function TemplateCard({ template, projectId, onChanged }: { template: FactoryTem
   const [editing, setEditing] = useState(false)
   const { busy, use, restore, remove } = useTemplateActions(template, projectId, onChanged)
   return (
-    <li className="card template-card">
-      <div className="template-card__head">
-        <h3 className="template-card__title">
-          {/* The whole card opens the preview: this button's ::after covers it, the menu and Use button sit above. */}
+    <Card as="li" interactive className="template-card">
+      <CardHeader
+        as="h3"
+        title={
+          // The whole card opens the preview: this button's ::after covers it, the menu and Use button sit above.
           <button type="button" className="template-card__open" onClick={() => setPreviewing(true)} aria-label={`Preview template ${template.name}`}>{template.name}</button>
-        </h3>
-        <Menu
-          iconOnly
-          size="sm"
-          align="end"
-          label={`Actions for template ${template.name}`}
-          items={[
-            { id: 'edit', label: 'Edit template…', icon: 'edit', onSelect: () => navigate({ page: 'templates', id: template.id }) },
-            ...(template.custom ? [{ id: 'details', label: 'Rename or recategorise…', icon: 'edit' as const, onSelect: () => setEditing(true) }] : []),
-            ...(template.replaces ? [{ id: 'restore', label: 'Restore original…', icon: 'refresh' as const, danger: true, separated: true, onSelect: () => void restore() }] : []),
-            ...(template.custom && !template.replaces ? [{ id: 'delete', label: 'Delete…', icon: 'trash' as const, danger: true, separated: true, onSelect: () => void remove() }] : [])
-          ]}
-        />
-      </div>
+        }
+        actions={
+          <Menu
+            iconOnly
+            size="sm"
+            align="end"
+            label={`Actions for template ${template.name}`}
+            items={[
+              { id: 'edit', label: 'Edit template…', icon: 'edit', onSelect: () => navigate({ page: 'templates', id: template.id }) },
+              ...(template.custom ? [{ id: 'details', label: 'Rename or recategorise…', icon: 'edit' as const, onSelect: () => setEditing(true) }] : []),
+              ...(template.replaces ? [{ id: 'restore', label: 'Restore original…', icon: 'refresh' as const, danger: true, separated: true, onSelect: () => void restore() }] : []),
+              ...(template.custom && !template.replaces ? [{ id: 'delete', label: 'Delete…', icon: 'trash' as const, danger: true, separated: true, onSelect: () => void remove() }] : [])
+            ]}
+          />
+        }
+      />
       <p className="template-card__description">{template.description || <span className="faint">No description</span>}</p>
       <div className="template-card__footer">
-        <span className="template-card__meta faint">
-          <Badge>{CATEGORY_LABEL[template.category]}</Badge>
-          {template.replaces ? <Badge tone="info" title="Your edited version of a built-in template">Edited</Badge> : null}
-          <span>{pluralize(countAllSteps(template.steps), 'step')}</span>
-        </span>
+        <MetaRow
+          items={[
+            <Badge key="category">{CATEGORY_LABEL[template.category]}</Badge>,
+            template.replaces && <Badge key="edited" tone="info" title="Your edited version of a built-in template">Edited</Badge>,
+            pluralize(countAllSteps(template.steps), 'step')
+          ]}
+        />
         <span className="spacer" />
         <Button size="sm" variant="primary" loading={busy} disabled={!projectId} data-nav-item onClick={() => void use()} aria-label={`Use template ${template.name}`}>
           Use template
@@ -77,9 +87,12 @@ function TemplateCard({ template, projectId, onChanged }: { template: FactoryTem
           onClose={() => setEditing(false)}
         />
       ) : null}
-    </li>
+    </Card>
   )
 }
+
+/** The project worked on last: where a new factory goes unless the user picks another. */
+const mostRecent = (projects: readonly Project[]): Project | undefined => projects.reduce<Project | undefined>((best, p) => (!best || p.updatedAt > best.updatedAt ? p : best), undefined)
 
 function Grid({ items, projectId, onChanged }: { items: readonly FactoryTemplate[]; projectId: string; onChanged(): void }) {
   return <ul className="card-grid">{items.map((t) => <TemplateCard key={t.id} template={t} projectId={projectId} onChanged={onChanged} />)}</ul>
@@ -94,12 +107,13 @@ export function TemplatesPage() {
   const [projectId, setProjectId] = useState(() => {
     const wanted = useTree.getState().templatesProjectId
     if (wanted) useTree.getState().setTemplatesProject(null)
-    return wanted ?? projects[0]?.id ?? ''
+    return wanted ?? mostRecent(projects)?.id ?? ''
   })
   const projectsState = useCatalog((s) => s.projects.state)
-  // Projects may arrive after the page opened: pick the first one then, so "Use template" is not stuck disabled.
+  // Projects may arrive after the page opened: pick the most recently changed one then, so "Use template" is not stuck disabled.
   useEffect(() => {
-    if (projectId === '' && projects[0]) setProjectId(projects[0].id)
+    const recent = mostRecent(projects)
+    if (projectId === '' && recent) setProjectId(recent.id)
   }, [projectId, projects])
   const project = projects.find((p) => p.id === projectId)
 
@@ -162,11 +176,11 @@ export function TemplatesPage() {
           options={[{ value: 'all', label: 'All' }, ...CATEGORY_ORDER.map((c) => ({ value: c, label: CATEGORY_LABEL[c] }))]}
         />
         {inCategory.length === 0 ? (
-          <p className="muted template-empty">No {CATEGORY_LABEL[category as TemplateCategory]?.toLowerCase()} templates{filtering ? ' match' : ''}.</p>
+          <EmptyState compact icon="grid" title={`No ${CATEGORY_LABEL[category as TemplateCategory]?.toLowerCase()} templates${filtering ? ' match' : ''}.`} />
         ) : category === 'all' ? (
           byCategory(inCategory).map((g) => (
             <section key={g.category} className="template-group" aria-labelledby={`tpl-${g.category}`}>
-              <h2 id={`tpl-${g.category}`} className="section-title">{CATEGORY_LABEL[g.category]}</h2>
+              <SectionHeading as="h2" size="overline" id={`tpl-${g.category}`} count={g.items.length}>{CATEGORY_LABEL[g.category]}</SectionHeading>
               <Grid items={g.items} projectId={projectId} onChanged={reload} />
             </section>
           ))
@@ -196,7 +210,11 @@ export function TemplatesPage() {
       <PageHeader title="Templates" subtitle="Ready-made workflows. Using one creates your own editable copy." actions={projectPicker} />
       <div className="page__inner">
         {projects.length === 0 && projectsState === 'ready' ? (
-          <p className="muted" role="status">Add a project first (Projects page): every factory belongs to one.</p>
+          <div role="status">
+            <EmptyState compact icon="folder" title="Add a project first" description="Every factory belongs to one.">
+              <Link to={{ page: 'projects' }} className="btn btn--secondary btn--md">Go to Projects</Link>
+            </EmptyState>
+          </div>
         ) : null}
         {error ? (
           <ErrorState title="Could not load templates" message={error} onRetry={reload} />
@@ -206,10 +224,9 @@ export function TemplatesPage() {
           <EmptyState icon="grid" title="No templates available" description="Build a factory from scratch instead." />
         ) : (
           <>
-            <div className="toolbar">
+            <Toolbar end={<ResultCount count={shown.length} total={total} noun="template" />}>
               <SearchInput aria-label="Search templates" placeholder="Search templates" value={query} onChange={setQuery} hotkey data-search-input />
-              <span className="muted" aria-live="polite">{filtering ? `${shown.length} of ${pluralize(total, 'template')}` : pluralize(total, 'template')}</span>
-            </div>
+            </Toolbar>
             <Tabs<TemplateTab> label="Template groups" tabs={tabs} value={tab} onChange={setPicked} idPrefix="tpl" />
             <div className="template-panel" {...tabPanelProps('tpl', tab)}>{body}</div>
           </>

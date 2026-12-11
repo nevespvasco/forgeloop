@@ -2,6 +2,11 @@ import { useEffect, useState } from 'react'
 import type { SkillDeepScan, SkillQuery, SkillRef } from '@shared/skills'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
+import { ErrorState } from '@/components/EmptyState'
+import { Icon } from '@/components/Icon'
+import { MetaRow } from '@/components/MetaRow'
+import { SkeletonBlock } from '@/components/Skeleton'
+import { StatusLabel } from '@/components/StatusLabel'
 import { useAsync } from '@/lib/hooks'
 import { errorMessage } from '@/lib/errors'
 import { SkillFindings } from './SkillFindings'
@@ -21,6 +26,8 @@ export function DeepScanPanel({ skill, query }: { skill: SkillRef; query: SkillQ
     setError(undefined)
   }, [skill.name, skill.source])
 
+  if (status.error) return <ErrorState compact title="Could not check the skill scanner" message={status.error} onRetry={status.reload} />
+  if (status.loading && !status.data) return <SkeletonBlock rows={1} label="Checking the skill scanner" />
   if (!status.data?.enabled) return null
   const run = async (): Promise<void> => {
     setBusy(true)
@@ -35,17 +42,24 @@ export function DeepScanPanel({ skill, query }: { skill: SkillRef; query: SkillQ
   }
   return (
     <div className="stack" aria-label="Deep scan">
-      <div className="skill-review__meta">
+      <div className="deep-scan__bar">
         <Button size="sm" icon="shield" loading={busy} disabled={!status.data.ready} onClick={() => void run()}>Deep scan</Button>
-        <span className="muted">{status.data.cloud ? 'Also sends this skill’s text to the cloud analyzer.' : 'Runs the installed scanner on this computer.'}</span>
+        <MetaRow tone="muted" items={[status.data.cloud ? 'Also sends this skill’s text to the cloud analyzer.' : 'Runs the installed scanner on this computer.']} />
       </div>
-      {error ? <p className="field__error" role="alert">{error}</p> : null}
-      {!status.data.ready ? <p className="field__hint">{status.data.detail}</p> : null}
+      {error ? (
+        <div className="callout callout--error" role="alert">
+          <Icon name="alert" size={16} />
+          <div className="callout__body">{error}</div>
+        </div>
+      ) : null}
+      {!status.data.ready ? <MetaRow tone="muted" items={[status.data.detail]} /> : null}
       {result ? (
         result.findings.length > 0 ? (
           <SkillFindings findings={result.findings} title={`Deep scan found ${result.findings.length}`} />
         ) : (
-          <p className="muted" role="status">The deep scan ({result.analyzers.join(', ') || 'scanner'}) found nothing. That does not make a skill safe.</p>
+          <div role="status">
+            <StatusLabel icon="info">The deep scan ({result.analyzers.join(', ') || 'scanner'}) found nothing. That does not make a skill safe.</StatusLabel>
+          </div>
         )
       ) : null}
     </div>

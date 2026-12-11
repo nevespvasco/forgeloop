@@ -54,8 +54,16 @@
 }
 .skill-row__desc {
   color: var(--text-muted);
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
+}
+.skill-row__check {
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.skill-row__check .checkbox__text {
+  flex: 1 1 14rem;
 }
 .skill-row__badges {
   display: flex;
@@ -65,7 +73,7 @@
 }
 .skill-problems {
   color: var(--text-muted);
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
 }
 .skill-review__meta {
   display: flex;
@@ -75,19 +83,9 @@
 }
 .skill-review__heading {
   margin: var(--space-2) 0 var(--space-1);
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
   font-weight: var(--weight-strong);
   color: var(--text-muted);
-}
-.skill-files li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1_5);
-  font-size: 0.8125rem;
-}
-.skill-files--skipped li {
-  color: var(--text-faint);
 }
 .skill-review__body {
   max-height: 18rem;
@@ -95,7 +93,7 @@
   padding: var(--space-3);
   overflow: auto;
   font-family: var(--font-mono);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   background: var(--code-bg);
@@ -111,18 +109,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: 0.875rem;
+  padding: var(--space-4);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
-}
-.skill-import__dialog {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-.skill-import__dialog .skill-review__body {
-  max-height: 24rem;
 }
 .skill-import__bar {
   display: flex;
@@ -141,17 +131,6 @@
 }
 .skill-import__form .input {
   flex: 1 1 20rem;
-}
-.skill-hint {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--border);
-}
-.skill-picker > .skill-row__main {
-  flex: 0 0 auto;
 }
 .skill-list--bounded {
   max-height: min(24rem, 50vh);
@@ -181,29 +160,6 @@
   max-height: min(60vh, 28rem);
   overflow-y: auto;
 }
-.pack-review__item {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--bg-elevated);
-}
-.pack-review__item[data-selected] {
-  border-color: var(--accent);
-}
-.pack-review__name {
-  flex: 1;
-  min-width: 0;
-  padding: var(--space-0_5) 0;
-  font-weight: var(--weight-strong);
-  text-align: left;
-  color: inherit;
-  background: transparent;
-  border: 0;
-  overflow-wrap: anywhere;
-}
 .pack-review__main {
   grid-area: main;
   min-width: 0;
@@ -217,10 +173,6 @@
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
-}
-.pack-review__actions .field__error {
-  flex: 1 1 100%;
-  margin: 0;
 }
 @media (max-width: 40rem) {
   .pack-review {
@@ -270,7 +222,17 @@
 .skill-findings__excerpt {
   display: block;
   margin-top: var(--space-1);
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   white-space: pre-wrap;
+}
+
+.deep-scan__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.pack-review__problem {
+  flex: 1 1 100%;
 }

@@ -3,9 +3,13 @@ import type { AppRunConfig, AppRunStatus, Project } from '@shared/domain'
 import { appPlatformsOf, appRunIssues } from '@shared/domain-helpers'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
+import { CodeBlock } from '@/components/CodeBlock'
+import { ErrorState } from '@/components/EmptyState'
 import { Menu } from '@/components/Menu'
 import { Modal } from '@/components/Modal'
-import { Icon } from '@/components/Icon'
+import { SkeletonBlock } from '@/components/Skeleton'
+import { StatusLabel } from '@/components/StatusLabel'
+import { Tooltip } from '@/components/Tooltip'
 import { RunAppEditor } from '@/features/factories/steps/DeviceStepBody'
 import { errorMessage } from '@/lib/errors'
 import { isLive, openProjectApp, runProjectApp, saveRunApp, stopProjectApp, useProjectApp } from '@/state/appRun'
@@ -59,11 +63,19 @@ export function RunAppButton({ project }: { project: Project }) {
     <>
       {live.length > 0 ? (
         <>
-          {web ? <Button size="sm" icon="external" onClick={() => void openProjectApp(project.id)} title={web.url}>Open</Button> : null}
-          <Button size="sm" icon="stop" loading={stopping} onClick={() => void stop()} title={busy ? 'The app is still starting' : undefined}>{stopping ? 'Stopping…' : busy ? 'Starting… Stop' : 'Stop app'}</Button>
+          {web ? (
+            <Tooltip label={web.url ?? 'Open the app'}>
+              <Button size="sm" icon="external" onClick={() => void openProjectApp(project.id)}>Open</Button>
+            </Tooltip>
+          ) : null}
+          <Tooltip label={busy ? 'The app is still starting' : 'Stop the app'}>
+            <Button size="sm" icon="stop" loading={stopping} onClick={() => void stop()}>{stopping ? 'Stopping…' : busy ? 'Starting… Stop' : 'Stop app'}</Button>
+          </Tooltip>
         </>
       ) : (
-        <Button size="sm" icon="play" loading={busy} disabled={Boolean(project.archivedAt)} title={describeConfig(project.runApp)} onClick={() => void start()}>Run app</Button>
+        <Tooltip label={describeConfig(project.runApp)}>
+          <Button size="sm" icon="play" loading={busy} disabled={Boolean(project.archivedAt)} onClick={() => void start()}>Run app</Button>
+        </Tooltip>
       )}
       <Menu
         iconOnly
@@ -76,9 +88,11 @@ export function RunAppButton({ project }: { project: Project }) {
         ]}
       />
       {failed.length > 0 && live.length === 0 ? (
-        <span className="field__hint" role="status" title={failed.map((s) => `${LABEL[s.platform]}: ${s.detail ?? 'failed'}`).join('\n')}>
-          <Icon name="alert" size={14} /> {failed.map((s) => LABEL[s.platform]).join(' and ')} did not start
-        </span>
+        <Tooltip label={failed.map((s) => `${LABEL[s.platform]}: ${s.detail ?? 'failed'}`).join(' · ')}>
+          <span role="status">
+            <StatusLabel tone="error" icon="alert">{failed.map((s) => LABEL[s.platform]).join(' and ')} did not start</StatusLabel>
+          </span>
+        </Tooltip>
       ) : null}
       {setup ? <RunAppDialog project={project} onClose={() => setSetup(false)} onRun={(saved) => void start(saved)} /> : null}
       {logs ? <AppLogDialog project={project} statuses={statuses} onClose={() => setLogs(false)} /> : null}
@@ -137,8 +151,8 @@ function RunAppDialog({ project, onClose, onRun }: { project: Project; onClose()
         </>
       }
     >
-      {draft ? <RunAppEditor app={draft} projectPath={project.path} tests={false} onChange={setDraft} /> : <p className="field__hint" role="status">Looking at the project…</p>}
-      {draft && first && !none ? <p className="field__hint" role="status">{first}</p> : null}
+      {draft ? <RunAppEditor app={draft} projectPath={project.path} tests={false} onChange={setDraft} /> : <SkeletonBlock rows={4} label="Looking at the project" />}
+      {draft && first && !none ? <div role="status"><StatusLabel tone="warning" icon="alert">{first}</StatusLabel></div> : null}
     </Modal>
   )
 }
@@ -159,7 +173,13 @@ function AppLogDialog({ project, statuses, onClose }: { project: Project; status
   useEffect(load, [project.id])
   return (
     <Modal open onClose={onClose} title="What the app printed" description={statuses.map((s) => `${LABEL[s.platform]}: ${s.state}${s.detail ? ` (${s.detail})` : ''}`).join(' · ')} size="lg" footer={<><Button variant="ghost" icon="refresh" onClick={load}>Refresh</Button><Button onClick={onClose}>Close</Button></>}>
-      {problem ? <p className="field__hint" role="alert">{problem}</p> : <pre className="terminal" tabIndex={0} aria-label="App log">{text === undefined ? 'Loading…' : text.trim() === '' ? 'Nothing printed yet.' : text}</pre>}
+      {problem ? (
+        <ErrorState compact title="Could not read the app’s output" message={problem} onRetry={load} />
+      ) : text === undefined ? (
+        <SkeletonBlock rows={5} label="Loading the app’s output" />
+      ) : (
+        <CodeBlock label="App log" maxHeight="lg" copy empty="Nothing printed yet.">{text}</CodeBlock>
+      )}
     </Modal>
   )
 }

@@ -3,10 +3,15 @@ import { SKILL_SOURCE_LABEL } from '@shared/skills-helpers'
 import type { SkillPreview, SkillQuery, SkillRef, SkillSummary } from '@shared/skills'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
+import { Sha } from '@/components/Bits'
 import { Button } from '@/components/Button'
+import { CodeBlock } from '@/components/CodeBlock'
 import { ErrorState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
+import { ListRow } from '@/components/ListRow'
+import { MetaRow } from '@/components/MetaRow'
 import { Modal } from '@/components/Modal'
+import { SectionHeading } from '@/components/SectionHeading'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
 import { formatBytes } from '@/lib/format'
@@ -14,6 +19,7 @@ import { useAsync } from '@/lib/hooks'
 import { toast } from '@/state/toasts'
 import { DeepScanPanel } from './DeepScanPanel'
 import { SkillFindings } from './SkillFindings'
+import { TrustBadge } from './TrustBadge'
 import './skills.css'
 
 interface Props {
@@ -45,37 +51,46 @@ export function SkillPreviewPane({ data }: { data: SkillPreview }) {
   const skipped = data.files.filter((f) => !f.loaded)
   return (
     <>
-      <div className="skill-review__meta">
-        <Badge tone={data.trusted ? 'success' : 'warning'} icon={data.trusted ? 'checkCircle' : 'alert'}>{data.trusted ? 'Trusted content' : 'Not trusted yet'}</Badge>
-        <Badge>{SKILL_SOURCE_LABEL[data.source]}</Badge>
-        <span className="muted mono">{data.location}</span>
-        <span className="muted mono" title={data.sha256}>sha256 {data.sha256.slice(0, 12)}</span>
-      </div>
+      <MetaRow
+        items={[
+          <TrustBadge key="trust" trusted={data.trusted} />,
+          <Badge key="source">{SKILL_SOURCE_LABEL[data.source]}</Badge>,
+          <span key="location" className="mono">{data.location}</span>,
+          <span key="sha">sha256 <Sha value={data.sha256} copy /></span>
+        ]}
+        tone="muted"
+       
+      />
       {data.description ? <p>{data.description}</p> : null}
       {data.origin ? (
-        <p className="muted">Imported from <span className="mono">{data.origin.url}</span>, pinned to commit <span className="mono">{data.origin.commit.slice(0, 12)}</span>. It does not update by itself.</p>
+        <MetaRow
+          tone="muted"
+          items={[
+            <span key="origin">Imported from <span className="mono">{data.origin.url}</span>, pinned to commit <Sha value={data.origin.commit} />. It does not update by itself.</span>
+          ]}
+        />
       ) : null}
 
       <SkillFindings findings={data.findings} />
 
       <div>
-        <h3 className="skill-review__heading">Files that can be inlined ({loaded.length}, {formatBytes(data.bytes)})</h3>
+        <SectionHeading as="h3" size="sub">{`Files that can be inlined (${loaded.length}, ${formatBytes(data.bytes)})`}</SectionHeading>
         <ul className="skill-files" aria-label="Files inlined into the prompt">
-          {loaded.map((f) => <li key={f.path}><Icon name="file" size={13} /> <span className="mono">{f.path}</span> <span className="muted">{formatBytes(f.bytes)}</span></li>)}
+          {loaded.map((f) => <ListRow key={f.path} leading="file" title={<span className="mono">{f.path}</span>} meta={formatBytes(f.bytes)} />)}
         </ul>
         {skipped.length > 0 ? (
           <>
-            <h3 className="skill-review__heading">Not loaded ({skipped.length})</h3>
-            <ul className="skill-files skill-files--skipped" aria-label="Files that are never read or run">
-              {skipped.map((f) => <li key={f.path}><Icon name="ban" size={13} /> <span className="mono">{f.path}</span> <span className="muted">{f.note}</span></li>)}
+            <SectionHeading as="h3" size="sub">{`Not loaded (${skipped.length})`}</SectionHeading>
+            <ul className="skill-files" aria-label="Files that are never read or run">
+              {skipped.map((f) => <ListRow key={f.path} leading="ban" title={<span className="mono">{f.path}</span>} meta={f.note} />)}
             </ul>
           </>
         ) : null}
       </div>
 
       <div>
-        <h3 className="skill-review__heading">SKILL.md</h3>
-        <pre className="skill-review__body" tabIndex={0} aria-label="Contents of SKILL.md">{data.body}</pre>
+        <SectionHeading as="h3" size="sub">SKILL.md</SectionHeading>
+        <CodeBlock copy maxHeight="lg" empty="This skill has no text.">{data.body}</CodeBlock>
       </div>
     </>
   )
@@ -111,7 +126,12 @@ function Body({ skill, query, onClose, onChanged }: { skill: SkillRef; query: Sk
     <div className="skill-review stack">
       <SkillPreviewPane data={data} />
       <DeepScanPanel skill={skill} query={query} />
-      {problem ? <p className="field__error" role="alert">{problem}</p> : null}
+      {problem ? (
+        <div className="callout callout--error" role="alert">
+          <Icon name="alert" size={16} />
+          <div className="callout__body">{problem}</div>
+        </div>
+      ) : null}
       <div className="skill-review__actions">
         {data.trusted ? <Button variant="danger" icon="lock" loading={busy} onClick={() => void change(false)}>Withdraw trust</Button> : null}
         <span className="spacer" />
@@ -120,7 +140,7 @@ function Body({ skill, query, onClose, onChanged }: { skill: SkillRef; query: Sk
           <Button variant="primary" icon="shield" loading={busy} onClick={() => void change(true)}>Trust this content</Button>
         )}
       </div>
-      <p className="field__hint">Trust applies to exactly this content. If the skill changes (even one reference file), it must be reviewed again.</p>
+      <MetaRow tone="muted" items={['Trust applies to exactly this content. If the skill changes (even one reference file), it must be reviewed again.']} />
     </div>
   )
 }

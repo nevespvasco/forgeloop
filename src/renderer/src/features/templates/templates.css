@@ -1,3 +1,4 @@
+/* ---------- Gallery ---------- */
 .template-group + .template-group {
   margin-top: var(--space-8);
 }
@@ -6,65 +7,17 @@
   padding: 0;
   list-style: none;
 }
-.template-card {
-  gap: var(--space-2);
-  padding-bottom: var(--space-3);
+.template-group > .section-heading {
+  margin-bottom: var(--space-2);
 }
-.template-card__title {
-  font-size: var(--text-md);
-  font-weight: var(--weight-strong);
-}
-.template-card__description {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-/* The outline is the template's real content: numbered like a recipe, quiet enough to skim. */
-.template-card__outline {
+.template-panel {
   display: flex;
   flex-direction: column;
-  gap: 0.3125rem;
-  margin: var(--space-1) 0 0;
-  padding: 0;
-  list-style: none;
-  counter-reset: outline;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
+  gap: var(--space-5);
+  margin-top: var(--space-5);
 }
-.template-card__outline li {
-  display: flex;
-  gap: var(--space-2);
-  counter-increment: outline;
-}
-.template-card__outline li::before {
-  content: counter(outline);
-  flex: none;
-  width: 1rem;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  line-height: 1.6;
-  color: var(--text-faint);
-  text-align: right;
-}
-.template-card__footer {
-  display: flex;
-  align-items: center;
-  margin-top: auto;
-  padding-top: var(--space-3);
-  font-size: var(--text-xs);
-  border-top: 1px solid var(--border);
-}
-.template-card__skill {
-  margin-top: var(--space-1);
-}
-
-.template-card__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.template-project {
+.template-panel:focus-visible {
+  outline: none;
 }
 
 /* Create-in picker sits in the page header. */
@@ -82,27 +35,13 @@
   max-width: 14rem;
 }
 
-.template-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  margin-top: var(--space-5);
-}
-.template-panel:focus-visible {
-  outline: none;
-}
-.template-empty {
-  margin: 0;
-}
-
 /* Compact card: the whole card opens the preview through the title button's ::after. */
 .template-card {
   position: relative;
-  transition: border-color var(--dur) var(--ease);
 }
-.template-card:hover,
-.template-card:focus-within {
-  border-color: var(--border-strong);
+.template-card h3 {
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
 }
 .template-card__open {
   padding: 0;
@@ -126,8 +65,7 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.template-card__head .menu,
-.template-card__head > :last-child,
+.template-card .card__actions,
 .template-card__footer .btn {
   position: relative;
   z-index: 1;
@@ -139,31 +77,118 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
   min-height: calc(2 * 1.5em);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
 }
 .template-card__footer {
-  gap: var(--space-2);
-  margin-top: auto;
-}
-.template-card__meta {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: var(--space-2);
+  margin-top: auto;
+  padding-top: var(--space-3);
+  font-size: var(--text-xs);
+  border-top: 1px solid var(--border);
 }
 
-/* Preview drawer. */
+/* ---------- Preview drawer ---------- */
 .template-preview {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
 }
-.template-preview__meta,
 .template-preview__actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
 }
-.template-preview .section-title {
+.template-preview .section-heading {
   margin-bottom: var(--space-2);
+}
+/* The outline is the template's real content: numbered like a recipe, quiet enough to skim. */
+.template-preview__outline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1_5);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: outline;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.template-preview__outline li {
+  display: flex;
+  gap: var(--space-2);
+  counter-increment: outline;
+}
+.template-preview__outline li::before {
+  content: counter(outline);
+  flex: none;
+  width: 1rem;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--text-faint);
+  text-align: right;
+}
+
+/* The skill chosen for a step: one radio per match. */
+.template-skill {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+.template-skill__label {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+.template-skill__options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.template-skill__option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2_5);
+  min-width: 0;
+  cursor: pointer;
+}
+.template-skill__option input {
+  margin-top: var(--space-1);
+}
+.template-skill__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.template-skill__name {
+  font-weight: var(--weight-strong);
+}
+.template-skill__desc {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Editor ---------- */
+.template-crumbs {
+  margin-bottom: var(--space-1);
+  font-size: var(--text-sm);
+}
+.template-crumbs a {
+  color: var(--text-muted);
+  font-weight: var(--weight-medium);
+}
+.template-crumbs a:hover {
+  color: var(--text);
 }

@@ -3,9 +3,14 @@ import type { RunSummary } from '@shared/domain'
 import type { SpendReport } from '@shared/spend'
 import { formatUsd } from '@shared/domain-helpers'
 import { Button } from '@/components/Button'
+import { Card, CardHeader } from '@/components/Card'
+import { MetaRow } from '@/components/MetaRow'
+import { Meter } from '@/components/Meter'
 import { NumberTicker } from '@/components/NumberTicker'
+import { SkeletonBlock } from '@/components/Skeleton'
+import { StatusLabel } from '@/components/StatusLabel'
 import type { DayPoint } from '@/lib/analytics'
-import { formatCount } from '@/lib/format'
+import { formatCount, pluralize } from '@/lib/format'
 import { navigate } from '@/lib/router'
 import { chartKey, dayBreakdown, forecastNext, meterLevel, shortNumber, stackedDays, type MeterLevel, type StackPart } from '@/lib/usageInsights'
 
@@ -16,17 +21,19 @@ export const valueOfPoint = (p: DayPoint, metric: Metric): number => (metric ===
 export const formatMetric = (n: number, metric: Metric): string => (metric === 'cost' ? formatUsd(n) : formatCount(Math.round(n)))
 const valueOfRun = (run: RunSummary, metric: Metric): number =>
   metric === 'cost' ? (run.usage?.costUsd ?? 0) : metric === 'tokens' ? (run.usage ? run.usage.inputTokens + run.usage.outputTokens : 0) : 1
-const dayLabel = (day: number): string => new Date(day).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+const DAY_STYLE = { long: { weekday: 'short', month: 'short', day: 'numeric' }, short: { month: 'short', day: 'numeric' } } as const satisfies Record<string, Intl.DateTimeFormatOptions>
+
+/** The one way this page writes a day: `long` for a selected day, `short` for the ends of the axis. */
+export const formatDay = (day: number, style: keyof typeof DAY_STYLE = 'long'): string => new Date(day).toLocaleDateString(undefined, DAY_STYLE[style])
 
 const LEVEL_TEXT: Record<MeterLevel, string> = { ok: '', warn: 'Close to the daily limit', over: 'Daily limit reached' }
 
-/** One meter: what today used against its limit, or against nothing (a striped track) when there is none. */
-function Meter({ label, used, limit, format }: { label: string; used: number; limit: number | undefined; format: (n: number) => string }) {
+/** One bar: what today used against its limit, or against nothing (a striped track) when there is none. */
+function TodayMeter({ label, used, limit, format }: { label: string; used: number; limit: number | undefined; format: (n: number) => string }) {
   const level = meterLevel(used, limit)
-  const ratio = limit ? Math.min(1, used / limit) : 0
   const text = limit ? `${format(used)} of ${format(limit)}` : `${format(used)}, no daily limit`
   return (
-    <div className={`usage-meter usage-meter--${level}`}>
+    <div className="usage-meter">
       <div className="usage-meter__head">
         <span className="usage-meter__label">{label}</span>
         <span className="usage-meter__value">
@@ -34,44 +41,42 @@ function Meter({ label, used, limit, format }: { label: string; used: number; li
           <span className="faint"> {limit ? `of ${format(limit)}` : 'of no limit'}</span>
         </span>
       </div>
-      <span
-        className={`usage-meter__track${limit ? '' : ' usage-meter__track--open'}`}
-        role="meter"
-        aria-label={`${label} today`}
-        aria-valuemin={0}
-        aria-valuemax={limit ?? 0}
-        aria-valuenow={limit ? Math.min(used, limit) : 0}
-        aria-valuetext={`${text}${LEVEL_TEXT[level] ? `. ${LEVEL_TEXT[level]}` : ''}`}
-      >
-        {limit ? <span className="usage-meter__fill" style={{ transform: `scaleX(${ratio})` }} /> : null}
-      </span>
-      {LEVEL_TEXT[level] ? <span className={`usage-meter__state usage-meter__state--${level}`}>{LEVEL_TEXT[level]}</span> : null}
+      <Meter
+        label={`${label} today`}
+        ratio={limit ? used / limit : undefined}
+        level={limit ? level : 'neutral'}
+        valueText={`${text}${LEVEL_TEXT[level] ? `. ${LEVEL_TEXT[level]}` : ''}`}
+        className={limit ? undefined : 'usage-meter__open'}
+      />
+      {LEVEL_TEXT[level] ? <StatusLabel tone={level === 'over' ? 'error' : 'warning'} icon="alert">{LEVEL_TEXT[level]}</StatusLabel> : null}
     </div>
   )
 }
 
 /** Today against the daily limits (all providers together). The one action is where to set the limits. */
 export function TodayMeters({ report }: { report: SpendReport | undefined }) {
-  if (!report) return null
+  if (!report) return <SkeletonBlock rows={3} label="Loading today’s spending" />
   const { all } = report
   const hasLimit = all.limit.maxCostUsd !== undefined || all.limit.maxTokens !== undefined
   const level = [meterLevel(all.costUsd, all.limit.maxCostUsd), meterLevel(all.tokens, all.limit.maxTokens)].includes('over') ? 'over' : 'ok'
   return (
-    <section className="usage-today" aria-labelledby="usage-today-title">
-      <div className="usage-today__head">
-        <h2 id="usage-today-title">Today</h2>
-        <span className="faint">{all.runs} {all.runs === 1 ? 'run' : 'runs'} since midnight</span>
-        <span className="spacer" />
-        <Button size="sm" variant={level === 'over' ? 'primary' : 'ghost'} onClick={() => navigate({ page: 'settings', section: 'providers' })}>
-          {hasLimit ? 'Change daily limits' : 'Set daily limits'}
-        </Button>
-      </div>
+    <Card aria-labelledby="usage-today-title">
+      <CardHeader
+        id="usage-today-title"
+        title="Today"
+        actions={
+          <Button size="sm" variant={level === 'over' ? 'primary' : 'ghost'} onClick={() => navigate({ page: 'settings', section: 'providers' })}>
+            {hasLimit ? 'Change daily limits' : 'Set daily limits'}
+          </Button>
+        }
+      />
+      <MetaRow tone="muted" items={[`${pluralize(all.runs, 'run')} since midnight`]} />
       <div className="usage-today__meters">
-        <Meter label="Cost" used={all.costUsd} limit={all.limit.maxCostUsd} format={formatUsd} />
-        <Meter label="Tokens" used={all.tokens} limit={all.limit.maxTokens} format={(n) => formatCount(Math.round(n))} />
+        <TodayMeter label="Cost" used={all.costUsd} limit={all.limit.maxCostUsd} format={formatUsd} />
+        <TodayMeter label="Tokens" used={all.tokens} limit={all.limit.maxTokens} format={(n) => formatCount(Math.round(n))} />
       </div>
-      {all.unpricedTokens > 0 ? <p className="faint usage__note">{formatCount(all.unpricedTokens)} tokens today had no price, so cost is a lower bound.</p> : null}
-    </section>
+      {all.unpricedTokens > 0 ? <MetaRow tone="muted" items={[`${formatCount(all.unpricedTokens)} tokens today had no price, so cost is a lower bound.`]} /> : null}
+    </Card>
   )
 }
 
@@ -153,7 +158,7 @@ export function DailyChart({ points, metric, runs, limit, keys, slots }: { point
         {empty ? <p className="usage-chart__empty faint">No usage in this period yet.</p> : null}
       </div>
       <figcaption className="usage-chart__axis faint" aria-hidden="true">
-        <span>{points[0] ? new Date(points[0].day).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''}</span>
+        <span>{points[0] ? formatDay(points[0].day, 'short') : ''}</span>
         <span>today</span>
       </figcaption>
       {/* Which colour is which factory: the same colours as the bars, the day panel and the table below. */}
@@ -176,17 +181,19 @@ export function DailyChart({ points, metric, runs, limit, keys, slots }: { point
       <div id={tagId} className={`usage-tag${over ? ' usage-tag--over' : ''}`} role="status" aria-live="polite">
         {point ? (
           <>
-            <span className="usage-tag__day">{active === undefined ? 'Today' : dayLabel(point.day)}</span>
+            <span className="usage-tag__day">{active === undefined ? 'Today' : formatDay(point.day)}</span>
             <strong className="usage-tag__value">{formatMetric(value, metric)}</strong>
             {over ? <span className="usage-tag__over">over the daily limit by {formatMetric(value - (limit ?? 0), metric)}</span> : null}
             {shares.length > 0 ? (
               <ul className="usage-tag__shares" aria-label="By factory">
                 {shares.map((s) => (
-                  <li key={s.label}>
-                    <span className="usage-tag__bar" data-slot={slots.get(s.label) ?? 'other'} style={{ width: `${Math.max(4, s.percent)}%` }} aria-hidden="true" />
-                    <span className="usage-dot" data-slot={slots.get(s.label) ?? 'other'} aria-hidden="true" />
-                    <span className="truncate">{s.label}</span>
-                    <span className="faint">{s.percent}%</span>
+                  <li key={s.label} data-slot={slots.get(s.label) ?? 'other'}>
+                    <span className="usage-tag__share">
+                      <span className="usage-dot" aria-hidden="true" />
+                      <span className="truncate">{s.label}</span>
+                      <span className="faint">{s.percent}%</span>
+                    </span>
+                    <span aria-hidden="true"><Meter label={`${s.label} share`} ratio={s.percent / 100} level="neutral" size="sm" valueText={`${s.percent}%`} /></span>
                   </li>
                 ))}
               </ul>
