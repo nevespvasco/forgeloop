@@ -9,7 +9,7 @@ import { stepModelPlan, tierOptionLabel } from '@/lib/modelStrategy'
 import { useLevels } from '@/lib/useLevels'
 import { KIND_META } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
-import './models.css'
+import '@/features/models/models.css'
 
 type FactoryModels = Pick<Factory, 'steps' | 'providerId' | 'model' | 'modelStrategy'> & Partial<Pick<Factory, 'tierModels'>>
 

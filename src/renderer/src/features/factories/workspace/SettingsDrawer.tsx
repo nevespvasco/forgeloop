@@ -1,8 +1,8 @@
 import { Modal } from '@/components/Modal'
 import { Segmented } from '@/components/Fields'
 import { navigate } from '@/lib/router'
-import { FactorySettings } from '../FactorySettings'
-import { ScheduleTab } from '../ScheduleTab'
+import { SafetyPanel } from './SafetyPanel'
+import { SchedulePanel } from './SchedulePanel'
 import type { FactoryDraft } from '../useFactoryDraft'
 
 export type DrawerSection = 'safety' | 'schedule'
@@ -23,8 +23,8 @@ export function SettingsDrawer({ draft, section, onClose }: { draft: FactoryDraf
           ]}
           onChange={(next) => navigate({ page: 'factory', id, tab: next })}
         />
-        {section === 'safety' ? <FactorySettings draft={draft} /> : null}
-        {section === 'schedule' ? <ScheduleTab draft={draft} /> : null}
+        {section === 'safety' ? <SafetyPanel draft={draft} /> : null}
+        {section === 'schedule' ? <SchedulePanel draft={draft} /> : null}
       </div>
     </Modal>
   )

@@ -225,34 +225,34 @@ export function HomePage() {
 
 function ProposalCard({ proposal, name, latest, creating, onCreate }: { proposal: SetupProposal; name: string; latest: boolean; creating: boolean; onCreate(): void }) {
   return (
-    <Card className={`proposal${latest ? '' : ' proposal--older'}`} aria-label={`Draft: ${name}`}>
-      <div className="proposal__head">
-        <div className="proposal__titles">
-          <h2 className="proposal__name">{name}</h2>
-          {proposal.description ? <p className="proposal__description">{proposal.description}</p> : null}
+    <Card className={`home-proposal${latest ? '' : ' home-proposal--older'}`} aria-label={`Draft: ${name}`}>
+      <div className="home-proposal__head">
+        <div className="home-proposal__titles">
+          <h2 className="home-proposal__name">{name}</h2>
+          {proposal.description ? <p className="home-proposal__description">{proposal.description}</p> : null}
         </div>
         {latest ? null : <Badge>Earlier draft</Badge>}
       </div>
-      <div className="proposal__facts">
+      <div className="home-proposal__facts">
         <Badge icon="layers">{pluralize(proposal.steps.length, 'step')}</Badge>
         <Badge>{proposal.modelStrategy === 'by-kind' ? 'A model per difficulty' : 'One model'}</Badge>
         {proposal.skills.map((skill) => (
           <Badge key={skill} tone="info" icon="bookmark">{skill}</Badge>
         ))}
       </div>
-      <ol className="proposal__steps">
+      <ol className="home-proposal__steps">
         {proposal.steps.map((step, i) => (
-          <li key={step.id} className="proposal__step">
-            <span className="proposal__index">{i + 1}</span>
+          <li key={step.id} className="home-proposal__step">
+            <span className="home-proposal__index">{i + 1}</span>
             <KindGlyph kind={step.kind} />
-            <span className="proposal__step-title truncate">{step.title}</span>
-            <span className="proposal__step-kind">{KIND_META[step.kind].label}</span>
+            <span className="home-proposal__step-title truncate">{step.title}</span>
+            <span className="home-proposal__step-kind">{KIND_META[step.kind].label}</span>
           </li>
         ))}
       </ol>
       {latest ? (
-        <div className="proposal__actions">
-          <span className="proposal__hint">Reply below to change it.</span>
+        <div className="home-proposal__actions">
+          <span className="home-proposal__hint">Reply below to change it.</span>
           <Button variant="primary" icon="check" loading={creating} onClick={onCreate}>Create factory</Button>
         </div>
       ) : null}

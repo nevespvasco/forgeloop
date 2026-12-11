@@ -1,59 +1,24 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { forEachEnabled } from '@shared/for-each'
-import { ForEachContext } from './forEachContext'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import type { Factory, Step } from '@shared/domain'
+import type { StepEditTarget } from '@shared/api'
+import { forEachEnabled } from '@shared/for-each'
 import { applyPresetTiers, presetKindTiers, presetName } from '@shared/model-presets'
 import { Button } from '@/components/Button'
-import { Field, NumberField, Segmented, Switch } from '@/components/Fields'
-import { InfoTip } from '@/components/InfoTip'
-import { ProviderModelPicker } from '@/components/ProviderModelPicker'
-import type { StepEditTarget } from '@shared/api'
-import { applySetupChange, applyStepEdit, type StepEdit } from '@/lib/factoryFlow'
-import { toast } from '@/state/toasts'
-import { formatBytes, pluralize } from '@/lib/format'
-import { countCommandSteps, countDeviceSteps, countLeafSteps, createStep, moveWithin } from '@/lib/steps'
-import { ModelStrategyCard } from '@/features/models/ModelStrategyCard'
+import { Segmented } from '@/components/Fields'
 import { PresetTiersContext } from '@/features/models/PresetTiers'
-import { useCatalog } from '@/state/catalog'
 import { SkillScopeContext } from '@/features/skills/SkillScope'
-import { EditStepsDialog } from './EditStepsDialog'
-import { ProposeSetupDialog } from './ProposeSetupDialog'
-import { StepAiContext } from './stepAi'
-import { FlowView } from './flow/FlowView'
-import { SaveAsDefault } from './SaveAsDefault'
-import { StepFocusContext, StepList, type StepFocus } from './steps/StepList'
-import type { FactoryDraft } from './useFactoryDraft'
-import { Card } from '@/components/Card'
-
-/*
- * The parts of a factory shown as tabs. One implementation each.
- */
-
-/** Model strategy: the factory's default provider and model, then how models are chosen per step. */
-export function ModelSectionBody({ draft }: { draft: FactoryDraft }) {
-  const { factory, update } = draft
-  if (!factory) return null
-  return (
-    <>
-      <Card as="section" className="design__meta" aria-label="Default model">
-        <div className="field">
-          <span className="field__label">{factory.modelStrategy === 'single' ? 'Default provider and model' : 'Default provider'}</span>
-          <ProviderModelPicker
-            inheritLabel="App default"
-            // One model for every step names it here; a preset leaves the model to the provider's tier table (Settings → Models).
-            hideModel={factory.modelStrategy !== 'single'}
-            value={{ providerId: factory.providerId, model: factory.model }}
-            onChange={(choice) => update((f) => ({ ...f, providerId: choice.providerId, model: choice.model }))}
-          />
-        </div>
-        <div className="card__head card__head--end">
-          <SaveAsDefault factory={factory} section="model" />
-        </div>
-      </Card>
-      <ModelStrategyCard factory={factory} update={update} />
-    </>
-  )
-}
+import { applySetupChange, applyStepEdit, type StepEdit } from '@/lib/factoryFlow'
+import { pluralize } from '@/lib/format'
+import { countCommandSteps, countDeviceSteps, countLeafSteps, createStep, moveWithin } from '@/lib/steps'
+import { useCatalog } from '@/state/catalog'
+import { toast } from '@/state/toasts'
+import { EditStepsDialog } from '../EditStepsDialog'
+import { ForEachContext } from '../forEachContext'
+import { ProposeSetupDialog } from '../ProposeSetupDialog'
+import { StepAiContext } from '../stepAi'
+import type { FactoryDraft } from '../useFactoryDraft'
+import { FlowView } from '../flow/FlowView'
+import { StepFocusContext, StepList, type StepFocus } from './StepList'
 
 type View = 'steps' | 'flow'
 

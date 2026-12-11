@@ -176,30 +176,6 @@
 
 /* ---------- Factory tabs ---------- */
 
-.task-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-.task-preview__label {
-  font-size: var(--text-xs);
-  color: var(--text-faint);
-}
-.task-preview__box {
-  min-height: 3.25rem;
-  padding: 0.5rem 0.75rem;
-  color: var(--text-faint);
-  background: var(--bg-sunken, var(--bg));
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-md, 6px);
-  font-size: var(--text-sm);
-}
-.setup-project {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-  gap: 1.25rem;
-  align-items: start;
-}
 .design__meta {
   gap: 0.875rem;
 }
@@ -324,11 +300,6 @@
   flex-direction: column;
   gap: 0.25rem;
   min-width: 0;
-}
-.proposal__prompt {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  overflow-wrap: anywhere;
 }
 
 /* ---------- Project folder ---------- */
@@ -501,9 +472,6 @@
   .run-tab {
     padding-inline: var(--space-5);
   }
-  .setup-project {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .workspace__header {
     padding-inline: var(--space-5);
   }
@@ -617,12 +585,9 @@
 /* ---------- Schedule tab ---------- */
 .schedule {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
-  gap: 1.25rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
   align-items: start;
-  max-width: 72rem;
-  margin: 0 auto;
-  padding: var(--space-5) var(--space-8) var(--space-10);
 }
 .schedule__form,
 .schedule__status {
@@ -903,9 +868,6 @@
   gap: 0.75rem;
   min-height: 1.75rem;
 }
-.card__head--end {
-  justify-content: flex-end;
-}
 .default-action {
   flex: none;
 }
@@ -914,18 +876,6 @@
   border-color: var(--success);
 }
 
-.task-input {
-  min-height: 9rem;
-  resize: vertical;
-}
-.task-options {
-  margin-top: var(--space-2);
-}
-.task-options summary {
-  cursor: pointer;
-  color: var(--text-muted);
-  font-size: var(--text-sm);
-}
 .workspace__run {
   display: inline-flex;
   align-items: center;
@@ -1011,15 +961,6 @@
   color: var(--accent);
 }
 
-.new-factory__primary {
-  display: grid;
-  /* The model-drafted path leads: it is wider, carries the accent, and holds focus when the dialog opens. */
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-  gap: var(--space-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
 .new-factory__tile {
   position: relative;
   display: flex;
@@ -1195,15 +1136,8 @@
   flex: 1 1 auto;
 }
 
-.new-factory__task {
-  min-height: 7.5rem;
-  resize: vertical;
-}
 
 @media (max-width: 34rem) {
-  .new-factory__primary {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .new-factory__secondary > li {
     flex-basis: calc(50% - var(--space-1));
   }

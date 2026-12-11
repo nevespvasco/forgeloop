@@ -5,7 +5,7 @@ import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { Field, Select, Switch } from '@/components/Fields'
 import { useCatalog } from '@/state/catalog'
-import { CommandAccessEditor } from './CommandAccessEditor'
+import { CommandAccessEditor } from '../CommandAccessEditor'
 import { Icon } from '@/components/Icon'
 import { cleanBudget } from '@/lib/budget'
 import { globalCeilings } from '@shared/spend'
@@ -14,18 +14,18 @@ import { errorMessage } from '@/lib/errors'
 import { countCommandSteps, countDeviceSteps } from '@/lib/steps'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
-import { SaveAsDefault } from './SaveAsDefault'
-import { AutonomyEditor } from './AutonomyEditor'
-import { PauseAutonomy } from './PauseAutonomy'
+import { SaveAsDefault } from '../SaveAsDefault'
+import { AutonomyEditor } from '../AutonomyEditor'
+import { PauseAutonomy } from '../PauseAutonomy'
 import { supervisedPolicy } from '@shared/autonomy-helpers'
-import type { FactoryDraft } from './useFactoryDraft'
+import type { FactoryDraft } from '../useFactoryDraft'
 import { InfoTip } from '@/components/InfoTip'
 import { Card } from '@/components/Card'
 
 const LEVEL_NAMES: Record<CommandAccessLevel, string> = { edits: 'Edits only', allowed: 'Allowed commands', all: 'Everything' }
 
 /** Run limits and command trust for one factory. */
-export function FactorySettings({ draft }: { draft: FactoryDraft }) {
+export function SafetyPanel({ draft }: { draft: FactoryDraft }) {
   // The body calls hooks; returning before them while the draft loads would change their order between renders.
   return draft.factory ? <FactorySettingsBody draft={draft} factory={draft.factory} /> : null
 }
