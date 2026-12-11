@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { DataTable, type DataTableColumn } from '@nevespvasco/dark-ui-kit'
 import { SearchInput } from '@/components/SearchInput'
 import type { WorkItem, WorkItemRef, WorkSource } from '@shared/domain'
 import { parseWorkItemUrl, workItemKey } from '@shared/work'
@@ -32,23 +33,32 @@ function stateTone(item: WorkItem): 'success' | 'info' | 'neutral' | 'accent' {
   return 'info'
 }
 
-function ItemRow({ item, selected, onSelect }: { item: WorkItem; selected: boolean; onSelect(): void }) {
-  return (
-    <li>
-      <button type="button" className={`work-item${selected ? ' is-selected' : ''}`} data-nav-item aria-current={selected ? 'true' : undefined} onClick={onSelect}>
-        <span className="work-item__icon"><Icon name={itemIcon(item.ref)} size={16} /></span>
-        <span className="work-item__main">
-          <span className="work-item__title truncate">{item.title}</span>
-          <span className="work-item__meta">
-            <span className="work-item__where truncate">{item.container ? `${item.container} · ` : ''}{item.ref.source === 'github' ? `#${item.ref.number}` : 'Notion'}</span>
-            <Badge tone={stateTone(item)}>{item.draft ? 'draft' : item.state}</Badge>
-            {item.labels.slice(0, 2).map((label) => <Badge key={label}>{label}</Badge>)}
-            <span className="faint work-item__when">{formatRelative(item.updatedAt)}</span>
-          </span>
-        </span>
-      </button>
-    </li>
-  )
+/** One reason's items as the kit's table: the title opens the item (the selected one is marked), the rest is read off the row. */
+function ItemTable({ items, selectedKey, onSelect }: { items: readonly WorkItem[]; selectedKey: string | undefined; onSelect(ref: WorkItemRef): void }) {
+  // The list pane is narrow: the title leads, with where it is from and when under it, and the state beside it.
+  const columns: DataTableColumn<WorkItem>[] = [
+    {
+      id: 'title',
+      header: 'Item',
+      cell: (item) => {
+        const selected = workItemKey(item.ref) === selectedKey
+        return (
+          <button type="button" className={`work-item${selected ? ' is-selected' : ''}`} data-nav-item aria-current={selected ? 'true' : undefined} onClick={() => onSelect(item.ref)}>
+            <Icon name={itemIcon(item.ref)} size={16} />
+            <span className="work-item__main">
+              <span className="work-item__title truncate">{item.title}</span>
+              <span className="work-item__meta">
+                <Badge tone={stateTone(item)}>{item.draft ? 'draft' : item.state}</Badge>
+                {item.labels.slice(0, 2).map((label) => <Badge key={label}>{label}</Badge>)}
+              </span>
+              <span className="faint work-item__where truncate">{item.container ? `${item.container} · ` : ''}{item.ref.source === 'github' ? `#${item.ref.number}` : 'Notion'} · {formatRelative(item.updatedAt)}</span>
+            </span>
+          </button>
+        )
+      }
+    }
+  ]
+  return <DataTable<WorkItem> className="work__table" columns={columns} rows={[...items]} getRowId={(item) => workItemKey(item.ref)} />
 }
 
 /** Everything you could start a factory from: assigned issues, review requests, your pull requests, the Notion board. */
@@ -198,11 +208,7 @@ export function InboxTab() {
                 <h2 id={`work-group-${group.reason}`} className="work__group-title">
                   {group.label} <span className="work__count">{group.items.length}</span>
                 </h2>
-                <ul className="work__items">
-                  {group.items.map((item) => (
-                    <ItemRow key={workItemKey(item.ref)} item={item} selected={workItemKey(item.ref) === selectedKey} onSelect={() => setSelected(item.ref)} />
-                  ))}
-                </ul>
+                <ItemTable items={group.items} selectedKey={selectedKey} onSelect={setSelected} />
               </section>
             ))
           )}

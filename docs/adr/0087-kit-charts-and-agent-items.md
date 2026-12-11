@@ -17,6 +17,7 @@ these can show real data.
   per day), `UsageMeter` (today against a daily limit) and `DataTable` (the breakdown).
 - **Run console:** `ToolCallGroup` (an agent's tool calls), `AgentTrail` (an agent's plan) and `TraceWaterfall` (the run on one
   time axis, nested like its loops and parallel groups; the playhead is the run's own clock).
+- **Work inbox:** each group is a `DataTable` with the item's state and labels in its title cell; the title still opens it.
 - **Work board:** the runs are an `AgentInbox` by state; "Open run" opens the run, where the decision is made.
 - **History:** the audit trail and the list of runs are `DataTable`s (the list picks runs with the table's own checkboxes).
 - **Settings:** the setup checklist is a `SetupGuide`, grouped by what the checks look at.
@@ -52,7 +53,7 @@ these can show real data.
 
 The approval of a prompt or an output (editing the command or the text before it goes), the stage strip and the run header of
 the run console; the flow and
-the step list; the Work inbox and the needs-you rows; skills, models and schedules; the rest of settings. The kit has items for some of
+the step list; the needs-you rows of Work; skills, models and schedules; the rest of settings. The kit has items for some of
 them (approval card, decision card, permission request, flow builder, scheduled runs, settings screens), but each is a
 recording of a demo that cannot hold the app's data without losing what the app does (editing a command before approving,
 loops and parallel groups, cron-like schedules). They stay as they are until the kit can carry that.
