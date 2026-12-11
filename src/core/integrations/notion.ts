@@ -1,3 +1,4 @@
+import { NOTION_ID_PATTERN, normalizeNotionId, notionFilterProblem, type NotionIntakeFilter } from '@shared/autopilot-helpers'
 import type { NotionSettings, WorkItem, WorkItemDetail, WorkItemRef } from '@shared/domain'
 import { dashedPageId, normalizePageId } from '@shared/work'
 import { z } from 'zod'
@@ -17,6 +18,8 @@ const BLOCKS_PER_REQUEST = 100
 const MAX_BLOCK_PAGES = 5
 const MAX_BLOCK_REQUESTS = 25
 const MAX_DEPTH = 2
+const MAX_USER_PAGES = 5
+const LAST_EDITED_FIRST = [{ timestamp: 'last_edited_time', direction: 'descending' }]
 
 type NotionRef = Extract<WorkItemRef, { source: 'notion' }>
 
@@ -36,6 +39,20 @@ const Page = z.object({
 })
 const Results = z.object({ results: z.array(z.unknown()).default([]), has_more: z.boolean().optional(), next_cursor: z.string().nullish() })
 
+/** A person of the workspace that autopilot may treat as "me". */
+export interface NotionUser {
+  id: string
+  name: string
+  email?: string
+}
+
+const UserRow = z.object({
+  id: z.string(),
+  type: z.string().optional(),
+  name: z.string().nullish(),
+  person: z.object({ email: z.string().optional() }).nullish()
+})
+
 const joinTitle = (parts: z.infer<typeof PlainTitle>): string => parts.map((p) => p.plain_text ?? '').join('').trim()
 
 function safeUrl(text: string): string | null {
@@ -45,6 +62,10 @@ function safeUrl(text: string): string | null {
   } catch {
     return null
   }
+}
+
+function containerTitleOf(database: unknown): string {
+  return joinTitle(PlainTitle.catch([]).parse((database as { title?: unknown }).title)) || 'Notion board'
 }
 
 /** Title, state and labels out of a page's property bag. */
@@ -106,12 +127,87 @@ export class NotionClient {
     if (!settings.databaseId) return []
     const id = dashedPageId(settings.databaseId)
     const [query, database] = await Promise.all([
-      http.json({ method: 'POST', path: `/databases/${id}/query`, json: { page_size: 50, sorts: [{ timestamp: 'last_edited_time', direction: 'descending' }] } }),
+      http.json({ method: 'POST', path: `/databases/${id}/query`, json: { page_size: 50, sorts: LAST_EDITED_FIRST } }),
       http.json({ path: `/databases/${id}` }).catch(() => ({}))
     ])
-    const containerTitle = joinTitle(PlainTitle.catch([]).parse((database as { title?: unknown }).title)) || 'Notion board'
+    return this.toItems(Results.parse(query).results, containerTitleOf(database))
+  }
+
+  /**
+   * The people who can be chosen as "me" for autopilot (ADR-0085). A token is a bot, so the person picks their own user once.
+   * Bots and guests are left out; the answer is paged and capped.
+   */
+  async listUsers(): Promise<NotionUser[]> {
+    const { http } = await this.http()
+    const users: NotionUser[] = []
+    let cursor: string | undefined
+    for (let page = 0; page < MAX_USER_PAGES; page++) {
+      const query = cursor ? `&start_cursor=${encodeURIComponent(cursor)}` : ''
+      const body = Results.parse(await http.json({ path: `/users?page_size=100${query}` }))
+      for (const raw of body.results) {
+        const user = UserRow.safeParse(raw)
+        if (!user.success || user.data.type !== 'person' || !NOTION_ID_PATTERN.test(user.data.id)) continue
+        const email = user.data.person?.email
+        users.push({ id: normalizeNotionId(user.data.id), name: (user.data.name ?? '').trim().slice(0, 120) || 'Unnamed user', ...(email ? { email: email.slice(0, 200) } : {}) })
+      }
+      if (!body.has_more || !body.next_cursor) break
+      cursor = body.next_cursor
+    }
+    return users.sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  /**
+   * The pages assigned to one person with one of the ready statuses (ADR-0085): what autopilot may start. The filter is sent
+   * to Notion in the request body, and every row that comes back is checked again here, because the answer is hostile text
+   * about to steer an unattended run. It throws on an incomplete filter or a database whose properties are not what the
+   * filter names; it never falls back to "everything recently edited".
+   */
+  async listAssigned(filter: NotionIntakeFilter): Promise<WorkItem[]> {
+    const problem = notionFilterProblem(filter)
+    if (problem) throw new AppError(problem, 'config')
+    const { http, settings } = await this.http()
+    if (!settings.databaseId) throw new AppError('Choose the board database in Settings → Integrations first.', 'config')
+    const id = dashedPageId(settings.databaseId)
+
+    const database = (await http.json({ path: `/databases/${id}` })) as { title?: unknown; properties?: Record<string, { type?: unknown } | undefined> }
+    const properties = database.properties ?? {}
+    if (properties[filter.assigneeProperty]?.type !== 'people')
+      throw new AppError(`"${filter.assigneeProperty}" is not a people property of the board database.`, 'config')
+    const statusType = properties[filter.statusProperty]?.type
+    if (statusType !== 'status' && statusType !== 'select')
+      throw new AppError(`"${filter.statusProperty}" is not a status or select property of the board database.`, 'config')
+
+    const ready = [...new Set(filter.readyValues.map((v) => v.trim()).filter(Boolean))]
+    const query = await http.json({
+      method: 'POST',
+      path: `/databases/${id}/query`,
+      json: {
+        page_size: 50,
+        filter: {
+          and: [
+            { property: filter.assigneeProperty, people: { contains: dashedPageId(filter.assigneeUserId) } },
+            { or: ready.map((value) => ({ property: filter.statusProperty, [statusType]: { equals: value } })) }
+          ]
+        },
+        sorts: LAST_EDITED_FIRST
+      }
+    })
+
+    const wanted = normalizeNotionId(filter.assigneeUserId)
+    const rows = Results.parse(query).results.filter((raw) => {
+      const props = (Page.safeParse(raw).data?.properties ?? {}) as Record<string, { type?: string; people?: { id?: unknown }[]; status?: { name?: string } | null; select?: { name?: string } | null } | undefined>
+      const assignees = props[filter.assigneeProperty]?.people ?? []
+      if (!assignees.some((p) => typeof p?.id === 'string' && normalizeNotionId(p.id) === wanted)) return false
+      const prop = props[filter.statusProperty]
+      const status = (statusType === 'status' ? prop?.status?.name : prop?.select?.name) ?? ''
+      return ready.includes(status)
+    })
+    return this.toItems(rows, containerTitleOf(database))
+  }
+
+  private toItems(rows: unknown[], containerTitle: string): WorkItem[] {
     const items: WorkItem[] = []
-    for (const raw of Results.parse(query).results) {
+    for (const raw of rows) {
       const page = Page.safeParse(raw)
       if (!page.success || !/^[0-9a-fA-F-]{32,36}$/.test(page.data.id) || page.data.archived) continue
       const url = safeUrl(page.data.url)

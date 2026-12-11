@@ -37,6 +37,13 @@ import {
 } from './domain-helpers'
 import { MAX_IGNORE_PATTERNS, MAX_IGNORE_PATTERN_CHARS } from './context-defaults'
 import { MAX_JUDGED_QUESTION } from './condition-helpers'
+import {
+  AUTOPILOT_DEFAULT_INTERVAL_MINUTES,
+  AUTOPILOT_MAX_INTERVAL_MINUTES,
+  AUTOPILOT_MAX_READY_VALUES,
+  AUTOPILOT_MIN_INTERVAL_MINUTES,
+  NOTION_ID_PATTERN
+} from './autopilot-helpers'
 
 // Schemas are tiny and the renderer's strict CSP forbids eval, which Zod's JIT probes for.
 z.config({ jitless: true })
@@ -681,6 +688,29 @@ export type WorkspaceConfig = z.infer<typeof WorkspaceConfigSchema>
  * One file per project in the data folder. Machine-specific (it holds an absolute path), so it is never exported.
  * Model, budget and skills are not here: they stay in the app-wide defaults (ADR-0042).
  */
+/** Which Notion tasks autopilot picks up (ADR-0085): assigned to this user, with one of the ready statuses. */
+export const NotionIntakeSchema = z.object({
+  assigneeProperty: z.string().trim().min(1).max(120),
+  assigneeUserId: z.string().regex(NOTION_ID_PATTERN),
+  statusProperty: z.string().trim().min(1).max(120),
+  readyValues: z.array(z.string().trim().min(1).max(120)).min(1).max(AUTOPILOT_MAX_READY_VALUES)
+})
+export type NotionIntake = z.infer<typeof NotionIntakeSchema>
+
+/**
+ * A project's autopilot (ADR-0085): off by default, machine-local like the path (a project is never exported). Whether it
+ * may be switched on (a complete filter, a reviewed factory) is checked where it is enabled, not by this shape.
+ */
+export const AutopilotConfigSchema = z.object({
+  enabled: z.boolean().default(false),
+  source: z.literal('notion').default('notion'),
+  notion: NotionIntakeSchema.optional(),
+  /** The one reviewed factory that does the work. */
+  factoryId: z.string().min(1).max(200).optional(),
+  intervalMinutes: z.number().int().min(AUTOPILOT_MIN_INTERVAL_MINUTES).max(AUTOPILOT_MAX_INTERVAL_MINUTES).default(AUTOPILOT_DEFAULT_INTERVAL_MINUTES)
+})
+export type AutopilotConfig = z.infer<typeof AutopilotConfigSchema>
+
 export const ProjectSchema = z.object({
   id: z.string().regex(/^[\w-]+$/),
   name: z.string().trim().min(1).max(80),
@@ -694,6 +724,8 @@ export const ProjectSchema = z.object({
   archivedAt: z.number().optional(),
   /** What the "Run app" action starts (ADR-0065). Holds a command, so it is machine-local like the path and never exported. */
   runApp: AppRunConfigSchema.optional(),
+  /** Work the assigned tasks on its own (ADR-0085). Machine-local, never exported, off unless the user switched it on. */
+  autopilot: AutopilotConfigSchema.optional(),
   createdAt: z.number(),
   updatedAt: z.number()
 })
