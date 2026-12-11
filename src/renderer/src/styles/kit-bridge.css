@@ -41,6 +41,7 @@
   --color-danger: var(--error);
   --color-danger-strong: var(--error);
   --color-danger-bg: var(--error-soft);
+  --color-danger-bg-hover: color-mix(in srgb, var(--error) 22%, transparent);
   --color-danger-line: color-mix(in srgb, var(--error) 40%, transparent);
   --color-success: var(--success);
   --color-success-bg: var(--success-soft);
@@ -128,5 +129,18 @@
     to {
       stroke-dashoffset: -24;
     }
+  }
+}
+
+/*
+ * What kit components expect of a <button>. Tailwind's reset would supply it; the app does not load that reset (it
+ * restyles every svg and list), so the three properties a button's own classes never set are set here. In the base
+ * layer, so any class of the app overrides them.
+ */
+@layer base {
+  button {
+    background-color: transparent;
+    border: 0 solid;
+    padding: 0;
   }
 }
