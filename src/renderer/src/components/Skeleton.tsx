@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import { Card } from '@/components/Card'
 
 export function Skeleton({ width, height = 14, style }: { width?: number | string; height?: number | string; style?: CSSProperties }) {
   return <span className="skeleton" aria-hidden="true" style={{ width, height, ...style }} />
@@ -19,12 +20,12 @@ export function SkeletonCards({ count = 6, label = 'Loading' }: { count?: number
   return (
     <div className="card-grid" role="status" aria-label={label}>
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="card card--skeleton" aria-hidden="true">
+        <Card key={i} className="card--skeleton" aria-hidden="true">
           <Skeleton width="55%" height={16} />
           <Skeleton width="90%" />
           <Skeleton width="70%" />
           <Skeleton width="35%" height={20} style={{ marginTop: 8 }} />
-        </div>
+        </Card>
       ))}
     </div>
   )

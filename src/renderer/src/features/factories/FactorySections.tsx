@@ -23,6 +23,7 @@ import { FlowGraph } from './FlowGraph'
 import { SaveAsDefault } from './SaveAsDefault'
 import { StepFocusContext, StepList, type StepFocus } from './StepsEditor'
 import type { FactoryDraft } from './useFactoryDraft'
+import { Card } from '@/components/Card'
 
 /*
  * The parts of a factory shown as tabs. One implementation each.
@@ -34,7 +35,7 @@ export function ModelSectionBody({ draft }: { draft: FactoryDraft }) {
   if (!factory) return null
   return (
     <>
-      <section className="card design__meta" aria-label="Default model">
+      <Card as="section" className="design__meta" aria-label="Default model">
         <div className="field">
           <span className="field__label">{factory.modelStrategy === 'single' ? 'Default provider and model' : 'Default provider'}</span>
           <ProviderModelPicker
@@ -48,7 +49,7 @@ export function ModelSectionBody({ draft }: { draft: FactoryDraft }) {
         <div className="card__head card__head--end">
           <SaveAsDefault factory={factory} section="model" />
         </div>
-      </section>
+      </Card>
       <ModelStrategyCard factory={factory} update={update} />
     </>
   )

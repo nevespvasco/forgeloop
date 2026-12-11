@@ -14,6 +14,7 @@ import { describeChange, describePull } from '@/lib/git'
 import { useAsync } from '@/lib/hooks'
 import { toast } from '@/state/toasts'
 import { PullDialog } from './PullDialog'
+import { Card } from '@/components/Card'
 
 function NewBranchDialog({ projectPath, open, onClose, onCreated }: { projectPath: string; open: boolean; onClose(): void; onCreated(branch: string): void }) {
   const [name, setName] = useState('')
@@ -101,7 +102,7 @@ export function GitPanel({ projectPath, revision = 0, onChanged }: { projectPath
   const listId = 'git-changes'
 
   return (
-    <section className="card git-panel" aria-labelledby="git-heading">
+    <Card as="section" className="git-panel" aria-labelledby="git-heading">
       <div className="git-panel__head">
         <h2 id="git-heading" className="design__heading"><Icon name="branch" size={16} /> Git</h2>
         <span className="spacer" />
@@ -187,6 +188,6 @@ export function GitPanel({ projectPath, revision = 0, onChanged }: { projectPath
           reload()
         }}
       />
-    </section>
+    </Card>
   )
 }

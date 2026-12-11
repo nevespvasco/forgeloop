@@ -25,6 +25,7 @@ import { useUi } from '@/state/ui'
 import { describeMissingFolder, folderBlocksRun, missingFolderUses } from '@/lib/projectFolder'
 import { RunConsole } from './RunConsole'
 import { TextArea, TextInput } from '@/components/Fields'
+import { Card } from '@/components/Card'
 
 /** The run shown when the URL names none: the newest active run, else the newest run. */
 function useDefaultRunId(factoryId: string): { runId: string | undefined; loading: boolean; error: string | undefined; reload(): void } {
@@ -221,7 +222,7 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
   return (
     <>
       <div className="run-tab">
-        <section className="card run-form" aria-label="New run">
+        <Card as="section" className="run-form" aria-label="New run">
           <MissingFolderNotice factory={factory} />
           <SpendForecastNotice forecast={forecast.data} />
           <label className="field__label" htmlFor="run-task">Task</label>
@@ -296,7 +297,7 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
               </div>
             </div>
           ) : null}
-        </section>
+        </Card>
 
         {shownRunId ? (
           <RunConsole key={shownRunId} runId={shownRunId} origin="factory" />

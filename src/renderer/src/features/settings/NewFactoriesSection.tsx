@@ -19,6 +19,7 @@ import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
+import { Card } from '@/components/Card'
 
 /**
  * What a new factory starts with. The same choices can be remembered from a factory's own tabs ("Use as default for new
@@ -59,16 +60,16 @@ export function NewFactoriesSection() {
 
   return (
     <div className="settings-general stack">
-      <section className="card" aria-labelledby="newf-intro">
+      <Card as="section"  aria-labelledby="newf-intro">
         <h2 id="newf-intro" className="design__heading">New factories</h2>
         <p className="muted">
           What a new factory starts with, so you stop setting the same things every time. A template keeps what it brings (its steps and context);
           these fill in what it leaves open. You can also remember a choice from a factory's own tabs with “Use as default for new factories”.
         </p>
         <p className="muted">Trusting commands, command access and automatic fixes always start off: choose those on each factory.</p>
-      </section>
+      </Card>
 
-      <section className="card" aria-labelledby="newf-model">
+      <Card as="section"  aria-labelledby="newf-model">
         <h2 id="newf-model" className="design__heading">Provider and model</h2>
         <ProviderModelPicker
           inheritLabel="App default"
@@ -105,18 +106,18 @@ export function NewFactoriesSection() {
             </Select>
           )}
         </Field>
-      </section>
+      </Card>
 
-      <section className="card" aria-labelledby="newf-workspace">
+      <Card as="section"  aria-labelledby="newf-workspace">
         <h2 id="newf-workspace" className="design__heading">Where a run works</h2>
         <WorkspaceFields
           value={workspace}
           onChange={(next) => remember('workspace', { workspace: next })}
           factoryName="Your factory"
         />
-      </section>
+      </Card>
 
-      <section className="card" aria-labelledby="newf-budget">
+      <Card as="section"  aria-labelledby="newf-budget">
         <h2 id="newf-budget" className="design__heading">Budget</h2>
         <div className="form-row">
           <Field label="Max cost per run (USD)" hint="Uses provider pricing. Empty means no limit.">
@@ -130,9 +131,9 @@ export function NewFactoriesSection() {
             )}
           </Field>
         </div>
-      </section>
+      </Card>
 
-      <section className="card" aria-labelledby="newf-skills">
+      <Card as="section"  aria-labelledby="newf-skills">
         <h2 id="newf-skills" className="design__heading">Skills</h2>
         <SkillPicker
           label="Default skills for model steps"
@@ -140,9 +141,9 @@ export function NewFactoriesSection() {
           allowUserSkills={settings.userSkillsEnabled}
           onChange={(skills) => remember('skills', { skills })}
         />
-      </section>
+      </Card>
 
-      <section className="card" aria-labelledby="newf-files">
+      <Card as="section"  aria-labelledby="newf-files">
         <h2 id="newf-files" className="design__heading">Files the model sees</h2>
         <PatternList multi label="Exclude" patterns={context.exclude} placeholder="**/*.test.ts, dist" onChange={(exclude) => remember('files', { context: { ...context, exclude } })} />
         <StandardExcludes exclude={context.exclude} onChange={(exclude) => remember('files', { context: { ...context, exclude } })} />
@@ -150,7 +151,7 @@ export function NewFactoriesSection() {
           {(id) => <NumberField id={id} min={1024} max={2_000_000} step={1024} value={context.maxBytes} onCommit={(maxBytes) => remember('files', { context: { ...context, maxBytes } })} />}
         </Field>
         <Switch checked={context.includeTree} onChange={(includeTree) => remember('files', { context: { ...context, includeTree } })} label="Include directory tree" description="Adds a folder overview before the file contents." />
-      </section>
+      </Card>
 
       <div className="row">
         <Button variant="danger" disabled={!hasAnyDefault(defaults)} onClick={() => void reset()}>Reset to the built-in starting point</Button>
