@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
+import { Card } from '@/components/Card'
 import { Collapse } from '@/components/Collapse'
 import { EmptyState } from '@/components/EmptyState'
 import { Icon } from '@/components/Icon'
@@ -12,7 +13,7 @@ import { useFlipList } from '@/lib/flip'
 import { useNow } from '@/lib/clock'
 import { useLeaving } from '@/lib/presence'
 import { openRun, useRuns } from '@/state/runs'
-import { gateLabel, GatePanel } from '../runs/GatePanel'
+import { gateLabel, GatePanel } from '../../runs/GatePanel'
 
 /**
  * Everything waiting on you, in one list, each answerable in place. Built from the live runs, so it updates with the run
@@ -106,7 +107,7 @@ export function DecisionsTab() {
 function DecisionRow({ decision: d, leaving, selected, open, now, onSelect, onToggle }: { decision: Decision; leaving: boolean; selected: boolean; open: boolean; now: number; onSelect(): void; onToggle(): void }) {
   const panelId = `decision-${d.key.replace(/[^a-zA-Z0-9_-]/g, '_')}`
   return (
-    <li className={`decision${selected ? ' is-selected' : ''}`} data-flip-key={d.key} data-decision={d.key} data-closing={leaving || undefined} onMouseEnter={onSelect}>
+    <Card as="li" className={`decision${selected ? ' is-selected' : ''}`} data-flip-key={d.key} data-decision={d.key} data-closing={leaving || undefined} onMouseEnter={onSelect}>
       <div className="decision__head">
         <button type="button" className="decision__toggle" aria-expanded={open} aria-controls={panelId} onClick={onToggle}>
           <span className="decision__dot" aria-hidden="true" />
@@ -127,6 +128,6 @@ function DecisionRow({ decision: d, leaving, selected, open, now, onSelect, onTo
           <GatePanel runId={d.runId} step={d.step} gate={d.gate} projectPath={d.projectPath} />
         </div>
       </Collapse>
-    </li>
+    </Card>
   )
 }

@@ -1,23 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { RunSummary } from '@shared/domain'
-import { workItemLabel } from '@shared/work'
-import { HoverCard } from '@/components/HoverCard'
 import { useFlipList } from '@/lib/flip'
 import { api } from '@/api'
-import { Badge, StatusIcon } from '@/components/Badge'
 import { Button } from '@/components/Button'
-import { CostLabel } from '@/components/CostLabel'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Select } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
-import { boardColumns, liveInProject, overlayLive, type BoardColumn } from '@/lib/board'
-import { excerpt, formatRelative } from '@/lib/format'
+import { boardColumns, liveInProject, overlayLive } from '@/lib/board'
 import { useAsync } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
 import { prefKey, readPref } from '@/lib/storageKeys'
 import { useCatalog } from '@/state/catalog'
-import { openRun, useLiveSummaries, useRuns } from '@/state/runs'
+import { useLiveSummaries, useRuns } from '@/state/runs'
+import { BoardColumn } from './BoardColumn'
 
 const PROJECT_PREF = 'board.project'
 
@@ -36,59 +32,6 @@ function writeProjectPref(projectId: string): void {
   } catch {
     /* the choice is a convenience */
   }
-}
-
-function Card({ run, project }: { run: RunSummary; project?: string | undefined }) {
-  const what = run.origin ? `${workItemLabel(run.origin.ref)} · ${run.origin.title}` : excerpt(run.input, 110) || 'Empty task'
-  return (
-    <li data-flip-key={run.id}>
-      <HoverCard
-        content={
-          <>
-            <p className="hovercard__title">{project ? `${run.factoryName} · ${project}` : run.factoryName}</p>
-            <p className="hovercard__text">{run.input || 'Empty task'}</p>
-            <p className="hovercard__meta">
-              {[`${run.stepCount} ${run.stepCount === 1 ? 'step' : 'steps'}`, run.models.join(', ') || null, run.failedStep ? `failed at ${run.failedStep}` : null].filter(Boolean).join(' · ')}
-            </p>
-          </>
-        }
-      >
-      <button type="button" className="board-card" data-nav-item onClick={() => openRun(run.factoryId, run.id)}>
-        <span className="board-card__head">
-          <StatusIcon status={run.status} />
-          <span className="board-card__factory truncate">{run.factoryName}</span>
-          {project ? <span className="board-card__project faint truncate">{project}</span> : null}
-        </span>
-        <span className="board-card__task">{what}</span>
-        <span className="board-card__meta">
-          {run.origin ? <Badge icon={run.origin.ref.source === 'github' ? 'branch' : 'file'}>{run.origin.ref.source === 'github' ? 'GitHub' : 'Notion'}</Badge> : null}
-          {run.failedStep ? <span className="board-card__failed truncate">failed at {run.failedStep}</span> : null}
-          <span className="spacer" />
-          <CostLabel usage={run.usage} fallback="not priced" focusable={false} />
-          <span className="faint">{formatRelative(run.startedAt)}</span>
-        </span>
-      </button>
-      </HoverCard>
-    </li>
-  )
-}
-
-function Column({ column, projectOf }: { column: BoardColumn; projectOf?: ((run: RunSummary) => string | undefined) | undefined }) {
-  return (
-    <section className={`board__column board__column--${column.id}${column.total > 0 ? ' has-items' : ''}`} aria-labelledby={`board-${column.id}`}>
-      <h2 id={`board-${column.id}`} className="board__title">
-        {column.title} <span className="work__count">{column.total}</span>
-      </h2>
-      {column.runs.length === 0 ? (
-        <p className="board__empty faint">{column.empty}</p>
-      ) : (
-        <ul className="board__cards">{column.runs.map((run) => <Card key={run.id} run={run} project={projectOf?.(run)} />)}</ul>
-      )}
-      {column.total > column.runs.length ? (
-        <p className="board__more faint">Showing the latest {column.runs.length} of {column.total}. <button type="button" className="link-button" onClick={() => navigate({ page: 'history' })}>See all in History</button></p>
-      ) : null}
-    </section>
-  )
 }
 
 /** What is waiting for you, running, failed and recently done, across every factory or within one project. */
@@ -174,7 +117,7 @@ export function BoardTab() {
     <>
       {toolbar}
       <div ref={boardRef} className="board" aria-busy={loading}>
-        {columns.map((column) => <Column key={column.id} column={column} projectOf={projectOf} />)}
+        {columns.map((column) => <BoardColumn key={column.id} column={column} projectOf={projectOf} />)}
         <p className="sr-only" role="status"><Icon name="info" /> Board updated</p>
       </div>
     </>

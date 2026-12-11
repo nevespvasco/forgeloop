@@ -334,11 +334,11 @@
   padding: 0 var(--space-8) var(--space-6);
   overflow: auto;
 }
-.board__column {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+.card.board__column {
   min-width: 0;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--bg-sunken);
 }
 .board__title {
   display: flex;
@@ -363,11 +363,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  max-height: min(32rem, 60vh);
   margin: 0;
   padding: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   list-style: none;
 }
 .board__empty,
@@ -387,7 +384,8 @@
   color: inherit;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-rest);
   cursor: pointer;
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
@@ -509,10 +507,9 @@
   padding: 0;
   list-style: none;
 }
-.decision {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+.card.decision {
+  gap: 0;
+  padding: 0;
 }
 .decision.is-selected {
   /* A selected row is a neutral fill plus a 2px accent edge (ADR-0019). */
