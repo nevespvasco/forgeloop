@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { FactoryApi } from '../src/shared/api'
 import { FACTORY_FIELD_POLICY } from '../src/shared/factory-portability'
-import { SCHEMA_VERSION, WORKFLOW_FORMAT } from '../src/shared/domain'
-import { harness } from './service-harness'
-import { tempDir } from './helpers'
+import { FactorySchema, SCHEMA_VERSION, WORKFLOW_FORMAT, newId, type Run } from '../src/shared/domain'
+import { inertBlock } from '../src/shared/follow-ups'
+import { GH_TOKEN, connect, fakeGithub, fakeModel, harness } from './service-harness'
+import { tempDir, testProject } from './helpers'
 
 // The mock uses `window.setTimeout` for latency; the node test environment has no window.
 vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), location: { search: '?fresh=1' } })
@@ -219,5 +220,119 @@ describe.each(Object.keys(adapters))('FactoryApi contract: %s adapter', (adapter
 describe('the policy table', () => {
   it('names every field the scenarios above rely on', () => {
     for (const key of ['trustCommands', 'allowUserSkills', 'commandAccess', 'unattendedCommandAccess', 'schedule', 'archivedAt', 'projectId', 'pinned'] as const) expect(FACTORY_FIELD_POLICY[key]).toBeDefined()
+  })
+})
+
+
+/* ------------------------- follow-ups the model proposes (ADR-0084) ------------------------- */
+
+const FOLLOW_UP_ANSWER = `Done.\n\`\`\`followups\n${JSON.stringify([
+  { title: 'Cover the limiter edge case', detail: 'See #12, ask @maintainers', reason: 'A separate change' },
+  { title: 'Rename the helper', detail: '' }
+])}\n\`\`\``
+
+type FollowUpApi = Pick<FactoryApi, 'runs' | 'integrations' | 'factories' | 'projects'>
+
+interface FollowUpSide {
+  api: FollowUpApi
+  /** Resolves once the run has ended. */
+  finish(runId: string): Promise<unknown>
+}
+
+const followUpAdapters: Record<string, () => Promise<FollowUpSide>> = {
+  core: async () => {
+    const gh = await fakeGithub()
+    const model = await fakeModel(() => FOLLOW_UP_ANSWER)
+    const h = await harness()
+    await connect(h, { github: gh.url })
+    const ollama = (await h.api.providers.list()).find((p) => p.id === 'ollama')!
+    await h.api.providers.save({ ...ollama, baseUrl: model.url, enabled: true, defaultModel: 'local' })
+    return { api: h.api, finish: (id) => h.finished(id) }
+  },
+  mock: async () => {
+    const api = createMockApi()
+    const base = (await api.settings.get()).integrations
+    await api.settings.set({ integrations: { ...base, github: { ...base.github, enabled: true } } })
+    await api.integrations.setSecret('github', GH_TOKEN)
+    const ended = new Set<string>()
+    const waiting = new Map<string, () => void>()
+    api.onRunEvent((e) => {
+      if (e.type !== 'run.finished') return
+      ended.add(e.runId)
+      waiting.get(e.runId)?.()
+    })
+    return { api, finish: (id) => (ended.has(id) ? Promise.resolve() : new Promise<void>((resolve) => waiting.set(id, resolve))) }
+  }
+}
+
+describe.each(Object.keys(followUpAdapters))('follow-ups: %s adapter', (adapter) => {
+  async function finishedRun() {
+    const { api, finish } = await (followUpAdapters[adapter] as () => Promise<FollowUpSide>)()
+    const projectId = await testProject(api)
+    const save = (name: string, project: string) =>
+      api.factories.save(
+        FactorySchema.parse({
+          id: newId('fac'), name, projectId: project, providerId: 'ollama', createdAt: 1, updatedAt: 1,
+          steps: [{ id: 'work', title: 'Work', kind: 'custom', prompt: 'do {{input}}', system: '', gate: 'none', remember: false, disabled: false, reportFollowUps: true }]
+        })
+      )
+    const factory = await save('Worker', projectId)
+    const elsewhere = await save('Elsewhere', await testProject(api, await tempDir('aif-other-')))
+    const { runId } = await api.runs.start({ factoryId: factory.id, input: 'limit the API' })
+    await finish(runId)
+    const source = (await api.runs.get(runId)) as Run
+    return { api, finish, factory, elsewhere, runId, source }
+  }
+  const openCount = async (api: FollowUpApi, runId: string) => (await api.runs.list({ openFollowUps: true })).find((r) => r.id === runId)?.openFollowUps
+
+  it('records them on the step, keeps the block out of the output and counts the open ones', async () => {
+    const { api, runId, source } = await finishedRun()
+    const items = source.stepRuns[0]?.followUps
+    expect(items?.map((f) => f.id)).toEqual(['fu1', 'fu2'])
+    expect(items?.every((f) => f.title.length > 0 && f.dismissedAt === undefined && f.startedRunId === undefined)).toBe(true)
+    expect(source.stepRuns[0]?.output).not.toContain('followups')
+    expect(await openCount(api, runId)).toBe(2)
+    expect(((await api.runs.events(runId)).filter((e) => e.type === 'step.follow-ups'))).toHaveLength(1)
+  })
+
+  it('starts a run from one, once, and only from a factory of the same project', async () => {
+    const { api, finish, factory, elsewhere, runId } = await finishedRun()
+    await expect(api.runs.start({ factoryId: elsewhere.id, input: 'x', followUpOf: { runId, followUpId: 'fu1' } })).rejects.toThrow(/another project/i)
+    await expect(api.runs.start({ factoryId: factory.id, input: 'x', followUpOf: { runId, followUpId: 'fu9' } })).rejects.toThrow(/follow-up/i)
+    const { runId: next } = await api.runs.start({ factoryId: factory.id, input: 'Cover the limiter edge case', followUpOf: { runId, followUpId: 'fu1' } })
+    await finish(next)
+    expect((await api.runs.get(next))?.followUpOf).toEqual({ runId, followUpId: 'fu1' })
+    expect((await api.runs.get(runId))?.stepRuns[0]?.followUps?.find((f) => f.id === 'fu1')?.startedRunId).toBe(next)
+    expect(await openCount(api, runId)).toBe(1)
+    expect((await api.runs.events(runId)).filter((e) => e.type === 'follow-up.started')).toMatchObject([{ followUpId: 'fu1', startedRunId: next }])
+    await expect(api.runs.start({ factoryId: factory.id, input: 'again', followUpOf: { runId, followUpId: 'fu1' } })).rejects.toThrow(/already/i)
+    await expect(api.runs.dismissFollowUp(runId, 'fu1')).rejects.toThrow(/already/i)
+  })
+
+  it('dismisses one: it leaves the open list, stays on the run and cannot start a run', async () => {
+    const { api, factory, runId } = await finishedRun()
+    await api.runs.dismissFollowUp(runId, 'fu2')
+    await api.runs.dismissFollowUp(runId, 'fu2')
+    expect(await openCount(api, runId)).toBe(1)
+    expect((await api.runs.get(runId))?.stepRuns[0]?.followUps?.find((f) => f.id === 'fu2')?.dismissedAt).toBeTypeOf('number')
+    expect((await api.runs.events(runId)).filter((e) => e.type === 'follow-up.dismissed')).toHaveLength(1)
+    await expect(api.runs.start({ factoryId: factory.id, input: 'x', followUpOf: { runId, followUpId: 'fu2' } })).rejects.toThrow(/dismissed/i)
+    await expect(api.runs.dismissFollowUp(runId, 'fu9')).rejects.toThrow(/follow-up/i)
+    await api.runs.dismissFollowUp(runId, 'fu1')
+    expect(await openCount(api, runId)).toBeUndefined()
+  })
+
+  it('previews an issue made from the stored run, with the model’s words kept inert', async () => {
+    const { api, runId, source } = await finishedRun()
+    const first = source.stepRuns[0]!.followUps![0]!
+    const target = { kind: 'github-issue', repo: 'acme/api', followUpId: 'fu1' } as const
+    const preview = await api.integrations.previewPublish({ runId, target })
+    expect(preview).toMatchObject({ destination: 'acme/api · new issue', title: first.title })
+    if (first.detail) expect(preview.body).toContain(inertBlock(first.detail))
+    expect(preview.body).toContain(`run ${runId}`)
+    await expect(api.integrations.previewPublish({ runId, target: { ...target, repo: '../x' } })).rejects.toThrow(/not a valid GitHub/)
+    await expect(api.integrations.previewPublish({ runId, target: { ...target, followUpId: 'fu9' } })).rejects.toThrow(/follow-up/i)
+    await api.runs.dismissFollowUp(runId, 'fu2')
+    await expect(api.integrations.previewPublish({ runId, target: { ...target, followUpId: 'fu2' } })).rejects.toThrow(/dismissed/i)
   })
 })

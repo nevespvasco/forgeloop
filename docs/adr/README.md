@@ -91,4 +91,5 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0081](0081-unsigned-macos-builds-replace-their-own-bundle.md) | An unsigned macOS build replaces its own bundle to update | Accepted |
 | [0082](0082-home-composer-drafts-a-factory-for-review.md) | Home opens on a composer that drafts a factory for review | Accepted |
 | [0083](0083-linear-and-slack-integrations.md) | Linear as a work source and Slack as a publish target | Accepted |
+| [0084](0084-follow-ups-the-agent-proposes.md) | Follow-ups the agent proposes: written down, never started by the run | Accepted |
 | [0085](0085-project-autopilot.md) | Project autopilot: from an assigned task to a green pull request, unattended | Accepted |

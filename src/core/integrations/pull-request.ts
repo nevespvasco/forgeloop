@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { PullRequestOutcome, PullRequestPlan, Run, Step } from '@shared/domain'
 import { PR_TITLE_LIMIT, branchNameFor, itemLabel } from '@shared/workspace-helpers'
 import { REPO_PATTERN } from '@shared/ci-helpers'
+import { followUpsOf, inertInline, isOpenFollowUp } from '@shared/follow-ups'
 import { AppError } from '../errors'
 import { gitBranchExists, gitBranchTip, gitCommit, gitCommitsAhead, gitCreateBranch, gitPendingFiles, gitPush, gitRepoOfFolder } from '../git'
 import type { GithubClient } from './github'
@@ -54,8 +55,11 @@ export function createPullRequestService(deps: PullRequestDeps) {
     const title = rawTitle.replace(/\s+/g, ' ').trim().slice(0, PR_TITLE_LIMIT)
     if (!title) throw new AppError('The pull request has no title. Give the step a title, or have the model start its answer with one.', 'invalid')
     const text = rawBody.trim()
-    const room = PR_BODY_LIMIT - footer(run.id).length
-    const body = `${text.length > room ? `${text.slice(0, room - 40).trimEnd()}\n\n… (cut to fit a pull request description)` : text}${footer(run.id)}`
+    // What the steps before this one left for later (ADR-0084): built from the stored run, titles as code spans so they cannot mention or link.
+    const left = followUpsOf(run).filter(isOpenFollowUp)
+    const leftForLater = left.length > 0 ? `\n\n### Left for later\n\n${left.map((f) => `- ${inertInline(f.title)}`).join('\n')}` : ''
+    const room = PR_BODY_LIMIT - footer(run.id).length - leftForLater.length
+    const body = `${text.length > room ? `${text.slice(0, room - 40).trimEnd()}\n\n… (cut to fit a pull request description)` : text}${leftForLater}${footer(run.id)}`
 
     // The repository: the item the run started from, else wherever the project's own remote points.
     const origin = run.origin?.ref

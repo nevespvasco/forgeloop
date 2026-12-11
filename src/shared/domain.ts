@@ -9,6 +9,7 @@ import { z } from 'zod'
 import { MAX_SKILLS_PER_STEP, SkillNameSchema, DEFAULT_SKILL_BUDGET_CHARS, MAX_SKILL_BUDGET_CHARS, MIN_SKILL_BUDGET_CHARS, type SkillSource, type UsedSkill } from './skills'
 import { CiSettingsSchema, type CheckRun } from './ci'
 import { MAX_OTHER_CHARS, MAX_QUESTIONS, MAX_OPTIONS, type AnsweredQuestion, type StepQuestion } from './questions'
+import type { FollowUp } from './follow-ups'
 
 export * from './ci'
 export * from './domain-helpers'
@@ -585,6 +586,11 @@ const BaseStepSchema = z.object({
    * when the model asked something. Never applies to command, device, pull-request, loop or parallel steps.
    */
   askQuestions: z.boolean().optional(),
+  /**
+   * Model steps: the model is asked to stay within the step and write other work it notices in a `followups` block, which the run
+   * keeps for a person to act on later (ADR-0084). Never applies to command, device, pull-request, loop or parallel steps.
+   */
+  reportFollowUps: z.boolean().optional(),
   /** With `askQuestions`, when nobody can answer (a scheduled or CI run): `recommended` answers with the model's suggestions, `wait` keeps the run paused. */
   whenNobodyAnswers: z.enum(['wait', 'recommended']).optional(),
   /** Pull-request steps only: how the pull request is written and what it is made from. */
@@ -966,6 +972,8 @@ export interface StepRun {
    * step so a resumed run goes on from those answers instead of asking again (ADR-0074).
    */
   answeredReview?: { feedback: string; rejected: string }
+  /** Work the model left out of this step and wrote down (ADR-0084), with what a person did with each. Only from the accepted answer. */
+  followUps?: FollowUp[]
   /** The plan an ACP agent last reported for this step. */
   plan?: AgentPlanEntry[]
   /** An ACP agent's own id of the session this step used, so a resumed run can continue it (ADR-0055). */
@@ -1188,6 +1196,8 @@ export interface Run {
   verification?: RunVerification
   /** Set when the user archived this run: it stays in History, marked, and is hidden from the default list (ADR-0044). */
   archivedAt?: number
+  /** Set when a person started this run from a follow-up of another run (ADR-0084). */
+  followUpOf?: { runId: string; followUpId: string }
 }
 
 export type RunSummary = Pick<
@@ -1205,6 +1215,8 @@ export type RunSummary = Pick<
   /** The project the run's factory belonged to when it started, so the run keeps it after the factory is deleted. */
   projectId?: string
   archivedAt?: number
+  /** Follow-ups nobody has acted on yet (ADR-0084). Absent = none. */
+  openFollowUps?: number
 }
 
 /** Append-only audit trail entries. `seq` is gap-free per run; ephemeral `step.delta`s share the seq of the event before them. */
@@ -1243,6 +1255,12 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   /** The autonomy policy answered a question without a person (ADR-0052). Rule ids and short text only; never a secret. */
   /** An agent's reasoning for a step (ACP), kept in the audit trail only. Capped; may be hostile text. */
   | { type: 'step.thought'; path: string; text: string }
+  /** A step's accepted answer listed follow-ups (ADR-0084). */
+  | { type: 'step.follow-ups'; path: string; items: FollowUp[] }
+  /** A person started a run from a follow-up. */
+  | { type: 'follow-up.started'; followUpId: string; startedRunId: string }
+  /** A person dismissed a follow-up. It stays on the run. */
+  | { type: 'follow-up.dismissed'; followUpId: string }
   /** An ACP agent reported or changed its plan (ADR-0056). */
   | { type: 'step.plan'; path: string; entries: AgentPlanEntry[] }
   /** An agent's tool call and where it stands (ACP), as the agent reported it. Raw and capped; never shown as trusted. */
@@ -1521,6 +1539,8 @@ export type PublishTarget =
   | { kind: 'linear-comment'; issue: string }
   /** A message to the one Slack channel the saved incoming webhook posts to. */
   | { kind: 'slack-message' }
+  /** A new GitHub issue for one follow-up of a run (ADR-0084). Title and body are re-derived from the stored run. */
+  | { kind: 'github-issue'; repo: string; followUpId: string }
 
 export interface PublishRequest {
   runId: string

@@ -8,6 +8,7 @@ import type { DeviceProvider } from '../devices/types'
 import { AppError } from '../errors'
 import { QuestionAnswersSchema } from '@shared/domain'
 import { resolveAnswers } from '@shared/questions'
+import { followUpBlocker, followUpsOf, patchFollowUp, type FollowUp } from '@shared/follow-ups'
 import type { RunVerification } from '@shared/verification'
 import { withCurrentModelChoice } from '@shared/project-helpers'
 import type { DistributiveOmit } from '../store/stores'
@@ -81,6 +82,10 @@ export class RunManager {
   private readonly active = new Map<string, ActiveRun>()
   /** Starts in progress, by idempotency key, so two simultaneous calls cannot both create a run. */
   private readonly starting = new Map<string, Promise<{ runId: string }>>()
+  /** Follow-ups a run is being started from right now, so two presses cannot start two runs from one (ADR-0084). */
+  private readonly claimedFollowUps = new Set<string>()
+  /** Changes to the follow-ups of runs, one at a time: a finished run's file is read, changed and written back. */
+  private followUpChanges: Promise<unknown> = Promise.resolve()
 
   constructor(private readonly deps: RunManagerDeps) {}
 
@@ -132,7 +137,71 @@ export class RunManager {
     await this.deps.assertDailyLimits?.(factory, override, providerTierModels)
     const origin = options.origin ? await this.deps.resolveOrigin(options.origin) : undefined
     const autonomy = factory.autonomy ?? (await this.deps.appAutonomy?.())
-    return this.launch(factory, options.input, override, { trigger, origin, requestId, providerTierModels, autonomy, ...(inherit ? { workspace: inherit.workspace, ...(inherit.verification ? { verification: inherit.verification } : {}) } : {}) })
+    const extra = { trigger, origin, requestId, providerTierModels, autonomy, ...(inherit ? { workspace: inherit.workspace, ...(inherit.verification ? { verification: inherit.verification } : {}) } : {}) }
+    const ref = options.followUpOf
+    if (!ref) return this.launch(factory, options.input, override, extra)
+
+    // A run started from a follow-up (ADR-0084): the follow-up is read from the stored run, never from what the UI says it holds.
+    const key = `${ref.runId}:${ref.followUpId}`
+    if (this.claimedFollowUps.has(key)) throw new AppError('A run is already being started from this follow-up.', 'invalid')
+    this.claimedFollowUps.add(key)
+    try {
+      const { run: source } = await this.openFollowUp(ref)
+      if (source.factory.projectId !== factory.projectId) throw new AppError('That follow-up belongs to another project. Choose a factory of the same project.', 'invalid')
+      const started = await this.launch(factory, options.input, override, { ...extra, followUpOf: { runId: ref.runId, followUpId: ref.followUpId } })
+      // The link is also on the new run, so a failure to mark the source leaves nothing lost.
+      await this.markFollowUp(ref, { startedRunId: started.runId }, { type: 'follow-up.started', followUpId: ref.followUpId, startedRunId: started.runId }).catch(() => undefined)
+      return started
+    } finally {
+      this.claimedFollowUps.delete(key)
+    }
+  }
+
+  /** The follow-up and its run, when a person can still act on it. */
+  private async openFollowUp(ref: { runId: string; followUpId: string }): Promise<{ run: Run; followUp: FollowUp }> {
+    const run = this.active.get(ref.runId)?.run ?? (await this.deps.runs.get(ref.runId))
+    if (!run) throw new AppError('Run not found.', 'not-found')
+    const followUp = followUpsOf(run).find((f) => f.id === ref.followUpId)
+    const blocked = followUpBlocker(followUp)
+    if (blocked || !followUp) throw new AppError(blocked?.message ?? 'That follow-up is not on this run.', blocked?.code ?? 'not-found')
+    return { run, followUp }
+  }
+
+  /** Changes one follow-up of a run, keeps it on the run and writes the event that says so. */
+  private markFollowUp(ref: { runId: string; followUpId: string }, change: Partial<FollowUp>, event: DistributiveOmit<RunEvent, 'seq' | 'ts' | 'runId'>): Promise<void> {
+    const task = this.followUpChanges.then(async () => {
+      const patch = (run: Run): void => {
+        // The engine holds its own step objects while the run is active, so each one is changed in place: only its list is swapped.
+        for (const step of run.stepRuns) {
+          const [changed] = patchFollowUp([step], ref.followUpId, change)
+          if (changed && changed !== step) step.followUps = changed.followUps
+        }
+      }
+      const active = this.active.get(ref.runId)
+      if (active) {
+        patch(active.run)
+        await this.deps.runs.save(active.run)
+        await this.record(active, event)
+        return
+      }
+      const run = await this.deps.runs.get(ref.runId)
+      if (!run) throw new AppError('Run not found.', 'not-found')
+      patch(run)
+      await this.deps.runs.save(run)
+      this.deps.publish(await this.deps.runs.append(ref.runId, event))
+    })
+    this.followUpChanges = task.catch(() => undefined)
+    return task
+  }
+
+  /** A person set a follow-up aside. It stays on the run and in its audit trail; only a follow-up nobody acted on can be dismissed. */
+  async dismissFollowUp(runId: string, followUpId: string): Promise<void> {
+    const ref = { runId, followUpId }
+    const run = this.active.get(runId)?.run ?? (await this.deps.runs.get(runId))
+    if (!run) throw new AppError('Run not found.', 'not-found')
+    if (followUpsOf(run).find((f) => f.id === followUpId)?.dismissedAt) return // twice is the same as once
+    await this.openFollowUp(ref)
+    await this.markFollowUp(ref, { dismissedAt: Date.now() }, { type: 'follow-up.dismissed', followUpId })
   }
 
   async rerun(runId: string): Promise<{ runId: string }> {
@@ -181,7 +250,7 @@ export class RunManager {
     factory: Factory,
     input: string,
     override: { providerId?: string; model?: string },
-    extra: { trigger: RunTrigger; resumedFrom?: string; seed?: StepRun[]; origin?: WorkOrigin; requestId?: string; providerTierModels?: ProviderTierModels; autonomy?: AutonomyPolicy; workspace?: RunWorkspace; verification?: RunVerification }
+    extra: { trigger: RunTrigger; resumedFrom?: string; seed?: StepRun[]; origin?: WorkOrigin; requestId?: string; providerTierModels?: ProviderTierModels; autonomy?: AutonomyPolicy; workspace?: RunWorkspace; verification?: RunVerification; followUpOf?: Run['followUpOf'] }
   ): Promise<{ runId: string }> {
     const run = createRun(factory, input, {
       trigger: extra.trigger,
@@ -191,7 +260,8 @@ export class RunManager {
       providerTierModels: extra.providerTierModels,
       dailyLimits: await this.deps.appDailyLimits?.(),
       autonomy: extra.autonomy,
-      forEach: await this.frozenForEach(factory)
+      forEach: await this.frozenForEach(factory),
+      ...(extra.followUpOf ? { followUpOf: extra.followUpOf } : {})
     })
     // A fix run goes on with the checks the task needed (ADR-0085).
     if (extra.verification) run.verification = structuredClone(extra.verification)

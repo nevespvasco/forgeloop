@@ -145,6 +145,7 @@ export async function fakeGithub(options: FakeGithubOptions = {}) {
       if (options.createStatus) return json(res, options.createStatus, { message: 'Validation Failed', errors: [{ message: 'No commits between main and head' }] })
       return json(res, 201, { number: 77, html_url: 'https://github.com/acme/api/pull/77' })
     }
+    if (path === '/repos/acme/api/issues' && req.method === 'POST') return json(res, 201, { number: 78, html_url: 'https://github.com/acme/api/issues/78' })
     if (path === '/repos/acme/api/issues/42/comments' && req.method === 'POST') {
       if (options.commentStatus) return json(res, options.commentStatus, { message: 'Resource not accessible by personal access token' })
       return json(res, 201, { html_url: 'https://github.com/acme/api/pull/42#issuecomment-1', body: JSON.parse(body).body })

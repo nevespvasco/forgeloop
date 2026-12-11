@@ -24,6 +24,7 @@ import { PRESET_PROVIDERS } from '../providers/presets'
 import { isPng } from '../devices/tools'
 import { atomicWrite, readJson, writeJson } from './fs-util'
 import { MAX_FACTORY_VERSIONS, travelingFingerprint, versionOf, type FactoryVersion } from '@shared/factory-versions'
+import { followUpsOf, isOpenFollowUp } from '@shared/follow-ups'
 import { JsonDirStore } from './json-dir-store'
 
 /** The largest screenshot kept with a run. A phone screen is a few hundred KB; this only stops a runaway tool. */
@@ -267,6 +268,7 @@ export class RunStore {
 
   static summarize(run: Run): RunSummary {
     const failed = run.stepRuns.find((s) => s.status === 'failed')
+    const openFollowUps = followUpsOf(run).filter(isOpenFollowUp).length
     const models: string[] = []
     for (const step of run.stepRuns) {
       if (!step.providerName) continue
@@ -289,7 +291,8 @@ export class RunStore {
       ...(run.origin ? { origin: run.origin } : {}),
       ...(run.requestId ? { requestId: run.requestId } : {}),
       ...(run.factory?.projectId ? { projectId: run.factory.projectId } : {}),
-      ...(run.archivedAt ? { archivedAt: run.archivedAt } : {})
+      ...(run.archivedAt ? { archivedAt: run.archivedAt } : {}),
+      ...(openFollowUps > 0 ? { openFollowUps } : {})
     }
   }
 

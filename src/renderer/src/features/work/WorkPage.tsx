@@ -5,6 +5,7 @@ import { navigate, type WorkTab } from '@/lib/router'
 import { useAwaitingCount } from '@/state/runs'
 import { BoardTab } from './BoardTab'
 import { DecisionsTab } from './DecisionsTab'
+import { FollowUpsTab } from './FollowUpsTab'
 import { InboxTab } from './InboxTab'
 import './work.css'
 
@@ -14,6 +15,7 @@ export function WorkPage({ tab = 'inbox' }: { tab?: WorkTab }) {
   const awaiting = useAwaitingCount()
   const tabs: readonly TabItem<WorkTab>[] = [
     { id: 'decisions', label: 'Needs you', badge: awaiting || undefined },
+    { id: 'followups', label: 'Follow-ups' },
     { id: 'inbox', label: 'Inbox' },
     { id: 'board', label: 'Board' }
   ]
@@ -25,7 +27,7 @@ export function WorkPage({ tab = 'inbox' }: { tab?: WorkTab }) {
         </div>
       </PageHeader>
       <div className="work__panel" {...tabPanelProps('work', tab)}>
-        {tab === 'decisions' ? <DecisionsTab /> : tab === 'inbox' ? <InboxTab /> : <BoardTab />}
+        {tab === 'decisions' ? <DecisionsTab /> : tab === 'followups' ? <FollowUpsTab /> : tab === 'inbox' ? <InboxTab /> : <BoardTab />}
       </div>
     </div>
   )

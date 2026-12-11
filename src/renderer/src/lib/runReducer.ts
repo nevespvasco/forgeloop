@@ -1,4 +1,5 @@
 import type { ApprovalGateKind, Run, RunEvent, RunStatus, StepRun, Usage } from '@shared/domain'
+import type { FollowUp } from '@shared/follow-ups'
 
 /** `command`: a CLI provider paused a model step to ask whether it may run something (ADR-0034). */
 export type ApprovalGate = ApprovalGateKind
@@ -74,6 +75,20 @@ export function reduceRunEvent(live: LiveRun | undefined, event: RunEvent): Live
     case 'step.plan': {
       const existing = run.stepRuns.find((s) => s.path === event.path) ?? placeholderStep(event.path)
       return { run: { ...run, stepRuns: upsertStep(run.stepRuns, { ...existing, plan: event.entries }) }, gates }
+    }
+
+    case 'step.follow-ups': {
+      const existing = run.stepRuns.find((s) => s.path === event.path) ?? placeholderStep(event.path)
+      return { run: { ...run, stepRuns: upsertStep(run.stepRuns, { ...existing, followUps: event.items }) }, gates }
+    }
+
+    // What a person did with a follow-up is kept on the step that reported it, so the run page and the Work tab agree.
+    case 'follow-up.started':
+    case 'follow-up.dismissed': {
+      const mark = (f: FollowUp): FollowUp =>
+        f.id !== event.followUpId ? f : event.type === 'follow-up.started' ? { ...f, startedRunId: event.startedRunId } : { ...f, dismissedAt: event.ts }
+      const stepRuns = run.stepRuns.map((s) => (s.followUps?.some((f) => f.id === event.followUpId) ? { ...s, followUps: s.followUps.map(mark) } : s))
+      return { run: { ...run, stepRuns }, gates }
     }
 
     case 'step.tool': {

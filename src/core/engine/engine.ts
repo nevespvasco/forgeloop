@@ -54,6 +54,7 @@ import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, ConditionError, evaluateTextCondit
 import { runLimitExceeded, type QuotaWindow } from '@shared/spend'
 import { promptBreakdown } from '@shared/prompt-breakdown'
 import { renderTemplate } from '@shared/template'
+import { FOLLOW_UPS_RULE, acceptFollowUps, followUpsOf } from '@shared/follow-ups'
 import { MAX_QUESTION_ROUNDS, QUESTIONS_RULE, formatAnswers, parseQuestions, recommendedAnswers, resolveAnswers, stripQuestions, type AnsweredQuestion, type StepQuestion } from '@shared/questions'
 import { splitTitleAndBody } from '@shared/workspace-helpers'
 import type { ResolvedSkill } from '@shared/skills'
@@ -122,7 +123,7 @@ export interface ModelSelector {
  */
 export type EngineEvent = Exclude<
   RunEventBody,
-  { type: 'run.started' | 'run.finished' | 'device.released' | 'workspace.created' | 'integration.published' }
+  { type: 'run.started' | 'run.finished' | 'device.released' | 'workspace.created' | 'integration.published' | 'follow-up.started' | 'follow-up.dismissed' }
 >
 
 /** Everything the engine needs from the outside world. */
@@ -713,6 +714,20 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     }
   }
 
+  /**
+   * Reads the `followups` block of a finished step's answer, takes it out of the output (so later steps, artifacts and
+   * published text never see it) and keeps the new items on the step (ADR-0084). Ids and the run-wide cap are worked out in
+   * one synchronous stretch, so copies of a for-each that finish together cannot take the same id.
+   */
+  const recordFollowUps = async (stepRun: StepRun): Promise<void> => {
+    const accepted = acceptFollowUps(stepRun.output, followUpsOf(run)) // synchronous, so concurrent copies never take the same id
+    if (!accepted) return // none, or a block that did not hold up: the text stays as it is
+    stepRun.output = accepted.output
+    if (accepted.items.length === 0) return
+    stepRun.followUps = accepted.items
+    await emit({ type: 'step.follow-ups', path: stepRun.path, items: structuredClone(accepted.items) })
+  }
+
   const runLeaf = async (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previous: string, resumeFrom?: StepRun): Promise<string> => {
     checkAbort(ctx)
     checkBudget()
@@ -803,8 +818,10 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       }
       /** Questions with suggested answers: a model step only, and never a pull request's own text (ADR-0061). */
       const asking = step.askQuestions === true && usesModel && leaf !== 'pull-request'
+      /** Work the model noticed but left out: it is asked to write it down, and the run keeps it for a person (ADR-0084). */
+      const reporting = step.reportFollowUps === true && usesModel && leaf !== 'pull-request'
       const withSkills = (rendered: string): string => {
-        const section = [buildSkillSection(skills), asking ? QUESTIONS_RULE : ''].filter(Boolean).join('\n\n')
+        const section = [buildSkillSection(skills), asking ? QUESTIONS_RULE : '', reporting ? FOLLOW_UPS_RULE : ''].filter(Boolean).join('\n\n')
         if (section && stepRun.promptParts) stepRun.promptParts = [...stepRun.promptParts.filter((p) => p.source !== 'skills'), { source: 'skills', tokens: estimateTokens(section) }]
         return section ? (rendered ? `${rendered}\n\n${section}` : section) : rendered
       }
@@ -897,6 +914,8 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
         }
         break
       }
+      // Only the answer the step finished with counts: attempts a reviewer rejected, and rounds of questions, leave nothing behind.
+      if (reporting) await recordFollowUps(stepRun)
       if (leaf === 'pull-request') await openPullRequest(step, stepRun, ctx)
 
       stepRun.status = 'succeeded'
@@ -1972,7 +1991,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
 export function createRun(
   factory: Factory,
   input: string,
-  extra: { trigger?: RunTrigger; resumedFrom?: string; origin?: WorkOrigin; requestId?: string; providerTierModels?: ProviderTierModels; dailyLimits?: RunDailyLimits; autonomy?: AutonomyPolicy; forEach?: Run['forEach'] } = {}
+  extra: { trigger?: RunTrigger; resumedFrom?: string; origin?: WorkOrigin; requestId?: string; providerTierModels?: ProviderTierModels; dailyLimits?: RunDailyLimits; autonomy?: AutonomyPolicy; forEach?: Run['forEach']; followUpOf?: Run['followUpOf'] } = {}
 ): Run {
   return {
     id: newId('run'),
@@ -1993,7 +2012,8 @@ export function createRun(
     // A run under `supervised` stores nothing, so it is byte-for-byte what it was before policies (ADR-0052).
     ...(extra.autonomy && detectPreset(extra.autonomy) !== 'supervised' ? { autonomy: structuredClone(extra.autonomy) } : {}),
     // Only stored when switched on, so a run without for-each steps is unchanged.
-    ...(extra.forEach?.enabled ? { forEach: { ...extra.forEach } } : {})
+    ...(extra.forEach?.enabled ? { forEach: { ...extra.forEach } } : {}),
+    ...(extra.followUpOf ? { followUpOf: { ...extra.followUpOf } } : {})
   }
 }
 

@@ -6,6 +6,8 @@ import { toImported } from '@shared/factory-portability'
 import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type Project, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type ModelChoice, type ModelTier, type ProviderTierModels, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin, type WorkSource } from '@shared/domain'
 import { contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { workItemKey } from '@shared/work'
+import { buildIssueDraft } from '@shared/follow-up-issue'
+import { followUpBlocker, followUpsOf } from '@shared/follow-ups'
 import { STANDARD_EXCLUDE } from '@shared/context-defaults'
 import { applyFactoryDefaults } from '@shared/factory-defaults-helpers'
 import { stripLocalLevelRows, stripLocalLevels, withPresetModels } from '@shared/model-presets'
@@ -412,6 +414,19 @@ export function createMockApi(): FactoryApi {
   const buildPublish = (request: PublishRequest): { preview: PublishPreview; path: string; url: string } => {
     const run = engine.get(request.runId)
     if (!run) throw new Error('Run not found.')
+    // A follow-up becomes an issue from the stored run alone (ADR-0084), like the real service.
+    if (request.target.kind === 'github-issue') {
+      requireIntegration('github')
+      const built = buildIssueDraft(run, request.target, `\n\n---\n_Sent from Forgeloop · run ${run.id}_`)
+      if (!built.ok) throw new Error(built.message)
+      const { title, body, path } = built.draft
+      const destination = `${request.target.repo} · new issue`
+      return {
+        preview: { target: request.target, destination, title, body, bytes: new TextEncoder().encode(body).length, truncated: false, digest: digestOf(`${destination}\n${title}\n${body}`) },
+        path,
+        url: `https://github.com/${request.target.repo}/issues/${100 + Math.floor(Math.random() * 900)}`
+      }
+    }
     const step = request.path
       ? run.stepRuns.find((s) => s.path === request.path && s.status === 'succeeded')
       : [...run.stepRuns].reverse().find((s) => s.status === 'succeeded' && s.output.trim() !== '' && s.kind !== 'loop' && s.kind !== 'parallel')
@@ -982,7 +997,7 @@ export function createMockApi(): FactoryApi {
     },
 
     runs: {
-      start: async ({ factoryId, input, providerId, model, origin, requestId }) => {
+      start: async ({ factoryId, input, providerId, model, origin, requestId, followUpOf }) => {
         // A run uses the models of the preset the factory follows, saved or built-in (ADR-0059, ADR-0060).
         const factory = withPresetModels(requireFactory(factoryId), settings.savedPresets, settings.builtInPresetModels)
         if (factory.archivedAt) throw new Error('Restore this factory before running it.')
@@ -997,7 +1012,27 @@ export function createMockApi(): FactoryApi {
           requireIntegration(ref.source)
           resolved = originFor(ref)
         }
-        return latency({ runId: engine.start(factory, input, { providerId, model, ...(resolved ? { origin: resolved } : {}), ...(requestId ? { requestId } : {}) }) }, 150)
+        // A run started from a follow-up (ADR-0084): read from the stored run, like the real run manager does.
+        if (followUpOf) {
+          const source = engine.get(followUpOf.runId)
+          if (!source) throw new Error('Run not found.')
+          const blocked = followUpBlocker(followUpsOf(source).find((f) => f.id === followUpOf.followUpId))
+          if (blocked) throw new Error(blocked.message)
+          if (source.factory.projectId !== factory.projectId) throw new Error('That follow-up belongs to another project. Choose a factory of the same project.')
+        }
+        const runId = engine.start(factory, input, { providerId, model, ...(resolved ? { origin: resolved } : {}), ...(requestId ? { requestId } : {}), ...(followUpOf ? { followUpOf: { ...followUpOf } } : {}) })
+        if (followUpOf) engine.markFollowUp(followUpOf.runId, followUpOf.followUpId, { startedRunId: runId }, { type: 'follow-up.started', followUpId: followUpOf.followUpId, startedRunId: runId })
+        return latency({ runId }, 150)
+      },
+      dismissFollowUp: (runId, followUpId) => {
+        const run = engine.get(runId)
+        if (!run) return Promise.reject(new Error('Run not found.'))
+        const found = followUpsOf(run).find((f) => f.id === followUpId)
+        if (found?.dismissedAt) return latency(undefined) // twice is the same as once
+        const blocked = followUpBlocker(found)
+        if (blocked) return Promise.reject(new Error(blocked.message))
+        engine.markFollowUp(runId, followUpId, { dismissedAt: Date.now() }, { type: 'follow-up.dismissed', followUpId })
+        return latency(undefined, 50)
       },
       cancel: (runId) => {
         engine.cancel(runId)
@@ -1016,6 +1051,7 @@ export function createMockApi(): FactoryApi {
           .filter((r) => !filter.projectId || r.projectId === filter.projectId)
           .filter((r) => !filter.factoryId || r.factoryId === filter.factoryId)
           .filter((r) => !filter.status || r.status === filter.status)
+          .filter((r) => !filter.openFollowUps || (r.openFollowUps ?? 0) > 0)
           .filter((r) => !needle || `${r.input} ${r.factoryName}`.toLowerCase().includes(needle))
         return latency(rows.slice(0, filter.limit ?? 100))
       },
@@ -1130,6 +1166,7 @@ export function createMockApi(): FactoryApi {
             ...(i === steps.length - 1 ? untiered : s),
             ...(skills.length > 0 && s.kind !== 'document' && s.kind !== 'loop' ? { skills: [skills[0]!] } : {}),
             ...(s.kind === 'plan' ? { askQuestions: true } : {}),
+            ...(s.kind === 'generate' ? { reportFollowUps: true } : {}),
             ...(s.kind === 'test' && impl ? { when: { source: impl.id, op: 'not-contains' as const, value: 'no changes' } } : {})
           }
         })
