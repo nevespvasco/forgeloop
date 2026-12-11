@@ -91,6 +91,8 @@ export interface StartRunOptions {
   origin?: WorkItemRef
   /** Idempotency key (`[\w.:-]`, max 100). A second start with the same key returns the run the first one created. */
   requestId?: string
+  /** The follow-up of another run this run starts from (ADR-0084). Checked against that stored run; it must still be open. */
+  followUpOf?: { runId: string; followUpId: string }
 }
 
 /** One `.factory/flows/*.flow.json` file found in a project folder. */
@@ -112,6 +114,8 @@ export interface RunListFilter {
   projectId?: string
   /** Archived runs: `hide` (default), `only`, or `include` (ADR-0044). */
   archived?: 'hide' | 'only' | 'include'
+  /** Only runs with follow-ups nobody has acted on yet (ADR-0084). */
+  openFollowUps?: boolean
 }
 
 /** What to do with a deleted factory's or project's runs: delete them too, or keep them in History, archived. */
@@ -367,6 +371,8 @@ export interface FactoryApi {
     active(): Promise<RunSummary[]>
     /** Copies the run (input, factory snapshot) into a new run. */
     rerun(runId: string): Promise<{ runId: string }>
+    /** Marks a follow-up of a finished run as dismissed (ADR-0084). It stays on the run and in its audit trail. */
+    dismissFollowUp(runId: string, followUpId: string): Promise<void>
     /** Starts a new run that reuses the finished steps of a failed/cancelled run and continues from the first unfinished one. */
     resume(runId: string): Promise<{ runId: string }>
     /** Full-text search over inputs, prompts and outputs of finished runs. */

@@ -52,7 +52,10 @@ const EVENT_LABELS: Record<RunEvent['type'], string> = {
   'condition.judged': 'AI answered a condition',
   'step.thought': 'Agent reasoning',
   'step.plan': 'Agent plan',
-  'step.tool': 'Agent tool call'
+  'step.tool': 'Agent tool call',
+  'step.follow-ups': 'Follow-ups noted',
+  'follow-up.started': 'Run started from a follow-up',
+  'follow-up.dismissed': 'Follow-up dismissed'
 }
 
 /** The audit trail's name for an event, in words a person would use; the raw type stays available as a tooltip. */
@@ -117,6 +120,12 @@ export function describeEvent(event: RunEvent): string {
       return `${event.repo}#${event.number}${event.autoFix ? ' · proposes a fix when checks fail' : ''}`
     case 'integration.published':
       return `${event.destination} · ${formatBytes(event.bytes)} · ${event.path}`
+    case 'step.follow-ups':
+      return `${event.path} · ${event.items.map((i) => i.title).join(' | ')}`
+    case 'follow-up.started':
+      return `${event.followUpId} · run ${event.startedRunId}`
+    case 'follow-up.dismissed':
+      return event.followUpId
     case 'run.finished':
       return `${event.status}${event.error ? ` · ${event.error}` : ''} · ${formatUsage(event.usage)}${costSuffix(event.usage)}`
   }
@@ -143,7 +152,11 @@ export function eventTone(event: RunEvent): 'neutral' | 'info' | 'success' | 'wa
     case 'step.thought':
       return 'info'
     case 'step.plan':
+    case 'follow-up.dismissed':
       return 'neutral'
+    case 'step.follow-ups':
+    case 'follow-up.started':
+      return 'info'
     case 'step.tool':
       return event.call.status === 'failed' ? 'warning' : 'neutral'
     case 'step.finished':

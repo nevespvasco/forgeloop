@@ -13,6 +13,7 @@ import { describeCondition } from '../lib/condition'
 import { modelLabel } from '../lib/runs'
 import { mockAppRun } from './mockAppRun'
 import { mockProposedIndex } from './mockData'
+import { acceptFollowUps, followUpsOf, isOpenFollowUp, patchFollowUp, type FollowUp } from '@shared/follow-ups'
 import { MAX_QUESTION_ROUNDS, formatAnswers, parseQuestions, recommendedAnswers, resolveAnswers, stripQuestions, type AnsweredQuestion, type StepQuestion } from '@shared/questions'
 
 /**
@@ -69,6 +70,8 @@ export interface StartOverrides {
   origin?: WorkOrigin
   /** Idempotency key chosen by the caller. */
   requestId?: string
+  /** The follow-up of another run this run starts from (ADR-0084). */
+  followUpOf?: { runId: string; followUpId: string }
   /** Resume: the branch or worktree the earlier run worked in, reused instead of making a new one. */
   workspace?: RunWorkspace
   /** Re-run / resume: the app mapping frozen on the earlier run (`null` = it had none). Unset = take the current Settings. */
@@ -115,6 +118,17 @@ function renderPrompt(template: string, vars: Record<string, string>, outputs: M
 
 function slug(input: string): string {
   return input.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'feature'
+}
+
+/** A step that reports follow-ups ends its answer with a block of two sample ones, so the demo shows what a real model would write. */
+function reportingOutput(text: string, step: Step, input: string, reporting: boolean): string {
+  if (!reporting) return text
+  const topic = input.trim().split('\n')[0]?.slice(0, 60) || 'the task'
+  const items = [
+    { title: `Cover the edge cases of ${topic}`, detail: 'The empty and the very large input each need a test.', reason: 'Not part of this step.' },
+    { title: 'Document the new option in the README', detail: 'One short paragraph and an example.', reason: 'A separate change.' }
+  ]
+  return `${text}\n\n${FENCE}followups\n${JSON.stringify(items)}\n${FENCE}`
 }
 
 function generateOutput(step: Step, input: string, iteration: number | undefined, feedback: string): string {
@@ -277,7 +291,8 @@ export class MockRunEngine {
       trigger: overrides.trigger ?? 'manual',
       ...(overrides.resumedFrom ? { resumedFrom: overrides.resumedFrom } : {}),
       ...(overrides.origin ? { origin: overrides.origin } : {}),
-      ...(overrides.requestId ? { requestId: overrides.requestId } : {})
+      ...(overrides.requestId ? { requestId: overrides.requestId } : {}),
+      ...(overrides.followUpOf ? { followUpOf: { ...overrides.followUpOf } } : {})
     }
     // Like the real run manager: the branch or worktree is made before the run exists, and a failure means no run.
     let createdWorkspace: RunWorkspace | undefined
@@ -390,8 +405,20 @@ export class MockRunEngine {
       ...(run.origin ? { origin: run.origin } : {}),
       ...(run.requestId ? { requestId: run.requestId } : {}),
       ...(run.factory.projectId ? { projectId: run.factory.projectId } : {}),
-      ...(run.archivedAt ? { archivedAt: run.archivedAt } : {})
+      ...(run.archivedAt ? { archivedAt: run.archivedAt } : {}),
+      ...(followUpsOf(run).some(isOpenFollowUp) ? { openFollowUps: followUpsOf(run).filter(isOpenFollowUp).length } : {})
     }
+  }
+
+  /** Changes one follow-up of a run and records the event that says so (ADR-0084). Steps keep their identity: only their list is swapped. */
+  markFollowUp(runId: string, followUpId: string, change: Partial<FollowUp>, event: EventBody): void {
+    const live = this.runs.get(runId)
+    if (!live) throw new Error('Run not found.')
+    for (const step of live.run.stepRuns) {
+      const [changed] = patchFollowUp([step], followUpId, change)
+      if (changed && changed !== step) step.followUps = changed.followUps
+    }
+    this.emit(live, event)
   }
 
   /** Full-text search over inputs, prompts and outputs. */
@@ -1016,6 +1043,8 @@ export class MockRunEngine {
     const spent = { input: 0, output: 0 }
     /** Questions with suggested answers (ADR-0061): the step may stop to ask, and the answers go back to the "model". */
     const asking = step.askQuestions === true && step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'pull-request'
+    /** Work the "model" noticed but left out (ADR-0084). */
+    const reporting = step.reportFollowUps === true && step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'pull-request'
     let rounds = 0
     const settled: string[] = []
     // Resume: the person already answered this step's questions, so it goes on from those answers instead of asking again.
@@ -1035,7 +1064,7 @@ export class MockRunEngine {
         await this.pause(live, 500)
         await this.maybeAskToRunCommand(live, stepRun)
         // A for-each copy answers about its own item.
-        const usual = generateOutput(step, context.each?.text ?? live.run.input, iteration, feedback)
+        const usual = reportingOutput(generateOutput(step, context.each?.text ?? live.run.input, iteration, feedback), step, live.run.input, reporting)
         const text = asking && rounds < MAX_QUESTION_ROUNDS ? askingOutput(step, live.run.input, rounds, settled, usual) : usual
         const fails =
           !context.overrides.prior && /\bfail(s|ed|ure)?\b/i.test(live.run.input) && step.kind === 'generate' && (stepRun.retries ?? 0) === 0
@@ -1095,6 +1124,17 @@ export class MockRunEngine {
         stepRun.prompt = this.renderStepPrompt(live, step, iteration, context, feedback, rejected)
         stepRun.status = 'running'
         this.emit(live, { type: 'step.started', step: structuredClone(stepRun) })
+      }
+      // Only the answer the step finished with counts, and the block never reaches later steps (ADR-0084).
+      if (reporting) {
+        const accepted = acceptFollowUps(stepRun.output, followUpsOf(live.run))
+        if (accepted) {
+          stepRun.output = accepted.output
+          if (accepted.items.length > 0) {
+            stepRun.followUps = accepted.items
+            this.emit(live, { type: 'step.follow-ups', path, items: structuredClone(accepted.items) })
+          }
+        }
       }
       context.outputs.set(step.id, stepRun.output)
       context.state.previous = stepRun.output

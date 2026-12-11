@@ -132,6 +132,7 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   frozen on the run as `Run.forEach`); `Factory.forEach` resets on import. Items come from model output: parsed and capped by
   `parseItemList`, used only as `{{each}}` (single-pass), never in a command. At most 50 items and 8 copies; the copies start only
   after `decide({ kind: 'for-each' })`; the run budget is checked before each copy.
+* **Follow-ups** ([ADR-0084](docs/adr/0084-follow-ups-the-agent-proposes.md)): the `followups` block in a model's answer is hostile: it goes through `shared/follow-ups.ts` (caps, control characters removed, deduped, only the accepted answer counts). Nothing starts from one: a run, a factory draft, an issue or a dismissal is always a person's press. An issue is built from the stored run (`shared/follow-up-issue.ts`), previewed and confirmed like every GitHub write, with the model's text made inert.
 * **Git**: `execFile` only (never a shell), `--` before paths, validated ref names, hardened flags
   ([ADR-0014](docs/adr/0014-git-via-execfile-hardened.md)).
 * **Electron**: contextIsolation, sandbox, strict CSP (no `eval`, hence Zod `jitless`), navigation and

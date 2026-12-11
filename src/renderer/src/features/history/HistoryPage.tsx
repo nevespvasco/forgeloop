@@ -19,6 +19,7 @@ import { highlightSegments } from '@/lib/highlight'
 import { useAsync, useDebounced, useDocumentTitle } from '@/lib/hooks'
 import { toggleSelection } from '@/lib/projectTree'
 import { navigate } from '@/lib/router'
+import { followUpsLabel } from '@/lib/followUps'
 import { RUN_STATUS_LABEL, triggerBadge } from '@/lib/runs'
 import { RunConsole } from '@/features/runs/RunConsole'
 import { useCatalog } from '@/state/catalog'
@@ -49,11 +50,12 @@ function Snippet({ text, query }: { text: string; query: string }) {
 
 function RunMeta({ row }: { row: RunSummary }) {
   const trigger = triggerBadge(row.trigger)
-  if (!row.archivedAt && !trigger && !row.origin && row.models.length === 0 && row.usage.costUsd === undefined) return null
+  if (!row.archivedAt && !row.openFollowUps && !trigger && !row.origin && row.models.length === 0 && row.usage.costUsd === undefined) return null
   const [first, ...rest] = row.models
   return (
     <span className="history__meta">
       {row.archivedAt ? <Badge icon="archive" title="Archived: hidden unless you ask for archived runs">Archived</Badge> : null}
+      {row.openFollowUps ? <Badge icon="list" title="Work the agent noticed and left out">{followUpsLabel(row.openFollowUps)}</Badge> : null}
       {trigger ? <Badge tone="info" icon={trigger.icon}>{trigger.label}</Badge> : null}
       {row.origin ? <Badge icon={row.origin.ref.source === 'github' ? 'branch' : 'file'} title={row.origin.title}>{workItemLabel(row.origin.ref)}</Badge> : null}
       {first ? (

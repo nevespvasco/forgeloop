@@ -81,14 +81,20 @@ const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g
 const clean = (text: string, max: number): string => text.replace(CONTROL, '').trim().slice(0, max)
 const oneLine = (text: string, max: number): string => clean(text.replace(/\s+/g, ' '), max)
 
-interface Block {
+export interface FencedBlock {
   start: number
   end: number
   body: string
 }
+type Block = FencedBlock
 
 /** The fenced blocks whose info string is `questions`, with the line range each one covers (closing fence included). */
 function questionBlocks(output: string): Block[] {
+  return fencedBlocks(output, 'questions')
+}
+
+/** The fenced blocks whose info string is `kind` (lower case), with the line range each one covers (closing fence included). */
+export function fencedBlocks(output: string, kind: string): FencedBlock[] {
   const lines = output.split('\n')
   const blocks: Block[] = []
   let i = 0
@@ -110,7 +116,7 @@ function questionBlocks(output: string): Block[] {
     }
     const end = Math.min(i, lines.length - 1)
     i++
-    if (info === 'questions') blocks.push({ start, end, body: body.join('\n') })
+    if (info === kind) blocks.push({ start, end, body: body.join('\n') })
   }
   return blocks
 }

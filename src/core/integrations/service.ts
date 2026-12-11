@@ -24,6 +24,7 @@ import type { FactoryApi } from '@shared/api'
 import type { NotionBoardInfo, NotionUser } from '@shared/autopilot'
 import type { NotionIntakeFilter } from '@shared/autopilot-helpers'
 import { extractNotionId, workItemKey } from '@shared/work'
+import { buildIssueDraft } from '@shared/follow-up-issue'
 import { AppError, errorMessage } from '../errors'
 import { findExecutable } from '../providers/executable'
 import type { SecretStore } from '../store/secrets'
@@ -245,6 +246,19 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
   const buildPreview = async (request: PublishRequest): Promise<{ preview: PublishPreview; path: string; run: Run; describedAtSha?: string }> => {
     const run = await deps.getRun(request.runId)
     if (!run) throw new AppError('Run not found.', 'not-found')
+
+    // A follow-up becomes an issue from the stored run alone: it needs no finished output, and the caller's path means nothing (ADR-0084).
+    if (request.target.kind === 'github-issue') {
+      const issue = request.target
+      await requireEnabled('github')
+      const built = buildIssueDraft(run, issue, FOOTER(run.id))
+      if (!built.ok) throw new AppError(built.message, built.code)
+      const draft = built.draft
+      const target: PublishTarget = { kind: 'github-issue', repo: issue.repo, followUpId: issue.followUpId }
+      const body = draft.body.length > GITHUB_COMMENT_LIMIT ? `${draft.body.slice(0, GITHUB_COMMENT_LIMIT - 200)}\n\n… (cut to fit a GitHub issue)${FOOTER(run.id)}` : draft.body
+      const digest = createHash('sha256').update(JSON.stringify([target, draft.title, body])).digest('hex').slice(0, 32)
+      return { preview: { target, destination: `${issue.repo} · new issue`, title: draft.title, body, bytes: Buffer.byteLength(body), truncated: body !== draft.body, digest }, path: draft.path, run }
+    }
     const chosen = request.path ? run.stepRuns.find((s) => s.path === request.path && s.status === 'succeeded') : lastSucceeded(run)
     if (!chosen || !chosen.output.trim()) throw new AppError('This run has no finished output to send yet.', 'invalid')
     const path = chosen.path
@@ -395,6 +409,7 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
           url = await github.setPrBody({ repo: t.repo, number: t.number }, preview.body)
           if (describedAtSha) await deps.onDescriptionPublished?.({ repo: t.repo, number: t.number }, describedAtSha).catch(() => undefined)
         }
+        else if (t.kind === 'github-issue') url = await github.createIssue(t.repo, { title: preview.title ?? '', body: preview.body })
         else if (t.kind === 'linear-comment') url = await linear.postComment(t.issue, preview.body)
         else if (t.kind === 'slack-message') await slack.post(preview.body)
         else if (t.kind === 'notion-page') url = await notion.createPage(t.parentPageId as string, preview.title ?? 'Forgeloop', preview.body)

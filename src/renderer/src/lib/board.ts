@@ -1,4 +1,6 @@
 import type { Run, RunSummary } from '@shared/domain'
+import { followUpsOf } from '@shared/follow-ups'
+import { openFollowUpCount } from './followUps'
 
 export type BoardColumnId = 'needs-you' | 'running' | 'failed' | 'done'
 
@@ -49,6 +51,7 @@ export function summaryOfLive(run: Run): RunSummary {
     input: run.input.slice(0, 280),
     stepCount: run.stepRuns.length,
     models: [],
+    ...(openFollowUpCount(followUpsOf(run)) > 0 ? { openFollowUps: openFollowUpCount(followUpsOf(run)) } : {}),
     ...(run.trigger ? { trigger: run.trigger } : {}),
     ...(run.origin ? { origin: run.origin } : {})
   }
@@ -68,7 +71,8 @@ export function reuseSummary(previous: RunSummary | undefined, run: Run): RunSum
     previous.stepCount === run.stepRuns.length &&
     previous.factoryName === run.factoryName &&
     previous.trigger === run.trigger &&
-    previous.origin === run.origin
+    previous.origin === run.origin &&
+    (previous.openFollowUps ?? 0) === openFollowUpCount(followUpsOf(run))
   )
     return previous
   return summaryOfLive(run)

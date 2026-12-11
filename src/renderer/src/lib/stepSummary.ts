@@ -75,6 +75,7 @@ export function stepFacts(step: Step, providerName?: string): string[] {
   else if (step.gate === 'before') facts.push('pauses before')
   else if (step.gate === 'after') facts.push('pauses after')
   if (step.askQuestions && modelRun) facts.push('may ask questions')
+  if (step.reportFollowUps && modelRun) facts.push('lists follow-ups')
   if (step.when) facts.push('conditional')
   if (step.remember) facts.push('remembers output')
   return facts

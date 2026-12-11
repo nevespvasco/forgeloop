@@ -25,7 +25,7 @@ import { isProviderUsable, useCatalog } from '@/state/catalog'
 import { hasProviderFailure, useDoctor } from '@/state/doctor'
 import { useLiveSummaries, useRuns } from '@/state/runs'
 import { toast } from '@/state/toasts'
-import { rememberProject, rememberedProject } from './homeProject'
+import { rememberProject, rememberedProject, useComposerSeed } from './homeProject'
 import './home.css'
 
 /**
@@ -41,6 +41,13 @@ function Composer() {
   const [chosen, setChosen] = useState<string | undefined>(rememberedProject)
   const [drafting, setDrafting] = useState<Factory | null>(null)
   const [adding, setAdding] = useState(false)
+  const seed = useComposerSeed((s) => s.seed)
+  useEffect(() => {
+    if (!seed) return
+    setTask(seed.task)
+    if (seed.projectId) setChosen(seed.projectId)
+    useComposerSeed.getState().set(undefined)
+  }, [seed])
 
   const project = ranked.find((p) => p.id === chosen) ?? ranked[0]
 

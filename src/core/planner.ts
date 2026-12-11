@@ -142,6 +142,8 @@ export function proposalToSteps(raw: unknown, options: ProposalOptions = {}): St
       // switches it on; memory is for short facts the person writes or picks (ADR-0080).
       // A plan step may ask the person instead of guessing (ADR-0061). The planner's text never decides this: the kind does.
       ...(p.kind === 'plan' ? { askQuestions: true } : {}),
+      // A step that writes the change is asked to write down what else it noticed, not to do it (ADR-0084). The kind decides, not the text.
+      ...(p.kind === 'generate' ? { reportFollowUps: true } : {}),
       ...(when ? { when } : {})
     })
   })

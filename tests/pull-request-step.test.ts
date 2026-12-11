@@ -170,6 +170,19 @@ describe.skipIf(!hasGit)('the pull-request step', () => {
     expect(events.find((e) => e.type === 'git.committed')).toMatchObject({ files: ['feature.txt'], message: 'Add feature' })
   })
 
+  it('lists what the run left for later in the description, with the model’s words kept inert (ADR-0084)', async () => {
+    const answer = `Wrote the file.\n\`\`\`followups\n${JSON.stringify([{ title: 'Ping @octocat about #12', detail: 'x' }, { title: 'Add a limiter test', detail: '' }])}\n\`\`\``
+    const work = StepSchema.parse({ id: 'work', title: 'Work', kind: 'generate', prompt: 'do it', reportFollowUps: true })
+    const t = await setup({ steps: [command('make', 'echo hello > feature.txt'), work, prStep()], model: () => answer })
+    const runId = await t.start()
+    const { body } = (await t.approval(runId)).step.pullRequest!.plan
+    expect(body).toContain('Adds a file.\n\nWrote the file.')
+    expect(body).toContain('### Left for later\n\n- `Ping @octocat about #12`\n- `Add a limiter test`')
+    expect(body).not.toContain('followups')
+    expect(body.replace(/`[^`]*`/g, '')).not.toMatch(/@octocat|#12/)
+    expect(body.indexOf('Left for later')).toBeLessThan(body.indexOf('Opened by Forgeloop'))
+  })
+
   it('always asks, even when the factory trusts commands and the step says no gate, and ignores text sent back with the approval', async () => {
     const t = await setup({ trustCommands: true, steps: [command('make', 'echo hello > feature.txt'), prStep({}, { gate: 'none' })] })
     const runId = await t.start()

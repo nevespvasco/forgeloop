@@ -37,15 +37,15 @@ export function stablePrefix(prompt: string): StablePrefix {
 const systemIsStable = (system: string): boolean => [...system.matchAll(VARIABLE)].every((m) => STABLE_VARIABLES.has(m[1] as string))
 
 /**
- * Two calls can share a cache entry only when the text a provider sees first is identical: system, skills, the questions rule,
+ * Two calls can share a cache entry only when the text a provider sees first is identical: system, skills, the questions and follow-ups rules,
  * then the start of the prompt. Returns undefined when this step has nothing worth caching.
  */
-export function cacheKey(step: Pick<Step, 'system' | 'prompt' | 'skills' | 'askQuestions'>, factorySkills: readonly string[] | undefined): string | undefined {
+export function cacheKey(step: Pick<Step, 'system' | 'prompt' | 'skills' | 'askQuestions' | 'reportFollowUps'>, factorySkills: readonly string[] | undefined): string | undefined {
   if (!systemIsStable(step.system)) return undefined
   const prefix = stablePrefix(step.prompt)
   const skills = step.skills ?? factorySkills ?? []
   if (!prefix.hasBlock && skills.length === 0) return undefined
-  return JSON.stringify([step.system, [...skills].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), step.askQuestions === true, prefix.hasBlock ? prefix.template : ''])
+  return JSON.stringify([step.system, [...skills].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), step.askQuestions === true, step.reportFollowUps === true, prefix.hasBlock ? prefix.template : ''])
 }
 
 export interface PlanSlot {

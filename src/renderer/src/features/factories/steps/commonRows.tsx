@@ -238,6 +238,25 @@ const WHEN_NOBODY_CHOICES: Choice<'recommended' | 'wait'>[] = [
   { value: 'wait', label: 'Wait for me', description: 'The run stays paused until you answer, however long that takes.' }
 ]
 
+/** Model steps: let the model say what it noticed and left out, as follow-ups a person can act on (ADR-0084). */
+export function FollowUpsRow({ step, onChange }: RowProps) {
+  return (
+    <SettingRow icon="list" label="Follow-ups" value={step.reportFollowUps ? 'Reports what it leaves out' : 'Off'}>
+      <ChoiceCards
+        label="Follow-ups from the model"
+        value={step.reportFollowUps ? 'on' : 'off'}
+        options={FOLLOW_UP_CHOICES}
+        onChange={(v) => (v === 'on' ? onChange({ ...step, reportFollowUps: true }) : onChange(withoutKey(step, 'reportFollowUps')))}
+      />
+    </SettingRow>
+  )
+}
+
+const FOLLOW_UP_CHOICES: Choice<'on' | 'off'>[] = [
+  { value: 'off', label: 'Off', description: 'Work the model notices but leaves out stays in the text of its answer.' },
+  { value: 'on', label: 'List what it leaves out', description: 'The model lists other tasks it noticed. You start a run, draft a factory, open an issue or dismiss each one; nothing starts by itself.' }
+]
+
 /** Model steps: let the model stop and ask questions with suggested answers (ADR-0061). */
 export function QuestionsRow({ step, onChange }: RowProps) {
   const set = (patch: Partial<Step>): void => onChange({ ...step, ...patch })

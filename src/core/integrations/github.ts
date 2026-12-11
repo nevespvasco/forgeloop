@@ -455,6 +455,18 @@ export class GithubClient {
     return typeof json.html_url === 'string' ? (safeUrl(json.html_url) ?? undefined) : undefined
   }
 
+  /** Opens a new issue and returns its link (ADR-0084). The title and body are whatever the caller already previewed. */
+  async createIssue(repo: string, issue: { title: string; body: string }): Promise<string | undefined> {
+    const { http } = await this.http()
+    const [owner, name] = repo.split('/') as [string, string]
+    const json = (await http.json({
+      method: 'POST',
+      path: `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/issues`,
+      json: { title: issue.title, body: issue.body }
+    })) as { html_url?: unknown }
+    return typeof json.html_url === 'string' ? (safeUrl(json.html_url) ?? undefined) : undefined
+  }
+
   /* ------------------------- pull request checks (CI) ------------------------ */
 
   private repoPath(repo: string): string {

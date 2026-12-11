@@ -765,6 +765,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
             (!filter?.projectId || r.projectId === filter.projectId) &&
             (!filter?.factoryId || r.factoryId === filter.factoryId) &&
             (!filter?.status || r.status === filter.status) &&
+            (!filter?.openFollowUps || (r.openFollowUps ?? 0) > 0) &&
             (!q || r.input.toLowerCase().includes(q) || r.factoryName.toLowerCase().includes(q))
         )
         return filter?.limit ? filtered.slice(0, filter.limit) : filtered
@@ -786,6 +787,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       },
       rerun: (runId) => manager.rerun(runId),
       resume: (runId) => manager.resume(runId),
+      dismissFollowUp: (runId, followUpId) => manager.dismissFollowUp(runId, followUpId),
       search: (query, limit) => searchRuns(runs, query, limit),
       async screenshot(runId, name) {
         const png = await runs.readScreenshot(runId, name)

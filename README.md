@@ -204,6 +204,7 @@ The first time you press **Run** on a factory with no skills chosen, Forgeloop a
 | [Templates](docs/guides.md#templates) | Start fast and save your own |
 | [Archive and clean up](docs/guides.md#archive-and-clean-up) | Delete or archive factories, projects and old runs |
 | [Questions and interviews](docs/guides.md#questions-and-interviews) | Let a step ask you, with suggested answers |
+| Follow-ups | A step can list work it noticed and left out; start a run, draft a factory, open a GitHub issue (needs *Issues: write*) or dismiss each one |
 | [Skills](docs/guides.md#skills) | Add expert instructions to a step |
 | [Costs and budgets](docs/guides.md#costs-and-budgets) | Track spend and set limits |
 | [Schedules](docs/guides.md#schedules) | Run a factory on a timer |
