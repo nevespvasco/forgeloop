@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { StatusIcon } from '@/components/Badge'
+import { Badge, StatusIcon } from '@/components/Badge'
 import { Icon, type IconName } from '@/components/Icon'
 import { formatDuration } from '@/lib/format'
 import { STEP_STATUS_LABEL } from '@/lib/runs'
@@ -18,9 +18,10 @@ function modelTitle(model: StageModel): string {
 function ModelChip({ model }: { model: StageModel }) {
   return (
     <span className={`stage__model${model.expected ? ' stage__model--expected' : ''}`} title={modelTitle(model)}>
-      <Icon name="sparkles" size={11} />
-      {model.steps && model.steps.length > 0 ? <span className="stage__model-role truncate">{model.steps.join(', ')}</span> : null}
-      <span className="truncate mono">{model.short}</span>
+      <Badge tone="neutral" icon="sparkles">
+        {model.steps && model.steps.length > 0 ? <span className="stage__model-role truncate">{model.steps.join(', ')}</span> : null}
+        <span className="truncate mono">{model.short}</span>
+      </Badge>
     </span>
   )
 }
@@ -96,7 +97,9 @@ export function StageStrip({ stages, onSelect }: Props) {
                   <span className="stage__models">
                     {shown.map((m) => <ModelChip key={`${m.expected ? '?' : ''}${m.label}`} model={m} />)}
                     {hidden.length > 0 ? (
-                      <span className="stage__model stage__model--more" title={hidden.map(modelTitle).join('\n')}>+{hidden.length}</span>
+                      <span className="stage__model stage__model--more" title={hidden.map(modelTitle).join('\n')}>
+                        <Badge tone="neutral">+{hidden.length}</Badge>
+                      </span>
                     ) : null}
                   </span>
                 ) : null}

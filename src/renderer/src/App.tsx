@@ -6,6 +6,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { Toasts } from '@/components/Toasts'
 import { FactoryWorkspace } from '@/features/factories/FactoryWorkspace'
 import { FactoriesPage } from '@/features/factories/FactoriesPage'
+import { HomePage } from '@/features/home/HomePage'
 import { NewFactoryHost } from '@/features/factories/newFactory'
 import { HistoryPage } from '@/features/history/HistoryPage'
 import { MemoryPage } from '@/features/memory/MemoryPage'
@@ -32,6 +33,8 @@ import type { MenuCommand } from '@shared/api'
 
 function Page({ route }: { route: Route }) {
   switch (route.page) {
+    case 'home':
+      return <HomePage />
     case 'factories':
       return <FactoriesPage />
     case 'work':

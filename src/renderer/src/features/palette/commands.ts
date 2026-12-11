@@ -18,9 +18,10 @@ export interface PaletteItem {
   run(): void
 }
 
-type TopLevelRoute = Extract<Route, { page: 'factories' | 'work' | 'history' | 'usage' | 'projects' | 'templates' | 'memory' | 'settings' }>
+type TopLevelRoute = Extract<Route, { page: 'home' | 'factories' | 'work' | 'history' | 'usage' | 'projects' | 'templates' | 'memory' | 'settings' }>
 
 export const PAGE_SHORTCUTS: { route: TopLevelRoute; label: string; icon: IconName; key: string }[] = [
+  { route: { page: 'home' }, label: 'Home', icon: 'sparkles', key: 'mod+9' },
   { route: { page: 'factories' }, label: 'Factories', icon: 'layers', key: 'mod+1' },
   // Work is listed second in the sidebar but takes the new key, so the keys people already know do not move.
   { route: { page: 'work' }, label: 'Work', icon: 'inbox', key: 'mod+6' },
