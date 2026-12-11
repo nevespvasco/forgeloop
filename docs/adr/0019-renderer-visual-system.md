@@ -1,6 +1,6 @@
 # ADR-0019: Renderer visual system: neutral surfaces, one signal colour, a fixed type scale
 
-* Status: Accepted
+* Status: Accepted (amended by [ADR-0084](0084-renderer-ui-kit.md): the "No animation library" line, the light theme and "both themes" no longer apply)
 * Date: 2026-12-03
 
 ## Context
