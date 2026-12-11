@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import { PermissionRequest } from '@nevespvasco/dark-ui-kit'
 import type { StepRun } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { Icon } from '@/components/Icon'
 import { errorMessage } from '@/lib/errors'
 import { toast } from '@/state/toasts'
+import { toKitPermission } from '@/kit/permission'
 import { TextArea, TextInput } from '@/components/Fields'
 
 interface Props {
@@ -41,6 +43,28 @@ export function ToolRequestPanel({ runId, step, projectPath }: Props) {
       toast.error(kind !== 'deny' ? 'Could not allow it' : 'Could not deny it', errorMessage(error))
       setBusy(undefined)
     }
+  }
+
+  // A request to run a command or use a tool is the kit's permission prompt. The agent's own question needs a typed answer, so it
+  // keeps the panel below.
+  if (ask && !isQuestion) {
+    const p = toKitPermission(ask, projectPath)
+    return (
+      <PermissionRequest
+        className="approval approval--kit"
+        aria-label={isShell ? 'Approve command' : 'Approve tool use'}
+        agent={{ name: who, icon: <Icon name="sparkles" size={16} /> }}
+        action={p.action}
+        target={{ icon: <Icon name="terminal" size={14} />, label: p.target }}
+        reason={p.reason}
+        detailsTitle={p.detailsTitle}
+        details={p.details.map((d) => ({ id: d.id, icon: <Icon name={d.id === 'cwd' ? 'folder' : 'terminal'} size={14} />, label: <span className="mono">{d.text}</span> }))}
+        scopes={p.scopes}
+        animateIn={false}
+        onAllow={(scope) => void send(scope.value === 'always' ? 'always' : 'allow')}
+        onDeny={() => void send('deny')}
+      />
+    )
   }
 
   return (
