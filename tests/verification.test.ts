@@ -127,3 +127,17 @@ describe('the verification loop', () => {
     expect(events.filter((e) => e.type === 'verification.planned').length).toBe(3)
   })
 })
+
+describe('the Autopilot template', () => {
+  it('has one suite for every category, inside a verified loop, and a pull-request step that follows its checks', async () => {
+    const { TEMPLATES } = await import('../src/core/templates')
+    const { VERIFICATION_CATEGORIES } = await import('../src/shared/verification')
+    const t = TEMPLATES.find((x) => x.id === 'autopilot')
+    expect(t).toBeDefined()
+    const loopStep = t?.steps.find((s) => s.kind === 'loop')
+    expect(loopStep?.stopWhenVerified).toBe(true)
+    expect((loopStep?.steps ?? []).map((s) => s.verifies).filter(Boolean).sort()).toEqual([...VERIFICATION_CATEGORIES].sort())
+    expect(t?.steps.some((s) => s.classifies)).toBe(true)
+    expect(t?.steps.find((s) => s.kind === 'pull-request')?.pullRequest?.afterOpen).toMatchObject({ follow: true, autoFix: true })
+  })
+})
