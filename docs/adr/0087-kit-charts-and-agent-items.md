@@ -1,0 +1,48 @@
+# ADR-0087: Charts, run pieces and indicators are the kit's items, fed with the app's real data
+
+* Status: Accepted
+* Date: 2026-12-11
+
+## Context
+
+ADR-0084 and ADR-0086 moved controls and pages to the component kit. What was still drawn by hand were the pieces the kit
+also has finished versions of: the usage charts and meters, the run console's tool calls, plan and timeline, the audit
+table, the memory list, the sidebar navigation, the drafted plan on Home, and the small animated indicators. The kit
+(0.4.0) lets an app own an item's state (`x` and `onXChange`), receive its actions as callbacks and translate its text, so
+these can show real data.
+
+## Decision
+
+- **Usage:** `StatCard` (runs, tokens, cost, time, with the change against the period before), `KpiChart` (a line per factory,
+  per day), `UsageMeter` (today against a daily limit) and `DataTable` (the breakdown).
+- **Run console:** `ToolCallGroup` (an agent's tool calls), `AgentTrail` (an agent's plan) and `TraceWaterfall` (the run on one
+  time axis, nested like its loops and parallel groups; the playhead is the run's own clock).
+- **History:** the audit trail is a `DataTable`.
+- **Memory:** `MemoryPanel`, by scope.
+- **Sidebar:** the navigation is the kit's `AppNav`.
+- **Home:** the latest draft is an `AgentPlan` in its edit phase; renaming or reordering its steps changes the factory that is
+  created.
+- **Indicators:** the number ticker, shimmer, text reveal and status badge are the kit's.
+- Each conversion from the app's data to the kit's props is a pure function in `src/renderer/src/kit/` with its own tests. The
+  kit's `autoPlay`, `live` and `animate` are never turned on, so nothing invented is shown.
+- The kit is not changed. Where it lacks something the page does without it (below).
+
+## Consequences
+
+- Less chart and list code to keep; the same look as the rest of the kit.
+- Lost on purpose: the daily chart's keyboard navigation and forecast; the diff and terminal views inside a tool call (its
+  files, line counts and output are shown as the call's result); a note's title, pin, edit and the pause switch in Memory (the
+  kit's list has one line of text); the per-event expansion in the audit table (the JSON view has everything); the tooltips
+  with shortcuts on the sidebar links.
+- Chart lines are painted through SVG attributes, which do not resolve CSS variables, so the series colours are real colours
+  in `kit/usage.ts`, kept equal to the app's data colours.
+- Every kit item needs its `source/<name>.css` import in `styles/index.css`, or it renders without styles and without an error
+  (the number ticker's digits showed as a column of 0 to 9 until its source was added).
+
+## Not converted
+
+The step approval, questions and tool permission panels, the stage strip and the run header of the run console; the flow and
+the step list; the Work inbox and board; the history list; skills, models and schedules; settings. The kit has items for some of
+them (approval card, decision card, permission request, flow builder, scheduled runs, settings screens), but each is a
+recording of a demo that cannot hold the app's data without losing what the app does (editing a command before approving,
+loops and parallel groups, cron-like schedules). They stay as they are until the kit can carry that.

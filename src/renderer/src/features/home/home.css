@@ -175,3 +175,9 @@
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
+
+/* The kit's plan fills the draft card. */
+.home-plan {
+  width: 100%;
+  max-width: none;
+}

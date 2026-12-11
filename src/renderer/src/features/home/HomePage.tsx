@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { AgentPlan } from '@nevespvasco/dark-ui-kit'
 import { ChatComposer } from '@nevespvasco/dark-ui-kit'
 import type { SetupProposal } from '@shared/api'
 import { newId } from '@shared/domain-helpers'
@@ -13,7 +14,8 @@ import { ThinkingIndicator } from '@/components/ThinkingIndicator'
 import { errorMessage } from '@/lib/errors'
 import { pluralize } from '@/lib/format'
 import { composeBrief, factoryFromProposal, latestProposal, proposalName, userRequests, type ChatTurn } from '@/lib/homeChat'
-import { KIND_META } from '@/lib/steps'
+import { createStep, KIND_META } from '@/lib/steps'
+import { applyPlanEdits, toPlanSteps, type KitPlanStep } from '@/kit/plan'
 import { openFactory } from '@/features/factories/newFactory'
 import { useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
@@ -193,7 +195,8 @@ export function HomePage() {
                     name={proposalName(turn.proposal, userRequests(turns)[0] ?? '', factories, project.id)}
                     latest={turn.proposal === current}
                     creating={creating}
-                    onCreate={() => void create(turn.proposal)}
+                    onCreate={(edited) => void create(edited)}
+                    onCancel={startOver}
                   />
                 </div>
               )
@@ -223,7 +226,34 @@ export function HomePage() {
   )
 }
 
-function ProposalCard({ proposal, name, latest, creating, onCreate }: { proposal: SetupProposal; name: string; latest: boolean; creating: boolean; onCreate(): void }) {
+function ProposalCard({ proposal, name, latest, creating, onCreate, onCancel }: { proposal: SetupProposal; name: string; latest: boolean; creating: boolean; onCreate(proposal: SetupProposal): void; onCancel(): void }) {
+  const [edited, setEdited] = useState<KitPlanStep[] | null>(null)
+  const planSteps = useMemo(() => toPlanSteps(proposal.steps, (kind) => KIND_META[kind].label), [proposal])
+  if (latest) {
+    return (
+      <Card className="home-proposal" aria-label={`Draft: ${name}`}>
+        <div className="home-proposal__facts">
+          <Badge icon="layers">{pluralize(proposal.steps.length, 'step')}</Badge>
+          <Badge>{proposal.modelStrategy === 'by-kind' ? 'A model per difficulty' : 'One model'}</Badge>
+          {proposal.skills.map((skill) => (
+            <Badge key={skill} tone="info" icon="bookmark">{skill}</Badge>
+          ))}
+        </div>
+        <AgentPlan
+          className="home-plan"
+          title={name}
+          steps={planSteps}
+          phase="edit"
+          hint="Rename or reorder the steps, or reply below to change the draft."
+          onStepsChange={setEdited}
+          onCancel={onCancel}
+          onRun={(steps) => onCreate({ ...proposal, steps: applyPlanEdits(proposal.steps, steps, (title) => ({ ...createStep('generate'), title })) })}
+          labels={{ run: creating ? 'Creating…' : 'Create factory', cancel: 'Start over' }}
+        />
+        {edited ? null : proposal.description ? <p className="home-proposal__description">{proposal.description}</p> : null}
+      </Card>
+    )
+  }
   return (
     <Card className={`home-proposal${latest ? '' : ' home-proposal--older'}`} aria-label={`Draft: ${name}`}>
       <div className="home-proposal__head">
@@ -231,7 +261,7 @@ function ProposalCard({ proposal, name, latest, creating, onCreate }: { proposal
           <h2 className="home-proposal__name">{name}</h2>
           {proposal.description ? <p className="home-proposal__description">{proposal.description}</p> : null}
         </div>
-        {latest ? null : <Badge>Earlier draft</Badge>}
+        <Badge>Earlier draft</Badge>
       </div>
       <div className="home-proposal__facts">
         <Badge icon="layers">{pluralize(proposal.steps.length, 'step')}</Badge>
@@ -250,12 +280,6 @@ function ProposalCard({ proposal, name, latest, creating, onCreate }: { proposal
           </li>
         ))}
       </ol>
-      {latest ? (
-        <div className="home-proposal__actions">
-          <span className="home-proposal__hint">Reply below to change it.</span>
-          <Button variant="primary" icon="check" loading={creating} onClick={onCreate}>Create factory</Button>
-        </div>
-      ) : null}
     </Card>
   )
 }
