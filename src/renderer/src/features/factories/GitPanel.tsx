@@ -3,7 +3,7 @@ import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button, IconButton } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Field } from '@/components/Fields'
+import { Field, TextInput } from '@/components/Fields'
 import { Collapse } from '@/components/Collapse'
 import { Icon } from '@/components/Icon'
 import { Modal } from '@/components/Modal'
@@ -72,10 +72,10 @@ function NewBranchDialog({ projectPath, open, onClose, onCreated }: { projectPat
       >
         <Field label="Branch name" error={error} hint="For example feature/rate-limiting">
           {(id) => (
-            <input
+            <TextInput
               id={id}
               ref={input}
-              className="input input--mono"
+              mono
               value={name}
               spellCheck={false}
               autoComplete="off"

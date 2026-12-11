@@ -6,7 +6,7 @@ import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { CopyButton } from '@/components/CopyButton'
 import { ErrorState } from '@/components/EmptyState'
-import { Field, Select } from '@/components/Fields'
+import { Field, Select, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { Markdown } from '@/components/Markdown'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -87,9 +87,9 @@ function RunOnItem({ detail }: { detail: WorkItemDetail }) {
           }
         >
           {(id) => (
-            <input
+            <TextInput
               id={id}
-              className="input"
+              
               value={task}
               onChange={(e) => setTask(e.target.value)}
               onKeyDown={(e) => {

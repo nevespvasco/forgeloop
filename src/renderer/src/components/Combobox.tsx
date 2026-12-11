@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon } from './Icon'
+import { TextInput } from '@/components/Fields'
 
 interface ComboboxProps {
   value: string
@@ -66,10 +67,10 @@ export function Combobox({ value, onChange, options, placeholder, id, disabled, 
   }, [expanded, visible.length])
   return (
     <div ref={rootRef} className="combobox input-group">
-      <input
+      <TextInput
         ref={inputRef}
         id={id}
-        className="input"
+        
         role="combobox"
         aria-expanded={expanded}
         aria-controls={listId}

@@ -19,6 +19,7 @@ import { ChooseProjectStep } from './ChooseProjectStep'
 import { askFactoryIdentity, type FactoryIdentity } from '@/state/identity'
 import { IdentityDialog } from './IdentityDialog'
 import './factories.css'
+import { TextArea } from '@/components/Fields'
 
 export function blankFactory(identity: Partial<FactoryIdentity> = {}): Factory {
   const now = Date.now()
@@ -165,10 +166,10 @@ function ImportTextDialog() {
     >
       <div className="field">
         <label className="field__label" htmlFor="import-json">Factory JSON</label>
-        <textarea
+        <TextArea
           id="import-json"
           ref={textRef}
-          className="input input--mono"
+          mono
           rows={14}
           spellCheck={false}
           value={json}

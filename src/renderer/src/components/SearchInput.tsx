@@ -1,4 +1,5 @@
 import { useRef, type InputHTMLAttributes } from 'react'
+import { TextInput } from './Fields'
 import { Icon } from './Icon'
 import { Kbd } from './Kbd'
 
@@ -20,9 +21,8 @@ export function SearchInput({ value, onChange, hotkey, className, onKeyDown, ...
   return (
     <div className={`search${className ? ` ${className}` : ''}`}>
       <Icon name="search" />
-      <input
+      <TextInput
         ref={ref}
-        className="input"
         type="search"
         value={value}
         onChange={(e) => onChange(e.target.value)}

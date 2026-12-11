@@ -8,7 +8,7 @@ import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { ErrorState } from '@/components/EmptyState'
-import { Segmented } from '@/components/Fields'
+import { Segmented, TextArea } from '@/components/Fields'
 import { LogoLoader } from '@/components/LogoLoader'
 import { Modal } from '@/components/Modal'
 import { ProviderModelPicker, type ProviderChoice } from '@/components/ProviderModelPicker'
@@ -223,10 +223,10 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', onClose, on
         <div className="stack">
           <div className="field">
             <label className="field__label" htmlFor="setup-brief">What should the steps do?</label>
-            <textarea
+            <TextArea
               id="setup-brief"
               ref={briefRef}
-              className="input"
+              
               rows={5}
               value={brief}
               placeholder="e.g. Add input validation to the signup form, with tests"

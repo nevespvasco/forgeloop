@@ -1,5 +1,5 @@
 import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, MAX_JUDGED_QUESTION } from '@shared/condition-helpers'
-import { Field, NumberField } from '@/components/Fields'
+import { Field, NumberField, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { fromPercent, toPercent } from '@/lib/condition'
 import { useTypesafeStatus } from '@/state/integrations'
@@ -30,9 +30,9 @@ export function JudgedFields({ value, onChange, about, error, label = 'Question 
     <>
       <Field label={label} error={error} hint={`A question with a yes or no answer about ${about}. Example: “Did the review find a problem that must be fixed?”`}>
         {(id) => (
-          <input
+          <TextInput
             id={id}
-            className="input"
+            
             value={value.question ?? ''}
             maxLength={MAX_JUDGED_QUESTION}
             placeholder="Did the review find a problem that must be fixed?"

@@ -4,7 +4,7 @@ import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button, IconButton } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Field, Select, Switch } from '@/components/Fields'
+import { Field, Select, Switch, TextArea, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { SearchInput } from '@/components/SearchInput'
 import { Link } from '@/components/Link'
@@ -77,7 +77,7 @@ function EntryDialog({ draft, scopes, onClose, onSaved }: {
         <div className="stack">
           <div className="form-row">
             <Field label="Title">
-              {(id) => <input id={id} ref={titleRef} className="input" value={form.title} placeholder="Short label" onChange={(e) => setForm({ ...form, title: e.target.value })} />}
+              {(id) => <TextInput id={id} ref={titleRef}  value={form.title} placeholder="Short label" onChange={(e) => setForm({ ...form, title: e.target.value })} />}
             </Field>
             <Field label="Scope">
               {(id) => (
@@ -88,7 +88,7 @@ function EntryDialog({ draft, scopes, onClose, onSaved }: {
             </Field>
           </div>
           <Field label="Content" error={error}>
-            {(id) => <textarea id={id} className="input input--mono" rows={10} value={form.text} onChange={(e) => setForm({ ...form, text: e.target.value })} />}
+            {(id) => <TextArea id={id} mono rows={10} value={form.text} onChange={(e) => setForm({ ...form, text: e.target.value })} />}
           </Field>
           <NoteLength text={form.text} />
           <Switch checked={form.pinned} onChange={(pinned) => setForm({ ...form, pinned })} label="Pinned" description="Pinned entries are injected first and survive budget trimming longest." />

@@ -17,6 +17,7 @@ import { flattenTimeline, buildTimeline } from '@/lib/timeline'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 import { DiffView } from './DiffView'
+import { TextArea } from '@/components/Fields'
 
 interface Group {
   step: StepRun
@@ -181,9 +182,9 @@ function CommitPanel({ run, files, committed, onCommitted }: { run: Run; files: 
         {files.map((file) => <li key={file}><code>{file}</code></li>)}
       </ul>
       <label className="field__label" htmlFor="commit-message">Commit message</label>
-      <textarea
+      <TextArea
         id="commit-message"
-        className="input"
+        
         rows={2}
         value={message}
         spellCheck

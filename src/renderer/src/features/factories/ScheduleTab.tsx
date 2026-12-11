@@ -3,7 +3,7 @@ import type { Schedule } from '@shared/domain'
 import { api } from '@/api'
 import { ErrorState } from '@/components/EmptyState'
 import { SkeletonBlock } from '@/components/Skeleton'
-import { Field, Segmented, Switch } from '@/components/Fields'
+import { Field, Segmented, Switch, TextArea, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { Link } from '@/components/Link'
 import { formatDateTime, formatRelative } from '@/lib/format'
@@ -129,9 +129,9 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
           {form.kind === 'interval' ? (
             <Field label="Minutes between runs" error={everyError} hint={`Whole minutes, ${MIN_INTERVAL_MINUTES} to ${MAX_INTERVAL_MINUTES.toLocaleString('en-US')} (one week).`}>
               {(id) => (
-                <input
+                <TextInput
                   id={id}
-                  className="input input--number"
+                  className="input--number"
                   inputMode="numeric"
                   value={form.everyMinutes}
                   aria-invalid={everyError ? true : undefined}
@@ -142,9 +142,9 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
           ) : (
             <Field label="Time of day" error={atError} hint="Local time, 24-hour HH:MM.">
               {(id) => (
-                <input
+                <TextInput
                   id={id}
-                  className="input input--number"
+                  className="input--number"
                   type="time"
                   value={form.at}
                   aria-invalid={atError ? true : undefined}
@@ -160,9 +160,9 @@ export function ScheduleTab({ draft }: { draft: FactoryDraft }) {
             hint="Used as the task text for every scheduled run, exactly as if you had typed it on the Task tab."
           >
             {(id) => (
-              <textarea
+              <TextArea
                 id={id}
-                className="input"
+                
                 rows={4}
                 value={form.input}
                 placeholder={factory.inputHint || 'Describe the task…'}

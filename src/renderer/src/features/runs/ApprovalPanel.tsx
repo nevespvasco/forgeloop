@@ -10,6 +10,7 @@ import type { ApprovalGate } from '@/lib/runReducer'
 import { MAX_STEP_RETRIES, retryLabel } from '@/lib/runs'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
+import { TextArea, TextInput } from '@/components/Fields'
 
 interface Props {
   runId: string
@@ -154,8 +155,8 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
                 </button>
               </div>
               {editing ? (
-                <textarea
-                  className="input input--mono approval__edit"
+                <TextArea
+                  mono className="approval__edit"
                   aria-label="Step output"
                   rows={12}
                   value={edited}
@@ -171,9 +172,9 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
           {canRetry ? (
           <div className="field">
             <label className="field__label" htmlFor={`feedback-${step.path}`}>Feedback (used when you try again)</label>
-            <textarea
+            <TextArea
               id={`feedback-${step.path}`}
-              className="input approval__feedback"
+              className="approval__feedback"
               rows={3}
               value={reason}
               placeholder="What should change? The model sees this together with its previous answer."
@@ -189,8 +190,8 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
       )}
 
       {gate === 'before' && rejecting ? (
-        <input
-          className="input"
+        <TextInput
+          
           aria-label="Reason for stopping (optional)"
           placeholder="Reason (optional)"
           value={reason}

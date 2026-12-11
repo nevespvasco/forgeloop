@@ -2,7 +2,7 @@ import { useEffect, useMemo, type ReactNode } from 'react'
 import type { AppPlatform, AppRunConfig, DeviceStepConfig } from '@shared/domain'
 import { appPlatformsOf, appRunOf, describeAppRun, deviceConfigIssues, deviceStepNeedsProject } from '@shared/domain-helpers'
 import { Button } from '@/components/Button'
-import { Field, NumberField, Select } from '@/components/Fields'
+import { Field, NumberField, Select, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { deviceForTarget, deviceOptionLabel, pickableDevices, targetForDevice, withApp, withPlatformOn, withTests, withoutSetting, withoutTests } from '@/lib/deviceStep'
 import { isMac } from '@/lib/platform'
@@ -189,7 +189,7 @@ function MobileFields({ config, tests: offerTests, onConfig }: MobileProps) {
             {config.install ? (
               <>
                 <Field label={config.platform === 'ios' ? 'App (.app folder, inside the project)' : 'APK file (inside the project)'} error={problems.installPath}>
-                  {(id) => <TextInput id={id} value={config.install?.path ?? ''} placeholder={config.platform === 'ios' ? 'build/Debug-iphonesimulator/MyApp.app' : 'app/build/outputs/apk/debug/app-debug.apk'} invalid={Boolean(problems.installPath)} onChange={(path) => patch({ install: { ...(config.install as NonNullable<DeviceStepConfig['install']>), path } })} />}
+                  {(id) => <MonoText id={id} value={config.install?.path ?? ''} placeholder={config.platform === 'ios' ? 'build/Debug-iphonesimulator/MyApp.app' : 'app/build/outputs/apk/debug/app-debug.apk'} invalid={Boolean(problems.installPath)} onChange={(path) => patch({ install: { ...(config.install as NonNullable<DeviceStepConfig['install']>), path } })} />}
                 </Field>
                 <Check label="Uninstall first" description="Removes the old copy and everything it saved, so the install starts from nothing." checked={config.install.reinstall} onChange={(reinstall) => patch({ install: { ...(config.install as NonNullable<DeviceStepConfig['install']>), reinstall } })} />
                 <Check label="Start with no saved data" description={config.platform === 'ios' ? 'iOS clears an app’s data when it is uninstalled, so this uninstalls first.' : 'Clears the app’s data after the install, before it starts.'} checked={config.install.clearData} onChange={(clearData) => patch({ install: { ...(config.install as NonNullable<DeviceStepConfig['install']>), clearData } })} />
@@ -199,21 +199,21 @@ function MobileFields({ config, tests: offerTests, onConfig }: MobileProps) {
           <Action label="Launch the app" description="Start it, so you can see it open or run something against it." on={Boolean(config.launch)} onToggle={(on) => (on ? patch({ launch: {} }) : set(withoutSetting(config, 'launch')))}>
             {config.launch && android ? (
               <Field label="Screen to open (optional)" hint="An activity name like .MainActivity. Empty opens the app’s normal start screen." error={problems.activity}>
-                {(id) => <TextInput id={id} value={config.launch?.activity ?? ''} placeholder=".MainActivity" invalid={Boolean(problems.activity)} onChange={(activity) => patch({ launch: activity ? { activity } : {} })} />}
+                {(id) => <MonoText id={id} value={config.launch?.activity ?? ''} placeholder=".MainActivity" invalid={Boolean(problems.activity)} onChange={(activity) => patch({ launch: activity ? { activity } : {} })} />}
               </Field>
             ) : null}
           </Action>
           {config.install || config.launch ? (
             <li className="action action--inline">
               <Field label={config.platform === 'ios' ? 'Bundle id' : 'Package name'} hint={config.platform === 'ios' ? 'Needed to launch the app, like com.example.MyApp.' : 'Needed to launch the app, like com.example.myapp.'} error={problems.appId}>
-                {(id) => <TextInput id={id} value={config.appId ?? ''} placeholder="com.example.app" invalid={Boolean(problems.appId)} onChange={(appId) => (appId ? patch({ appId }) : set(withoutSetting(config, 'appId')))} />}
+                {(id) => <MonoText id={id} value={config.appId ?? ''} placeholder="com.example.app" invalid={Boolean(problems.appId)} onChange={(appId) => (appId ? patch({ appId }) : set(withoutSetting(config, 'appId')))} />}
               </Field>
             </li>
           ) : null}
           <Action label="Open a link" description="Open a web page or an app deep link on the device." on={Boolean(config.openUrl)} onToggle={(on) => (on ? patch({ openUrl: { url: '' } }) : set(withoutSetting(config, 'openUrl')))}>
             {config.openUrl ? (
               <Field label="Link" error={problems.url}>
-                {(id) => <TextInput id={id} value={config.openUrl?.url ?? ''} placeholder="https://example.com or myapp://home" invalid={Boolean(problems.url)} onChange={(url) => patch({ openUrl: { url } })} />}
+                {(id) => <MonoText id={id} value={config.openUrl?.url ?? ''} placeholder="https://example.com or myapp://home" invalid={Boolean(problems.url)} onChange={(url) => patch({ openUrl: { url } })} />}
               </Field>
             ) : null}
           </Action>
@@ -221,18 +221,18 @@ function MobileFields({ config, tests: offerTests, onConfig }: MobileProps) {
           <Action label="Run UI tests" description={config.platform === 'ios' ? 'Runs xcodebuild test on this simulator.' : 'Runs your Gradle connected tests on this emulator.'} on={Boolean(tests)} onToggle={(on) => set(on ? withTests(config) : withoutTests(config))}>
               {android && config.test?.android ? (
                 <div className="pair">
-                  <Field label="Gradle module" error={problems.module}>{(id) => <TextInput id={id} value={config.test?.android?.module ?? ''} placeholder="app" invalid={Boolean(problems.module)} onChange={(module) => setAndroidTest({ module })} />}</Field>
-                  <Field label="Gradle task" error={problems.task}>{(id) => <TextInput id={id} value={config.test?.android?.task ?? ''} placeholder="connectedDebugAndroidTest" invalid={Boolean(problems.task)} onChange={(task) => setAndroidTest({ task })} />}</Field>
+                  <Field label="Gradle module" error={problems.module}>{(id) => <MonoText id={id} value={config.test?.android?.module ?? ''} placeholder="app" invalid={Boolean(problems.module)} onChange={(module) => setAndroidTest({ module })} />}</Field>
+                  <Field label="Gradle task" error={problems.task}>{(id) => <MonoText id={id} value={config.test?.android?.task ?? ''} placeholder="connectedDebugAndroidTest" invalid={Boolean(problems.task)} onChange={(task) => setAndroidTest({ task })} />}</Field>
                 </div>
               ) : null}
               {!android && config.test?.ios ? (
                 <>
-                  <Field label="Xcode workspace or project (inside the project)" error={problems.container}>{(id) => <TextInput id={id} value={config.test?.ios?.container ?? ''} placeholder="MyApp.xcworkspace" invalid={Boolean(problems.container)} onChange={(container) => setIosTest({ container })} />}</Field>
+                  <Field label="Xcode workspace or project (inside the project)" error={problems.container}>{(id) => <MonoText id={id} value={config.test?.ios?.container ?? ''} placeholder="MyApp.xcworkspace" invalid={Boolean(problems.container)} onChange={(container) => setIosTest({ container })} />}</Field>
                   <div className="pair">
-                    <Field label="Scheme" error={problems.scheme}>{(id) => <TextInput id={id} value={config.test?.ios?.scheme ?? ''} placeholder="MyApp" invalid={Boolean(problems.scheme)} onChange={(scheme) => setIosTest({ scheme })} />}</Field>
+                    <Field label="Scheme" error={problems.scheme}>{(id) => <MonoText id={id} value={config.test?.ios?.scheme ?? ''} placeholder="MyApp" invalid={Boolean(problems.scheme)} onChange={(scheme) => setIosTest({ scheme })} />}</Field>
                     <Field label="Test plan (optional)" error={problems.testPlan}>
                       {(id) => (
-                        <TextInput
+                        <MonoText
                           id={id}
                           value={config.test?.ios?.testPlan ?? ''}
                           invalid={Boolean(problems.testPlan)}
@@ -298,6 +298,6 @@ function Action({ label, description, on, onToggle, children }: { label: string;
   )
 }
 
-function TextInput({ id, value, placeholder, invalid, onChange }: { id: string; value: string; placeholder?: string; invalid?: boolean; onChange(value: string): void }) {
-  return <input id={id} className="input input--mono" type="text" spellCheck={false} autoComplete="off" value={value} placeholder={placeholder} aria-invalid={invalid ? true : undefined} onChange={(e) => onChange(e.target.value)} />
+function MonoText({ id, value, placeholder, invalid, onChange }: { id: string; value: string; placeholder?: string; invalid?: boolean; onChange(value: string): void }) {
+  return <TextInput id={id} mono type="text" spellCheck={false} autoComplete="off" value={value} placeholder={placeholder} aria-invalid={invalid ? true : undefined} onChange={(e) => onChange(e.target.value)} />
 }
