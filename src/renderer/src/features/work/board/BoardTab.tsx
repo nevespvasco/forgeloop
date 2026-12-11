@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { RunSummary } from '@shared/domain'
-import { useFlipList } from '@/lib/flip'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
@@ -12,8 +11,11 @@ import { useAsync } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
 import { prefKey, readPref } from '@/lib/storageKeys'
 import { useCatalog } from '@/state/catalog'
-import { useLiveSummaries, useRuns } from '@/state/runs'
-import { BoardColumn } from './BoardColumn'
+import { openRun, useLiveSummaries, useRuns } from '@/state/runs'
+import { AgentInbox } from '@nevespvasco/dark-ui-kit'
+import { INBOX_COLUMNS, toInboxItem } from '@/kit/board'
+import { formatDuration } from '@/lib/format'
+import { useNow } from '@/lib/clock'
 
 const PROJECT_PREF = 'board.project'
 
@@ -75,9 +77,15 @@ export function BoardTab() {
     }
   }, [projectId, projects, projectOfFactory])
 
-  // A card that changes column (a run starts, waits for you, finishes) glides there instead of jumping.
-  const boardRef = useRef<HTMLDivElement>(null)
-  useFlipList(boardRef, columns.map((c) => `${c.id}:${c.runs.map((r) => r.id).join('.')}`).join('|'))
+  // The kit's inbox edits its own copy of the list when a run is approved or rejected: the list is the app's, so nothing here does.
+  const now = useNow()
+  const items = useMemo(() => columns.flatMap((c) => c.runs).map((run) => toInboxItem(run, projectOf?.(run), now)), [columns, projectOf, now])
+  const runs = useMemo(() => new Map(columns.flatMap((c) => c.runs).map((r) => [r.id, r])), [columns])
+  const open = (item: { id: string }): void => {
+    const run = runs.get(item.id)
+    if (run) openRun(run.factoryId, run.id)
+  }
+  const more = columns.filter((c) => c.total > c.runs.length)
 
   const toolbar =
     projects.length > 1 || projectId ? (
@@ -116,8 +124,24 @@ export function BoardTab() {
   return (
     <>
       {toolbar}
-      <div ref={boardRef} className="board" aria-busy={loading}>
-        {columns.map((column) => <BoardColumn key={column.id} column={column} projectOf={projectOf} />)}
+      <div className="board" aria-busy={loading}>
+        <AgentInbox
+          className="board__inbox"
+          section="Work"
+          title="Runs"
+          items={items}
+          onItemsChange={() => undefined}
+          columns={INBOX_COLUMNS}
+          defaultView="board"
+          onApprove={open}
+          onReject={() => undefined}
+          onOpen={open}
+          formatDuration={(seconds) => formatDuration(seconds * 1000)}
+          labels={{ waitingForYou: 'Waiting for you', open: 'Open run' }}
+        />
+        {more.map((c) => (
+          <p key={c.id} className="board__more faint">{c.title}: showing the latest {c.runs.length} of {c.total}. <button type="button" className="link-button" onClick={() => navigate({ page: 'history' })}>See all in History</button></p>
+        ))}
         <p className="sr-only" role="status"><Icon name="info" /> Board updated</p>
       </div>
     </>
