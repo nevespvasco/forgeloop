@@ -1338,21 +1338,6 @@ button.device-run__shot--zoom {
 }
 
 /* An ACP agent's tool calls inside a step (ADR-0054) */
-.toolcalls { display: grid; gap: var(--space-2); }
-.toolcalls__title { margin: 0; font-size: var(--text-2xs); letter-spacing: var(--tracking-caps); text-transform: uppercase; color: var(--text-faint); }
-.toolcalls__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
-.toolcall { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-sunken); }
-.toolcall--failed { border-color: color-mix(in srgb, var(--error) 45%, var(--border)); }
-.toolcall__head { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: var(--space-2) var(--space-3); background: none; border: 0; color: var(--text); font-size: var(--text-sm); text-align: left; cursor: pointer; }
-.toolcall__head:disabled { cursor: default; }
-.toolcall__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.toolcall__status { font-size: var(--text-2xs); color: var(--text-muted); }
-.toolcall__status--completed { color: var(--success); }
-.toolcall__status--failed { color: var(--error); }
-.toolcall__status--in_progress { color: var(--info); }
-.toolcall__body { display: grid; gap: var(--space-2); padding: 0 var(--space-3) var(--space-3); }
-.toolcall__text { margin: 0; max-height: 14rem; overflow: auto; font-size: var(--text-sm); white-space: pre-wrap; word-break: break-word; }
-.toolcall__locations { margin: 0; }
 
 /* How full an ACP agent's context window is (ADR-0055) */
 .context-meter { width: 100%; height: 4px; appearance: none; border: 0; border-radius: 2px; background: var(--bg-sunken); overflow: hidden; }
@@ -1360,11 +1345,6 @@ button.device-run__shot--zoom {
 .context-meter::-webkit-progress-value { background: var(--info); }
 
 /* An ACP agent's plan (ADR-0056) */
-.plan { display: grid; gap: var(--space-2); }
-.plan__list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
-.plan__item { display: flex; align-items: flex-start; gap: var(--space-2); font-size: var(--text-sm); color: var(--text); }
-.plan__item--completed { color: var(--text-muted); }
-.plan__item--in_progress { color: var(--info); }
 
 /* A gate arrives once: it rises into place and its edge pulses twice, then stays still. */
 .approval {
@@ -1383,98 +1363,6 @@ button.device-run__shot--zoom {
   50% {
     box-shadow: 0 0 0 6px var(--accent-soft);
   }
-}
-
-/* ---------- Timeline (waterfall) ---------- */
-.waterfall__body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding-top: var(--space-3);
-}
-.waterfall__rows {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.waterfall__row {
-  display: grid;
-  grid-template-columns: minmax(8rem, 14rem) 1fr 4.5rem;
-  align-items: center;
-  gap: var(--space-3);
-  padding-left: calc(var(--depth, 0) * var(--space-3));
-}
-.waterfall__label {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font-size: var(--text-sm);
-  text-align: left;
-  cursor: pointer;
-}
-.waterfall__label:hover {
-  text-decoration: underline;
-}
-.waterfall__track {
-  position: relative;
-  height: 0.75rem;
-  background: var(--bg-hover);
-  border-radius: var(--radius-sm);
-}
-.waterfall__bar {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  min-width: 2px;
-  border-radius: var(--radius-sm);
-  background: var(--text-faint);
-  transform-origin: left center;
-  animation: bar-grow var(--dur-slow) var(--ease-out) both;
-}
-.waterfall__bar--succeeded {
-  background: var(--success);
-}
-.waterfall__bar--running {
-  background: var(--info);
-}
-.waterfall__bar--failed,
-.waterfall__bar--cancelled {
-  background: var(--error);
-}
-.waterfall__bar--awaiting-approval {
-  background: var(--warning);
-}
-@keyframes bar-grow {
-  from {
-    transform: scaleX(0);
-  }
-}
-.waterfall__detail {
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-  font-size: var(--text-sm);
-}
-.waterfall__axis {
-  position: relative;
-  height: 1rem;
-  margin: 0 4.5rem 0 calc(min(14rem, 100%) + var(--space-3));
-  color: var(--text-faint);
-  font-size: var(--text-2xs);
-}
-.waterfall__axis span {
-  position: absolute;
-  white-space: nowrap;
-  transform: translateX(-50%);
-}
-.waterfall__axis span:first-child {
-  transform: none;
-}
-.waterfall__axis span:last-child {
-  transform: translateX(-100%);
 }
 
 /* ---------- Context map ---------- */
@@ -1546,4 +1434,12 @@ button.device-run__shot--zoom {
 .ctxmap__total {
   margin: 0;
   font-size: var(--text-xs);
+}
+
+/* The kit's run pieces have a width of their own; here they fill the step. */
+.toolcalls,
+.plan,
+.waterfall__trace {
+  width: 100%;
+  max-width: none;
 }
