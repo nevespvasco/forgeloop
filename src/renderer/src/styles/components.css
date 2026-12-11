@@ -117,6 +117,8 @@
 
 /* ---------- Modal ---------- */
 .modal-backdrop {
+  /* The drawer and the palette can open above a dialog, which blocks the pointer on the rest of the page. */
+  pointer-events: auto;
   position: fixed;
   inset: 0;
   z-index: 50;
@@ -202,6 +204,23 @@
   min-height: 0;
   padding: var(--space-1) var(--space-6) var(--space-6);
   overflow: auto;
+}
+/* The kit's dialog pads its own content and draws the title, the close button and the footer. */
+.modal--dialog .modal__body {
+  padding: 0;
+  margin-top: var(--space-3);
+}
+.modal--dialog {
+  width: min(100%, var(--modal-width, 34rem));
+}
+.modal--dialog.modal--sm {
+  --modal-width: 26rem;
+}
+.modal--dialog.modal--lg {
+  --modal-width: 46rem;
+}
+.modal--dialog.modal--xl {
+  --modal-width: 64rem;
 }
 .modal--palette .modal__body {
   padding: 0;
@@ -450,6 +469,8 @@
 /* The stack is the kit's (components/Toasts.tsx). Above dialogs, which sit at 50. */
 .toasts {
   z-index: 90;
+  /* A dialog the kit opened blocks the pointer on the rest of the page; a notification (Undo) must stay reachable. */
+  pointer-events: auto;
 }
 
 /* ---------- Fields ---------- */

@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { Dialog, DialogContent } from '@nevespvasco/dark-ui-kit'
 import { usePresence } from '@/lib/presence'
 import { hotSingleton } from '@/state/hot'
 import { IconButton } from './Button'
@@ -7,7 +8,7 @@ import { IconButton } from './Button'
 const FOCUSABLE =
   'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'
 
-/** A menu or list the kit opens in a portal on `body`, outside any dialog: its keys belong to it (ADR-0084). */
+/** A menu, a list or another dialog the kit opens in a portal on `body`: its keys belong to it (ADR-0084). */
 const KIT_LAYER = '[role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]'
 
 /** Open modals, topmost last; only the topmost reacts to Escape and Tab. */
@@ -36,7 +37,55 @@ export interface ModalProps {
   variant?: 'dialog' | 'palette' | 'drawer'
 }
 
-export function Modal({ open, onClose, title, description, describedBy, size = 'md', children, footer, initialFocus, variant = 'dialog' }: ModalProps) {
+/**
+ * A dialog is the kit's (Radix: focus trap, Escape, click outside, stacked dialogs). The drawer and the command palette have
+ * no kit equivalent and keep their own shell below, with the kit's look.
+ */
+export function Modal(props: ModalProps) {
+  return props.variant === 'drawer' || props.variant === 'palette' ? <ShellModal {...props} /> : <DialogModal {...props} />
+}
+
+function DialogModal({ open, onClose, title, description, describedBy, size = 'md', children, footer, initialFocus }: ModalProps) {
+  const contentRef = useRef<HTMLDivElement>(null)
+  // Radix hands focus back only to a trigger it owns; a dialog opened from elsewhere returns to whatever had focus.
+  const returnTo = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    if (open) returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  }, [open])
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent
+        ref={contentRef}
+        title={title}
+        description={description}
+        footer={footer}
+        size={size === 'xl' ? 'lg' : size}
+        className={`modal modal--${size} modal--dialog`}
+        {...(describedBy && !description ? { 'aria-describedby': describedBy } : {})}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          if (returnTo.current?.isConnected) returnTo.current.focus()
+        }}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          const dialog = contentRef.current
+          // Prefer the dialog's content over the close button.
+          const target =
+            initialFocus?.current ??
+            dialog?.querySelector<HTMLElement>('[data-autofocus]') ??
+            dialog?.querySelector<HTMLElement>(`.modal__body :is(${FOCUSABLE})`) ??
+            [...(dialog?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].find((el) => el.getAttribute('aria-label') !== 'Close') ??
+            dialog
+          target?.focus()
+        }}
+      >
+        <div className="modal__body">{children}</div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ShellModal({ open, onClose, title, description, describedBy, size = 'md', children, footer, initialFocus, variant = 'dialog' }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
   const titleId = useId()
   const descId = useId()
@@ -62,7 +111,12 @@ export function Modal({ open, onClose, title, description, describedBy, size = '
 
     const onKeyDown = (event: KeyboardEvent): void => {
       if (stack[stack.length - 1] !== token) return
-      if (event.target instanceof Element && event.target.closest(KIT_LAYER)) return
+      if (event.target instanceof Element) {
+        if (event.target.closest(KIT_LAYER)) return
+        // A dialog the kit opened above this one (a drawer or the palette) keeps its own Escape and Tab.
+        const other = event.target.closest('[role="dialog"]')
+        if (other && other !== dialog) return
+      }
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
