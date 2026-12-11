@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { CountBadge } from './CountBadge'
 import { Icon, type IconName } from './Icon'
 
 export interface TabItem<Id extends string> {
@@ -73,7 +74,7 @@ export function Tabs<Id extends string>({ label, tabs, value, onChange, idPrefix
         >
           {tab.icon ? <Icon name={tab.icon} /> : null}
           {tab.label}
-          {tab.badge ? <span className="tabs__badge">{tab.badge}</span> : null}
+          {tab.badge ? <CountBadge count={tab.badge} /> : null}
           {tab.done ? <span className="tabs__done" title="Done" aria-hidden="true"><Icon name="check" size={12} /></span> : null}
         </button>
       ))}

@@ -4,7 +4,7 @@ import { Kbd } from './Kbd'
 import { Spinner } from './Spinner'
 import { Tooltip } from './Tooltip'
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
+type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'link'
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant

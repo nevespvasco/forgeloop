@@ -645,18 +645,12 @@
   font-size: var(--text-xs);
   color: var(--text-faint);
 }
-.budget-meter .budget__bar {
+.budget-meter .meter-bar {
   width: 100%;
   height: 0.375rem;
 }
-.budget-meter__row--warn .budget__fill {
-  background: var(--warning);
-}
 .budget-meter__row--warn .budget-meter__pct {
   color: var(--warning);
-}
-.budget-meter__row--over .budget__fill {
-  background: var(--error);
 }
 .budget-meter__row--over .budget-meter__pct,
 .budget-meter__row--over .budget-meter__used {

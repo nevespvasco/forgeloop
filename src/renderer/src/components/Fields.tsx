@@ -59,6 +59,30 @@ interface SwitchProps {
   showDescription?: boolean
 }
 
+/** The switch itself, with no row around it: for a card or a list row that already shows what it turns on. Name it with `aria-label` or `aria-labelledby`. */
+export function SwitchControl({ checked, onChange, disabled, busy, ...aria }: { checked: boolean; onChange(checked: boolean): void; disabled?: boolean; busy?: boolean; 'aria-label'?: string; 'aria-labelledby'?: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} aria-busy={busy || undefined} disabled={disabled} className="switch" onClick={() => onChange(!checked)} {...aria}>
+      <span className="switch__thumb" />
+    </button>
+  )
+}
+
+/** A label over a group of controls that are not one input (a Segmented, a set of tick boxes): a fieldset with a legend. */
+export function FieldGroup({ legend, hint, info, error, children, className }: { legend: string; hint?: string; info?: string; error?: string; children: ReactNode; className?: string }) {
+  const tip = [hint, info].filter(Boolean).join(' ')
+  return (
+    <fieldset className={`field field--group${className ? ` ${className}` : ''}`}>
+      <legend className="field__head">
+        <span className="field__label">{legend}</span>
+        {tip ? <InfoTip text={tip} topic={legend} /> : null}
+      </legend>
+      {children}
+      {error ? <p className="field__error" role="alert">{error}</p> : null}
+    </fieldset>
+  )
+}
+
 export function Switch({ checked, onChange, label, description, info, disabled, showDescription }: SwitchProps) {
   const labelId = useId()
   const descriptionId = useId()

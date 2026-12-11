@@ -12,7 +12,7 @@ export function SpendMeters({ line, showUsage = true }: { line: SpendLine; showU
         <div className="budget">
           {rows.map((row) => (
             <div key={row.measure} className={`budget__row budget--${row.level}`}>
-              <Bar label={`${line.name}: ${row.measure === 'cost' ? 'cost' : 'tokens'} today against the daily limit`} ratio={row.ratio} />
+              <Bar label={`${line.name}: ${row.measure === 'cost' ? 'cost' : 'tokens'} today against the daily limit`} ratio={row.ratio} level={row.level} />
               <span className="budget__label">{row.label}</span>
               {row.level === 'over' ? <span className="budget__flag">Used up</span> : row.level === 'warn' ? <span className="budget__flag budget__flag--warn">Close to the limit</span> : null}
             </div>

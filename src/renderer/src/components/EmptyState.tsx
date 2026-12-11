@@ -4,17 +4,29 @@ import { Icon, type IconName } from './Icon'
 import { TextReveal } from './TextReveal'
 
 interface EmptyStateProps {
-  icon: IconName
+  /** Left out in `inline`, where a sentence is all there is. */
+  icon?: IconName
   title: string
   description?: string
   children?: ReactNode
   compact?: boolean
+  /** A plain sentence in the flow of a card or a list: "Nothing here yet", with no box or icon. */
+  inline?: boolean
 }
 
-export function EmptyState({ icon, title, description, children, compact }: EmptyStateProps) {
+export function EmptyState({ icon, title, description, children, compact, inline }: EmptyStateProps) {
+  if (inline) {
+    return (
+      <p className="empty-inline faint">
+        {title}
+        {description ? <> {description}</> : null}
+        {children ? <span className="empty-inline__actions">{children}</span> : null}
+      </p>
+    )
+  }
   return (
     <div className={`empty${compact ? ' empty--compact' : ''}`}>
-      <span className="empty__icon"><Icon name={icon} size={22} /></span>
+      {icon ? <span className="empty__icon"><Icon name={icon} size={22} /></span> : null}
       <h3 className="empty__title">{compact ? title : <TextReveal text={title} />}</h3>
       {description ? <p className="empty__description">{description}</p> : null}
       {children ? <div className="empty__actions">{children}</div> : null}

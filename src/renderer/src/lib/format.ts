@@ -50,6 +50,18 @@ export function formatRelative(ts: number, now = Date.now()): string {
   return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
+/** "5m ago" for a past moment, "in 2h" for a future one. */
+export function formatRelativeTo(ts: number, now = Date.now()): string {
+  if (ts <= now) return formatRelative(ts, now)
+  const diff = ts - now
+  const minute = 60_000
+  if (diff < minute) return 'in a moment'
+  if (diff < 60 * minute) return `in ${Math.floor(diff / minute)}m`
+  if (diff < 24 * 60 * minute) return `in ${Math.floor(diff / (60 * minute))}h`
+  if (diff < 7 * 24 * 60 * minute) return `in ${Math.floor(diff / (24 * 60 * minute))}d`
+  return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
 export function formatUsage(usage: Usage): string {
   return `${formatCount(usage.inputTokens)} in · ${formatCount(usage.outputTokens)} out`
 }

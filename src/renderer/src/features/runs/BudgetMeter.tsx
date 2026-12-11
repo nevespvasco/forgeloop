@@ -1,25 +1,17 @@
 import type { ReactNode } from 'react'
 import { formatUsd } from '@shared/domain-helpers'
-import { Bar } from '@/components/Meter'
+import { Bar, meterLevel } from '@/components/Meter'
 import { NumberTicker } from '@/components/NumberTicker'
 import { formatCount } from '@/lib/format'
 import type { BudgetProgress } from '@/lib/budget'
 
-type Level = 'ok' | 'warn' | 'over'
-
-/** Each limit gets its own colour: being close on tokens should not paint the cost bar amber. */
-function levelOf(ratio: number | undefined): Level {
-  if (ratio === undefined) return 'ok'
-  return ratio > 1 ? 'over' : ratio >= 0.8 ? 'warn' : 'ok'
-}
-
 function MeterRow({ name, used, limit, ratio, label }: { name: string; used: ReactNode; limit: string; ratio: number | undefined; label: string }) {
-  const level = levelOf(ratio)
+  const level = meterLevel(ratio)
   const percent = ratio === undefined ? undefined : Math.round(ratio * 100)
   return (
     <div className={`budget-meter__row budget-meter__row--${level}`}>
       <span className="budget-meter__name">{name}</span>
-      <Bar label={label} ratio={ratio} />
+      <Bar label={label} ratio={ratio} level={level} />
       <span className="budget-meter__value">
         <span className="budget-meter__used">{used}</span>
         <span className="budget-meter__limit"> / {limit}</span>

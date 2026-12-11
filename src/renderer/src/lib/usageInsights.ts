@@ -11,10 +11,10 @@ export function shortNumber(n: number): string {
   return String(Math.round(n * 100) / 100)
 }
 
-export type MeterLevel = 'ok' | 'warn' | 'over'
+export type { MeterLevel } from './spend'
 
 /** Where a value stands against a limit: warn from `warnAt` (80%) on, over at or past the limit. No limit is always ok. */
-export function meterLevel(used: number, limit: number | undefined, warnAt = 0.8): MeterLevel {
+export function meterLevel(used: number, limit: number | undefined, warnAt = 0.8): import('./spend').MeterLevel {
   if (limit === undefined || limit <= 0) return 'ok'
   const ratio = used / limit
   return ratio >= 1 ? 'over' : ratio >= warnAt ? 'warn' : 'ok'
