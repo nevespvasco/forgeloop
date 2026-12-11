@@ -8,6 +8,7 @@ import { Icon } from '@/components/Icon'
 import { Markdown } from '@/components/Markdown'
 import { errorMessage } from '@/lib/errors'
 import { confirm } from '@/state/confirm'
+import { TextArea } from '@/components/Fields'
 
 interface Props {
   runId: string
@@ -225,8 +226,8 @@ export function QuestionsPanel({ runId, step }: Props) {
         </label>
         {writing ? (
           <div className="questions__other">
-            <textarea
-              className="input"
+            <TextArea
+              
               ref={otherRef}
               rows={3}
               maxLength={MAX_OTHER_CHARS}

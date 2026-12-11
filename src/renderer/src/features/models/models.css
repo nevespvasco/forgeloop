@@ -134,7 +134,7 @@
   min-width: 9rem;
   max-width: 14rem;
 }
-.step-models__tier .select {
+.step-models__tier select {
   font-size: var(--text-xs);
 }
 .step-models__escalation {

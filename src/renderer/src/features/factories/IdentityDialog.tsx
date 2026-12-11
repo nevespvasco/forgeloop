@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { isFactoryNameTaken } from '@shared/domain-helpers'
 import { Button } from '@/components/Button'
-import { Field } from '@/components/Fields'
+import { Field, TextArea, TextInput } from '@/components/Fields'
 import { Modal } from '@/components/Modal'
 import { useCatalog } from '@/state/catalog'
 import { useIdentityState } from '@/state/identity'
@@ -50,10 +50,10 @@ export function IdentityDialog() {
       <div className="stack">
         <Field label="Name" error={taken ? 'A factory with this name already exists in this project.' : undefined}>
           {(id) => (
-            <input
+            <TextInput
               id={id}
               ref={nameRef}
-              className="input"
+              
               value={name}
               maxLength={80}
               placeholder="e.g. Ship a fix"
@@ -69,7 +69,7 @@ export function IdentityDialog() {
         </Field>
         <Field label="Description">
           {(id) => (
-            <textarea id={id} className="input" rows={2} value={description} placeholder="Optional" onChange={(e) => setDescription(e.target.value)} />
+            <TextArea id={id}  rows={2} value={description} placeholder="Optional" onChange={(e) => setDescription(e.target.value)} />
           )}
         </Field>
       </div>

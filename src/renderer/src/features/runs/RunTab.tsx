@@ -24,6 +24,7 @@ import { toast } from '@/state/toasts'
 import { useUi } from '@/state/ui'
 import { describeMissingFolder, folderBlocksRun, missingFolderUses } from '@/lib/projectFolder'
 import { RunConsole } from './RunConsole'
+import { TextArea, TextInput } from '@/components/Fields'
 
 /** The run shown when the URL names none: the newest active run, else the newest run. */
 function useDefaultRunId(factoryId: string): { runId: string | undefined; loading: boolean; error: string | undefined; reload(): void } {
@@ -224,11 +225,11 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
           <MissingFolderNotice factory={factory} />
           <SpendForecastNotice forecast={forecast.data} />
           <label className="field__label" htmlFor="run-task">Task</label>
-          <textarea
+          <TextArea
             id="run-task"
             ref={inputRef}
             data-run-input
-            className="input run-form__input"
+            className="run-form__input"
             rows={5}
             placeholder={factory.inputHint || 'Describe the task…'}
             value={factory.task ?? ''}
@@ -242,8 +243,8 @@ export function RunTab({ factory, runId, draft: factoryDraft }: Props) {
           />
           <details className="run-form__options">
             <summary>Placeholder text for this box</summary>
-            <input
-              className="input"
+            <TextInput
+              
               aria-label="Task box placeholder"
               value={factory.inputHint}
               placeholder="Describe the task…"

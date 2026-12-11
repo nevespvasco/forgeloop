@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { Button, IconButton } from '@/components/Button'
 import { CHIP_LIMIT } from '@/lib/listFilter'
 import { splitPatterns } from '@/lib/patterns'
+import { TextInput } from '@/components/Fields'
 
 interface Props {
   label: string
@@ -58,8 +59,8 @@ export function PatternList({ label, patterns, placeholder, onChange, decorate, 
         </button>
       ) : null}
       <div className="row">
-        <input
-          className="input input--mono"
+        <TextInput
+          mono
           aria-label={`Add to ${label}`}
           placeholder={placeholder}
           value={draft}

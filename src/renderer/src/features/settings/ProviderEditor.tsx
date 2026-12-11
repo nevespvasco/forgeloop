@@ -11,7 +11,7 @@ import { SecretInput } from '@/components/SecretInput'
 import { SectionHeading } from '@/components/SectionHeading'
 import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
 import { Tooltip } from '@/components/Tooltip'
-import { Field, NumberField, Segmented, Switch } from '@/components/Fields'
+import { Field, NumberField, Segmented, Switch, TextArea, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { InfoTip } from '@/components/InfoTip'
 import { LimitInput } from '@/components/LimitInput'
@@ -82,8 +82,8 @@ function PricingTable({ rows, onChange, errors, models }: { rows: PriceRow[]; on
                     {row.model.trim() === FALLBACK_MODEL ? (
                       <span className="pricing__model-all" aria-label={`Model for row ${index + 1}: all other models`}>All other models</span>
                     ) : (
-                      <input
-                        className="input input--mono"
+                      <TextInput
+                        mono
                         aria-label={`Model for row ${index + 1}`}
                         aria-invalid={e?.model ? true : undefined}
                         value={row.model}
@@ -96,8 +96,8 @@ function PricingTable({ rows, onChange, errors, models }: { rows: PriceRow[]; on
                     {e?.model ? <p className="field__error" role="alert">{e.model}</p> : null}
                   </td>
                   <td>
-                    <input
-                      className="input input--number"
+                    <TextInput
+                      className="input--number"
                       aria-label={`Input price per million tokens for ${row.model || `row ${index + 1}`}`}
                       aria-invalid={e?.input ? true : undefined}
                       inputMode="decimal"
@@ -108,8 +108,8 @@ function PricingTable({ rows, onChange, errors, models }: { rows: PriceRow[]; on
                     {e?.input ? <p className="field__error" role="alert">{e.input}</p> : null}
                   </td>
                   <td>
-                    <input
-                      className="input input--number"
+                    <TextInput
+                      className="input--number"
                       aria-label={`Output price per million tokens for ${row.model || `row ${index + 1}`}`}
                       aria-invalid={e?.output ? true : undefined}
                       inputMode="decimal"
@@ -509,11 +509,11 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
       <div className="stack provider-tab" {...tabPanelProps('provider', tab)}>
         {tab === 'connection' || tab === 'command' ? (
           <>
-            <Field label="Name">{(id) => <input id={id} className="input" value={draft.name} onChange={(e) => set({ name: e.target.value })} />}</Field>
+            <Field label="Name">{(id) => <TextInput id={id}  value={draft.name} onChange={(e) => set({ name: e.target.value })} />}</Field>
 
             {!isCli ? (
               <Field label="Base URL" hint={draft.kind === 'anthropic-api' ? 'The address of the API, with no path (for example https://api.anthropic.com).' : 'Usually ends in /v1. A local server such as Ollama is http://localhost:11434/v1.'}>
-                {(id) => <input id={id} className="input input--mono" value={draft.baseUrl ?? ''} spellCheck={false} placeholder={draft.kind === 'anthropic-api' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'} onChange={(e) => set({ baseUrl: e.target.value })} />}
+                {(id) => <TextInput id={id} mono value={draft.baseUrl ?? ''} spellCheck={false} placeholder={draft.kind === 'anthropic-api' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'} onChange={(e) => set({ baseUrl: e.target.value })} />}
               </Field>
             ) : null}
 
@@ -529,7 +529,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
             {isCli ? (
               <>
                 <Field label="Command" hint="Executable name on your PATH, or an absolute path.">
-                  {(id) => <input id={id} className="input input--mono" value={draft.command ?? ''} placeholder={isAcp ? 'claude-agent-acp' : 'claude'} spellCheck={false} onChange={(e) => set({ command: e.target.value })} />}
+                  {(id) => <TextInput id={id} mono value={draft.command ?? ''} placeholder={isAcp ? 'claude-agent-acp' : 'claude'} spellCheck={false} onChange={(e) => set({ command: e.target.value })} />}
                 </Field>
                 <Field
                   label="Arguments (one per line)"
@@ -537,9 +537,9 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
                   info="Leave {model} out and use the model flag below instead if the tool prefers that."
                 >
                   {(id) => (
-                    <textarea
+                    <TextArea
                       id={id}
-                      className="input input--mono"
+                      mono
                       rows={4}
                       spellCheck={false}
                       value={argsText}
@@ -558,9 +558,9 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
                   info="Without these a command-line tool that runs without a person at the keyboard is refused every file edit. Scheduled and CI-started runs never get them."
                 >
                   {(id) => (
-                    <textarea
+                    <TextArea
                       id={id}
-                      className="input input--mono"
+                      mono
                       rows={2}
                       spellCheck={false}
                       value={editArgsText}
@@ -576,7 +576,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
                 {!isAcp ? (
                 <div className="form-row">
                   <Field label="Model flag" hint="e.g. --model. Omitted when no model is chosen.">
-                    {(id) => <input id={id} className="input input--mono" value={draft.modelFlag ?? ''} placeholder="--model" spellCheck={false} onChange={(e) => set({ modelFlag: e.target.value || undefined })} />}
+                    {(id) => <TextInput id={id} mono value={draft.modelFlag ?? ''} placeholder="--model" spellCheck={false} onChange={(e) => set({ modelFlag: e.target.value || undefined })} />}
                   </Field>
                   <div className="field">
                     <div className="field__head">
@@ -623,9 +623,9 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
             ) : null}
             <Field label="Suggested models (one per line)" hint="Shown in model pickers. Free text is always allowed.">
               {(id) => (
-                <textarea
+                <TextArea
                   id={id}
-                  className="input input--mono"
+                  mono
                   rows={4}
                   spellCheck={false}
                   value={modelsText}

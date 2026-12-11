@@ -3,7 +3,7 @@ import type { FactoryTemplate, TemplateCategory } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { ErrorState } from '@/components/EmptyState'
-import { Field, NumberField, Select } from '@/components/Fields'
+import { Field, NumberField, Select, TextArea, TextInput } from '@/components/Fields'
 import { Link } from '@/components/Link'
 import { PageHeader } from '@/components/PageHeader'
 import { SkeletonCards } from '@/components/Skeleton'
@@ -123,10 +123,10 @@ function Editor({ template, all }: { template: FactoryTemplate; all: readonly Fa
           {tab === 'details' ? (
             <section className="card design__meta" aria-label="Details">
               <Field label="Name">
-                {(fid) => <input id={fid} className="input" value={factory.name} onChange={(e) => update((f) => ({ ...f, name: e.target.value }))} />}
+                {(fid) => <TextInput id={fid}  value={factory.name} onChange={(e) => update((f) => ({ ...f, name: e.target.value }))} />}
               </Field>
               <Field label="Description">
-                {(fid) => <textarea id={fid} className="input" rows={2} value={factory.description} onChange={(e) => update((f) => ({ ...f, description: e.target.value }))} />}
+                {(fid) => <TextArea id={fid}  rows={2} value={factory.description} onChange={(e) => update((f) => ({ ...f, description: e.target.value }))} />}
               </Field>
               <Field label="Category">
                 {(fid) => (
@@ -136,7 +136,7 @@ function Editor({ template, all }: { template: FactoryTemplate; all: readonly Fa
                 )}
               </Field>
               <Field label="Hint in the task box" hint="Shown as the placeholder where the task is written.">
-                {(fid) => <input id={fid} className="input" value={factory.inputHint} onChange={(e) => update((f) => ({ ...f, inputHint: e.target.value }))} />}
+                {(fid) => <TextInput id={fid}  value={factory.inputHint} onChange={(e) => update((f) => ({ ...f, inputHint: e.target.value }))} />}
               </Field>
               <p className="faint">A template never keeps a project folder, a task, a schedule, a budget or command trust: factories made from it start without them.</p>
             </section>

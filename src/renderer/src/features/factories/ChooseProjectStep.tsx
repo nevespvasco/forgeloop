@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { Project } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
-import { Field } from '@/components/Fields'
+import { Field, TextInput } from '@/components/Fields'
 import { SearchInput } from '@/components/SearchInput'
 import { errorMessage } from '@/lib/errors'
 import { PROJECT_FILTER_THRESHOLD, rankProjects } from '@/lib/projectPicker'
@@ -132,10 +132,10 @@ export function ChooseProjectStep({ onPick, autoFocusFilter = true }: { onPick(p
             <code className="truncate" title={folder}>{folder}</code>
             <Field label="Project name">
               {(id) => (
-                <input
+                <TextInput
                   id={id}
                   ref={nameRef}
-                  className="input"
+                  
                   value={name}
                   maxLength={80}
                   onChange={(e) => setName(e.target.value)}

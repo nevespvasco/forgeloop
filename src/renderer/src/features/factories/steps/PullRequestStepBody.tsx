@@ -1,5 +1,5 @@
 import type { Step } from '@shared/domain'
-import { Field, Segmented, Select } from '@/components/Fields'
+import { Field, Segmented, Select, TextArea, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { navigate } from '@/lib/router'
 import { afterOpenSummary, branchSummary } from '@/lib/stepSummary'
@@ -85,7 +85,7 @@ export function PullRequestStepBody({ step, rootSteps, issues, onChange }: BodyP
           <Field label="Title" hint="Default: the title of the item this run started from, otherwise the factory name. Variables like {{previous}} work here.">
             {(id) => (
               <>
-                <input id={id} className="input" value={pr.title ?? ''} placeholder="e.g. Fix: {{input}}" onChange={(e) => set({ title: text(e.target.value) })} />
+                <TextInput id={id}  value={pr.title ?? ''} placeholder="e.g. Fix: {{input}}" onChange={(e) => set({ title: text(e.target.value) })} />
                 <LintList issues={issues.prTitle} />
               </>
             )}
@@ -93,7 +93,7 @@ export function PullRequestStepBody({ step, rootSteps, issues, onChange }: BodyP
           <Field label="Description" hint="Default: the previous step's output.">
             {(id) => (
               <>
-                <textarea id={id} className="input input--mono prompt__textarea" rows={5} spellCheck={false} value={pr.body ?? ''} placeholder="{{previous}}" onChange={(e) => set({ body: text(e.target.value) })} />
+                <TextArea id={id} mono className="prompt__textarea" rows={5} spellCheck={false} value={pr.body ?? ''} placeholder="{{previous}}" onChange={(e) => set({ body: text(e.target.value) })} />
                 <LintList issues={issues.prBody} />
               </>
             )}
@@ -103,10 +103,10 @@ export function PullRequestStepBody({ step, rootSteps, issues, onChange }: BodyP
       <SettingsGroup>
         <SettingRow icon="branch" label="Branches" value={branchSummary(pr)}>
           <Field label="Merge into" hint="Default: the branch the run started from, otherwise the repository's default branch.">
-            {(id) => <input id={id} className="input" value={pr.base ?? ''} placeholder="main" spellCheck={false} onChange={(e) => set({ base: text(e.target.value) })} />}
+            {(id) => <TextInput id={id}  value={pr.base ?? ''} placeholder="main" spellCheck={false} onChange={(e) => set({ base: text(e.target.value) })} />}
           </Field>
           <Field label="Push this branch instead" hint="An existing local branch, pushed as it is: nothing is committed. Leave empty to commit the run's changes.">
-            {(id) => <input id={id} className="input" value={pr.branch ?? ''} placeholder="(commit the run's changes)" spellCheck={false} onChange={(e) => set({ branch: text(e.target.value) })} />}
+            {(id) => <TextInput id={id}  value={pr.branch ?? ''} placeholder="(commit the run's changes)" spellCheck={false} onChange={(e) => set({ branch: text(e.target.value) })} />}
           </Field>
         </SettingRow>
         <SettingSwitch icon="eye" label="Open as a draft" value={pr.draft ? 'Draft: cannot be merged until marked ready' : 'Ready for review'} checked={pr.draft} onChange={(draft) => set({ draft })} />

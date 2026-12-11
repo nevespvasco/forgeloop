@@ -3,7 +3,7 @@ import type { Project, WorkspaceConfig } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Field, NumberField, Switch } from '@/components/Fields'
+import { Field, NumberField, Switch, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { FilterList } from '@/components/FilterList'
 import { Link } from '@/components/Link'
@@ -176,7 +176,7 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
                 <section className="card" aria-labelledby="project-details-heading">
                   <h3 id="project-details-heading" className="design__heading">Project</h3>
                   <Field label="Name">
-                    {(id) => <input id={id} className="input" value={draft.name} maxLength={80} onChange={(e) => set({ name: e.target.value })} />}
+                    {(id) => <TextInput id={id}  value={draft.name} maxLength={80} onChange={(e) => set({ name: e.target.value })} />}
                   </Field>
                   <ProjectFolderPicker value={draft.path} onChange={(path) => path && set({ path })} manage={false} />
                   <p className="field__hint">Factories in this project work in this folder. Changing it moves all of them.</p>

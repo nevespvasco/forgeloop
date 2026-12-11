@@ -5,6 +5,7 @@ import { Button } from '@/components/Button'
 import { Icon } from '@/components/Icon'
 import { errorMessage } from '@/lib/errors'
 import { toast } from '@/state/toasts'
+import { TextArea, TextInput } from '@/components/Fields'
 
 interface Props {
   runId: string
@@ -72,10 +73,10 @@ export function ToolRequestPanel({ runId, step, projectPath }: Props) {
       </dl>
 
       {isQuestion ? (
-        <textarea className="input" rows={3} aria-label="Your answer" placeholder="Your answer" value={answer} disabled={busy !== undefined} onChange={(e) => setAnswer(e.target.value)} />
+        <TextArea  rows={3} aria-label="Your answer" placeholder="Your answer" value={answer} disabled={busy !== undefined} onChange={(e) => setAnswer(e.target.value)} />
       ) : null}
-      <input
-        className="input"
+      <TextInput
+        
         aria-label="Reason for denying (optional); the model is told"
         placeholder="Reason for denying (optional): the model is told"
         value={reason}

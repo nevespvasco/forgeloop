@@ -2,7 +2,7 @@ import type { WorkspaceConfig } from '@shared/domain'
 import { DEFAULT_BRANCH_PATTERN, branchNameFor } from '@shared/workspace-helpers'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
-import { Field, Segmented } from '@/components/Fields'
+import { Field, Segmented, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { errorMessage } from '@/lib/errors'
 import { toast } from '@/state/toasts'
@@ -57,9 +57,9 @@ export function WorkspaceFields({ value, onChange, projectPath, factoryName }: {
             hint={`Fixed tokens only: {factory}, {item} (issue-12 or pr-7), {date}, {run}. For example: ${preview}`}
           >
             {(id) => (
-              <input
+              <TextInput
                 id={id}
-                className="input"
+                
                 value={workspace.branchPattern ?? ''}
                 placeholder={DEFAULT_BRANCH_PATTERN}
                 spellCheck={false}

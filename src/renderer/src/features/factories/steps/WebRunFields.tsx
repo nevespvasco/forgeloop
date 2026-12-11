@@ -3,7 +3,7 @@ import type { WebRunConfig } from '@shared/domain'
 import { webConfigIssues } from '@shared/domain-helpers'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
-import { Field, NumberField, Select } from '@/components/Fields'
+import { Field, NumberField, Select, TextInput } from '@/components/Fields'
 import { Check } from './Check'
 
 /** What a newly switched-on screenshot waits: enough for most pages to finish drawing. */
@@ -15,8 +15,8 @@ const KEEP_OPTIONS: { value: WebRunConfig['keep']; label: string }[] = [
   { value: 'step', label: 'Only while this step runs' }
 ]
 
-function TextInput({ id, value, placeholder, invalid, onChange }: { id: string; value: string; placeholder?: string; invalid?: boolean; onChange(value: string): void }) {
-  return <input id={id} className="input input--mono" type="text" spellCheck={false} autoComplete="off" value={value} placeholder={placeholder} aria-invalid={invalid ? true : undefined} onChange={(e) => onChange(e.target.value)} />
+function MonoText({ id, value, placeholder, invalid, onChange }: { id: string; value: string; placeholder?: string; invalid?: boolean; onChange(value: string): void }) {
+  return <TextInput id={id} mono type="text" spellCheck={false} autoComplete="off" value={value} placeholder={placeholder} aria-invalid={invalid ? true : undefined} onChange={(e) => onChange(e.target.value)} />
 }
 
 /** The web part of a "Run the app" step: the dev server's command and address, and what to do once it answers. */
@@ -47,10 +47,10 @@ export function WebFields({ config, projectPath, onChange }: { config: WebRunCon
         hint="Runs in the project folder, like npm run dev. It starts as a program, not through a shell, so pipes and && do not work."
         error={config.command === '' ? undefined : problems.command}
       >
-        {(id) => <TextInput id={id} value={config.command} placeholder="npm run dev" invalid={Boolean(config.command) && Boolean(problems.command)} onChange={(command) => onChange({ ...config, command })} />}
+        {(id) => <MonoText id={id} value={config.command} placeholder="npm run dev" invalid={Boolean(config.command) && Boolean(problems.command)} onChange={(command) => onChange({ ...config, command })} />}
       </Field>
       <Field label="Address" hint="Where the app answers, on this computer only." error={problems.url}>
-        {(id) => <TextInput id={id} value={config.url} placeholder="http://localhost:5173" invalid={Boolean(problems.url)} onChange={(url) => onChange({ ...config, url })} />}
+        {(id) => <MonoText id={id} value={config.url} placeholder="http://localhost:5173" invalid={Boolean(problems.url)} onChange={(url) => onChange({ ...config, url })} />}
       </Field>
       {projectPath ? (
         <div className="picker-row">

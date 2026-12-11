@@ -1,5 +1,5 @@
-import { useEffect, useId, useState, type ButtonHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react'
-import { SegmentedControl as KitSegmentedControl, Switch as KitSwitch } from '@nevespvasco/dark-ui-kit'
+import { forwardRef, useEffect, useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { FieldInput, FieldSelect, FieldTextarea, SegmentedControl as KitSegmentedControl, Switch as KitSwitch } from '@nevespvasco/dark-ui-kit'
 import { InfoTip } from './InfoTip'
 
 interface FieldProps {
@@ -110,13 +110,37 @@ export function Segmented<V extends string>({ label, value, options, onChange, s
   )
 }
 
+/**
+ * The kit's native select (a real `<select>`, so the platform's list, type-ahead and `selectOption` all work).
+ * The `select` class is a hook for layout rules (flex, width) and sits on the box the kit puts around the select;
+ * a `className` passed here styles the select itself.
+ */
 export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select className={`input select${className ? ` ${className}` : ''}`} {...rest}>
+    <FieldSelect className={`input${className ? ` ${className}` : ''}`} wrapperClassName="select-wrap select" {...rest}>
       {children}
-    </select>
+    </FieldSelect>
   )
 }
+
+interface TextInputProps extends InputHTMLAttributes<HTMLInputElement> {
+  /** Code, paths and identifiers: the mono face. */
+  mono?: boolean
+}
+
+/** A single-line text field, the kit's. Name it with a `Field` label or `aria-label`. `input` is a hook for layout rules. */
+export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function TextInput({ mono, className, ...rest }, ref) {
+  return <FieldInput ref={ref} className={`input${mono ? ' input--mono' : ''}${className ? ` ${className}` : ''}`} {...rest} />
+})
+
+interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
+  mono?: boolean
+}
+
+/** A multi-line text field, the kit's. */
+export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(function TextArea({ mono, className, ...rest }, ref) {
+  return <FieldTextarea ref={ref} className={`input input--area${mono ? ' input--mono' : ''}${className ? ` ${className}` : ''}`} {...rest} />
+})
 
 interface NumberFieldProps {
   value: number
@@ -143,9 +167,9 @@ export function NumberField({ value, onCommit, min, max, step = 1, id, ...aria }
     if (clamped !== value) onCommit(clamped)
   }
   return (
-    <input
+    <TextInput
       id={id}
-      className="input input--number"
+      className="input--number"
       type="number"
       inputMode="numeric"
       min={min}

@@ -6,7 +6,7 @@ import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Field, NumberField, Switch } from '@/components/Fields'
+import { Field, NumberField, Switch, TextInput } from '@/components/Fields'
 import { SearchInput } from '@/components/SearchInput'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { useImportJob } from '@/features/skills/importJob'
@@ -127,7 +127,7 @@ function ImportPanel({ onSaved }: { onSaved(): void }) {
         }}
       >
         <label className="sr-only" htmlFor="skill-url">GitHub link to a repository or skill folder</label>
-        <input id="skill-url" className="input" type="url" inputMode="url" spellCheck={false} placeholder="https://github.com/owner/repo" value={url} onChange={(e) => job.setUrl(e.target.value)} />
+        <TextInput id="skill-url"  type="url" inputMode="url" spellCheck={false} placeholder="https://github.com/owner/repo" value={url} onChange={(e) => job.setUrl(e.target.value)} />
         <Button type="submit" variant="primary" icon="search" loading={finding} disabled={!url.trim() || working}>Find skills</Button>
       </form>
       {shownError ? <p className="field__error" role="alert">{shownError}</p> : null}

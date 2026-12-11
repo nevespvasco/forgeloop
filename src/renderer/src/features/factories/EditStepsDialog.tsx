@@ -7,7 +7,7 @@ import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { ErrorState } from '@/components/EmptyState'
-import { Segmented, Select } from '@/components/Fields'
+import { Segmented, Select, TextArea } from '@/components/Fields'
 import { LogoLoader } from '@/components/LogoLoader'
 import { Modal } from '@/components/Modal'
 import { ProviderModelPicker, type ProviderChoice } from '@/components/ProviderModelPicker'
@@ -261,10 +261,10 @@ export function EditStepsDialog({ open, factory, target, onClose, onApply, onRed
           </div>
           <div className="field">
             <label className="field__label" htmlFor="edit-wish">{mode === 'change' ? 'What should change?' : 'What’s missing?'}</label>
-            <textarea
+            <TextArea
               id="edit-wish"
               ref={wishRef}
-              className="input"
+              
               rows={4}
               value={wish}
               placeholder={mode === 'change' ? 'e.g. Also check for accessibility problems, and keep the output short' : 'e.g. A security review of the changed files before the tests'}
