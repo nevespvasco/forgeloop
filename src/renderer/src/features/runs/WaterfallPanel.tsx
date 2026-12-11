@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { TraceWaterfall, Collapse } from '@nevespvasco/dark-ui-kit'
+import { TraceWaterfall, Collapse, Disclosure } from '@nevespvasco/dark-ui-kit'
 import type { Run } from '@shared/domain'
 import { useNow } from '@/lib/clock'
 import { barsToSpans } from '@/kit/run'
@@ -20,14 +20,11 @@ export function WaterfallPanel({ run, active }: { run: Run; active: boolean; onS
 
   return (
     <section className="waterfall" aria-label="Run timeline">
-      <button type="button" className="link-button" aria-expanded={open} aria-controls="run-waterfall" onClick={() => setOpen((v) => !v)}>
-        {open ? 'Hide timeline' : 'Show timeline'}
-      </button>
-      <Collapse open={open} id="run-waterfall">
+      <Disclosure open={open} onOpenChange={setOpen} summary={open ? 'Hide timeline' : 'Show timeline'}>
         <div className="waterfall__body">
           <TraceWaterfall className="waterfall__trace" title="Timeline" spans={spans} time={totalMs / 1000} liveLabel="Running" doneLabel="Finished" markSlowest />
         </div>
-      </Collapse>
+      </Disclosure>
     </section>
   )
 }

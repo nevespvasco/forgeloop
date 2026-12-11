@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CardFooter, CardHeader, Collapse } from '@nevespvasco/dark-ui-kit'
+import { CardFooter, CardHeader, Collapse, Disclosure } from '@nevespvasco/dark-ui-kit'
 import type { Factory } from '@shared/domain'
 import { modelLevels } from '@shared/domain-helpers'
 import { api } from '@/api'
@@ -185,11 +185,7 @@ export function TaskTab({ factory, runId, draft: factoryDraft }: Props) {
             }}
           />
           <div className="run-form__options">
-            <button type="button" className="run-form__options-toggle" aria-expanded={hintOpen} aria-controls="run-hint-panel" onClick={() => setHintOpen((v) => !v)}>
-              <Icon name="chevronRight" size={14} className="chevron-turn" />
-              Placeholder text for this box
-            </button>
-            <Collapse open={hintOpen} id="run-hint-panel">
+            <Disclosure open={hintOpen} onOpenChange={setHintOpen} summary="Placeholder text for this box">
               <div className="run-form__options-body">
                 <TextInput
                   aria-label="Task box placeholder"
@@ -199,7 +195,7 @@ export function TaskTab({ factory, runId, draft: factoryDraft }: Props) {
                 />
                 <p className="field__hint">The grey example text in the task box. It does not reach the model.</p>
               </div>
-            </Collapse>
+            </Disclosure>
           </div>
           <RunBlockers factory={factory} blockers={blockers} notReady={notReady} problems={problems} providers={providers} levels={levels} />
           <CardFooter

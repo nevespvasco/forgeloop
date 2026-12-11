@@ -1,4 +1,4 @@
-import { CardHeader } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, Callout } from '@nevespvasco/dark-ui-kit'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { Icon } from '@/components/Icon'
@@ -39,15 +39,12 @@ function UpdatesCard() {
   return (
     <Card as="section"  aria-label="Updates">
       <CardHeader title="Updates" />
-      <div className={`callout callout--${view.tone === 'neutral' ? 'info' : view.tone}`} role="status" aria-live="polite">
-        <Icon name={view.tone === 'error' || view.tone === 'warning' ? 'alert' : view.tone === 'success' ? 'check' : 'download'} size={16} />
-        <div className="callout__body">
-          {view.text}
-          {status.checkedAt && status.mode === 'in-place' ? (
-            <div className="muted">Last checked {formatRelative(Date.parse(status.checkedAt))}.</div>
-          ) : null}
-        </div>
-      </div>
+      <Callout tone={view.tone === 'neutral' ? 'info' : view.tone === 'error' ? 'danger' : view.tone} role="status" aria-live="polite" icon={<Icon name={view.tone === 'error' || view.tone === 'warning' ? 'alert' : view.tone === 'success' ? 'check' : 'download'} size={16} />}>
+        {view.text}
+        {status.checkedAt && status.mode === 'in-place' ? (
+          <div className="muted">Last checked {formatRelative(Date.parse(status.checkedAt))}.</div>
+        ) : null}
+      </Callout>
       <div className="row updates__actions">
         {view.action === 'install' ? (
           <Button variant="primary" icon="refresh" onClick={() => void installUpdate()}>Restart to update</Button>
@@ -142,10 +139,9 @@ export function AboutSection() {
           </div>
           <div><dt>Secret storage</dt><dd><Badge tone={backend.tone} icon={info.secretBackend === 'os-keychain' ? 'lock' : 'alert'}>{backend.label}</Badge></dd></div>
         </dl>
-        <div className={`callout callout--${backend.tone === 'success' ? 'info' : backend.tone}`} role={backend.tone === 'success' ? undefined : 'alert'}>
-          <Icon name={backend.tone === 'success' ? 'shield' : 'alert'} size={16} />
-          <div className="callout__body">{backend.text}</div>
-        </div>
+        <Callout tone={backend.tone === 'success' ? 'info' : backend.tone === 'error' ? 'danger' : backend.tone} role={backend.tone === 'success' ? 'status' : 'alert'} icon={<Icon name={backend.tone === 'success' ? 'shield' : 'alert'} size={16} />}>
+          {backend.text}
+        </Callout>
       </Card>
       <UpdatesCard />
       <StartOverCard />

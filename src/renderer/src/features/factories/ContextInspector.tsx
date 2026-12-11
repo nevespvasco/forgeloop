@@ -9,7 +9,7 @@ import { SkeletonBlock } from '@/components/Skeleton'
 import { formatBytes, pluralize } from '@/lib/format'
 import { useAsync, useDebounced } from '@/lib/hooks'
 import { estimateTokens } from '@shared/domain-helpers'
-import { Collapse, Callout } from '@nevespvasco/dark-ui-kit'
+import { Collapse, Callout, Disclosure } from '@nevespvasco/dark-ui-kit'
 
 const DISPLAY_LIMIT = 200_000
 
@@ -71,16 +71,11 @@ These included files look like they hold secrets: <code>{data.sensitive.join(' '
           
 </Callout>
       ) : null}
-      <div>
-        <button type="button" className="link-button" aria-expanded={showFiles} onClick={() => setShowFiles((s) => !s)}>
-          {showFiles ? 'Hide' : 'Show'} included files
-        </button>
-        <Collapse open={showFiles}>
-          <ul className="inspector__files">
-            {data.files.map((file) => <li key={file}><code>{file}</code></li>)}
-          </ul>
-        </Collapse>
-      </div>
+      <Disclosure open={showFiles} onOpenChange={setShowFiles} summary={`${showFiles ? 'Hide' : 'Show'} included files`}>
+        <ul className="inspector__files">
+          {data.files.map((file) => <li key={file}><code>{file}</code></li>)}
+        </ul>
+      </Disclosure>
       <pre className="inspector__text" tabIndex={0} aria-label="Rendered context block">
         {data.text ? data.text.slice(0, DISPLAY_LIMIT) : 'The context block is empty.'}
       </pre>
