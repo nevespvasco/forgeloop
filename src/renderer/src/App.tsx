@@ -4,7 +4,7 @@ import { ArchivedDialog, CopyToProjectDialog } from '@/features/shell/ProjectDia
 import { ConfirmHost } from '@/components/ConfirmHost'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { Toasts } from '@/components/Toasts'
-import { FactoryWorkspace } from '@/features/factories/FactoryWorkspace'
+import { FactoryWorkspace } from '@/features/factories/workspace/FactoryPage'
 import { FactoriesPage } from '@/features/factories/FactoriesPage'
 import { HomePage } from '@/features/home/HomePage'
 import { NewFactoryHost } from '@/features/factories/newFactory'

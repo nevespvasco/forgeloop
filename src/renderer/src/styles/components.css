@@ -1570,3 +1570,14 @@ details[open]::details-content {
   35% { transform: translateY(-2px) scale(1.12); }
   65% { transform: translateY(1px) scale(0.94); }
 }
+
+.link-button {
+  padding: 0;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
