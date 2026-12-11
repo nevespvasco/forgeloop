@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **Notice boxes, open/close regions, search boxes, the run's stage strip and step timeline, diffs, limit bars, help "i"s, the
+  copy button, suggestion fields and key fields are new items in the component kit** ([ADR-0088](docs/adr/0088-new-kit-items-and-compact-density.md)),
+  and the hand-drawn versions are gone. The whole app is one density step tighter: smaller text, 28 px controls and less
+  padding, so a run shows more at once. A step in a run's timeline now builds its output when you first open it.
 - **The interface is built on a shared component kit** ([ADR-0084](docs/adr/0084-renderer-ui-kit.md)). Buttons, icon
   buttons, badges, key caps, spinners, switches, segmented controls, tabs, tooltips and menus are the kit's, in
   Forgeloop's own colours. Corners, control heights and shadows follow the kit, and icons are drawn by one icon set.
