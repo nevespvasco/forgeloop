@@ -12,12 +12,14 @@ export interface PublishChoice {
 }
 
 /**
- * Where a run's output can be sent. GitHub comments, the AI section of a pull request description and Notion
- * appends go back to the item the run started from; "new Notion page" works for any run once a parent page is chosen in Settings.
+ * Where a run's output can be sent. GitHub and Linear comments, the AI section of a pull request description and Notion
+ * appends go back to the item the run started from; Slack posts to the channel of the saved webhook; "new Notion page" works for any run once a parent page is chosen in Settings.
  */
 export function publishChoices(origin: WorkOrigin | undefined, integrations: IntegrationsSettings | undefined): PublishChoice[] {
   const github = integrations?.github
   const notion = integrations?.notion
+  const linear = integrations?.linear
+  const slack = integrations?.slack
   const choices: PublishChoice[] = []
 
   if (origin?.ref.source === 'github') {
@@ -48,6 +50,15 @@ export function publishChoices(origin: WorkOrigin | undefined, integrations: Int
       ...(notion?.enabled ? {} : { disabledReason: 'Turn on Notion in Settings → Integrations first.' })
     })
   }
+  if (origin?.ref.source === 'linear') {
+    choices.push({
+      id: 'linear-comment',
+      label: `Comment on ${workItemLabel(origin.ref)}`,
+      icon: 'send',
+      target: { kind: 'linear-comment', issue: origin.ref.id },
+      ...(linear?.enabled ? {} : { disabledReason: 'Turn on Linear in Settings → Integrations first.' })
+    })
+  }
   choices.push({
     id: 'notion-page',
     label: 'Save as a new Notion page',
@@ -58,6 +69,13 @@ export function publishChoices(origin: WorkOrigin | undefined, integrations: Int
       : !notion.parentPageId
         ? { disabledReason: 'Choose a parent page in Settings → Integrations first.' }
         : {})
+  })
+  choices.push({
+    id: 'slack-message',
+    label: 'Post to Slack',
+    icon: 'send',
+    target: { kind: 'slack-message' },
+    ...(slack?.enabled ? {} : { disabledReason: 'Turn on Slack and add a webhook in Settings → Integrations first.' })
   })
   return choices
 }

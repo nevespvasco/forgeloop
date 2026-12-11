@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { isProviderAdded, isCommandProvider } from '@shared/domain-helpers'
+import { isProviderAdded, isCommandProvider, isFactoryNameTaken, uniqueFactoryName } from '@shared/domain-helpers'
 import type { ProposeSetupRequest, SetupProposal } from '@shared/api'
 import type { Factory, ModelStrategy, Step } from '@shared/domain'
 import { applyPresetTiers, presetKindTiers, presetName } from '@shared/model-presets'
@@ -14,12 +14,13 @@ import { Modal } from '@/components/Modal'
 import { ProviderModelPicker, type ProviderChoice } from '@/components/ProviderModelPicker'
 import { errorMessage } from '@/lib/errors'
 import { pluralize } from '@/lib/format'
-import type { SetupChange } from '@/lib/factoryFlow'
+import { nameFromTask, type SetupChange } from '@/lib/factoryFlow'
 import { tierOptionLabel } from '@/lib/modelStrategy'
 import { conditionSummary } from '@/lib/stepSummary'
 import { KIND_META, KIND_TONE } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
+import type { FactoryIdentity } from '@/state/identity'
 
 interface Props {
   open: boolean
@@ -27,8 +28,13 @@ interface Props {
   /** `draft` starts at once when the factory has a task (the Task tab); `brief` always asks what the steps should do first (the Steps tab). */
   start?: 'draft' | 'brief'
   onClose(): void
+  /**
+   * Set when the factory does not exist yet (Home, ADR-0082): the review asks for the name and description, prefilled from the
+   * proposal, and `onApply` gets what the user confirmed. Names are unique per project (ADR-0047), so the project is needed.
+   */
+  identity?: { projectId: string }
   /** Applies the chosen parts. Nothing outside what the user ticked is touched. */
-  onApply(change: SetupChange): void
+  onApply(change: SetupChange, identity?: FactoryIdentity): void
 }
 
 export type { SetupChange }
@@ -54,7 +60,8 @@ function proposedFacts(step: Step, all: readonly Step[]): string[] {
  * Asks a model for steps, a model strategy and skills that fit a brief (by default the factory's task), then lets the user tick
  * what to take. The name and description are the user's own and never proposed. Nothing is applied without a choice.
  */
-export function ProposeSetupDialog({ open, factory, start = 'draft', onClose, onApply }: Props) {
+export function ProposeSetupDialog({ open, factory, start = 'draft', identity, onClose, onApply }: Props) {
+  const factories = useCatalog((s) => s.factories.data)
   const providers = useCatalog((s) => s.providers.data)
   const settings = useCatalog((s) => s.settings.data)
   const [brief, setBrief] = useState('')
@@ -68,6 +75,8 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', onClose, on
   const [stepIds, setStepIds] = useState<ReadonlySet<string>>(new Set())
   const [skills, setSkills] = useState<ReadonlySet<string>>(new Set())
   const [mode, setMode] = useState<'append' | 'replace'>('append')
+  const [name, setName] = useState('')
+  const [description, setDescription] = useState('')
   const [openPrompts, setOpenPrompts] = useState<ReadonlySet<string>>(new Set())
   const requestId = useRef(0)
   const briefRef = useRef<HTMLTextAreaElement>(null)
@@ -101,6 +110,10 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', onClose, on
       const saved = settings?.savedPresets
       const steps = applyPresetTiers(next.steps, presetKindTiers(factory.modelPreset, saved), presetName(factory.modelPreset, saved), { onlyUntiered: true })
       setProposal({ ...next, steps })
+      if (identity) {
+        setName(uniqueFactoryName((next.name?.trim() || nameFromTask(text)).slice(0, 80), factories, identity.projectId))
+        setDescription((next.description ?? '').slice(0, 300))
+      }
       // The strategy is always offered ticked, so the proposed tiers are used; the user can still untick it.
       setUseStrategy(true)
       setStepIds(new Set(steps.map((s) => s.id)))
@@ -142,6 +155,8 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', onClose, on
   const chosenSteps = (proposal?.steps ?? []).filter((s) => stepIds.has(s.id))
   const chosenSkills = [...skills]
   const nothing = !useStrategy && chosenSteps.length === 0 && chosenSkills.length === 0
+  const nameTaken = identity ? isFactoryNameTaken(name, factories, identity.projectId) : false
+  const nameProblem = !identity ? undefined : name.trim() === '' ? 'Give the factory a name.' : nameTaken ? 'Another factory in this project has this name.' : undefined
 
   const apply = async (): Promise<void> => {
     if (!proposal) return
@@ -159,7 +174,7 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', onClose, on
       ...(useStrategy ? { modelStrategy: proposal.modelStrategy } : {}),
       ...(chosenSteps.length > 0 ? { steps: { steps: chosenSteps, mode: hasSteps ? mode : 'append' } } : {}),
       ...(chosenSkills.length > 0 ? { skills: merged } : {})
-    })
+    }, identity ? { name: name.trim(), description: description.trim() } : undefined)
     onClose()
   }
 
@@ -201,8 +216,8 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', onClose, on
         <Button variant="danger" onClick={onClose}>Discard</Button>
         <span className="spacer" />
         <Button icon="refresh" onClick={() => void run(brief)}>Try again</Button>
-        <Button variant="primary" disabled={nothing} onClick={() => void apply()}>
-          {chosenSteps.length > 0 ? `Apply ${pluralize(chosenSteps.length, 'step')}` : 'Apply'}
+        <Button variant="primary" disabled={identity ? nameProblem !== undefined : nothing} onClick={() => void apply()}>
+          {identity ? 'Create factory' : chosenSteps.length > 0 ? `Apply ${pluralize(chosenSteps.length, 'step')}` : 'Apply'}
         </Button>
       </>
     ) : (
@@ -213,8 +228,8 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', onClose, on
     <Modal
       open={open}
       onClose={onClose}
-      title={hasSteps ? 'Add steps with AI' : 'Set up with AI'}
-      description={phase === 'draft' && proposal ? 'Tick what to keep. Nothing changes until you apply.' : 'A model drafts the steps. You choose what to keep.'}
+      title={identity ? 'New factory' : hasSteps ? 'Add steps with AI' : 'Set up with AI'}
+      description={phase === 'draft' && proposal ? (identity ? 'Name it and tick what to keep. Nothing is created until you press Create.' : 'Tick what to keep. Nothing changes until you apply.') : 'A model drafts the steps. You choose what to keep.'}
       size="lg"
       initialFocus={briefRef}
       footer={footer}
@@ -262,6 +277,20 @@ export function ProposeSetupDialog({ open, factory, start = 'draft', onClose, on
             <span className="muted">From</span> <span className="setup-from__text truncate">{brief}</span>
             <button type="button" className="link-button" onClick={() => setPhase('brief')}>Edit</button>
           </div>
+
+          {identity ? (
+            <section aria-label="Name and description" className="stack">
+              <div className="field">
+                <label className="field__label" htmlFor="setup-name">Name</label>
+                <input id="setup-name" className="input" value={name} maxLength={80} aria-invalid={nameProblem !== undefined} aria-describedby={nameProblem ? 'setup-name-problem' : undefined} onChange={(e) => setName(e.target.value)} />
+                {nameProblem ? <span id="setup-name-problem" className="field__error" role="alert">{nameProblem}</span> : null}
+              </div>
+              <div className="field">
+                <label className="field__label" htmlFor="setup-description">Description <span className="faint">(optional)</span></label>
+                <input id="setup-description" className="input" value={description} maxLength={300} onChange={(e) => setDescription(e.target.value)} />
+              </div>
+            </section>
+          ) : null}
 
           <label className="proposal__label proposal__label--flat">
             <input type="checkbox" checked={useStrategy} onChange={(e) => setUseStrategy(e.target.checked)} />

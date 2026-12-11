@@ -136,6 +136,7 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   ([ADR-0014](docs/adr/0014-git-via-execfile-hardened.md)).
 * **Electron**: contextIsolation, sandbox, strict CSP (no `eval`, hence Zod `jitless`), navigation and
   `window.open` blocked, permissions denied, IPC sender URL checked ([ADR-0004](docs/adr/0004-typed-ipc-and-electron-hardening.md)).
+* **Linear and Slack** ([ADR-0083](docs/adr/0083-linear-and-slack-integrations.md)): off by default, through `ApiHttp`, secrets under `integration:linear` and `integration:slack`. Linear values travel as GraphQL variables, never in query text, and a 200 answer with `errors` is a failure with the key scrubbed. Slack is publish-only: the webhook URL must match `isSlackWebhookUrl` when saved and before every post, and text goes through `markdownToMrkdwn` so output cannot form a mention or link.
 * **Integrations** (GitHub, Notion; [ADR-0016](docs/adr/0016-github-and-notion-integrations.md)): off by default; all
   traffic through `ApiHttp` in `core/integrations/net.ts` (validated https API root, same-origin redirects only, timeout,
   size cap, token scrubbed from errors); tokens only in the secret store (`integration:*`) or from `gh auth token` per
@@ -158,7 +159,7 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   switched on, plus a fetch from one of the project's own https/ssh git remotes that the user asks for by pressing a button
   ([ADR-0032](docs/adr/0032-pulling-from-a-git-remote.md)), plus the app's own update check against its GitHub releases
   (on by default, one switch, never mid-run; [ADR-0038](docs/adr/0038-the-app-updates-itself-from-github-releases.md)),
-  plus the readiness probe and capture of the user's own dev server, on loopback only ([ADR-0065](docs/adr/0065-running-the-app-web-several-platforms-on-demand.md)).
+  plus the Linear host and the one Slack webhook the user switched on ([ADR-0083](docs/adr/0083-linear-and-slack-integrations.md)), plus the readiness probe and capture of the user's own dev server, on loopback only ([ADR-0065](docs/adr/0065-running-the-app-web-several-platforms-on-demand.md)).
   No telemetry. Background polling exists only for pull requests the user follows
   ([ADR-0022](docs/adr/0022-following-pull-request-checks-and-proposing-fixes.md)) and the daily update check, only while
   the app is open; never poll for anything else or write

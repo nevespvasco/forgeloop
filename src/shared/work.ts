@@ -6,12 +6,15 @@ import type { WorkItemRef } from './domain'
 
 /** Stable identity of a ref, for React keys, de-duplication and idempotency keys. */
 export function workItemKey(ref: WorkItemRef): string {
-  return ref.source === 'github' ? `github:${ref.repo}#${ref.number}` : `notion:${normalizePageId(ref.pageId)}`
+  if (ref.source === 'github') return `github:${ref.repo}#${ref.number}`
+  if (ref.source === 'linear') return `linear:${ref.id}`
+  return `notion:${normalizePageId(ref.pageId)}`
 }
 
 /** Short human label: `acme/api#42` or `Notion page`. */
 export function workItemLabel(ref: WorkItemRef): string {
-  return ref.source === 'github' ? `${ref.repo}#${ref.number}` : 'Notion page'
+  if (ref.source === 'github') return `${ref.repo}#${ref.number}`
+  return ref.source === 'linear' ? ref.id : 'Notion page'
 }
 
 /** Notion ids are 32 hex digits; the dashed form is the same id. Returns the dashless, lower-case form. */
@@ -27,10 +30,12 @@ export function dashedPageId(id: string): string {
 
 const GITHUB_PATH = /^\/([A-Za-z0-9_-]{1,100})\/((?!\.{1,2}\/)[A-Za-z0-9_.-]{1,100})\/(issues|pull)\/(\d{1,10})(?:[/?#].*)?$/
 const NOTION_HOST = /(^|\.)notion\.(so|site)$/i
+const LINEAR_HOST = /^(www\.)?linear\.app$/i
+const LINEAR_PATH = /^\/[A-Za-z0-9_-]{1,100}\/issue\/([A-Za-z][A-Za-z0-9]{0,9}-\d{1,7})(?:[/?#].*)?$/
 
 /**
  * Turn a pasted link into a ref, or null. Accepts `https://<host>/owner/repo/issues/12`,
- * `.../pull/12`, and any notion.so / notion.site page link (the page id is the last 32 hex digits
+ * `.../pull/12`, a linear.app issue link, and any notion.so / notion.site page link (the page id is the last 32 hex digits
  * of the path). Whether the host is the one the user configured is checked where the request is made.
  */
 export function parseWorkItemUrl(text: string): WorkItemRef | null {
@@ -45,6 +50,11 @@ export function parseWorkItemUrl(text: string): WorkItemRef | null {
   if (NOTION_HOST.test(url.hostname)) {
     const match = /([0-9a-fA-F]{32})(?:[^0-9a-fA-F]|$)/.exec(url.pathname.replace(/-/g, ''))
     return match ? { source: 'notion', pageId: (match[1] as string).toLowerCase() } : null
+  }
+
+  if (LINEAR_HOST.test(url.hostname)) {
+    const match = LINEAR_PATH.exec(url.pathname)
+    return match ? { source: 'linear', id: (match[1] as string).toUpperCase() } : null
   }
 
   const gh = GITHUB_PATH.exec(url.pathname)

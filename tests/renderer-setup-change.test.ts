@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Condition, Factory, Step } from '../src/shared/domain'
-import { applySetupChange, applyStepEdit } from '../src/renderer/src/lib/factoryFlow'
+import { applySetupChange, applyStepEdit, nameFromTask } from '../src/renderer/src/lib/factoryFlow'
 import { step } from './engine-helpers'
 
 const when = (source: string): Condition => ({ source, op: 'contains', value: 'x' })
@@ -74,5 +74,17 @@ describe('applyStepEdit adds or changes one step without touching the rest', () 
   it('ignores a change for a step that is not there', () => {
     const base = factory([s('a')])
     expect(applyStepEdit(base, { kind: 'change', index: 4, step: s('x') })).toBe(base)
+  })
+})
+
+describe('nameFromTask', () => {
+  it('uses the first non-empty line, without trailing punctuation', () => {
+    expect(nameFromTask('\n  Add input validation to signup.\nWith tests')).toBe('Add input validation to signup')
+  })
+  it('cuts a long line at a word, and falls back when there is nothing', () => {
+    const name = nameFromTask('Refactor the billing module so that every invoice line is computed in one place and tested')
+    expect(name.length).toBeLessThanOrEqual(60)
+    expect(name.endsWith(' ')).toBe(false)
+    expect(nameFromTask('   ')).toBe('New factory')
   })
 })

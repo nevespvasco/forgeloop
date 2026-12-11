@@ -68,14 +68,16 @@ export function CommitField({
   )
 }
 
+const credentialWord = (kind: IntegrationKind): string => (kind === 'typesafe' || kind === 'linear' ? 'API key' : kind === 'slack' ? 'webhook URL' : 'token')
+
 /** The token is write-only: it can be replaced or removed, never read back. */
 export function TokenField({ kind, status }: { kind: IntegrationKind; status: IntegrationStatus | undefined }) {
   const replace = useIntegrations((s) => s.replace)
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState<'save' | 'remove'>()
   const label = INTEGRATION_LABEL[kind]
-  const word = kind === 'typesafe' ? 'API key' : 'token'
-  const aWord = kind === 'typesafe' ? 'an API key' : 'a token'
+  const word = credentialWord(kind)
+  const aWord = `${/^[aeiou]/i.test(word) ? 'an' : 'a'} ${word}`
   const backend = useCatalog((s) => s.appInfo?.secretBackend)
   const real = backend === undefined || backend === 'os-keychain'
 
@@ -113,7 +115,7 @@ export function TokenField({ kind, status }: { kind: IntegrationKind; status: In
   return (
     <Field
       label={`${label} ${word}`}
-      hint={status?.hasSecret ? `${kind === 'typesafe' ? 'An API key is' : 'A token is'} stored${real ? ' in your keychain' : ' (weak protection: no OS keychain found)'}. Paste a new one to replace it.` : real ? `Paste ${aWord}. It is encrypted with your keychain and never shown again.` : `Paste ${aWord}. ${describeSecretBackend(backend).where}`}
+      hint={status?.hasSecret ? `${/^[aeiou]/i.test(word) ? 'An' : 'A'} ${word} is stored${real ? ' in your keychain' : ' (weak protection: no OS keychain found)'}. Paste a new one to replace it.` : real ? `Paste ${aWord}. It is encrypted with your keychain and never shown again.` : `Paste ${aWord}. ${describeSecretBackend(backend).where}`}
     >
       {(id) => (
         <div className="token-row">
@@ -160,7 +162,7 @@ export function Connection({ kind, status }: { kind: IntegrationKind; status: In
         <Button icon="refresh" loading={busy} disabled={!status?.enabled || !status.configured} onClick={() => void test()}>Test connection</Button>
         {status ? (
           <span className="connection__state">
-            {status.account ? <Badge tone="success" icon="checkCircle">Connected as {status.account}</Badge> : status.configured ? <Badge icon="key">{kind === 'typesafe' ? 'Key stored' : 'Token stored'}</Badge> : <Badge tone="warning" icon="alert">{kind === 'typesafe' ? 'No key' : 'No token'}</Badge>}
+            {status.account ? <Badge tone="success" icon="checkCircle">Connected as {status.account}</Badge> : status.configured ? <Badge icon="key">{kind === 'typesafe' || kind === 'linear' ? 'Key stored' : kind === 'slack' ? 'Webhook stored' : 'Token stored'}</Badge> : <Badge tone="warning" icon="alert">{kind === 'typesafe' || kind === 'linear' ? 'No key' : kind === 'slack' ? 'No webhook' : 'No token'}</Badge>}
           </span>
         ) : null}
       </div>

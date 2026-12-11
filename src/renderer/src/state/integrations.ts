@@ -33,7 +33,7 @@ export const useIntegrations = hotStore<IntegrationsState>(import.meta.hot, 'int
 /** Usable now: switched on and holding a credential. */
 export const isIntegrationUsable = (status: IntegrationStatus | undefined): boolean => !!status && status.enabled && status.configured
 
-export const INTEGRATION_LABEL: Record<IntegrationKind, string> = { github: 'GitHub', notion: 'Notion', typesafe: 'TypeSafe' }
+export const INTEGRATION_LABEL: Record<IntegrationKind, string> = { github: 'GitHub', notion: 'Notion', typesafe: 'TypeSafe', linear: 'Linear', slack: 'Slack' }
 
 /** TypeSafe's status (loading it once if nobody has), for the places that offer or explain judged conditions. */
 export function useTypesafeStatus(): { status: IntegrationStatus | undefined; usable: boolean } {
