@@ -1135,7 +1135,7 @@ export interface RunDailyLimits {
 }
 
 /** `acp`: started by an editor or another ACP client talking to Forgeloop as an agent (ADR-0057). Attended. */
-export type RunTrigger = 'manual' | 'rerun' | 'resume' | 'schedule' | 'ci' | 'acp'
+export type RunTrigger = 'manual' | 'rerun' | 'resume' | 'schedule' | 'ci' | 'acp' | 'autopilot'
 
 export interface Run {
   id: string

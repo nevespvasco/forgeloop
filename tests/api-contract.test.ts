@@ -9,7 +9,7 @@ import { tempDir } from './helpers'
 vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), location: { search: '?fresh=1' } })
 const { createMockApi } = await import('../src/renderer/src/api/mock')
 
-type Api = Pick<FactoryApi, 'factories' | 'projects' | 'spend' | 'skills' | 'planner'>
+type Api = Pick<FactoryApi, 'factories' | 'projects' | 'spend' | 'skills' | 'planner' | 'autopilot'>
 
 /**
  * The renderer's mock (`npm run dev:ui`) and the real services are two adapters of one `FactoryApi`. The compiler
@@ -54,6 +54,36 @@ async function projectIn(api: Api): Promise<string> {
 
 describe.each(Object.keys(adapters))('FactoryApi contract: %s adapter', (adapter) => {
   const make = adapters[adapter] as () => Promise<Api>
+
+  describe('project autopilot (ADR-0085)', () => {
+    it('is off for a new project, and a plain project save can never switch it on', async () => {
+      const api = await make()
+      const projectId = await projectIn(api)
+      expect((await api.autopilot.status(projectId)).config.enabled).toBe(false)
+      const project = (await api.projects.get(projectId))!
+      const saved = await api.projects.save({ ...project, autopilot: { enabled: true, source: 'notion', intervalMinutes: 30 } })
+      expect(saved.autopilot).toBeUndefined()
+      expect((await api.autopilot.status(projectId)).config.enabled).toBe(false)
+    })
+
+    it('refuses to switch on without a filter and a reviewed factory, saving nothing, and says what is missing', async () => {
+      const api = await make()
+      const projectId = await projectIn(api)
+      await expect(api.autopilot.configure(projectId, { enabled: true, source: 'notion', intervalMinutes: 30 })).rejects.toThrow(/cannot be switched on[\s\S]*Choose whose tasks[\s\S]*Choose the factory/)
+      expect((await api.autopilot.status(projectId)).config.enabled).toBe(false)
+    })
+
+    it('keeps the settings of a project that is switched off, and refuses an interval under the minimum', async () => {
+      const api = await make()
+      const projectId = await projectIn(api)
+      const status = await api.autopilot.configure(projectId, { enabled: false, source: 'notion', intervalMinutes: 45, notion: { assigneeProperty: 'Owner', assigneeUserId: 'dddddddd111122223333444444444444', statusProperty: 'Status', readyValues: ['Ready'] } })
+      expect(status.config).toMatchObject({ enabled: false, intervalMinutes: 45, notion: { assigneeProperty: 'Owner' } })
+      await expect(api.autopilot.configure(projectId, { enabled: false, source: 'notion', intervalMinutes: 5 })).rejects.toThrow(/not valid/)
+      // A later plain save of the project keeps what was configured.
+      const project = (await api.projects.get(projectId))!
+      expect((await api.projects.save({ ...project, name: 'Renamed' })).autopilot?.intervalMinutes).toBe(45)
+    })
+  })
 
   describe('importing a workflow someone else wrote', () => {
     it('keeps it in the chosen project, untrusted, unscheduled and without anything of the sender’s machine', async () => {

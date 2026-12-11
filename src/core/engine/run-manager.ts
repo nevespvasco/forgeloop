@@ -98,18 +98,18 @@ export class RunManager {
     }
   }
 
-  async start(options: StartRunOptions, trigger: RunTrigger = 'manual'): Promise<{ runId: string }> {
+  async start(options: StartRunOptions, trigger: RunTrigger = 'manual', inherit?: { workspace: RunWorkspace }): Promise<{ runId: string }> {
     const requestId = options.requestId?.trim()
     if (requestId !== undefined && !/^[\w.:#/@-]{1,100}$/.test(requestId))
       throw new AppError('The request id may only contain letters, digits and . _ : # / @ - (max 100 characters).', 'invalid')
-    if (!requestId) return this.startNew(options, trigger, undefined)
+    if (!requestId) return this.startNew(options, trigger, undefined, inherit)
 
     const inFlight = this.starting.get(requestId)
     if (inFlight) return inFlight
     const attempt = (async () => {
       const existing = (await this.deps.runs.list()).find((r) => r.requestId === requestId)
       if (existing) return { runId: existing.id }
-      return this.startNew(options, trigger, requestId)
+      return this.startNew(options, trigger, requestId, inherit)
     })()
     this.starting.set(requestId, attempt)
     try {
@@ -119,7 +119,7 @@ export class RunManager {
     }
   }
 
-  private async startNew(options: StartRunOptions, trigger: RunTrigger, requestId: string | undefined): Promise<{ runId: string }> {
+  private async startNew(options: StartRunOptions, trigger: RunTrigger, requestId: string | undefined, inherit?: { workspace: RunWorkspace }): Promise<{ runId: string }> {
     const factory = await this.deps.getFactory(options.factoryId)
     if (!factory) throw new AppError('Factory not found.', 'not-found')
     if (factory.archivedAt) throw new AppError('Restore this factory before running it.', 'invalid')
@@ -129,7 +129,7 @@ export class RunManager {
     await this.deps.assertDailyLimits?.(factory, override, providerTierModels)
     const origin = options.origin ? await this.deps.resolveOrigin(options.origin) : undefined
     const autonomy = factory.autonomy ?? (await this.deps.appAutonomy?.())
-    return this.launch(factory, options.input, override, { trigger, origin, requestId, providerTierModels, autonomy })
+    return this.launch(factory, options.input, override, { trigger, origin, requestId, providerTierModels, autonomy, ...(inherit ? { workspace: inherit.workspace } : {}) })
   }
 
   async rerun(runId: string): Promise<{ runId: string }> {

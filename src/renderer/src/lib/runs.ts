@@ -44,7 +44,8 @@ export const TRIGGER_LABEL: Record<RunTrigger, string> = {
   resume: 'Resumed',
   schedule: 'Scheduled',
   ci: 'Failing checks',
-  acp: 'Editor'
+  acp: 'Editor',
+  autopilot: 'Autopilot'
 }
 
 /** Triggers worth a badge (a plain manual start is the default and stays quiet). */
@@ -58,6 +59,8 @@ export function triggerBadge(trigger: RunTrigger | undefined): { label: string; 
       return { label: TRIGGER_LABEL.schedule, icon: 'clock' }
     case 'ci':
       return { label: TRIGGER_LABEL.ci, icon: 'zap' }
+    case 'autopilot':
+      return { label: TRIGGER_LABEL.autopilot, icon: 'zap' }
     default:
       return undefined
   }

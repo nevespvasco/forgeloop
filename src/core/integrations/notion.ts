@@ -1,3 +1,4 @@
+import type { NotionBoardInfo, NotionUser } from '@shared/autopilot'
 import { NOTION_ID_PATTERN, normalizeNotionId, notionFilterProblem, type NotionIntakeFilter } from '@shared/autopilot-helpers'
 import type { NotionSettings, WorkItem, WorkItemDetail, WorkItemRef } from '@shared/domain'
 import { dashedPageId, normalizePageId } from '@shared/work'
@@ -38,13 +39,6 @@ const Page = z.object({
   properties: z.record(z.string(), z.unknown()).default({})
 })
 const Results = z.object({ results: z.array(z.unknown()).default([]), has_more: z.boolean().optional(), next_cursor: z.string().nullish() })
-
-/** A person of the workspace that autopilot may treat as "me". */
-export interface NotionUser {
-  id: string
-  name: string
-  email?: string
-}
 
 const UserRow = z.object({
   id: z.string(),
@@ -154,6 +148,26 @@ export class NotionClient {
       cursor = body.next_cursor
     }
     return users.sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  /** The properties of the board database a filter can use: the people properties and the status or select ones, with their values. */
+  async describeBoard(): Promise<NotionBoardInfo> {
+    const { http, settings } = await this.http()
+    if (!settings.databaseId) throw new AppError('Choose the board database in Settings → Integrations first.', 'config')
+    const database = (await http.json({ path: `/databases/${dashedPageId(settings.databaseId)}` })) as {
+      title?: unknown
+      properties?: Record<string, { type?: unknown; status?: { options?: { name?: unknown }[] }; select?: { options?: { name?: unknown }[] } } | undefined>
+    }
+    const people: string[] = []
+    const statuses: NotionBoardInfo['statuses'] = []
+    for (const [name, prop] of Object.entries(database.properties ?? {})) {
+      if (prop?.type === 'people') people.push(name)
+      if (prop?.type === 'status' || prop?.type === 'select') {
+        const raw = (prop.type === 'status' ? prop.status?.options : prop.select?.options) ?? []
+        statuses.push({ name, type: prop.type, options: raw.map((o) => o?.name).filter((n): n is string => typeof n === 'string').slice(0, 100) })
+      }
+    }
+    return { title: containerTitleOf(database), people: people.sort(), statuses: statuses.sort((a, b) => a.name.localeCompare(b.name)) }
   }
 
   /**

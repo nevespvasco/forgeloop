@@ -1,7 +1,7 @@
 import type { ApprovalDecision } from '@shared/api'
 import { effectiveLimits, forEachEnabled, forEachGateText, joinItemOutputs, parseItemList } from '@shared/for-each'
 import type { UsedSkill } from '@shared/skills'
-import { appPlatformsOf, appRunIssues, appRunOf, costOf, describeAppRun, describeDeviceTest, describeTarget, deviceActionsOf, estimateTokens, formatUsd, newId } from '@shared/domain-helpers'
+import { appPlatformsOf, appRunIssues, appRunOf, costOf, describeAppRun, describeDeviceTest, describeTarget, deviceActionsOf, estimateTokens, formatUsd, isUnattendedTrigger, newId } from '@shared/domain-helpers'
 import type { Artifact, DeviceUse, Factory, ProviderTierModels, Price, PrRef, PullRequestPlan, Run, RunDailyLimits, RunEvent, RunSearchHit, RunStatus, RunSummary, RunTrigger, RunWorkspace, Settings, Step, StepRun, Usage, WorkOrigin } from '@shared/domain'
 import { withCurrentModelChoice } from '@shared/project-helpers'
 import { resolveStepModel, type ProviderLike } from '@shared/model-strategy'
@@ -1053,7 +1053,7 @@ export class MockRunEngine {
 
         const asked = asking && rounds < MAX_QUESTION_ROUNDS ? parseQuestions(stepRun.output) : []
         if (asked.length > 0) {
-          const unattended = live.run.trigger === 'schedule' || live.run.trigger === 'ci'
+          const unattended = isUnattendedTrigger(live.run.trigger)
           const auto = live.fast || (unattended && step.whenNobodyAnswers !== 'wait')
           const outcome = auto ? { kind: 'answered' as const, answered: this.suggestedAnswers(asked) } : await this.awaitQuestions(live, stepRun, asked)
           if (outcome.kind === 'approved') {
@@ -1118,7 +1118,7 @@ export class MockRunEngine {
   private async maybeAskToRunCommand(live: LiveRun, stepRun: StepRun): Promise<void> {
     const factory = live.run.factory
     const access = factory.commandAccess
-    const unattended = live.run.trigger === 'schedule' || live.run.trigger === 'ci'
+    const unattended = isUnattendedTrigger(live.run.trigger)
     if (live.fast || askedToRun.has(live) || !access || access.level === 'edits') return
     if (unattended && factory.unattendedCommandAccess !== true) return
     const text = 'git push origin HEAD'

@@ -36,7 +36,7 @@ import {
   type WorkOrigin
 } from '@shared/domain'
 import type { ApprovalDecision } from '@shared/api'
-import { appPlatformsOf, appRunOf, describeAppRun, describeTarget, isBuiltInTier } from '@shared/domain-helpers'
+import { appPlatformsOf, appRunOf, describeAppRun, describeTarget, isBuiltInTier, isUnattendedTrigger } from '@shared/domain-helpers'
 import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, ConditionError, evaluateTextCondition, formatProbability, judgeOutcome, judgedConditionProblem } from '@shared/condition-helpers'
 import { runLimitExceeded, type QuotaWindow } from '@shared/spend'
 import { promptBreakdown } from '@shared/prompt-breakdown'
@@ -304,7 +304,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   let pendingGates = 0
   // The policy the run froze at its start. Absent means `supervised`: the original behaviour, untouched (ADR-0052).
   const policy = run.autonomy
-  const attended = run.trigger !== 'schedule' && run.trigger !== 'ci'
+  const attended = !isUnattendedTrigger(run.trigger)
   const allowAlways = new Set<string>()
   /** Providers that may hold sessions open for this run; they are closed when it ends (ADR-0055). */
   const usedProviders = new Set<ModelProvider>()

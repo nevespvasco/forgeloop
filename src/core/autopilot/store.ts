@@ -87,6 +87,15 @@ export class AutopilotStore {
     })
   }
 
+  /** The project is gone: so are its records. */
+  removeProject(projectId: string): Promise<void> {
+    return this.exclusive(async () => {
+      const all = await this.read()
+      const kept = all.filter((r) => r.projectId !== projectId)
+      if (kept.length !== all.length) await writeJson(this.file, kept)
+    })
+  }
+
   /**
    * Forget a finished task so it can be taken again (the person pressed *Retry*). A task still in progress is refused:
    * forgetting it would let a second run start for the same work.
