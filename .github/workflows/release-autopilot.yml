@@ -27,7 +27,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # No package here needs an install script on Linux or macOS (only a Windows installer and an optional file watcher
+      # have one), so none run.
+      - run: npm ci --ignore-scripts
       - run: npm test
 
       - name: Configure macOS signing
@@ -45,7 +47,7 @@ jobs:
           fi
       - run: npm run ${{ matrix.script }}
 
-      - uses: softprops/action-gh-release@v3
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           name: Forgeloop Autopilot ${{ github.ref_name }}
           make_latest: 'false'

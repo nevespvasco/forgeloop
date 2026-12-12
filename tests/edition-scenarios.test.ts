@@ -404,6 +404,9 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     const second = join(s.root, 'second')
     git(s.root, 'clone', '-q', s.bare, second)
     git(second, 'config', 'core.hooksPath', '/dev/null')
+    // Its own identity, like the first project: CI has no global one.
+    git(second, 'config', 'user.name', 'T')
+    git(second, 'config', 'user.email', 't@t')
     const other = await s.api.setup.addProject(second)
     await s.api.setup.save(other.id, { ...s.config, source: { kind: 'linear', teamKey: 'OPS' } })
     for (const id of ['ENG-1', 'ENG-2', 'OPS-1', 'OPS-2']) s.world.issue(id, `Task ${id}`)

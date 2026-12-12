@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { git } from './git-helpers'
 import { createHash } from 'node:crypto'
 import { GH_TOKEN, NOTION_TOKEN, TYPESAFE_KEY } from './service-harness'
 
@@ -71,12 +71,14 @@ export function fakeWorld(options: { bare: string; linearStates?: string[]; defa
     const local = state.refs.get(branch)
     if (local) return local
     try {
-      return execFileSync('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: options.bare, encoding: 'utf8' }).trim() || undefined
+      return git(options.bare, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`) || undefined
     } catch {
       return undefined
     }
   }
-  const objectId = (value: unknown): string => createHash('sha1').update(JSON.stringify(value) + Math.random()).digest('hex')
+  // Object ids only need to be unique and 40 hex characters, like git's: a counter makes them so.
+  let objects = 0
+  const objectId = (value: unknown): string => createHash('sha256').update(`${(objects += 1)}:${JSON.stringify(value)}`).digest('hex').slice(0, 40)
 
   const reply = (status: number, value: unknown, headers: Record<string, string> = {}): Response =>
     new Response(value === undefined ? null : typeof value === 'string' ? value : JSON.stringify(value), { status, headers: { 'content-type': typeof value === 'string' ? 'text/plain' : 'application/json', ...headers } })

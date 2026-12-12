@@ -399,7 +399,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     const branchNames = async (projectId: string): Promise<string[]> => {
       const path = (await projectOf(projectId)).path
       const info = await gitBranches(path, options.allowLocalRemote)
-      return [...new Set([...info.branches.map((b) => b.branch), ...(await gitLocalBranches(path))])].sort()
+      return [...new Set([...info.branches.map((b) => b.branch), ...(await gitLocalBranches(path))])].sort((a, b) => a.localeCompare(b))
     }
 
     /** What stops a project from being switched on: its setup, and the app-wide switches the fixes need (ADR-0095). */
