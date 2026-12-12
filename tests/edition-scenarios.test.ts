@@ -412,8 +412,11 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     for (const id of ['ENG-1', 'ENG-2', 'OPS-1', 'OPS-2']) s.world.issue(id, `Task ${id}`)
 
     await s.tick()
-    const all = (await s.api.work.board()).tasks
-    expect(all.filter((t) => t.phase === 'working').map((t) => t.taskId).sort()).toEqual(['ENG-1', 'OPS-1'])
+    const board = await s.api.work.board()
+    const all = board.tasks
+    // On a failure, say what each task is doing and what the evaluation noted, not only which ones work.
+    const seen = JSON.stringify({ tasks: all.map((t) => [t.taskId, t.phase, t.reason]), notes: board.evaluation?.notes, deferred: board.evaluation?.deferred })
+    expect(all.filter((t) => t.phase === 'working').map((t) => t.taskId).sort(), seen).toEqual(['ENG-1', 'OPS-1'])
     for (const t of all) if (t.runId) await s.runFinished(t.runId)
     await s.until('both wait for checks', async () => (await s.api.work.board()).tasks.filter((t) => t.phase === 'waiting-checks').length === 2)
     // A task waiting for its checks still holds its project's slot.
