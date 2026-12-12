@@ -46,7 +46,10 @@ tests/        vitest (renderer-*.test.ts cover pure renderer logic)      e2e/  E
   `@shared/skills-helpers` (and only `import type` from `domain`, `ci`, `skills`); a plain `import { x } from
   '@shared/domain'` drags every schema into the bundle. New zod-free helpers go in the `*-helpers` modules.
 * Things only the host can do (dialogs, keychain, reveal-in-folder) enter core through the `Host` interface in
-  `src/core/app-services.ts`.
+  `src/core/app-services.ts`. What the run engine needs from a disk or a process (staged files, terminals, artifact writes, device file
+  paths) enters through `EngineHost.workspace`; the engine and `RunManager` import no Node built-in (`tests/bundle-graph.test.ts`).
+* One exception to "the renderer never imports core" ([ADR-0102](docs/adr/0102-the-ui-preview-runs-the-real-engine.md)): only `src/renderer/src/api/mock*` may
+  import `@core`, and the mock is compiled out of production builds. The preview runs the real run engine on in-memory adapters; `tests/renderer-boundary.test.ts` enforces it.
 * Path aliases: `@shared/*`, `@core/*`, `@/*` (renderer). There is deliberately no `baseUrl`.
 
 ## Adding a capability: the order that keeps the compiler on your side

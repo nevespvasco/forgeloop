@@ -1,0 +1,158 @@
+{
+ "outcome": {
+  "status": "succeeded",
+  "error": null,
+  "usage": {
+   "inputTokens": 20,
+   "outputTokens": 10
+  },
+  "steps": [
+   "work:succeeded",
+   "after:succeeded"
+  ]
+ },
+ "events": [
+  {
+   "type": "step.started",
+   "step": {
+    "path": "work",
+    "stepId": "work",
+    "title": "work",
+    "kind": "custom",
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "work",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake"
+   }
+  },
+  {
+   "type": "approval.requested",
+   "path": "work",
+   "gate": "before",
+   "step": {
+    "path": "work",
+    "stepId": "work",
+    "title": "work",
+    "kind": "custom",
+    "status": "awaiting-approval",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "work",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "gate": "before"
+   }
+  },
+  {
+   "type": "approval.resolved",
+   "path": "work",
+   "action": "approve",
+   "edited": false
+  },
+  {
+   "type": "step.delta",
+   "path": "work",
+   "text": "out(4)"
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "work",
+    "stepId": "work",
+    "title": "work",
+    "kind": "custom",
+    "status": "succeeded",
+    "output": "out(4)",
+    "startedAt": 0,
+    "prompt": "work",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "finishedAt": 0
+   }
+  },
+  {
+   "type": "step.started",
+   "step": {
+    "path": "after",
+    "stepId": "after",
+    "title": "after",
+    "kind": "custom",
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "after task",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 2
+     },
+     {
+      "source": "task",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake"
+   }
+  },
+  {
+   "type": "step.delta",
+   "path": "after",
+   "text": "out(10)"
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "after",
+    "stepId": "after",
+    "title": "after",
+    "kind": "custom",
+    "status": "succeeded",
+    "output": "out(10)",
+    "startedAt": 0,
+    "prompt": "after task",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 2
+     },
+     {
+      "source": "task",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "finishedAt": 0
+   }
+  }
+ ]
+}

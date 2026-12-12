@@ -74,6 +74,7 @@ running steps in isolated git worktrees, Windows, and integrations that need OAu
 | **Fix run** | A run started for a failing commit of a watched pull request (trigger `ci`, `requestId = ci-fix:…:<sha>`). It only proposes; applying, committing and pushing are separate confirmed actions. |
 | **AI section** | The part of a pull request description between the `forgeloop:begin` / `forgeloop:end` markers. The only part the app ever edits. |
 | **Host** | The interface core uses for what only Electron can do (dialogs, keychain, reveal). |
+| **Engine host / `host.workspace`** | What the run engine is given by whoever runs it: providers, project text, commands, devices, approvals and events. `host.workspace` is the part that gives an agent staged files, terminals and artifact writes on this machine (ADR-0054); a host without it fails such a run closed. The app supplies it (`engine/node-workspace.ts`). |
 | **Bridge** | `window.factory`, the typed, contract-only API the renderer uses. |
 
 ## Prompt variables

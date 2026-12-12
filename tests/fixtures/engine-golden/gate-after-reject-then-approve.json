@@ -1,0 +1,182 @@
+{
+ "outcome": {
+  "status": "succeeded",
+  "error": null,
+  "usage": {
+   "inputTokens": 20,
+   "outputTokens": 10
+  },
+  "steps": [
+   "work:succeeded"
+  ]
+ },
+ "events": [
+  {
+   "type": "step.started",
+   "step": {
+    "path": "work",
+    "stepId": "work",
+    "title": "work",
+    "kind": "custom",
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "work ",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 2
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake"
+   }
+  },
+  {
+   "type": "step.delta",
+   "path": "work",
+   "text": "out(5)"
+  },
+  {
+   "type": "approval.requested",
+   "path": "work",
+   "gate": "after",
+   "step": {
+    "path": "work",
+    "stepId": "work",
+    "title": "work",
+    "kind": "custom",
+    "status": "awaiting-approval",
+    "output": "out(5)",
+    "startedAt": 0,
+    "prompt": "work ",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 2
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "gate": "after"
+   }
+  },
+  {
+   "type": "approval.resolved",
+   "path": "work",
+   "action": "reject",
+   "edited": false,
+   "reason": "shorter",
+   "retry": true
+  },
+  {
+   "type": "step.started",
+   "step": {
+    "path": "work",
+    "stepId": "work",
+    "title": "work",
+    "kind": "custom",
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "work shorter",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 2
+     },
+     {
+      "source": "feedback",
+      "tokens": 2
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "retries": 1
+   }
+  },
+  {
+   "type": "step.delta",
+   "path": "work",
+   "text": "out(12)"
+  },
+  {
+   "type": "approval.requested",
+   "path": "work",
+   "gate": "after",
+   "step": {
+    "path": "work",
+    "stepId": "work",
+    "title": "work",
+    "kind": "custom",
+    "status": "awaiting-approval",
+    "output": "out(12)",
+    "startedAt": 0,
+    "prompt": "work shorter",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 2
+     },
+     {
+      "source": "feedback",
+      "tokens": 2
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 20,
+     "outputTokens": 10
+    },
+    "gate": "after",
+    "retries": 1
+   }
+  },
+  {
+   "type": "approval.resolved",
+   "path": "work",
+   "action": "approve",
+   "edited": false
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "work",
+    "stepId": "work",
+    "title": "work",
+    "kind": "custom",
+    "status": "succeeded",
+    "output": "out(12)",
+    "startedAt": 0,
+    "prompt": "work shorter",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 2
+     },
+     {
+      "source": "feedback",
+      "tokens": 2
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 20,
+     "outputTokens": 10
+    },
+    "retries": 1,
+    "finishedAt": 0
+   }
+  }
+ ]
+}

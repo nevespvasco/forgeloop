@@ -1,0 +1,88 @@
+{
+ "outcome": {
+  "status": "succeeded",
+  "error": null,
+  "usage": {
+   "inputTokens": 10,
+   "outputTokens": 5
+  },
+  "steps": [
+   "first:succeeded",
+   "second:skipped"
+  ]
+ },
+ "events": [
+  {
+   "type": "step.started",
+   "step": {
+    "path": "first",
+    "stepId": "first",
+    "title": "first",
+    "kind": "custom",
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "first task",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 2
+     },
+     {
+      "source": "task",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake"
+   }
+  },
+  {
+   "type": "step.delta",
+   "path": "first",
+   "text": "out(10)"
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "first",
+    "stepId": "first",
+    "title": "first",
+    "kind": "custom",
+    "status": "succeeded",
+    "output": "out(10)",
+    "startedAt": 0,
+    "prompt": "first task",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 2
+     },
+     {
+      "source": "task",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "finishedAt": 0
+   }
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "second",
+    "stepId": "second",
+    "title": "second",
+    "kind": "custom",
+    "status": "skipped",
+    "output": "",
+    "skipReason": "Condition not met: first contains \"NEVER\"."
+   }
+  }
+ ]
+}
