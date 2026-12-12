@@ -771,6 +771,7 @@ export class MockRunEngine {
         input: live.run.input,
         memory: this.deps.memoryText(live.run.factoryId),
         files: `Project files:\n${this.deps.projectFiles().map((f) => `- ${f}`).join('\n')}`,
+        vault: 'Notes from the Obsidian vault "Notes" (mock):\n### File: Tasks/Write the release notes.md\nKeep it to five bullets.',
         previous: context.state.previous,
         iteration: String(iteration ?? ''),
         diff: 'diff --git a/src/index.ts b/src/index.ts\n@@ -1,3 +1,4 @@ (mock working tree diff)',

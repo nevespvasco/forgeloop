@@ -37,6 +37,7 @@ import { createCiService, type CiService } from './integrations/ci-service'
 import { AutopilotStore } from './autopilot/store'
 import { createAutopilotService } from './autopilot/service'
 import { createIntegrationService, normalizeIntegrationSettings } from './integrations/service'
+import { buildVaultContext, NO_VAULT_TEXT } from './integrations/obsidian-context'
 import { RunManager } from './engine/run-manager'
 import { AppRunManager } from './app-run/manager'
 import { suggestAppRun } from './app-run/detect'
@@ -304,6 +305,13 @@ export function createAppServices<Extra extends object = Record<never, never>>(
       const projectPath = factory.context.projectPath
       if (!projectPath) throw new AppError('This factory uses {{files}} but has no project folder. Choose one in Setup → Project.', 'config')
       return (await buildProjectContext(projectPath, factory.context, (await settings.get()).contextIgnore)).text
+    },
+    buildVault: async (factory) => {
+      const all = await settings.get()
+      const project = factory.projectId ? await projects.get(factory.projectId) : undefined
+      const vault = all.integrations.obsidian.enabled ? all.integrations.obsidian.vaults.find((v) => v.id === project?.obsidianVaultId) : undefined
+      if (!vault) return NO_VAULT_TEXT
+      return buildVaultContext(vault, project?.obsidianContext ?? { include: [], maxBytes: 60_000 }, all.contextIgnore)
     },
     buildDiff: (factory) => buildDiffBlock(factory.context.projectPath),
     changedPaths: async (factory) => {
