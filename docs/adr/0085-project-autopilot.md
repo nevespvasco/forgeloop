@@ -239,5 +239,10 @@ Phases 1 to 5 are built; phase 6 is deliberately left out until autopilot has be
 * Known limit: a fix factory whose pull-request gate is `auto-when-checks-pass` runs its checks before the proposed files
   are applied, so a red check there stops at the gate (it fails safe and shows under *Needs you*). Give the fix factory a
   command step that runs the checks after the edits instead.
+* Switching on also needs the app-wide GitHub switches the pull requests depend on: GitHub itself, *Follow pull request
+  checks* and *Allow fixing failing checks* (Settings → Integrations → GitHub → Pull request checks). Without them a pull
+  request opens and is then never followed or fixed, so `autopilotSettingsIssues` (in `shared/autopilot-helpers.ts`, called
+  through `autopilotIssues` by the core service and the `dev:ui` mock) refuses with one sentence per missing switch. Like the
+  factory checks, it is looked at again before each task starts, so switching one off later stops new tasks.
 * The Autopilot panel lives on the project's *Workspace* tab. Home lists tasks that stopped (`not-good-enough`, `failed`,
   `gave-up`) under *Needs you*.

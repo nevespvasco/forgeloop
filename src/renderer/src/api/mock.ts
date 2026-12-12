@@ -937,7 +937,7 @@ export function createMockApi(): FactoryApi {
       }
     },
 
-    autopilot: createMockAutopilot({ projects, factories, paused: () => mockPaused, latency, clone }),
+    autopilot: createMockAutopilot({ projects, factories, github: () => settings.integrations.github, paused: () => mockPaused, latency, clone }),
 
     autonomy: {
       paused: async () => mockPaused,

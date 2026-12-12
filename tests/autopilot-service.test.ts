@@ -4,9 +4,9 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AutopilotStore } from '../src/core/autopilot/store'
 import { createAutopilotService, type AutopilotDeps } from '../src/core/autopilot/service'
-import { VERIFICATION_ERROR_PREFIX, AUTOPILOT_TASK_INPUT } from '../src/shared/autopilot-helpers'
+import { VERIFICATION_ERROR_PREFIX, AUTOPILOT_TASK_INPUT, autopilotSettingsIssues } from '../src/shared/autopilot-helpers'
 import type { CiWatchView } from '../src/shared/ci'
-import type { Factory, Project, Run, RunEvent, WorkItem } from '../src/shared/domain'
+import type { Factory, GithubSettings, Project, Run, RunEvent, WorkItem } from '../src/shared/domain'
 import { intake, projectWith, readyFactory } from './autopilot-fixtures'
 
 const page = (n: number) => ({ source: 'notion' as const, pageId: `${String(n).padStart(8, '0')}111122223333444444444444` })
@@ -26,6 +26,7 @@ describe('project autopilot service (ADR-0085)', () => {
   let finishFix: ReturnType<typeof vi.fn<(run: Run) => Promise<string>>>
   let store: AutopilotStore
   let clock: number
+  let github: GithubSettings
 
   const make = (over: Partial<AutopilotDeps> = {}) =>
     createAutopilotService({
@@ -36,6 +37,7 @@ describe('project autopilot service (ADR-0085)', () => {
         save: async (p) => (projects.set(p.id, p), p)
       },
       getFactory: async (id) => factories.get(id) ?? null,
+      githubSettings: async () => github,
       source: { listUsers: async () => [], describeBoard: async () => ({ title: 'B', people: [], statuses: [] }), listAssigned: async () => tasks },
       startRun: async (options, trigger, inherit) => {
         started.push({ options, trigger, ...(inherit ? { inherit } : {}) })
@@ -77,6 +79,7 @@ describe('project autopilot service (ADR-0085)', () => {
     paused = false
     notified = []
     finishFix = vi.fn(async (_run: Run) => 'Pushed a fix of 1 file to autopilot/x.')
+    github = { enabled: true, apiUrl: 'https://api.github.com', auth: 'token', owners: [], ci: { watch: true, autoFix: true } } as GithubSettings
   })
   afterEach(() => rm(dir, { recursive: true, force: true }))
 
@@ -109,6 +112,19 @@ describe('project autopilot service (ADR-0085)', () => {
       weak.autonomy!.gates.push = 'ask'
       factories.set('fix', weak)
       await expect(make().configure('proj', { enabled: true, notion: intake, factoryId: 'work' })).rejects.toThrow(/pushing a fix must be allowed/)
+    })
+
+    it('refuses while the app does not follow or fix pull request checks, saying where to switch them on', async () => {
+      github = { ...github, ci: { ...github.ci!, autoFix: false } }
+      await expect(make().configure('proj', { enabled: true, notion: intake, factoryId: 'work' })).rejects.toThrow(/Fixing failing checks is off[\s\S]*"Allow fixing failing checks" in Settings → Integrations → GitHub/)
+      github = { ...github, ci: { ...github.ci!, watch: false } }
+      await expect(make().configure('proj', { enabled: true, notion: intake, factoryId: 'work' })).rejects.toThrow(/Following pull request checks is off[\s\S]*"Follow pull request checks"/)
+      github = { ...github, enabled: false }
+      await expect(make().configure('proj', { enabled: true, notion: intake, factoryId: 'work' })).rejects.toThrow(/GitHub is switched off/)
+      expect(projects.get('proj')?.autopilot).toBeUndefined()
+      // Switching off still works, and the status says what is missing.
+      const status = await make().configure('proj', { enabled: false, notion: intake, factoryId: 'work' })
+      expect(status.issues).toEqual([expect.stringMatching(/GitHub is switched off/)])
     })
 
     it('always lets it be switched off, and rejects malformed settings', async () => {
@@ -157,6 +173,13 @@ describe('project autopilot service (ADR-0085)', () => {
       projects.set('proj', enabled({ enabled: false }))
       await make().checkNow('proj')
       expect(started).toHaveLength(0)
+    })
+
+    it('starts nothing once following checks is switched off for the whole app', async () => {
+      github = { ...github, ci: { ...github.ci!, watch: false } }
+      const status = await make().checkNow('proj')
+      expect(started).toHaveLength(0)
+      expect(status.lastError).toMatch(/cannot run: Following pull request checks is off/)
     })
 
     it('records a start that failed instead of retrying it, and reports a failing source', async () => {
@@ -307,5 +330,18 @@ describe('project autopilot service (ADR-0085)', () => {
       expect(calls).toHaveBeenCalledTimes(2)
       svc.stop()
     })
+  })
+})
+
+describe('the GitHub settings autopilot needs (ADR-0085)', () => {
+  const base = { enabled: true, apiUrl: 'https://api.github.com', auth: 'token', owners: [] } as const
+
+  it('wants GitHub, following checks and fixing them, each with one reason', () => {
+    expect(autopilotSettingsIssues(undefined)).toEqual([expect.stringMatching(/GitHub is switched off/)])
+    expect(autopilotSettingsIssues({ ...base, enabled: false, ci: { watch: true, autoFix: true } })).toEqual([expect.stringMatching(/GitHub is switched off/)])
+    expect(autopilotSettingsIssues(base)).toEqual([expect.stringMatching(/Following pull request checks is off/)])
+    expect(autopilotSettingsIssues({ ...base, ci: { watch: false, autoFix: true } })).toEqual([expect.stringMatching(/Following pull request checks is off/)])
+    expect(autopilotSettingsIssues({ ...base, ci: { watch: true, autoFix: false } })).toEqual([expect.stringMatching(/Fixing failing checks is off/)])
+    expect(autopilotSettingsIssues({ ...base, ci: { watch: true, autoFix: true } })).toEqual([])
   })
 })
