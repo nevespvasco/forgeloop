@@ -100,3 +100,12 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0090](0090-new-kit-items-and-compact-density.md) | Pieces the kit lacked become new kit items; the app runs one density step tighter | Accepted |
 | [0091](0091-kit-screen-bodies.md) | The kit's screens come as frameless bodies; the board uses one, the others stay as they are | Accepted |
 | [0092](0092-one-overflow-menu-and-neutral-notices.md) | One overflow menu per title bar; selection and notices without colour | Accepted |
+| [0093](0093-a-second-edition-in-the-same-repository.md) | A second, autonomous edition in the same repository | Proposed |
+| [0094](0094-nothing-in-production-and-a-fixed-spine.md) | Nothing in production, and a fixed spine for every task | Proposed |
+| [0095](0095-merging-on-the-integration-branch-only.md) | Merging on the integration branch, only on a human approval | Proposed |
+| [0096](0096-writing-back-to-linear-and-notion.md) | Writing back to Linear and Notion, and one source per project | Proposed |
+| [0097](0097-moving-a-task-state-and-seeing-production.md) | Moving a state last-word-wins, and a read-only look at production | Proposed |
+| [0098](0098-commands-and-environment-files-of-a-worktree.md) | Detected commands and a filtered environment for each worktree | Proposed |
+| [0099](0099-projecting-the-allowance-window.md) | Cost: sizing, a global evaluation and a reserve in the allowance window | Proposed |
+| [0100](0100-limited-sub-agents-and-a-model-per-role.md) | Limited sub-agents and a model per role | Proposed |
+| [0101](0101-skills-in-the-autonomous-edition.md) | Skills: the project first, then a pinned allow-list with a clean scan | Proposed |

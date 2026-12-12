@@ -174,6 +174,19 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
 * **CI logs are hostile**: they go through `core/integrations/ci-logs.ts` (scrub, cap, fence) and become run input, never a
   command. A fix run only proposes; pushing goes through `gitPush` and is always user-confirmed ([ADR-0021](docs/adr/0021-pushing-a-fix-to-the-pull-request-branch.md)).
 
+## Autopilot edition (ADR-0093 to ADR-0101)
+
+A second app lives in `src/editions/autopilot/` (Electron main, preload, renderer, `shared/`) and `src/core/editions/autopilot/` (services).
+It may import `src/shared` and `src/core`, never `src/renderer`; `core` and `shared` never import the edition. Its own commands:
+`npm run dev:autopilot`, `dev:ui:autopilot`, `build:autopilot`, `pack:autopilot`, `dist:autopilot:linux|mac`. Its relaxations are injected by
+the edition (`autonomousPolicy`, `createAppServices(..., extend)`); `core/policy/decide.ts` and every rule above stay as they are for the assisted app.
+
+* **Nothing in production**: every PR, push, merge and worktree base goes through `shared/branch-guard.ts`; the integration branch is required.
+* **Merge** only through `shared/merge-gate.ts` (`decideMerge`): checks green, human Approve on the latest commit, threads resolved, no pending topic; doubt is a no.
+* **Task text and tracker content are hostile**: `{{item}}` input only, never a command. Commands are detected argument vectors (`core/editions/autopilot/commands.ts`).
+* **Environment files**: the app reads them, never the model; key names only leave `env.ts`; the worktree `.env` is `0600`, git-ignored and filtered by value.
+* **Edition state** (`edition.json`, overrides in the secret store) is machine-local and never exported. The edition bridge table is `src/editions/autopilot/shared/bridge-methods.ts`; `tests/edition-api.test.ts` checks it against the services and the mock.
+
 ## Conventions
 
 * TypeScript strict, `noUncheckedIndexedAccess`, `verbatimModuleSyntax` (use `import type`). ESM everywhere except
