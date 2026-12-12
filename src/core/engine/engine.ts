@@ -131,6 +131,8 @@ export interface EngineHost {
   resolveProvider(selector: ModelSelector, factory: Factory): Promise<ResolvedProvider>
   /** The `{{files}}` block. Called lazily, at most once per run. */
   buildFiles(factory: Factory): Promise<string>
+  /** The `{{vault}}` block: notes of the project's Obsidian vault, read-only (ADR-0102). Says so in words when there is none. */
+  buildVault?(factory: Factory): Promise<string>
   /** The `{{diff}}` block (capped working-tree diff; empty when there is no repository). Lazy, at most once per run. */
   buildDiff(factory: Factory): Promise<string>
   /** The `{{item}}` block for the GitHub / Notion item the run was started from. Lazy, at most once per run. */
@@ -362,11 +364,12 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       throw new Stop('failed', errorMessage(e))
     })
   )
+  const vaultBlock = lazy(() => (host.buildVault ? host.buildVault(factory) : Promise.resolve('(No Obsidian vault is linked to this project.)')).catch((e) => `(The Obsidian vault could not be read: ${errorMessage(e)})`))
   const memoryBlock = lazy(() => host.buildMemory(factory))
   const diffBlock = lazy(() => host.buildDiff(factory).catch(() => ''))
   const itemBlock = lazy(() => {
     const origin = run.origin
-    if (!origin) return Promise.resolve('(No GitHub or Notion item is attached to this run.)')
+    if (!origin) return Promise.resolve('(No issue, pull request, page or note is attached to this run.)')
     return host.buildItem(origin).catch((e) => {
       throw new Stop('failed', `Could not load ${origin.title ? `"${origin.title}"` : 'the linked item'}: ${errorMessage(e)}`)
     })
@@ -784,6 +787,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
         const vars: Record<string, string> = {
           input: run.input,
           files: mentions('files') ? await filesBlock() : '',
+          vault: mentions('vault') ? await vaultBlock() : '',
           memory: mentions('memory') ? await memoryBlock() : '',
           diff: mentions('diff') ? await diffBlock() : '',
           item: mentions('item') ? await itemBlock() : '',
@@ -1302,6 +1306,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       const vars: Record<string, string> = {
         input: run.input,
         files: mentionsText(scan, 'files') ? await filesBlock() : '',
+        vault: mentionsText(scan, 'vault') ? await vaultBlock() : '',
         memory: mentionsText(scan, 'memory') ? await memoryBlock() : '',
         diff: mentionsText(scan, 'diff') ? await diffBlock() : '',
         item: mentionsText(scan, 'item') ? await itemBlock() : '',

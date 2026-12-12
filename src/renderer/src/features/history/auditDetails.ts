@@ -45,7 +45,7 @@ const EVENT_LABELS: Record<RunEvent['type'], string> = {
   'workspace.created': 'Workspace created',
   'pr.opened': 'Pull request opened',
   'ci.watch.added': 'Following its checks',
-  'integration.published': 'Sent to GitHub or Notion',
+  'integration.published': 'Sent to an integration',
   'policy.decision': 'Decided by policy',
   'verification.planned': 'Checks chosen',
   'verification.round': 'Verification round',

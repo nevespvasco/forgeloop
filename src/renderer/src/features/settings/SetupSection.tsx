@@ -9,6 +9,7 @@ import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Icon, type IconName } from '@/components/Icon'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { pluralize } from '@/lib/format'
+import { INTEGRATION_CHECK_ID } from '@/lib/integrations'
 import { navigate } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { summarizeChecks, useDoctor } from '@/state/doctor'
@@ -37,7 +38,7 @@ function actionFor(check: DoctorCheck): CheckAction {
   if (check.id.startsWith('cli:')) return { label: 'Open provider settings', run: () => navigate({ page: 'settings', section: 'providers' }) }
   if (check.id === 'secrets') return { label: 'About secret storage', run: () => navigate({ page: 'settings', section: 'about' }) }
   if (check.id === 'data-dir') return { label: 'Open About', run: () => navigate({ page: 'settings', section: 'about' }) }
-  if (/^(github|notion|linear|slack)/i.test(check.id)) return { label: 'Open integrations', run: () => navigate({ page: 'settings', section: 'integrations' }) }
+  if (INTEGRATION_CHECK_ID.test(check.id)) return { label: 'Open integrations', run: () => navigate({ page: 'settings', section: 'integrations' }) }
   return undefined
 }
 

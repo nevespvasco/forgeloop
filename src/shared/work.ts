@@ -8,12 +8,14 @@ import type { WorkItemRef } from './domain'
 export function workItemKey(ref: WorkItemRef): string {
   if (ref.source === 'github') return `github:${ref.repo}#${ref.number}`
   if (ref.source === 'linear') return `linear:${ref.id}`
+  if (ref.source === 'obsidian') return `obsidian:${ref.vaultId}:${ref.path.normalize('NFC')}`
   return `notion:${normalizePageId(ref.pageId)}`
 }
 
 /** Short human label: `acme/api#42` or `Notion page`. */
 export function workItemLabel(ref: WorkItemRef): string {
   if (ref.source === 'github') return `${ref.repo}#${ref.number}`
+  if (ref.source === 'obsidian') return ref.path.replace(/\.md$/i, '').split('/').pop() ?? 'Obsidian note'
   return ref.source === 'linear' ? ref.id : 'Notion page'
 }
 

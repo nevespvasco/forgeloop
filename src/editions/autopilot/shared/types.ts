@@ -13,6 +13,8 @@ export type TaskSource =
   /** The board is the one chosen in Settings → Integrations; these say whose tasks and which property holds the state. */
   | { kind: 'notion'; assigneeProperty?: string; assigneeUserId?: string; statusProperty?: string }
   | { kind: 'linear'; teamKey?: string }
+  /** A folder of notes in a local Obsidian vault (ADR-0102). Only the status line of a note is ever rewritten. */
+  | { kind: 'obsidian'; vaultId?: string; folder?: string; statusField: string; assigneeField?: string; assigneeValue?: string }
 
 /** What happened to a task that can move it to another state of the source. */
 export type StateEvent = 'taken' | 'pr-opened' | 'merged-integration' | 'promoted' | 'blocked'
