@@ -5,6 +5,7 @@ import { FactorySchema, SCHEMA_VERSION, WORKFLOW_FORMAT, newId, type Run } from 
 import { inertBlock } from '../src/shared/follow-ups'
 import { GH_TOKEN, connect, fakeGithub, fakeModel, harness } from './service-harness'
 import { tempDir, testProject } from './helpers'
+import { intake, pullRequestStep, readyFactory } from './autopilot-fixtures'
 
 // The mock uses `window.setTimeout` for latency; the node test environment has no window.
 vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), location: { search: '?fresh=1' } })
@@ -83,6 +84,24 @@ describe.each(Object.keys(adapters))('FactoryApi contract: %s adapter', (adapter
       // A later plain save of the project keeps what was configured.
       const project = (await api.projects.get(projectId))!
       expect((await api.projects.save({ ...project, name: 'Renamed' })).autopilot?.intervalMinutes).toBe(45)
+    })
+
+    it("judges the factory with the project's workspace, since the project owns where a run works", async () => {
+      const api = await make()
+      const projectId = await projectIn(api)
+      const project = (await api.projects.get(projectId))!
+      const id = newId('fac')
+      // Stored without a workspace of its own: a project's factory never keeps one (ADR-0046). It works the task and fixes its own pull request.
+      await api.factories.save(readyFactory(id, projectId, 'fix', { workspace: undefined, steps: [{ id: 'impl', title: 'Implement', kind: 'generate', prompt: 'do {{item}}' }, pullRequestStep({ pullRequest: { writer: 'template', draft: true, afterOpen: { follow: true, autoFix: true, fixFactoryId: id } } })] }))
+      const config = { enabled: true, source: 'notion' as const, intervalMinutes: 30, notion: intake, factoryId: id }
+
+      await api.projects.save({ ...project, workspace: { mode: 'folder' } })
+      await expect(api.autopilot.configure(projectId, config)).rejects.toThrow(/own worktree/)
+
+      await api.projects.save({ ...(await api.projects.get(projectId))!, workspace: { mode: 'worktree' } })
+      const status = await api.autopilot.configure(projectId, config)
+      expect(status.issues).toEqual([])
+      expect(status.config.enabled).toBe(true)
     })
   })
 
