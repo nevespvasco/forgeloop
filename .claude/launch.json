@@ -1,0 +1,79 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dev-ui",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev:ui"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "dev-ui-limits",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev:ui",
+        "--",
+        "--port",
+        "5181",
+        "--strictPort",
+        "--bypass-lock"
+      ],
+      "port": 5181
+    },
+    {
+      "name": "forgeloop-site",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "../forgeloop-site",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "4329"
+      ],
+      "port": 4329
+    },
+    {
+      "name": "dev-ui-autopilot",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev:ui:autopilot"
+      ],
+      "port": 5174
+    },
+    {
+      "name": "autopilot-ui-build",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "5190",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "out-autopilot/renderer-ui"
+      ],
+      "port": 5190
+    },
+    {
+      "name": "dev-ui-autopilot-alt",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev:ui:autopilot",
+        "--",
+        "--port",
+        "5182",
+        "--strictPort",
+        "--bypass-lock"
+      ],
+      "port": 5182
+    }
+  ]
+}
