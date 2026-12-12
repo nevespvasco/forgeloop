@@ -156,6 +156,8 @@ async function scenario(options: Options = {}) {
     if (!row.runId) throw new Error(`${id} has no run: ${row.reason ?? row.phase}`)
     const done = await runFinished(row.runId)
     await until(`${id} leaves working`, async () => (await task(id)).phase !== 'working')
+    // The record of the checks on the opened commit is written just after the pull request opens; the gate asks for it.
+    if ((await task(id)).pullRequest) await until(`${id} has its checks recorded`, async () => ((await task(id)).evidence?.length ?? 0) >= 1)
     return { ...(await task(id)), finished: done } as TaskRow & { finished: typeof done }
   }
 
