@@ -624,6 +624,14 @@ machinery the edition builds on stays here: the `autopilot` run trigger, `shared
 parsers), `stopWhenVerified` loops, the *Autopilot* template and `CiService.pushAutopilotFix`. See
 [ADR-0093](adr/0093-a-second-edition-in-the-same-repository.md).
 
+### 8f. The two apps open each other (ADR-0111)
+
+`app.sibling()`, `app.openSibling()` and `app.openSiblingDownload()` (no arguments) tell a window whether the other app is
+installed, start it, or open its download page. `Host.sibling` is a `SiblingLauncher` built by `createShell({ sibling })` from a
+`SiblingDescriptor` that each entry point fixes (name, bundle id, executable, https download page); `core/sibling-launcher.ts`
+locates the app and starts it as an argument vector (`open -b <bundle id>` on macOS, a detached `spawn` on Linux) with an
+allow-listed environment. The renderers share `shared/sibling-helpers.ts` (what a press does) and each draws its own button.
+
 ### Custom templates
 
 A template the user saved lives in `templates/<id>.json` (`CustomTemplateSchema`, `core/templates/custom.ts`,

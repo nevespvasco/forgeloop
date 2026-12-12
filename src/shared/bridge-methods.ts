@@ -12,7 +12,7 @@ type PushChannel = 'onRunEvent' | 'onMenuCommand' | 'onUpdateStatus' | 'onAppRun
 type RequestApi = Omit<FactoryApi, PushChannel>
 
 export const BRIDGE_METHODS = {
-  app: ['info', 'doctor', 'resetAll'],
+  app: ['info', 'doctor', 'resetAll', 'sibling', 'openSibling', 'openSiblingDownload'],
   devices: ['list'],
   appRun: ['status', 'suggest', 'start', 'stop', 'open', 'output'],
   factories: ['list', 'get', 'save', 'delete', 'versions', 'restoreVersion', 'archive', 'duplicate', 'createFromTemplate', 'exportToFile', 'importFromFile', 'importFromText', 'exportToText', 'exportToProject', 'suggestCommands', 'listProjectFlows', 'importFromProject'],

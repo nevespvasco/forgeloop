@@ -13,7 +13,18 @@ const APP_NAME = 'Forgeloop Autopilot'
 const WORK_CHANGED = 'autopilot:work-changed'
 // A separate folder under the same Electron user-data root, so the two apps never open each other's files.
 app.setName(APP_NAME)
-const shell = createShell({ appName: APP_NAME, acpRelay: false })
+const shell = createShell({
+  appName: APP_NAME,
+  acpRelay: false,
+  iconFolder: 'autopilot/icons',
+  // The other app is a separate install (ADR-0093); the button only opens it, or offers its download page (ADR-0111).
+  sibling: {
+    name: 'Forgeloop',
+    bundleId: 'dev.forgeloop.app',
+    executable: 'forgeloop',
+    downloadUrl: 'https://github.com/nevespvasco/forgeloop/releases/latest'
+  }
+})
 
 let services: AutopilotServices | null = null
 

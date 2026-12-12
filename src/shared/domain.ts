@@ -1821,6 +1821,16 @@ export interface AppInfo {
 }
 
 /**
+ * The other Forgeloop app on this computer (ADR-0111): the assisted app sees Forgeloop Autopilot, and the other way round. The two
+ * are separate installs, so `installed` is often false. The download page is fixed by the app, never taken from the window.
+ */
+export interface SiblingApp {
+  /** Product name of the other app, for labels. */
+  name: string
+  installed: boolean
+}
+
+/**
  * Whether this copy of the app can replace itself with a new release (ADR-0038): `in-place` for the AppImage, the .deb
  * package and the macOS app; `unsupported` for a development build, an unpacked folder or a platform without releases.
  */

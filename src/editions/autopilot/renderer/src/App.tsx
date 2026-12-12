@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AppShell, Button, type AppNavSection } from '@nevespvasco/dark-ui-kit'
-import { Activity, FolderGit2, Gauge, ListChecks, Settings as SettingsIcon } from 'lucide-react'
+import { FolderGit2, Gauge, ListChecks, Settings as SettingsIcon } from 'lucide-react'
 import { api } from './api'
+import { AutopilotMark } from '@shared/ui/BrandMarks'
+import { SiblingButton, useSiblingHotkey, useSiblingSwitch } from './components/SiblingButton'
 import { CommandMenu, OPEN_KEYS, useCommandMenuHotkey } from './components/CommandMenu'
 import type { CommandTarget } from './lib/command-menu'
 import { errorText, useBoard } from './hooks'
@@ -11,7 +13,7 @@ import { TaskPage } from './views/TaskPage'
 import { UsageView } from './views/UsageView'
 import { WorkView } from './views/WorkView'
 
-const brand = { name: 'Autopilot', icon: <span className="ap-brand-mark" aria-hidden="true"><Activity className="size-3.5" /></span> }
+const brand = { name: 'Autopilot', icon: <AutopilotMark size={20} className="ap-brand-mark" /> }
 
 type View = 'work' | 'projects' | 'usage' | 'settings'
 const VIEWS: { id: View; label: string; icon: typeof ListChecks }[] = [
@@ -48,6 +50,8 @@ export function App() {
   const [focusProject, setFocusProject] = useState<string | undefined>()
   const narrow = useNarrow()
   const board = useBoard()
+  const sibling = useSiblingSwitch()
+  useSiblingHotkey(sibling.press)
   const [problem, setProblem] = useState<string | undefined>()
   const paused = board.data?.paused ?? false
 
@@ -121,7 +125,7 @@ export function App() {
       className="ap-app"
       brand={brand}
       // The kit draws `brand` as a workspace switcher (with an arrow); Autopilot has nothing to switch, so the header is a plain label.
-      sidebarHeader={<span className="ap-brand">{brand.icon}{brand.name}</span>}
+      sidebarHeader={<span className="ap-brand">{brand.icon}{brand.name}<SiblingButton switcher={sibling} /></span>}
       nav={nav}
       activeId={view}
       collapsed={rail}
@@ -141,7 +145,7 @@ export function App() {
           {pause}
         </div>
       }
-      {...(footerHidden ? { headerActions: <>{problem ? <span role="alert" className="ap-faint">{problem}</span> : null}{pause}</> } : {})}
+      {...(footerHidden ? { headerActions: <>{problem ? <span role="alert" className="ap-faint">{problem}</span> : null}<SiblingButton switcher={sibling} />{pause}</> } : {})}
       contentClassName={onTask ? 'overflow-hidden' : undefined}
     >
       {onTask ? (
