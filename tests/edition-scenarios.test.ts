@@ -235,6 +235,8 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
 
     s.world.approve(pr)
     await s.tick()
+    // The record of the checks on the new commit is written just after the push; the gate asks for it.
+    await s.until('the checks of the fix are recorded', async () => ((await s.task('ENG-1')).evidence?.length ?? 0) >= 2)
     expect(merged(s)).toBe(1)
     expect((await s.task('ENG-1')).phase).toBe('merged')
   })

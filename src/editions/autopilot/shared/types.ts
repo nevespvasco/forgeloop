@@ -1,4 +1,5 @@
 import type { WorkItemRef } from '@shared/domain'
+import type { Evidence, GateRule } from './evidence'
 
 /**
  * The vocabulary of the Autopilot edition (ADR-0093). Plain types, no Zod: the edition's renderer imports this file.
@@ -51,6 +52,10 @@ export interface EditionProjectConfig {
   skillRepos: string[]
   /** Write a skill from a failure that repeats in three tasks, and propose it as a pull request to the integration branch. Off by default (ADR-0101). */
   learnSkills: boolean
+  /** The merge needs a record of the checks on the latest commit (ADR-0105). On by default; the record can only be asked for more, never less. */
+  requireEvidence: boolean
+  /** Extra rules that only tighten the gate: when the change touches a path, that category must have passed on the latest commit. */
+  gateRules: GateRule[]
   /** Host and domain fragments that mark an environment value as production (`prod.example.com`). */
   prodHosts: string[]
   /** Keys the person chose to give a different value on the worktree (the values live in the secret store). */
@@ -77,6 +82,8 @@ export function defaultProjectConfig(): EditionProjectConfig {
     maxSubagents: 2,
     skillRepos: [],
     learnSkills: false,
+    requireEvidence: true,
+    gateRules: [],
     prodHosts: [],
     envOverrides: [],
     prodKeyExceptions: []
@@ -112,6 +119,8 @@ export interface TaskRow {
   pullRequestUrl?: string
   /** Fix runs started so far for failing checks. */
   fixAttempts?: number
+  /** What was checked on each commit of the pull request, newest last (ADR-0105). */
+  evidence?: Evidence[]
   /** Reviews a fix run was started for, so one review never starts two (oldest dropped past a cap). */
   handledReviews?: string[]
   /** The review the current fix run answers: what to say in its thread when the fix is pushed. */

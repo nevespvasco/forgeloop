@@ -6,6 +6,7 @@ import { STANDARD_EXCLUDE } from '@shared/context-defaults'
 import { createAppServices, type AppInternals, type Host, type ServiceOptions } from '../../app-services'
 import { AppError } from '../../errors'
 import { scrubSecrets } from '../../integrations/ci-logs'
+import { addEvidence, evidenceFrom, type Evidence } from '@autopilot/shared/evidence'
 import { actionableReviews, asksForWork, heldReply, holdForPerson, pushedReply, renderReviewReport, scriptsChanged } from '@autopilot/shared/review-fix'
 import { readFile } from 'node:fs/promises'
 import { proposedArtifacts, writeArtifact } from '../../artifacts'
@@ -369,6 +370,24 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       await gitCommit({ projectPath, message: row.fixReview ? `Address review comments (${row.taskId})` : `Fix failing checks (${row.taskId})`, files: paths })
       const pushed = await i.ci.pushAutopilotFix(run.id)
       if (row.fixReview) await githubEdition.reply(pr.repo, pr.number, pushedReply(pushed.sha, row.fixReview.comments), row.fixReview.replyTo).catch(() => undefined)
+      await recordEvidence(row, run, pushed.sha, 'fix', paths)
+    }
+    /**
+     * What was checked on a commit of the pull request, from the run's stored events: kept on the task for the merge gate, and shown in the
+     * description. A failure to write the description changes nothing else. A change that touched paths before keeps them (the rules ask about the whole change).
+     */
+    const recordEvidence = async (row: TaskRow, run: Run, sha: string, source: Evidence['source'], paths: readonly string[]): Promise<void> => {
+      const pr = row.pullRequest
+      if (!pr || !/^[0-9a-f]{40}$/.test(sha)) return
+      const events = await i.runs.events(run.id).catch(() => [])
+      const fresh = (await store.tasks(row.projectId)).find((t) => t.taskId === row.taskId) ?? row
+      const before = fresh.evidence?.[fresh.evidence.length - 1]
+      const all = source === 'fix' && before ? [...new Set([...before.paths, ...paths])] : [...paths]
+      const made = evidenceFrom(events, { sha, at: Date.now(), source, paths: all })
+      if (!made) return
+      const list = addEvidence(fresh.evidence, made)
+      await store.upsertTask({ ...fresh, evidence: list, updatedAt: Date.now() })
+      await githubEdition.publishEvidence(pr.repo, pr.number, list).catch(() => undefined)
     }
     /** The pictures a run took go into its task's pull request description (ADR-0094). A failure leaves a note and changes nothing else. */
     const publishShots = async (run: Run, row: TaskRow): Promise<void> => {
@@ -399,7 +418,12 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
             await lifecycle.onPullRequestOpened(event.runId, { repo: event.repo, number: event.number, url: event.url })
             const run = await i.runs.get(event.runId)
             const opened = (await store.tasks(row.projectId)).find((t) => t.taskId === row.taskId)
-            if (run && opened) await publishShots(run, opened)
+            if (run && opened) {
+              await publishShots(run, opened)
+              const state = await prPort.state(event.repo, event.number).catch(() => undefined)
+              const committed = (await i.runs.events(run.id).catch(() => [])).flatMap((e) => (e.type === 'git.committed' ? e.files : []))
+              if (state?.headSha) await recordEvidence(opened, run, state.headSha, 'work', committed)
+            }
           }
         } else if (event.type === 'run.finished') {
           const run = await i.runs.get(event.runId)

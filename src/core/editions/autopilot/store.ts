@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { WorkItemRefSchema } from '@shared/domain'
+import { VERIFICATION_CATEGORIES } from '@shared/verification'
 import type { EditionProjectConfig, TaskRow } from '@autopilot/shared/types'
 import { defaultProjectConfig } from '@autopilot/shared/types'
 import { MAX_SAMPLES, type SizeHistory } from '@autopilot/shared/projection'
@@ -26,6 +27,12 @@ const TaskRowSchema = z.object({
   fixAttempts: z.number().int().min(0).max(100).optional(),
   fixStartErrors: z.number().int().min(0).max(100).optional(),
   fixHeadSha: z.string().max(64).optional(),
+  evidence: z.array(z.object({
+    sha: z.string().max(64), at: z.number(), source: z.enum(['work', 'fix']),
+    passed: z.array(z.enum(VERIFICATION_CATEGORIES)).max(20), failed: z.array(z.enum(VERIFICATION_CATEGORIES)).max(20),
+    warnings: z.array(z.string().max(700)).max(10), paths: z.array(z.string().max(300)).max(200),
+    risk: z.enum(['low', 'medium', 'high']), riskReasons: z.array(z.string().max(200)).max(10)
+  })).max(8).optional(),
   handledReviews: z.array(z.string().max(200)).max(50).optional(),
   fixReview: z.object({ id: z.string().max(200), comments: z.number().int().min(0).max(1000), replyTo: z.number().int().positive().optional() }).optional(),
   followUps: z.array(z.string().max(500)).max(20).optional(),

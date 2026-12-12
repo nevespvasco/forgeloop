@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { VERIFICATION_CATEGORIES } from '@shared/verification'
 import { DEFAULT_PROD_BRANCHES, defaultProjectConfig, type EditionProjectConfig } from '@autopilot/shared/types'
 import { branchIssues } from '@autopilot/shared/branch-guard'
 import { parseRepoPin } from '@autopilot/shared/skills-policy'
@@ -29,6 +30,8 @@ export const EditionProjectConfigSchema = z.object({
   maxSubagents: z.number().int().min(0).max(4).default(2),
   skillRepos: z.array(z.string().max(200)).max(30).default([]),
   learnSkills: z.boolean().default(false),
+  requireEvidence: z.boolean().default(true),
+  gateRules: z.array(z.object({ pathPrefix: z.string().trim().min(1).max(120).regex(/^[\w./-]+$/), category: z.enum(VERIFICATION_CATEGORIES) })).max(20).default([]),
   prodHosts: z.array(z.string().trim().max(200)).max(30).default([]),
   envOverrides: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,100}$/)).max(100).default([]),
   prodKeyExceptions: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,100}$/)).max(100).default([])

@@ -166,7 +166,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       return
     }
     const review = await deps.pr.reviewState(pr.repo, pr.number)
-    const base = { baseBranch: review.baseBranch, draft: review.draft, checks: state.checks, humanApproved: review.humanApproved, changesRequested: review.changesRequested, mergeable: review.mergeable, threads: review.threads }
+    const base = { headSha: review.headSha, evidence: (row.evidence ?? []).find((e) => e.sha === review.headSha), baseBranch: review.baseBranch, draft: review.draft, checks: state.checks, humanApproved: review.humanApproved, changesRequested: review.changesRequested, mergeable: review.mergeable, threads: review.threads }
     // The cheap conditions first: the TypeSafe question is only asked once nothing else stands in the way.
     const cheap = decideMerge({ ...base, comments: review.texts.map((t) => ({ id: t.id, verdict: 'clear' as const })) }, config)
     if (!cheap.allowed) {
