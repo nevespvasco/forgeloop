@@ -35,7 +35,8 @@ export default defineConfig({
     root: resolve('src/editions/autopilot/renderer'),
     resolve: { alias: { ...alias, '@': resolve('src/editions/autopilot/renderer/src') } },
     plugins: [react(), tailwindcss(), relaxDevCsp()],
-    define: { __MOCK_API__: 'false' },
+    // Dev only: FORGELOOP_MOCK_API=1 runs the real Electron shell with the in-memory mock API (never set for dist/pack builds).
+    define: { __MOCK_API__: process.env.FORGELOOP_MOCK_API === '1' ? 'true' : 'false' },
     build: {
       outDir: resolve('out-autopilot/renderer'),
       minify: true,
