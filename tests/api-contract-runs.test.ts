@@ -76,8 +76,24 @@ describe.each(Object.keys(adapters))('runs: %s adapter', (adapter) => {
         const open = requests.length > resolved.length && requests.length >= n
         return open ? (requests[n - 1] as Extract<RunEvent, { type: 'approval.requested' }>).path : undefined
       }, `approval ${n} of ${runId}`)
+    /**
+     * Resolves the nth approval once it is really waiting. The engine records `approval.requested` a moment before the run
+     * registers the pending gate, so the event log alone is not enough: retry only while nothing is pending yet.
+     */
+    const answer = async (runId: string, n: number, decision: Parameters<Api['runs']['resolveApproval']>[2]): Promise<void> => {
+      const path = await asked(runId, n)
+      await until(async () => {
+        try {
+          await api.runs.resolveApproval(runId, path, decision)
+          return true
+        } catch (error) {
+          if (/Nothing is waiting for approval/.test(error instanceof Error ? error.message : String(error))) return undefined
+          throw error
+        }
+      }, `approval ${n} of ${runId} to be pending`)
+    }
     const paths = (run: Run) => run.stepRuns.map((s) => `${s.path}:${s.status}`)
-    return { ...side, factory, finish, asked, types, paths, start: (input = 'task', extraStart: { requestId?: string } = {}) => api.runs.start({ factoryId: factory.id, input, ...extraStart }) }
+    return { ...side, factory, finish, asked, answer, types, paths, start: (input = 'task', extraStart: { requestId?: string } = {}) => api.runs.start({ factoryId: factory.id, input, ...extraStart }) }
   }
 
   it('refuses to start without a factory or without a task, and only accepts a plain request id', async () => {
@@ -106,12 +122,11 @@ describe.each(Object.keys(adapters))('runs: %s adapter', (adapter) => {
   })
 
   it('waits at an after-gate and goes on when it is approved', async () => {
-    const { api, start, finish, asked, paths, types } = await setup([step({ id: 'work', gate: 'after' }), step({ id: 'next' })])
+    const { api, start, finish, asked, answer, paths, types } = await setup([step({ id: 'work', gate: 'after' }), step({ id: 'next' })])
     const { runId } = await start()
-    const path = await asked(runId)
-    expect(path).toBe('work')
+    expect(await asked(runId)).toBe('work')
     expect((await api.runs.active()).map((r) => r.id)).toContain(runId)
-    await api.runs.resolveApproval(runId, path, { action: 'approve' })
+    await answer(runId, 1, { action: 'approve' })
     const run = await finish(runId)
     expect(run.status).toBe('succeeded')
     expect(paths(run)).toEqual(['work:succeeded', 'next:succeeded'])
@@ -119,10 +134,10 @@ describe.each(Object.keys(adapters))('runs: %s adapter', (adapter) => {
   })
 
   it('asks again when a gate is rejected with feedback and goes on once the retry is approved', async () => {
-    const { api, start, finish, asked, types } = await setup([step({ id: 'work', gate: 'after' })])
+    const { api, start, finish, answer, types } = await setup([step({ id: 'work', gate: 'after' })])
     const { runId } = await start()
-    await api.runs.resolveApproval(runId, await asked(runId, 1), { action: 'reject', reason: 'shorter please', retry: true })
-    await api.runs.resolveApproval(runId, await asked(runId, 2), { action: 'approve' })
+    await answer(runId, 1, { action: 'reject', reason: 'shorter please', retry: true })
+    await answer(runId, 2, { action: 'approve' })
     const run = await finish(runId)
     expect(run.status).toBe('succeeded')
     expect((await types(runId)).filter((t) => t.startsWith('approval'))).toEqual(['approval.requested', 'approval.resolved', 'approval.requested', 'approval.resolved'])
@@ -159,17 +174,17 @@ describe.each(Object.keys(adapters))('runs: %s adapter', (adapter) => {
   })
 
   it('asks before a command runs unless the factory trusts commands', async () => {
-    const { api, start, finish, asked, types } = await setup([step({ id: 'cmd', kind: 'command', command: 'echo ok', prompt: '' })])
+    const { api, start, finish, answer, types } = await setup([step({ id: 'cmd', kind: 'command', command: 'echo ok', prompt: '' })])
     const { runId } = await start()
-    await api.runs.resolveApproval(runId, await asked(runId), { action: 'approve' })
+    await answer(runId, 1, { action: 'approve' })
     expect((await finish(runId)).status).toBe('succeeded')
     expect((await types(runId)).filter((t) => t.startsWith('approval'))).toEqual(['approval.requested', 'approval.resolved'])
   })
 
   it('ends the run as cancelled when a command is declined', async () => {
-    const { api, start, finish, asked } = await setup([step({ id: 'cmd', kind: 'command', command: 'echo ok', prompt: '' })])
+    const { api, start, finish, answer } = await setup([step({ id: 'cmd', kind: 'command', command: 'echo ok', prompt: '' })])
     const { runId } = await start()
-    await api.runs.resolveApproval(runId, await asked(runId), { action: 'reject' })
+    await answer(runId, 1, { action: 'reject' })
     expect((await finish(runId)).status).toBe('cancelled')
   })
 
