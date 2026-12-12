@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { createAutopilotServices, type AutopilotServices, type EditionHost } from '@core/editions/autopilot/services'
 import { defaultProjectConfig, type EditionProjectConfig, type TaskRow } from '@autopilot/shared/types'
 import type { RunEvent } from '@shared/domain'
-import { GH_TOKEN, TYPESAFE_KEY, fakeModel } from './service-harness'
-import { GITHUB_API, LINEAR_API, LINEAR_KEY, TYPESAFE_API, fakeWorld, green, red } from './fake-world'
+import { DB_ID, GH_TOKEN, NOTION_TOKEN, TYPESAFE_KEY, fakeModel } from './service-harness'
+import { GITHUB_API, LINEAR_API, LINEAR_KEY, NOTION_API, NOTION_ME, TYPESAFE_API, fakeWorld, green, red } from './fake-world'
 import { GithubClient } from '@core/integrations/github'
 import { GithubEditionApi } from '@core/integrations/github-edition'
 import { SCREENSHOT_BRANCH } from '@autopilot/shared/screenshots'
@@ -45,6 +45,8 @@ interface Options {
   install?: string
   env?: string
   ci?: { watch: boolean; autoFix: boolean }
+  /** The page capture the Electron host does; returns this PNG for every capture. */
+  capture?: Uint8Array
 }
 
 async function scenario(options: Options = {}) {
@@ -84,7 +86,8 @@ async function scenario(options: Options = {}) {
     revealInFileManager: async () => undefined,
     writeTextFile: async () => undefined,
     readTextFile: async () => '',
-    publish: (e) => void events.push(e as RunEvent)
+    publish: (e) => void events.push(e as RunEvent),
+    ...(options.capture ? { openExternal: async () => undefined, capturePage: async () => Buffer.from(options.capture as Uint8Array) } : {})
   }
   const api = createAutopilotServices(host, {
     fetch: world.fetch,
@@ -101,12 +104,14 @@ async function scenario(options: Options = {}) {
       ...settings.integrations,
       github: { ...settings.integrations.github, enabled: true, apiUrl: GITHUB_API, auth: 'token', owners: [], ci: options.ci ?? { watch: true, autoFix: true } },
       linear: { enabled: true, apiUrl: LINEAR_API, teamKeys: [] },
+      notion: { enabled: true, apiUrl: NOTION_API, databaseId: DB_ID },
       typesafe: { ...settings.integrations.typesafe, enabled: true, apiUrl: TYPESAFE_API, model: 'jev-latest' }
     }
   })
   await api.integrations.setSecret('github', GH_TOKEN)
   await api.integrations.setSecret('linear', LINEAR_KEY)
   await api.integrations.setSecret('typesafe', TYPESAFE_KEY)
+  await api.integrations.setSecret('notion', NOTION_TOKEN)
   await api.providers.save({ ...(await api.providers.list()).find((p) => p.id === 'ollama')!, baseUrl: model.url, enabled: true, defaultModel: 'local' })
   await api.settings.set({ defaultProviderId: 'ollama' })
 
@@ -418,6 +423,27 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     expect((await s.api.work.board()).tasks.map((t) => t.taskId).sort()).toEqual(['ENG-1', 'ENG-2', 'OPS-1'])
   })
 
+  it('J. works a Notion task the same way: only pages assigned to me in a ready status, status moved, notes on the page', async () => {
+    const s = await scenario()
+    await s.save({ source: { kind: 'notion', assigneeProperty: 'Owner', assigneeUserId: NOTION_ME, statusProperty: 'Status' } })
+    const mine = s.world.page('aaaabbbbccccddddeeeeffff00001111', 'Add a greeting file')
+    s.world.page('aaaabbbbccccddddeeeeffff00002222', 'Someone else’s', { owner: '99999999999999999999999999999999' })
+    s.world.page('aaaabbbbccccddddeeeeffff00003333', 'Not ready', { status: 'Backlog' })
+    await s.tick()
+    const rows = await s.tasks()
+    expect(rows.map((r) => r.taskId)).toEqual(['NOTION-aaaabbbbccccddddeeeeffff00001111'])
+    expect(mine.status).toBe('In Progress')
+    const row = await s.workThrough('NOTION-aaaabbbbccccddddeeeeffff00001111')
+    expect(row.phase, row.reason).toBe('waiting-checks')
+    expect(mine.status).toBe('In Review')
+    expect(mine.appended.join('\n')).toMatch(/pull request/i)
+    s.world.approve(s.world.pull())
+    await s.tick()
+    await s.tick()
+    expect(merged(s)).toBe(1)
+    expect(mine.status).toBe('Testing')
+  })
+
   it('K. task text never becomes a command or a template', async () => {
     const s = await scenario()
     await s.save()
@@ -466,6 +492,42 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     const row = await s.task('ENG-1')
     expect(row.phase).toBe('blocked')
     expect(row.reason).toMatch(/^Could not start a fix: Automatic fixing is switched off/)
+  })
+
+  it('L. a UI task runs the app on loopback, and its screenshot lands in the pull request description, replaced after a fix', async () => {
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
+    const s = await scenario({ capture: png, model: (p) => (p.includes('Which of these checks') ? PLAN(['ui']) : defaultModel(p)) })
+    const port = 20000 + Math.floor(Math.random() * 20000)
+    await writeFile(join(s.work, 'server.cjs'), `require('http').createServer((q, r) => r.end('ok')).listen(${port}, '127.0.0.1')\n`)
+    git(s.work, 'add', 'server.cjs')
+    git(s.work, 'commit', '-q', '-m', 'server')
+    git(s.work, 'branch', '-f', 'develop', 'main')
+    git(s.work, 'push', '-q', 'origin', 'develop', '--force')
+    const project = (await s.api.projects.list()).find((p) => p.id === s.projectId)!
+    await s.api.projects.save({ ...project, runApp: { web: { command: 'node server.cjs', url: `http://127.0.0.1:${port}/`, readyTimeoutSec: 20 } } } as never)
+    await s.save()
+    s.world.issue('ENG-1', 'Restyle the button')
+    let firstHead: string | undefined
+    s.world.state.checksFor = (sha) => ((firstHead ??= sha) === sha ? [red('test')] : [green('test')])
+    await s.tick()
+    const row = await s.workThrough('ENG-1')
+    expect(row.phase, row.reason).toBe('waiting-checks')
+    const run = await s.api.runs.get(row.runId as string)
+    expect(run?.stepRuns.flatMap((x) => x.screenshots ?? [])).not.toHaveLength(0)
+    await s.until('the screenshot is in the description', async () => s.world.pull().body.includes('### Screenshots'))
+    const pr = s.world.pull()
+    const first = s.world.state.refs.get(SCREENSHOT_BRANCH) as string
+    expect(s.world.state.objects.get(first)?.value.parents).toEqual([])
+    expect(pr.body).toContain(`https://github.com/acme/api/blob/${first}/ENG-1/${row.runId}/`)
+    expect(pr.base).toBe('develop')
+
+    // A fix run that checks the UI again replaces the section with its own pictures.
+    await s.tick()
+    const fixing = await s.task('ENG-1')
+    await s.runFinished(fixing.fixRunId as string)
+    await s.until('the section points at the fix run', async () => s.world.pull().body.includes(`/ENG-1/${fixing.fixRunId}/`))
+    expect(s.world.pull().body.match(/### Screenshots/g)).toHaveLength(1)
+    expect(s.world.pull().body).not.toContain(`/ENG-1/${row.runId}/`)
   })
 
   it('refuses to switch a project on while fixing checks is off', async () => {
