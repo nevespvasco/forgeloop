@@ -1,0 +1,231 @@
+import { blockReason, BLOCKED_WORKTREE_DAYS } from '@autopilot/shared/failure'
+import { decideMerge } from '@autopilot/shared/merge-gate'
+import { recordSpend } from '@autopilot/shared/projection'
+import { expectedBefore, mayMove, stateFor } from '@autopilot/shared/state-map'
+import type { EditionProjectConfig, StateEvent, TaskRow } from '@autopilot/shared/types'
+import type { JudgePort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSourcePort, TaskStorePort, WorktreePort } from './ports'
+
+/**
+ * What happens to a task after its run starts (ADR-0095 to ADR-0097): the pull request, the checks, the fixes, the review gate,
+ * the merge into the integration branch, and what is written back to the source. It ends at the merge: a merged task is never
+ * followed again, and "in production" is the promotion check's business.
+ */
+
+export const AGENT_SIGNATURE = '— written by Forgeloop Autopilot'
+const DAY = 24 * 60 * 60 * 1000
+
+/** Fixes that fail to start in a row before the task is blocked. */
+export const FIX_START_LIMIT = 3
+
+export interface LifecycleDeps {
+  store: TaskStorePort
+  source(projectId: string): TaskSourcePort | undefined
+  pr: PullRequestPort
+  judge: JudgePort
+  quota: QuotaPort
+  runs: RunPort
+  worktrees: WorktreePort
+  /** Follow-ups the run noted, to become tasks in the source. */
+  followUps(runId: string): Promise<{ title: string; detail: string; reason?: string }[]>
+  /** Something ended: look again for what fits now. */
+  afterTerminal?(): void
+  /** A check failed on a task's pull request: something that may repeat across tasks (ADR-0101). Never throws into the lifecycle. */
+  onFailurePattern?(row: TaskRow, config: EditionProjectConfig, pattern: string): Promise<void>
+  now?(): number
+}
+
+export interface Lifecycle {
+  onPullRequestOpened(runId: string, pr: { repo: string; number: number; url: string }): Promise<void>
+  onRunFinished(runId: string, status: 'succeeded' | 'failed' | 'cancelled', error?: string): Promise<void>
+  reconcile(): Promise<void>
+  block(row: TaskRow, reason: string): Promise<void>
+  stop(projectId: string, taskId: string): Promise<void>
+  resume(projectId: string, taskId: string): Promise<void>
+  sweep(): Promise<void>
+}
+
+const ref = (row: TaskRow): Pick<SourceTask, 'id' | 'ref'> | undefined => (row.ref ? { id: row.taskId, ref: row.ref } : undefined)
+
+export function createLifecycle(deps: LifecycleDeps): Lifecycle {
+  const now = deps.now ?? Date.now
+  const save = (row: TaskRow, patch: Partial<TaskRow>): Promise<TaskRow> => deps.store.upsertTask({ ...row, ...patch })
+
+  /** Moves the task in the source for an event, only if a person has not moved it since. Failures never stop the task. */
+  const move = async (row: TaskRow, config: EditionProjectConfig, event: StateEvent): Promise<TaskRow> => {
+    const target = stateFor(event, config.stateMap)
+    const source = deps.source(row.projectId)
+    const task = ref(row)
+    if (!target || !source || !task) return row
+    try {
+      const current = await source.currentState(task)
+      if (!mayMove(current, expectedBefore(event, config.stateMap, config.readyStates))) return row
+      await source.moveTo(task, target)
+      return await save(row, { agentState: target })
+    } catch {
+      /* the tracker is down or the state does not exist: the task carries on, the row keeps its last state */
+      return row
+    }
+  }
+
+  const say = async (row: TaskRow, text: string): Promise<void> => {
+    const source = deps.source(row.projectId)
+    const task = ref(row)
+    if (!source || !task) return
+    await source.comment(task, `${text}\n\n${AGENT_SIGNATURE}`).catch(() => undefined)
+  }
+
+  const byRun = async (runId: string): Promise<TaskRow | undefined> => (await deps.store.tasks()).find((r) => r.runId === runId || r.fixRunId === runId)
+
+  async function block(row: TaskRow, reason: string): Promise<void> {
+    const config = await deps.store.getConfig(row.projectId)
+    for (const id of [row.runId, row.fixRunId]) if (id) await deps.runs.cancel(id).catch(() => undefined)
+    const blocked = await save(row, { phase: 'blocked', reason: reason.slice(0, 500), blockedAt: now() })
+    if (row.pullRequest) await deps.pr.markDraft(row.pullRequest.repo, row.pullRequest.number).catch(() => undefined)
+    const moved = await move(blocked, config, 'blocked')
+    await say(moved, `Blocked: ${reason}${row.pullRequest ? ' The work stays in a draft pull request.' : ''}`)
+    deps.afterTerminal?.()
+  }
+
+  async function merged(row: TaskRow, config: EditionProjectConfig, sha: string | undefined): Promise<void> {
+    const used = await deps.quota.used().catch(() => null)
+    let spent: number | undefined
+    if (used !== null && row.usedAtStart !== undefined && row.size && used >= row.usedAtStart) {
+      spent = Math.min(1, used - row.usedAtStart)
+      await deps.store.setHistory(recordSpend(await deps.store.history(), row.size, spent))
+    }
+    const done = await save(row, { phase: 'merged', mergedAt: now(), ...(sha ? { mergedSha: sha } : {}), ...(spent !== undefined ? { spent } : {}), reason: undefined })
+    const moved = await move(done, config, 'merged-integration')
+    await say(moved, `Merged into \`${config.integrationBranch}\`. It is ready to test there; promoting it further is up to you.`)
+    await deps.worktrees.remove(moved).then(() => save(moved, { worktreeRemoved: true }), () => undefined)
+    deps.afterTerminal?.()
+  }
+
+  async function checkPullRequest(row: TaskRow, config: EditionProjectConfig): Promise<void> {
+    const pr = row.pullRequest
+    if (!pr) return
+    const state = await deps.pr.state(pr.repo, pr.number)
+    if (state.state === 'merged') return merged(row, config, row.mergedSha)
+    if (state.state === 'closed') return block(row, 'The pull request was closed without being merged.')
+
+    if (state.checks === 'pending') return void (row.phase !== 'waiting-checks' && (await save(row, { phase: 'waiting-checks' })))
+    if (state.checks === 'failure') {
+      if (row.fixRunId && (await deps.runs.status(row.fixRunId)) === 'running') return
+      const attempts = row.fixAttempts ?? 0
+      const verdict = blockReason({ fixAttempts: attempts, maxFixAttempts: config.maxFixAttempts, checksFailing: true, budgetExhausted: false, unansweredQuestion: false, missingEnvKeys: [], prodAccessNeeded: [] })
+      if (verdict) return block(row, verdict.text)
+      if (deps.onFailurePattern) for (const name of (state.failing ?? []).slice(0, 5)) await deps.onFailurePattern(row, config, `ci check failed: ${name}`).catch(() => undefined)
+      let runId: string
+      try {
+        runId = (await deps.pr.startFix(row)).runId
+      } catch (error) {
+        // A fix that cannot start is retried on the next look, but not forever: the third failure in a row blocks the task.
+        const errors = (row.fixStartErrors ?? 0) + 1
+        const why = (error instanceof Error ? error.message : 'unknown error').slice(0, 300)
+        if (errors >= FIX_START_LIMIT) return block(row, `Could not start a fix: ${why}`)
+        await save(row, { fixStartErrors: errors, reason: `Could not start a fix (${errors} of ${FIX_START_LIMIT}): ${why}` })
+        return
+      }
+      await save(row, { phase: 'waiting-checks', fixRunId: runId, fixStartErrors: 0, fixAttempts: attempts + 1, reason: `A fix run is working on the failing checks (attempt ${attempts + 1} of ${config.maxFixAttempts}).` })
+      return
+    }
+
+    // Checks are green (or there are none): the pull request now waits for a person.
+    let current = row
+    if (!row.reviewersRequested) {
+      await deps.pr.requestReviewers(pr.repo, pr.number, config.reviewers).catch(() => undefined)
+      current = await save(row, { phase: 'waiting-review', reviewersRequested: true, reason: 'Waiting for a review.' })
+      current = await move(current, config, 'pr-opened')
+    }
+    const review = await deps.pr.reviewState(pr.repo, pr.number)
+    const base = { baseBranch: review.baseBranch, draft: review.draft, checks: state.checks, humanApproved: review.humanApproved, changesRequested: review.changesRequested, mergeable: review.mergeable, threads: review.threads }
+    // The cheap conditions first: the TypeSafe question is only asked once nothing else stands in the way.
+    const cheap = decideMerge({ ...base, comments: review.texts.map((t) => ({ id: t.id, verdict: 'clear' as const })) }, config)
+    if (!cheap.allowed) {
+      await save(current, { phase: 'waiting-review', reason: cheap.reasons.join(' ').slice(0, 500) })
+      return
+    }
+    const verdicts = review.texts.length ? await deps.judge.topics(review.texts).catch(() => ({})) : {}
+    const input = { ...base, comments: review.texts.map((t) => ({ id: t.id, verdict: (verdicts as Record<string, 'clear' | 'pending' | 'unsure'>)[t.id] })) }
+    const decision = decideMerge(input, config)
+    if (!decision.allowed) {
+      await save(current, { phase: 'waiting-review', reason: decision.reasons.join(' ').slice(0, 500) })
+      return
+    }
+    const result = await deps.pr.merge(pr.repo, pr.number, review.headSha, input, config)
+    if (result.merged) await merged(current, config, review.headSha)
+  }
+
+  return {
+    block,
+
+    async onPullRequestOpened(runId, pr) {
+      const row = await byRun(runId)
+      if (!row || row.fixRunId === runId) return
+      const config = await deps.store.getConfig(row.projectId)
+      const next = await save(row, { phase: 'waiting-checks', pullRequest: { repo: pr.repo, number: pr.number }, pullRequestUrl: pr.url, reason: undefined })
+      await say(next, `Opened a pull request: ${pr.url}`)
+      await move(next, config, 'pr-opened')
+    },
+
+    async onRunFinished(runId, status, error) {
+      const row = await byRun(runId)
+      if (!row) return
+      if (row.fixRunId === runId && row.runId !== runId) {
+        if (status !== 'succeeded') await save(row, { reason: `The fix run ${status === 'cancelled' ? 'was cancelled' : 'failed'}.` })
+        return
+      }
+      if (row.phase === 'paused') return
+      if (status === 'cancelled') return void (await save(row, { phase: 'paused', reason: 'The run was cancelled.' }))
+      if (status === 'failed') return block(row, error ?? 'The run failed.')
+      // The work run finished well: follow-ups become tasks, and a missing pull request is a problem.
+      const found = await deps.followUps(runId).catch(() => [])
+      const source = deps.source(row.projectId)
+      const task = ref(row)
+      const links: string[] = []
+      if (source && task) {
+        for (const f of found.slice(0, 5)) {
+          const body = `${f.detail}${f.reason ? `\n\nWhy it is separate: ${f.reason}` : ''}\n\nFound while working on ${row.taskId}. ${AGENT_SIGNATURE}`
+          const link = await source.createFollowUp(task, f.title, body).catch(() => undefined)
+          if (link) links.push(link)
+        }
+      }
+      const current = (await deps.store.tasks(row.projectId)).find((r) => r.taskId === row.taskId) ?? row
+      if (links.length) await save(current, { followUps: links })
+      if (!current.pullRequest) await block(current, 'The run finished without opening a pull request.')
+    },
+
+    async reconcile() {
+      for (const row of await deps.store.tasks()) {
+        if (row.phase !== 'waiting-checks' && row.phase !== 'waiting-review') continue
+        try {
+          await checkPullRequest(row, await deps.store.getConfig(row.projectId))
+        } catch (error) {
+          await save(row, { reason: `Could not check the pull request: ${error instanceof Error ? error.message : 'unknown error'}`.slice(0, 500) })
+        }
+      }
+    },
+
+    async stop(projectId, taskId) {
+      const row = (await deps.store.tasks(projectId)).find((r) => r.taskId === taskId)
+      if (!row) return
+      for (const id of [row.runId, row.fixRunId]) if (id) await deps.runs.cancel(id).catch(() => undefined)
+      await save(row, { phase: 'paused', reason: 'Stopped by you.' })
+    },
+
+    async resume(projectId, taskId) {
+      const row = (await deps.store.tasks(projectId)).find((r) => r.taskId === taskId)
+      if (!row || (row.phase !== 'paused' && row.phase !== 'blocked')) return
+      // A task with a pull request is checked again; one without goes back in the queue for the next evaluation.
+      await save(row, { phase: row.pullRequest ? 'waiting-checks' : 'queued', reason: undefined, blockedAt: undefined, runId: row.pullRequest ? row.runId : undefined, fixRunId: undefined, fixAttempts: 0 })
+      deps.afterTerminal?.()
+    },
+
+    /** Worktrees of blocked tasks are kept for a week so the work can be looked at, then removed. */
+    async sweep() {
+      for (const row of await deps.store.tasks()) {
+        if (row.phase !== 'blocked' || row.worktreeRemoved || !row.blockedAt || now() - row.blockedAt < BLOCKED_WORKTREE_DAYS * DAY) continue
+        await deps.worktrees.remove(row).then(() => save(row, { worktreeRemoved: true }), () => undefined)
+      }
+    }
+  }
+}

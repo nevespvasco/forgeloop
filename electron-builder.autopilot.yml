@@ -1,0 +1,56 @@
+# Forgeloop Autopilot: a second installable app built from the same repository (ADR-0093). It has its own id, name, data folder
+# and update feed, and is released by tags that start with `autopilot-v`.
+appId: dev.forgeloop.autopilot
+productName: Forgeloop Autopilot
+copyright: Copyright © Forgeloop contributors
+directories:
+  output: release-autopilot
+  buildResources: build
+files:
+  - out-autopilot/main/**
+  - out-autopilot/preload/**
+  - out-autopilot/renderer/**
+  - package.json
+extraMetadata:
+  name: forgeloop-autopilot
+  productName: Forgeloop Autopilot
+  desktopName: forgeloop-autopilot.desktop
+  main: out-autopilot/main/index.js
+asar: true
+asarUnpack:
+  - out-autopilot/main/approval-bridge.mjs
+  - out-autopilot/main/forgeloop-mcp.mjs
+electronLanguages:
+  - en-US
+npmRebuild: false
+# The same repository, a separate update feed: a rolling release called `autopilot-latest` holds the newest installers and their
+# `latest-*.yml`, so an install of this app never reads the assisted app's releases, and the other way round. The release
+# workflow for `autopilot-v*` tags refreshes it (ADR-0093).
+publish:
+  provider: generic
+  url: https://github.com/nevespvasco/forgeloop/releases/download/autopilot-latest
+linux:
+  target:
+    - AppImage
+    - deb
+  category: Development
+  executableName: forgeloop-autopilot
+  desktop:
+    entry:
+      StartupWMClass: forgeloop-autopilot
+  maintainer: Forgeloop contributors
+  synopsis: Works your assigned tasks to a merged pull request
+  icon: build/icons
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+  category: public.app-category.developer-tools
+  icon: build/icon.png
+  hardenedRuntime: true
+  gatekeeperAssess: false
+dmg:
+  sign: false
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}

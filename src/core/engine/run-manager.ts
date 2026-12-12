@@ -64,6 +64,7 @@ export interface RunManagerDeps {
    */
   prepareWorkspace?(input: { factory: Factory; runId: string; origin?: WorkOrigin }): Promise<RunWorkspace | undefined>
   remember: EngineHost['remember']
+  applyProposals?: EngineHost['applyProposals']
   maxRunsKept(): Promise<number>
   /** Called for every event after it has been persisted (UI push channel). */
   publish(event: RunEvent): void
@@ -317,6 +318,7 @@ export class RunManager {
       ...(this.deps.forgeloopMcp ? { agentTools: { start: (handler) => startForgeloopMcp(this.deps.forgeloopMcp as McpLauncher, handler) } } : {}),
       ...(this.deps.resolveSkills ? { resolveSkills: (f, names) => (this.deps.resolveSkills as NonNullable<EngineHost['resolveSkills']>)(f, names) } : {}),
       remember: (f, step: StepRun, text) => this.deps.remember(f, step, text),
+      ...(this.deps.applyProposals ? { applyProposals: this.deps.applyProposals } : {}),
       requestApproval: (path, gate, signal) =>
         new Promise<ApprovalDecision>((resolve, reject) => {
           const signals = signal ? [active.controller.signal, signal] : [active.controller.signal]
