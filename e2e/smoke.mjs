@@ -120,6 +120,10 @@ try {
   if (update.mode !== 'unsupported' || update.currentVersion !== info.version || update.state.kind !== 'idle') throw new Error(`unexpected update status: ${JSON.stringify(update)}`)
   if ((await page.evaluate(() => window.factory.updates.check())).state.kind !== 'idle') throw new Error('a disabled updater checked anyway')
   log('updates: switched off for tests, no check made')
+  // The switch to the other app (ADR-0111): on the page, and with no Autopilot installed in the test environment, in its "not installed" state.
+  if ((await page.evaluate(() => window.factory.app.sibling())).name !== 'Forgeloop Autopilot') throw new Error('app.sibling is not on the bridge')
+  await page.getByRole('button', { name: /Forgeloop Autopilot is not installed|Open Forgeloop Autopilot/ }).first().waitFor({ timeout: 10_000 })
+  log('sibling: the switch to the other app is on the page')
   await shot('01-home')
 
   // 2. Configure the local provider through the real API, then use the real UI.
