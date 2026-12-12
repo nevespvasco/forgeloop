@@ -48,3 +48,37 @@ describe('assisted services', () => {
     expect(JSON.parse(await readFile(file, 'utf8')).autopilot).toBeUndefined()
   })
 })
+
+describe('a run in the assisted app (ADR-0109)', () => {
+  it('freezes a clamped policy even when an autonomous one was stored before', async () => {
+    const { createServer } = await import('node:http')
+    const server = createServer((req, res) => {
+      req.on('data', () => undefined)
+      req.on('end', () => {
+        res.writeHead(200)
+        res.end(`data: ${JSON.stringify({ choices: [{ delta: { content: 'ok' } }] })}\n\ndata: [DONE]\n\n`)
+      })
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    try {
+      const { StepSchema } = await import('../src/shared/domain')
+      const h = await harness({ autonomy: 'assisted' })
+      const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`
+      await h.api.providers.save({ ...(await h.api.providers.list()).find((p) => p.id === 'ollama')!, baseUrl: url, enabled: true, defaultModel: 'local' })
+      const projectId = await testProject(h.api)
+      const base = await h.api.factories.createFromTemplate('pr-description', undefined, projectId)
+      const saved = await h.api.factories.save({ ...base, providerId: 'ollama', steps: [StepSchema.parse({ id: 'a', title: 'a', kind: 'custom', prompt: 'a' })] })
+      // An older version stored an autonomous policy on the factory file: write it behind the service's back.
+      const file = join(h.dataDir, 'factories', `${saved.id}.json`)
+      const raw = JSON.parse(await readFile(file, 'utf8'))
+      await writeFile(file, JSON.stringify({ ...raw, autonomy: autonomousPolicy() }))
+      const { runId } = await h.api.runs.start({ factoryId: saved.id, input: 'task' })
+      await h.finished(runId)
+      const run = await h.api.runs.get(runId)
+      expect(run?.autonomy?.gates).toMatchObject({ steps: 'as-configured', pullRequest: 'always', push: 'ask' })
+    } finally {
+      server.closeAllConnections()
+      server.close()
+    }
+  })
+})
