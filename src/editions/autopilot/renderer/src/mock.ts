@@ -16,7 +16,7 @@ export function createMockApi(): AutopilotApi {
   configs.set('p1', { ...defaultProjectConfig(), enabled: true, readyStates: ['Ready'], stateMap: { taken: 'In progress', 'pr-opened': 'In review', 'merged-integration': 'Testing', promoted: 'Done', blocked: 'Blocked' } })
   const branches = ['main', 'develop', 'feature/old']
   let paused = false
-  let settings = { uiScale: 1, integrations: { github: { enabled: true, apiUrl: 'https://api.github.com', auth: 'token', owners: [], ci: { watch: true, autoFix: false } }, notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }, typesafe: { enabled: true, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false }, linear: { enabled: true, apiUrl: 'https://api.linear.app', teamKeys: [] }, slack: { enabled: false } } } as unknown as Settings
+  let settings = { uiScale: 1, integrations: { github: { enabled: true, apiUrl: 'https://api.github.com', auth: 'token', owners: [], ci: { watch: true, autoFix: true } }, notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }, typesafe: { enabled: true, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false }, linear: { enabled: true, apiUrl: 'https://api.linear.app', teamKeys: [] }, slack: { enabled: false } } } as unknown as Settings
   const listeners = new Set<() => void>()
   const changed = (): void => listeners.forEach((l) => l())
 
@@ -126,6 +126,8 @@ export function createMockApi(): AutopilotApi {
       },
       get: async (id) => configs.get(id) ?? defaultProjectConfig(),
       save: async (id, config) => {
+        const ci = (settings.integrations.github as { ci?: { watch?: boolean; autoFix?: boolean } }).ci
+        if (config.enabled && (!ci?.watch || !ci?.autoFix)) throw new Error('Turn on "Follow and fix the checks" in Settings → Integrations → GitHub: without it a failing check is never fixed.')
         if (config.enabled && (config.readyStates.length === 0 || !config.stateMap.taken)) throw new Error('Say which state of your tasks means "ready". Choose the state a task moves to when work starts, so you can see it in your tracker.')
         configs.set(id, config)
         changed()

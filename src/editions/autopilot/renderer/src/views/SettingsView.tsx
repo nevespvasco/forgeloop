@@ -183,8 +183,8 @@ function Integrations() {
               {notes[kind] ? <p className="ap-muted" role="status">{notes[kind]}</p> : null}
               {kind === 'github' ? (
                 <div className="ap-row">
-                  <Switch checked={current.github.ci?.watch ?? false} aria-label="Follow pull request checks" onCheckedChange={(on) => void save({ ...current, github: { ...current.github, ci: { watch: on, autoFix: current.github.ci?.autoFix ?? false } } })} />
-                  <span>Follow the checks of the pull requests it opens (needed to fix them)</span>
+                  <Switch checked={(current.github.ci?.watch ?? false) && (current.github.ci?.autoFix ?? false)} aria-label="Follow and fix pull request checks" onCheckedChange={(on) => void save({ ...current, github: { ...current.github, ci: { ...current.github.ci, watch: on, autoFix: on } } })} />
+                  <span>Follow and fix the checks of the pull requests it opens (needed before a project can be switched on)</span>
                 </div>
               ) : null}
               {kind === 'notion' ? (

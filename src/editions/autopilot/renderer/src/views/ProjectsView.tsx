@@ -200,7 +200,7 @@ function Setup({ project, onSaved, onRemoved }: { project: ProjectCard; onSaved(
 
       <h3>Cost and concurrency</h3>
       <div className="ap-row">
-        <Field label="Tasks at once (empty = no limit)"><input inputMode="numeric" value={config.maxActiveTasks ?? ''} onChange={(e) => patch({ maxActiveTasks: parseLimit(e.target.value, config.maxActiveTasks) })} /></Field>
+        <Field label="Tasks at once in this project (working or waiting for checks; empty = no limit)"><input inputMode="numeric" value={config.maxActiveTasks ?? ''} onChange={(e) => patch({ maxActiveTasks: parseLimit(e.target.value, config.maxActiveTasks) })} /></Field>
         <Field label="Window kept for fixes (%)"><input inputMode="numeric" value={Math.round(config.reserveFraction * 100)} onChange={(e) => patch({ reserveFraction: parsePercent(e.target.value, config.reserveFraction) })} /></Field>
         <Field label="Sub-agents at most"><input type="number" min={0} max={4} value={config.maxSubagents} onChange={(e) => patch({ maxSubagents: Math.min(4, Math.max(0, Number(e.target.value) || 0)) })} /></Field>
       </div>

@@ -3,8 +3,8 @@ import { mkdtemp, mkdir, rm, writeFile, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { baselineCommand, buildTaskFactory } from '@core/editions/autopilot/factory-builder'
-import { gitBranchCreate, gitLocalBranches, gitWorktreeAdd, gitWorktreeRemove } from '@core/git'
+import { baselineCommand, buildFixFactory, buildTaskFactory } from '@core/editions/autopilot/factory-builder'
+import { gitBranchCreate, gitDeleteUnpushedBranch, gitLocalBranches, gitWorktreeAdd, gitWorktreeRemove } from '@core/git'
 import { prepareWorkspace } from '@core/workspace'
 import { defaultProjectConfig } from '@autopilot/shared/types'
 
@@ -141,5 +141,44 @@ describe('sub-agents', () => {
     expect(readers(buildTaskFactory({ ...base, config: cfg(2), size: 'M', budgetAllows: true }))).toHaveLength(0)
     expect(readers(buildTaskFactory({ ...base, config: cfg(0), size: 'XL', budgetAllows: true }))).toHaveLength(0)
     expect(readers(buildTaskFactory({ ...base, config: cfg(4), size: 'XL', budgetAllows: true })).length).toBeLessThanOrEqual(4)
+  })
+})
+
+describe('the fix factory', () => {
+  const base = {
+    projectId: 'p1', worktreeRoot: '/tmp/wt', projectPath: '/tmp/p', config: { ...defaultProjectConfig(), integrationBranch: 'develop' },
+    commands: { test: ['npm', 'test'], source: 'package.json' } as never, task: { id: 'ENG-1', title: 'X' }
+  }
+  it('fixes from the check report and runs the project checks, with no pull request and no git step', () => {
+    const fix = buildFixFactory(base)
+    expect(fix.steps.map((s) => s.kind)).toEqual(['refine', 'command'])
+    expect(fix.steps[0]?.prompt).toContain('{{input}}')
+    expect(fix.steps[1]?.command).toBe('npm test')
+    expect(JSON.stringify(fix.steps)).not.toContain('pull-request')
+  })
+  it('is the factory the task pull request names for its fixes', () => {
+    const task = buildTaskFactory({ ...base, size: 'M', fixFactoryId: 'fac_fix1' })
+    const pr = task.steps.find((s) => s.kind === 'pull-request')
+    expect(pr?.pullRequest?.afterOpen).toMatchObject({ follow: true, autoFix: false, fixFactoryId: 'fac_fix1' })
+  })
+})
+
+describe('cleaning up a start that failed', () => {
+  it('deletes a never-pushed branch, but never the checked-out one or one that was published', async () => {
+    git(dir, 'init', '-q', '-b', 'main')
+    await writeFile(join(dir, 'a.txt'), 'x')
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-q', '-m', 'init')
+    const bare = join(dir, '..', `bare-${Date.now()}`)
+    git(dir, 'init', '-q', '--bare', bare)
+    git(dir, 'remote', 'add', 'origin', bare)
+    git(dir, 'branch', 'autopilot/local-1')
+    git(dir, 'branch', 'autopilot/pushed-1')
+    git(dir, 'push', '-q', 'origin', 'autopilot/pushed-1')
+    expect(await gitDeleteUnpushedBranch(dir, 'autopilot/local-1')).toBe(true)
+    expect(await gitDeleteUnpushedBranch(dir, 'autopilot/pushed-1')).toBe(false)
+    expect(await gitDeleteUnpushedBranch(dir, 'main')).toBe(false)
+    expect(await gitLocalBranches(dir)).toEqual(['autopilot/pushed-1', 'main'])
+    await rm(bare, { recursive: true, force: true })
   })
 })

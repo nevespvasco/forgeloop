@@ -225,6 +225,24 @@ describe('lifecycle', () => {
     expect(h.src.calls.some((c) => c.startsWith('comment A-1: Blocked: Checks were still failing'))).toBe(true)
     expect(h.src.states['A-1']).toBe('Blocked')
   })
+  it('blocks a task whose fix cannot start three times in a row, and a start that works resets the count', async () => {
+    let fail = true
+    const h = lifecycleHarness({ pr: { state: async () => ({ state: 'open', checks: 'failure', failing: ['lint'] }), startFix: async () => { if (fail) throw new Error('Automatic fixing is switched off.'); return { runId: 'fix-9' } } } })
+    await seedWorking({ pullRequest: { repo: 'acme/api', number: 5 }, phase: 'waiting-checks' })
+    await h.lifecycle.reconcile()
+    await h.lifecycle.reconcile()
+    expect(((await store.tasks('p1'))[0] as TaskRow)).toMatchObject({ phase: 'waiting-checks', fixStartErrors: 2 })
+    fail = false
+    await h.lifecycle.reconcile()
+    expect(((await store.tasks('p1'))[0] as TaskRow)).toMatchObject({ fixStartErrors: 0, fixRunId: 'fix-9' })
+    fail = true
+    h.runs.port.status = async () => 'succeeded'
+    for (let n = 0; n < 3; n++) await h.lifecycle.reconcile()
+    const row = (await store.tasks('p1'))[0] as TaskRow
+    expect(row.phase).toBe('blocked')
+    expect(row.reason).toMatch(/^Could not start a fix: Automatic fixing is switched off/)
+    expect(h.log).toContain('draft')
+  })
   it('blocks a run that fails, creates follow-ups for one that succeeds, and blocks one without a pull request', async () => {
     const h = lifecycleHarness()
     await seedWorking()
