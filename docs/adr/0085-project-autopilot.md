@@ -239,5 +239,7 @@ Phases 1 to 5 are built; phase 6 is deliberately left out until autopilot has be
 * Known limit: a fix factory whose pull-request gate is `auto-when-checks-pass` runs its checks before the proposed files
   are applied, so a red check there stops at the gate (it fails safe and shows under *Needs you*). Give the fix factory a
   command step that runs the checks after the edits instead.
+* `gates.push` is chosen in the autonomy editor (*Pushing a fix*). No preset sets it to `auto`, not even *Autonomous*:
+  pushing without a dialog stays a separate, deliberate choice on the fix factory.
 * The Autopilot panel lives on the project's *Workspace* tab. Home lists tasks that stopped (`not-good-enough`, `failed`,
   `gave-up`) under *Needs you*.

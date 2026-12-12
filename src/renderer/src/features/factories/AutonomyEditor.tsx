@@ -160,6 +160,14 @@ export function AutonomyEditor({ value, onChange }: Props) {
             </Select>
           )}
         </Field>
+        <Field label="Pushing a fix" hint="Only an autopilot fix run pushes without asking, and only to the branch of the pull request it fixes. Nothing is force-pushed or merged.">
+          {(id) => (
+            <Select id={id} value={value.gates.push} onChange={(e) => set((d) => (d.gates.push = e.target.value as AutonomyPolicy['gates']['push']))}>
+              <option value="ask">Always ask me</option>
+              <option value="auto">Push without asking</option>
+            </Select>
+          )}
+        </Field>
         <PatternList
           label="Checks (commands that must succeed)"
           patterns={value.gates.checks}

@@ -1,6 +1,7 @@
 import type { AutopilotRecord, AutopilotStatus, NotionBoardInfo, NotionUser } from '@shared/autopilot'
 import { autopilotIssues, fixFactoryIdOf, isActiveAutopilotState } from '@shared/autopilot-helpers'
 import { AutopilotConfigSchema, type Factory, type Project, type WorkItemRef } from '@shared/domain'
+import { resolveFactory } from '@shared/project-helpers'
 import { workItemKey } from '@shared/work'
 import type { FactoryApi } from '@shared/api'
 
@@ -40,11 +41,17 @@ export function createMockAutopilot(deps: MockAutopilotDeps): FactoryApi['autopi
     return found
   }
 
+  /** A factory as it runs: a project's factory takes the project's workspace, as in the core (ADR-0043, ADR-0046). */
+  const effectiveFactory = (id: string): Factory | undefined => {
+    const stored = deps.factories.get(id)
+    return stored?.projectId ? resolveFactory(stored, deps.projects.get(stored.projectId)) : stored
+  }
+
   const issuesFor = (p: Project): string[] => {
     const config = AutopilotConfigSchema.parse(p.autopilot ?? {})
-    const workFactory = config.factoryId ? deps.factories.get(config.factoryId) : undefined
+    const workFactory = config.factoryId ? effectiveFactory(config.factoryId) : undefined
     const fixFactoryId = workFactory ? fixFactoryIdOf(workFactory) : undefined
-    return autopilotIssues({ intake: config.notion, workFactory, fixFactoryId, fixFactory: fixFactoryId ? deps.factories.get(fixFactoryId) : undefined, projectId: p.id })
+    return autopilotIssues({ intake: config.notion, workFactory, fixFactoryId, fixFactory: fixFactoryId ? effectiveFactory(fixFactoryId) : undefined, projectId: p.id })
   }
 
   const statusOf = (p: Project): AutopilotStatus => {
