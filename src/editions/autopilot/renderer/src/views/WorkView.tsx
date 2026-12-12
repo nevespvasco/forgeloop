@@ -1,13 +1,10 @@
 import { useState } from 'react'
-import { Badge, Button, EmptyState } from '@nevespvasco/dark-ui-kit'
+import { AgentInbox, Badge, Button, EmptyState } from '@nevespvasco/dark-ui-kit'
 import type { WorkBoard } from '@autopilot/shared/api'
-import type { TaskRow } from '@autopilot/shared/types'
 import { api } from '../api'
 import { errorText, type Loadable } from '../hooks'
-import { describeEvaluation, PHASE_LABEL, PHASE_TONE, sizeLabel, taskActions, tasksByProject } from '../lib/work'
+import { describeEvaluation, inboxOf, INBOX_COLUMNS, tasksByProject } from '../lib/work'
 import type { OpenTask } from '../App'
-
-const KIT_TONE = { neutral: 'neutral', accent: 'neutral', success: 'success', warning: 'warning', error: 'danger', info: 'info' } as const
 
 /** The tasks of every project; a task opens on its own full page. */
 export function WorkView({ board, onOpen }: { board: Loadable<WorkBoard>; onOpen(task: OpenTask): void }) {
@@ -60,50 +57,51 @@ export function WorkView({ board, onOpen }: { board: Loadable<WorkBoard>; onOpen
       {data.projects.length === 0 ? (
         <EmptyState title="No projects yet" description="Add a project in Projects, set where its tasks come from, and switch it on." />
       ) : (
-        groups.map((group) => (
-          <section key={group.id} className="ap-card" aria-label={group.name}>
-            <h2>{group.name}</h2>
-            {group.tasks.length === 0 ? (
-              <p className="ap-muted">{data.projects.find((p) => p.id === group.id)?.enabled ? 'Nothing taken yet. Ready tasks assigned to you appear here.' : 'Switched off. Turn it on in Projects.'}</p>
-            ) : (
-              <table className="ap-table">
-                <thead>
-                  <tr><th>Task</th><th>State</th><th>Size</th><th>Pull request</th><th>What now</th><th><span className="sr-only">Actions</span></th></tr>
-                </thead>
-                <tbody>
-                  {group.tasks.map((row) => (
-                    <TaskLine key={row.taskId} row={row} busy={busy} onSelect={() => onOpen({ projectId: row.projectId, taskId: row.taskId })} onStop={() => void act(() => api.work.stopTask(row.projectId, row.taskId))} onResume={() => void act(() => api.work.resumeTask(row.projectId, row.taskId))} />
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </section>
-        ))
+        groups.map((group) => {
+          const { items, hidden, queued } = inboxOf(group.tasks)
+          const open = (taskId: string): void => onOpen({ projectId: group.id, taskId })
+          return (
+            <section key={group.id} className="ap-project" aria-label={group.name}>
+              {group.tasks.length === 0 ? (
+                <div className="ap-card">
+                  <h2>{group.name}</h2>
+                  <p className="ap-muted">{data.projects.find((p) => p.id === group.id)?.enabled ? 'Nothing taken yet. Ready tasks assigned to you appear here.' : 'Switched off. Turn it on in Projects.'}</p>
+                </div>
+              ) : (
+                <>
+                  <AgentInbox
+                    className="ap-inbox"
+                    section="Work"
+                    title={group.name}
+                    items={items}
+                    onItemsChange={() => undefined}
+                    columns={INBOX_COLUMNS}
+                    live
+                    disabled={busy}
+                    openLabel="Open task"
+                    onApprove={(item) => void act(() => api.work.resumeTask(group.id, item.id))}
+                    onReject={(item) => open(item.id)}
+                    onOpen={(item) => open(item.id)}
+                  />
+                  {hidden > 0 ? <p className="ap-faint ap-inbox__more">{hidden} older finished {hidden === 1 ? 'task is' : 'tasks are'} not shown. They stay in Usage.</p> : null}
+                  {queued.length > 0 ? (
+                    <ul className="ap-list ap-inbox__queued" aria-label={`${group.name}: queued tasks`}>
+                      {queued.map((row) => (
+                        <li key={row.taskId}>
+                          <Badge variant="neutral">Queued</Badge>
+                          <button type="button" className="ap-need__task" onClick={() => open(row.taskId)} aria-label={`Open ${row.taskId}`}>
+                            <strong>{row.taskId}</strong> <span className="ap-muted">{row.title}{row.reason ? `: ${row.reason}` : ''}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </>
+              )}
+            </section>
+          )
+        })
       )}
     </>
-  )
-}
-
-function TaskLine(props: { row: TaskRow; busy: boolean; onSelect(): void; onStop(): void; onResume(): void }) {
-  const { row } = props
-  const can = taskActions(row)
-  return (
-    <tr className="ap-row-link" onClick={props.onSelect}>
-      <td>
-        <button type="button" className="ap-link" onClick={props.onSelect} aria-label={`Open ${row.taskId}`} style={{ all: 'unset', cursor: 'pointer' }}>
-          <strong>{row.taskId}</strong> <span className="ap-muted">{row.title}</span>
-        </button>
-      </td>
-      <td><Badge variant={KIT_TONE[PHASE_TONE[row.phase]]}>{PHASE_LABEL[row.phase]}</Badge></td>
-      <td>{sizeLabel(row.size)}</td>
-      <td>{row.pullRequestUrl ? <a href={row.pullRequestUrl} target="_blank" rel="noreferrer">#{row.pullRequest?.number ?? 'PR'}</a> : <span className="ap-faint">–</span>}</td>
-      <td className="ap-muted">{row.reason ?? ''}</td>
-      <td onClick={(e) => e.stopPropagation()}>
-        <div className="ap-actions">
-          {can.stop ? <Button size="sm" variant="secondary" disabled={props.busy} onClick={props.onStop}>Stop</Button> : null}
-          {can.resume ? <Button size="sm" variant="primary" disabled={props.busy} onClick={props.onResume}>Resume</Button> : null}
-        </div>
-      </td>
-    </tr>
   )
 }

@@ -85,10 +85,15 @@ try {
   // 7. Settings and Usage render with real data.
   await page.getByRole('button', { name: 'Usage' }).click()
   await page.getByRole('heading', { name: 'Usage' }).waitFor()
+  const history = await page.evaluate(() => window.autopilot.work.usage())
+  if (history.days.length !== 30 || history.all.costUsd.length !== 30) fail(`usage history has the wrong shape: ${JSON.stringify(history).slice(0, 300)}`)
+  // A fresh app has spent nothing: the screen says so instead of drawing empty charts.
+  await page.getByText('Nothing was spent in the last 30 days').waitFor()
+  await page.getByText('Allowance windows').waitFor()
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('tab', { name: 'Integrations' }).click()
   await page.getByText('Tasks assigned to you, and their states.').waitFor()
-  log('Usage and Settings render')
+  log('Usage (history over the bridge, empty state) and Settings render')
 
   // 8. Hardening survived the shell split: nothing can be reached from the page that is not on the table.
   const denied = await page.evaluate(() => window.autopilot.app.__proto__ === undefined || typeof window.autopilot.app.openAnything)
