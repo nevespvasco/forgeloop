@@ -43,7 +43,8 @@ export default defineConfig({
     plugins: [react(), tailwindcss(), relaxDevCsp()],
     // The in-memory mock API is only for `npm run dev:ui`; Electron always has the preload bridge, so the
     // mock (and its top-level await) is dead code and is dropped from this build.
-    define: { __MOCK_API__: 'false' },
+    // Dev only: FORGELOOP_MOCK_API=1 runs the real Electron shell with the in-memory mock API (never set for dist/pack builds).
+    define: { __MOCK_API__: process.env.FORGELOOP_MOCK_API === '1' ? 'true' : 'false' },
     build: {
       outDir: resolve('out/renderer'),
       // electron-vite defaults the renderer to minify:false, which ships a ~1.2 MB unminified entry.
