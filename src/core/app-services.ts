@@ -231,6 +231,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     settings: () => settings.get(),
     secrets,
     getRun: (id) => runs.get(id),
+    projectVaultId: async (run) => (run.factory.projectId ? (await projects.get(run.factory.projectId))?.obsidianVaultId : undefined),
     // Persisted first, then pushed to the UI, like every other run event.
     appendEvent: async (id, event) => publish(await runs.append(id, event)),
     fetch: options.fetch,

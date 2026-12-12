@@ -5,7 +5,8 @@ import { SCHEMA_VERSION, WORKFLOW_FORMAT, isFactoryNameTaken, newId, priceFor, u
 import { toImported } from '@shared/factory-portability'
 import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type Project, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type ModelChoice, type ModelTier, type ProviderTierModels, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin, type WorkSource } from '@shared/domain'
 import { contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
-import { cleanObsidianVaults, obsidianVaultsProblem } from '@shared/obsidian-helpers'
+import { cleanObsidianVaults, normalizeObsidianFolder, obsidianFolderProblem, obsidianVaultsProblem } from '@shared/obsidian-helpers'
+import { buildObsidianNote } from '@shared/obsidian-publish'
 import { workItemKey } from '@shared/work'
 import { buildIssueDraft } from '@shared/follow-up-issue'
 import { followUpBlocker, followUpsOf } from '@shared/follow-ups'
@@ -449,6 +450,30 @@ export function createMockApi(): FactoryApi {
     let title: string | undefined
     let limit = 65_536
     let url: string
+    if (target.kind === 'obsidian-note') {
+      requireIntegration('obsidian')
+      const vaults = settings.integrations.obsidian.vaults
+      const vault = vaults.find((v) => v.id === (target.vaultId ?? (vaults.length === 1 ? vaults[0]?.id : undefined)))
+      if (!vault) throw new Error(target.vaultId ? 'That Obsidian vault is not in Settings → Integrations.' : 'Choose an Obsidian vault: this project has none, and Settings has several.')
+      const folder = normalizeObsidianFolder(target.folder ?? vault.publishFolder ?? '')
+      const problem = obsidianFolderProblem(folder)
+      if (problem) throw new Error(problem)
+      const draft = buildObsidianNote({
+        factoryName: run.factoryName,
+        subject: run.origin?.title ?? run.input,
+        runId: run.id,
+        output: step.output,
+        startedAt: run.startedAt,
+        ...(run.origin?.url ? { sourceUrl: run.origin.url } : {})
+      })
+      const resolved = { kind: 'obsidian-note' as const, vaultId: vault.id, folder }
+      const destination = `Obsidian · ${vault.name} / ${folder === '' ? '' : `${folder}/`}${draft.fileName}.md`
+      return {
+        preview: { target: resolved, destination, title: draft.fileName, body: draft.text, bytes: new TextEncoder().encode(draft.text).length, truncated: draft.truncated, digest: digestOf(`${JSON.stringify(resolved)}\n${draft.fileName}\n${draft.text}`) },
+        path: step.path,
+        url: ''
+      }
+    }
     if (target.kind === 'github-pr-description') {
       requireIntegration('github')
       const current = `Adds a rate limiter to the public API.\n\nCloses #31.`

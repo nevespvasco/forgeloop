@@ -23,7 +23,8 @@ import {
 import type { FactoryApi } from '@shared/api'
 import type { NotionBoardInfo, NotionUser } from '@shared/autopilot'
 import type { NotionIntakeFilter } from '@shared/autopilot-helpers'
-import { cleanObsidianVaults, obsidianVaultsProblem } from '@shared/obsidian-helpers'
+import { cleanObsidianVaults, normalizeObsidianFolder, obsidianFolderProblem, obsidianVaultsProblem } from '@shared/obsidian-helpers'
+import { buildObsidianNote } from '@shared/obsidian-publish'
 import { extractNotionId, workItemKey } from '@shared/work'
 import { buildIssueDraft } from '@shared/follow-up-issue'
 import { AppError, errorMessage } from '../errors'
@@ -64,6 +65,8 @@ export interface IntegrationDeps {
   settings(): Promise<Settings>
   secrets: SecretStore
   getRun(runId: string): Promise<Run | null>
+  /** The Obsidian vault of the project a run belongs to, if any: where an Obsidian note goes by default (ADR-0102). */
+  projectVaultId?(run: Run): Promise<string | undefined>
   appendEvent(runId: string, event: DistributiveOmit<RunEvent, 'seq' | 'ts' | 'runId'>): Promise<unknown>
   /** Tests inject a fake HTTP layer and a fake `gh`. */
   fetch?: typeof fetch
@@ -330,6 +333,28 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
         body = `${chosen.output.trim().slice(0, LINEAR_COMMENT_LIMIT - 200)}\n\n… (cut to fit a Linear comment)${FOOTER(run.id)}`
         truncated = true
       }
+    } else if (t.kind === 'obsidian-note') {
+      await requireEnabled('obsidian')
+      const settings = (await integrations()).obsidian
+      const vaultId = t.vaultId ?? (await deps.projectVaultId?.(run)) ?? (settings.vaults.length === 1 ? settings.vaults[0]?.id : undefined)
+      const vault = settings.vaults.find((v) => v.id === vaultId)
+      if (!vault) throw new AppError(vaultId ? 'That Obsidian vault is not in Settings → Integrations.' : 'Choose an Obsidian vault: this project has none, and Settings has several.', vaultId ? 'invalid' : 'config')
+      const folder = normalizeObsidianFolder(t.folder ?? vault.publishFolder ?? '')
+      const problem = obsidianFolderProblem(folder)
+      if (problem) throw new AppError(problem, 'invalid')
+      const draft = buildObsidianNote({
+        factoryName: run.factoryName,
+        subject: run.origin?.title ?? run.input,
+        runId: run.id,
+        output: chosen.output,
+        startedAt: run.startedAt,
+        ...(run.origin?.url ? { sourceUrl: run.origin.url } : {})
+      })
+      target = { kind: 'obsidian-note', vaultId: vault.id, folder }
+      title = draft.fileName
+      body = draft.text
+      truncated = draft.truncated
+      destination = `Obsidian · ${vault.name} / ${folder === '' ? '' : `${folder}/`}${draft.fileName}.md`
     } else if (t.kind === 'slack-message') {
       await requireEnabled('slack')
       target = { kind: 'slack-message' }
@@ -442,6 +467,7 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
       inFlight.add(lock)
       try {
         const t = preview.target
+        let destination = preview.destination
         let url: string | undefined
         if (t.kind === 'github-comment') url = await github.postComment(t.repo, t.number, preview.body)
         else if (t.kind === 'github-pr-description') {
@@ -451,10 +477,16 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
         else if (t.kind === 'github-issue') url = await github.createIssue(t.repo, { title: preview.title ?? '', body: preview.body })
         else if (t.kind === 'linear-comment') url = await linear.postComment(t.issue, preview.body)
         else if (t.kind === 'slack-message') await slack.post(preview.body)
+        else if (t.kind === 'obsidian-note') {
+          const vault = (await integrations()).obsidian.vaults.find((v) => v.id === t.vaultId)
+          if (!vault) throw new AppError('That Obsidian vault is not in Settings → Integrations.', 'invalid')
+          const written = await (await ObsidianVault.open(vault)).createNote(t.folder ?? '', preview.title ?? 'Forgeloop', preview.body)
+          destination = `Obsidian · ${vault.name} / ${written.path}`
+        }
         else if (t.kind === 'notion-page') url = await notion.createPage(t.parentPageId as string, preview.title ?? 'Forgeloop', preview.body)
         else url = await notion.appendToPage(t.pageId, preview.body)
-        await deps.appendEvent(request.runId, { type: 'integration.published', destination: preview.destination, ...(url ? { url } : {}), bytes: preview.bytes, path })
-        return { destination: preview.destination, bytes: preview.bytes, ...(url ? { url } : {}) } satisfies PublishResult
+        await deps.appendEvent(request.runId, { type: 'integration.published', destination, ...(url ? { url } : {}), bytes: preview.bytes, path })
+        return { destination, bytes: preview.bytes, ...(url ? { url } : {}) } satisfies PublishResult
       } finally {
         inFlight.delete(lock)
       }

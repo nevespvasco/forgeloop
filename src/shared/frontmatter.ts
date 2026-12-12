@@ -58,6 +58,16 @@ function hasUnsafeChar(value: string): boolean {
   return false
 }
 
+/** Any text as a value `formatScalar` accepts: unsafe characters become spaces, runs of white space one space, capped. */
+export function cleanFrontmatterValue(text: string, max = FRONTMATTER_MAX_VALUE): string {
+  let out = ''
+  for (const ch of text) {
+    const code = ch.codePointAt(0) as number
+    out += UNSAFE_RANGES.some(([low, high]) => code >= low && code <= high) ? ' ' : ch
+  }
+  return [...out.replace(/\s+/g, ' ').trim()].slice(0, max).join('').trim()
+}
+
 interface Line {
   start: number
   end: number

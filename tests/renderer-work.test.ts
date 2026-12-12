@@ -204,22 +204,42 @@ describe('publish choices', () => {
 
   it('offers an append for Notion origins and a new page everywhere', () => {
     const choices = publishChoices(notion, settings({ notion: true, slack: true, parent: 'p'.repeat(32) }))
-    expect(choices.map((c) => c.id)).toEqual(['notion-append', 'notion-page', 'slack-message'])
-    expect(choices.every((c) => c.disabledReason === undefined)).toBe(true)
+    expect(choices.map((c) => c.id)).toEqual(['notion-append', 'notion-page', 'slack-message', 'obsidian-note'])
+    expect(choices.filter((c) => c.id !== 'obsidian-note').every((c) => c.disabledReason === undefined)).toBe(true)
+    expect(choices.at(-1)?.disabledReason).toMatch(/Obsidian/)
     const noParent = publishChoices(undefined, settings({ notion: true }))
-    expect(noParent.map((c) => c.id)).toEqual(['notion-page', 'slack-message'])
+    expect(noParent.map((c) => c.id)).toEqual(['notion-page', 'slack-message', 'obsidian-note'])
     expect(noParent[0]?.disabledReason).toMatch(/parent page/)
   })
 
   it('offers a Linear comment on a Linear origin and Slack for any run, each disabled until its switch is on', () => {
     const linear: WorkOrigin = { ref: { source: 'linear', id: 'ENG-12' }, title: 't', url: 'https://linear.app/a/issue/ENG-12' }
     const off = publishChoices(linear, settings({}))
-    expect(off.map((c) => c.id)).toEqual(['linear-comment', 'notion-page', 'slack-message'])
+    expect(off.map((c) => c.id)).toEqual(['linear-comment', 'notion-page', 'slack-message', 'obsidian-note'])
     expect(off[0]).toMatchObject({ label: 'Comment on ENG-12', target: { kind: 'linear-comment', issue: 'ENG-12' } })
     expect(off[0]?.disabledReason).toMatch(/Linear/)
     expect(off[2]?.disabledReason).toMatch(/Slack/)
     const on = publishChoices(linear, settings({ linear: true, slack: true }))
     expect([on[0], on[2]].every((c) => c?.disabledReason === undefined)).toBe(true)
+  })
+})
+
+describe('publish choices for Obsidian', () => {
+  const withVaults = (vaults: Array<{ id: string; name: string }>, enabled = true) =>
+    IntegrationsSettingsSchema.parse({ obsidian: { enabled, vaults: vaults.map((v) => ({ ...v, path: `/v/${v.id}` })) } })
+
+  it('offers one note per vault, named by the vault when there are several', () => {
+    expect(publishChoices(undefined, withVaults([{ id: 'a', name: 'Alpha' }])).filter((c) => c.target.kind === 'obsidian-note')).toMatchObject([
+      { label: 'Save as a new Obsidian note', target: { kind: 'obsidian-note', vaultId: 'a' } }
+    ])
+    const two = publishChoices(undefined, withVaults([{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }])).filter((c) => c.target.kind === 'obsidian-note')
+    expect(two.map((c) => c.label)).toEqual(['Save as a new note in Alpha', 'Save as a new note in Beta'])
+    expect(two.every((c) => c.disabledReason === undefined)).toBe(true)
+  })
+
+  it('shows one greyed-out entry, saying what to do, until Obsidian is on and has a vault', () => {
+    expect(publishChoices(undefined, withVaults([], false)).at(-1)?.disabledReason).toMatch(/Turn on Obsidian/)
+    expect(publishChoices(undefined, withVaults([], true)).at(-1)?.disabledReason).toMatch(/Add a vault/)
   })
 })
 

@@ -1573,6 +1573,11 @@ export type PublishTarget =
   | { kind: 'slack-message' }
   /** A new GitHub issue for one follow-up of a run (ADR-0084). Title and body are re-derived from the stored run. */
   | { kind: 'github-issue'; repo: string; followUpId: string }
+  /**
+   * A new note in an Obsidian vault (ADR-0102). `vaultId` defaults to the run's project vault, `folder` to the vault's folder for new
+   * notes. Both are checked in core; the note's name and text come from the stored run, never from here. Never replaces a note.
+   */
+  | { kind: 'obsidian-note'; vaultId?: string; folder?: string }
 
 export interface PublishRequest {
   runId: string
