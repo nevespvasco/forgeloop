@@ -139,11 +139,11 @@ export class MockRuns {
         const limit = fails ? Math.floor(text.length * 0.4) : text.length
         for (let i = 0; i < limit; ) {
           if (req.signal?.aborted) return
-          const size = self.fast ? limit : 6 + Math.floor(Math.random() * 18)
+          const size = self.fast ? limit : 6 + ((i * 7) % 18)
           const chunk = text.slice(i, Math.min(limit, i + size))
           i += chunk.length
           yield { type: 'text', text: chunk }
-          if (!self.fast) await sleep(22 + Math.random() * 30, req.signal)
+          if (!self.fast) await sleep(22 + ((i * 11) % 30), req.signal)
         }
         if (fails) {
           self.failed.add(topicInput)
@@ -265,7 +265,7 @@ export class MockRuns {
           if (!this.fast) await sleep(600, signal)
           const number = 100 + (run.id.length * 7 + plan.head.length * 13) % 800
           const url = `https://github.com/${plan.repo}/pull/${number}`
-          const sha = Math.random().toString(16).slice(2, 9).padEnd(7, '0')
+          const sha = run.id.replace(/\W/g, '').slice(-7).padEnd(7, '0')
           const after = step?.pullRequest?.afterOpen
           const followed = after?.follow ? await d.followChecks({ repo: plan.repo, number }, after.autoFix === true, after.fixFactoryId?.trim() || run.factoryId).catch(() => undefined) : undefined
           return {
