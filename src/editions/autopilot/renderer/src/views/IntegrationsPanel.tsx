@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import { AppDirectory, Button, Dialog, DialogContent, IntegrationSettings, SecretField, Switch, type AppCategory, type AppEntry, type IntegrationField } from '@nevespvasco/dark-ui-kit'
-import { Check, GitPullRequest, KeyRound, LayoutGrid, ListChecks, NotebookText, PlugZap, ShieldCheck } from 'lucide-react'
+import { AppDirectory, Button, Callout, Dialog, DialogContent, IntegrationSettings, SecretField, SegmentedControl, Switch, type AppCategory, type AppEntry, type IntegrationField } from '@nevespvasco/dark-ui-kit'
+import { Check, ExternalLink, GitPullRequest, KeyRound, LayoutGrid, ListChecks, NotebookText, PlugZap, ShieldCheck, Terminal } from 'lucide-react'
 import type { IntegrationKind, IntegrationsSettings, IntegrationStatus } from '@shared/domain'
 import { api } from '../api'
 import { errorText, useLoad } from '../hooks'
@@ -19,6 +19,13 @@ const ENTRIES: Entry[] = [
   { kind: 'notion', label: 'Notion', by: 'Task source', category: 'tasks', why: 'Tasks assigned to you on one board.', icon: <NotebookText /> },
   { kind: 'typesafe', label: 'TypeSafe', by: 'Sizing and review', category: 'judgement', why: 'Sizes tasks and reads review comments. Without it every task counts as large.', icon: <ShieldCheck /> }
 ]
+type GithubAuth = IntegrationsSettings['github']['auth']
+
+/** GitHub's "new fine-grained token" page with the name and what Autopilot needs filled in (it opens, checks, reads logs and merges). */
+const GITHUB_TOKEN_URL = `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams({
+  name: 'Forgeloop Autopilot', description: 'Forgeloop Autopilot: pull requests, checks and the merge',
+  pull_requests: 'write', contents: 'write', issues: 'write', checks: 'read', actions: 'read'
+}).toString()}`
 const CATEGORIES: { id: string; label: string; icon: ReactNode }[] = [
   { id: 'all', label: 'All', icon: <LayoutGrid /> },
   { id: 'code', label: 'Code host', icon: <GitPullRequest /> },
@@ -78,7 +85,7 @@ export function IntegrationsPanel() {
       />
       <Dialog open={!!entry} onOpenChange={(o) => { if (!o) setOpen(undefined) }}>
         {entry ? (
-          <DialogContent title="Integration settings" description={`Switch ${entry.label} on or off, and give it what it needs.`} size="lg">
+          <DialogContent title={`Set up ${entry.label}`} description="Choose how Autopilot signs in, then press Test connection. Nothing is sent until the integration is switched on." size="lg">
             <Setup entry={entry} current={current} status={status.data?.find((x) => x.kind === entry.kind)} save={save} guard={guard} />
           </DialogContent>
         ) : null}
@@ -87,7 +94,7 @@ export function IntegrationsPanel() {
   )
 }
 
-/** The kit's settings card for one integration, with its key, a connection test and what only that integration needs. */
+/** The kit's settings card for one integration, with how it signs in, a connection test and what only that integration needs. */
 function Setup({ entry, current, status, save, guard }: {
   entry: Entry
   current: IntegrationsSettings
@@ -97,32 +104,44 @@ function Setup({ entry, current, status, save, guard }: {
 }) {
   const { kind, label, why, icon } = entry
   const [secret, setSecret] = useState('')
-  const [note, setNote] = useState<string | undefined>()
+  const [result, setResult] = useState<{ ok: boolean; message: string; warnings: string[] } | undefined>()
   const savedBoardId = current.notion.databaseId ?? ''
   const [boardId, setBoardId] = useState(savedBoardId)
+  const usesCli = kind === 'github' && current.github.auth === 'gh'
+  const showKey = !usesCli
 
-  const fields: IntegrationField[] = [
-    { id: 'test', kind: 'action', label: 'Connection', text: 'Test connection', hint: note ?? status?.detail ?? '', icon: <PlugZap /> },
-    ...(kind === 'notion'
-      ? ([
-          { id: 'database', kind: 'text', label: 'Board database id', placeholder: 'The id of the database that holds your tasks', hint: 'Only tasks assigned to you on this board are picked up.' },
-          ...(boardId.trim() !== savedBoardId ? [{ id: 'save-database', kind: 'action', label: 'Board', text: 'Save the board id', icon: <Check /> } as IntegrationField] : [])
-        ] as IntegrationField[])
-      : []),
-    ...(status?.hasSecret ? ([{ id: 'forget', kind: 'action', label: 'Key', text: 'Forget the key', hint: 'Removes it from this machine’s secret store.', icon: <KeyRound /> }] as IntegrationField[]) : [])
-  ]
+  // The kit card keeps only what is part of the integration itself (Notion's board); signing in and the test follow below it, in the order you do them.
+  const fields: IntegrationField[] = kind === 'notion'
+    ? ([
+        { id: 'database', kind: 'text', label: 'Board database id', placeholder: 'The id of the database that holds your tasks', hint: 'Only tasks assigned to you on this board are picked up.' },
+        ...(boardId.trim() !== savedBoardId ? [{ id: 'save-database', kind: 'action', label: 'Board', text: 'Save the board id', icon: <Check /> } as IntegrationField] : [])
+      ] as IntegrationField[])
+    : []
+  const saveKey = (): void => void guard(async () => { await api.integrations.setSecret(kind, secret); setSecret(''); setResult(undefined) })
+  const forgetKey = (): void => void guard(async () => { await api.integrations.clearSecret(kind); setResult(undefined) })
+  const runTest = async (): Promise<void> => {
+    try {
+      const r = await api.integrations.test(kind)
+      setResult({ ok: r.configured, message: r.account ? `Connected as ${r.account}.` : r.detail, warnings: r.warnings })
+    } catch (error) {
+      setResult({ ok: false, message: errorText(error), warnings: [] })
+    }
+  }
   const onAction = (id: string): void => {
-    if (id === 'test') void guard(async () => { const r = await api.integrations.test(kind); setNote(r.account ? `Connected as ${r.account}.` : r.detail) })
-    if (id === 'forget') void guard(() => api.integrations.clearSecret(kind))
     if (id === 'save-database') void save({ ...current, notion: { ...current.notion, databaseId: boardId.trim() || undefined } })
   }
+  const chooseAuth = (auth: GithubAuth): void => {
+    setResult(undefined)
+    void save({ ...current, github: { ...current.github, auth } })
+  }
+  const badge = !status ? undefined : !status.enabled ? 'OFF' : status.configured ? 'ON' : usesCli ? 'NO LOGIN' : 'NO KEY'
 
   return (
     <div className="ap-integration" aria-label={`Set up ${label}`}>
       <IntegrationSettings
         icon={icon}
         name={label}
-        badge={status ? (status.enabled ? (status.configured ? 'ON' : 'NO KEY') : 'OFF') : undefined}
+        badge={badge}
         description={<span title={why}>{why}</span>}
         enabled={current[kind].enabled}
         onEnabledChange={(on) => void save({ ...current, [kind]: { ...current[kind], enabled: on } })}
@@ -130,21 +149,68 @@ function Setup({ entry, current, status, save, guard }: {
         {...(kind === 'notion' ? { values: { database: boardId }, onFieldChange: (_id: string, value: string) => setBoardId(value) } : {})}
         onAction={onAction}
       />
-      <div className="ap-integration__key">
-        <label htmlFor={`secret-${kind}`}>{kind === 'github' ? 'Token' : 'API key'}</label>
-        <div className="ap-row">
-          <SecretField
-            id={`secret-${kind}`} mono autoComplete="off" wrapperClassName="ap-integration__input"
-            placeholder={status?.hasSecret ? 'Saved. Type a new one to replace it' : ''}
-            value={secret} onChange={(e) => setSecret(e.target.value)}
+      {kind === 'github' ? (
+        <div className="ap-integration__block">
+          <span className="ap-integration__label" id="github-auth-label">Sign in with</span>
+          <SegmentedControl
+            variant="track"
+            aria-label="How Autopilot signs in to GitHub"
+            value={current.github.auth}
+            onValueChange={(v) => chooseAuth(v as GithubAuth)}
+            options={[
+              { value: 'token', label: 'A token', icon: <KeyRound size={14} /> },
+              { value: 'gh', label: 'GitHub CLI login', icon: <Terminal size={14} /> }
+            ]}
           />
-          <Button size="sm" disabled={!secret} onClick={() => void guard(async () => { await api.integrations.setSecret(kind, secret); setSecret('') })}>Save</Button>
+          {usesCli ? (
+            <Callout tone="info" icon={<Terminal size={16} />} title="Uses the login you already did with gh">
+              Autopilot asks the <code>gh</code> command for its token each time, so nothing is stored here. If the login expires, run <code>gh auth login</code> again.
+              That login can reach every repository you can; a token limited to chosen repositories is safer.
+            </Callout>
+          ) : null}
+        </div>
+      ) : null}
+      {showKey ? (
+        <div className="ap-integration__key">
+          <label htmlFor={`secret-${kind}`}>{kind === 'github' ? 'Token' : 'API key'}</label>
+          <div className="ap-row">
+            <SecretField
+              id={`secret-${kind}`} mono autoComplete="off" wrapperClassName="ap-integration__input"
+              placeholder={status?.hasSecret ? 'Saved. Type a new one to replace it' : kind === 'github' ? 'github_pat_…' : ''}
+              value={secret} onChange={(e) => setSecret(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && secret) saveKey() }}
+            />
+            <Button size="sm" disabled={!secret} onClick={saveKey}>Save</Button>
+            {status?.hasSecret ? <Button size="sm" variant="ghost" onClick={forgetKey} title="Removes it from this machine’s secret store.">Forget</Button> : null}
+          </div>
+          {kind === 'github' ? (
+            <p className="ap-integration__help">
+              No token yet?{' '}
+              <a href={GITHUB_TOKEN_URL} target="_blank" rel="noreferrer noopener">Create one on GitHub <ExternalLink size={12} aria-hidden="true" /></a>
+              . Limit it to your repositories; it needs Pull requests, Contents and Issues (write), and Checks and Actions (read).
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      <div className="ap-integration__block">
+        <div className="ap-row">
+          <Button size="sm" variant="secondary" onClick={() => void runTest()}><PlugZap size={14} aria-hidden="true" /> Test connection</Button>
+          {!result ? <span className="ap-integration__help">{status?.detail}</span> : null}
         </div>
       </div>
+      {result ? (
+        <div className="ap-integration__block" role="status">
+          <Callout tone={result.ok ? 'success' : 'danger'}>{result.message}</Callout>
+          {result.warnings.map((w) => <Callout key={w} tone="warning">{w}</Callout>)}
+        </div>
+      ) : null}
       {kind === 'github' ? (
-        <div className="ap-row">
-          <Switch checked={(current.github.ci?.watch ?? false) && (current.github.ci?.autoFix ?? false)} aria-label="Follow and fix pull request checks" onCheckedChange={(on) => void save({ ...current, github: { ...current.github, ci: { ...current.github.ci, watch: on, autoFix: on } } })} />
-          <span>Follow and fix the checks of the pull requests it opens (needed before a project can be switched on)</span>
+        <div className="ap-integration__option">
+          <Switch id="github-ci" checked={(current.github.ci?.watch ?? false) && (current.github.ci?.autoFix ?? false)} aria-labelledby="github-ci-label" onCheckedChange={(on) => void save({ ...current, github: { ...current.github, ci: { ...current.github.ci, watch: on, autoFix: on } } })} />
+          <div>
+            <span id="github-ci-label" className="ap-integration__label">Follow and fix failing checks</span>
+            <p className="ap-integration__help">Watches the pull requests Autopilot opens and fixes their failing checks. Required before a project can be switched on.</p>
+          </div>
         </div>
       ) : null}
     </div>
