@@ -194,3 +194,11 @@ describe('cleaning up a start that failed', () => {
     await rm(bare, { recursive: true, force: true })
   })
 })
+
+describe('what the model reads of the project', () => {
+  it('starts with the instruction files and adds decision records when the task is about architecture, a contract or data', async () => {
+    const { contextInclude } = await import('../src/core/editions/autopilot/factory-builder')
+    expect(contextInclude('Fix a typo in the footer')).toEqual(['AGENTS.md', 'CLAUDE.md', 'CONTEXT.md', 'src'])
+    expect(contextInclude('Add a database migration for the users table')).toContain('docs/adr')
+  })
+})

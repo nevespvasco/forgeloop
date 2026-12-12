@@ -124,7 +124,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     }
     const handled = review ? [...(row.handledReviews ?? []), review.id].slice(-MAX_HANDLED_REVIEWS) : row.handledReviews
     await save(row, {
-      phase: 'waiting-checks', fixRunId: runId, fixKind: kind, fixStartErrors: 0, fixAttempts: attempts + 1, fixHeadSha: headSha,
+      phase: 'waiting-checks', fixRunId: runId, fixKind: kind, fixCounts: { checks: 0, review: 0, merge: 0, ...row.fixCounts, [kind]: (row.fixCounts?.[kind] ?? 0) + 1 }, fixStartErrors: 0, fixAttempts: attempts + 1, fixHeadSha: headSha,
       ...(handled ? { handledReviews: handled } : {}),
       fixReview: review ? { id: review.id, comments: review.comments, ...(review.replyTo ? { replyTo: review.replyTo } : {}) } : undefined,
       reason: kind === 'merge' ? `Checking the change again after merging ${config.integrationBranch} into it (attempt ${attempts + 1} of ${config.maxFixAttempts}).` : review ? `A fix run is working on a review (attempt ${attempts + 1} of ${config.maxFixAttempts}).` : `A fix run is working on the failing checks (attempt ${attempts + 1} of ${config.maxFixAttempts}).`

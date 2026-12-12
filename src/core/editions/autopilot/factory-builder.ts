@@ -7,8 +7,22 @@ import type { EditionProjectConfig, TaskSize } from '@autopilot/shared/types'
 import { TEMPLATES } from '../../templates'
 import { ENGINEER } from '../../prompts'
 import { FILE_PROPOSAL_RULE } from '@shared/artifacts'
-import type { RunVerification } from '@shared/verification'
+import { classifyByRules, type RunVerification } from '@shared/verification'
 import { verifyCommands, type ProjectCommands } from './commands'
+
+/** The project's own instructions come first, so a size cap cuts source files and not them (ADR-0108). */
+const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md', 'CONTEXT.md']
+const DECISION_THEMES = new Set(['architecture', 'api', 'data'])
+
+/**
+ * What the model reads of the project: the instruction files, the decision records when the task is about architecture, a public
+ * contract or stored data (from the task's words, the same rules that choose the checks), then the source. A path that does not exist is skipped.
+ */
+export function contextInclude(taskText: string, categories: readonly string[] = []): string[] {
+  const themed = new Set([...categories, ...classifyByRules(taskText).map((h) => h.category)])
+  const decisions = [...themed].some((c) => DECISION_THEMES.has(c))
+  return [...INSTRUCTION_FILES, ...(decisions ? ['docs/adr'] : []), 'src']
+}
 
 /**
  * The factory one task runs (ADR-0094, ADR-0098): the shipped `autopilot` spine (choose checks, implement, verify until every
@@ -179,7 +193,7 @@ export function buildFixFactory(input: Omit<BuildInput, 'size' | 'budgetAllows' 
     templateId: 'autopilot',
     ...(input.providerId ? { providerId: input.providerId } : {}),
     modelStrategy: 'by-kind',
-    context: { include: ['src'], exclude: [], maxBytes: 60_000, includeTree: true, projectPath: input.projectPath },
+    context: { include: contextInclude(input.task.title), exclude: [], maxBytes: 60_000, includeTree: true, projectPath: input.projectPath },
     inputHint: '',
     steps,
     trustCommands: true,
@@ -233,7 +247,7 @@ export function buildTaskFactory(input: BuildInput): Factory {
     templateId: 'autopilot',
     ...(input.providerId ? { providerId: input.providerId } : {}),
     modelStrategy: 'by-kind',
-    context: { include: ['src'], exclude: [], maxBytes: 60_000, includeTree: true, projectPath: input.projectPath },
+    context: { include: contextInclude(input.task.title), exclude: [], maxBytes: 60_000, includeTree: true, projectPath: input.projectPath },
     inputHint: '',
     steps: spine,
     budget: undefined,

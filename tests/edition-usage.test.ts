@@ -101,3 +101,16 @@ describe('the usage screen', () => {
     expect(changeOf(1, 0)).toBeUndefined()
   })
 })
+
+describe('the loop metrics', () => {
+  it('count merged tasks, those that needed no fix, blocked ones and the fix runs by kind', async () => {
+    const { loopMetrics } = await import('../src/editions/autopilot/shared/usage')
+    const m = loopMetrics([
+      { phase: 'merged', fixAttempts: 0 },
+      { phase: 'merged', fixAttempts: 2, fixCounts: { checks: 1, review: 1, merge: 0 } },
+      { phase: 'blocked', fixAttempts: 5, fixCounts: { checks: 4, review: 0, merge: 1 } },
+      { phase: 'waiting-review' }
+    ])
+    expect(m).toEqual({ tasks: 4, merged: 2, blocked: 1, firstPass: 1, fixRuns: { checks: 5, review: 1, merge: 1 }, highRisk: 0 })
+  })
+})
