@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { describeEvaluation, formatDuration, MAX_HELPERS, ORCH_CARD, ORCH_WIDTH, orchestrationOf, sortTasks, taskActions, tasksByProject, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
-import type { StepRun } from '@shared/domain'
+import { criticalPathOf, describeEvaluation, DONE_SHOWN, formatDuration, inboxOf, lanesOf, MAX_HELPERS, neighbourTask, ORCH_CARD, ORCH_WIDTH, orchestrationOf, sortTasks, switcherGroups, taskActions, tasksByProject, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
+import type { Run, StepRun } from '@shared/domain'
 import type { TaskRow } from '@autopilot/shared/types'
 
 const row = (taskId: string, phase: TaskRow['phase'], updatedAt = 1): TaskRow => ({ projectId: 'p1', taskId, title: taskId, phase, updatedAt })
@@ -24,6 +24,16 @@ describe('work view logic', () => {
       tasks: [row('x', 'working'), { ...row('y', 'queued'), projectId: 'p2' }]
     })
     expect(groups.map((g) => [g.name, g.tasks.map((t) => t.taskId)])).toEqual([['B', ['y']], ['A', ['x']]])
+  })
+  it('lists only the open task\'s project in the switcher, grouped by phase in the Work order, and steps round it', () => {
+    const tasks = [row('a', 'merged'), row('b', 'working', 5), row('c', 'blocked'), row('d', 'working', 9), { ...row('z', 'working'), projectId: 'p2' }]
+    expect(switcherGroups(tasks, 'p1').map((g) => [g.label, g.tasks.map((t) => t.taskId)])).toEqual([['Blocked', ['c']], ['Working', ['d', 'b']], ['Merged', ['a']]])
+    expect(neighbourTask(tasks, { projectId: 'p1', taskId: 'c' }, 1)?.taskId).toBe('d')
+    expect(neighbourTask(tasks, { projectId: 'p1', taskId: 'a' }, 1)?.taskId).toBe('c')
+    expect(neighbourTask(tasks, { projectId: 'p1', taskId: 'c' }, -1)?.taskId).toBe('a')
+    expect(neighbourTask(tasks, { projectId: 'p1', taskId: 'gone' }, 1)?.taskId).toBe('c')
+    expect(neighbourTask(tasks, { projectId: 'p2', taskId: 'z' }, 1)?.taskId).toBe('z')
+    expect(neighbourTask([], { projectId: 'p1', taskId: 'a' }, 1)).toBeUndefined()
   })
   it('says how many tasks fit and when the window resets', () => {
     expect(describeEvaluation(undefined)).toBe('Not looked at yet.')
@@ -78,6 +88,132 @@ describe('work view logic', () => {
       expect(status(task('blocked', { ...pr, fixAttempts: 5, reason: 'Checks were still failing' }))).toMatchObject({ task: 'failed', ci: 'failed', fixes: 'failed' })
       expect(status(task('queued'))).toMatchObject({ task: 'queued', classify: 'queued', pr: 'queued', ci: 'queued' })
       expect(orchestrationOf({ task: task('merged', pr), integrationBranch: 'develop' }, 0).nodes.find((n) => n.id === 'merge')?.name).toBe('Merge into develop')
+    })
+  })
+
+  it('maps each phase to an inbox status and keeps only the latest finished tasks', () => {
+    const tasks = [
+      row('a', 'queued'), row('b', 'working'), row('c', 'waiting-checks'), row('d', 'blocked'), row('e', 'waiting-review'), row('f', 'paused'),
+      ...Array.from({ length: DONE_SHOWN + 2 }, (_, i) => row(`m${i}`, i % 2 ? 'merged' : 'promoted', 100 + i))
+    ]
+    const { items, hidden, queued } = inboxOf(tasks, 1_000_000)
+    const by = (status: string): string[] => items.filter((i) => i.status === status).map((i) => i.id)
+    expect(queued.map((t) => t.taskId)).toEqual(['a'])
+    expect(by('running').sort()).toEqual(['b', 'c'])
+    expect(by('waiting').sort()).toEqual(['d', 'e', 'f'])
+    expect(by('done')).toHaveLength(DONE_SHOWN)
+    expect(by('done')).toContain(`m${DONE_SHOWN + 1}`)
+    expect(by('done')).not.toContain('m0')
+    expect(hidden).toBe(2)
+  })
+
+  it('offers Resume only for a task that can be resumed', () => {
+    const { items } = inboxOf([row('a', 'blocked'), row('b', 'working'), row('c', 'waiting-review')], 1_000_000)
+    expect(items.find((i) => i.id === 'a')?.approval?.approveLabel).toBe('Resume')
+    expect(items.find((i) => i.id === 'b')?.approval).toBeUndefined()
+    expect(items.find((i) => i.id === 'c')?.approval).toBeUndefined()
+  })
+
+  describe('the lanes of one run', () => {
+    const at = (path: string, title: string, status: StepRun['status'], startedAt: number, finishedAt?: number, extra: Partial<StepRun> = {}): StepRun =>
+      ({ path, stepId: path, title, kind: 'generate', status, startedAt, ...(finishedAt !== undefined ? { finishedAt } : {}), ...extra }) as StepRun
+    const MIN = 60_000
+
+    it('puts a loop and its rounds in one lane, without a bar for the loop itself, and ends a finished run at its last step', () => {
+      const run = { startedAt: 0, stepRuns: [
+        at('classify', 'Choose the checks', 'succeeded', 0, 2 * MIN, { model: 'sonnet' }),
+        at('verify', 'Verify', 'succeeded', 2 * MIN, 10 * MIN),
+        at('verify#1/baseline', 'Project checks', 'failed', 2 * MIN, 4 * MIN, { iteration: 1 }),
+        at('verify#2/baseline', 'Project checks', 'succeeded', 5 * MIN, 10 * MIN, { iteration: 2 })
+      ] }
+      const { lanes, windowMinutes } = lanesOf(run, 60 * MIN)
+      expect(lanes.map((l) => [l.id, l.name, l.model])).toEqual([['classify', 'Choose the checks', 'sonnet'], ['verify', 'Verify', '']])
+      expect(lanes[1]?.tasks.map((t) => [t.label, t.start, t.end, t.status])).toEqual([['Project checks · round 1', 8, 6, 'failed'], ['Project checks · round 2', 5, 0, 'done']])
+      expect(windowMinutes).toBe(11)
+    })
+
+    it('keeps a running or waiting step open at now and marks its lane', () => {
+      const run = { startedAt: 0, stepRuns: [at('implement', 'Implement', 'running', 1 * MIN), at('pr', 'Open the pull request', 'awaiting-approval', 2 * MIN), at('later', 'Later', 'pending', undefined as unknown as number)] }
+      const { lanes } = lanesOf(run, 3 * MIN)
+      expect(lanes.map((l) => [l.id, l.status, l.tasks[0]?.start, l.tasks[0]?.end])).toEqual([['implement', 'running', 2, undefined], ['pr', 'needs-you', 1, undefined]])
+    })
+
+    it('names a group lane after the factory step, not its first child', () => {
+      const run = { startedAt: 0, factory: { steps: [{ id: 'readers', title: 'Read the code', kind: 'parallel' }] }, stepRuns: [at('readers/r1', 'Reader 1', 'succeeded', 0, MIN), at('readers/r2', 'Reader 2', 'succeeded', 0, MIN)] }
+      const { lanes } = lanesOf(run, 2 * MIN)
+      expect(lanes.map((l) => [l.name, l.tasks.length])).toEqual([['Read the code', 2]])
+    })
+
+    it('draws nothing without a run', () => {
+      expect(lanesOf(undefined, 0)).toMatchObject({ lanes: [], windowMinutes: 5 })
+    })
+  })
+
+  describe('the critical path of one task', () => {
+    const MIN = 60_000
+    const at = (path: string, title: string, status: StepRun['status'], startedAt: number, finishedAt?: number, extra: Partial<StepRun> = {}): StepRun =>
+      ({ path, stepId: path, title, kind: 'generate', status, startedAt, ...(finishedAt !== undefined ? { finishedAt } : {}), ...extra }) as StepRun
+    const runOf = (stepRuns: StepRun[], extra: Partial<Run> = {}): Run => ({ id: 'r', status: 'succeeded', startedAt: 0, stepRuns, factory: { name: 'f', steps: [] }, ...extra }) as unknown as Run
+
+    it('draws a row per stage, a block per step that ran, and chains each block to what ended before it', () => {
+      const run = runOf([
+        at('classify', 'Classify', 'succeeded', 0, MIN),
+        at('verify', 'Verify', 'succeeded', MIN, 6 * MIN),
+        at('verify#1/baseline', 'Checks', 'succeeded', MIN, 3 * MIN, { kind: 'command', iteration: 1 }),
+        at('verify#2/baseline', 'Checks', 'succeeded', 4 * MIN, 6 * MIN, { kind: 'command', iteration: 2 }),
+        at('pr', 'Open the PR', 'succeeded', 6 * MIN, 7 * MIN),
+        at('never', 'Not started', 'pending', 0)
+      ].map((s) => (s.path === 'never' ? ({ ...s, startedAt: undefined } as StepRun) : s)))
+      const v = criticalPathOf({ run }, 10 * MIN)
+      expect(v.agents.map((a) => a.id)).toEqual(['classify', 'verify', 'pr'])
+      expect(v.spans.map((s) => [s.id, s.kind, s.start, s.end])).toEqual([['classify', 'agent', 0, 60], ['verify#1/baseline', 'tool', 60, 180], ['verify#2/baseline', 'tool', 240, 360], ['pr', 'agent', 360, 420]])
+      expect(v.spans[1]?.label).toBe('Checks · round 1')
+      expect(v.edges).toEqual([{ from: 'classify', to: 'verify#1/baseline' }, { from: 'verify#1/baseline', to: 'verify#2/baseline' }, { from: 'verify#2/baseline', to: 'pr' }])
+      expect(v.failure).toBeUndefined()
+      expect(v.failed).toEqual([])
+    })
+
+    it('gives blocks that ran side by side the same predecessor', () => {
+      const run = runOf([at('plan', 'Plan', 'succeeded', 0, MIN), at('read/a', 'Read a', 'succeeded', MIN, 2 * MIN), at('read/b', 'Read b', 'succeeded', MIN, 3 * MIN)])
+      expect(criticalPathOf({ run }).edges).toEqual([{ from: 'plan', to: 'read/a' }, { from: 'plan', to: 'read/b' }])
+    })
+
+    it('names the step that ended a failed run and marks it', () => {
+      const run = runOf([at('classify', 'Classify', 'succeeded', 0, MIN), at('implement', 'Implement', 'failed', MIN, 3 * MIN, { error: 'The model refused.' })], { status: 'failed', error: 'run failed' })
+      const v = criticalPathOf({ run })
+      expect(v.failure).toEqual({ spanId: 'implement', title: 'Implement', error: 'The model refused.', inFix: false })
+      expect(v.spans.find((s) => s.id === 'implement')?.label).toBe('Failed · Implement')
+      expect(v.failed).toEqual(['implement'])
+    })
+
+    it('does not call a failure a step that a later round recovered from', () => {
+      const run = runOf([at('verify#1/checks', 'Checks', 'failed', 0, MIN, { error: 'x' }), at('verify#2/checks', 'Checks', 'succeeded', 2 * MIN, 3 * MIN)])
+      const v = criticalPathOf({ run })
+      expect(v.failure).toBeUndefined()
+      expect(v.failed).toEqual(['verify#1/checks'])
+    })
+
+    it('puts the fix run in its own row after the task run and blames it when it is the one that failed', () => {
+      const run = runOf([at('classify', 'Classify', 'succeeded', 0, MIN)])
+      const fixRun = runOf([at('fix', 'Fix', 'succeeded', 5 * MIN, 6 * MIN), at('verify#1/baseline', 'Project checks', 'failed', 6 * MIN, 8 * MIN, { kind: 'command', error: 'exit code: 1' })], { id: 'fx', status: 'failed', startedAt: 5 * MIN })
+      const v = criticalPathOf({ run, fixRun, fixAttempt: 5 })
+      expect(v.agents.map((a) => a.name)).toEqual(['Classify', 'Fix attempt 5'])
+      expect(v.collapsed).toBe(true)
+      expect(v.spans.find((x) => x.id === 'fix:fix')?.start).toBe(90) // the main run ends at 60 s; the wait before the fix is shortened to 30 s
+      expect(v.spans.map((s) => [s.id, s.agentId])).toEqual([['classify', 'classify'], ['fix:fix', 'fix'], ['fix:verify#1/baseline', 'fix']])
+      expect(v.edges).toContainEqual({ from: 'classify', to: 'fix:fix' })
+      expect(v.failure).toMatchObject({ spanId: 'fix:verify#1/baseline', inFix: true, error: 'exit code: 1' })
+    })
+
+    it('falls back to the run\'s own error when no step failed, and keeps a running step open at now', () => {
+      const failedRun = runOf([at('a', 'A', 'succeeded', 0, MIN)], { status: 'failed', error: 'Out of budget.' })
+      expect(criticalPathOf({ run: failedRun }).failure).toEqual({ title: 'The run', error: 'Out of budget.', inFix: false })
+      const live = criticalPathOf({ run: runOf([at('a', 'A', 'running', 0)], { status: 'running' }) }, 90_000)
+      expect(live.spans[0]?.end).toBe(90)
+    })
+
+    it('draws nothing without a run', () => {
+      expect(criticalPathOf({}).spans).toEqual([])
     })
   })
 })

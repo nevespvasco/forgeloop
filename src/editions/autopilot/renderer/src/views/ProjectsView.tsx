@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Button, EmptyState, FlowBuilder, Switch, type FlowStep } from '@nevespvasco/dark-ui-kit'
+import { Button, ContextWindow, CostWaterfall, EmptyState, FlowBuilder, Switch, type FlowStep } from '@nevespvasco/dark-ui-kit'
 import type { ChecklistItem, DetectedCommands, EnvView, ProjectCard, PromotionChoice } from '@autopilot/shared/api'
 import type { EditionProjectConfig, StateEvent } from '@autopilot/shared/types'
 import { STATE_EVENTS } from '@autopilot/shared/types'
 import { Bot, CheckCheck, ClipboardList, Code2, GitBranch, GitMerge, GitPullRequest, Workflow } from 'lucide-react'
 import { api } from '../api'
 import { errorText, useLoad } from '../hooks'
+import { contextOf, costStepsOf } from '../lib/cost'
 import { EVENT_LABEL, formIssues, joinList, parseLimit, parsePercent, setState, splitList } from '../lib/setup'
 
 /** The fixed spine every task follows (ADR-0094), drawn with the kit's flow canvas so the person sees what will happen. */
@@ -20,9 +21,10 @@ const SPINE: FlowStep[] = [
   { id: 'back', icon: <Bot />, title: 'Write back', subtitle: 'State, follow-ups, worktree removed', kind: 'Tracker', description: 'The task ends here.' }
 ]
 
-export function ProjectsView({ onChanged }: { onChanged(): void }) {
+/** `focus` opens that project's setup, as when the command menu chose it. */
+export function ProjectsView({ onChanged, focus }: { onChanged(): void; focus?: string | undefined }) {
   const board = useLoad(() => api.work.board())
-  const [selected, setSelected] = useState<string | undefined>()
+  const [selected, setSelected] = useState<string | undefined>(focus)
   const [problem, setProblem] = useState<string | undefined>()
 
   const add = async (): Promise<void> => {
@@ -64,12 +66,41 @@ export function ProjectsView({ onChanged }: { onChanged(): void }) {
           </li>
         ))}
       </ul>
+      {chosen ? <LastTask key={`last-${chosen.id}`} projectId={chosen.id} runId={lastRunId(board.data?.tasks ?? [], chosen.id)} /> : null}
       {chosen ? <Setup key={chosen.id} project={chosen} onSaved={() => { void board.reload(); onChanged() }} onRemoved={() => { setSelected(undefined); void board.reload(); onChanged() }} /> : null}
       <section className="ap-card" aria-label="How a task runs">
         <h2>How a task runs</h2>
         <FlowBuilder className="ap-flow" title="Every task" steps={SPINE} hint="The middle is chosen per task; the steps around it never change." canvasHeight={SPINE.length * 146} labels={{ run: 'Preview', running: 'Previewing' }} />
       </section>
     </>
+  )
+}
+
+/** The run of the project's most recently touched task that has one. */
+function lastRunId(tasks: readonly { projectId: string; runId?: string | undefined; updatedAt: number }[], projectId: string): string | undefined {
+  return tasks.filter((t) => t.projectId === projectId && t.runId).sort((a, b) => b.updatedAt - a.updatedAt)[0]?.runId
+}
+
+/** What the project's latest task cost, step by step, and what filled the model's window at its last step. */
+function LastTask({ projectId, runId }: { projectId: string; runId: string | undefined }) {
+  const run = useLoad(async () => (runId ? api.runs.get(runId) : null), [projectId, runId])
+  if (!runId) return <section className="ap-card ap-muted" aria-label="Last task">No task has run in this project yet.</section>
+  if (run.loading) return <p className="ap-muted" role="status">Loading the last task…</p>
+  if (run.error) return <p role="alert" className="ap-card">Could not read the last task: {run.error}</p>
+  const steps = costStepsOf(run.data ?? undefined)
+  const context = contextOf(run.data ?? undefined)
+  return (
+    <section className="ap-cost-pair" aria-label="Last task">
+      <CostWaterfall title="Last task" subtitle={run.data?.factory.name} steps={steps} autoPlay={false} live={run.data?.status === 'running'} emptyLabel="No step has run yet." />
+      {context?.limit ? (
+        <ContextWindow title="What the model saw last" model={{ name: context.model }} categories={context.categories} limit={context.limit} warnAt={0.8} showAction={false} />
+      ) : (
+        <section className="ap-card ap-context">
+          <h2>What the model saw last</h2>
+          <p className="ap-muted">{context ? `${context.model} did not report the size of its window.` : 'No model step has recorded its prompt yet.'}</p>
+        </section>
+      )}
+    </section>
   )
 }
 
