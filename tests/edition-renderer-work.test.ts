@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeEvaluation, formatDuration, MAX_HELPERS, ORCH_CARD, ORCH_WIDTH, orchestrationOf, sortTasks, taskActions, tasksByProject, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
+import { describeEvaluation, formatDuration, MAX_HELPERS, neighbourTask, ORCH_CARD, ORCH_WIDTH, orchestrationOf, sortTasks, switcherGroups, taskActions, tasksByProject, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
 import type { StepRun } from '@shared/domain'
 import type { TaskRow } from '@autopilot/shared/types'
 
@@ -24,6 +24,16 @@ describe('work view logic', () => {
       tasks: [row('x', 'working'), { ...row('y', 'queued'), projectId: 'p2' }]
     })
     expect(groups.map((g) => [g.name, g.tasks.map((t) => t.taskId)])).toEqual([['B', ['y']], ['A', ['x']]])
+  })
+  it('lists only the open task\'s project in the switcher, grouped by phase in the Work order, and steps round it', () => {
+    const tasks = [row('a', 'merged'), row('b', 'working', 5), row('c', 'blocked'), row('d', 'working', 9), { ...row('z', 'working'), projectId: 'p2' }]
+    expect(switcherGroups(tasks, 'p1').map((g) => [g.label, g.tasks.map((t) => t.taskId)])).toEqual([['Blocked', ['c']], ['Working', ['d', 'b']], ['Merged', ['a']]])
+    expect(neighbourTask(tasks, { projectId: 'p1', taskId: 'c' }, 1)?.taskId).toBe('d')
+    expect(neighbourTask(tasks, { projectId: 'p1', taskId: 'a' }, 1)?.taskId).toBe('c')
+    expect(neighbourTask(tasks, { projectId: 'p1', taskId: 'c' }, -1)?.taskId).toBe('a')
+    expect(neighbourTask(tasks, { projectId: 'p1', taskId: 'gone' }, 1)?.taskId).toBe('c')
+    expect(neighbourTask(tasks, { projectId: 'p2', taskId: 'z' }, 1)?.taskId).toBe('z')
+    expect(neighbourTask([], { projectId: 'p1', taskId: 'a' }, 1)).toBeUndefined()
   })
   it('says how many tasks fit and when the window resets', () => {
     expect(describeEvaluation(undefined)).toBe('Not looked at yet.')

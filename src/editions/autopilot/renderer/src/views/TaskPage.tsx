@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { AgentOrchestration, Badge, Button, type OrchNode, type TraceRow } from '@nevespvasco/dark-ui-kit'
-import { ArrowLeft, Bot, CheckCheck, ClipboardList, Code2, ExternalLink, GitMerge, GitPullRequest, Hammer, ListChecks, Monitor, ScanSearch, ShieldCheck, Terminal, UserCheck, Workflow } from 'lucide-react'
+import { AgentOrchestration, Badge, Button, Combobox, IconButton, type OrchNode, type TraceRow } from '@nevespvasco/dark-ui-kit'
+import { ArrowLeft, Bot, CheckCheck, ChevronDown, ChevronUp, ClipboardList, Code2, ExternalLink, GitMerge, GitPullRequest, Hammer, ListChecks, Monitor, ScanSearch, ShieldCheck, Terminal, UserCheck, Workflow } from 'lucide-react'
 import type { TaskRow } from '@autopilot/shared/types'
 import { api } from '../api'
 import { errorText, useLoad } from '../hooks'
-import { orchestrationOf, PHASE_LABEL, PHASE_TONE, taskActions, type OrchestrationKind } from '../lib/work'
+import { neighbourTask, orchestrationOf, PHASE_LABEL, PHASE_TONE, switcherGroups, taskActions, type OrchestrationKind } from '../lib/work'
 
 const STATUS_LABELS = { done: 'Done', running: 'Running', failed: 'Failed', needs: 'Needs you', queued: 'Queued' } as const
 const KIT_TONE = { neutral: 'neutral', accent: 'neutral', success: 'success', warning: 'warning', error: 'danger', info: 'info' } as const
@@ -37,11 +37,66 @@ function useNow(running: boolean): number {
   return running ? now : Date.now()
 }
 
+type TaskKey = { projectId: string; taskId: string }
+
+const editable = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.getAttribute('role') === 'combobox' || target.closest('[role="listbox"]') !== null)
+
+/**
+ * Moves between the tasks of the open task's project without going back to the list: a list grouped by phase, and the
+ * previous and next task (also on Alt+↑ and Alt+↓).
+ */
+function TaskSwitcher({ tasks, current, onSwitch }: { tasks: readonly TaskRow[]; current: TaskKey; onSwitch(task: TaskKey): void }) {
+  const groups = switcherGroups(tasks, current.projectId)
+  const count = groups.reduce((n, g) => n + g.tasks.length, 0)
+  const go = (step: 1 | -1): void => {
+    const next = neighbourTask(tasks, current, step)
+    if (next && next.taskId !== current.taskId) onSwitch({ projectId: next.projectId, taskId: next.taskId })
+  }
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || editable(event.target)) return
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+      event.preventDefault()
+      go(event.key === 'ArrowDown' ? 1 : -1)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+  if (count < 2) return null
+  return (
+    <div className="ap-task__switch" role="group" aria-label="Other tasks of this project">
+      <IconButton aria-label="Previous task (Alt+Up)" aria-keyshortcuts="Alt+ArrowUp" size="sm" variant="ghost" onClick={() => go(-1)}>
+        <ChevronUp />
+      </IconButton>
+      {/* A searchable list (type an id or a word of the title). Not the kit's Select: that one inserts <style> elements, which the
+          window's content security policy refuses. */}
+      <Combobox
+        className="ap-task__select"
+        aria-label="Switch to another task of this project"
+        value={[]}
+        onValueChange={(values) => {
+          const taskId = values.find((v) => v !== current.taskId)
+          if (taskId) onSwitch({ projectId: current.projectId, taskId })
+        }}
+        options={groups.flatMap((g) => g.tasks.map((t) => ({ value: t.taskId, label: t.taskId, description: t.title.slice(0, 90), group: `${g.label} (${g.tasks.length})`, avatar: null, disabled: t.taskId === current.taskId })))}
+        placeholder="Find a task"
+        emptyText="No task of this project matches."
+        hideFooter
+      />
+      <IconButton aria-label="Next task (Alt+Down)" aria-keyshortcuts="Alt+ArrowDown" size="sm" variant="ghost" onClick={() => go(1)}>
+        <ChevronDown />
+      </IconButton>
+    </div>
+  )
+}
+
 /**
  * The full page of one task: its whole life on the kit's orchestration canvas (the task, its five stages and what each is made
  * of), with the trace of its run under it. A running task is asked about every few seconds and its clock ticks every second.
+ * The switcher at the top moves to another task of the same project in place.
  */
-export function TaskPage({ row, wanted, onBack, onChanged }: { row: TaskRow | undefined; wanted: { projectId: string; taskId: string } | undefined; onBack(): void; onChanged(): void }) {
+export function TaskPage({ row, wanted, tasks, onBack, onSwitch, onChanged }: { row: TaskRow | undefined; wanted: TaskKey | undefined; tasks: readonly TaskRow[]; onBack(): void; onSwitch(task: TaskKey): void; onChanged(): void }) {
   const run = useLoad(async () => (row?.runId ? api.runs.get(row.runId) : null), [row?.runId, row?.phase])
   const config = useLoad(async () => (row ? api.setup.get(row.projectId) : null), [row?.projectId])
   const [busy, setBusy] = useState(false)
@@ -76,7 +131,10 @@ export function TaskPage({ row, wanted, onBack, onChanged }: { row: TaskRow | un
   if (!row)
     return (
       <div className="ap-task">
-        <header className="ap-task__head">{back}</header>
+        <header className="ap-task__head">
+          {back}
+          {wanted ? <TaskSwitcher tasks={tasks} current={wanted} onSwitch={onSwitch} /> : null}
+        </header>
         <p role="alert" className="ap-card">{wanted?.taskId ?? 'This task'} is no longer on the board.</p>
       </div>
     )
@@ -114,8 +172,10 @@ export function TaskPage({ row, wanted, onBack, onChanged }: { row: TaskRow | un
           </h1>
           <p className="ap-muted">{row.reason ?? (row.agentState ? `In "${row.agentState}" in ${source || 'the tracker'}` : PHASE_LABEL[row.phase])}</p>
         </div>
+        <TaskSwitcher tasks={tasks} current={row} onSwitch={onSwitch} />
         <div className="ap-actions">
           <Badge variant={KIT_TONE[PHASE_TONE[row.phase]]}>{PHASE_LABEL[row.phase]}</Badge>
+          {row.fixRunId ? <Badge variant="info">Fixing checks{row.fixAttempts ? `, attempt ${row.fixAttempts}` : ''}</Badge> : null}
           {row.pullRequestUrl ? (
             <a className="ap-task__pr" href={row.pullRequestUrl} target="_blank" rel="noreferrer">
               <GitPullRequest aria-hidden="true" /> #{row.pullRequest?.number} <ExternalLink aria-hidden="true" />
@@ -134,6 +194,7 @@ export function TaskPage({ row, wanted, onBack, onChanged }: { row: TaskRow | un
         <p className="ap-muted ap-task__wait" role="status">Loading the run…</p>
       ) : (
         <AgentOrchestration
+          key={`${row.projectId}/${row.taskId}`}
           className="ap-task__orch"
           canvasClassName="ap-task__canvas"
           workflow={run.data?.factory.name ?? `${row.taskId} ${row.title}`}

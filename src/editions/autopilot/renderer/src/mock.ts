@@ -1,6 +1,7 @@
 import type { AutopilotApi, ChecklistItem, EvaluationView, ProjectCard, WorkBoard } from '@autopilot/shared/api'
 import { defaultProjectConfig, type EditionProjectConfig, type TaskRow } from '@autopilot/shared/types'
 import type { Run, Settings, StepRun, UpdateStatus } from '@shared/domain'
+import { taskRequestId, usageHistory, type UsageRun } from '@autopilot/shared/usage'
 
 /**
  * An in-memory `AutopilotApi` for `npm run dev:ui:autopilot` (ADR-0093): a project, a few tasks in every phase, one run to draw.
@@ -12,8 +13,12 @@ const minutes = (n: number): number => now - n * 60_000
 
 export function createMockApi(): AutopilotApi {
   const configs = new Map<string, EditionProjectConfig>()
-  const projects: { id: string; name: string; path: string }[] = [{ id: 'p1', name: 'billing-api', path: '/home/dev/billing-api' }]
+  const projects: { id: string; name: string; path: string }[] = [
+    { id: 'p1', name: 'billing-api', path: '/home/dev/billing-api' },
+    { id: 'p2', name: 'web-app', path: '/home/dev/web-app' }
+  ]
   configs.set('p1', { ...defaultProjectConfig(), enabled: true, readyStates: ['Ready'], stateMap: { taken: 'In progress', 'pr-opened': 'In review', 'merged-integration': 'Testing', promoted: 'Done', blocked: 'Blocked' } })
+  configs.set('p2', { ...defaultProjectConfig(), enabled: true, readyStates: ['Ready'], stateMap: { taken: 'In progress', 'pr-opened': 'In review', 'merged-integration': 'Testing', promoted: 'Done', blocked: 'Blocked' } })
   const branches = ['main', 'develop', 'feature/old']
   let paused = false
   let settings = { uiScale: 1, integrations: { github: { enabled: true, apiUrl: 'https://api.github.com', auth: 'token', owners: [], ci: { watch: true, autoFix: true } }, notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }, typesafe: { enabled: true, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false }, linear: { enabled: true, apiUrl: 'https://api.linear.app', teamKeys: [] }, slack: { enabled: false } } } as unknown as Settings
@@ -25,8 +30,24 @@ export function createMockApi(): AutopilotApi {
     { projectId: 'p1', taskId: 'ENG-38', title: 'Add pagination to the invoices endpoint', phase: 'waiting-review', size: 'S', fixAttempts: 1, reviewersRequested: true, pullRequest: { repo: 'acme/billing-api', number: 212 }, pullRequestUrl: 'https://github.com/acme/billing-api/pull/212', reason: 'It needs an approval from a person.', updatedAt: minutes(25) },
     { projectId: 'p1', taskId: 'ENG-35', title: 'Fix rounding on refunds', phase: 'blocked', size: 'L', fixAttempts: 5, reason: 'Checks were still failing after 5 fix attempts.', pullRequest: { repo: 'acme/billing-api', number: 209 }, pullRequestUrl: 'https://github.com/acme/billing-api/pull/209', updatedAt: minutes(90) },
     { projectId: 'p1', taskId: 'ENG-44', title: 'Export invoices as CSV', phase: 'queued', size: 'XL', reason: 'Waiting for room in the allowance window.', updatedAt: minutes(5) },
-    { projectId: 'p1', taskId: 'ENG-30', title: 'Rename the tax field', phase: 'merged', size: 'S', pullRequest: { repo: 'acme/billing-api', number: 201 }, pullRequestUrl: 'https://github.com/acme/billing-api/pull/201', updatedAt: minutes(600) }
+    { projectId: 'p1', taskId: 'ENG-30', title: 'Rename the tax field', phase: 'merged', size: 'S', pullRequest: { repo: 'acme/billing-api', number: 201 }, pullRequestUrl: 'https://github.com/acme/billing-api/pull/201', updatedAt: minutes(600) },
+    { projectId: 'p2', taskId: 'WEB-17', title: 'Dark mode for the settings page', phase: 'waiting-checks', size: 'M', fixAttempts: 2, pullRequest: { repo: 'acme/web-app', number: 88 }, pullRequestUrl: 'https://github.com/acme/web-app/pull/88', updatedAt: minutes(12) },
+    { projectId: 'p2', taskId: 'WEB-12', title: 'Show the invoice status on the dashboard', phase: 'promoted', size: 'S', pullRequest: { repo: 'acme/web-app', number: 80 }, pullRequestUrl: 'https://github.com/acme/web-app/pull/80', updatedAt: minutes(3000) }
   ]
+  // Thirty days of runs for the Usage screen, the same every time: a few task runs a day and, on some days, fixes for checks.
+  const pastRuns: UsageRun[] = []
+  for (let day = 0; day < 30; day++) {
+    const task = tasks[day % tasks.length] as TaskRow
+    const wave = 1 + Math.sin(day / 3) * 0.5
+    for (let n = 0; n < 1 + (day % 3); n++) {
+      const cost = Math.round((0.35 + ((day * 7 + n * 13) % 10) / 12) * wave * 100) / 100
+      pastRuns.push({ id: `past-${day}-${n}`, startedAt: now - day * 86_400_000 - n * 3_600_000, usage: { inputTokens: Math.round(cost * 90_000), outputTokens: Math.round(cost * 22_000), costUsd: cost }, trigger: 'autopilot', projectId: task.projectId, requestId: taskRequestId(task.projectId, task.taskId) })
+    }
+    if (task.pullRequest && day % 4 === 1) {
+      const cost = Math.round((0.2 + (day % 5) / 10) * 100) / 100
+      pastRuns.push({ id: `fix-${day}`, startedAt: now - day * 86_400_000 - 7_200_000, usage: { inputTokens: Math.round(cost * 80_000), outputTokens: Math.round(cost * 15_000), costUsd: cost }, trigger: 'ci', projectId: task.projectId, origin: { ref: { source: 'github', kind: 'pr', repo: task.pullRequest.repo, number: task.pullRequest.number }, title: task.title, url: task.pullRequestUrl ?? '' } })
+    }
+  }
   const evaluation: EvaluationView = { at: now, remaining: 0.58, resetAt: now + 95 * 60_000, fits: 1, of: 2, started: [], deferred: [{ projectId: 'p1', taskId: 'ENG-44', reason: 'does-not-fit' }], notes: [] }
 
   const step = (path: string, title: string, kind: StepRun['kind'], status: StepRun['status'], at: number, took: number | undefined, extra: Partial<StepRun> = {}): StepRun =>
@@ -139,7 +160,8 @@ export function createMockApi(): AutopilotApi {
         const c = configs.get(id) ?? defaultProjectConfig()
         configs.set(id, { ...c, enabled })
         changed()
-      }
+      },
+      usage: async () => usageHistory({ runs: pastRuns, rows: tasks, projects, now: Date.now() })
     },
     setup: {
       addProject: async (path) => {

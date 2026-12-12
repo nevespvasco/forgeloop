@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Autopilot: **Usage** on the kit's charts: what was spent today and over the last 7 days, tokens, and how much went to fixing
+  checks (cards with sparklines); spend per day over 7, 14 or 30 days against the period before; where it went per project over
+  the last week; and the costliest tasks, each opening its page. The history is computed from the local run summaries, with no
+  network (`work.usage`).
+- Autopilot: switch between the tasks of a project from the task's page: a search by id or title grouped by state, previous and
+  next buttons, and Alt+↑ / Alt+↓. The canvas starts afresh for each task.
+
 ## [0.15.0] - 2026-12-12
 
 ### Added

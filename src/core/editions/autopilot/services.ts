@@ -12,6 +12,7 @@ import { GithubEditionApi } from '../../integrations/github-edition'
 import { LinearEditionClient } from '../../integrations/linear-edition'
 import { NotionEditionClient } from '../../integrations/notion-edition'
 import { TypesafeClient } from '../../integrations/typesafe'
+import { usageHistory } from '@autopilot/shared/usage'
 import type { AutopilotApi, ChecklistItem, DetectedCommands, EnvView, EvaluationView, PromotionChoice, ProjectCard, WorkBoard } from '@autopilot/shared/api'
 import type { EditionProjectConfig, TaskRow, TaskSize } from '@autopilot/shared/types'
 import { configIssues, EditionProjectConfigSchema } from './config'
@@ -432,6 +433,10 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         }
         await store.setConfig(projectId, { ...config, enabled })
         changed()
+      },
+      async usage() {
+        const [runs, rows, projects] = await Promise.all([i.runs.list(), store.tasks(), listProjects()])
+        return usageHistory({ runs, rows, projects, now: Date.now() })
       }
     }
 

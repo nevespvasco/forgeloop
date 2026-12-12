@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest'
+import { localMidnight, taskRequestId, usageHistory, type UsageRun } from '@autopilot/shared/usage'
+import { changeOf, usageView } from '../src/editions/autopilot/renderer/src/lib/usage'
+import type { TaskRow } from '@autopilot/shared/types'
+
+const NOW = new Date(2026, 11, 12, 15, 30).getTime()
+const day = (back: number, hour = 10): number => new Date(2026, 11, 12 - back, hour).getTime()
+const run = (id: string, at: number, costUsd: number, extra: Partial<UsageRun> = {}): UsageRun => ({ id, startedAt: at, usage: { inputTokens: 1000, outputTokens: 500, costUsd }, trigger: 'autopilot', ...extra })
+
+const rows: Pick<TaskRow, 'projectId' | 'taskId' | 'title' | 'runId' | 'fixRunId' | 'pullRequest'>[] = [
+  { projectId: 'p1', taskId: 'ENG-1', title: 'One', runId: 'r-now', pullRequest: { repo: 'acme/api', number: 7 } },
+  { projectId: 'p2', taskId: 'OPS-1', title: 'Two' }
+]
+const projects = [{ id: 'p1', name: 'api' }, { id: 'p2', name: 'ops' }]
+
+describe('the usage history', () => {
+  it('counts each run on its local day, splits task runs from fixes and finds the task of each run', () => {
+    const h = usageHistory({
+      now: NOW,
+      days: 7,
+      projects,
+      rows,
+      runs: [
+        run('r-now', day(0), 1),
+        run('r-old', day(2), 2, { requestId: taskRequestId('p1', 'ENG-1'), projectId: 'p1' }),
+        run('fix', day(1), 0.5, { trigger: 'ci', origin: { ref: { source: 'github', kind: 'pr', repo: 'acme/api', number: 7 }, title: 'x', url: 'u' } }),
+        run('ops', day(1, 23), 3, { requestId: taskRequestId('p2', 'OPS-1'), projectId: 'p2' }),
+        run('too-old', day(9), 100, { projectId: 'p1' }),
+        run('later', NOW + 86_400_000, 100, { projectId: 'p1' })
+      ]
+    })
+    expect(h.days).toHaveLength(7)
+    expect(h.days.at(-1)).toBe(localMidnight(NOW))
+    expect(h.all.costUsd).toEqual([0, 0, 0, 0, 2, 3.5, 1])
+    expect(h.fixes.costUsd).toEqual([0, 0, 0, 0, 0, 0.5, 0])
+    expect(h.tasks.runs.reduce((a, b) => a + b, 0)).toBe(3)
+    expect(h.all.tokens.at(-1)).toBe(1500)
+    expect(h.projects.map((p) => [p.name, p.costUsd.reduce((a, b) => a + b, 0)])).toEqual([['api', 3.5], ['ops', 3]])
+    const eng = h.topTasks.find((t) => t.taskId === 'ENG-1')
+    expect(eng?.fixCostUsd).toBe(0.5)
+    expect(eng?.runs.reduce((a, b) => a + b, 0)).toBe(3)
+  })
+
+  it('ignores usage that is not a finite positive number and keeps a run of a removed project under that name', () => {
+    const h = usageHistory({ now: NOW, days: 3, projects, rows: [], runs: [run('bad', day(0), Number.NaN, { projectId: 'gone', usage: { inputTokens: -5, outputTokens: Number.POSITIVE_INFINITY, costUsd: Number.NaN } })] })
+    expect(h.all.costUsd).toEqual([0, 0, 0])
+    expect(h.all.tokens).toEqual([0, 0, 0])
+    expect(h.all.runs).toEqual([0, 0, 1])
+    expect(h.projects[0]?.name).toBe('Removed project')
+  })
+})
+
+describe('the usage screen', () => {
+  const history = usageHistory({
+    now: NOW,
+    projects: [...projects, { id: 'p3', name: 'c' }, { id: 'p4', name: 'd' }, { id: 'p5', name: 'e' }, { id: 'p6', name: 'f' }],
+    rows,
+    runs: [
+      ...Array.from({ length: 14 }, (_, i) => run(`a${i}`, day(i), i < 7 ? 2 : 1, { projectId: 'p1' })),
+      run('fix', day(0, 9), 1, { trigger: 'ci', projectId: 'p1' }),
+      ...['p2', 'p3', 'p4', 'p5', 'p6'].map((p, i) => run(`x${p}`, day(1), 0.1 * (5 - i), { projectId: p }))
+    ]
+  })
+  const view = usageView(history)
+
+  it('says what was spent today and in the last seven days, against the day and the week before', () => {
+    const [today, week, , fixes] = view.stats
+    expect(today?.value).toBe(3)
+    // Yesterday: 2 on the first project and 1.50 on the five others.
+    expect(today?.delta).toEqual({ label: '14%', direction: 'down', tone: 'neutral' })
+    expect(week?.value).toBeCloseTo(16.5)
+    expect(week?.delta?.direction).toBe('up')
+    expect(fixes?.value).toBe(1)
+    expect(fixes?.deltaCaption).toBe('6% of the spend')
+  })
+
+  it('offers 7, 14 and 30 days, with the period before only where it fits, in dollars and cents', () => {
+    expect(view.ranges.map((r) => r.id)).toEqual(['7d', '14d', '30d'])
+    expect(view.ranges[0]?.points).toHaveLength(7)
+    expect(view.ranges[0]?.points[0]?.previous).toBe(1)
+    expect(view.ranges[2]?.points[0]?.previous).toBeUndefined()
+    expect(view.ranges[0]?.total).toBe('$16.50')
+  })
+
+  it('stacks the four projects that spent most and the rest together, per day of the last week', () => {
+    expect(view.projectSegments.map((s) => s.name)).toEqual(['api', 'ops', 'c', 'd', '2 more'])
+    expect(view.lastWeek).toHaveLength(7)
+    expect(view.lastWeek.every((r) => r.values.length === 5)).toBe(true)
+    expect(view.lastWeek[5]?.values[4]).toBeCloseTo(0.3)
+  })
+
+  it('shows how much of a task went to fixing its checks', () => {
+    expect(view.empty).toBe(false)
+    expect(usageView(usageHistory({ now: NOW, projects, rows, runs: [] })).empty).toBe(true)
+  })
+
+  it('marks more spent on fixes as bad and leaves plain spend neutral', () => {
+    expect(changeOf(2, 1, true)).toEqual({ label: '100%', direction: 'up', tone: 'bad' })
+    expect(changeOf(1, 2, true)).toEqual({ label: '50%', direction: 'down', tone: 'good' })
+    expect(changeOf(2, 1)).toEqual({ label: '100%', direction: 'up', tone: 'neutral' })
+    expect(changeOf(1, 0)).toBeUndefined()
+  })
+})

@@ -80,6 +80,17 @@ body {
   flex: 1;
   min-width: 0;
 }
+.ap-task__switch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 0 1 17rem;
+  min-width: 12rem;
+}
+.ap-task__select {
+  flex: 1;
+  min-width: 0;
+}
 .ap-task__title h1 {
   margin: 0;
   font-size: var(--text-md);
@@ -269,4 +280,16 @@ body {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* Usage: four summary cards, then the kit's charts at the page's width. */
+.ap-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: var(--space-3);
+}
+.ap-trend,
+.ap-breakdown {
+  width: 100%;
+  max-width: none;
 }

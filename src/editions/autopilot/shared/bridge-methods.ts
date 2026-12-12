@@ -18,7 +18,7 @@ export const AUTOPILOT_BRIDGE_METHODS = {
   autonomy: ['paused', 'setPaused'],
   project: ['pickDirectory'],
   runs: ['get', 'events'],
-  work: ['board', 'evaluateNow', 'stopTask', 'resumeTask', 'setProjectEnabled'],
+  work: ['board', 'evaluateNow', 'stopTask', 'resumeTask', 'setProjectEnabled', 'usage'],
   setup: ['addProject', 'removeProject', 'get', 'save', 'checklist', 'env', 'setEnvOverride', 'clearEnvOverride', 'commands', 'branches', 'createIntegrationBranch', 'promotionChoices', 'sourceStates']
 } as const satisfies { [K in keyof RequestApi]: readonly (keyof RequestApi[K])[] }
 

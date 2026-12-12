@@ -80,6 +80,18 @@ describe.each(Object.entries(adapters))('AutopilotApi contract: %s', (_name, mak
     expect(card?.enabled).toBe(false)
   })
 
+  it('gives a usage history of thirty local days, today last, with every series as long as the days', async () => {
+    const api = await make()
+    const h = await api.work.usage()
+    expect(h.days).toHaveLength(30)
+    expect(h.days.at(-1)).toBe(new Date(new Date().setHours(0, 0, 0, 0)).getTime())
+    expect(h.days).toEqual([...h.days].sort((a, b) => a - b))
+    for (const s of [h.all, h.tasks, h.fixes, ...h.projects, ...h.topTasks]) for (const values of [s.costUsd, s.tokens, s.runs]) expect(values).toHaveLength(30)
+    const total = (values: number[]): number => values.reduce((a, b) => a + b, 0)
+    expect(total(h.all.runs)).toBe(total(h.tasks.runs) + total(h.fixes.runs))
+    expect(h.topTasks.length).toBeLessThanOrEqual(8)
+  })
+
   it('shows a new project with the safe defaults: off, integration branch set, production branches listed', async () => {
     const api = await make()
     const dir = _name === 'core' ? await mkdtemp(join(tmpdir(), 'edition-proj-')) : '/home/dev/third'

@@ -46,6 +46,22 @@ export function tasksByProject(board: Pick<WorkBoard, 'projects' | 'tasks'>): { 
   return board.projects.map((p) => ({ id: p.id, name: p.name, tasks: sortTasks(board.tasks.filter((t) => t.projectId === p.id)) }))
 }
 
+/** The tasks of one project grouped by phase, in the Work screen's order: what the task page's switcher lists. */
+export function switcherGroups(tasks: readonly TaskRow[], projectId: string): { phase: TaskPhase; label: string; tasks: TaskRow[] }[] {
+  const groups = new Map<TaskPhase, TaskRow[]>()
+  for (const task of sortTasks(tasks.filter((t) => t.projectId === projectId))) groups.set(task.phase, [...(groups.get(task.phase) ?? []), task])
+  return [...groups].map(([phase, list]) => ({ phase, label: PHASE_LABEL[phase], tasks: list }))
+}
+
+/** The task `step` places after (or before, with -1) the current one in the switcher's order, wrapping round; itself when it is alone. */
+export function neighbourTask(tasks: readonly TaskRow[], current: Pick<TaskRow, 'projectId' | 'taskId'>, step: 1 | -1): TaskRow | undefined {
+  const list = switcherGroups(tasks, current.projectId).flatMap((g) => g.tasks)
+  const at = list.findIndex((t) => t.taskId === current.taskId)
+  if (list.length === 0) return undefined
+  if (at < 0) return list[0]
+  return list[(at + step + list.length) % list.length]
+}
+
 export function formatDuration(ms: number): string {
   const minutes = Math.max(1, Math.round(ms / 60_000))
   if (minutes < 60) return `${minutes} min`
