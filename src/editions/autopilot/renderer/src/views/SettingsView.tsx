@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Button, Switch } from '@nevespvasco/dark-ui-kit'
+import { isCommandProvider, isProviderAdded, listedProviders, newId } from '@shared/domain-helpers'
 import type { IntegrationKind, IntegrationsSettings, ProviderConfig, ProviderKind } from '@shared/domain'
 import { api } from '../api'
 import { errorText, useLoad } from '../hooks'
@@ -38,13 +39,36 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   return <label className="ap-field"><span>{label}</span>{children}</label>
 }
 
+const CUSTOM: { kind: ProviderKind; label: string; why: string }[] = [
+  { kind: 'anthropic-api', label: 'Custom Anthropic-compatible API', why: 'A service that speaks the Anthropic API. Needs a key.' },
+  { kind: 'openai-compatible', label: 'Custom OpenAI-compatible API', why: 'Any service that speaks the OpenAI API, hosted or local. Needs the base URL.' },
+  { kind: 'cli', label: 'Custom CLI tool', why: 'Any command-line tool that reads a prompt and prints an answer.' },
+  { kind: 'acp', label: 'Custom ACP agent', why: 'Any agent that speaks the Agent Client Protocol over stdio.' }
+]
+
+function blankProvider(kind: ProviderKind): ProviderConfig {
+  const base = {
+    id: newId('provider'),
+    name: '',
+    kind,
+    enabled: true,
+    description: '',
+    defaultModel: '',
+    models: [],
+    requiresKey: true,
+    args: [],
+    promptVia: 'stdin' as const,
+    timeoutSec: 900,
+    builtin: false
+  }
+  if (kind === 'anthropic-api') return { ...base, baseUrl: 'https://api.anthropic.com' } as ProviderConfig
+  if (kind === 'openai-compatible') return { ...base, baseUrl: '' } as ProviderConfig
+  return { ...base, command: '', requiresKey: false } as ProviderConfig
+}
+
 function Providers() {
   const list = useLoad(() => api.providers.list())
-  const [name, setName] = useState('')
-  const [kind, setKind] = useState<ProviderKind>('cli')
-  const [model, setModel] = useState('')
-  const [baseUrl, setBaseUrl] = useState('')
-  const [command, setCommand] = useState('')
+  const [draft, setDraft] = useState<ProviderConfig | undefined>()
   const [secrets, setSecrets] = useState<Record<string, string>>({})
   const [notes, setNotes] = useState<Record<string, string>>({})
   const [problem, setProblem] = useState<string | undefined>()
@@ -58,25 +82,32 @@ function Providers() {
       setProblem(errorText(error))
     }
   }
-  const add = (): Promise<void> =>
+  const all = list.data ?? []
+  const listed = listedProviders(all)
+  const presets = all.filter((p) => !isProviderAdded(p))
+
+  /** A shipped provider needs nothing typed: it is switched on and its key (if any) is asked for in the list. */
+  const addPreset = (preset: ProviderConfig & { hasSecret?: boolean }): Promise<void> =>
     guard(async () => {
-      const provider: ProviderConfig = {
-        id: `prov-${crypto.randomUUID().slice(0, 8)}`,
-        name: name.trim(),
-        kind,
-        enabled: true,
-        description: '',
-        defaultModel: model.trim(),
-        models: model.trim() ? [model.trim()] : [],
-        ...(baseUrl.trim() ? { baseUrl: baseUrl.trim() } : {}),
-        ...(command.trim() ? { command: command.trim() } : {})
-      } as ProviderConfig
-      await api.providers.save(provider)
-      setName('')
-      setModel('')
-      setBaseUrl('')
-      setCommand('')
+      const { hasSecret: _hasSecret, ...config } = preset
+      await api.providers.save({ ...config, added: true, enabled: true })
     })
+  const saveDraft = (): Promise<void> =>
+    guard(async () => {
+      if (!draft) return
+      const { baseUrl, command, defaultModel } = draft
+      await api.providers.save({
+        ...draft,
+        name: draft.name.trim(),
+        defaultModel: defaultModel.trim(),
+        models: defaultModel.trim() ? [defaultModel.trim()] : [],
+        ...(baseUrl?.trim() ? { baseUrl: baseUrl.trim() } : {}),
+        ...(command?.trim() ? { command: command.trim() } : {})
+      })
+      setDraft(undefined)
+    })
+  const change = (patch: Partial<ProviderConfig>): void => setDraft((d) => (d ? ({ ...d, ...patch } as ProviderConfig) : d))
+  const ready = !!draft && !!draft.name.trim() && (draft.kind !== 'openai-compatible' || !!draft.baseUrl?.trim()) && (!isCommandProvider(draft) || !!draft.command?.trim())
 
   return (
     <section className="ap-card" aria-label="Providers">
@@ -85,17 +116,17 @@ function Providers() {
       {problem ? <p role="alert">{problem}</p> : null}
       {list.loading ? <p className="ap-muted" role="status">Loading…</p> : null}
       {list.error ? <p role="alert">Could not read the providers: {list.error}</p> : null}
-      {list.data && list.data.length === 0 ? <p className="ap-muted">No provider yet. Add one below: nothing can run without it.</p> : null}
+      {list.data && listed.length === 0 ? <p className="ap-muted">No provider yet. Pick one below: nothing can run without it.</p> : null}
       <ul className="ap-list">
-        {list.data?.map((p) => (
+        {listed.map((p) => (
           <li key={p.id} className="ap-card">
             <div className="ap-row">
               <strong>{p.name}</strong>
-              <span className="ap-faint">{p.kind}{p.defaultModel ? ` · ${p.defaultModel}` : ''}{p.kind === 'cli' || p.kind === 'acp' ? '' : p.hasSecret ? ' · key saved' : ' · no key'}</span>
+              <span className="ap-faint">{p.kind}{p.defaultModel ? ` · ${p.defaultModel}` : ''}{p.kind === 'cli' || p.kind === 'acp' ? '' : p.hasSecret ? ' · key saved' : p.requiresKey === false ? '' : ' · no key'}</span>
               <Switch checked={p.enabled} aria-label={`${p.name} enabled`} onCheckedChange={(on) => void guard(() => api.providers.save({ ...p, enabled: on }))} />
             </div>
             <div className="ap-row">
-              {p.kind === 'anthropic-api' || p.kind === 'openai-compatible' ? (
+              {(p.kind === 'anthropic-api' || p.kind === 'openai-compatible') && p.requiresKey !== false ? (
                 <>
                   <Field label="API key"><input type="password" autoComplete="off" value={secrets[p.id] ?? ''} onChange={(e) => setSecrets({ ...secrets, [p.id]: e.target.value })} /></Field>
                   <Button size="sm" disabled={!secrets[p.id]} onClick={() => void guard(async () => { await api.providers.setSecret(p.id, secrets[p.id] ?? ''); setSecrets({ ...secrets, [p.id]: '' }) })}>Save key</Button>
@@ -108,22 +139,49 @@ function Providers() {
           </li>
         ))}
       </ul>
+
       <h3>Add a provider</h3>
-      <div className="ap-row">
-        <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Kind">
-          <select value={kind} onChange={(e) => setKind(e.target.value as ProviderKind)}>
-            <option value="cli">CLI (signed in)</option>
-            <option value="anthropic-api">Anthropic API</option>
-            <option value="openai-compatible">OpenAI-compatible API</option>
-            <option value="acp">ACP agent</option>
-          </select>
-        </Field>
-        <Field label="Default model"><input value={model} onChange={(e) => setModel(e.target.value)} /></Field>
-        {kind === 'openai-compatible' ? <Field label="Base URL"><input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} /></Field> : null}
-        {kind === 'cli' || kind === 'acp' ? <Field label="Command"><input value={command} onChange={(e) => setCommand(e.target.value)} /></Field> : null}
-        <Button size="sm" variant="primary" disabled={!name.trim()} onClick={() => void add()}>Add</Button>
-      </div>
+      {presets.length > 0 ? (
+        <>
+          <p className="ap-faint">Ready to use: one press adds it.</p>
+          <ul className="ap-choices" aria-label="Providers you can add">
+            {presets.map((preset) => (
+              <li key={preset.id}>
+                <button type="button" className="ap-choice" onClick={() => void addPreset(preset)}>
+                  <span className="ap-choice__name">{preset.name}</span>
+                  <span className="ap-choice__kind">{isCommandProvider(preset) ? 'Command on this machine' : preset.requiresKey === false ? 'API, no key' : 'API, needs a key'}</span>
+                  <span className="ap-choice__why">{preset.description}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      <p className="ap-faint">{presets.length > 0 ? 'Or set up your own:' : 'Set up your own:'}</p>
+      <ul className="ap-choices" aria-label="Custom providers">
+        {CUSTOM.map(({ kind, label, why }) => (
+          <li key={kind}>
+            <button type="button" className="ap-choice" aria-pressed={draft?.kind === kind} onClick={() => setDraft(blankProvider(kind))}>
+              <span className="ap-choice__name">{label}</span>
+              <span className="ap-choice__why">{why}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {draft ? (
+        <form className="ap-card" aria-label="New provider" onSubmit={(e) => { e.preventDefault(); if (ready) void saveDraft() }}>
+          <div className="ap-row">
+            <Field label="Name"><input autoFocus value={draft.name} onChange={(e) => change({ name: e.target.value })} /></Field>
+            <Field label="Default model (optional)"><input value={draft.defaultModel} onChange={(e) => change({ defaultModel: e.target.value })} /></Field>
+            {draft.kind === 'anthropic-api' || draft.kind === 'openai-compatible' ? <Field label="Base URL"><input value={draft.baseUrl ?? ''} placeholder="https://" onChange={(e) => change({ baseUrl: e.target.value })} /></Field> : null}
+            {isCommandProvider(draft) ? <Field label="Command"><input value={draft.command ?? ''} placeholder={draft.kind === 'acp' ? 'claude-agent-acp' : 'claude'} onChange={(e) => change({ command: e.target.value })} /></Field> : null}
+          </div>
+          <div className="ap-actions">
+            <Button size="sm" type="button" onClick={() => setDraft(undefined)}>Cancel</Button>
+            <Button size="sm" variant="primary" type="submit" disabled={!ready}>Add provider</Button>
+          </div>
+        </form>
+      ) : null}
     </section>
   )
 }

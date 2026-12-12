@@ -27,5 +27,6 @@
 @import '@nevespvasco/dark-ui-kit/source/stat-card.css';
 @import '@nevespvasco/dark-ui-kit/source/trend-chart.css';
 @import '@nevespvasco/dark-ui-kit/source/breakdown-chart.css';
+@import '@nevespvasco/dark-ui-kit/source/task-board.css';
 
 @import './edition.css';
