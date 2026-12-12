@@ -1,11 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { AgentLanes, AgentOrchestration, Badge, Button, Combobox, ContextWindow, CostWaterfall, CriticalPath, IconButton, type OrchNode, type TraceRow } from '@nevespvasco/dark-ui-kit'
+import { AgentLanes, AgentOrchestration, Badge, Button, Combobox, CostWaterfall, CriticalPath, IconButton, type OrchNode, type TraceRow } from '@nevespvasco/dark-ui-kit'
 import { ArrowLeft, Bot, CheckCheck, ChevronDown, ChevronUp, ClipboardList, Code2, ExternalLink, GitMerge, GitPullRequest, Hammer, ListChecks, Monitor, ScanSearch, ShieldCheck, Terminal, UserCheck, Workflow, XCircle } from 'lucide-react'
 import type { TaskRow } from '@autopilot/shared/types'
 import { api } from '../api'
 import { errorText, useLoad } from '../hooks'
-import { contextOf, costStepsOf } from '../lib/cost'
+import { costStepsOf } from '../lib/cost'
 import { criticalPathOf, lanesOf, neighbourTask, orchestrationOf, PHASE_LABEL, PHASE_TONE, switcherGroups, taskActions, type OrchestrationKind } from '../lib/work'
 
 const STATUS_LABELS = { done: 'Done', running: 'Running', failed: 'Failed', needs: 'Needs you', queued: 'Queued' } as const
@@ -72,6 +72,83 @@ function useTraceHost(active: boolean, key: string): HTMLElement | null {
     }
   }, [active, key])
   return host
+}
+
+const TRACE_H_KEY = 'ap.task.traceHeight'
+const TRACE_MIN = 120
+
+/**
+ * A grip on the top edge of the trace panel: drag it (or use the arrow keys) to make the panel taller or shorter. The height is
+ * kept for every tab and every task, and double-click puts the tab's own height back. The kit draws the panel, so the grip is
+ * appended into it and the height is an inline flex-basis, which wins over the per-tab sizes in the stylesheet.
+ */
+function useTraceResize(active: boolean, key: string): void {
+  useEffect(() => {
+    if (!active) return
+    const panel = document.getElementById(ORCH_ID)?.lastElementChild
+    if (!(panel instanceof HTMLElement)) return
+    const orch = panel.parentElement
+    const maxHeight = (): number => Math.max(TRACE_MIN, (orch?.clientHeight ?? window.innerHeight) - 160)
+    const clamp = (h: number): number => Math.min(maxHeight(), Math.max(TRACE_MIN, Math.round(h)))
+    const apply = (h: number | null): void => {
+      panel.style.flex = h === null ? '' : `0 0 ${clamp(h)}px`
+    }
+    const saved = Number(window.localStorage.getItem(TRACE_H_KEY))
+    if (Number.isFinite(saved) && saved > 0) apply(saved)
+
+    const grip = document.createElement('div')
+    grip.className = 'ap-task__grip'
+    grip.setAttribute('role', 'separator')
+    grip.setAttribute('aria-orientation', 'horizontal')
+    grip.setAttribute('aria-label', 'Resize the panel: drag, or use the up and down arrow keys. Double-click to reset')
+    grip.tabIndex = 0
+    if (getComputedStyle(panel).position === 'static') panel.style.position = 'relative'
+    panel.appendChild(grip)
+
+    const remember = (): void => {
+      try {
+        window.localStorage.setItem(TRACE_H_KEY, String(Math.round(panel.getBoundingClientRect().height)))
+      } catch {
+        /* a full or blocked store only means the height is not kept */
+      }
+    }
+    const onDown = (event: PointerEvent): void => {
+      event.preventDefault()
+      const startY = event.clientY
+      const startH = panel.getBoundingClientRect().height
+      grip.setPointerCapture(event.pointerId)
+      grip.dataset.dragging = 'true'
+      const move = (e: PointerEvent): void => apply(startH + (startY - e.clientY))
+      const up = (): void => {
+        grip.removeEventListener('pointermove', move)
+        grip.removeEventListener('pointerup', up)
+        grip.removeEventListener('pointercancel', up)
+        delete grip.dataset.dragging
+        remember()
+      }
+      grip.addEventListener('pointermove', move)
+      grip.addEventListener('pointerup', up)
+      grip.addEventListener('pointercancel', up)
+    }
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+      event.preventDefault()
+      const step = event.shiftKey ? 80 : 24
+      apply(panel.getBoundingClientRect().height + (event.key === 'ArrowUp' ? step : -step))
+      remember()
+    }
+    const onReset = (): void => {
+      apply(null)
+      window.localStorage.removeItem(TRACE_H_KEY)
+    }
+    grip.addEventListener('pointerdown', onDown)
+    grip.addEventListener('keydown', onKey)
+    grip.addEventListener('dblclick', onReset)
+    return () => {
+      grip.remove()
+      panel.style.flex = ''
+    }
+  }, [active, key])
 }
 
 const editable = (target: EventTarget | null): boolean =>
@@ -144,6 +221,7 @@ export function TaskPage({ row, wanted, tasks, onBack, onSwitch, onChanged }: { 
   const reloadFix = fixRun.reload
   const showing = !run.loading || !row?.runId
   const host = useTraceHost(view !== 'steps' && showing && !!row, `${row?.projectId}/${row?.taskId}`)
+  useTraceResize(showing && !!row, `${row?.projectId}/${row?.taskId}`)
   useEffect(() => {
     if (!live) return
     const timer = setInterval(() => {
@@ -207,7 +285,6 @@ export function TaskPage({ row, wanted, tasks, onBack, onSwitch, onChanged }: { 
   const lanes = lanesOf(run.data ?? undefined, now)
   const path = criticalPathOf({ run: run.data ?? undefined, fixRun: fixRun.data ?? undefined, fixAttempt: row.fixAttempts }, now)
   const costSteps = costStepsOf(run.data ?? undefined)
-  const context = contextOf(run.data ?? undefined)
 
   return (
     <div className="ap-task" aria-label={`Task ${row.taskId}`}>
@@ -341,25 +418,6 @@ export function TaskPage({ row, wanted, tasks, onBack, onSwitch, onChanged }: { 
             host
           )
         : null}
-      {run.data ? (
-        <section className={context?.limit ? 'ap-context' : 'ap-card ap-context'} aria-label="What the model saw last">
-          {context?.limit ? (
-            <ContextWindow
-              title="What the model saw last"
-              model={{ name: context.model }}
-              categories={context.categories}
-              limit={context.limit}
-              warnAt={0.8}
-              showAction={false}
-            />
-          ) : (
-            <>
-              <h2>What the model saw last</h2>
-              <p className="ap-muted">{context ? `${context.model} did not report the size of its window, so there is nothing to measure it against.` : 'No model step has recorded its prompt yet.'}</p>
-            </>
-          )}
-        </section>
-      ) : null}
     </div>
   )
 }
