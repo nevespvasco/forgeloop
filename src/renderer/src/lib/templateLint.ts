@@ -12,6 +12,7 @@ export const BASE_VARIABLES: readonly TemplateVariable[] = [
   { name: 'input', description: 'The task text entered when the factory is run' },
   { name: 'memory', description: 'Saved memory entries (global and for this factory)' },
   { name: 'files', description: 'The project context block (set on the project)' },
+  { name: 'vault', description: 'Notes from the project’s Obsidian vault that the factory lists (read-only)' },
   { name: 'previous', description: 'Output of the previous step; in loops, of the previous body step or iteration' },
   { name: 'iteration', description: 'Current loop iteration, starting at 1', loopOnly: true },
   { name: 'each', description: 'The item this copy works on, inside a “For each item” step', eachOnly: true },
@@ -23,7 +24,7 @@ export const BASE_VARIABLES: readonly TemplateVariable[] = [
   { name: 'rejected', description: 'The output the reviewer rejected, when this step is re-run with "Reject & retry"; empty on the first attempt', retryOnly: true }
 ]
 
-const ALWAYS_AVAILABLE = ['input', 'memory', 'files', 'previous', 'diff', 'item']
+const ALWAYS_AVAILABLE = ['input', 'memory', 'files', 'vault', 'previous', 'diff', 'item']
 const RETRY_VARIABLES = ['feedback', 'rejected']
 
 export interface LintContext {

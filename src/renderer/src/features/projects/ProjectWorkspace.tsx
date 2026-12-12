@@ -203,6 +203,19 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
                       )}
                     </Field>
                   ) : null}
+                  {draft.obsidianVaultId ? (
+                    <>
+                      <PatternList
+                        label="Notes the model may read"
+                        patterns={draft.obsidianContext?.include ?? []}
+                        placeholder="Reference/Style guide.md, Projects/**/*.md"
+                        multi
+                        emptyHint="None: {{vault}} stays empty. Add notes, folders or simple patterns, relative to the vault."
+                        onChange={(include) => set({ obsidianContext: { maxBytes: draft.obsidianContext?.maxBytes ?? 60_000, include } })}
+                      />
+                      <p className="field__hint">Used where a prompt says {'{{vault}}'}. Read-only: hidden folders such as .obsidian and credential files are never included.</p>
+                    </>
+                  ) : null}
                 </Card>
 
                 {suggested.length > 0 ? (

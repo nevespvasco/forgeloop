@@ -746,6 +746,16 @@ export const ProjectSchema = z.object({
   autopilot: AutopilotConfigSchema.optional(),
   /** The Obsidian vault this project uses (ADR-0102), one of `settings.integrations.obsidian.vaults`. Machine-local, never exported. */
   obsidianVaultId: z.string().regex(OBSIDIAN_ID_PATTERN).optional(),
+  /**
+   * What `{{vault}}` shows from that vault: vault-relative files, folders or simple globs and a byte cap. Like the project's files
+   * (ADR-0046) it belongs to the project, not to a factory. Read-only; hidden folders and credential files are never included.
+   */
+  obsidianContext: z
+    .object({
+      include: z.array(z.string().max(200)).max(50).default([]),
+      maxBytes: z.number().int().min(1024).max(2_000_000).default(60_000)
+    })
+    .optional(),
   createdAt: z.number(),
   updatedAt: z.number()
 })
@@ -1005,7 +1015,7 @@ export interface StepRun {
   finishedAt?: number
   usage?: Usage
   /** Model steps: what filled the prompt, in estimated tokens (the step's words, files, memory, diff, skills…). */
-  promptParts?: { source: 'instructions' | 'task' | 'files' | 'memory' | 'diff' | 'item' | 'previous' | 'earlier-steps' | 'feedback' | 'system' | 'skills'; tokens: number }[]
+  promptParts?: { source: 'instructions' | 'task' | 'files' | 'vault' | 'memory' | 'diff' | 'item' | 'previous' | 'earlier-steps' | 'feedback' | 'system' | 'skills'; tokens: number }[]
   /** Why a step was skipped (`when` was false, or it was disabled). */
   skipReason?: string
   /** Loops: why it stopped repeating. `limit` means the stop text never appeared, so the loop may not have converged. */
