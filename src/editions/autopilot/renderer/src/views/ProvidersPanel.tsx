@@ -7,12 +7,11 @@ import { api } from '../api'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { errorText, useLoad } from '../hooks'
 
-/** The shipped providers are offered first; these four are for anything else. */
+/** The shipped providers are offered first; these three are for anything else. */
 const CUSTOM: { kind: ProviderKind; label: string; why: string }[] = [
   { kind: 'anthropic-api', label: 'Custom Anthropic-compatible API', why: 'A service that speaks the Anthropic API. Needs a key.' },
   { kind: 'openai-compatible', label: 'Custom OpenAI-compatible API', why: 'Any service that speaks the OpenAI API, hosted or local. Needs the base URL.' },
-  { kind: 'cli', label: 'Custom CLI tool', why: 'Any command-line tool that reads a prompt and prints an answer.' },
-  { kind: 'acp', label: 'Custom ACP agent', why: 'Any agent that speaks the Agent Client Protocol over stdio.' }
+  { kind: 'cli', label: 'Custom CLI tool', why: 'Any command-line tool that reads a prompt and prints an answer.' }
 ]
 
 function blankProvider(kind: ProviderKind): ProviderConfig {
@@ -78,7 +77,8 @@ export function ProvidersPanel() {
   }
   const all = list.data ?? []
   const listed = listedProviders(all)
-  const presets = all.filter((p) => !isProviderAdded(p))
+  // The autonomous edition has no one to answer an agent's questions, so ACP agents are not offered here.
+  const presets = all.filter((p) => !isProviderAdded(p) && p.kind !== 'acp')
   const defaultId = settings.data?.defaultProviderId
 
   /** The first provider that is added becomes the default, so a run never starts with none chosen. */
@@ -109,7 +109,7 @@ export function ProvidersPanel() {
   return (
     <section className="ap-card" aria-label="Providers">
       <h2>Providers</h2>
-      <p className="ap-muted">Where the models come from: an API key, a CLI you are signed in to, or an ACP agent.</p>
+      <p className="ap-muted">Where the models come from: an API key, or a CLI you are signed in to.</p>
       {problem ? <Callout tone="danger">{problem}</Callout> : null}
       {list.loading ? <p className="ap-muted" role="status">Loading…</p> : null}
       {list.error ? <Callout tone="danger">Could not read the providers: {list.error}</Callout> : null}
@@ -181,7 +181,7 @@ function NewProvider({ draft, onChange, onCancel, onSubmit }: { draft: ProviderC
       ) : null}
       {command ? (
         <FormField label="Command" required hint="Executable name on your PATH, or an absolute path.">
-          <FieldInput value={draft.command ?? ''} placeholder={draft.kind === 'acp' ? 'claude-agent-acp' : 'claude'} onChange={(e) => onChange({ command: e.target.value })} />
+          <FieldInput value={draft.command ?? ''} placeholder="claude" onChange={(e) => onChange({ command: e.target.value })} />
         </FormField>
       ) : null}
       <FormField label="Default model" optionalLabel="Optional">

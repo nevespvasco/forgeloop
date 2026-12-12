@@ -36,7 +36,7 @@ export interface BuildInput {
   budgetAllows?: boolean
   /** The factory fix runs use (`buildFixFactory`), so a fix never runs the whole spine again. */
   fixFactoryId?: string
-  /** The ACP or API provider the steps run on. */
+  /** The provider the steps run on. */
   providerId?: string
   now?: number
 }
