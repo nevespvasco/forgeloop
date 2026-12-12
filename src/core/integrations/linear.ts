@@ -82,7 +82,7 @@ function toItem(node: IssueNode): WorkItem | null {
 export class LinearClient {
   constructor(private readonly deps: LinearDeps) {}
 
-  private async http(): Promise<{ http: ApiHttp; settings: LinearSettings; tokenRef: { value: string } }> {
+  protected async http(): Promise<{ http: ApiHttp; settings: LinearSettings; tokenRef: { value: string } }> {
     const settings = await this.deps.settings()
     const base = validateApiUrl(settings.apiUrl, 'The Linear API URL')
     const tokenRef = { value: '' }
@@ -103,7 +103,7 @@ export class LinearClient {
   }
 
   /** One GraphQL call. A 200 with an `errors` list is a failure, with the key scrubbed from what is shown. */
-  private async query(http: ApiHttp, tokenRef: { value: string }, query: string, variables: Record<string, unknown>): Promise<unknown> {
+  protected async query(http: ApiHttp, tokenRef: { value: string }, query: string, variables: Record<string, unknown>): Promise<unknown> {
     const parsed = Envelope.safeParse(await http.json({ method: 'POST', path: '/graphql', json: { query, variables } }))
     if (!parsed.success) throw new AppError('Linear answered in a shape Forgeloop does not understand.', 'bad-request')
     if (parsed.data.errors?.length) {

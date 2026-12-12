@@ -1,0 +1,606 @@
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createAutopilotServices, type AutopilotServices, type EditionHost } from '@core/editions/autopilot/services'
+import { defaultProjectConfig, type EditionProjectConfig, type TaskRow } from '@autopilot/shared/types'
+import type { RunEvent } from '@shared/domain'
+import { DB_ID, GH_TOKEN, NOTION_TOKEN, TYPESAFE_KEY, fakeModel } from './service-harness'
+import { GITHUB_API, LINEAR_API, LINEAR_KEY, NOTION_API, NOTION_ME, TYPESAFE_API, fakeWorld, green, red } from './fake-world'
+import { GithubClient } from '@core/integrations/github'
+import { GithubEditionApi } from '@core/integrations/github-edition'
+import { SCREENSHOT_BRANCH } from '@autopilot/shared/screenshots'
+import { git, hasGit } from './git-helpers'
+import { tempDir } from './helpers'
+
+/**
+ * The Autopilot edition from end to end (ADR-0093 to ADR-0101): the real services, the real engine and git, a local bare remote laid out
+ * as acme/api, and fakes for GitHub, Linear, TypeSafe and the model. Each scenario drives the loop by hand (one `evaluateNow` is one tick)
+ * and checks what reached the outside world.
+ */
+
+const open: AutopilotServices[] = []
+afterEach(async () => {
+  for (const s of open.splice(0)) s.shutdown()
+})
+
+const PLAN = (cats: string[]) => `Checks.\n\n\`\`\`verification-plan\n${JSON.stringify(cats)}\n\`\`\``
+const PASS = (category: string) => `Looks right.\n\n\`\`\`verification\n${JSON.stringify({ category, verdict: 'pass', findings: [] })}\n\`\`\``
+
+/** The model: chooses no extra checks, writes the feature file, and passes any review it is asked for. */
+function defaultModel(prompt: string): string {
+  if (prompt.includes('Which of these checks')) return PLAN([])
+  if (prompt.includes('Report of the failing checks')) return 'Fixed.\n\n```txt file=check.txt\nok\n```'
+  if (prompt.includes('Implement exactly what the task asks')) return 'Done.\n\n```txt file=feature.txt\nhello\n```'
+  const review = /"category":\s*"(\w+)"/.exec(prompt) ?? /category (\w+)/.exec(prompt)
+  if (review) return PASS(review[1] as string)
+  return 'ok'
+}
+
+interface Options {
+  model?: (prompt: string) => string
+  config?: Partial<EditionProjectConfig>
+  /** The Makefile's `test` target exits with this unless `check.txt` holds "ok" (0 = always passes). */
+  testExit?: number
+  install?: string
+  env?: string
+  ci?: { watch: boolean; autoFix: boolean }
+  /** The page capture the Electron host does; returns this PNG for every capture. */
+  capture?: Uint8Array
+}
+
+async function scenario(options: Options = {}) {
+  const root = await tempDir('aif-scn-')
+  const bare = join(root, 'acme', 'api.git')
+  await mkdir(bare, { recursive: true })
+  git(bare, 'init', '-q', '--bare', '-b', 'main')
+  const work = join(root, 'work')
+  await mkdir(work)
+  git(work, 'init', '-q', '-b', 'main')
+  git(work, 'config', 'core.hooksPath', '/dev/null')
+  git(work, 'config', 'user.name', 'T')
+  git(work, 'config', 'user.email', 't@t')
+  const exit = options.testExit ?? 0
+  await writeFile(join(work, 'Makefile'), `test:\n\t@test "$$(cat check.txt 2>/dev/null)" = ok || exit ${exit}\n${options.install ? `install:\n\t@${options.install}\n` : ''}`)
+  await writeFile(join(work, '.gitignore'), '.env\n')
+  if (options.env !== undefined) await writeFile(join(work, '.env.example'), options.env)
+  git(work, 'add', '.')
+  git(work, 'commit', '-q', '-m', 'init')
+  git(work, 'remote', 'add', 'origin', bare)
+  git(work, 'push', '-q', 'origin', 'main')
+  git(work, 'branch', 'develop')
+  git(work, 'push', '-q', 'origin', 'develop')
+
+  const world = fakeWorld({ bare })
+  const model = await fakeModel((p) => (options.model ?? defaultModel)(p))
+  const dataDir = await tempDir('aif-scn-data-')
+  const events: RunEvent[] = []
+  const host: EditionHost = {
+    dataDir,
+    cipher: { backend: async () => 'os-keychain', encrypt: async (s) => Buffer.from(`enc:${s}`), decrypt: async (b) => b.toString().replace(/^enc:/, '') },
+    appVersion: '0.0.0-test',
+    platform: 'linux',
+    chooseSavePath: async () => null,
+    chooseOpenFile: async () => null,
+    chooseDirectory: async () => null,
+    revealInFileManager: async () => undefined,
+    writeTextFile: async () => undefined,
+    readTextFile: async () => '',
+    publish: (e) => void events.push(e as RunEvent),
+    ...(options.capture ? { openExternal: async () => undefined, capturePage: async () => Buffer.from(options.capture as Uint8Array) } : {})
+  }
+  const api = createAutopilotServices(host, {
+    fetch: world.fetch,
+    allowLocalRemote: true,
+    logHostAllowed: () => true,
+    ciTiming: { setInterval: () => ({}) as never, clearInterval: () => undefined } as never
+  })
+  open.push(api)
+  await api.init()
+
+  const settings = await api.settings.get()
+  await api.settings.set({
+    integrations: {
+      ...settings.integrations,
+      github: { ...settings.integrations.github, enabled: true, apiUrl: GITHUB_API, auth: 'token', owners: [], ci: options.ci ?? { watch: true, autoFix: true } },
+      linear: { enabled: true, apiUrl: LINEAR_API, teamKeys: [] },
+      notion: { enabled: true, apiUrl: NOTION_API, databaseId: DB_ID },
+      typesafe: { ...settings.integrations.typesafe, enabled: true, apiUrl: TYPESAFE_API, model: 'jev-latest' }
+    }
+  })
+  await api.integrations.setSecret('github', GH_TOKEN)
+  await api.integrations.setSecret('linear', LINEAR_KEY)
+  await api.integrations.setSecret('typesafe', TYPESAFE_KEY)
+  await api.integrations.setSecret('notion', NOTION_TOKEN)
+  await api.providers.save({ ...(await api.providers.list()).find((p) => p.id === 'ollama')!, baseUrl: model.url, enabled: true, defaultModel: 'local' })
+  await api.settings.set({ defaultProviderId: 'ollama' })
+
+  const card = await api.setup.addProject(work)
+  const config: EditionProjectConfig = {
+    ...defaultProjectConfig(),
+    enabled: true,
+    readyStates: ['Ready'],
+    stateMap: { taken: 'In Progress', 'pr-opened': 'In Review', 'merged-integration': 'Testing', blocked: 'Blocked', promoted: 'Done' },
+    reviewers: { users: ['carol'], teams: [] },
+    ...options.config
+  }
+  const projectId = card.id
+
+  const tasks = async (): Promise<TaskRow[]> => (await api.work.board()).tasks.filter((t) => t.projectId === projectId)
+  const task = async (id: string): Promise<TaskRow> => {
+    const row = (await tasks()).find((t) => t.taskId === id)
+    if (!row) throw new Error(`no row for ${id}`)
+    return row
+  }
+  const runFinished = (runId: string, timeoutMs = 20_000) =>
+    new Promise<Extract<RunEvent, { type: 'run.finished' }>>((resolve, reject) => {
+      const deadline = Date.now() + timeoutMs
+      const poll = setInterval(() => {
+        const done = events.find((e) => e.runId === runId && e.type === 'run.finished')
+        if (done) (clearInterval(poll), resolve(done as Extract<RunEvent, { type: 'run.finished' }>))
+        else if (Date.now() > deadline) (clearInterval(poll), reject(new Error(`run ${runId} did not finish`)))
+      }, 10)
+    })
+  /** Waits until a condition on the board holds (the services react to run events in the background). */
+  const until = async (what: string, check: () => Promise<boolean>, timeoutMs = 20_000): Promise<void> => {
+    const deadline = Date.now() + timeoutMs
+    while (!(await check())) {
+      if (Date.now() > deadline) throw new Error(`timed out: ${what}; tasks: ${JSON.stringify(await tasks(), null, 1).slice(0, 2000)}`)
+      await new Promise((r) => setTimeout(r, 20))
+    }
+  }
+  const tick = () => api.work.evaluateNow()
+  /** Ticks until the task's first run finished and the pull request (if any) is recorded. */
+  const workThrough = async (id: string): Promise<TaskRow> => {
+    const row = await task(id)
+    if (!row.runId) throw new Error(`${id} has no run: ${row.reason ?? row.phase}`)
+    const done = await runFinished(row.runId)
+    await until(`${id} leaves working`, async () => (await task(id)).phase !== 'working')
+    return { ...(await task(id)), finished: done } as TaskRow & { finished: typeof done }
+  }
+
+  return { root, bare, work, world, model, api, events, dataDir, projectId, config, tasks, task, tick, until, runFinished, workThrough, save: (c: Partial<EditionProjectConfig> = {}) => api.setup.save(projectId, { ...config, ...c }) }
+}
+
+type Scenario = Awaited<ReturnType<typeof scenario>>
+
+const merged = (s: Scenario) => s.world.merges().length
+
+describe.skipIf(!hasGit)('Autopilot scenarios', () => {
+  it('A. takes a ready Linear task, works in a worktree off develop, opens a PR into develop, and merges after a human approval', async () => {
+    const s = await scenario()
+    await s.save()
+    s.world.issue('ENG-1', 'Add a greeting file', { description: 'Create feature.txt with hello.' })
+    s.world.issue('ENG-2', 'Not mine yet', { state: 'Backlog' })
+
+    await s.tick()
+    const started = await s.task('ENG-1')
+    expect(started.phase, started.reason).toBe('working')
+    expect(s.world.state.issues.get('ENG-1')?.state).toBe('In Progress')
+    expect((await s.tasks()).some((t) => t.taskId === 'ENG-2')).toBe(false)
+    // The project's checkout is never where work happens.
+    expect(git(s.work, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main')
+
+    const afterRun = await s.workThrough('ENG-1')
+    expect(afterRun.phase, afterRun.reason).toBe('waiting-checks')
+    const pr = s.world.pull()
+    expect(pr.base).toBe('develop')
+    expect(pr.head).toMatch(/^autopilot\//)
+    expect(git(s.bare, 'show', `${pr.head}:feature.txt`)).toBe('hello')
+    expect(s.world.state.issues.get('ENG-1')?.comments.join('\n')).toMatch(/pull request/i)
+    expect(s.world.state.issues.get('ENG-1')?.state).toBe('In Review')
+
+    // Green checks: reviewers are asked, and nothing merges without a person.
+    await s.tick()
+    expect(pr.reviewers).toEqual(['carol'])
+    expect(merged(s)).toBe(0)
+    expect((await s.task('ENG-1')).reason).toMatch(/approv/i)
+
+    s.world.approve(pr)
+    await s.tick()
+    expect(merged(s)).toBe(1)
+    const done = await s.task('ENG-1')
+    expect(done.phase).toBe('merged')
+    expect(s.world.state.issues.get('ENG-1')?.state).toBe('Testing')
+    // The worktree is gone, the project folder untouched.
+    expect(done.worktreeRemoved).toBe(true)
+    expect(existsSync(join(s.work, 'feature.txt'))).toBe(false)
+  })
+
+  it('B. fixes red checks with the fix factory in the same worktree and branch, then merges after the approval', async () => {
+    const s = await scenario()
+    await s.save()
+    s.world.issue('ENG-1', 'Add a greeting file')
+    let firstHead: string | undefined
+    s.world.state.checksFor = (sha) => ((firstHead ??= sha) === sha ? [red('test')] : [green('test')])
+    await s.tick()
+    await s.workThrough('ENG-1')
+    const pr = s.world.pull()
+    const opened = git(s.bare, 'rev-parse', `refs/heads/${pr.head}`)
+
+    await s.tick()
+    const fixing = await s.task('ENG-1')
+    expect(fixing).toMatchObject({ phase: 'waiting-checks', fixAttempts: 1 })
+    expect(fixing.fixRunId).toBeTruthy()
+    await s.runFinished(fixing.fixRunId as string)
+    const fixRun = await s.api.runs.get(fixing.fixRunId as string)
+    expect(fixRun?.factory.name).toBe('ENG-1 fix')
+    expect(fixRun?.factory.steps.some((st) => st.kind === 'pull-request')).toBe(false)
+    expect(fixRun?.workspace?.path).toBe((await s.api.runs.get(fixing.runId as string))?.workspace?.path)
+    await s.until('the fix is pushed', async () => git(s.bare, 'rev-parse', `refs/heads/${pr.head}`) !== opened)
+    expect(git(s.bare, 'show', `${pr.head}:check.txt`)).toBe('ok')
+    // The fix run's prompt got the scrubbed report of the failing check, never a second pull request.
+    expect(s.model.prompts.some((p) => p.includes('Report of the failing checks') && p.includes('expected 2, got 1'))).toBe(true)
+    expect(s.world.pullsOpened()).toHaveLength(1)
+
+    s.world.approve(pr)
+    await s.tick()
+    expect(merged(s)).toBe(1)
+    expect((await s.task('ENG-1')).phase).toBe('merged')
+  })
+
+  it('C. blocks after the last fix attempt: draft PR, comment and Blocked state; Resume checks it again', async () => {
+    const s = await scenario()
+    await s.save({ maxFixAttempts: 1 })
+    s.world.issue('ENG-1', 'Add a greeting file')
+    s.world.issue('ENG-2', 'Second task')
+    s.world.state.checksFor = () => [red('test')]
+    await s.tick()
+    await s.workThrough('ENG-1')
+    await s.tick()
+    await s.runFinished((await s.task('ENG-1')).fixRunId as string)
+    await s.until('the fix is pushed', async () => s.world.requests.length > 0 && (await s.task('ENG-1')).fixRunId !== undefined)
+    await s.tick()
+    const row = await s.task('ENG-1')
+    expect(row.phase, row.reason).toBe('blocked')
+    expect(row.reason).toMatch(/still failing/i)
+    expect(s.world.pull().draft).toBe(true)
+    expect(s.world.state.issues.get('ENG-1')?.state).toBe('Blocked')
+    expect(s.world.state.issues.get('ENG-1')?.comments.some((c) => c.startsWith('Blocked:'))).toBe(true)
+    expect(merged(s)).toBe(0)
+    // The queue moves on: the slot is free again.
+    expect((await s.task('ENG-2')).phase).not.toBe('queued')
+
+    s.world.state.checksFor = () => [green('test')]
+    await s.api.work.resumeTask(s.projectId, 'ENG-1')
+    expect((await s.task('ENG-1'))).toMatchObject({ phase: 'waiting-checks', fixAttempts: 0 })
+  })
+
+  it('D. never merges without every condition: approval on the latest commit, resolved threads and a clear TypeSafe answer', async () => {
+    const s = await scenario()
+    await s.save()
+    s.world.issue('ENG-1', 'Add a greeting file')
+    await s.tick()
+    await s.workThrough('ENG-1')
+    const pr = s.world.pull()
+    const reason = async () => (await s.task('ENG-1')).reason ?? ''
+
+    await s.tick()
+    expect(merged(s)).toBe(0)
+    pr.approvals.push({ sha: '0'.repeat(40), by: 'carol' })
+    await s.tick()
+    expect(merged(s)).toBe(0)
+    expect(await reason()).toMatch(/approv/i)
+
+    s.world.approve(pr)
+    pr.threads.push({ id: 't1', resolved: false, body: 'Why this name?' })
+    await s.tick()
+    expect(merged(s)).toBe(0)
+    expect(await reason()).toMatch(/thread|conversation/i)
+    pr.threads[0]!.resolved = true
+
+    pr.comments.push({ id: 'h1', body: 'Please also handle the empty case.', by: 'carol' })
+    for (const [p, up] of [[0.9, true], [0.5, true], [0.1, false]] as const) {
+      s.world.state.topicP = p
+      s.world.state.typesafeUp = up
+      await s.tick()
+      expect(merged(s), `p=${p} up=${up}`).toBe(0)
+    }
+    s.world.state.typesafeUp = true
+    s.world.state.topicP = 0.1
+    await s.tick()
+    expect(merged(s)).toBe(1)
+  })
+
+  it('E. refuses production everywhere: as the integration branch, as a branch to create, and as the base of a pull request it would merge', async () => {
+    const s = await scenario()
+    await expect(s.save({ integrationBranch: 'main' })).rejects.toThrow(/production/i)
+    await expect(s.api.setup.createIntegrationBranch(s.projectId, 'main')).rejects.toThrow(/production/i)
+    await s.save()
+    s.world.issue('ENG-1', 'Add a greeting file')
+    await s.tick()
+    await s.workThrough('ENG-1')
+    const pr = s.world.pull()
+    expect(pr.base).toBe('develop')
+    // Someone retargets the pull request at production: everything else is green, still no merge.
+    pr.base = 'main'
+    s.world.approve(pr)
+    await s.tick()
+    expect(merged(s)).toBe(0)
+    expect((await s.task('ENG-1')).reason).toMatch(/production/i)
+    // Nothing was ever pushed to main.
+    expect(git(s.bare, 'rev-parse', 'refs/heads/main')).toBe(git(s.work, 'rev-parse', 'main'))
+  })
+
+  it('F. blocks a task whose environment is missing a key, leaves no worktree behind and never writes a value anywhere', async () => {
+    const live = ['sk', 'live', 'fake0value0for0tests'].join('_') // built at runtime: a test value, never a real key
+    const s = await scenario({ env: 'API_KEY=\nDB_URL=\n' })
+    await writeFile(join(s.work, '.env'), `API_KEY=${live}\nDB_URL=postgres://localhost/dev_db_value\n`)
+    await s.save()
+    s.world.issue('ENG-1', 'Add a greeting file')
+    await s.tick()
+    const row = await s.task('ENG-1')
+    expect(row.phase).toBe('blocked')
+    expect(row.reason).toMatch(/Missing environment keys: API_KEY/)
+    expect(git(s.work, 'worktree', 'list')).not.toMatch(/autopilot/)
+    expect(git(s.work, 'branch', '--list')).not.toMatch(/autopilot/)
+
+    // The person gives the worktree its own value; the task goes through and the worktree .env is private and never committed.
+    await s.api.setup.setEnvOverride(s.projectId, 'API_KEY', 'sk_test_worktree_only_value')
+    s.world.state.issues.get('ENG-1')!.state = 'Ready'
+    await s.api.work.resumeTask(s.projectId, 'ENG-1')
+    await s.tick()
+    const started = await s.task('ENG-1')
+    expect(started.phase, started.reason).toBe('working')
+    const run = await s.api.runs.get(started.runId as string)
+    const envText = await readFile(join(run!.workspace!.path, '.env'), 'utf8')
+    expect(envText).toContain('API_KEY=sk_test_worktree_only_value')
+    expect(envText).not.toContain(live)
+    await s.workThrough('ENG-1')
+    const pr = s.world.pull()
+    expect(git(s.bare, 'ls-tree', '-r', '--name-only', pr.head)).not.toMatch(/^\.env$/m)
+
+    // No value in anything the app keeps (runs, events, the edition state) or sent anywhere, apart from the secret store.
+    const files = await listFiles(s.dataDir)
+    for (const f of files.filter((f) => !/secrets/.test(f))) {
+      const text = await readFile(f, 'utf8').catch(() => '')
+      expect(text, f).not.toContain(live)
+      expect(text, f).not.toContain('sk_test_worktree_only_value')
+      expect(text, f).not.toContain('dev_db_value')
+    }
+    expect(JSON.stringify(s.events)).not.toContain('sk_test_worktree_only_value')
+    expect(JSON.stringify(s.world.requests)).not.toContain('sk_test_worktree_only_value')
+    expect(s.model.prompts.join('\n')).not.toContain('sk_test_worktree_only_value')
+  })
+
+  it('F2. a failing install blocks the task and removes its worktree and branch', async () => {
+    const s = await scenario({ install: 'exit 3' })
+    await s.save()
+    s.world.issue('ENG-1', 'Add a greeting file')
+    await s.tick()
+    const row = await s.task('ENG-1')
+    expect(row.phase).toBe('blocked')
+    expect(row.reason).toMatch(/Installing the dependencies failed \(make install\)/)
+    expect(git(s.work, 'worktree', 'list').split('\n')).toHaveLength(1)
+    expect(git(s.work, 'branch', '--list')).not.toMatch(/autopilot/)
+  })
+
+  it('H. pause stops new work, Stop cancels a running task, Resume puts it back in the queue', async () => {
+    const s = await scenario({ model: (p) => (p.includes('Implement exactly') ? (Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500), defaultModel(p)) : defaultModel(p)) })
+    await s.save()
+    s.world.issue('ENG-1', 'Add a greeting file')
+    await s.api.autonomy.setPaused(true)
+    const paused = await s.tick()
+    expect(paused.notes.join(' ')).toMatch(/paused/i)
+    expect(await s.tasks()).toHaveLength(0)
+
+    await s.api.autonomy.setPaused(false)
+    await s.tick()
+    const running = await s.task('ENG-1')
+    expect(running.phase).toBe('working')
+    await s.api.work.stopTask(s.projectId, 'ENG-1')
+    const done = await s.runFinished(running.runId as string)
+    expect(done.status).toBe('cancelled')
+    expect((await s.task('ENG-1')).phase).toBe('paused')
+    expect(s.world.pullsOpened()).toHaveLength(0)
+
+    await s.api.work.resumeTask(s.projectId, 'ENG-1')
+    expect((await s.task('ENG-1')).phase).toBe('queued')
+  })
+
+  it('I. two projects share the window round robin, each with its own limit of tasks at once', async () => {
+    const s = await scenario()
+    await s.save({ source: { kind: 'linear', teamKey: 'ENG' } })
+    const second = join(s.root, 'second')
+    git(s.root, 'clone', '-q', s.bare, second)
+    git(second, 'config', 'core.hooksPath', '/dev/null')
+    // Its own identity, like the first project: CI has no global one.
+    git(second, 'config', 'user.name', 'T')
+    git(second, 'config', 'user.email', 't@t')
+    const other = await s.api.setup.addProject(second)
+    await s.api.setup.save(other.id, { ...s.config, source: { kind: 'linear', teamKey: 'OPS' } })
+    for (const id of ['ENG-1', 'ENG-2', 'OPS-1', 'OPS-2']) s.world.issue(id, `Task ${id}`)
+
+    await s.tick()
+    const board = await s.api.work.board()
+    const all = board.tasks
+    // On a failure, say what each task is doing and what the evaluation noted, not only which ones work.
+    const seen = JSON.stringify({ tasks: all.map((t) => [t.taskId, t.phase, t.reason]), notes: board.evaluation?.notes, deferred: board.evaluation?.deferred })
+    expect(all.filter((t) => t.phase === 'working').map((t) => t.taskId).sort(), seen).toEqual(['ENG-1', 'OPS-1'])
+    for (const t of all) if (t.runId) await s.runFinished(t.runId)
+    await s.until('both wait for checks', async () => (await s.api.work.board()).tasks.filter((t) => t.phase === 'waiting-checks').length === 2)
+    // A task waiting for its checks still holds its project's slot.
+    s.world.state.checksFor = () => [{ id: 1, name: 'test', status: 'in_progress', conclusion: null }]
+    await s.tick()
+    expect((await s.api.work.board()).tasks.map((t) => t.taskId).sort()).toEqual(['ENG-1', 'OPS-1'])
+
+    await s.save({ source: { kind: 'linear', teamKey: 'ENG' }, maxActiveTasks: null })
+    await s.tick()
+    expect((await s.api.work.board()).tasks.map((t) => t.taskId).sort()).toEqual(['ENG-1', 'ENG-2', 'OPS-1'])
+  })
+
+  it('J. works a Notion task the same way: only pages assigned to me in a ready status, status moved, notes on the page', async () => {
+    const s = await scenario()
+    await s.save({ source: { kind: 'notion', assigneeProperty: 'Owner', assigneeUserId: NOTION_ME, statusProperty: 'Status' } })
+    const mine = s.world.page('aaaabbbbccccddddeeeeffff00001111', 'Add a greeting file')
+    s.world.page('aaaabbbbccccddddeeeeffff00002222', 'Someone else’s', { owner: '99999999999999999999999999999999' })
+    s.world.page('aaaabbbbccccddddeeeeffff00003333', 'Not ready', { status: 'Backlog' })
+    await s.tick()
+    const rows = await s.tasks()
+    expect(rows.map((r) => r.taskId)).toEqual(['NOTION-aaaabbbbccccddddeeeeffff00001111'])
+    expect(mine.status).toBe('In Progress')
+    const row = await s.workThrough('NOTION-aaaabbbbccccddddeeeeffff00001111')
+    expect(row.phase, row.reason).toBe('waiting-checks')
+    expect(mine.status).toBe('In Review')
+    expect(mine.appended.join('\n')).toMatch(/pull request/i)
+    s.world.approve(s.world.pull())
+    await s.tick()
+    await s.tick()
+    expect(merged(s)).toBe(1)
+    expect(mine.status).toBe('Testing')
+  })
+
+  it('K. task text never becomes a command or a template', async () => {
+    const s = await scenario()
+    await s.save()
+    const pwned = join(s.root, 'pwned')
+    s.world.issue('ENG-1', `Add $(touch ${pwned}) and {{files}}`, { description: '`touch ' + pwned + '` {{steps.classify.output}}' })
+    await s.tick()
+    await s.workThrough('ENG-1')
+    expect(existsSync(pwned)).toBe(false)
+    const implement = s.model.prompts.find((p) => p.includes('Implement exactly what the task asks')) as string
+    expect(implement).toContain(`$(touch ${pwned})`)
+    // Rendered once: the task's own {{files}} stays literal text.
+    expect(implement).toContain('and {{files}}')
+    const pr = s.world.pull()
+    expect(pr.head).toMatch(/^autopilot\/[a-z0-9-]+/)
+    expect(pr.head).not.toMatch(/[$(){} ]/)
+  })
+
+  it('N. after the same check fails on three tasks, proposes one skill file in its own pull request into develop', async () => {
+    const s = await scenario()
+    await s.save({ learnSkills: true, maxActiveTasks: null })
+    for (const id of ['ENG-1', 'ENG-2', 'ENG-3']) s.world.issue(id, `Task ${id}`)
+    const firstHeads = new Map<number, string>()
+    s.world.state.checksFor = (sha, pr) => (firstHeads.get(pr.number) ?? (firstHeads.set(pr.number, sha), sha)) === sha ? [red('lint')] : [green('lint')]
+    await s.tick()
+    for (const t of await s.tasks()) await s.runFinished(t.runId as string)
+    await s.until('three pull requests', async () => (await s.tasks()).every((t) => t.phase === 'waiting-checks'))
+    await s.tick()
+    const learned = s.world.state.contents
+    expect(learned).toHaveLength(1)
+    expect(learned[0]?.path).toBe('.claude/skills/before-pr-lint/SKILL.md')
+    const skillPr = [...s.world.state.pulls.values()].find((p) => p.head.startsWith('autopilot/learned-'))
+    expect(skillPr?.base).toBe('develop')
+    expect(skillPr?.head).toBe(learned[0]?.branch)
+  })
+
+  it('O. a fix that cannot start three times in a row blocks the task with the reason', async () => {
+    const s = await scenario()
+    await s.save()
+    s.world.issue('ENG-1', 'Add a greeting file')
+    s.world.state.checksFor = () => [red('test')]
+    await s.tick()
+    await s.workThrough('ENG-1')
+    const current = await s.api.settings.get()
+    await s.api.settings.set({ integrations: { ...current.integrations, github: { ...current.integrations.github, ci: { watch: true, autoFix: false } } } })
+    for (let n = 0; n < 3; n++) await s.tick()
+    const row = await s.task('ENG-1')
+    expect(row.phase).toBe('blocked')
+    expect(row.reason).toMatch(/^Could not start a fix: Automatic fixing is switched off/)
+  })
+
+  it('L. a UI task runs the app on loopback, and its screenshot lands in the pull request description, replaced after a fix', async () => {
+    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
+    const s = await scenario({ capture: png, model: (p) => (p.includes('Which of these checks') ? PLAN(['ui']) : defaultModel(p)) })
+    const port = 20000 + Math.floor(Math.random() * 20000)
+    await writeFile(join(s.work, 'server.cjs'), `require('http').createServer((q, r) => r.end('ok')).listen(${port}, '127.0.0.1')\n`)
+    git(s.work, 'add', 'server.cjs')
+    git(s.work, 'commit', '-q', '-m', 'server')
+    git(s.work, 'branch', '-f', 'develop', 'main')
+    git(s.work, 'push', '-q', 'origin', 'develop', '--force')
+    const project = (await s.api.projects.list()).find((p) => p.id === s.projectId)!
+    await s.api.projects.save({ ...project, runApp: { web: { command: 'node server.cjs', url: `http://127.0.0.1:${port}/`, readyTimeoutSec: 20 } } } as never)
+    await s.save()
+    s.world.issue('ENG-1', 'Restyle the button')
+    let firstHead: string | undefined
+    s.world.state.checksFor = (sha) => ((firstHead ??= sha) === sha ? [red('test')] : [green('test')])
+    await s.tick()
+    const row = await s.workThrough('ENG-1')
+    expect(row.phase, row.reason).toBe('waiting-checks')
+    const run = await s.api.runs.get(row.runId as string)
+    expect(run?.stepRuns.flatMap((x) => x.screenshots ?? [])).not.toHaveLength(0)
+    await s.until('the screenshot is in the description', async () => s.world.pull().body.includes('### Screenshots'))
+    const pr = s.world.pull()
+    const first = s.world.state.refs.get(SCREENSHOT_BRANCH) as string
+    expect(s.world.state.objects.get(first)?.value.parents).toEqual([])
+    expect(pr.body).toContain(`https://github.com/acme/api/blob/${first}/ENG-1/${row.runId}/`)
+    expect(pr.base).toBe('develop')
+
+    // A fix run that checks the UI again replaces the section with its own pictures.
+    await s.tick()
+    const fixing = await s.task('ENG-1')
+    await s.runFinished(fixing.fixRunId as string)
+    await s.until('the section points at the fix run', async () => s.world.pull().body.includes(`/ENG-1/${fixing.fixRunId}/`))
+    expect(s.world.pull().body.match(/### Screenshots/g)).toHaveLength(1)
+    expect(s.world.pull().body).not.toContain(`/ENG-1/${row.runId}/`)
+  })
+
+  it('refuses to switch a project on while fixing checks is off', async () => {
+    const s = await scenario({ ci: { watch: true, autoFix: false } })
+    await expect(s.save()).rejects.toThrow(/Follow and fix the checks/)
+    const checklist = await s.api.setup.checklist(s.projectId)
+    expect(checklist.find((c) => c.id === 'checks')?.ok).toBe(false)
+  })
+})
+
+describe('L. screenshots in the pull request description', () => {
+  const PNG = (n: number) => Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, n, n, n])
+  const setup = async () => {
+    const root = await tempDir('aif-shots-')
+    const bare = join(root, 'acme', 'api.git')
+    await mkdir(bare, { recursive: true })
+    git(bare, 'init', '-q', '--bare', '-b', 'main')
+    const world = fakeWorld({ bare })
+    world.state.pulls.set(71, { number: 71, title: 'x', body: 'What changed.', head: 'autopilot/eng-1', base: 'develop', draft: false, merged: false, state: 'open', approvals: [], threads: [], comments: [], reviewers: [] })
+    const github = new GithubClient({ settings: async () => ({ enabled: true, apiUrl: GITHUB_API, auth: 'token', owners: [] }) as never, storedToken: async () => GH_TOKEN, fetch: world.fetch })
+    return { world, edition: new GithubEditionApi(github) }
+  }
+  const publish = (e: GithubEditionApi, runId: string, shots: { name: string; png: Uint8Array }[]) =>
+    e.publishScreenshots({ repo: 'acme/api', number: 71, webHost: 'github.com', taskId: 'ENG-1', runId, shots, prodBranches: ['main', 'master', 'production'] })
+
+  it('commits the pictures to an orphan branch and links them by commit in one section of the description', async () => {
+    const { world, edition } = await setup()
+    const links = await publish(edition, 'run_a', [{ name: 'verify#1-ui-run-1.png', png: PNG(1) }, { name: 'evil.svg', png: Buffer.from('<svg onload=x>') }])
+    expect(links).toHaveLength(1)
+    const sha = world.state.refs.get(SCREENSHOT_BRANCH) as string
+    const commit = world.state.objects.get(sha)?.value
+    expect(commit.parents).toEqual([])
+    expect(links[0]?.url).toBe(`https://github.com/acme/api/blob/${sha}/ENG-1/run_a/verify-1-ui-run-1.png?raw=true`)
+    const body = world.pull(71).body
+    expect(body.startsWith('What changed.')).toBe(true)
+    expect(body).toContain(`![verify-1-ui-run-1.png](${links[0]?.url})`)
+    // Nothing went to the pull request's own branch or to any base.
+    expect(world.requests.some((r) => r.method === 'POST' && r.path === '/repos/acme/api/pulls')).toBe(false)
+  })
+
+  it('replaces the section after a fix run, on top of the same branch, and never posts more than six', async () => {
+    const { world, edition } = await setup()
+    await publish(edition, 'run_a', [{ name: 'a.png', png: PNG(1) }])
+    const first = world.state.refs.get(SCREENSHOT_BRANCH) as string
+    await publish(edition, 'run_b', Array.from({ length: 9 }, (_, n) => ({ name: `b${n}.png`, png: PNG(n + 2) })))
+    const second = world.state.refs.get(SCREENSHOT_BRANCH) as string
+    expect(world.state.objects.get(second)?.value.parents).toEqual([first])
+    const body = world.pull(71).body
+    expect(body.match(/### Screenshots/g)).toHaveLength(1)
+    expect(body).not.toContain('run_a')
+    expect(body.match(/!\[/g)).toHaveLength(6)
+  })
+
+  it('refuses when the pictures branch would be a production branch', async () => {
+    const { edition } = await setup()
+    await expect(edition.publishScreenshots({ repo: 'acme/api', number: 71, webHost: 'github.com', taskId: 'ENG-1', runId: 'r', shots: [{ name: 'a.png', png: PNG(1) }], prodBranches: ['autopilot/*'] })).rejects.toThrow(/production/)
+  })
+})
+
+async function listFiles(dir: string): Promise<string[]> {
+  const out: string[] = []
+  for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      if (entry.name === 'worktrees') continue
+      out.push(...(await listFiles(path)))
+    } else out.push(path)
+  }
+  return out
+}

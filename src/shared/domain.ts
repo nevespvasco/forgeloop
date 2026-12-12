@@ -693,7 +693,9 @@ export const WorkspaceConfigSchema = z.object({
   /** Branch name pattern. Fixed tokens only, never template-rendered: `{factory}`, `{item}`, `{date}`, `{run}`. */
   branchPattern: z.string().max(120).optional(),
   /** `worktree` mode: absolute folder the worktrees are made in. Machine-specific, so never exported. */
-  worktreeRoot: z.string().max(1000).optional()
+  worktreeRoot: z.string().max(1000).optional(),
+  /** `branch` and `worktree` mode: the branch the new one starts from, instead of where the project is now. Only a local branch name. */
+  baseBranch: z.string().max(120).optional()
 })
 export type WorkspaceConfig = z.infer<typeof WorkspaceConfigSchema>
 

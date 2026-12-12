@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest'
+import { describeEvaluation, formatDuration, MAX_HELPERS, ORCH_CARD, ORCH_WIDTH, orchestrationOf, sortTasks, taskActions, tasksByProject, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
+import type { StepRun } from '@shared/domain'
+import type { TaskRow } from '@autopilot/shared/types'
+
+const row = (taskId: string, phase: TaskRow['phase'], updatedAt = 1): TaskRow => ({ projectId: 'p1', taskId, title: taskId, phase, updatedAt })
+
+describe('work view logic', () => {
+  it('puts what needs a person first and what is done last', () => {
+    expect(sortTasks([row('a', 'merged'), row('b', 'queued'), row('c', 'blocked'), row('d', 'waiting-review'), row('e', 'working')]).map((r) => r.taskId)).toEqual(['c', 'd', 'e', 'b', 'a'])
+  })
+  it('offers Stop while a task is in motion and Resume once it is paused or blocked, and nothing when it is done', () => {
+    expect(taskActions({ phase: 'working' })).toEqual({ stop: true, resume: false })
+    expect(taskActions({ phase: 'blocked' })).toEqual({ stop: false, resume: true })
+    expect(taskActions({ phase: 'merged' })).toEqual({ stop: false, resume: false })
+    expect(taskActions({ phase: 'queued' })).toEqual({ stop: false, resume: false })
+  })
+  it('groups tasks by project, in the order of the projects', () => {
+    const groups = tasksByProject({
+      projects: [
+        { id: 'p2', name: 'B', path: '/b', enabled: true, source: 'linear', ready: true },
+        { id: 'p1', name: 'A', path: '/a', enabled: true, source: 'linear', ready: true }
+      ],
+      tasks: [row('x', 'working'), { ...row('y', 'queued'), projectId: 'p2' }]
+    })
+    expect(groups.map((g) => [g.name, g.tasks.map((t) => t.taskId)])).toEqual([['B', ['y']], ['A', ['x']]])
+  })
+  it('says how many tasks fit and when the window resets', () => {
+    expect(describeEvaluation(undefined)).toBe('Not looked at yet.')
+    expect(describeEvaluation({ at: 0, remaining: 0.62, resetAt: 10_000_000 + 90 * 60_000, fits: 3, of: 5, started: [], deferred: [], notes: [] }, 10_000_000)).toBe('3 of 5 ready tasks fit · 62% of the window is left, it resets in 1 h 30 min')
+    expect(describeEvaluation({ at: 0, remaining: null, fits: 0, of: 0, started: [], deferred: [], notes: [] })).toBe('nothing ready · No allowance window is reported')
+    expect(formatDuration(30_000)).toBe('1 min')
+  })
+  describe('the orchestration of one task', () => {
+    const step = (path: string, status: StepRun['status'], extra: Partial<StepRun> = {}): StepRun => ({ path, stepId: path, title: path, kind: 'generate', status, output: 'did it', startedAt: 1000, finishedAt: 5000, ...extra }) as StepRun
+    const spine: PlannedStep[] = [
+      { id: 'classify', title: 'Choose the checks', kind: 'plan' },
+      { id: 'implement', title: 'Implement the task', kind: 'generate' },
+      { id: 'verify', title: 'Verify', kind: 'loop', steps: [{ id: 'baseline', title: 'Project checks', kind: 'command' }, { id: 'security', title: 'Security review', kind: 'review' }] },
+      { id: 'pr', title: 'Open the pull request', kind: 'pull-request' }
+    ]
+    const task = (phase: TaskRow['phase'], extra: Partial<TaskRow> = {}): TaskRow => ({ ...row('ENG-1', phase), title: 'Fix the login', ...extra })
+
+    it('draws every step of the factory from the start, queued until it runs, and overlays what ran', () => {
+      const drawn = orchestrationOf({ run: { id: 'r', startedAt: 0, factory: { steps: spine }, stepRuns: [step('classify', 'succeeded'), step('implement', 'running', { finishedAt: undefined })] }, task: task('working') }, 10_000)
+      const status = Object.fromEntries(drawn.nodes.map((n) => [n.id, n.status]))
+      expect(status).toMatchObject({ task: 'running', classify: 'done', implement: 'running', verify: 'queued', 'verify#1/baseline': 'queued', 'verify#1/security': 'queued', pr: 'queued', ci: 'queued', merge: 'queued', approval: 'queued', writeback: 'queued' })
+      expect(drawn.nodes.find((n) => n.id === 'implement')?.liveSeconds).toBe(9)
+      expect(drawn.nodes.find((n) => n.id === 'classify')?.time).toBe('4s')
+    })
+    it('hangs five stages off the task side by side and stacks what each is made of under it, inside the design width', () => {
+      const drawn = orchestrationOf({ run: { id: 'r', startedAt: 0, factory: { steps: spine }, stepRuns: [] }, task: task('working') }, 0)
+      const stages = drawn.nodes.filter((n) => n.parent === 'task')
+      expect(stages.map((n) => n.tag)).toEqual(['PLAN', 'IMPLEMENT', 'VERIFY', 'PULL REQUEST', 'MERGE'])
+      expect(new Set(stages.map((n) => n.y)).size).toBe(1)
+      expect(stages.every((n, i) => i === 0 || n.x > (stages[i - 1]?.x ?? 0) + ORCH_CARD.w)).toBe(true)
+      for (const n of drawn.nodes) expect(n.x + ORCH_CARD.w).toBeLessThanOrEqual(ORCH_WIDTH)
+      const verify = drawn.nodes.find((n) => n.id === 'verify')
+      const checks = drawn.nodes.filter((n) => n.parent === 'verify')
+      expect(checks.every((c) => c.x > (verify?.x ?? 0) && c.y > (verify?.y ?? 0))).toBe(true)
+    })
+    it('shows the latest round of the verify loop, and sums up what does not fit under a stage', () => {
+      const many: PlannedStep[] = [{ id: 'verify', title: 'Verify', kind: 'loop', steps: Array.from({ length: 8 }, (_, i) => ({ id: `c${i}`, title: `Check ${i}`, kind: 'review' })) }]
+      const drawn = orchestrationOf({ run: { id: 'r', startedAt: 0, factory: { steps: many }, stepRuns: [step('verify#1/c0', 'failed', { iteration: 1 }), step('verify#2/c0', 'running', { iteration: 2, finishedAt: undefined }), step('verify#2/c7', 'failed', { iteration: 2 })] }, task: task('working') }, 10_000)
+      const under = drawn.nodes.filter((n) => n.parent === 'verify')
+      expect(under).toHaveLength(MAX_HELPERS)
+      expect(under[0]).toMatchObject({ id: 'verify#2/c0', status: 'running' })
+      expect(under.at(-1)).toMatchObject({ name: '4 more', status: 'failed' })
+      expect(drawn.nodes.find((n) => n.id === 'verify')?.name).toContain('round 2')
+      expect(drawn.rows.find((r) => r.id === 'verify#2/c0')).toMatchObject({ depth: 1, running: true, start: 1, duration: 9 })
+    })
+    it('follows the task after its run: checks, fixes, the approval and the merge', () => {
+      const pr = { pullRequest: { repo: 'a/b', number: 7 } }
+      const status = (t: TaskRow) => Object.fromEntries(orchestrationOf({ task: t, integrationBranch: 'develop' }, 0).nodes.map((n) => [n.id, n.status]))
+      expect(status(task('waiting-checks', { ...pr, fixAttempts: 1 }))).toMatchObject({ task: 'running', classify: 'done', pr: 'done', ci: 'running', fixes: 'running', merge: 'queued' })
+      expect(status(task('waiting-review', pr))).toMatchObject({ task: 'needs', ci: 'done', approval: 'needs', merge: 'needs' })
+      expect(status(task('merged', pr))).toMatchObject({ task: 'done', approval: 'done', merge: 'done', writeback: 'done' })
+      expect(status(task('blocked', { ...pr, fixAttempts: 5, reason: 'Checks were still failing' }))).toMatchObject({ task: 'failed', ci: 'failed', fixes: 'failed' })
+      expect(status(task('queued'))).toMatchObject({ task: 'queued', classify: 'queued', pr: 'queued', ci: 'queued' })
+      expect(orchestrationOf({ task: task('merged', pr), integrationBranch: 'develop' }, 0).nodes.find((n) => n.id === 'merge')?.name).toBe('Merge into develop')
+    })
+  })
+})

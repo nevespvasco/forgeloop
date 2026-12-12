@@ -1,0 +1,133 @@
+import type { WorkItemRef } from '@shared/domain'
+
+/**
+ * The vocabulary of the Autopilot edition (ADR-0093). Plain types, no Zod: the edition's renderer imports this file.
+ * The core validates what comes from disk or from the UI with `config.ts` before it is used.
+ */
+
+export type TaskSize = 'S' | 'M' | 'L' | 'XL'
+export const TASK_SIZES: readonly TaskSize[] = ['S', 'M', 'L', 'XL']
+
+/** Where a project's tasks come from: exactly one source per project. */
+export type TaskSource =
+  /** The board is the one chosen in Settings → Integrations; these say whose tasks and which property holds the state. */
+  | { kind: 'notion'; assigneeProperty?: string; assigneeUserId?: string; statusProperty?: string }
+  | { kind: 'linear'; teamKey?: string }
+
+/** What happened to a task that can move it to another state of the source. */
+export type StateEvent = 'taken' | 'pr-opened' | 'merged-integration' | 'promoted' | 'blocked'
+export const STATE_EVENTS: readonly StateEvent[] = ['taken', 'pr-opened', 'merged-integration', 'promoted', 'blocked']
+
+/** The source's own state names for each event, set by the person in the project's setup. An event without a name moves nothing. */
+export type StateMap = Partial<Record<StateEvent, string>>
+
+/** The signal that something reached production. Read-only: the edition never acts on a production branch. */
+export type PromotionSignal =
+  | { kind: 'none' }
+  | { kind: 'deployment'; environment: string }
+  | { kind: 'release' }
+  | { kind: 'branch'; branch: string }
+
+export interface EditionProjectConfig {
+  enabled: boolean
+  source: TaskSource
+  /** Ready tasks: the source's own state names that mean "take this one". */
+  readyStates: string[]
+  stateMap: StateMap
+  /** Where work lands. Worktrees start from it, pull requests target it, merges happen into it. */
+  integrationBranch: string
+  /** Never the target of a push, a pull request or a merge. */
+  prodBranches: string[]
+  promotion: PromotionSignal
+  reviewers: { users: string[]; teams: string[] }
+  /** Fix runs for failing checks before the task is blocked. */
+  maxFixAttempts: number
+  /** Tasks in progress at once in this project. `null` is no limit. */
+  maxActiveTasks: number | null
+  /** The part of the allowance kept for fixes and comments of pull requests already open. */
+  reserveFraction: number
+  maxSubagents: number
+  /** `owner/repo@<40 hex commit>` entries a factory may import skills from. */
+  skillRepos: string[]
+  /** Write a skill from a failure that repeats in three tasks, and propose it as a pull request to the integration branch. Off by default (ADR-0101). */
+  learnSkills: boolean
+  /** Host and domain fragments that mark an environment value as production (`prod.example.com`). */
+  prodHosts: string[]
+  /** Keys the person chose to give a different value on the worktree (the values live in the secret store). */
+  envOverrides: string[]
+  /** Keys the person allowed to carry a production value into a worktree. */
+  prodKeyExceptions: string[]
+}
+
+export const DEFAULT_PROD_BRANCHES = ['main', 'master', 'production', 'prod'] as const
+
+export function defaultProjectConfig(): EditionProjectConfig {
+  return {
+    enabled: false,
+    source: { kind: 'linear' },
+    readyStates: [],
+    stateMap: {},
+    integrationBranch: 'develop',
+    prodBranches: [...DEFAULT_PROD_BRANCHES],
+    promotion: { kind: 'none' },
+    reviewers: { users: [], teams: [] },
+    maxFixAttempts: 5,
+    maxActiveTasks: 1,
+    reserveFraction: 0.2,
+    maxSubagents: 2,
+    skillRepos: [],
+    learnSkills: false,
+    prodHosts: [],
+    envOverrides: [],
+    prodKeyExceptions: []
+  }
+}
+
+/** What the edition remembers about one task, over its whole life. */
+export type TaskPhase =
+  | 'queued'
+  | 'working'
+  | 'waiting-checks'
+  | 'waiting-review'
+  | 'merged'
+  | 'promoted'
+  | 'blocked'
+  | 'paused'
+
+export interface TaskRow {
+  projectId: string
+  /** Stable id in the source (`LIN-123`, a Notion page id). */
+  taskId: string
+  title: string
+  /** Where to find the task in its source, to move it or comment on it. */
+  ref?: WorkItemRef
+  phase: TaskPhase
+  size?: TaskSize
+  /** The source's state name the agent last put the task in. */
+  agentState?: string
+  runId?: string
+  /** The fix run for failing checks, while there is one. */
+  fixRunId?: string
+  pullRequest?: { repo: string; number: number }
+  pullRequestUrl?: string
+  /** Fix runs started so far for failing checks. */
+  fixAttempts?: number
+  /** Fixes that could not even start in a row; at three the task is blocked. */
+  fixStartErrors?: number
+  /** Links of the follow-up tasks the agent created in the source. */
+  followUps?: string[]
+  /** What the task cost, as a fraction of the window, once it finished (feeds the projection). */
+  spent?: number
+  /** The reading of the window when the task started, to measure `spent`. */
+  usedAtStart?: number
+  reviewersRequested?: boolean
+  /** The commit the merge produced, and when: how promotion to production is recognised later. */
+  mergedSha?: string
+  mergedAt?: number
+  blockedAt?: number
+  /** The worktree has been removed. */
+  worktreeRemoved?: boolean
+  /** Why it is blocked or paused, in words for the person. */
+  reason?: string
+  updatedAt: number
+}

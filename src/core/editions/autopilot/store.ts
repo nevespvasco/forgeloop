@@ -1,0 +1,154 @@
+import { z } from 'zod'
+import { WorkItemRefSchema } from '@shared/domain'
+import type { EditionProjectConfig, TaskRow } from '@autopilot/shared/types'
+import { defaultProjectConfig } from '@autopilot/shared/types'
+import { MAX_SAMPLES, type SizeHistory } from '@autopilot/shared/projection'
+import { readJson, writeJson } from '../../store/fs-util'
+import { EditionProjectConfigSchema, parseProjectConfig } from './config'
+
+/**
+ * What the edition keeps beyond what the shared stores hold (`edition.json`, machine-local, never exported): each project's
+ * setup, what finished tasks cost, the task rows the Work page shows, how far the promotion check has read, and the patterns
+ * seen in more than one task. Every change is a read-modify-write behind one queue.
+ */
+
+const TaskRowSchema = z.object({
+  projectId: z.string().regex(/^[\w-]+$/),
+  taskId: z.string().max(100),
+  title: z.string().max(200).default(''),
+  ref: WorkItemRefSchema.optional(),
+  phase: z.enum(['queued', 'working', 'waiting-checks', 'waiting-review', 'merged', 'promoted', 'blocked', 'paused']),
+  size: z.enum(['S', 'M', 'L', 'XL']).optional(),
+  agentState: z.string().max(120).optional(),
+  runId: z.string().max(100).optional(),
+  fixRunId: z.string().max(100).optional(),
+  pullRequest: z.object({ repo: z.string().max(200), number: z.number().int().positive() }).optional(),
+  fixAttempts: z.number().int().min(0).max(100).optional(),
+  fixStartErrors: z.number().int().min(0).max(100).optional(),
+  followUps: z.array(z.string().max(500)).max(20).optional(),
+  spent: z.number().min(0).max(1).optional(),
+  usedAtStart: z.number().optional(),
+  reviewersRequested: z.boolean().optional(),
+  mergedSha: z.string().max(80).optional(),
+  mergedAt: z.number().optional(),
+  blockedAt: z.number().optional(),
+  worktreeRemoved: z.boolean().optional(),
+  pullRequestUrl: z.string().max(500).optional(),
+  reason: z.string().max(500).optional(),
+  updatedAt: z.number()
+})
+
+const FileSchema = z.object({
+  projects: z.record(z.string(), z.unknown()).default({}),
+  history: z.partialRecord(z.enum(['S', 'M', 'L', 'XL']), z.array(z.number().gt(0).max(1)).max(MAX_SAMPLES)).default({}),
+  tasks: z.array(TaskRowSchema).max(2000).default([]),
+  cursors: z.record(z.string(), z.string().max(200)).default({}),
+  patterns: z.record(z.string(), z.array(z.string().max(100)).max(20)).default({}),
+  /** Learned skills the person marked for a pull request into the project. */
+  promoteSkills: z.array(z.string().max(100)).max(100).default([])
+})
+export type EditionFile = z.infer<typeof FileSchema>
+
+export const MAX_TASK_ROWS = 2000
+
+export class EditionStore {
+  private chain: Promise<unknown> = Promise.resolve()
+  constructor(private readonly file: string, private readonly now: () => number = Date.now) {}
+
+  private async read(): Promise<EditionFile> {
+    const parsed = FileSchema.safeParse((await readJson<unknown>(this.file).catch(() => undefined)) ?? {})
+    return parsed.success ? parsed.data : FileSchema.parse({})
+  }
+
+  private exclusive<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.chain.catch(() => undefined).then(work)
+    this.chain = next
+    return next
+  }
+
+  private change<T>(work: (file: EditionFile) => T): Promise<T> {
+    return this.exclusive(async () => {
+      const file = await this.read()
+      const result = work(file)
+      await writeJson(this.file, file)
+      return result
+    })
+  }
+
+  getConfig(projectId: string): Promise<EditionProjectConfig> {
+    return this.exclusive(async () => {
+      const raw = (await this.read()).projects[projectId]
+      return raw === undefined ? defaultProjectConfig() : parseProjectConfig(raw)
+    })
+  }
+
+  async setConfig(projectId: string, config: EditionProjectConfig): Promise<EditionProjectConfig> {
+    const clean = EditionProjectConfigSchema.parse(config) as EditionProjectConfig
+    return await this.change((file) => {
+      file.projects[projectId] = clean
+      return clean
+    })
+  }
+
+  removeProject(projectId: string): Promise<void> {
+    return this.change((file) => {
+      delete file.projects[projectId]
+      delete file.cursors[projectId]
+      file.tasks = file.tasks.filter((t) => t.projectId !== projectId)
+    })
+  }
+
+  projectIds(): Promise<string[]> {
+    return this.exclusive(async () => Object.keys((await this.read()).projects))
+  }
+
+  history(): Promise<SizeHistory> {
+    return this.exclusive(async () => (await this.read()).history as SizeHistory)
+  }
+
+  setHistory(history: SizeHistory): Promise<void> {
+    return this.change((file) => {
+      file.history = FileSchema.shape.history.parse(history)
+    })
+  }
+
+  tasks(projectId?: string): Promise<TaskRow[]> {
+    return this.exclusive(async () => (await this.read()).tasks.filter((t) => projectId === undefined || t.projectId === projectId) as TaskRow[])
+  }
+
+  /** Adds or updates a row. The project and the task id identify it. */
+  upsertTask(row: Omit<TaskRow, 'updatedAt'> & { updatedAt?: number }): Promise<TaskRow> {
+    return this.change((file) => {
+      const next = TaskRowSchema.parse({ ...row, updatedAt: row.updatedAt ?? this.now() }) as TaskRow
+      const i = file.tasks.findIndex((t) => t.projectId === next.projectId && t.taskId === next.taskId)
+      if (i === -1) file.tasks.push(next)
+      else file.tasks[i] = { ...(file.tasks[i] as TaskRow), ...next }
+      if (file.tasks.length > MAX_TASK_ROWS) {
+        const done = file.tasks.filter((t) => t.phase === 'promoted' || t.phase === 'merged').sort((a, b) => a.updatedAt - b.updatedAt)
+        const drop = new Set(done.slice(0, file.tasks.length - MAX_TASK_ROWS))
+        file.tasks = file.tasks.filter((t) => !drop.has(t as never))
+      }
+      return next
+    })
+  }
+
+  cursor(projectId: string): Promise<string | undefined> {
+    return this.exclusive(async () => (await this.read()).cursors[projectId])
+  }
+
+  setCursor(projectId: string, value: string): Promise<void> {
+    return this.change((file) => {
+      file.cursors[projectId] = value.slice(0, 200)
+    })
+  }
+
+  patterns(): Promise<Record<string, string[]>> {
+    return this.exclusive(async () => (await this.read()).patterns)
+  }
+
+  setPatterns(patterns: Record<string, string[]>): Promise<void> {
+    return this.change((file) => {
+      file.patterns = FileSchema.shape.patterns.parse(patterns)
+    })
+  }
+}
