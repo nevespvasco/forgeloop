@@ -1080,7 +1080,7 @@ export function createMockApi(): FactoryApi {
         const known = git.changes.find((c) => c.path === artifact.file)
         if (known) known.code = created ? '??' : ' M'
         else git.changes.push({ path: artifact.file, code: created ? '??' : ' M' })
-        engine.recordApplied(runId, artifact.file, artifact.content.length)
+        void engine.recordApplied(runId, artifact.file, artifact.content.length)
         return latency({ file: artifact.file, created }, 250)
       }
     },
@@ -1288,7 +1288,7 @@ export function createMockApi(): FactoryApi {
         const sha = randomSha()
         git.head = sha
         git.changes = git.changes.filter((c) => !files.includes(c.path))
-        engine.recordCommitted(runId, sha, files, message)
+        void engine.recordCommitted(runId, sha, files, message)
         return latency({ sha }, 500)
       }
     },
@@ -1388,7 +1388,7 @@ export function createMockApi(): FactoryApi {
       publish: async (request, digest) => {
         const { preview, path, url } = buildPublish(request)
         if (preview.digest !== digest) throw new Error('The text changed since you looked at it. Open the preview again before sending.')
-        engine.recordPublished(request.runId, preview.destination, url, preview.bytes, path)
+        void engine.recordPublished(request.runId, preview.destination, url, preview.bytes, path)
         if (preview.target.kind === 'github-pr-description') ci.markDescribed({ repo: preview.target.repo, number: preview.target.number })
         return latency({ url, destination: preview.destination, bytes: preview.bytes }, 600)
       },
