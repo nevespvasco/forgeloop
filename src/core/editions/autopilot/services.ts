@@ -7,11 +7,12 @@ import { createAppServices, type AppInternals, type Host, type ServiceOptions } 
 import { AppError } from '../../errors'
 import { scrubSecrets } from '../../integrations/ci-logs'
 import { addEvidence, evidenceFrom, type Evidence } from '@autopilot/shared/evidence'
+import { scanDiffForSecrets, secretWarnings } from '@autopilot/shared/secret-scan'
 import { actionableReviews, asksForWork, heldReply, holdForPerson, pushedReply, renderReviewReport, scriptsChanged } from '@autopilot/shared/review-fix'
 import { readFile } from 'node:fs/promises'
 import { proposedArtifacts, writeArtifact } from '../../artifacts'
 import { runCommand } from '../../exec'
-import { gitBranches, gitBranchCreate, gitCommit, gitDiff, gitMergeBase, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitWorktreeRemove } from '../../git'
+import { gitBranches, gitBranchCreate, gitCommit, gitDiff, gitDiffAgainstBase, gitMergeBase, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitWorktreeRemove } from '../../git'
 import { GithubClient } from '../../integrations/github'
 import { GithubEditionApi } from '../../integrations/github-edition'
 import { LinearEditionClient } from '../../integrations/linear-edition'
@@ -395,13 +396,18 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
      * description. A failure to write the description changes nothing else. A change that touched paths before keeps them (the rules ask about the whole change).
      */
     const recordEvidence = async (row: TaskRow, run: Run, sha: string, source: Evidence['source'], paths: readonly string[]): Promise<void> => {
+      const wt = run.workspace?.path
+      const integration = (await store.getConfig(row.projectId)).integrationBranch
+      const remote = wt ? (await gitRepoOfFolder(wt, options.allowLocalRemote).catch(() => undefined))?.remote : undefined
+      const diff = wt && remote ? await gitDiffAgainstBase(wt, remote, integration).catch(() => '') : ''
+      const secrets = secretWarnings(scanDiffForSecrets(diff))
       const pr = row.pullRequest
       if (!pr || !/^[0-9a-f]{40}$/.test(sha)) return
       const events = await i.runs.events(run.id).catch(() => [])
       const fresh = (await store.tasks(row.projectId)).find((t) => t.taskId === row.taskId) ?? row
       const before = fresh.evidence?.[fresh.evidence.length - 1]
       const all = source === 'fix' && before ? [...new Set([...before.paths, ...paths])] : [...paths]
-      const made = evidenceFrom(events, { sha, at: Date.now(), source, paths: all })
+      const made = evidenceFrom(events, { sha, at: Date.now(), source, paths: all, secrets })
       if (!made) return
       const list = addEvidence(fresh.evidence, made)
       await store.upsertTask({ ...fresh, evidence: list, updatedAt: Date.now() })
