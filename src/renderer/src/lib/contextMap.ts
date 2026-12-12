@@ -6,6 +6,7 @@ export const SOURCE_LABEL: Record<ContextPart['source'], string> = {
   instructions: 'Step instructions',
   task: 'Task',
   files: 'Project files',
+  vault: 'Obsidian notes',
   memory: 'Memory',
   diff: 'Diff',
   item: 'Linked item',

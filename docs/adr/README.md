@@ -109,3 +109,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0099](0099-projecting-the-allowance-window.md) | Cost: sizing, a global evaluation and a reserve in the allowance window | Proposed |
 | [0100](0100-limited-sub-agents-and-a-model-per-role.md) | Limited sub-agents and a model per role | Proposed |
 | [0101](0101-skills-in-the-autonomous-edition.md) | Skills: the project first, then a pinned allow-list with a clean scan | Proposed |
+| [0102](0102-obsidian-vault-integration.md) | Obsidian vault integration: publish, work items, read-only context and an autopilot source | Proposed |

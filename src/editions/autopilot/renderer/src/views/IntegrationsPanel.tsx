@@ -17,6 +17,7 @@ const ENTRIES: Entry[] = [
   { kind: 'github', label: 'GitHub', by: 'Code host', category: 'code', why: 'Pull requests, checks, reviews and the merge.', icon: <GitPullRequest /> },
   { kind: 'linear', label: 'Linear', by: 'Task source', category: 'tasks', why: 'Tasks assigned to you, and their states.', icon: <ListChecks /> },
   { kind: 'notion', label: 'Notion', by: 'Task source', category: 'tasks', why: 'Tasks assigned to you on one board.', icon: <NotebookText /> },
+  { kind: 'obsidian', label: 'Obsidian', by: 'Task source', category: 'tasks', why: 'Notes in a vault on this computer. Only a note’s status line is ever rewritten.', icon: <NotebookText /> },
   { kind: 'typesafe', label: 'TypeSafe', by: 'Sizing and review', category: 'judgement', why: 'Sizes tasks and reads review comments. Without it every task counts as large.', icon: <ShieldCheck /> }
 ]
 type GithubAuth = IntegrationsSettings['github']['auth']
@@ -86,11 +87,61 @@ export function IntegrationsPanel() {
       <Dialog open={!!entry} onOpenChange={(o) => { if (!o) setOpen(undefined) }}>
         {entry ? (
           <DialogContent title={`Set up ${entry.label}`} description="Choose how Autopilot signs in, then press Test connection. Nothing is sent until the integration is switched on." size="lg">
-            <Setup entry={entry} current={current} status={status.data?.find((x) => x.kind === entry.kind)} save={save} guard={guard} />
+            {entry.kind === 'obsidian' ? (
+              <ObsidianSetup current={current} status={status.data?.find((x) => x.kind === 'obsidian')} save={save} />
+            ) : (
+              <Setup entry={entry} current={current} status={status.data?.find((x) => x.kind === entry.kind)} save={save} guard={guard} />
+            )}
           </DialogContent>
         ) : null}
       </Dialog>
     </section>
+  )
+}
+
+/** The vaults the edition may open: a folder each. A vault has no key, only a folder that is never left (ADR-0102). */
+function ObsidianSetup({ current, status, save }: { current: IntegrationsSettings; status: IntegrationStatus | undefined; save: (next: IntegrationsSettings) => Promise<void> }) {
+  const [problem, setProblem] = useState<string | undefined>()
+  const obsidian = current.obsidian
+  const set = (patch: Partial<IntegrationsSettings['obsidian']>): Promise<void> => save({ ...current, obsidian: { ...obsidian, ...patch } })
+  const add = async (): Promise<void> => {
+    try {
+      const path = await api.project.pickDirectory()
+      if (!path) return
+      const name = path.split('/').filter(Boolean).pop() ?? 'Vault'
+      const taken = new Set(obsidian.vaults.map((v) => v.id))
+      const base = name.toLowerCase().replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'vault'
+      let id = base
+      for (let n = 2; taken.has(id); n++) id = `${base}-${n}`
+      await set({ enabled: true, vaults: [...obsidian.vaults, { id, name, path }] })
+      setProblem(undefined)
+    } catch (error) {
+      setProblem(errorText(error))
+    }
+  }
+  return (
+    <div className="ap-integration" aria-label="Set up Obsidian">
+      <div className="ap-row">
+        <Switch checked={obsidian.enabled} aria-label="Use Obsidian" onCheckedChange={(on) => void set({ enabled: on })} />
+        <span>{obsidian.enabled ? 'Obsidian is on' : 'Obsidian is off'}</span>
+        {status ? <span className="ap-faint">{status.detail}</span> : null}
+      </div>
+      <Callout tone="info" icon={<NotebookText size={16} />} title="What Autopilot does in a vault">
+        It reads the notes of a folder you choose in a project’s setup. When a task moves, it rewrites that note’s status line and nothing else; it never edits the text of a note, and a follow-up is a new note with no status.
+      </Callout>
+      {problem ? <p role="alert">{problem}</p> : null}
+      {obsidian.vaults.length === 0 ? <p className="ap-muted">No vault yet. Add the folder you open in Obsidian.</p> : null}
+      <ul className="ap-list" aria-label="Vaults">
+        {obsidian.vaults.map((vault) => (
+          <li key={vault.id} className="ap-row">
+            <strong>{vault.name}</strong>
+            <span className="ap-code">{vault.path}</span>
+            <Button size="sm" variant="ghost" onClick={() => void set({ vaults: obsidian.vaults.filter((v) => v.id !== vault.id) })} aria-label={`Remove ${vault.name}`}>Remove</Button>
+          </li>
+        ))}
+      </ul>
+      <Button size="sm" variant="secondary" onClick={() => void add()}>Add a vault</Button>
+    </div>
   )
 }
 

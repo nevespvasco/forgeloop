@@ -12,6 +12,7 @@ import { GithubEditionApi } from '@core/integrations/github-edition'
 import { SCREENSHOT_BRANCH } from '@autopilot/shared/screenshots'
 import { git, hasGit } from './git-helpers'
 import { tempDir } from './helpers'
+import { obsidianTaskId } from '@core/integrations/obsidian-edition'
 
 /**
  * The Autopilot edition from end to end (ADR-0093 to ADR-0101): the real services, the real engine and git, a local bare remote laid out
@@ -448,6 +449,47 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     await s.tick()
     expect(merged(s)).toBe(1)
     expect(mine.status).toBe('Testing')
+  })
+
+  it('P. works an Obsidian note: only notes assigned to me and ready, the status line moves, the body is never touched', async () => {
+    const s = await scenario()
+    const vaultDir = await tempDir('aif-vault-')
+    await mkdir(join(vaultDir, 'Tasks'))
+    const note = (status: string, assignee: string) => `---\nstatus: ${status}\nassignee: ${assignee}\n---\n# Greeting\nAdd a greeting file. {{previous}} $(touch /tmp/pwned)\n`
+    const files: Record<string, string> = {
+      'Tasks/Add a greeting file.md': note('ready', '"[[Ada Lovelace|Ada]]"'),
+      'Tasks/Someone else.md': note('ready', 'Grace Hopper'),
+      'Tasks/Not ready.md': note('backlog', 'Ada Lovelace'),
+      'Tasks/Nobody.md': '---\nstatus: ready\n---\nNo assignee.\n'
+    }
+    for (const [path, text] of Object.entries(files)) await writeFile(join(vaultDir, path), text)
+    const settings = await s.api.settings.get()
+    await s.api.settings.set({ integrations: { ...settings.integrations, obsidian: { enabled: true, vaults: [{ id: 'notes', name: 'Notes', path: vaultDir }] } } })
+    await s.save({
+      source: { kind: 'obsidian', vaultId: 'notes', folder: 'Tasks', statusField: 'status', assigneeField: 'assignee', assigneeValue: 'Ada Lovelace' },
+      readyStates: ['ready'],
+      stateMap: { taken: 'doing', 'pr-opened': 'review', 'merged-integration': 'testing', blocked: 'blocked', promoted: 'done' }
+    })
+    const mine = join(vaultDir, 'Tasks/Add a greeting file.md')
+    const id = obsidianTaskId({ vaultId: 'notes', path: 'Tasks/Add a greeting file.md' })
+    const withStatus = (status: string) => files['Tasks/Add a greeting file.md']!.replace('status: ready', `status: ${status}`)
+
+    await s.tick()
+    expect((await s.tasks()).map((r) => r.taskId)).toEqual([id])
+    expect(await readFile(mine, 'utf8')).toBe(withStatus('doing'))
+    const row = await s.workThrough(id)
+    expect(row.phase, row.reason).toBe('waiting-checks')
+    expect(await readFile(mine, 'utf8')).toBe(withStatus('review'))
+    s.world.approve(s.world.pull())
+    await s.tick()
+    await s.tick()
+    expect(merged(s)).toBe(1)
+    expect(await readFile(mine, 'utf8')).toBe(withStatus('testing'))
+    // The other notes were never opened for writing, and the task text never became a command.
+    for (const path of ['Tasks/Someone else.md', 'Tasks/Not ready.md', 'Tasks/Nobody.md']) expect(await readFile(join(vaultDir, path), 'utf8')).toBe(files[path])
+    expect(existsSync('/tmp/pwned')).toBe(false)
+    // Nothing but the notes was added to the vault: no comment, no follow-up, no temporary file.
+    expect((await readdir(join(vaultDir, 'Tasks'))).sort()).toEqual(Object.keys(files).map((p) => p.slice('Tasks/'.length)).sort())
   })
 
   it('K. task text never becomes a command or a template', async () => {

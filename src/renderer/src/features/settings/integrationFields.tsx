@@ -163,7 +163,9 @@ export function Connection({ kind, status }: { kind: IntegrationKind; status: In
         <Button icon="refresh" loading={busy} disabled={!status?.enabled || !status.configured} onClick={() => void test()}>Test connection</Button>
         {status ? (
           <span className="connection__state">
-            {status.account ? <Badge tone="success" icon="checkCircle">Connected as {status.account}</Badge> : status.configured ? <Badge icon="key">{kind === 'typesafe' || kind === 'linear' ? 'Key stored' : kind === 'slack' ? 'Webhook stored' : 'Token stored'}</Badge> : <Badge tone="warning" icon="alert">{kind === 'typesafe' || kind === 'linear' ? 'No key' : kind === 'slack' ? 'No webhook' : 'No token'}</Badge>}
+            {kind === 'obsidian' ? (
+              status.configured ? <Badge tone="success" icon="checkCircle">Vault found</Badge> : <Badge tone="warning" icon="alert">No vault</Badge>
+            ) : status.account ? <Badge tone="success" icon="checkCircle">Connected as {status.account}</Badge> : status.configured ? <Badge icon="key">{kind === 'typesafe' || kind === 'linear' ? 'Key stored' : kind === 'slack' ? 'Webhook stored' : 'Token stored'}</Badge> : <Badge tone="warning" icon="alert">{kind === 'typesafe' || kind === 'linear' ? 'No key' : kind === 'slack' ? 'No webhook' : 'No token'}</Badge>}
           </span>
         ) : null}
       </div>

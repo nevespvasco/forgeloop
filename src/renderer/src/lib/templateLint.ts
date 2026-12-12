@@ -12,18 +12,19 @@ export const BASE_VARIABLES: readonly TemplateVariable[] = [
   { name: 'input', description: 'The task text entered when the factory is run' },
   { name: 'memory', description: 'Saved memory entries (global and for this factory)' },
   { name: 'files', description: 'The project context block (set on the project)' },
+  { name: 'vault', description: 'Notes from the project’s Obsidian vault that the factory lists (read-only)' },
   { name: 'previous', description: 'Output of the previous step; in loops, of the previous body step or iteration' },
   { name: 'iteration', description: 'Current loop iteration, starting at 1', loopOnly: true },
   { name: 'each', description: 'The item this copy works on, inside a “For each item” step', eachOnly: true },
   { name: 'each.index', description: 'The number of the item, starting at 1', eachOnly: true },
   { name: 'each.total', description: 'How many items the list had', eachOnly: true },
-  { name: 'item', description: 'The GitHub issue, pull request or Notion page this run was started from: title, description, comments and, for pull requests, the diff. Empty when the run did not start from one' },
+  { name: 'item', description: 'The GitHub or Linear issue, pull request, Notion page or Obsidian note this run was started from: title, description, comments and, for pull requests, the diff. Empty when the run did not start from one' },
   { name: 'diff', description: 'git diff of the project working tree (empty outside a git repository)' },
   { name: 'feedback', description: 'The reviewer\'s reason when this step is re-run with "Reject & retry"; empty on the first attempt', retryOnly: true },
   { name: 'rejected', description: 'The output the reviewer rejected, when this step is re-run with "Reject & retry"; empty on the first attempt', retryOnly: true }
 ]
 
-const ALWAYS_AVAILABLE = ['input', 'memory', 'files', 'previous', 'diff', 'item']
+const ALWAYS_AVAILABLE = ['input', 'memory', 'files', 'vault', 'previous', 'diff', 'item']
 const RETRY_VARIABLES = ['feedback', 'rejected']
 
 export interface LintContext {

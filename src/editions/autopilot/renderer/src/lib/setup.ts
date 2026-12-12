@@ -40,6 +40,11 @@ export function setState(config: EditionProjectConfig, event: StateEvent, name: 
 /** What stops the switch from being turned on, as far as the form can tell; the app checks again when it is saved. */
 export function formIssues(config: EditionProjectConfig, branches: readonly string[]): string[] {
   const issues: string[] = []
+  if (config.source.kind === 'obsidian') {
+    if (!config.source.vaultId) issues.push('Choose the Obsidian vault of this project.')
+    if (!config.source.folder?.trim()) issues.push('Choose the folder of the task notes.')
+    if (!config.source.assigneeField?.trim() || !config.source.assigneeValue?.trim()) issues.push('Say whose notes to take: the assignee field and your name in it are required.')
+  }
   if (config.readyStates.length === 0) issues.push('Say which state of your tasks means "ready".')
   if (!config.stateMap.taken) issues.push('Choose the state a task moves to when work starts.')
   if (!branches.includes(config.integrationBranch)) issues.push(`The branch "${config.integrationBranch}" does not exist yet.`)

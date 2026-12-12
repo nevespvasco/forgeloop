@@ -38,6 +38,8 @@ import {
 } from './domain-helpers'
 import { MAX_IGNORE_PATTERNS, MAX_IGNORE_PATTERN_CHARS } from './context-defaults'
 import { MAX_JUDGED_QUESTION } from './condition-helpers'
+import { OBSIDIAN_ID_PATTERN, OBSIDIAN_MAX_VAULTS, OBSIDIAN_PATH_LIMIT, hasControlChar } from './obsidian-helpers'
+import { isSafeRelativePath } from './paths'
 import { VERIFICATION_CATEGORIES, MAX_VERIFICATION_ROUNDS, type RunVerification, type VerificationCategory, type VerificationSource } from './verification'
 import {
   AUTOPILOT_DEFAULT_INTERVAL_MINUTES,
@@ -714,13 +716,31 @@ export const NotionIntakeSchema = z.object({
 export type NotionIntake = z.infer<typeof NotionIntakeSchema>
 
 /**
+ * Which notes of an Obsidian vault autopilot picks up (ADR-0102): in this folder, with one of the ready values in the status field
+ * and this person in the assignee field. The assignee is required: there is no "every ready note" fallback. The main app only reads.
+ */
+export const ObsidianIntakeSchema = z.object({
+  /** One of the vaults in Settings, and the project's own. Checked again whenever autopilot looks. */
+  vaultId: z.string().regex(OBSIDIAN_ID_PATTERN),
+  /** Vault-relative folder of the tasks. Notes in its subfolders count. */
+  folder: z.string().trim().min(1).max(OBSIDIAN_PATH_LIMIT),
+  statusField: z.string().trim().min(1).max(59).default('status'),
+  readyValues: z.array(z.string().trim().min(1).max(120)).min(1).max(AUTOPILOT_MAX_READY_VALUES),
+  assigneeField: z.string().trim().min(1).max(59),
+  /** The name or handle written in the assignee field (`[[ ]]` and an alias are ignored when comparing). */
+  assigneeValue: z.string().trim().min(1).max(120)
+})
+export type ObsidianIntake = z.infer<typeof ObsidianIntakeSchema>
+
+/**
  * A project's autopilot (ADR-0085): off by default, machine-local like the path (a project is never exported). Whether it
  * may be switched on (a complete filter, a reviewed factory) is checked where it is enabled, not by this shape.
  */
 export const AutopilotConfigSchema = z.object({
   enabled: z.boolean().default(false),
-  source: z.literal('notion').default('notion'),
+  source: z.enum(['notion', 'obsidian']).default('notion'),
   notion: NotionIntakeSchema.optional(),
+  obsidian: ObsidianIntakeSchema.optional(),
   /** The one reviewed factory that does the work. */
   factoryId: z.string().min(1).max(200).optional(),
   intervalMinutes: z.number().int().min(AUTOPILOT_MIN_INTERVAL_MINUTES).max(AUTOPILOT_MAX_INTERVAL_MINUTES).default(AUTOPILOT_DEFAULT_INTERVAL_MINUTES)
@@ -742,6 +762,18 @@ export const ProjectSchema = z.object({
   runApp: AppRunConfigSchema.optional(),
   /** Work the assigned tasks on its own (ADR-0085). Machine-local, never exported, off unless the user switched it on. */
   autopilot: AutopilotConfigSchema.optional(),
+  /** The Obsidian vault this project uses (ADR-0102), one of `settings.integrations.obsidian.vaults`. Machine-local, never exported. */
+  obsidianVaultId: z.string().regex(OBSIDIAN_ID_PATTERN).optional(),
+  /**
+   * What `{{vault}}` shows from that vault: vault-relative files, folders or simple globs and a byte cap. Like the project's files
+   * (ADR-0046) it belongs to the project, not to a factory. Read-only; hidden folders and credential files are never included.
+   */
+  obsidianContext: z
+    .object({
+      include: z.array(z.string().max(200)).max(50).default([]),
+      maxBytes: z.number().int().min(1024).max(2_000_000).default(60_000)
+    })
+    .optional(),
   createdAt: z.number(),
   updatedAt: z.number()
 })
@@ -1001,7 +1033,7 @@ export interface StepRun {
   finishedAt?: number
   usage?: Usage
   /** Model steps: what filled the prompt, in estimated tokens (the step's words, files, memory, diff, skills…). */
-  promptParts?: { source: 'instructions' | 'task' | 'files' | 'memory' | 'diff' | 'item' | 'previous' | 'earlier-steps' | 'feedback' | 'system' | 'skills'; tokens: number }[]
+  promptParts?: { source: 'instructions' | 'task' | 'files' | 'vault' | 'memory' | 'diff' | 'item' | 'previous' | 'earlier-steps' | 'feedback' | 'system' | 'skills'; tokens: number }[]
   /** Why a step was skipped (`when` was false, or it was disabled). */
   skipReason?: string
   /** Loops: why it stopped repeating. `limit` means the stop text never appeared, so the loop may not have converged. */
@@ -1340,7 +1372,7 @@ export type MemoryEntry = z.infer<typeof MemoryEntrySchema>
 /* Integrations (GitHub, Notion, Linear, Slack, TypeSafe)                      */
 /* -------------------------------------------------------------------------- */
 
-export const IntegrationKindSchema = z.enum(['github', 'notion', 'typesafe', 'linear', 'slack'])
+export const IntegrationKindSchema = z.enum(['github', 'notion', 'typesafe', 'linear', 'slack', 'obsidian'])
 export type IntegrationKind = z.infer<typeof IntegrationKindSchema>
 
 /** Connection settings only. Tokens are NEVER stored here: they live in the secret store (`hasSecret` in the status). */
@@ -1384,6 +1416,31 @@ export const SlackSettingsSchema = z.object({
 })
 export type SlackSettings = z.infer<typeof SlackSettingsSchema>
 
+/**
+ * A folder of Markdown notes on this computer (ADR-0102). Nothing to log in to, so there is no secret and no network.
+ * Folders are relative to the vault and checked in core (`obsidianFolderProblem`); `path` is absolute, so the whole
+ * setting is machine-local and never exported.
+ */
+export const ObsidianVaultSchema = z.object({
+  id: z.string().regex(OBSIDIAN_ID_PATTERN),
+  name: z.string().trim().min(1).max(80),
+  path: z.string().min(1).max(1000).refine((p) => !/[\0\r\n]/.test(p), 'No line breaks or NUL in a path.'),
+  /** Where "Save to Obsidian" puts new notes. Unset = the vault's top folder. */
+  publishFolder: z.string().max(OBSIDIAN_PATH_LIMIT).optional(),
+  /** The folder whose notes are listed in the Work inbox. Unset = this vault is not listed there. */
+  inboxFolder: z.string().max(OBSIDIAN_PATH_LIMIT).optional(),
+  /** Values of a note's `status` field that mean "ready to work on", for the inbox. */
+  /** Blanks are allowed here and dropped by `cleanObsidianVaults`, so a stray comma in the box is not an error. */
+  readyValues: z.array(z.string().trim().max(80)).max(10).optional()
+})
+export type ObsidianVault = z.infer<typeof ObsidianVaultSchema>
+
+export const ObsidianSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  vaults: z.array(ObsidianVaultSchema).max(OBSIDIAN_MAX_VAULTS).default([])
+})
+export type ObsidianSettings = z.infer<typeof ObsidianSettingsSchema>
+
 /** TypeSafe answers yes/no questions for judged conditions (ADR-0066). Off by default; the key lives in the secret store. */
 export const TypesafeSettingsSchema = z.object({
   enabled: z.boolean().default(false),
@@ -1425,7 +1482,9 @@ export const IntegrationsSettingsSchema = z.object({
   notion: NotionSettingsSchema.default({ enabled: false, apiUrl: 'https://api.notion.com/v1' }),
   typesafe: TypesafeSettingsSchema.default(DEFAULT_TYPESAFE_SETTINGS),
   linear: LinearSettingsSchema.default({ enabled: false, apiUrl: 'https://api.linear.app', teamKeys: [] }),
-  slack: SlackSettingsSchema.default({ enabled: false })
+  slack: SlackSettingsSchema.default({ enabled: false }),
+  /** Machine-local, never exported: it holds folder paths. */
+  obsidian: ObsidianSettingsSchema.default({ enabled: false, vaults: [] })
 })
 export type IntegrationsSettings = z.infer<typeof IntegrationsSettingsSchema>
 
@@ -1447,7 +1506,7 @@ export interface IntegrationStatus {
 /** A Linear issue identifier: the team key, a dash, the number. */
 export const LINEAR_IDENTIFIER = /^[A-Z][A-Z0-9]{0,9}-\d{1,7}$/
 
-/** A reference to one thing in GitHub, Notion or Linear. Validated again in core: the renderer is not trusted. */
+/** A reference to one thing in GitHub, Notion, Linear or an Obsidian vault. Validated again in core: the renderer is not trusted. */
 export const WorkItemRefSchema = z.discriminatedUnion('source', [
   z.object({
     source: z.literal('github'),
@@ -1465,6 +1524,17 @@ export const WorkItemRefSchema = z.discriminatedUnion('source', [
     source: z.literal('linear'),
     /** The issue identifier, team key and number (`ENG-123`). It is sent as a GraphQL variable, never spliced into a query. */
     id: z.string().regex(LINEAR_IDENTIFIER)
+  }),
+  z.object({
+    source: z.literal('obsidian'),
+    /** A vault from Settings. Core looks it up again; an unknown id is refused. */
+    vaultId: z.string().regex(OBSIDIAN_ID_PATTERN),
+    /** The note, relative to the vault, with `/`. A Markdown file, never hidden, never `..` or absolute. Checked again when read. */
+    path: z
+      .string()
+      .max(OBSIDIAN_PATH_LIMIT)
+      .regex(/\.md$/i)
+      .refine((p) => isSafeRelativePath(p) && !hasControlChar(p) && !p.split('/').some((part) => part.startsWith('.')), 'Not a note path inside the vault')
   })
 ])
 export type WorkItemRef = z.infer<typeof WorkItemRefSchema>
@@ -1543,6 +1613,16 @@ export type PublishTarget =
   | { kind: 'slack-message' }
   /** A new GitHub issue for one follow-up of a run (ADR-0084). Title and body are re-derived from the stored run. */
   | { kind: 'github-issue'; repo: string; followUpId: string }
+  /**
+   * A new note in an Obsidian vault (ADR-0102). `vaultId` defaults to the run's project vault, `folder` to the vault's folder for new
+   * notes. Both are checked in core; the note's name and text come from the stored run, never from here. Never replaces a note.
+   */
+  | { kind: 'obsidian-note'; vaultId?: string; folder?: string }
+  /**
+   * Text added to the end of the Obsidian note the run started from. It carries no path: core takes the note from the run's origin and
+   * refuses a run that did not start from one. The note's current hash is part of the digest, so a note edited since the preview is refused.
+   */
+  | { kind: 'obsidian-append' }
 
 export interface PublishRequest {
   runId: string
@@ -1647,7 +1727,8 @@ export const SettingsSchema = z.object({
     notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' },
     typesafe: DEFAULT_TYPESAFE_SETTINGS,
     linear: { enabled: false, apiUrl: 'https://api.linear.app', teamKeys: [] },
-    slack: { enabled: false }
+    slack: { enabled: false },
+    obsidian: { enabled: false, vaults: [] }
   }),
   /** Allow the user's own skills (`~/.claude/skills`) in every factory. Off by default; a factory can opt in on its own. */
   userSkillsEnabled: z.boolean().default(false),

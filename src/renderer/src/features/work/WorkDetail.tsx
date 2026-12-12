@@ -147,7 +147,7 @@ export function WorkDetail({ itemRef, onBack }: Props) {
             <h2 id="work-detail-title" className="work-detail__title">{detail.item.title}</h2>
             <p className="work-detail__sub faint">
               {detail.item.author ? `${detail.item.author} · ` : ''}updated {formatRelative(detail.item.updatedAt)} ·{' '}
-              <a href={detail.item.url} target="_blank" rel="noreferrer noopener">Open in browser <Icon name="external" size={12} /></a>
+              {detail.item.url ? <a href={detail.item.url} target="_blank" rel="noreferrer noopener">Open in browser <Icon name="external" size={12} /></a> : <span>{detail.item.container ?? 'A note in your vault'}</span>}
             </p>
           </header>
 

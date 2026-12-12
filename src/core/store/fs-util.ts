@@ -1,18 +1,28 @@
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, parse, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, parse, resolve } from 'node:path'
 
 /** Per-file write chain so concurrent saves never interleave. */
 const chains = new Map<string, Promise<unknown>>()
 
-export async function atomicWrite(file: string, data: string | Uint8Array): Promise<void> {
+export interface AtomicWriteOptions {
+  /** Permissions of the new file. Default `0600`, right for the app's own data; a user's note keeps the mode it had. */
+  mode?: number
+  /** Put the temporary file next to the target as a dot-file, so a program watching the folder (a vault) never indexes it. */
+  hidden?: boolean
+}
+
+export async function atomicWrite(file: string, data: string | Uint8Array, options: AtomicWriteOptions = {}): Promise<void> {
   const previous = chains.get(file) ?? Promise.resolve()
   const next = previous
     .catch(() => undefined)
     .then(async () => {
       await mkdir(dirname(file), { recursive: true })
-      const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`
-      await writeFile(tmp, data, typeof data === 'string' ? { encoding: 'utf8', mode: 0o600 } : { mode: 0o600 })
+      const suffix = `${process.pid}.${Math.random().toString(36).slice(2)}.tmp`
+      const tmp = options.hidden ? join(dirname(file), `.${basename(file)}.${suffix}`) : `${file}.${suffix}`
+      const mode = options.mode ?? 0o600
+      await writeFile(tmp, data, typeof data === 'string' ? { encoding: 'utf8', mode } : { mode })
+      if (options.mode !== undefined) await chmod(tmp, mode) // the umask would otherwise drop bits the note had
       try {
         await rename(tmp, file)
       } catch (error) {

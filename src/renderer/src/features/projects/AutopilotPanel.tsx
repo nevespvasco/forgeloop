@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import type { AutopilotConfigView, AutopilotStatus, NotionBoardInfo, NotionUser } from '@shared/autopilot'
+import type { AutopilotConfigView, AutopilotStatus, NotionBoardInfo, NotionUser, ObsidianVaultInfo } from '@shared/autopilot'
 import type { Factory, Project } from '@shared/domain'
 import { workItemLabel } from '@shared/work'
 import { api } from '@/api'
@@ -7,7 +7,7 @@ import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { ErrorState } from '@/components/EmptyState'
 import { Checkbox } from '@/components/Checkbox'
-import { Field, NumberField, Select } from '@/components/Fields'
+import { Field, NumberField, Select, TextInput } from '@/components/Fields'
 import { DataTable, type DataTableColumn } from '@nevespvasco/dark-ui-kit'
 import { Skeleton } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
@@ -28,6 +28,8 @@ export function AutopilotPanel({ project, factories }: { project: Project; facto
   const [people, setPeople] = useState<NotionUser[]>()
   const [board, setBoard] = useState<NotionBoardInfo>()
   const [boardError, setBoardError] = useState<string>()
+  const [vault, setVault] = useState<ObsidianVaultInfo>()
+  const [vaultError, setVaultError] = useState<string>()
   const [draft, setDraft] = useState<AutopilotConfigView>(EMPTY)
   const [busy, setBusy] = useState<string>()
 
@@ -54,14 +56,29 @@ export function AutopilotPanel({ project, factories }: { project: Project; facto
       setBoardError(errorMessage(e))
     }
   }, [])
+  const source = draft.source
   useEffect(() => {
-    if (!status?.config.enabled) void loadBoard()
-  }, [status?.config.enabled, loadBoard])
+    if (!status?.config.enabled && source === 'notion') void loadBoard()
+  }, [status?.config.enabled, source, loadBoard])
+
+  // A vault is only read (locally) while someone is setting the filter up.
+  const hasVault = Boolean(project.obsidianVaultId)
+  useEffect(() => {
+    if (status?.config.enabled || source !== 'obsidian' || !hasVault) return
+    setVaultError(undefined)
+    api.autopilot.vault(project.id).then(setVault, (e) => setVaultError(errorMessage(e)))
+  }, [status?.config.enabled, source, hasVault, project.id])
 
   const mine = useMemo(() => factories.filter((f) => f.projectId === project.id && f.archivedAt === undefined), [factories, project.id])
   const statusProp = board?.statuses.find((s) => s.name === draft.notion?.statusProperty)
   const setNotion = (patch: Partial<NonNullable<AutopilotConfigView['notion']>>): void =>
     setDraft((d) => ({ ...d, notion: { assigneeProperty: '', assigneeUserId: '', statusProperty: '', readyValues: [], ...d.notion, ...patch } }))
+
+  const setObsidian = (patch: Partial<NonNullable<AutopilotConfigView['obsidian']>>): void =>
+    setDraft((d) => ({
+      ...d,
+      obsidian: { vaultId: project.obsidianVaultId ?? '', folder: '', statusField: 'status', readyValues: [], assigneeField: '', assigneeValue: '', ...d.obsidian, ...patch }
+    }))
 
   const run = async (name: string, action: () => Promise<AutopilotStatus>, done?: string): Promise<void> => {
     setBusy(name)
@@ -116,7 +133,7 @@ export function AutopilotPanel({ project, factories }: { project: Project; facto
 
   return (
     <div className="autopilot" aria-busy={busy !== undefined}>
-      <p className="field__hint">Takes the tasks assigned to you on a Notion board, implements each with the factory below, checks it by category until everything passes, opens a pull request and follows its checks. It never merges.</p>
+      <p className="field__hint">Takes the tasks assigned to you on a {draft.source === 'obsidian' ? 'folder of notes in your Obsidian vault' : 'Notion board'}, implements each with the factory below, checks it by category until everything passes, opens a pull request and follows its checks. It never merges.</p>
 
       {on ? (
         <p role="status" className="field__hint">
@@ -125,6 +142,26 @@ export function AutopilotPanel({ project, factories }: { project: Project; facto
         </p>
       ) : null}
 
+      <Field label="Where the tasks are">
+        {(id) => (
+          <Select id={id} disabled={on} value={draft.source} onChange={(e) => setDraft((d) => ({ ...d, source: e.target.value === 'obsidian' ? 'obsidian' : 'notion' }))}>
+            <option value="notion">A Notion board</option>
+            <option value="obsidian">Notes in an Obsidian vault</option>
+          </Select>
+        )}
+      </Field>
+
+      {draft.source === 'obsidian' ? (
+        <ObsidianIntakeFields
+          disabled={on}
+          hasVault={hasVault}
+          vault={vault}
+          error={vaultError}
+          value={draft.obsidian}
+          onChange={setObsidian}
+        />
+      ) : (
+        <>
       {boardError ? <p className="field__hint" role="alert">Could not read the board: {boardError}</p> : null}
 
       <div className="form-row">
@@ -167,6 +204,9 @@ export function AutopilotPanel({ project, factories }: { project: Project; facto
           })}
         </div>
       </div>
+        </>
+      )}
+
       <div className="form-row">
       <Field label="Factory that does the work" hint="Review it first: its trust, autonomy and checks are what autopilot runs under. The Autopilot template is a starting point.">
         {(id) => (
@@ -176,7 +216,7 @@ export function AutopilotPanel({ project, factories }: { project: Project; facto
           </Select>
         )}
       </Field>
-      <Field label="Look at the board every (minutes)" hint="At least 15, and only while the app is open.">
+      <Field label="Look for tasks every (minutes)" hint="At least 15, and only while the app is open.">
         {(id) => <NumberField id={id} value={draft.intervalMinutes} min={15} max={1440} onCommit={(n) => setDraft((d) => ({ ...d, intervalMinutes: n }))} />}
       </Field>
       </div>
@@ -208,5 +248,91 @@ export function AutopilotPanel({ project, factories }: { project: Project; facto
         <DataTable<(typeof status.records)[number]> className="autopilot__tasks" columns={taskColumns} rows={status.records} getRowId={(r) => `${r.ref.source}:${workItemLabel(r.ref)}`} />
       )}
     </div>
+  )
+}
+
+type ObsidianValue = NonNullable<AutopilotConfigView['obsidian']>
+
+/**
+ * The filter for a vault folder (ADR-0102): which folder, which header field says "ready" and which names whose tasks. The lists come
+ * from reading the vault (nothing is written, and the main app never changes a note); the assignee is required.
+ */
+function ObsidianIntakeFields({
+  disabled,
+  hasVault,
+  vault,
+  error,
+  value,
+  onChange
+}: {
+  disabled: boolean
+  hasVault: boolean
+  vault?: ObsidianVaultInfo
+  error?: string
+  value?: ObsidianValue
+  onChange(patch: Partial<ObsidianValue>): void
+}) {
+  if (!hasVault) return <p className="field__hint" role="alert">Choose a vault for this project on its Overview first. Autopilot reads the notes of that vault only.</p>
+  const statusField = value?.statusField ?? 'status'
+  const valuesOf = (name: string): string[] => vault?.fields.find((f) => f.name === name)?.values ?? []
+  const withCurrent = (options: readonly string[], current: string | undefined): string[] => (current && !options.includes(current) ? [current, ...options] : [...options])
+  const names = withCurrent((vault?.fields ?? []).map((f) => f.name), value?.assigneeField)
+  const statusNames = withCurrent((vault?.fields ?? []).map((f) => f.name), statusField)
+  const ready = value?.readyValues ?? []
+  return (
+    <>
+      <p className="field__hint">Reads the notes of {vault?.vaultName ? `“${vault.vaultName}”` : 'the vault'} on this computer. Nothing is written back: the note keeps whatever status you give it.</p>
+      {error ? <p className="field__hint" role="alert">Could not read the vault: {error}</p> : null}
+      {vault?.truncated ? <p className="field__hint">The vault is large: the lists below may be incomplete.</p> : null}
+      <div className="form-row">
+        <Field label="Folder of the tasks">
+          {(id) => (
+            <Select id={id} disabled={disabled} value={value?.folder ?? ''} onChange={(e) => onChange({ folder: e.target.value })}>
+              <option value="">Choose…</option>
+              {withCurrent(vault?.folders ?? [], value?.folder).map((f) => <option key={f} value={f}>{f}</option>)}
+            </Select>
+          )}
+        </Field>
+        <Field label="Status field">
+          {(id) => (
+            <Select id={id} disabled={disabled} value={statusField} onChange={(e) => onChange({ statusField: e.target.value, readyValues: [] })}>
+              {statusNames.map((n) => <option key={n} value={n}>{n}</option>)}
+            </Select>
+          )}
+        </Field>
+      </div>
+      <div className="field" role="group" aria-labelledby="autopilot-obsidian-ready">
+        <span id="autopilot-obsidian-ready" className="field__label">Ready when the status is</span>
+        <div className="row row--wrap">
+          {withCurrent(valuesOf(statusField), undefined).map((v) => {
+            const checked = ready.includes(v)
+            return (
+              <label key={v} className="row">
+                <Checkbox checked={checked} disabled={disabled} onChange={() => onChange({ readyValues: checked ? ready.filter((r) => r !== v) : [...ready, v] })} />
+                <span>{v}</span>
+              </label>
+            )
+          })}
+        </div>
+      </div>
+      <div className="form-row">
+        <Field label="Assignee field" hint="A field of the note’s header that names who it is for.">
+          {(id) => (
+            <Select id={id} disabled={disabled} value={value?.assigneeField ?? ''} onChange={(e) => onChange({ assigneeField: e.target.value, assigneeValue: '' })}>
+              <option value="">Choose…</option>
+              {names.map((n) => <option key={n} value={n}>{n}</option>)}
+            </Select>
+          )}
+        </Field>
+        <Field label="Your name in that field" hint="Required: only notes with your name are taken. [[ ]] and an alias are ignored.">
+          {(id) => (
+            <>
+              <TextInput id={id} disabled={disabled} list={`${id}-names`} value={value?.assigneeValue ?? ''} onChange={(e) => onChange({ assigneeValue: e.target.value })} />
+              <datalist id={`${id}-names`}>{valuesOf(value?.assigneeField ?? '').map((v) => <option key={v} value={v} />)}</datalist>
+            </>
+          )}
+        </Field>
+      </div>
+    </>
   )
 }
