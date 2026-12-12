@@ -52,6 +52,22 @@ export function autonomousPolicy(): AutonomyPolicy {
   }
 }
 
+/**
+ * What the assisted app allows (ADR-0110): a person follows the steps and approves them. Everything that approves, skips or
+ * allows by itself is put back to asking; the user's own lists, paths, terminal and budget settings stay. The autonomous
+ * edition does not call this. Pure and idempotent.
+ */
+export function assistedPolicy(policy: AutonomyPolicy): AutonomyPolicy {
+  const next: AutonomyPolicy = {
+    ...policy,
+    permissions: { ...policy.permissions, unmatched: 'ask', network: 'ask' },
+    files: { ...policy.files, writes: policy.files.writes === 'overlay-auto' ? 'overlay-gate' : policy.files.writes },
+    gates: { ...policy.gates, steps: 'as-configured', checks: [], pullRequest: 'always', push: 'ask' },
+    unattended: { ...policy.unattended, whenNobody: 'deny' }
+  }
+  return { ...next, preset: detectPreset(next) }
+}
+
 export const AUTONOMY_PRESETS: Record<Exclude<AutonomyPresetId, 'custom'>, () => AutonomyPolicy> = {
   supervised: supervisedPolicy,
   guarded: guardedPolicy,

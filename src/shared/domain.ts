@@ -31,6 +31,8 @@ import {
   TEMPLATE_CATEGORIES,
   WORKFLOW_FORMAT,
   DEVICE_ACTION_NAMES,
+  FOR_EACH_MAX_CONCURRENCY,
+  FOR_EACH_MAX_ITEMS,
   isValidCommandPattern,
   type AppPlatform,
   type WebActionName,
@@ -41,13 +43,6 @@ import { MAX_JUDGED_QUESTION } from './condition-helpers'
 import { OBSIDIAN_ID_PATTERN, OBSIDIAN_MAX_VAULTS, OBSIDIAN_PATH_LIMIT, hasControlChar } from './obsidian-helpers'
 import { isSafeRelativePath } from './paths'
 import { VERIFICATION_CATEGORIES, MAX_VERIFICATION_ROUNDS, type RunVerification, type VerificationCategory, type VerificationSource } from './verification'
-import {
-  AUTOPILOT_DEFAULT_INTERVAL_MINUTES,
-  AUTOPILOT_MAX_INTERVAL_MINUTES,
-  AUTOPILOT_MAX_READY_VALUES,
-  AUTOPILOT_MIN_INTERVAL_MINUTES,
-  NOTION_ID_PATTERN
-} from './autopilot-helpers'
 
 // Schemas are tiny and the renderer's strict CSP forbids eval, which Zod's JIT probes for.
 z.config({ jitless: true })
@@ -620,10 +615,6 @@ export interface Step extends z.infer<typeof BaseStepSchema> {
   forEach?: ForEachConfig
 }
 
-/** Hard caps of a for-each step, whatever a file or the UI says. Settings may only lower them. */
-export const FOR_EACH_MAX_ITEMS = 50
-export const FOR_EACH_MAX_CONCURRENCY = 8
-
 export const ForEachConfigSchema = z.object({
   /** `previous` (the output just before) or the id of an earlier step whose output holds the list. */
   source: z.string().trim().min(1).max(120).default('previous'),
@@ -706,47 +697,6 @@ export type WorkspaceConfig = z.infer<typeof WorkspaceConfigSchema>
  * One file per project in the data folder. Machine-specific (it holds an absolute path), so it is never exported.
  * Model, budget and skills are not here: they stay in the app-wide defaults (ADR-0042).
  */
-/** Which Notion tasks autopilot picks up (ADR-0085): assigned to this user, with one of the ready statuses. */
-export const NotionIntakeSchema = z.object({
-  assigneeProperty: z.string().trim().min(1).max(120),
-  assigneeUserId: z.string().regex(NOTION_ID_PATTERN),
-  statusProperty: z.string().trim().min(1).max(120),
-  readyValues: z.array(z.string().trim().min(1).max(120)).min(1).max(AUTOPILOT_MAX_READY_VALUES)
-})
-export type NotionIntake = z.infer<typeof NotionIntakeSchema>
-
-/**
- * Which notes of an Obsidian vault autopilot picks up (ADR-0102): in this folder, with one of the ready values in the status field
- * and this person in the assignee field. The assignee is required: there is no "every ready note" fallback. The main app only reads.
- */
-export const ObsidianIntakeSchema = z.object({
-  /** One of the vaults in Settings, and the project's own. Checked again whenever autopilot looks. */
-  vaultId: z.string().regex(OBSIDIAN_ID_PATTERN),
-  /** Vault-relative folder of the tasks. Notes in its subfolders count. */
-  folder: z.string().trim().min(1).max(OBSIDIAN_PATH_LIMIT),
-  statusField: z.string().trim().min(1).max(59).default('status'),
-  readyValues: z.array(z.string().trim().min(1).max(120)).min(1).max(AUTOPILOT_MAX_READY_VALUES),
-  assigneeField: z.string().trim().min(1).max(59),
-  /** The name or handle written in the assignee field (`[[ ]]` and an alias are ignored when comparing). */
-  assigneeValue: z.string().trim().min(1).max(120)
-})
-export type ObsidianIntake = z.infer<typeof ObsidianIntakeSchema>
-
-/**
- * A project's autopilot (ADR-0085): off by default, machine-local like the path (a project is never exported). Whether it
- * may be switched on (a complete filter, a reviewed factory) is checked where it is enabled, not by this shape.
- */
-export const AutopilotConfigSchema = z.object({
-  enabled: z.boolean().default(false),
-  source: z.enum(['notion', 'obsidian']).default('notion'),
-  notion: NotionIntakeSchema.optional(),
-  obsidian: ObsidianIntakeSchema.optional(),
-  /** The one reviewed factory that does the work. */
-  factoryId: z.string().min(1).max(200).optional(),
-  intervalMinutes: z.number().int().min(AUTOPILOT_MIN_INTERVAL_MINUTES).max(AUTOPILOT_MAX_INTERVAL_MINUTES).default(AUTOPILOT_DEFAULT_INTERVAL_MINUTES)
-})
-export type AutopilotConfig = z.infer<typeof AutopilotConfigSchema>
-
 export const ProjectSchema = z.object({
   id: z.string().regex(/^[\w-]+$/),
   name: z.string().trim().min(1).max(80),
@@ -760,9 +710,7 @@ export const ProjectSchema = z.object({
   archivedAt: z.number().optional(),
   /** What the "Run app" action starts (ADR-0065). Holds a command, so it is machine-local like the path and never exported. */
   runApp: AppRunConfigSchema.optional(),
-  /** Work the assigned tasks on its own (ADR-0085). Machine-local, never exported, off unless the user switched it on. */
-  autopilot: AutopilotConfigSchema.optional(),
-  /** The Obsidian vault this project uses (ADR-0102), one of `settings.integrations.obsidian.vaults`. Machine-local, never exported. */
+  /** The Obsidian vault this project uses (ADR-0109), one of `settings.integrations.obsidian.vaults`. Machine-local, never exported. */
   obsidianVaultId: z.string().regex(OBSIDIAN_ID_PATTERN).optional(),
   /**
    * What `{{vault}}` shows from that vault: vault-relative files, folders or simple globs and a byte cap. Like the project's files
@@ -1302,7 +1250,7 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   /** The verification categories a run decided on, and who asked for each (ADR-0085). Written again whenever one is added. */
   | { type: 'verification.planned'; categories: VerificationCategory[]; sources: Partial<Record<VerificationCategory, VerificationSource[]>> }
   /** One round of a verification loop: every selected suite's verdict (ADR-0085). */
-  | { type: 'verification.round'; path: string; round: number; results: { category: VerificationCategory; verdict: 'pass' | 'fail'; findings: string[] }[] }
+  | { type: 'verification.round'; path: string; round: number; results: { category: VerificationCategory; verdict: 'pass' | 'fail'; findings: string[]; warnings?: string[] }[] }
   | { type: 'policy.decision'; path: string; request: string; verdict: 'allow' | 'deny' | 'ask'; ruleId: string }
   | { type: 'run.finished'; status: RunStatus; error?: string; usage: Usage }
 )
@@ -1417,7 +1365,7 @@ export const SlackSettingsSchema = z.object({
 export type SlackSettings = z.infer<typeof SlackSettingsSchema>
 
 /**
- * A folder of Markdown notes on this computer (ADR-0102). Nothing to log in to, so there is no secret and no network.
+ * A folder of Markdown notes on this computer (ADR-0109). Nothing to log in to, so there is no secret and no network.
  * Folders are relative to the vault and checked in core (`obsidianFolderProblem`); `path` is absolute, so the whole
  * setting is machine-local and never exported.
  */
@@ -1614,7 +1562,7 @@ export type PublishTarget =
   /** A new GitHub issue for one follow-up of a run (ADR-0084). Title and body are re-derived from the stored run. */
   | { kind: 'github-issue'; repo: string; followUpId: string }
   /**
-   * A new note in an Obsidian vault (ADR-0102). `vaultId` defaults to the run's project vault, `folder` to the vault's folder for new
+   * A new note in an Obsidian vault (ADR-0109). `vaultId` defaults to the run's project vault, `folder` to the vault's folder for new
    * notes. Both are checked in core; the note's name and text come from the stored run, never from here. Never replaces a note.
    */
   | { kind: 'obsidian-note'; vaultId?: string; folder?: string }

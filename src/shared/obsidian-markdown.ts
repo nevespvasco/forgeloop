@@ -1,5 +1,5 @@
 /**
- * Makes model output safe to write into an Obsidian vault (ADR-0102). Model output is hostile, and a vault is not a
+ * Makes model output safe to write into an Obsidian vault (ADR-0109). Model output is hostile, and a vault is not a
  * passive folder: plugins run code found in notes (Dataview `dataviewjs` and inline `$=` queries, Templater `<% %>`
  * on file creation), links can open `obsidian://` actions, and an image is fetched from wherever it points.
  *

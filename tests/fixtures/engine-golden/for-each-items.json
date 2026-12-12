@@ -1,0 +1,295 @@
+{
+ "outcome": {
+  "status": "succeeded",
+  "error": null,
+  "usage": {
+   "inputTokens": 40,
+   "outputTokens": 20
+  },
+  "steps": [
+   "list:succeeded",
+   "each:succeeded",
+   "each#1/fix:succeeded",
+   "each#2/fix:succeeded",
+   "each#3/fix:succeeded"
+  ]
+ },
+ "events": [
+  {
+   "type": "step.started",
+   "step": {
+    "path": "list",
+    "stepId": "list",
+    "title": "list",
+    "kind": "custom",
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "List them",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 3
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake"
+   }
+  },
+  {
+   "type": "step.delta",
+   "path": "list",
+   "text": "[\"alpha\", \"beta\", \"gamma\"]"
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "list",
+    "stepId": "list",
+    "title": "list",
+    "kind": "custom",
+    "status": "succeeded",
+    "output": "[\"alpha\", \"beta\", \"gamma\"]",
+    "startedAt": 0,
+    "prompt": "List them",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 3
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "finishedAt": 0
+   }
+  },
+  {
+   "type": "step.started",
+   "step": {
+    "path": "each",
+    "stepId": "each",
+    "title": "each",
+    "kind": "for-each",
+    "status": "running",
+    "output": "",
+    "startedAt": 0
+   }
+  },
+  {
+   "type": "policy.decision",
+   "path": "each",
+   "request": "for-each 3 items",
+   "verdict": "allow",
+   "ruleId": "for-each.within-limit"
+  },
+  {
+   "type": "step.started",
+   "step": {
+    "path": "each#1/fix",
+    "stepId": "fix",
+    "title": "fix",
+    "kind": "custom",
+    "iteration": 1,
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "fix alpha",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake"
+   }
+  },
+  {
+   "type": "step.started",
+   "step": {
+    "path": "each#2/fix",
+    "stepId": "fix",
+    "title": "fix",
+    "kind": "custom",
+    "iteration": 2,
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "fix beta",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake"
+   }
+  },
+  {
+   "type": "step.delta",
+   "path": "each#1/fix",
+   "text": "did f"
+  },
+  {
+   "type": "step.delta",
+   "path": "each#2/fix",
+   "text": "did f"
+  },
+  {
+   "type": "step.delta",
+   "path": "each#1/fix",
+   "text": "ix al"
+  },
+  {
+   "type": "step.delta",
+   "path": "each#2/fix",
+   "text": "ix be"
+  },
+  {
+   "type": "step.delta",
+   "path": "each#1/fix",
+   "text": "pha"
+  },
+  {
+   "type": "step.delta",
+   "path": "each#2/fix",
+   "text": "ta"
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "each#1/fix",
+    "stepId": "fix",
+    "title": "fix",
+    "kind": "custom",
+    "iteration": 1,
+    "status": "succeeded",
+    "output": "did fix alpha",
+    "startedAt": 0,
+    "prompt": "fix alpha",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "finishedAt": 0
+   }
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "each#2/fix",
+    "stepId": "fix",
+    "title": "fix",
+    "kind": "custom",
+    "iteration": 2,
+    "status": "succeeded",
+    "output": "did fix beta",
+    "startedAt": 0,
+    "prompt": "fix beta",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "finishedAt": 0
+   }
+  },
+  {
+   "type": "step.started",
+   "step": {
+    "path": "each#3/fix",
+    "stepId": "fix",
+    "title": "fix",
+    "kind": "custom",
+    "iteration": 3,
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "fix gamma",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake"
+   }
+  },
+  {
+   "type": "step.delta",
+   "path": "each#3/fix",
+   "text": "did fix gamma"
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "each#3/fix",
+    "stepId": "fix",
+    "title": "fix",
+    "kind": "custom",
+    "iteration": 3,
+    "status": "succeeded",
+    "output": "did fix gamma",
+    "startedAt": 0,
+    "prompt": "fix gamma",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "finishedAt": 0
+   }
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "each",
+    "stepId": "each",
+    "title": "each",
+    "kind": "for-each",
+    "status": "succeeded",
+    "output": "### 1. alpha\ndid fix alpha\n\n### 2. beta\ndid fix beta\n\n### 3. gamma\ndid fix gamma",
+    "startedAt": 0,
+    "forEach": {
+     "total": 3,
+     "done": 3,
+     "failed": 0,
+     "dropped": 0
+    },
+    "usage": {
+     "inputTokens": 30,
+     "outputTokens": 15
+    },
+    "finishedAt": 0
+   }
+  }
+ ]
+}

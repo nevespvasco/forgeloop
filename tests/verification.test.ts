@@ -3,7 +3,7 @@ import { executeRun } from '../src/core/engine/engine'
 import type { Step } from '../src/shared/domain'
 import { VERIFICATION_ERROR_PREFIX } from '../src/shared/autopilot-helpers'
 import {
-  addVerification, classifyByRules, commandVerdict, newVerification, parseVerificationPlan, parseVerificationVerdict
+  addVerification, classifyByRules, commandVerdict, generalChecks, isDocsPath, newVerification, parseVerificationPlan, parseVerificationVerdict
 } from '../src/shared/verification'
 import { factory, host, run, scripted, step } from './engine-helpers'
 
@@ -128,7 +128,84 @@ describe('the verification loop', () => {
   })
 })
 
+describe('the task coverage and the code review', () => {
+  it('counts configuration as code and only documentation as docs', () => {
+    for (const p of ['README.md', 'docs/guide.mdx', 'docs/img/shot.png', 'notes.txt']) expect(isDocsPath(p), p).toBe(true)
+    for (const p of ['package.json', '.github/workflows/ci.yml', 'tsconfig.json', 'Makefile', 'docs/build.js', 'src/a.ts', 'vite.config.ts']) expect(isDocsPath(p), p).toBe(false)
+  })
+  it('picks the coverage from a task text and the review from a diff that is not only documentation', () => {
+    const cats = (t: string, paths: string[]) => generalChecks(t, paths).map((h) => h.category)
+    expect(cats('Add a filter', ['src/a.ts'])).toEqual(['acceptance', 'review'])
+    expect(cats('Add a filter', ['README.md', 'docs/x.md'])).toEqual(['acceptance'])
+    expect(cats('Add a filter', ['README.md', 'package.json'])).toEqual(['acceptance', 'review'])
+    expect(cats('   ', ['src/a.ts'])).toEqual(['review'])
+    expect(cats('Add a filter', [])).toEqual(['acceptance'])
+  })
+  it('reads what the diff added that nobody asked for as a warning, only from the task coverage', () => {
+    const block = (category: string, v: string) => `\`\`\`verification\n${JSON.stringify({ category, verdict: v, findings: [], extras: ['renamed a helper'] })}\n\`\`\``
+    expect(parseVerificationVerdict(block('acceptance', 'pass'), 'acceptance')).toEqual({ verdict: 'pass', findings: [], warnings: ['renamed a helper'] })
+    expect(parseVerificationVerdict(block('review', 'pass'), 'review')).toEqual({ verdict: 'pass', findings: [] })
+  })
+})
+
+describe('the task coverage and the code review in a verified loop', () => {
+  const acc = (v: 'pass' | 'fail', extras: string[] = []) => `\`\`\`verification\n${JSON.stringify({ category: 'acceptance', verdict: v, findings: v === 'fail' ? ['the filter is not saved'] : [], extras })}\n\`\`\``
+  const body = [suite('base', 'baseline'), suite('acceptance', 'acceptance'), suite('review', 'review')]
+
+  it('runs the review only after the coverage passed, and a failed coverage fails the round without a review', async () => {
+    let accCalls = 0
+    const provider = scripted((req) => (req.prompt.includes('review acceptance') ? acc(++accCalls < 2 ? 'fail' : 'pass') : req.prompt.includes('review review') ? verdict('review', 'pass') : verdict('baseline', 'pass')))
+    const { h, events } = host(provider, { changedPaths: async () => ['src/a.ts'] })
+    const r = await executeRun({ run: run(factory([loop(body)]), 'Add a date filter'), host: h, signal: new AbortController().signal })
+    expect(r.status).toBe('succeeded')
+    expect(r.verification?.categories).toEqual(['baseline', 'acceptance', 'review'])
+    expect(r.stepRuns.find((s) => s.path === 'verify#1/review')?.status).toBe('skipped')
+    expect(r.stepRuns.find((s) => s.path === 'verify#1/review')?.skipReason).toMatch(/Waits for the task coverage/)
+    expect(r.stepRuns.find((s) => s.path === 'verify#2/review')?.status).toBe('succeeded')
+    const rounds = events.filter((e) => e.type === 'verification.round')
+    expect(rounds[0]).toMatchObject({ results: expect.arrayContaining([expect.objectContaining({ category: 'review', verdict: 'fail', findings: [expect.stringMatching(/Waits for the task coverage/)] })]) })
+  })
+  it('skips the review for a diff that is only documentation, and a warning does not fail the round', async () => {
+    const provider = scripted((req) => (req.prompt.includes('review acceptance') ? acc('pass', ['renamed a helper']) : verdict('baseline', 'pass')))
+    const { h, events } = host(provider, { changedPaths: async () => ['README.md'] })
+    const r = await executeRun({ run: run(factory([loop(body)]), 'Explain the setup'), host: h, signal: new AbortController().signal })
+    expect(r.status).toBe('succeeded')
+    expect(r.verification?.categories).toEqual(['baseline', 'acceptance'])
+    expect(r.stepRuns.find((s) => s.path === 'verify#1/review')?.skipReason).toMatch(/Not needed for this task/)
+    expect(events.find((e) => e.type === 'verification.round')).toMatchObject({ results: expect.arrayContaining([expect.objectContaining({ category: 'acceptance', verdict: 'pass', warnings: ['renamed a helper'] })]) })
+  })
+  it('leaves a factory without these suites as it was', async () => {
+    const provider = scripted(() => verdict('baseline', 'pass'))
+    const { h } = host(provider, { changedPaths: async () => ['src/a.ts'] })
+    const r = await executeRun({ run: run(factory([loop([suite('base', 'baseline')])]), 'Add a date filter'), host: h, signal: new AbortController().signal })
+    expect(r.status).toBe('succeeded')
+    expect(r.verification?.categories).toEqual(['baseline'])
+  })
+})
+
+describe('what the pull request says was added beyond the task', () => {
+  it('reads the last finished coverage review, and nothing from one that did not finish', async () => {
+    const { addedBeyondTheTask } = await import('../src/core/integrations/pull-request')
+    const out = (extras: string[]) => `\`\`\`verification\n${JSON.stringify({ category: 'acceptance', verdict: 'pass', findings: [], extras })}\n\`\`\``
+    const sr = (stepId: string, status: string, output: string) => ({ stepId, status, output })
+    expect(addedBeyondTheTask({ stepRuns: [sr('acceptance', 'succeeded', out(['old'])), sr('acceptance', 'succeeded', out(['renamed a helper'])), sr('acceptance', 'failed', out(['half']))] } as never)).toEqual(['renamed a helper'])
+    expect(addedBeyondTheTask({ stepRuns: [sr('review', 'succeeded', out(['x']))] } as never)).toEqual([])
+  })
+})
+
 describe('the Autopilot template', () => {
+  it('shows the reviewers the task, the diff and the tests, and nothing the author wrote', async () => {
+    const { TEMPLATES } = await import('../src/core/templates')
+    const t = TEMPLATES.find((x) => x.id === 'autopilot')
+    const suites = (t?.steps.find((s) => s.kind === 'loop')?.steps ?? []).filter((s) => s.verifies === 'acceptance' || s.verifies === 'review')
+    expect(suites.map((s) => s.id)).toEqual(['acceptance', 'review'])
+    for (const s of suites) {
+      expect(s.prompt).toContain('{{diff}}')
+      expect(s.prompt).toContain('{{steps.baseline.output}}')
+      for (const author of ['implement', 'fixes', 'classify', 'explore']) expect(s.prompt, `${s.id} -> ${author}`).not.toContain(`{{steps.${author}`)
+      expect(s.system).toMatch(/did not write/)
+    }
+  })
   it('has one suite for every category, inside a verified loop, and a pull-request step that follows its checks', async () => {
     const { TEMPLATES } = await import('../src/core/templates')
     const { VERIFICATION_CATEGORIES } = await import('../src/shared/verification')

@@ -71,7 +71,7 @@ const assigneesOf = (fields: Map<string, FrontmatterValue> | undefined, field: s
 }
 
 /**
- * The notes autopilot may take (ADR-0102): in the folder, ready, and assigned to the chosen person. Reads only. Every part of the
+ * The notes autopilot may take (ADR-0109): in the folder, ready, and assigned to the chosen person. Reads only. Every part of the
  * filter must be there, and each note is read again on every scan: a header edited in Obsidian takes effect at the next look.
  */
 export async function listAssignedNotes(settings: ObsidianSettings, filter: ObsidianIntakeFilter): Promise<WorkItem[]> {

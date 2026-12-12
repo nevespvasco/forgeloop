@@ -1,5 +1,5 @@
 import type { ResolvedSkill, SkillSource } from '@shared/skills'
-import { SKILL_SOURCE_LABEL } from '@shared/skills'
+import { SKILL_SOURCE_LABEL } from '@shared/skills-helpers'
 import type { SkillBundle } from './bundle'
 
 export interface RenderedSkill {

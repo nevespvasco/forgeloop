@@ -1,5 +1,5 @@
 import { MAX_FACTORY_VERSIONS, restoreFromVersion, travelingFingerprint, versionOf } from '@shared/factory-versions'
-import { createMockAutopilot } from './mockAutopilot'
+import { assistedPolicy } from '@shared/autonomy-helpers'
 import type { BulkRunResult, FactoryApi } from '@shared/api'
 import { SCHEMA_VERSION, WORKFLOW_FORMAT, isFactoryNameTaken, newId, priceFor, uniqueFactoryName, isCommandProvider, modelLevels } from '@shared/domain-helpers'
 import { toImported } from '@shared/factory-portability'
@@ -21,7 +21,10 @@ import { nextRunTime } from '../lib/schedule'
 import { flattenTree, MOCK_BINARY_FILES, MOCK_PROJECT_PATH, MOCK_TEMPLATES, mockFileContent, markIgnored, mockTree, pruneTree, seedFactories, seedMemory, seedProjects, seedProviders } from './mockData'
 import { createMockCi } from './mockCi'
 import { mockAppRun } from './mockAppRun'
-import { MockRunEngine } from './mockRunner'
+import { MockRuns } from './mockHost'
+import { extractArtifacts } from './mockRunner'
+import { resolveStepModel } from '@shared/model-strategy'
+import { currentLevels } from '../lib/levels'
 import { detailFrom, MOCK_NOTION_DATABASE_ID, MOCK_NOTION_PARENT_ID, seedWork, syntheticSeed } from './mockWork'
 import { createMockSkills } from './mockSkills'
 import { createMockUpdates, mockUpdateScenario } from './mockUpdates'
@@ -202,23 +205,46 @@ export function createMockApi(): FactoryApi {
     contextIgnore({ exclude: scope.exclude ?? [], disabledDefaults: scope.disabledDefaults }, settings.contextIgnore)
 
   const mockSkills = createMockSkills(() => settings)
-  const engine = new MockRunEngine({
-    appForEach: () => settings.forEach,
-    skills: (factory, names) => mockSkills.used(names, factory.allowUserSkills === true),
-    defaultProviderId: () => settings.defaultProviderId,
+  const engine = new MockRuns({
+    getFactory: (id) => {
+      const f = factories.get(id)
+      return f ? withPresetModels(effective(f), settings.savedPresets, settings.builtInPresetModels) : null
+    },
+    settings: () => settings,
     providerName: (id) => (id ? providers.get(id)?.name : undefined),
+    pickProvider: (selector, factory) => {
+      const all = [...providers.values()]
+      const resolution = resolveStepModel({
+        step: { kind: selector.kind, providerId: selector.providerId, model: selector.model, ...(selector.tier ? { tier: selector.tier } : {}) },
+        ...(selector.escalate ? { escalate: true } : {}),
+        override: selector.override,
+        factory,
+        providerTierModels: selector.providerTierModels === null ? undefined : (selector.providerTierModels ?? settings.providerTierModels),
+        levels: currentLevels(),
+        defaultProviderId: settings.defaultProviderId,
+        providers: all
+      })
+      // `auto`: the mock's "first ready provider" is simply the first enabled one.
+      const fallback = resolution.providerId ? undefined : all.find((p) => p.enabled)
+      const providerId = resolution.providerId ?? fallback?.id ?? 'mock'
+      const provider = providers.get(providerId)
+      return { providerId, providerName: provider?.name ?? providerId, model: resolution.model ?? (fallback?.defaultModel || undefined), source: resolution.source, ...(provider?.pricing ? { pricing: provider.pricing } : {}) }
+    },
+    skills: (names, allowUser) => mockSkills.resolve(names, allowUser),
     memoryText: (factoryId) =>
       [...memory.values()]
         .filter((m) => m.scope === 'global' || m.scope === factoryId)
         .map((m) => `- ${m.title}: ${m.text}`)
         .join('\n'),
     itemText: (origin) => (origin ? detailFrom(seedFor(origin.ref)).text : ''),
-    projectFiles: treeFiles,
-    fileExists: (file) => appliedFiles.has(file) || treeFiles().includes(file),
-    providers: () => [...providers.values()],
-    appProviderTierModels: () => settings.providerTierModels,
-    appDailyLimits: () => runDailyLimits(settings, [...providers.values()]),
-    price: (id, model) => priceFor(id ? providers.get(id)?.pricing : undefined, model),
+    resolveOrigin: async (origin) => {
+      const ref = WorkItemRefSchema.parse(origin)
+      requireIntegration(ref.source)
+      return originFor(ref)
+    },
+    providerTierModels: () => settings.providerTierModels,
+    dailyLimits: () => runDailyLimits(settings, [...providers.values()]),
+    assertDailyLimits: async (factory, override, tiers) => assertDailyLimits(factory, override, tiers),
     followChecks: async (ref, autoFix, factoryId) => {
       const ci = settings.integrations.github.ci
       if (!settings.integrations.github.enabled || !ci?.watch) return undefined
@@ -252,21 +278,26 @@ export function createMockApi(): FactoryApi {
   engine.onEvent((event) => listeners.forEach((l) => l(event)))
 
   // A few finished runs so History is populated on first load: a success, a failure (to try Resume) and a scheduled run.
+  // They are the real engine's own runs, finished at once with every gate answered, then dated back in time. Reads wait for them.
   const first = factories.get('fac_feature')
   const second = factories.get('fac_bug')
   const third = factories.get('fac_notes')
-  if (first && !fresh) engine.start(first, 'Add rate limiting to the public API', { fast: { startedAt: Date.now() - 5 * 3_600_000 } })
-  if (second && !fresh) engine.start(second, 'Orders endpoint fails with 500 when the cart is empty. This is a failure we see weekly.', { fast: { startedAt: Date.now() - 26 * 3_600_000 } })
-  if (third && !fresh) engine.start(third, third.schedule?.input ?? 'Summarise merged pull requests', { trigger: 'schedule', fast: { startedAt: Date.now() - 15 * 3_600_000 } })
-  if (many) {
-    const mine = [...factories.values()].filter((f) => f.id.startsWith('fac_many_'))
-    for (let n = 0; n < 240; n++) {
-      const f = mine[n % mine.length]
-      if (f) engine.start(f, `Dummy task ${n + 1} for ${f.name}`, { fast: { startedAt: Date.now() - n * 47 * 60_000 } })
+  const seeding = (async () => {
+    await Promise.resolve() // the rest of the mock is built first
+    if (fresh) return
+    if (first) await engine.seed(first.id, 'Add rate limiting to the public API', Date.now() - 5 * 3_600_000)
+    if (second) await engine.seed(second.id, 'Orders endpoint fails with 500 when the cart is empty. This is a failure we see weekly.', Date.now() - 26 * 3_600_000)
+    if (third) await engine.seed(third.id, third.schedule?.input ?? 'Summarise merged pull requests', Date.now() - 15 * 3_600_000, { trigger: 'schedule' })
+    if (many) {
+      const mine = [...factories.values()].filter((f) => f.id.startsWith('fac_many_'))
+      for (let n = 0; n < 240; n++) {
+        const f = mine[n % mine.length]
+        if (f) await engine.seed(f.id, `Dummy task ${n + 1} for ${f.name}`, Date.now() - n * 47 * 60_000)
+      }
     }
-  }
-  // An older run the user already archived, so the Archived view is not empty in `dev:ui`.
-  if (first && !fresh) engine.setArchived(engine.start(first, 'Draft the release notes for 0.8', { fast: { startedAt: Date.now() - 9 * 86_400_000 } }), Date.now() - 8 * 86_400_000)
+    // An older run the user already archived, so the Archived view is not empty in `dev:ui`.
+    if (first) await engine.seed(first.id, 'Draft the release notes for 0.8', Date.now() - 9 * 86_400_000, { archivedAt: Date.now() - 8 * 86_400_000 })
+  })().catch((error: unknown) => console.error('[mock] could not build the demo history', error))
 
   // A factory in a saved project uses its folder and settings live (ADR-0046); none of them are stored on the factory.
   const effective = (factory: Factory): Factory => (factory.projectId ? resolveFactory(factory, projects.get(factory.projectId)) : factory)
@@ -657,7 +688,7 @@ export function createMockApi(): FactoryApi {
       const factory = picked ? effective(picked) : undefined
       if (!factory) throw new Error('Choose the workflow that fixes failing checks (Settings → Integrations → GitHub) before using automatic fixing.')
       const origin = originFor({ source: 'github', repo: ref.repo, number: ref.number, kind: 'pr' })
-      return engine.start(factory, report, { trigger: 'ci', origin, requestId: `ci-fix:${ref.repo.toLowerCase()}#${ref.number}:${Date.now().toString(16)}` })
+      return engine.start({ factoryId: factory.id, input: report, origin: origin.ref, requestId: `ci-fix:${ref.repo.toLowerCase()}#${ref.number}:${Date.now().toString(16)}` }, 'ci').then((r) => r.runId)
     }
   })
 
@@ -717,7 +748,7 @@ export function createMockApi(): FactoryApi {
         }
         try {
           const before = existing ? clone(existing) : undefined
-          const saved = store({ ...factory, name })
+          const saved = store({ ...factory, name, ...(factory.autonomy ? { autonomy: assistedPolicy(factory.autonomy) } : {}) })
           const after = factories.get(saved.id)
           if (before && after && travelingFingerprint(before) !== travelingFingerprint(after)) {
             factoryVersions.set(before.id, [...(factoryVersions.get(before.id) ?? []), before].slice(-MAX_FACTORY_VERSIONS))
@@ -877,10 +908,7 @@ export function createMockApi(): FactoryApi {
         if (project.obsidianVaultId !== undefined && project.obsidianVaultId !== existing?.obsidianVaultId && !settings.integrations.obsidian.vaults.some((v) => v.id === project.obsidianVaultId)) {
           return Promise.reject(new Error('That Obsidian vault is not in Settings → Integrations.'))
         }
-        // Autopilot is switched on only through `autopilot.configure` (ADR-0085): a saved project keeps the one it had.
-        const { autopilot: _ignored, ...rest } = clone(project)
-        void _ignored
-        const saved: Project = { ...rest, ...(existing?.autopilot ? { autopilot: existing.autopilot } : {}), createdAt: existing?.createdAt ?? project.createdAt, updatedAt: Date.now() }
+        const saved: Project = { ...clone(project), createdAt: existing?.createdAt ?? project.createdAt, updatedAt: Date.now() }
         projects.set(saved.id, saved)
         if (saved.path !== existing?.path) settings = { ...settings, recentProjects: touchRecentProject(settings.recentProjects, saved.path, Date.now()) }
         return latency(clone(saved))
@@ -992,8 +1020,6 @@ export function createMockApi(): FactoryApi {
       }
     },
 
-    autopilot: createMockAutopilot({ projects, factories, github: () => settings.integrations.github, obsidian: () => settings.integrations.obsidian, paused: () => mockPaused, latency, clone }),
-
     autonomy: {
       paused: async () => mockPaused,
       setPaused: async (paused) => {
@@ -1052,43 +1078,9 @@ export function createMockApi(): FactoryApi {
     },
 
     runs: {
-      start: async ({ factoryId, input, providerId, model, origin, requestId, followUpOf }) => {
-        // A run uses the models of the preset the factory follows, saved or built-in (ADR-0059, ADR-0060).
-        const factory = withPresetModels(requireFactory(factoryId), settings.savedPresets, settings.builtInPresetModels)
-        if (factory.archivedAt) throw new Error('Restore this factory before running it.')
-        if (!input.trim()) throw new Error('The task is empty.')
-        if (requestId !== undefined && !/^[\w.:#/@-]{1,100}$/.test(requestId)) throw new Error('The request id may only contain letters, digits and . _ : # / @ - (max 100 characters).')
-        const earlier = requestId ? engine.summaries().find((r) => r.requestId === requestId) : undefined
-        if (earlier) return latency({ runId: earlier.id }, 60)
-        assertDailyLimits(factory, { providerId, model }, settings.providerTierModels)
-        let resolved: WorkOrigin | undefined
-        if (origin) {
-          const ref = WorkItemRefSchema.parse(origin)
-          requireIntegration(ref.source)
-          resolved = originFor(ref)
-        }
-        // A run started from a follow-up (ADR-0084): read from the stored run, like the real run manager does.
-        if (followUpOf) {
-          const source = engine.get(followUpOf.runId)
-          if (!source) throw new Error('Run not found.')
-          const blocked = followUpBlocker(followUpsOf(source).find((f) => f.id === followUpOf.followUpId))
-          if (blocked) throw new Error(blocked.message)
-          if (source.factory.projectId !== factory.projectId) throw new Error('That follow-up belongs to another project. Choose a factory of the same project.')
-        }
-        const runId = engine.start(factory, input, { providerId, model, ...(resolved ? { origin: resolved } : {}), ...(requestId ? { requestId } : {}), ...(followUpOf ? { followUpOf: { ...followUpOf } } : {}) })
-        if (followUpOf) engine.markFollowUp(followUpOf.runId, followUpOf.followUpId, { startedRunId: runId }, { type: 'follow-up.started', followUpId: followUpOf.followUpId, startedRunId: runId })
-        return latency({ runId }, 150)
-      },
-      dismissFollowUp: (runId, followUpId) => {
-        const run = engine.get(runId)
-        if (!run) return Promise.reject(new Error('Run not found.'))
-        const found = followUpsOf(run).find((f) => f.id === followUpId)
-        if (found?.dismissedAt) return latency(undefined) // twice is the same as once
-        const blocked = followUpBlocker(found)
-        if (blocked) return Promise.reject(new Error(blocked.message))
-        engine.markFollowUp(runId, followUpId, { dismissedAt: Date.now() }, { type: 'follow-up.dismissed', followUpId })
-        return latency(undefined, 50)
-      },
+      // The app's own run manager does the checks (empty task, request id, daily limits, follow-ups); only the pretend providers are the mock's.
+      start: async (options) => latency(await engine.start(options), 150),
+      dismissFollowUp: async (runId, followUpId) => latency(await engine.dismissFollowUp(runId, followUpId), 50),
       cancel: (runId) => {
         engine.cancel(runId)
         return latency(undefined)
@@ -1097,7 +1089,8 @@ export function createMockApi(): FactoryApi {
         engine.resolveApproval(runId, path, decision)
         return latency(undefined, 50)
       },
-      list: (filter = {}) => {
+      list: async (filter = {}) => {
+        await seeding
         const needle = filter.query?.trim().toLowerCase()
         const archived = filter.archived ?? 'hide'
         const rows = engine
@@ -1110,38 +1103,18 @@ export function createMockApi(): FactoryApi {
           .filter((r) => !needle || `${r.input} ${r.factoryName}`.toLowerCase().includes(needle))
         return latency(rows.slice(0, filter.limit ?? 100))
       },
-      get: (runId) => latency(engine.get(runId), 60),
-      events: (runId) => latency(engine.events(runId), 60),
+      get: async (runId) => (await seeding, latency(engine.get(runId), 60)),
+      events: async (runId) => (await seeding, latency(engine.events(runId), 60)),
       delete: (runId) => {
         engine.delete(runId)
         return latency(undefined)
       },
       archive: (runIds, archived) => latency(bulkRuns(runIds, (id) => engine.setArchived(id, archived ? Date.now() : undefined))),
       deleteMany: (runIds) => latency(bulkRuns(runIds, (id) => (engine.delete(id), true))),
-      active: () => latency(engine.summaries().filter((r) => r.status === 'running' || r.status === 'awaiting-approval')),
-      rerun: (runId) => {
-        const run = engine.get(runId)
-        if (!run) return Promise.reject(new Error('Run not found'))
-        try {
-          assertDailyLimits(run.factory, {}, run.providerTierModels)
-        } catch (error) {
-          return Promise.reject(error)
-        }
-        // The old run's branch or worktree is not reused: start again from the folder the user chose.
-        const factory = run.workspace ? { ...run.factory, context: { ...run.factory.context, projectPath: run.workspace.sourcePath } } : run.factory
-        return latency({ runId: engine.start(factory, run.input, { trigger: 'rerun', providerTierModels: run.providerTierModels ?? null, ...(run.origin ? { origin: run.origin } : {}) }) }, 150)
-      },
-      resume: (runId) => {
-        try {
-          const run = engine.get(runId)
-          const current = run ? (factories.get(run.factory.id) ?? null) : null
-          if (run) assertDailyLimits(withCurrentModelChoice(run.factory, current), {}, run.providerTierModels)
-          return latency({ runId: engine.resume(runId, current) }, 150)
-        } catch (error) {
-          return Promise.reject(error)
-        }
-      },
-      search: (query, limit) => latency(engine.search(query, limit), 280),
+      active: async () => (await seeding, latency(engine.summaries().filter((r) => r.status === 'running' || r.status === 'awaiting-approval'))),
+      rerun: async (runId) => latency(await engine.rerun(runId), 150),
+      resume: async (runId) => latency(await engine.resume(runId), 150),
+      search: async (query, limit) => latency(await engine.search(query, limit), 280),
       exportToFile: (runId) => {
         const run = engine.get(runId)
         if (!run) return Promise.reject(new Error('Run not found'))
@@ -1149,7 +1122,7 @@ export function createMockApi(): FactoryApi {
         return latency(`~/Downloads/run-${runId}.audit.json`)
       },
       screenshot: (_runId, name) => latency(MOCK_SCREENSHOT(name), 120),
-      artifacts: (runId, path) => latency(engine.artifacts(runId, path), 120),
+      artifacts: (runId, path) => latency(engine.artifacts(runId, path, (file) => appliedFiles.has(file) || treeFiles().includes(file)), 120),
       applyArtifact: (runId, artifact) => {
         const run = engine.get(runId)
         if (!run?.factory.context.projectPath) return Promise.reject(new Error('This factory has no project folder, so there is nowhere to write the file.'))
@@ -1162,7 +1135,7 @@ export function createMockApi(): FactoryApi {
         const known = git.changes.find((c) => c.path === artifact.file)
         if (known) known.code = created ? '??' : ' M'
         else git.changes.push({ path: artifact.file, code: created ? '??' : ' M' })
-        engine.recordApplied(runId, artifact.file, artifact.content.length)
+        void engine.recordApplied(runId, artifact.file, artifact.content.length)
         return latency({ file: artifact.file, created }, 250)
       }
     },
@@ -1370,7 +1343,7 @@ export function createMockApi(): FactoryApi {
         const sha = randomSha()
         git.head = sha
         git.changes = git.changes.filter((c) => !files.includes(c.path))
-        engine.recordCommitted(runId, sha, files, message)
+        void engine.recordCommitted(runId, sha, files, message)
         return latency({ sha }, 500)
       }
     },
@@ -1486,7 +1459,7 @@ export function createMockApi(): FactoryApi {
       publish: async (request, digest) => {
         const { preview, path, url } = buildPublish(request)
         if (preview.digest !== digest) throw new Error('The text changed since you looked at it. Open the preview again before sending.')
-        engine.recordPublished(request.runId, preview.destination, url, preview.bytes, path)
+        void engine.recordPublished(request.runId, preview.destination, url, preview.bytes, path)
         if (preview.target.kind === 'github-pr-description') ci.markDescribed({ repo: preview.target.repo, number: preview.target.number })
         return latency({ url, destination: preview.destination, bytes: preview.bytes }, 600)
       },
@@ -1503,7 +1476,8 @@ export function createMockApi(): FactoryApi {
 
     settings: {
       get: () => latency(clone(settings)),
-      set: (patch) => {
+      set: (input) => {
+        const patch = input.autonomy ? { ...input, autonomy: assistedPolicy(input.autonomy) } : input
         const parsed = SettingsSchema.safeParse({ ...settings, ...patch })
         if (!parsed.success) return Promise.reject(new Error(parsed.error.issues[0]?.message ?? 'Invalid settings'))
         for (const kind of IntegrationKindSchema.options) {

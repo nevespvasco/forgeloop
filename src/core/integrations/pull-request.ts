@@ -3,6 +3,7 @@ import type { PullRequestOutcome, PullRequestPlan, Run, Step } from '@shared/dom
 import { PR_TITLE_LIMIT, branchNameFor, itemLabel } from '@shared/workspace-helpers'
 import { REPO_PATTERN } from '@shared/ci-helpers'
 import { followUpsOf, inertInline, isOpenFollowUp } from '@shared/follow-ups'
+import { parseVerificationVerdict } from '@shared/verification'
 import { AppError } from '../errors'
 import { gitBranchExists, gitBranchTip, gitCommit, gitCommitsAhead, gitCreateBranch, gitPendingFiles, gitPush, gitRepoOfFolder } from '../git'
 import type { GithubClient } from './github'
@@ -44,6 +45,15 @@ function projectOf(run: Run): string {
   return path
 }
 
+/**
+ * What the task coverage found in the change that nobody asked for, from the last coverage review that finished. A warning for the
+ * person who reads the pull request, never a failure. Built from the stored run, and only ever shown as inert code spans.
+ */
+export function addedBeyondTheTask(run: Run): string[] {
+  const last = [...run.stepRuns].reverse().find((s) => s.stepId === 'acceptance' && s.status === 'succeeded')
+  return last ? (parseVerificationVerdict(last.output, 'acceptance').warnings ?? []).slice(0, 10) : []
+}
+
 export function createPullRequestService(deps: PullRequestDeps) {
   const { github } = deps
 
@@ -58,8 +68,10 @@ export function createPullRequestService(deps: PullRequestDeps) {
     // What the steps before this one left for later (ADR-0084): built from the stored run, titles as code spans so they cannot mention or link.
     const left = followUpsOf(run).filter(isOpenFollowUp)
     const leftForLater = left.length > 0 ? `\n\n### Left for later\n\n${left.map((f) => `- ${inertInline(f.title)}`).join('\n')}` : ''
-    const room = PR_BODY_LIMIT - footer(run.id).length - leftForLater.length
-    const body = `${text.length > room ? `${text.slice(0, room - 40).trimEnd()}\n\n… (cut to fit a pull request description)` : text}${leftForLater}${footer(run.id)}`
+    const extras = addedBeyondTheTask(run).map(inertInline).filter(Boolean)
+    const beyond = extras.length > 0 ? `\n\n### Added beyond the task\n\nThe task coverage found these in the change, and the task did not ask for them. They did not block it.\n\n${extras.map((e) => `- ${e}`).join('\n')}` : ''
+    const room = PR_BODY_LIMIT - footer(run.id).length - leftForLater.length - beyond.length
+    const body = `${text.length > room ? `${text.slice(0, room - 40).trimEnd()}\n\n… (cut to fit a pull request description)` : text}${beyond}${leftForLater}${footer(run.id)}`
 
     // The repository: the item the run started from, else wherever the project's own remote points.
     const origin = run.origin?.ref

@@ -25,6 +25,8 @@ import { isPng } from '../devices/tools'
 import { atomicWrite, readJson, writeJson } from './fs-util'
 import { MAX_FACTORY_VERSIONS, travelingFingerprint, versionOf, type FactoryVersion } from '@shared/factory-versions'
 import { followUpsOf, isOpenFollowUp } from '@shared/follow-ups'
+import { summarizeRun } from '@shared/run-summary'
+import type { DistributiveOmit } from './run-store-port'
 import { JsonDirStore } from './json-dir-store'
 
 /** The largest screenshot kept with a run. A phone screen is a few hundred KB; this only stops a runaway tool. */
@@ -267,33 +269,7 @@ export class RunStore {
   }
 
   static summarize(run: Run): RunSummary {
-    const failed = run.stepRuns.find((s) => s.status === 'failed')
-    const openFollowUps = followUpsOf(run).filter(isOpenFollowUp).length
-    const models: string[] = []
-    for (const step of run.stepRuns) {
-      if (!step.providerName) continue
-      const label = step.model ? `${step.providerName} · ${step.model}` : step.providerName
-      if (!models.includes(label)) models.push(label)
-    }
-    return {
-      id: run.id,
-      factoryId: run.factoryId,
-      factoryName: run.factoryName,
-      status: run.status,
-      startedAt: run.startedAt,
-      finishedAt: run.finishedAt,
-      usage: run.usage,
-      input: run.input.slice(0, 280),
-      stepCount: run.stepRuns.length,
-      failedStep: failed?.title,
-      models,
-      ...(run.trigger ? { trigger: run.trigger } : {}),
-      ...(run.origin ? { origin: run.origin } : {}),
-      ...(run.requestId ? { requestId: run.requestId } : {}),
-      ...(run.factory?.projectId ? { projectId: run.factory.projectId } : {}),
-      ...(run.archivedAt ? { archivedAt: run.archivedAt } : {}),
-      ...(openFollowUps > 0 ? { openFollowUps } : {})
-    }
+    return summarizeRun(run)
   }
 
   /** One scan, however many callers ask while it is running; a failed scan is retried by the next caller. */
@@ -486,4 +462,4 @@ async function forEachLimited<T>(items: readonly T[], limit: number, fn: (item: 
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
 }
 
-export type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
+export type { DistributiveOmit } from './run-store-port'

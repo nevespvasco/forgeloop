@@ -9,7 +9,7 @@ export const NO_VAULT_TEXT = '(No Obsidian vault is linked to this project.)'
 export const NO_NOTES_TEXT = '(This project lists no notes from the vault. Choose some in the project’s settings.)'
 
 /**
- * The `{{vault}}` block (ADR-0102): the notes a project lists, as `{{files}}` shows project files. Read-only and bounded by the same
+ * The `{{vault}}` block (ADR-0109): the notes a project lists, as `{{files}}` shows project files. Read-only and bounded by the same
  * reader (no symlinks followed, size and entry caps). The exclusion list is fixed here; the project only chooses what to include.
  */
 export async function buildVaultContext(

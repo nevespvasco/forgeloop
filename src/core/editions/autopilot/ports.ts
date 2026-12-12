@@ -60,7 +60,17 @@ export interface PullRequestState {
   checks: 'success' | 'failure' | 'pending' | 'none'
   /** Names of the checks that failed, when known. */
   failing?: string[]
+  /** The commit the checks ran on. */
+  headSha?: string
   url?: string
+}
+
+export interface ReviewFix {
+  id: string
+  comments: number
+  report: string
+  /** The first inline comment, to answer in its thread. */
+  replyTo?: number
 }
 
 export interface PullRequestPort {
@@ -76,10 +86,24 @@ export interface PullRequestPort {
     texts: { id: string; text: string }[]
   }>
   requestReviewers(repo: string, number: number, reviewers: EditionProjectConfig['reviewers']): Promise<void>
-  merge(repo: string, number: number, headSha: string, input: import('@autopilot/shared/merge-gate').MergeInput, config: EditionProjectConfig): Promise<{ merged: boolean }>
+  merge(repo: string, number: number, headSha: string, input: import('@autopilot/shared/merge-gate').MergeInput, config: EditionProjectConfig): Promise<{ merged: boolean; /** The commit the merge made on the base branch. */ sha?: string }>
   markDraft(repo: string, number: number): Promise<void>
   /** Starts a fix run for failing checks, in the worktree of the task. */
   startFix(row: TaskRow): Promise<{ runId: string }>
+  /**
+   * The oldest submitted review that may start a fix (ADR-0104): written by a person the project asked, or who can push; it asks for
+   * changes or comments on code; not in `handled`. `report` is the run input, already capped, defused and fenced.
+   */
+  nextReviewFix(repo: string, number: number, handled: readonly string[], reviewers: EditionProjectConfig['reviewers']): Promise<ReviewFix | undefined>
+  /**
+   * Brings the integration branch into the task's branch in its worktree (a merge, never a rebase). A merge that conflicts is undone
+   * and names the files. Nothing is pushed here.
+   */
+  updateBranch(row: TaskRow, config: EditionProjectConfig): Promise<{ result: 'current' | 'merged' | 'conflict'; files?: string[] }>
+  /** Starts a run that checks the change again after a merge, in the worktree of the task; its push is the merge commit. */
+  startMergeCheck(row: TaskRow): Promise<{ runId: string }>
+  /** Starts the fix run for that review, in the worktree of the task. */
+  startReviewFix(row: TaskRow, review: ReviewFix): Promise<{ runId: string }>
 }
 
 export interface WorktreePort {

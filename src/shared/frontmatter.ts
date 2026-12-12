@@ -1,5 +1,5 @@
 /**
- * A small, strict reader and writer for the YAML-like header of a Markdown note (ADR-0102). No YAML library: a note is
+ * A small, strict reader and writer for the YAML-like header of a Markdown note (ADR-0109). No YAML library: a note is
  * written by other people, so only a flat subset is understood and everything else is refused rather than guessed.
  *
  * Understood: `key: scalar`, `key: "quoted"`, `key: 'quoted'`, `key: [a, b]` and a block list (`key:` followed by

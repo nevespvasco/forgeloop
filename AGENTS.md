@@ -46,7 +46,10 @@ tests/        vitest (renderer-*.test.ts cover pure renderer logic)      e2e/  E
   `@shared/skills-helpers` (and only `import type` from `domain`, `ci`, `skills`); a plain `import { x } from
   '@shared/domain'` drags every schema into the bundle. New zod-free helpers go in the `*-helpers` modules.
 * Things only the host can do (dialogs, keychain, reveal-in-folder) enter core through the `Host` interface in
-  `src/core/app-services.ts`.
+  `src/core/app-services.ts`. What the run engine needs from a disk or a process (staged files, terminals, artifact writes, device file
+  paths) enters through `EngineHost.workspace`; the engine and `RunManager` import no Node built-in (`tests/bundle-graph.test.ts`).
+* One exception to "the renderer never imports core" ([ADR-0102](docs/adr/0102-the-ui-preview-runs-the-real-engine.md)): only `src/renderer/src/api/mock*` may
+  import `@core`, and the mock is compiled out of production builds. The preview runs the real run engine on in-memory adapters; `tests/renderer-boundary.test.ts` enforces it.
 * Path aliases: `@shared/*`, `@core/*`, `@/*` (renderer). There is deliberately no `baseUrl`.
 
 ## Adding a capability: the order that keeps the compiler on your side
@@ -68,7 +71,7 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
 
 ## Security invariants (never weaken; add tests when you touch them)
 
-> **Autonomy policies** ([ADR-0052](docs/adr/0052-autonomy-policies.md)): the approval rules below are the defaults of the
+> **Autonomy policies** ([ADR-0052](docs/adr/0052-autonomy-policies.md), narrowed by ADR-0110): the approval rules below are the defaults of the
 > `supervised` preset. The user may relax them per factory or app-wide through one policy that is machine-local, never exported and
 > reset on import. Code asks `core/policy/decide.ts`; it never hard-codes "always ask". Secrets, Electron hardening and the
 > "model output and files are hostile" rule are not part of the policy and stay fixed.
@@ -138,7 +141,7 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
 * **Electron**: contextIsolation, sandbox, strict CSP (no `eval`, hence Zod `jitless`), navigation and
   `window.open` blocked, permissions denied, IPC sender URL checked ([ADR-0004](docs/adr/0004-typed-ipc-and-electron-hardening.md)).
 * **Linear and Slack** ([ADR-0083](docs/adr/0083-linear-and-slack-integrations.md)): off by default, through `ApiHttp`, secrets under `integration:linear` and `integration:slack`. Linear values travel as GraphQL variables, never in query text, and a 200 answer with `errors` is a failure with the key scrubbed. Slack is publish-only: the webhook URL must match `isSlackWebhookUrl` when saved and before every post, and text goes through `markdownToMrkdwn` so output cannot form a mention or link.
-* **Obsidian vault** ([ADR-0102](docs/adr/0102-obsidian-vault-integration.md)): a folder on this machine, no network and no secret (`setSecret` refuses it). Vault paths, `Project.obsidianVaultId` and `Project.obsidianContext` are machine-local and never exported. Everything that reads or writes a vault goes through `core/integrations/obsidian.ts`: relative paths checked, real path inside the vault, no symlink followed, hidden folders skipped, size and count caps, UTF-8 only, writes atomic and **hash-checked just before the rename**, a new note created with `wx` and never over another. Headers go through `shared/frontmatter.ts` (strict, no YAML library; `replaceScalar` rewrites one value's bytes); model text goes through `inertForObsidian` before it lands in a note. Note text is hostile: `{{item}}` input only, never a command. `{{vault}}` always excludes `.obsidian/`, `.trash/`, `.git/`, hidden folders and credential files. The assisted app never writes to a vault on autopilot; the edition rewrites a task note's status line only (hash-checked, body untouched), never comments, and a follow-up note has no status and no assignee. The assignee is required for intake.
+* **Obsidian vault** ([ADR-0109](docs/adr/0109-obsidian-vault-integration.md)): a folder on this machine, no network and no secret (`setSecret` refuses it). Vault paths, `Project.obsidianVaultId` and `Project.obsidianContext` are machine-local and never exported. Everything that reads or writes a vault goes through `core/integrations/obsidian.ts`: relative paths checked, real path inside the vault, no symlink followed, hidden folders skipped, size and count caps, UTF-8 only, writes atomic and **hash-checked just before the rename**, a new note created with `wx` and never over another. Headers go through `shared/frontmatter.ts` (strict, no YAML library; `replaceScalar` rewrites one value's bytes); model text goes through `inertForObsidian` before it lands in a note. Note text is hostile: `{{item}}` input only, never a command. `{{vault}}` always excludes `.obsidian/`, `.trash/`, `.git/`, hidden folders and credential files. The assisted app never writes to a vault on autopilot; the edition rewrites a task note's status line only (hash-checked, body untouched), never comments, and a follow-up note has no status and no assignee. The assignee is required for intake.
 * **Integrations** (GitHub, Notion; [ADR-0016](docs/adr/0016-github-and-notion-integrations.md)): off by default; all
   traffic through `ApiHttp` in `core/integrations/net.ts` (validated https API root, same-origin redirects only, timeout,
   size cap, token scrubbed from errors); tokens only in the secret store (`integration:*`) or from `gh auth token` per
@@ -163,11 +166,10 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   (on by default, one switch, never mid-run; [ADR-0038](docs/adr/0038-the-app-updates-itself-from-github-releases.md)),
   plus the Linear host and the one Slack webhook the user switched on ([ADR-0083](docs/adr/0083-linear-and-slack-integrations.md)), plus the readiness probe and capture of the user's own dev server, on loopback only ([ADR-0065](docs/adr/0065-running-the-app-web-several-platforms-on-demand.md)).
   No telemetry. Background polling exists only for pull requests the user follows
-  ([ADR-0022](docs/adr/0022-following-pull-request-checks-and-proposing-fixes.md)), the daily update check and, for a project
-  that switched autopilot on, one read of its task source per interval of at least 15 minutes: a Notion query, or a capped scan of a local Obsidian folder with no network ([ADR-0085](docs/adr/0085-project-autopilot.md), [ADR-0102](docs/adr/0102-obsidian-vault-integration.md)), only while
+  ([ADR-0022](docs/adr/0022-following-pull-request-checks-and-proposing-fixes.md)), and the daily update check, only while
   the app is open; never poll for anything else or write
   to GitHub without a previewed, confirmed step.
-* **Project autopilot** ([ADR-0085](docs/adr/0085-project-autopilot.md)): off by default, machine-local (`Project.autopilot` and `autopilot.json` are never exported and `projects.save` cannot change them; only `autopilot.configure` can, after `autopilotIssues`). Intake lists only tasks assigned to the chosen Notion person in a ready status, re-verified per row, and never falls back to "recent". Task text is hostile: it is `{{item}}` input only, never a command. Runs use the `autopilot` trigger, which is unattended (`isUnattendedTrigger`), one active task per project, one record per task. A fix is pushed without a dialog only for `autopilot` runs and only when `decide({ kind: 'push' })` allows it under the frozen policy; it never merges and never writes to its task source (Notion or an Obsidian vault). Verification categories only grow (`shared/verification.ts`); a verdict passes only on an explicit `pass`, and a command only on the engine's own `exit code: 0` line.
+* **Attended only** ([ADR-0110](docs/adr/0110-forgeloop-is-attended-only.md)): this app has no project autopilot and no automatic approval. `assistedPolicy` (`shared/autonomy-helpers.ts`) puts a policy back to asking when it is saved and when a run freezes it; `createAppServices` does it only with `autonomy: 'assisted'` (the default is `unrestricted`, for the edition). Never add a switch that approves, skips or pushes by itself here: it belongs to the edition.
 * **macOS self-update** ([ADR-0081](docs/adr/0081-unsigned-macos-builds-replace-their-own-bundle.md)): only for a copy without a Developer ID
   signature, only on the button. The zip is the sha512-checked download, extracted with `/usr/bin/ditto` as an argument vector next to the
   bundle; one real `.app` with the same bundle id and the announced version, or nothing changes. Never a password prompt, `sudo` or a
@@ -188,7 +190,7 @@ the edition (`autonomousPolicy`, `createAppServices(..., extend)`); `core/policy
 * **Environment files**: the app reads them, never the model; key names only leave `env.ts`; the worktree `.env` is `0600`, git-ignored and filtered by value.
 * **Screenshots** go to the pictures-only branch `autopilot/screenshots` (orphan, never a base, never merged) and into the description as links pinned to a commit, built from checked parts only (`shared/screenshots.ts`).
 * **Proposed files** are written into the task's worktree only through `applyProposals` (autopilot runs in a worktree); fixes run the per-task fix factory, never the task's own spine.
-* **Obsidian tasks** ([ADR-0102](docs/adr/0102-obsidian-vault-integration.md)): a task note moves only by rewriting its status line (hash-checked, never the body), a note is never commented on, and a follow-up note carries no status and no assignee. The source needs a listed vault, a folder and the assignee.
+* **Obsidian tasks** ([ADR-0109](docs/adr/0109-obsidian-vault-integration.md)): a task note moves only by rewriting its status line (hash-checked, never the body), a note is never commented on, and a follow-up note carries no status and no assignee. The source needs a listed vault, a folder and the assignee.
 * **Edition state** (`edition.json`, overrides in the secret store) is machine-local and never exported. The edition bridge table is `src/editions/autopilot/shared/bridge-methods.ts`; `tests/edition-api.test.ts` checks it against the services and the mock.
 
 ## Conventions

@@ -1,24 +1,23 @@
-import { startForgeloopMcp, type McpLauncher } from '../mcp/host'
 import { forEachEnabled } from '@shared/for-each'
 import type { ApprovalDecision, StartRunOptions } from '@shared/api'
-import { stat } from 'node:fs/promises'
 import type { ApprovalGateKind, AutonomyPolicy, Factory, ModelChoice, ProviderTierModels, Run, RunDailyLimits, RunEvent, RunSummary, RunTrigger, RunWorkspace, Settings, StepRun, WorkOrigin } from '@shared/domain'
 import type { AppRunProvider, WebBrowser } from '../app-run/types'
 import type { DeviceProvider } from '../devices/types'
 import { AppError } from '../errors'
-import { QuestionAnswersSchema } from '@shared/domain'
-import { resolveAnswers } from '@shared/questions'
+import { parseQuestionAnswers, resolveAnswers } from '@shared/questions'
 import { followUpBlocker, followUpsOf, patchFollowUp, type FollowUp } from '@shared/follow-ups'
 import type { RunVerification } from '@shared/verification'
 import { withCurrentModelChoice } from '@shared/project-helpers'
-import type { DistributiveOmit } from '../store/stores'
-import { RunStore } from '../store/stores'
+import type { DistributiveOmit, RunStorePort } from '../store/run-store-port'
+import { summarizeRun } from '@shared/run-summary'
 import { createRun, executeRun, type EngineEvent, type EngineHost, type ResolvedProvider } from './engine'
 
 export interface RunManagerDeps {
-  runs: RunStore
-  /** How to start Forgeloop's own MCP script for ACP agents (ADR-0056). */
-  forgeloopMcp?: McpLauncher
+  runs: RunStorePort
+  /** Starts Forgeloop's own MCP server for ACP agents (ADR-0056). Absent where there is none (the UI preview). */
+  agentTools?: EngineHost['agentTools']
+  /** Whether a folder a run worked in still exists, so a resume can refuse a run whose workspace is gone. Absent: assumed to. */
+  workspaceExists?: (path: string) => Promise<boolean>
   getFactory(id: string): Promise<Factory | null>
   resolveProvider: EngineHost['resolveProvider']
   buildFiles: EngineHost['buildFiles']
@@ -35,10 +34,14 @@ export interface RunManagerDeps {
   appDailyLimits?(): Promise<RunDailyLimits | undefined>
   /** The app's default autonomy policy (Settings), used by a factory that sets none; frozen on every new run (ADR-0052). */
   appAutonomy?(): Promise<AutonomyPolicy | undefined>
+  /** The assisted app puts a policy back to asking before a run freezes it (ADR-0110). Unset in the autonomous edition. */
+  clampAutonomy?(policy: AutonomyPolicy): AutonomyPolicy
   /** Settings' for-each switch and caps (ADR-0072), frozen on every new run with this factory's own choice applied. */
   appForEach?(): Promise<Settings['forEach'] | undefined>
   /** The kill switch and the checks runner the policy needs (ADR-0052). */
   autonomy?: EngineHost['autonomy']
+  /** Staged files and terminals for agents, made on this machine (ADR-0054). */
+  workspace?: EngineHost['workspace']
   /**
    * Daily limits start guard (ADR-0017, ADR-0028): throws when a limit the run would draw on is already reached.
    * Gets the factory, the run's provider / model override and the tier tables the run will freeze.
@@ -232,7 +235,7 @@ export class RunManager {
     const providerTierModels = (await this.deps.appProviderTierModels?.()) ?? previous.providerTierModels
     await this.deps.assertDailyLimits?.(factory, {}, providerTierModels)
     if (previous.workspace) {
-      const usable = await stat(previous.workspace.path).then((s) => s.isDirectory(), () => false)
+      const usable = this.deps.workspaceExists ? await this.deps.workspaceExists(previous.workspace.path) : true
       if (!usable) throw new AppError(`This run worked in ${previous.workspace.path}, which no longer exists, so it cannot be resumed. Run it again instead.`, 'invalid')
     }
     return this.launch(factory, previous.input, {}, {
@@ -261,7 +264,7 @@ export class RunManager {
       requestId: extra.requestId,
       providerTierModels: extra.providerTierModels,
       dailyLimits: await this.deps.appDailyLimits?.(),
-      autonomy: extra.autonomy,
+      autonomy: extra.autonomy && this.deps.clampAutonomy ? this.deps.clampAutonomy(extra.autonomy) : extra.autonomy,
       forEach: await this.frozenForEach(factory),
       ...(extra.followUpOf ? { followUpOf: extra.followUpOf } : {})
     })
@@ -316,8 +319,9 @@ export class RunManager {
       ...(this.deps.judge ? { judge: this.deps.judge } : {}),
       ...(this.deps.quota ? { quota: this.deps.quota } : {}),
       ...(this.deps.autonomy ? { autonomy: this.deps.autonomy } : {}),
+      ...(this.deps.workspace ? { workspace: this.deps.workspace } : {}),
       screenshots: { save: (runId, name, png) => this.deps.runs.saveScreenshot(runId, name, png), read: (runId, name) => this.deps.runs.readScreenshot(runId, name) },
-      ...(this.deps.forgeloopMcp ? { agentTools: { start: (handler) => startForgeloopMcp(this.deps.forgeloopMcp as McpLauncher, handler) } } : {}),
+      ...(this.deps.agentTools ? { agentTools: this.deps.agentTools } : {}),
       ...(this.deps.resolveSkills ? { resolveSkills: (f, names) => (this.deps.resolveSkills as NonNullable<EngineHost['resolveSkills']>)(f, names) } : {}),
       remember: (f, step: StepRun, text) => this.deps.remember(f, step, text),
       ...(this.deps.applyProposals ? { applyProposals: this.deps.applyProposals } : {}),
@@ -392,17 +396,17 @@ export class RunManager {
       // Answers are UI input: only for a gate that asked questions, and every one must fit a question that was asked. A wrong one leaves the gate open.
       const questions = active.run.stepRuns.find((s) => s.path === path)?.questions
       if (pending.gate !== 'after' || !questions) throw new AppError('That step is not asking questions.', 'bad-request')
-      const shape = QuestionAnswersSchema.safeParse(decision.answers)
-      if (!shape.success) throw new AppError('The answers are not in the expected form.', 'bad-request')
-      const checked = resolveAnswers(questions, shape.data)
+      const shape = parseQuestionAnswers(decision.answers)
+      if (!shape) throw new AppError('The answers are not in the expected form.', 'bad-request')
+      const checked = resolveAnswers(questions, shape)
       if (!checked.ok) throw new AppError(checked.error, 'bad-request')
-      return pending.resolve({ action: 'answer', answers: shape.data })
+      return pending.resolve({ action: 'answer', answers: shape })
     }
     pending.resolve(decision)
   }
 
   listActive(): RunSummary[] {
-    return [...this.active.values()].map((a) => ({ ...RunStore.summarize(a.run), usage: { ...a.run.usage } }))
+    return [...this.active.values()].map((a) => ({ ...summarizeRun(a.run), usage: { ...a.run.usage } }))
   }
 
   /** The project folders of the runs in flight (as frozen on each run), so a pull can refuse to change files under one. */
