@@ -164,6 +164,37 @@ body {
 .ap-task__orch[data-trace-view='path'] > :last-child > :nth-child(2) {
   display: none;
 }
+/* The grip on the top edge of the trace panel: a hit area taller than the line it draws, so it is easy to catch. */
+.ap-task__grip {
+  position: absolute;
+  top: -4px;
+  left: 0;
+  right: 0;
+  height: 9px;
+  z-index: 2;
+  cursor: row-resize;
+  touch-action: none;
+}
+.ap-task__grip::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  width: 2.5rem;
+  height: 3px;
+  transform: translateX(-50%);
+  border-radius: 2px;
+  background: var(--border);
+  transition: background 0.12s;
+}
+.ap-task__grip:hover::after,
+.ap-task__grip:focus-visible::after,
+.ap-task__grip[data-dragging='true']::after {
+  background: var(--accent, var(--text-muted));
+}
+.ap-task__grip:focus-visible {
+  outline: none;
+}
 .ap-task__cost-card {
   width: 100%;
   border: 0;
