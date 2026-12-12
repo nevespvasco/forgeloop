@@ -112,6 +112,8 @@ export interface TaskRow {
   pullRequestUrl?: string
   /** Fix runs started so far for failing checks. */
   fixAttempts?: number
+  /** The pull request's head commit when the current fix run started: a fix that ends with the same head changed nothing. */
+  fixHeadSha?: string
   /** Fixes that could not even start in a row; at three the task is blocked. */
   fixStartErrors?: number
   /** Links of the follow-up tasks the agent created in the source. */

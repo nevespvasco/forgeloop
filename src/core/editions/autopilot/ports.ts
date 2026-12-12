@@ -60,6 +60,8 @@ export interface PullRequestState {
   checks: 'success' | 'failure' | 'pending' | 'none'
   /** Names of the checks that failed, when known. */
   failing?: string[]
+  /** The commit the checks ran on. */
+  headSha?: string
   url?: string
 }
 
@@ -76,7 +78,7 @@ export interface PullRequestPort {
     texts: { id: string; text: string }[]
   }>
   requestReviewers(repo: string, number: number, reviewers: EditionProjectConfig['reviewers']): Promise<void>
-  merge(repo: string, number: number, headSha: string, input: import('@autopilot/shared/merge-gate').MergeInput, config: EditionProjectConfig): Promise<{ merged: boolean }>
+  merge(repo: string, number: number, headSha: string, input: import('@autopilot/shared/merge-gate').MergeInput, config: EditionProjectConfig): Promise<{ merged: boolean; /** The commit the merge made on the base branch. */ sha?: string }>
   markDraft(repo: string, number: number): Promise<void>
   /** Starts a fix run for failing checks, in the worktree of the task. */
   startFix(row: TaskRow): Promise<{ runId: string }>

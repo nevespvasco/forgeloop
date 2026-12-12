@@ -7,7 +7,7 @@ import { Stop, formatBudgetPair } from './common'
 import type { Ctx } from './common'
 import type { Fns, RunContext } from './context'
 
-export function makeBase(c: RunContext): Pick<Fns, 'outputsOf' | 'closeStepMcp' | 'askHuman' | 'filesBlock' | 'memoryBlock' | 'diffBlock' | 'itemBlock' | 'emit' | 'planVerification' | 'widenVerification' | 'sleep' | 'cancelStop' | 'checkAbort' | 'checkBudget' | 'upsert'> {
+export function makeBase(c: RunContext): Pick<Fns, 'outputsOf' | 'closeStepMcp' | 'askHuman' | 'filesBlock' | 'memoryBlock' | 'diffBlock' | 'resetDiff' | 'itemBlock' | 'emit' | 'planVerification' | 'widenVerification' | 'sleep' | 'cancelStop' | 'checkAbort' | 'checkBudget' | 'upsert'> {
   const { options, run, host, factory, outputs, policy, attended, mcpServers } = c
   const awaitDecision: Fns['awaitDecision'] = (...args: Parameters<Fns['awaitDecision']>) => c.fns.awaitDecision(...args)
 
@@ -45,7 +45,12 @@ export function makeBase(c: RunContext): Pick<Fns, 'outputsOf' | 'closeStepMcp' 
 
   const memoryBlock = lazy(() => host.buildMemory(factory))
 
-  const diffBlock = lazy(() => host.buildDiff(factory).catch(() => ''))
+  // The diff is read again at the start of every verification round: reviewers must see what the last fix changed, not the first diff.
+  let diffCached: Promise<string> | undefined
+  const diffBlock = (): Promise<string> => (diffCached ??= host.buildDiff(factory).catch(() => ''))
+  const resetDiff = (): void => {
+    diffCached = undefined
+  }
 
   const itemBlock = lazy(() => {
     const origin = run.origin
@@ -112,5 +117,5 @@ export function makeBase(c: RunContext): Pick<Fns, 'outputsOf' | 'closeStepMcp' 
     else run.stepRuns[index] = step
   }
 
-  return { outputsOf, closeStepMcp, askHuman, filesBlock, memoryBlock, diffBlock, itemBlock, emit, planVerification, widenVerification, sleep, cancelStop, checkAbort, checkBudget, upsert }
+  return { outputsOf, closeStepMcp, askHuman, filesBlock, memoryBlock, diffBlock, resetDiff, itemBlock, emit, planVerification, widenVerification, sleep, cancelStop, checkAbort, checkBudget, upsert }
 }

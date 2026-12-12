@@ -1,6 +1,6 @@
 import type { Step, StepRun } from '@shared/domain'
 import { VERIFICATION_ERROR_PREFIX } from '@shared/autopilot-helpers'
-import { VERIFICATION_LABEL, classifyByRules, commandVerdict, parseVerificationVerdict, type VerificationCategory } from '@shared/verification'
+import { VERIFICATION_LABEL, classifyByRules, commandVerdict, generalChecks, parseVerificationVerdict, type VerificationCategory } from '@shared/verification'
 import { errorMessage } from '../errors'
 import { Stop } from './common'
 import type { Ctx } from './common'
@@ -15,6 +15,8 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
   const judge: Fns['judge'] = (...args: Parameters<Fns['judge']>) => c.fns.judge(...args)
   const askAboutCondition: Fns['askAboutCondition'] = (...args: Parameters<Fns['askAboutCondition']>) => c.fns.askAboutCondition(...args)
   const judgedLimits: Fns['judgedLimits'] = (...args: Parameters<Fns['judgedLimits']>) => c.fns.judgedLimits(...args)
+  const resetDiff: Fns['resetDiff'] = () => c.fns.resetDiff()
+  const itemBlock: Fns['itemBlock'] = () => c.fns.itemBlock()
   const runSteps: Fns['runSteps'] = (...args: Parameters<Fns['runSteps']>) => c.fns.runSteps(...args)
 
   /** The verification suites of a loop body, with their path below the pass (a parallel group's children are `group/child`). */
@@ -26,28 +28,46 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
 
   /** Before a pass of a verified loop: widen the plan from what the run changed so far, and refuse a plan the factory cannot check. */
   const prepareVerificationRound = async (suites: { step: Step }[]): Promise<void> => {
+    resetDiff()
     const paths = (await host.changedPaths?.(factory).catch(() => [] as string[])) ?? []
     if (paths.length > 0) await widenVerification(classifyByRules('', paths).map((hit) => hit.category), 'diff')
+    // The task coverage and the code review come from rules, and only where this loop has a suite for them: a factory made before they
+    // existed keeps working. The task text is the run's input and the linked item, the same text the first plan was made from.
+    const has = (category: VerificationCategory): boolean => suites.some((s) => s.step.verifies === category)
+    if (has('acceptance') || has('review')) {
+      const text = `${run.input}\n${run.origin ? await itemBlock().catch(() => '') : ''}`
+      const general = generalChecks(text, paths).filter((hit) => has(hit.category))
+      const coverage = general.filter((hit) => hit.category === 'acceptance').map((hit) => hit.category)
+      const review = general.filter((hit) => hit.category === 'review').map((hit) => hit.category)
+      if (coverage.length > 0) await widenVerification(coverage, 'rules')
+      if (review.length > 0) await widenVerification(review, 'diff')
+    }
     const missing = (await planVerification()).categories.filter((c) => !suites.some((s) => s.step.verifies === c))
     if (missing.length > 0) throw new Stop('failed', `${VERIFICATION_ERROR_PREFIX}: this factory has no check for ${missing.map((c) => VERIFICATION_LABEL[c]).join(', ')}, which this task needs.`)
   }
 
   /** What every selected category came to in one pass. A category with no suite that ran, or a verdict not clearly pass, is a failure. */
-  const verificationResults = (suites: { step: Step; rel: string }[], prefix: string): { category: VerificationCategory; verdict: 'pass' | 'fail'; findings: string[] }[] =>
+  const verificationResults = (suites: { step: Step; rel: string }[], prefix: string): { category: VerificationCategory; verdict: 'pass' | 'fail'; findings: string[]; warnings?: string[] }[] =>
     (c.verification?.categories ?? []).map((category) => {
       const ran = suites
         .filter((s) => s.step.verifies === category)
         .map((s) => ({ step: s.step, stepRun: run.stepRuns.find((r) => r.path === `${prefix}${s.rel}`) }))
         .filter((x) => x.stepRun && x.stepRun.status !== 'skipped')
-      if (ran.length === 0) return { category, verdict: 'fail' as const, findings: [`No check for ${VERIFICATION_LABEL[category]} ran in this round.`] }
+      if (ran.length === 0) {
+        // A suite that was skipped says why (the code review waits for the task coverage): that is more useful than "nothing ran".
+        const why = suites.filter((s) => s.step.verifies === category).map((s) => run.stepRuns.find((r) => r.path === `${prefix}${s.rel}`)?.skipReason).find((r): r is string => !!r)
+        return { category, verdict: 'fail' as const, findings: [why ?? `No check for ${VERIFICATION_LABEL[category]} ran in this round.`] }
+      }
       const failed = ran.flatMap(({ step: s, stepRun }) => {
         const sr = stepRun as StepRun
         if (sr.status !== 'succeeded') return [{ verdict: 'fail' as const, findings: [`${s.title} did not finish${sr.error ? `: ${sr.error}` : ''}.`] }]
         // A device step that finished succeeded in every action it was asked to do (a failed one stops the step), so finishing is the pass.
         const v = s.kind === 'command' ? commandVerdict(sr.output, category) : s.kind === 'device' ? { verdict: 'pass' as const, findings: [] as string[] } : parseVerificationVerdict(sr.output, category)
-        return v.verdict === 'fail' ? [v] : []
+        return [v]
       })
-      return { category, verdict: failed.length > 0 ? ('fail' as const) : ('pass' as const), findings: failed.flatMap((v) => v.findings).slice(0, 20) }
+      const failing = failed.filter((v) => v.verdict === 'fail')
+      const warnings = failed.flatMap((v) => ('warnings' in v ? (v.warnings ?? []) : [])).slice(0, 20)
+      return { category, verdict: failing.length > 0 ? ('fail' as const) : ('pass' as const), findings: failing.flatMap((v) => v.findings).slice(0, 20), ...(warnings.length > 0 ? { warnings } : {}) }
     })
 
   /** A loop: its body, in order, up to `maxIterations` times or until `stopWhen` appears. */

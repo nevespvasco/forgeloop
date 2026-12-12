@@ -25,6 +25,7 @@ const TaskRowSchema = z.object({
   pullRequest: z.object({ repo: z.string().max(200), number: z.number().int().positive() }).optional(),
   fixAttempts: z.number().int().min(0).max(100).optional(),
   fixStartErrors: z.number().int().min(0).max(100).optional(),
+  fixHeadSha: z.string().max(64).optional(),
   followUps: z.array(z.string().max(500)).max(20).optional(),
   spent: z.number().min(0).max(1).optional(),
   usedAtStart: z.number().optional(),

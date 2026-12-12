@@ -110,3 +110,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0100](0100-limited-sub-agents-and-a-model-per-role.md) | Limited sub-agents and a model per role | Proposed |
 | [0101](0101-skills-in-the-autonomous-edition.md) | Skills: the project first, then a pinned allow-list with a clean scan | Proposed |
 | [0102](0102-the-ui-preview-runs-the-real-engine.md) | The UI preview runs the app's own run engine | Accepted |
+| [0103](0103-task-coverage-and-code-review-in-the-verify-loop.md) | Task coverage and code review in the verify loop, and fixes that verify again | Proposed |

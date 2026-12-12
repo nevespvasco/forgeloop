@@ -109,7 +109,12 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
 
     if (state.checks === 'pending') return void (row.phase !== 'waiting-checks' && (await save(row, { phase: 'waiting-checks' })))
     if (state.checks === 'failure') {
-      if (row.fixRunId && (await deps.runs.status(row.fixRunId)) === 'running') return
+      const fixStatus = row.fixRunId ? await deps.runs.status(row.fixRunId) : undefined
+      if (fixStatus === 'running') return
+      // A fix that failed or was cancelled pushed nothing: the same commit is still red and cannot be fixed twice, so say so now
+      // instead of failing to start a new one three times.
+      if ((fixStatus === 'failed' || fixStatus === 'cancelled') && row.fixHeadSha && state.headSha === row.fixHeadSha)
+        return block(row, `The fix run ${fixStatus === 'failed' ? 'failed' : 'was cancelled'} without changing the pull request, and its checks are still failing.`)
       const attempts = row.fixAttempts ?? 0
       const verdict = blockReason({ fixAttempts: attempts, maxFixAttempts: config.maxFixAttempts, checksFailing: true, budgetExhausted: false, unansweredQuestion: false, missingEnvKeys: [], prodAccessNeeded: [] })
       if (verdict) return block(row, verdict.text)
@@ -125,11 +130,11 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
         await save(row, { fixStartErrors: errors, reason: `Could not start a fix (${errors} of ${FIX_START_LIMIT}): ${why}` })
         return
       }
-      await save(row, { phase: 'waiting-checks', fixRunId: runId, fixStartErrors: 0, fixAttempts: attempts + 1, reason: `A fix run is working on the failing checks (attempt ${attempts + 1} of ${config.maxFixAttempts}).` })
+      await save(row, { phase: 'waiting-checks', fixRunId: runId, fixStartErrors: 0, fixAttempts: attempts + 1, fixHeadSha: state.headSha, reason: `A fix run is working on the failing checks (attempt ${attempts + 1} of ${config.maxFixAttempts}).` })
       return
     }
 
-    // Checks are green (or there are none): the pull request now waits for a person.
+    // Checks are green, or there are none (which the merge gate still refuses: nothing says the change works): it waits for a person.
     let current = row
     if (!row.reviewersRequested) {
       await deps.pr.requestReviewers(pr.repo, pr.number, config.reviewers).catch(() => undefined)
@@ -152,7 +157,8 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       return
     }
     const result = await deps.pr.merge(pr.repo, pr.number, review.headSha, input, config)
-    if (result.merged) await merged(current, config, review.headSha)
+    // The merge commit is what the promotion check looks for later, not the head commit that was squashed.
+    if (result.merged) await merged(current, config, result.sha ?? review.headSha)
   }
 
   return {

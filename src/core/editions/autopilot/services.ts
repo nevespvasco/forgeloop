@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { ProjectSchema, newId, type Project, type Run, type RunEvent } from '@shared/domain'
 import { toStoredFactory } from '@shared/project-helpers'
+import { CI_FIX_MAX_ATTEMPTS } from '@shared/ci-helpers'
 import { STANDARD_EXCLUDE } from '@shared/context-defaults'
 import { createAppServices, type AppInternals, type Host, type ServiceOptions } from '../../app-services'
 import { AppError } from '../../errors'
@@ -18,7 +19,7 @@ import type { EditionProjectConfig, TaskRow, TaskSize } from '@autopilot/shared/
 import { configIssues, EditionProjectConfigSchema } from './config'
 import { detectCommands, type Argv } from './commands'
 import { inspectEnv, writeWorktreeEnv, type FilterOptions } from './env'
-import { buildFixFactory, buildTaskFactory } from './factory-builder'
+import { buildFixFactory, buildTaskFactory, verificationForFix } from './factory-builder'
 import { draftSkill, learnFrom } from './learned-skills'
 import { adoptExternalSkills, type AdoptionResult } from './skill-adoption'
 import { createLifecycle } from './lifecycle'
@@ -87,7 +88,9 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     if (!row?.runId) return undefined
     const work = await i.runs.get(row.runId)
     if (!work?.workspace) throw new AppError('The run that opened this pull request has no worktree to continue in.', 'invalid')
-    return i.manager.start(startOptions, 'autopilot', { workspace: work.workspace })
+    // The fix is checked like the task was: it starts from the categories the task chose, so a review that applied then applies again.
+    const verification = verificationForFix(work.verification)
+    return i.manager.start(startOptions, 'autopilot', { workspace: work.workspace, ...(verification ? { verification } : {}) })
   }
 
   /**
@@ -251,17 +254,20 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     const prPort: PullRequestPort = {
       async state(repo, number) {
         const status = await i.ci.api.getPrStatus({ repo, number })
-        return { state: status.state, checks: status.ci, failing: status.checks.filter((c) => c.conclusion === 'failure' || c.conclusion === 'timed_out').map((c) => c.name), url: `https://github.com/${repo}/pull/${number}` }
+        return { state: status.state, checks: status.ci, headSha: status.headSha, failing: status.checks.filter((c) => c.conclusion === 'failure' || c.conclusion === 'timed_out').map((c) => c.name), url: `https://github.com/${repo}/pull/${number}` }
       },
       reviewState: (repo, number) => githubEdition.reviewState(repo, number),
       requestReviewers: (repo, number, reviewers) => githubEdition.requestReviewers(repo, number, reviewers),
       async merge(repo, number, headSha, input, config) {
         const merged = await githubEdition.mergeIfAllowed(repo, number, input, config, headSha)
-        return { merged: merged.merged }
+        return { merged: merged.merged, ...(merged.sha ? { sha: merged.sha } : {}) }
       },
       markDraft: (repo, number) => githubEdition.markDraft(repo, number),
       async startFix(row) {
         if (!row.pullRequest) throw new AppError('This task has no pull request yet.', 'invalid')
+        // The watch is made with the CI default (2 attempts); the project's own limit is the one that counts here.
+        const config = await store.getConfig(row.projectId)
+        await i.ci.api.updateWatch({ repo: row.pullRequest.repo, number: row.pullRequest.number }, { maxAttempts: Math.max(1, Math.min(config.maxFixAttempts, CI_FIX_MAX_ATTEMPTS)) })
         const result = await i.ci.api.fixNow({ repo: row.pullRequest.repo, number: row.pullRequest.number })
         if ('skipped' in result) throw new AppError(result.skipped, 'invalid')
         return { runId: result.runId }
