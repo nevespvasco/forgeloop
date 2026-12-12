@@ -1,24 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { Button } from '@nevespvasco/dark-ui-kit'
-import { Check, ExternalLink, RefreshCw } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SiblingApp } from '@shared/domain'
-import { pressSibling, SIBLING_OPENED_MS, siblingLabels, siblingNoticeBox, watchNoticeDismiss, type SiblingPhase } from '@shared/sibling-helpers'
+import { pressSibling, SIBLING_OPENED_MS, type SiblingPhase } from '@shared/sibling-helpers'
+import { ForgeloopMark } from '@shared/ui/BrandMarks'
+import { SiblingSwitchView, type SiblingSwitch } from '@shared/ui/SiblingSwitch'
 import { api } from '../api'
 import { errorText } from '../hooks'
-import { ForgeloopMark } from './ForgeloopMark'
 
-export const SIBLING_COLOR = '#f08a46'
+const FORGELOOP_ORANGE = '#f08a46'
 export const IS_MAC = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform)
 export const SIBLING_KEYS = IS_MAC ? '⌘⇧O' : 'Ctrl+Shift+O'
-
-export interface SiblingSwitch {
-  app: SiblingApp | null
-  phase: SiblingPhase
-  press(): void
-  dismiss(): void
-  download(): void
-}
 
 /**
  * State of the switch to the other app (ADR-0111). One per window: the button and the keyboard shortcut share it. The window
@@ -88,68 +78,7 @@ export function useSiblingHotkey(press: () => void): void {
   }, [press])
 }
 
-/**
- * The switch to Forgeloop, always at the top of the window: a round button with the other app's mark that widens on hover or
- * focus, runs a ring round itself while the other app starts, and when it is not installed explains that it is a separate download.
- */
+/** The switch to Forgeloop, always at the top of the window (ADR-0111). What it looks like is `shared/ui/SiblingSwitch.tsx`. */
 export function SiblingButton({ switcher }: { switcher: SiblingSwitch }) {
-  const { app, phase, press, dismiss, download } = switcher
-  const anchor = useRef<HTMLDivElement>(null)
-  if (!app) return null
-  const { short, label, aria, announce } = siblingLabels(app, phase)
-
-  return (
-    <div ref={anchor} className="sibling" data-phase={phase.kind} data-installed={app.installed} style={{ ['--sibling-color' as string]: SIBLING_COLOR }}>
-      <button
-        type="button"
-        className="sibling__pill"
-        aria-label={aria}
-        title={`${aria} (${SIBLING_KEYS})`}
-        aria-keyshortcuts="Control+Shift+O"
-        aria-busy={phase.kind === 'opening' || undefined}
-        aria-haspopup={phase.kind === 'problem' ? 'dialog' : undefined}
-        onClick={press}
-      >
-        <span className="sibling__label" aria-hidden="true">{label}</span>
-        <span className="sibling__swap" aria-hidden="true">{phase.kind === 'opened' ? <Check className="size-3" /> : <RefreshCw className="size-3" />}</span>
-        <span className="sibling__icon" aria-hidden="true"><ForgeloopMark size={16} /></span>
-      </button>
-      <span className="sr-only" role="status">{announce}</span>
-      {phase.kind === 'problem' ? (
-        <SiblingNotice anchor={anchor} title={phase.missing ? `${short} isn't installed` : `${short} did not open`} message={phase.message} onDismiss={dismiss}>
-          {phase.missing ? (
-            <Button variant="primary" size="sm" onClick={download}><ExternalLink className="size-3.5" aria-hidden="true" /> Download page</Button>
-          ) : (
-            <Button variant="primary" size="sm" onClick={press}>Try again</Button>
-          )}
-        </SiblingNotice>
-      ) : null}
-    </div>
-  )
-}
-
-/** A small dialog next to the button, drawn on the page so the sidebar's overflow never clips it. */
-function SiblingNotice({ anchor, title, message, onDismiss, children }: { anchor: React.RefObject<HTMLDivElement | null>; title: string; message: string; onDismiss(): void; children: React.ReactNode }) {
-  const [box, setBox] = useState<{ top: number; left: number } | null>(null)
-  const panel = useRef<HTMLDivElement>(null)
-
-  useLayoutEffect(() => {
-    const rect = anchor.current?.getBoundingClientRect()
-    if (rect) setBox(siblingNoticeBox(rect, window.innerWidth, 'right'))
-  }, [anchor])
-
-  useEffect(() => watchNoticeDismiss(() => panel.current, () => anchor.current, onDismiss), [anchor, onDismiss])
-
-  if (!box) return null
-  return createPortal(
-    <div ref={panel} className="sibling-notice" role="dialog" aria-label={title} style={{ top: box.top, left: box.left }}>
-      <p className="sibling-notice__title">{title}</p>
-      <p className="sibling-notice__text">{message}</p>
-      <div className="sibling-notice__actions">
-        <Button variant="ghost" size="sm" onClick={onDismiss}>Dismiss</Button>
-        {children}
-      </div>
-    </div>,
-    document.body
-  )
+  return <SiblingSwitchView switcher={switcher} mark={<ForgeloopMark size={16} />} color={FORGELOOP_ORANGE} shortcut={SIBLING_KEYS} noticeAlign="right" buttonClass="btn btn--sm" />
 }
