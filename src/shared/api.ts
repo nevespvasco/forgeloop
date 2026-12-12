@@ -5,7 +5,7 @@
  * Every method is an async request/response over IPC, except `onRunEvent` which is a push channel.
  * Failures reject with an `Error` whose message is safe to show to the user.
  */
-import type { AutopilotConfigView, AutopilotRecord, AutopilotStatus, NotionBoardInfo, NotionUser } from './autopilot'
+import type { AutopilotConfigView, AutopilotRecord, AutopilotStatus, NotionBoardInfo, NotionUser, ObsidianVaultInfo } from './autopilot'
 import type {
   AppInfo,
   AppRunConfig,
@@ -324,6 +324,8 @@ export interface FactoryApi {
     users(): Promise<NotionUser[]>
     /** The board's people, status and select properties, for the filter. */
     board(): Promise<NotionBoardInfo>
+    /** The folders, header fields and values of the project's Obsidian vault, for the filter (ADR-0102). Local reads only. */
+    vault(projectId: string): Promise<ObsidianVaultInfo>
     status(projectId: string): Promise<AutopilotStatus>
     /** Every task autopilot has taken, in every project (for Home). */
     records(): Promise<AutopilotRecord[]>

@@ -1,5 +1,7 @@
 import type { ObsidianSettings, ObsidianVault as VaultSetting, WorkItem, WorkItemDetail, WorkItemRef } from '@shared/domain'
 import { cleanFrontmatterValue, fieldText, noteBody, parseFrontmatter, type FrontmatterValue } from '@shared/frontmatter'
+import { normalizeAssignee, obsidianFilterProblem, type ObsidianIntakeFilter } from '@shared/autopilot-helpers'
+import type { ObsidianVaultInfo } from '@shared/autopilot'
 import { AppError } from '../errors'
 import { renderWorkText } from './describe'
 import { ObsidianVault, type NoteSummary } from './obsidian'
@@ -60,6 +62,60 @@ export async function listObsidianWork(settings: ObsidianSettings): Promise<{ it
     }
   }
   return { items: items.sort((a, b) => b.updatedAt - a.updatedAt), errors }
+}
+
+/** The names a note's assignee field holds: a single value or a list, each as it is compared. */
+const assigneesOf = (fields: Map<string, FrontmatterValue> | undefined, field: string): string[] => {
+  const raw = fields?.get(field)
+  return (Array.isArray(raw) ? raw : raw === undefined ? [] : [raw]).map(normalizeAssignee).filter(Boolean)
+}
+
+/**
+ * The notes autopilot may take (ADR-0102): in the folder, ready, and assigned to the chosen person. Reads only. Every part of the
+ * filter must be there, and each note is read again on every scan: a header edited in Obsidian takes effect at the next look.
+ */
+export async function listAssignedNotes(settings: ObsidianSettings, filter: ObsidianIntakeFilter): Promise<WorkItem[]> {
+  const problem = obsidianFilterProblem(filter)
+  if (problem) throw new AppError(problem, 'config')
+  if (!settings.enabled) throw new AppError('Obsidian is switched off.', 'config')
+  const vault = vaultFor(settings, filter.vaultId)
+  const ready = filter.readyValues.map(lower).filter(Boolean)
+  const me = normalizeAssignee(filter.assigneeValue)
+  const { notes } = await (await ObsidianVault.open(vault)).listNotes(filter.folder, { recursive: true, skipConflicts: true })
+  return notes
+    .filter((note) => ready.includes(statusOf(note.fields, filter.statusField)) && assigneesOf(note.fields, filter.assigneeField).includes(me))
+    .map((note) => noteToItem(vault, note))
+}
+
+const INFO_VALUES_PER_FIELD = 20
+const INFO_FIELDS = 40
+const INFO_FOLDERS = 100
+
+/** Folders, header fields and their values in a vault, for the pickers. A bounded scan; nothing is written. */
+export async function describeVault(settings: ObsidianSettings, vaultId: string): Promise<ObsidianVaultInfo> {
+  const vault = vaultFor(settings, vaultId)
+  const { notes, truncated } = await (await ObsidianVault.open(vault)).listNotes('', { recursive: true, skipConflicts: true })
+  const folders = new Set<string>()
+  const fields = new Map<string, Set<string>>()
+  for (const note of notes) {
+    const slash = note.path.lastIndexOf('/')
+    if (slash > 0 && folders.size < INFO_FOLDERS) folders.add(note.path.slice(0, slash))
+    for (const [key, value] of note.fields ?? []) {
+      const values = fields.get(key) ?? (fields.size < INFO_FIELDS ? new Set<string>() : undefined)
+      if (!values) continue
+      fields.set(key, values)
+      for (const item of Array.isArray(value) ? value : [value]) {
+        const clean = cleanFrontmatterValue(item, 80)
+        if (clean && values.size < INFO_VALUES_PER_FIELD) values.add(clean)
+      }
+    }
+  }
+  return {
+    vaultName: vault.name,
+    folders: [...folders].sort(),
+    fields: [...fields].map(([name, values]) => ({ name, values: [...values].sort() })).sort((a, b) => (a.name < b.name ? -1 : 1)),
+    truncated
+  }
 }
 
 /** One note as a work item for `{{item}}`: the text after the header, read fresh and capped. */

@@ -800,6 +800,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     autopilot: {
       users: () => autopilot.users(),
       board: () => autopilot.board(),
+      vault: (projectId) => autopilot.vault(projectId),
       status: (projectId) => autopilot.status(projectId),
       records: () => autopilot.records(),
       configure: (projectId, config) => autopilot.configure(projectId, config),
