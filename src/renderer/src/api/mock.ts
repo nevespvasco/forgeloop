@@ -992,7 +992,7 @@ export function createMockApi(): FactoryApi {
       }
     },
 
-    autopilot: createMockAutopilot({ projects, factories, github: () => settings.integrations.github, paused: () => mockPaused, latency, clone }),
+    autopilot: createMockAutopilot({ projects, factories, github: () => settings.integrations.github, obsidian: () => settings.integrations.obsidian, paused: () => mockPaused, latency, clone }),
 
     autonomy: {
       paused: async () => mockPaused,

@@ -3,6 +3,7 @@
  * apply. Browser-safe. The schemas that use these live in `domain.ts` and `autopilot.ts`.
  */
 import type { Factory, GithubSettings, Step } from './domain'
+import { obsidianFolderProblem } from './obsidian-helpers'
 
 /** Intake never polls faster than this: a database query every few minutes is not worth the traffic. */
 export const AUTOPILOT_MIN_INTERVAL_MINUTES = 15
@@ -71,6 +72,38 @@ export function notionFilterProblem(filter: Partial<NotionIntakeFilter> | undefi
   return undefined
 }
 
+/** What picks "my tasks" in a vault folder. Every part is needed, the assignee included (ADR-0102). */
+export interface ObsidianIntakeFilter {
+  vaultId: string
+  folder: string
+  statusField: string
+  readyValues: readonly string[]
+  assigneeField: string
+  assigneeValue: string
+}
+
+/** Why an Obsidian filter cannot be used, in words for the person, or `undefined` when it is complete. */
+export function obsidianFilterProblem(filter: Partial<ObsidianIntakeFilter> | undefined): string | undefined {
+  if (!filter) return 'Choose the folder of the tasks, which status means "ready" and whose tasks to work on.'
+  if (!filter.vaultId) return 'Choose a vault for this project first.'
+  if (!filter.folder?.trim()) return 'Choose the folder of the task notes.'
+  const folder = obsidianFolderProblem(filter.folder)
+  if (folder) return folder
+  if (!filter.statusField?.trim()) return 'Choose the status field.'
+  const ready = (filter.readyValues ?? []).filter((v) => v.trim())
+  if (ready.length === 0) return 'Choose at least one status that means "ready".'
+  if (ready.length > AUTOPILOT_MAX_READY_VALUES) return `Choose at most ${AUTOPILOT_MAX_READY_VALUES} ready statuses.`
+  if (!filter.assigneeField?.trim()) return 'Choose the field that holds the assignee.'
+  if (!filter.assigneeValue?.trim()) return 'Say whose tasks to work on: Forgeloop cannot tell which notes are yours.'
+  return undefined
+}
+
+/** A name from a note's header as it is compared: `[[Ada Lovelace|Ada]]` and `Ada Lovelace` are the same person, in any case. */
+export function normalizeAssignee(text: string): string {
+  const inner = text.trim().replace(/^\[{1,2}/, '').replace(/\]{1,2}$/, '')
+  return (inner.split('|')[0] ?? '').normalize('NFC').trim().toLowerCase()
+}
+
 const eachStep = (steps: readonly Step[], visit: (step: Step) => void): void => {
   for (const step of steps) {
     visit(step)
@@ -135,9 +168,30 @@ export function autopilotSettingsIssues(github: Pick<GithubSettings, 'enabled' |
   return []
 }
 
+/** Why an Obsidian source cannot run, one sentence each: a complete filter, Obsidian on, and the vault being the project's own and still listed. */
+export function obsidianIntakeIssues(input: { filter: Partial<ObsidianIntakeFilter> | undefined; enabled: boolean; vaultIds: readonly string[]; projectVaultId: string | undefined } | undefined): string[] {
+  const issues: string[] = []
+  if (!input?.enabled) issues.push('Obsidian is switched off. Turn it on in Settings → Integrations → Obsidian.')
+  const problem = obsidianFilterProblem(input?.filter)
+  if (problem) issues.push(problem)
+  const vaultId = input?.filter?.vaultId
+  if (vaultId && !input?.vaultIds.includes(vaultId)) issues.push('The vault of this autopilot is not in Settings → Integrations → Obsidian any more.')
+  else if (vaultId && input?.projectVaultId !== vaultId) issues.push('The vault of this autopilot is not the vault chosen for this project. Choose it again in the project settings.')
+  return issues
+}
+
 /** Everything that stops a project's autopilot from being switched on, in words for the person. */
 export function autopilotIssues(input: {
+  /** Where the tasks come from. Default Notion, as before Obsidian existed. */
+  source?: 'notion' | 'obsidian'
   intake: Partial<NotionIntakeFilter> | undefined
+  /** `source: 'obsidian'`: the filter, the app's vault settings and the project's own vault. */
+  obsidian?: {
+    filter: Partial<ObsidianIntakeFilter> | undefined
+    enabled: boolean
+    vaultIds: readonly string[]
+    projectVaultId: string | undefined
+  }
   workFactory: Factory | undefined
   /** The id the work factory's pull-request step names for fixing failing checks, and the factory that id is. */
   fixFactoryId: string | undefined
@@ -147,8 +201,11 @@ export function autopilotIssues(input: {
   github: Pick<GithubSettings, 'enabled' | 'ci'> | undefined
 }): string[] {
   const issues: string[] = []
-  const filter = notionFilterProblem(input.intake)
-  if (filter) issues.push(filter)
+  if (input.source === 'obsidian') issues.push(...obsidianIntakeIssues(input.obsidian))
+  else {
+    const filter = notionFilterProblem(input.intake)
+    if (filter) issues.push(filter)
+  }
   const { workFactory, fixFactory, projectId } = input
   if (!workFactory) issues.push('Choose the factory that does the work.')
   else if (workFactory.projectId !== projectId) issues.push(`"${workFactory.name}" belongs to another project.`)

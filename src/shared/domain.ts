@@ -716,13 +716,31 @@ export const NotionIntakeSchema = z.object({
 export type NotionIntake = z.infer<typeof NotionIntakeSchema>
 
 /**
+ * Which notes of an Obsidian vault autopilot picks up (ADR-0102): in this folder, with one of the ready values in the status field
+ * and this person in the assignee field. The assignee is required: there is no "every ready note" fallback. The main app only reads.
+ */
+export const ObsidianIntakeSchema = z.object({
+  /** One of the vaults in Settings, and the project's own. Checked again whenever autopilot looks. */
+  vaultId: z.string().regex(OBSIDIAN_ID_PATTERN),
+  /** Vault-relative folder of the tasks. Notes in its subfolders count. */
+  folder: z.string().trim().min(1).max(OBSIDIAN_PATH_LIMIT),
+  statusField: z.string().trim().min(1).max(59).default('status'),
+  readyValues: z.array(z.string().trim().min(1).max(120)).min(1).max(AUTOPILOT_MAX_READY_VALUES),
+  assigneeField: z.string().trim().min(1).max(59),
+  /** The name or handle written in the assignee field (`[[ ]]` and an alias are ignored when comparing). */
+  assigneeValue: z.string().trim().min(1).max(120)
+})
+export type ObsidianIntake = z.infer<typeof ObsidianIntakeSchema>
+
+/**
  * A project's autopilot (ADR-0085): off by default, machine-local like the path (a project is never exported). Whether it
  * may be switched on (a complete filter, a reviewed factory) is checked where it is enabled, not by this shape.
  */
 export const AutopilotConfigSchema = z.object({
   enabled: z.boolean().default(false),
-  source: z.literal('notion').default('notion'),
+  source: z.enum(['notion', 'obsidian']).default('notion'),
   notion: NotionIntakeSchema.optional(),
+  obsidian: ObsidianIntakeSchema.optional(),
   /** The one reviewed factory that does the work. */
   factoryId: z.string().min(1).max(200).optional(),
   intervalMinutes: z.number().int().min(AUTOPILOT_MIN_INTERVAL_MINUTES).max(AUTOPILOT_MAX_INTERVAL_MINUTES).default(AUTOPILOT_DEFAULT_INTERVAL_MINUTES)

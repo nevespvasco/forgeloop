@@ -1,6 +1,7 @@
 import type { WorkBoard } from '@autopilot/shared/api'
 import type { TaskPhase } from '@autopilot/shared/types'
 import { PHASE_LABEL, sortTasks } from './work'
+import { sourceLabel } from '@autopilot/shared/source-label'
 
 /**
  * Pure logic of the command menu (Ctrl/⌘+K): what can be found and in what order. Every entry only navigates, except
@@ -61,7 +62,7 @@ export function commandEntries(board: Pick<WorkBoard, 'projects' | 'tasks' | 'pa
       id: `project:${project.id}`,
       group: 'Projects',
       label: project.name,
-      hint: [project.ready ? (project.enabled ? 'On' : 'Off') : 'Setup incomplete', project.source === 'notion' ? 'Notion' : 'Linear'].join(' · '),
+      hint: [project.ready ? (project.enabled ? 'On' : 'Off') : 'Setup incomplete', sourceLabel(project.source)].join(' · '),
       keywords: project.path,
       target: { kind: 'project', projectId: project.id }
     })

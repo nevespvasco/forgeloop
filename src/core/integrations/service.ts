@@ -21,11 +21,11 @@ import {
   type WorkSource
 } from '@shared/domain'
 import type { FactoryApi } from '@shared/api'
-import type { NotionBoardInfo, NotionUser } from '@shared/autopilot'
-import type { NotionIntakeFilter } from '@shared/autopilot-helpers'
+import type { NotionBoardInfo, NotionUser, ObsidianVaultInfo } from '@shared/autopilot'
+import type { NotionIntakeFilter, ObsidianIntakeFilter } from '@shared/autopilot-helpers'
 import { cleanObsidianVaults, normalizeObsidianFolder, obsidianFolderProblem, obsidianVaultsProblem } from '@shared/obsidian-helpers'
 import { buildObsidianAppend, buildObsidianNote } from '@shared/obsidian-publish'
-import { getObsidianItem, listObsidianWork, vaultFor } from './obsidian-work'
+import { describeVault, getObsidianItem, listAssignedNotes, listObsidianWork, vaultFor } from './obsidian-work'
 import { extractNotionId, workItemKey } from '@shared/work'
 import { buildIssueDraft } from '@shared/follow-up-issue'
 import { AppError, errorMessage } from '../errors'
@@ -101,6 +101,13 @@ export interface IntegrationService {
     listUsers(): Promise<NotionUser[]>
     describeBoard(): Promise<NotionBoardInfo>
     listAssigned(filter: NotionIntakeFilter): Promise<WorkItem[]>
+    /** The Obsidian source (ADR-0102): local reads only, no network, never a write. */
+    obsidian: {
+      /** Whether Obsidian is switched on, and the ids of the vaults in Settings. */
+      vaults(): Promise<{ enabled: boolean; ids: string[] }>
+      describe(vaultId: string): Promise<ObsidianVaultInfo>
+      listAssigned(filter: ObsidianIntakeFilter): Promise<WorkItem[]>
+    }
   }
   /**
    * Says a short, fixed sentence in the Slack channel the user connected, when Slack is switched on (ADR-0085). Written in code,
@@ -570,6 +577,20 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
       async listAssigned(filter) {
         await requireEnabled('notion')
         return notion.listAssigned(filter)
+      },
+      obsidian: {
+        async vaults() {
+          const { enabled, vaults } = (await integrations()).obsidian
+          return { enabled, ids: vaults.map((v) => v.id) }
+        },
+        async describe(vaultId) {
+          await requireEnabled('obsidian')
+          return describeVault((await integrations()).obsidian, vaultId)
+        },
+        async listAssigned(filter) {
+          await requireEnabled('obsidian')
+          return listAssignedNotes((await integrations()).obsidian, filter)
+        }
       }
     },
 

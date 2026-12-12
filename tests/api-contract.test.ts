@@ -74,6 +74,17 @@ describe.each(Object.keys(adapters))('FactoryApi contract: %s adapter', (adapter
       expect((await api.autopilot.status(projectId)).config.enabled).toBe(false)
     })
 
+    it('takes notes of a vault as a source only with the folder and the assignee, and needs the project’s vault first (ADR-0102)', async () => {
+      const api = await make()
+      const projectId = await projectIn(api)
+      await expect(api.autopilot.configure(projectId, { enabled: true, source: 'obsidian', intervalMinutes: 30 })).rejects.toThrow(/cannot be switched on[\s\S]*Choose the folder of the tasks[\s\S]*Choose the factory/)
+      await expect(api.autopilot.configure(projectId, { enabled: false, source: 'obsidian', intervalMinutes: 30, obsidian: { vaultId: 'notes', folder: 'Tasks', statusField: 'status', readyValues: ['ready'], assigneeField: 'assignee', assigneeValue: '' } })).rejects.toThrow(/not valid/)
+      const saved = await api.autopilot.configure(projectId, { enabled: false, source: 'obsidian', intervalMinutes: 30, obsidian: { vaultId: 'notes', folder: 'Tasks', statusField: 'status', readyValues: ['ready'], assigneeField: 'assignee', assigneeValue: 'Ada' } })
+      expect(saved.config.source).toBe('obsidian')
+      expect(saved.issues.join(' ')).toMatch(/vault/i)
+      await expect(api.autopilot.vault(projectId)).rejects.toThrow(/Choose a vault/)
+    })
+
     it('refuses to switch on without a filter and a reviewed factory, saving nothing, and says what is missing', async () => {
       const api = await make()
       const projectId = await projectIn(api)

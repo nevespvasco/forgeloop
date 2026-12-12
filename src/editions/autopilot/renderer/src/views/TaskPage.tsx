@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { AgentLanes, AgentOrchestration, Badge, Button, Combobox, CostWaterfall, CriticalPath, IconButton, type OrchNode, type TraceRow } from '@nevespvasco/dark-ui-kit'
 import { ArrowLeft, Bot, CheckCheck, ChevronDown, ChevronUp, ClipboardList, Code2, ExternalLink, GitMerge, GitPullRequest, Hammer, ListChecks, Monitor, ScanSearch, ShieldCheck, Terminal, UserCheck, Workflow, XCircle } from 'lucide-react'
 import type { TaskRow } from '@autopilot/shared/types'
+import { sourceLabel } from '@autopilot/shared/source-label'
 import { api } from '../api'
 import { errorText, useLoad } from '../hooks'
 import { costStepsOf } from '../lib/cost'
@@ -261,7 +262,7 @@ export function TaskPage({ row, wanted, tasks, onBack, onSwitch, onChanged }: { 
     )
 
   const can = taskActions(row)
-  const source = config.data?.source.kind === 'notion' ? 'Notion' : config.data ? 'Linear' : ''
+  const source = config.data ? sourceLabel(config.data.source.kind) : ''
   const drawn = orchestrationOf({ ...(run.data ? { run: run.data } : {}), task: row, ...(config.data ? { integrationBranch: config.data.integrationBranch } : {}), source }, now)
   const nodes: OrchNode[] = drawn.nodes.map((n) => ({
     id: n.id,
