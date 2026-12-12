@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { missingMessage, pressSibling, siblingPreviewFlag, siblingShortName, type SiblingApi } from '../src/shared/sibling-helpers'
+import { AUTOPILOT_MARK, FORGELOOP_MARK } from '../src/shared/brand-marks'
+import { missingMessage, pressSibling, previewSibling, siblingLabels, siblingNoticeBox, siblingPreviewFlag, siblingShortName, SIBLING_NOTICE_WIDTH, type SiblingApi } from '../src/shared/sibling-helpers'
 
 function fakeApi(opts: { open?: () => Promise<void> } = {}): SiblingApi & { opened: number } {
   const state = { opened: 0 }
@@ -54,5 +55,34 @@ describe('the switch to the other app (ADR-0111)', () => {
     expect(siblingPreviewFlag('?a=1&sibling=fails&b=2', 'fails')).toBe(true)
     expect(siblingPreviewFlag('?sibling=missingx', 'missing')).toBe(false)
     expect(siblingPreviewFlag('', 'missing')).toBe(false)
+  })
+
+  it('words the button for the eye, for a screen reader and for the live region', () => {
+    const app = { name: 'Forgeloop Autopilot', installed: true }
+    expect(siblingLabels(app, { kind: 'idle' })).toEqual({ short: 'Autopilot', label: 'Open Autopilot', aria: 'Open Forgeloop Autopilot', announce: '' })
+    expect(siblingLabels(app, { kind: 'opening' })).toMatchObject({ label: 'Opening…', announce: 'Opening Forgeloop Autopilot' })
+    expect(siblingLabels(app, { kind: 'opened' })).toMatchObject({ label: 'Opened', announce: 'Forgeloop Autopilot opened' })
+    expect(siblingLabels({ ...app, installed: false }, { kind: 'idle' })).toMatchObject({ label: 'Get Autopilot', aria: 'Forgeloop Autopilot is not installed' })
+  })
+
+  it('places the notice under the button and keeps it inside the window', () => {
+    const rect = { left: 350, right: 380, bottom: 40 }
+    expect(siblingNoticeBox(rect, 1000, 'left')).toEqual({ top: 48, left: 350 })
+    expect(siblingNoticeBox(rect, 1000, 'right')).toEqual({ top: 48, left: 380 - SIBLING_NOTICE_WIDTH })
+    expect(siblingNoticeBox({ left: 900, right: 930, bottom: 40 }, 1000, 'left').left).toBe(1000 - SIBLING_NOTICE_WIDTH - 8)
+    expect(siblingNoticeBox({ left: 2, right: 20, bottom: 40 }, 1000, 'right').left).toBe(8)
+  })
+
+  it('answers for the preview as the other app would: installed, missing, or failing to start', async () => {
+    const preview = (search: string) => previewSibling('Forgeloop', () => search)
+    expect(await preview('').sibling()).toEqual({ name: 'Forgeloop', installed: true })
+    expect(await preview('?sibling=missing').sibling()).toEqual({ name: 'Forgeloop', installed: false })
+    await expect(preview('?sibling=fails').openSibling()).rejects.toThrow(/could not be started/)
+    await expect(preview('?sibling=missing').openSibling()).rejects.toThrow(/not installed/)
+    await expect(preview('').openSibling()).resolves.toBeUndefined()
+  })
+
+  it('keeps the two marks apart by colour: teal for Autopilot, orange for Forgeloop', () => {
+    expect(AUTOPILOT_MARK.ringColor).not.toBe(FORGELOOP_MARK.ringColor)
   })
 })
