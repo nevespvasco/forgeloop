@@ -17,6 +17,15 @@ body {
 .ap-app {
   height: 100%;
 }
+.ap-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.25rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--text);
+}
 .ap-brand-mark {
   display: inline-flex;
   align-items: center;
@@ -305,7 +314,25 @@ body {
 .ap-need__task { all: unset; flex: 1; min-width: 0; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ap-need__task:focus-visible { outline: 2px solid var(--focus, var(--info)); outline-offset: 2px; }
 
-/* "Add a provider": one card per shipped provider and per custom kind, so choosing is a press, not a dropdown. */
+/* Providers: a card per provider with its status, key, model and test; then the shipped providers and custom kinds to add. */
+.ap-provider__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.ap-provider__meta {
+  margin-right: auto;
+  font-family: var(--font-mono);
+}
+.ap-grow {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.ap-form {
+  background: var(--bg-sunken);
+  max-width: 34rem;
+}
 .ap-choices {
   list-style: none;
   margin: 0;
@@ -324,12 +351,16 @@ body {
   padding: var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: var(--bg-sunken);
+  background: var(--bg-elevated);
   color: var(--text);
   text-align: left;
   cursor: pointer;
+  transition: border-color 120ms, background-color 120ms;
 }
-.ap-choice:hover,
+.ap-choice:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
 .ap-choice[aria-pressed='true'] {
   border-color: var(--accent);
 }
@@ -337,14 +368,229 @@ body {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+.ap-choice__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+}
 .ap-choice__name {
   font-weight: 600;
-}
-.ap-choice__kind {
-  font-size: var(--text-xs);
-  color: var(--accent);
 }
 .ap-choice__why {
   font-size: var(--text-xs);
   color: var(--text-muted);
 }
+
+/* The body of a confirmation dialog (components/ConfirmDialog.tsx). */
+.ap-dialog {
+  margin-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.ap-dialog > p {
+  margin: 0;
+}
+
+/* Integrations: the kit's settings card, with the key entry joined to its bottom edge. */
+.ap-integrations {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5, 1.25rem);
+  max-width: 52rem;
+}
+.ap-integrations h2 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+.ap-integration {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.ap-integration > section {
+  width: 100%;
+}
+.ap-integration__key {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0 var(--space-1);
+}
+.ap-integration__key > label {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.ap-integration__input {
+  flex: 1;
+  min-width: 12rem;
+}
+/* The kit card paints its own switch blue; the window's accent is the one colour for what you can act on (ADR-0019). */
+.ap-integration [role='switch'][data-state='checked'] {
+  background: var(--accent);
+}
+.ap-integration > .ap-row {
+  padding: 0 var(--space-1);
+}
+
+/* The integrations directory: the kit Integrations screen's content, drawn inside this window's own shell. */
+.ap-integrations__title {
+  font-size: var(--text-xl) !important;
+}
+.ap-int-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.ap-int-filters {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.ap-int-pill {
+  height: 1.8125rem;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.ap-int-pill:hover {
+  color: var(--text);
+}
+.ap-int-pill[aria-selected='true'] {
+  background: var(--bg-raised);
+  border-color: var(--border-strong, var(--border));
+  color: var(--text);
+}
+.ap-int-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 1.8125rem;
+  width: 16.875rem;
+  max-width: 100%;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--text-faint);
+}
+.ap-int-search svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+}
+.ap-int-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+.ap-int-search:focus-within {
+  border-color: var(--border-strong, var(--text-faint));
+}
+.ap-int-group {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-medium);
+}
+.ap-int-grid {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-6, 1.5rem);
+}
+@media (max-width: 44rem) {
+  .ap-int-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.ap-int-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 3.8125rem;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+}
+.ap-int-row[data-open='true'] {
+  background: var(--bg-elevated);
+}
+.ap-int-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ap-int-tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.05);
+}
+.ap-int-tile svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+.ap-int-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ap-int-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: var(--weight-medium);
+}
+.ap-int-flag {
+  font-size: var(--text-xs);
+  color: var(--warning, #fbbf24);
+}
+.ap-int-why {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+/* The kit's board paints with fixed neutral greys; this window's palette is warm, so every one of them is mapped to a token. */
+.ap-kanban { background: var(--bg-elevated); border-color: var(--border); }
+.ap-kanban [class*='bg-[#1a1a1c]'] { background: var(--bg); }
+.ap-kanban [class*='bg-[#1c1c1e]'] { background: var(--bg-raised); }
+.ap-kanban button[class*='bg-[#1c1c1e]']:hover { background: var(--bg-active); }
+.ap-kanban [class*='bg-[#27272a]'] { background: var(--bg-active); }
+.ap-kanban [class*='bg-[#3a2f17]'] { background: color-mix(in srgb, var(--warning) 18%, transparent); }
+.ap-kanban [class*='text-[#909096]'], .ap-kanban [class*='text-[#85858a]'] { color: var(--text-faint); }
+.ap-kanban [class*='text-[#9b9ba0]'] { color: var(--text-muted); }
+.ap-kanban [class*='border-white/[0.04]'] { border-color: var(--border); }
+.ap-kanban [class*='text-[#e8b63c]'] { color: var(--warning); }
+.ap-kanban svg rect[fill='#44444a'] { fill: var(--border-strong); }
+.ap-kanban svg rect[fill='#6f93c8'] { fill: var(--info); }
+.ap-kanban svg rect[fill='#e8b63c'] { fill: var(--warning); }
+.ap-kanban svg rect[fill='#ef5a4c'] { fill: var(--error); }

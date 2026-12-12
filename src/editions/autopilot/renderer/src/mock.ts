@@ -63,7 +63,7 @@ export function createMockApi(): AutopilotApi {
   const api: AutopilotApi = {
     app: {
       info: async () => ({ version: '0.1.0-mock', platform: 'linux', secretBackend: 'os-keychain', dataDir: '/home/dev/.config/Forgeloop Autopilot/data' }),
-      doctor: async () => [{ id: 'git', label: 'git', status: 'ok', detail: 'git 2.45 found' }, { id: 'cli', label: 'Claude CLI', status: 'warn', detail: 'Not on PATH', fix: 'Install it or add an API key.' }],
+      doctor: async () => [{ id: 'git', label: 'git', status: 'ok', detail: 'git 2.45 found' }, { id: 'cli:prov-cli', label: 'Claude CLI (CLI)', status: 'warn', detail: 'Not on PATH', fix: 'Install it or add an API key.' }],
       resetAll: async () => undefined
     },
     providers: {
@@ -72,8 +72,8 @@ export function createMockApi(): AutopilotApi {
       delete: async (id) => void providerStore.delete(id),
       setSecret: async (id) => (secretIds.add(id), { id, hasSecret: true }) as never,
       clearSecret: async (id) => (secretIds.delete(id), { id, hasSecret: false }) as never,
-      test: async () => ({ ok: true, message: 'Answered in 410 ms.' }),
-      listModels: async () => ({ models: ['sonnet', 'opus', 'haiku'], source: 'stored' }) as never
+      test: async (id) => (providerStore.get(id)?.requiresKey && !secretIds.has(id) ? { ok: false, message: 'No API key is saved for this provider.' } : { ok: true, message: 'Answered in 410 ms.', latencyMs: 410 }),
+      listModels: async (id) => ({ ok: true, models: providerStore.get(id)?.models ?? [], source: 'stored' })
     },
     integrations: {
       status: async () => (['github', 'linear', 'notion', 'typesafe'] as const).map((kind) => ({ kind, enabled: kind !== 'notion', configured: kind !== 'notion', hasSecret: kind !== 'notion', detail: kind === 'notion' ? 'Switched off.' : 'A key is saved. Press Test connection to verify it.', warnings: [] })),
