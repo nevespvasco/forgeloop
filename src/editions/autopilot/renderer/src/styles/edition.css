@@ -14,59 +14,119 @@ body {
   font-size: var(--text-base);
 }
 
-.ap-shell {
-  display: grid;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+.ap-app {
   height: 100%;
 }
-.ap-nav {
+.ap-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 0.3125rem;
+  background: var(--accent);
+  color: var(--bg);
+}
+.ap-nav-count {
+  font-size: 0.8125rem;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.ap-nav-count[data-tone='danger'] {
+  color: var(--danger, #f2756b);
+}
+.ap-sidebar-foot {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-4) var(--space-3);
-  border-right: 1px solid var(--border);
-  background: var(--bg-elevated);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-1);
 }
-.ap-brand {
-  font-size: var(--text-md);
-  font-weight: var(--weight-strong);
-  letter-spacing: var(--tracking-title);
-  padding: 0 var(--space-2) var(--space-3);
+.ap-sidebar-foot > button {
+  width: 100%;
 }
-.ap-nav button {
-  all: unset;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: var(--control);
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  color: var(--text-muted);
-  cursor: pointer;
-}
-.ap-nav button:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-.ap-nav button[aria-current='page'] {
-  background: var(--bg-raised);
-  color: var(--text);
-}
-.ap-nav button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-.ap-nav__spacer {
-  flex: 1;
-}
-.ap-main {
-  overflow: auto;
+.ap-page {
   padding: var(--space-6);
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
   min-width: 0;
+}
+.ap-page > * {
+  flex-shrink: 0;
+}
+/* The kit's flow builder is a fixed 34rem box that scrolls; here it is as tall as its steps, so the whole spine shows at once. */
+.ap-flow {
+  height: auto;
+}
+.ap-row-link {
+  cursor: pointer;
+}
+
+/* The full page of one task: a title bar over the kit's orchestration canvas, which takes the rest, its trace under it. */
+.ap-task {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.ap-task__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+.ap-task__title {
+  flex: 1;
+  min-width: 0;
+}
+.ap-task__title h1 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ap-task__title h1 span {
+  color: var(--text-muted);
+}
+.ap-task__title p {
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ap-task__pr {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--text-muted);
+  text-decoration: none;
+  font-size: var(--text-sm);
+}
+.ap-task__pr:hover {
+  color: var(--text);
+}
+.ap-task__pr svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.ap-task__wait {
+  padding: var(--space-4);
+}
+.ap-task__orch {
+  flex: 1;
+  min-height: 0;
+}
+/* Unlayered, so it wins over the kit's fixed canvas height: the canvas takes what the trace leaves. */
+.ap-task__canvas {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 20rem;
+}
+.ap-task__orch > :last-child {
+  flex: 0 0 13rem;
 }
 .ap-head {
   display: flex;
@@ -187,12 +247,6 @@ body {
 }
 .ap-check[data-ok='false'] .ap-check__mark {
   color: var(--warning, #fbbf24);
-}
-.ap-orch {
-  height: 32rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
 }
 .ap-split {
   display: grid;

@@ -10,6 +10,8 @@
 @import '../../../../../renderer/src/styles/tokens.css';
 @import '../../../../../renderer/src/styles/base.css' layer(base);
 @import '../../../../../renderer/src/styles/kit-bridge.css';
+@import '@nevespvasco/dark-ui-kit/source/app-shell.css';
+@import '@nevespvasco/dark-ui-kit/source/avatar.css';
 @import '@nevespvasco/dark-ui-kit/source/button.css';
 @import '@nevespvasco/dark-ui-kit/source/icon-button.css';
 @import '@nevespvasco/dark-ui-kit/source/badge.css';
@@ -20,5 +22,6 @@
 @import '@nevespvasco/dark-ui-kit/source/spinner.css';
 @import '@nevespvasco/dark-ui-kit/source/agent-orchestration.css';
 @import '@nevespvasco/dark-ui-kit/source/workflow-builder.css';
+@import '@nevespvasco/dark-ui-kit/source/flow-builder.css';
 
 @import './edition.css';

@@ -1,23 +1,46 @@
 import { useEffect, useState } from 'react'
-import { Button } from '@nevespvasco/dark-ui-kit'
+import { AppShell, Button, type AppNavSection } from '@nevespvasco/dark-ui-kit'
+import { Activity, FolderGit2, Gauge, ListChecks, Settings as SettingsIcon } from 'lucide-react'
 import { api } from './api'
 import { errorText, useBoard } from './hooks'
 import { ProjectsView } from './views/ProjectsView'
 import { SettingsView } from './views/SettingsView'
+import { TaskPage } from './views/TaskPage'
 import { UsageView } from './views/UsageView'
 import { WorkView } from './views/WorkView'
 
 type View = 'work' | 'projects' | 'usage' | 'settings'
-const VIEWS: { id: View; label: string }[] = [
-  { id: 'work', label: 'Work' },
-  { id: 'projects', label: 'Projects' },
-  { id: 'usage', label: 'Usage' },
-  { id: 'settings', label: 'Settings' }
+const VIEWS: { id: View; label: string; icon: typeof ListChecks }[] = [
+  { id: 'work', label: 'Work', icon: ListChecks },
+  { id: 'projects', label: 'Projects', icon: FolderGit2 },
+  { id: 'usage', label: 'Usage', icon: Gauge },
+  { id: 'settings', label: 'Settings', icon: SettingsIcon }
 ]
 
-/** The Autopilot window: four screens, and one switch that stops all autonomy at once. */
+export interface OpenTask {
+  projectId: string
+  taskId: string
+}
+
+/** Below this width the kit's frame shows its icon rail (`SCREEN_COMPACT_BELOW`). */
+function useNarrow(): boolean {
+  const query = '(max-width: 767px)'
+  const [narrow, setNarrow] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const list = window.matchMedia(query)
+    const on = (): void => setNarrow(list.matches)
+    list.addEventListener('change', on)
+    return () => list.removeEventListener('change', on)
+  }, [])
+  return narrow
+}
+
+/** The Autopilot window: the kit's application frame around four screens and the full page of one task, and one switch that stops all autonomy at once. */
 export function App() {
   const [view, setView] = useState<View>('work')
+  const [open, setOpen] = useState<OpenTask | undefined>()
+  const [rail, setRail] = useState(false)
+  const narrow = useNarrow()
   const board = useBoard()
   const [problem, setProblem] = useState<string | undefined>()
   const paused = board.data?.paused ?? false
@@ -39,30 +62,64 @@ export function App() {
 
   const active = board.data?.tasks.filter((t) => t.phase === 'working' || t.phase === 'waiting-checks').length ?? 0
   const needs = board.data?.tasks.filter((t) => t.phase === 'blocked').length ?? 0
+  const nav: AppNavSection[] = [
+    {
+      id: 'main',
+      items: VIEWS.map((v) => ({
+        id: v.id,
+        label: v.label,
+        icon: <v.icon className="size-[1.125rem] stroke-[1.5]" aria-hidden="true" />,
+        ...(v.id === 'work' && needs > 0
+          ? { trailing: <span className="ap-nav-count" data-tone="danger">{needs} blocked</span> }
+          : v.id === 'work' && active > 0
+            ? { trailing: <span className="ap-nav-count">{active} active</span> }
+            : {})
+      }))
+    }
+  ]
+  const pause = (
+    <Button variant={paused ? 'primary' : 'secondary'} size="sm" onClick={() => void togglePause()} aria-pressed={paused}>
+      {paused ? 'Resume autonomy' : 'Pause autonomy'}
+    </Button>
+  )
+  // The frame hides its footer on the icon rail; the switch that stops everything then moves to the top bar, so it is never out of reach.
+  const footerHidden = rail || narrow
+  const task = open ? board.data?.tasks.find((t) => t.projectId === open.projectId && t.taskId === open.taskId) : undefined
+  const onTask = view === 'work' && open !== undefined
 
   return (
-    <div className="ap-shell">
-      <nav className="ap-nav" aria-label="Main">
-        <div className="ap-brand">Autopilot</div>
-        {VIEWS.map((v) => (
-          <button key={v.id} type="button" aria-current={view === v.id ? 'page' : undefined} onClick={() => setView(v.id)}>
-            <span>{v.label}</span>
-            {v.id === 'work' && needs > 0 ? <span className="ap-faint" aria-label={`${needs} blocked`}>{needs} blocked</span> : null}
-            {v.id === 'work' && needs === 0 && active > 0 ? <span className="ap-faint">{active} active</span> : null}
-          </button>
-        ))}
-        <div className="ap-nav__spacer" />
-        {problem ? <p role="alert" className="ap-faint">{problem}</p> : null}
-        <Button variant={paused ? 'primary' : 'secondary'} size="sm" onClick={() => void togglePause()} aria-pressed={paused}>
-          {paused ? 'Resume autonomy' : 'Pause autonomy'}
-        </Button>
-      </nav>
-      <main className="ap-main">
-        {view === 'work' ? <WorkView board={board} /> : null}
-        {view === 'projects' ? <ProjectsView onChanged={() => void board.reload()} /> : null}
-        {view === 'usage' ? <UsageView /> : null}
-        {view === 'settings' ? <SettingsView /> : null}
-      </main>
-    </div>
+    <AppShell
+      fluid
+      className="ap-app"
+      brand={{ name: 'Autopilot', icon: <span className="ap-brand-mark" aria-hidden="true"><Activity className="size-3.5" /></span> }}
+      nav={nav}
+      activeId={view}
+      collapsed={rail}
+      onToggleSidebar={() => setRail((r) => !r)}
+      onNavigate={(id) => {
+        setView(id as View)
+        setOpen(undefined)
+      }}
+      labels={{ sidebar: 'Sidebar', primary: 'Main', toggleSidebar: rail ? 'Show the sidebar' : 'Hide the sidebar' }}
+      sidebarFooter={
+        <div className="ap-sidebar-foot">
+          {problem ? <p role="alert" className="ap-faint">{problem}</p> : null}
+          {pause}
+        </div>
+      }
+      {...(footerHidden ? { headerActions: <>{problem ? <span role="alert" className="ap-faint">{problem}</span> : null}{pause}</> } : {})}
+      contentClassName={onTask ? 'overflow-hidden' : undefined}
+    >
+      {onTask ? (
+        <TaskPage row={task} wanted={open} onBack={() => setOpen(undefined)} onChanged={() => void board.reload()} />
+      ) : (
+        <div className="ap-page">
+          {view === 'work' ? <WorkView board={board} onOpen={setOpen} /> : null}
+          {view === 'projects' ? <ProjectsView onChanged={() => void board.reload()} /> : null}
+          {view === 'usage' ? <UsageView /> : null}
+          {view === 'settings' ? <SettingsView /> : null}
+        </div>
+      )}
+    </AppShell>
   )
 }

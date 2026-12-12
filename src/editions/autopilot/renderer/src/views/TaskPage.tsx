@@ -1,0 +1,166 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { AgentOrchestration, Badge, Button, type OrchNode, type TraceRow } from '@nevespvasco/dark-ui-kit'
+import { ArrowLeft, Bot, CheckCheck, ClipboardList, Code2, ExternalLink, GitMerge, GitPullRequest, Hammer, ListChecks, Monitor, ScanSearch, ShieldCheck, Terminal, UserCheck, Workflow } from 'lucide-react'
+import type { TaskRow } from '@autopilot/shared/types'
+import { api } from '../api'
+import { errorText, useLoad } from '../hooks'
+import { orchestrationOf, PHASE_LABEL, PHASE_TONE, taskActions, type OrchestrationKind } from '../lib/work'
+
+const STATUS_LABELS = { done: 'Done', running: 'Running', failed: 'Failed', needs: 'Needs you', queued: 'Queued' } as const
+const KIT_TONE = { neutral: 'neutral', accent: 'neutral', success: 'success', warning: 'warning', error: 'danger', info: 'info' } as const
+
+const ICON: Record<OrchestrationKind, ReactNode> = {
+  task: <ClipboardList />,
+  plan: <ListChecks />,
+  read: <ScanSearch />,
+  implement: <Code2 />,
+  verify: <Workflow />,
+  check: <Terminal />,
+  review: <ShieldCheck />,
+  fix: <Hammer />,
+  ui: <Monitor />,
+  'pull-request': <GitPullRequest />,
+  ci: <CheckCheck />,
+  approval: <UserCheck />,
+  merge: <GitMerge />,
+  tracker: <Bot />
+}
+
+/** One second of the page's own clock: the canvas and the trace tick with it while the task runs. */
+function useNow(running: boolean): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!running) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [running])
+  return running ? now : Date.now()
+}
+
+/**
+ * The full page of one task: its whole life on the kit's orchestration canvas (the task, its five stages and what each is made
+ * of), with the trace of its run under it. A running task is asked about every few seconds and its clock ticks every second.
+ */
+export function TaskPage({ row, wanted, onBack, onChanged }: { row: TaskRow | undefined; wanted: { projectId: string; taskId: string } | undefined; onBack(): void; onChanged(): void }) {
+  const run = useLoad(async () => (row?.runId ? api.runs.get(row.runId) : null), [row?.runId, row?.phase])
+  const config = useLoad(async () => (row ? api.setup.get(row.projectId) : null), [row?.projectId])
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | undefined>()
+  const live = row?.phase === 'working' || row?.phase === 'waiting-checks'
+  const now = useNow(live)
+  const { reload } = run
+  useEffect(() => {
+    if (!live) return
+    const timer = setInterval(() => void reload(), 4000)
+    return () => clearInterval(timer)
+  }, [live, reload])
+
+  const act = async (what: () => Promise<unknown>): Promise<void> => {
+    setBusy(true)
+    try {
+      await what()
+      setProblem(undefined)
+      onChanged()
+    } catch (error) {
+      setProblem(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const back = (
+    <Button variant="ghost" size="sm" leadingIcon={<ArrowLeft />} onClick={onBack}>
+      Work
+    </Button>
+  )
+  if (!row)
+    return (
+      <div className="ap-task">
+        <header className="ap-task__head">{back}</header>
+        <p role="alert" className="ap-card">{wanted?.taskId ?? 'This task'} is no longer on the board.</p>
+      </div>
+    )
+
+  const can = taskActions(row)
+  const source = config.data?.source.kind === 'notion' ? 'Notion' : config.data ? 'Linear' : ''
+  const drawn = orchestrationOf({ ...(run.data ? { run: run.data } : {}), task: row, ...(config.data ? { integrationBranch: config.data.integrationBranch } : {}), source }, now)
+  const nodes: OrchNode[] = drawn.nodes.map((n) => ({
+    id: n.id,
+    tag: n.tag,
+    name: n.name,
+    icon: ICON[n.kind],
+    status: n.status,
+    task: n.task,
+    tools: [],
+    model: n.model,
+    x: n.x,
+    y: n.y,
+    ...(n.parent ? { parent: n.parent } : {}),
+    ...(n.cost ? { cost: n.cost } : {}),
+    ...(n.time ? { time: n.time } : {}),
+    ...(n.liveSeconds !== undefined ? { liveSeconds: n.liveSeconds } : {})
+  }))
+  const rows: TraceRow[] = drawn.rows.map((r) => ({ ...r, icon: ICON[r.depth > 0 ? 'check' : 'implement'] }))
+  const total = Math.max(10, Math.ceil(drawn.runSeconds))
+  const usage = run.data?.usage
+
+  return (
+    <div className="ap-task" aria-label={`Task ${row.taskId}`}>
+      <header className="ap-task__head">
+        {back}
+        <div className="ap-task__title">
+          <h1>
+            <span>{row.taskId}</span> {row.title}
+          </h1>
+          <p className="ap-muted">{row.reason ?? (row.agentState ? `In "${row.agentState}" in ${source || 'the tracker'}` : PHASE_LABEL[row.phase])}</p>
+        </div>
+        <div className="ap-actions">
+          <Badge variant={KIT_TONE[PHASE_TONE[row.phase]]}>{PHASE_LABEL[row.phase]}</Badge>
+          {row.pullRequestUrl ? (
+            <a className="ap-task__pr" href={row.pullRequestUrl} target="_blank" rel="noreferrer">
+              <GitPullRequest aria-hidden="true" /> #{row.pullRequest?.number} <ExternalLink aria-hidden="true" />
+            </a>
+          ) : null}
+          {can.resume ? (
+            <Button size="sm" variant="primary" loading={busy} onClick={() => void act(() => api.work.resumeTask(row.projectId, row.taskId))}>
+              Resume
+            </Button>
+          ) : null}
+        </div>
+      </header>
+      {problem ? <p role="alert" className="ap-card">{problem}</p> : null}
+      {run.error ? <p role="alert" className="ap-card">Could not read the run: {run.error}</p> : null}
+      {run.loading && row.runId ? (
+        <p className="ap-muted ap-task__wait" role="status">Loading the run…</p>
+      ) : (
+        <AgentOrchestration
+          className="ap-task__orch"
+          canvasClassName="ap-task__canvas"
+          workflow={run.data?.factory.name ?? `${row.taskId} ${row.title}`}
+          runId={run.data?.id ?? row.runId ?? '—'}
+          liveLabel={live ? 'Live' : PHASE_LABEL[row.phase]}
+          nodes={nodes}
+          rootId={drawn.rootId}
+          statusLabels={STATUS_LABELS}
+          defaultZoom={54}
+          labels={{ stop: 'Stop the task', noAgents: 'Nothing to draw yet.' }}
+          trace={{
+            tabs: [{ id: 'steps', label: 'Steps', badge: rows.length }],
+            header: 'Steps of this task',
+            axis: [0, 0.25, 0.5, 0.75, 1].map((f) => ({ s: Math.round(total * f), label: `${Math.round(total * f)}s` })),
+            rows,
+            stats: {
+              progress: `${rows.filter((r) => !r.running).length} of ${rows.length}`,
+              tokens: usage ? usage.inputTokens + usage.outputTokens : 0,
+              tokensPerSec: 0,
+              cost: usage?.costUsd ?? 0,
+              costPerSec: 0
+            },
+            runSeconds: drawn.runSeconds
+          }}
+          {...(can.stop ? { onStop: () => void act(() => api.work.stopTask(row.projectId, row.taskId)) } : {})}
+        />
+      )}
+    </div>
+  )
+}

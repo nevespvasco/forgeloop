@@ -21,6 +21,10 @@ All notable changes to this project are documented here. The format follows
   and branch behind; the release job failed to upload to the update feed when a platform's installers were missing.
 
 ### Changed
+- Autopilot: the window uses the kit's application frame, and a task opens on its own full page: the task, its five stages (plan,
+  implement, verify, pull request, merge) and what each is made of on the kit's orchestration canvas, every step drawn from the
+  start and queued until it runs, with a ticking clock and the trace under it. The flow in Projects shows all eight steps, and the
+  preview's setup checklist has the app's nine items.
 - **Notice boxes, open/close regions, search boxes, the run's stage strip and step timeline, diffs, limit bars, help "i"s, the
   copy button, suggestion fields and key fields are new items in the component kit** ([ADR-0090](docs/adr/0090-new-kit-items-and-compact-density.md)),
   and the hand-drawn versions are gone. The whole app is one density step tighter: smaller text, 28 px controls and less
