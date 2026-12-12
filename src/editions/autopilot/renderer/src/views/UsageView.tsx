@@ -61,7 +61,6 @@ export function UsageView({ onOpenTask }: { onOpenTask(task: { projectId: string
           <BreakdownChart
             className="ap-breakdown"
             title="Where it went, last 7 days"
-            unit="USD"
             formatNumber={money}
             segments={view.projectSegments.map((p, i) => ({ id: p.id, label: p.name, color: SERIES[i % SERIES.length] as string }))}
             rows={view.lastWeek}
