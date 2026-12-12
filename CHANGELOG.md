@@ -11,6 +11,14 @@ All notable changes to this project are documented here. The format follows
   Notion, works each in its own worktree cut from an integration branch, opens the pull request, follows the checks and fixes them,
   and merges on the integration branch only with a human approval, resolved threads and no open topic. It never touches a
   production branch. Own app id, data folder and update feed (`autopilot-v*` tags); Forgeloop's rules are unchanged.
+- Autopilot puts the screenshots its UI checks take into the pull request's description, from a pictures-only branch that is never
+  merged; fixes of failing checks run a dedicated fix factory in the task's worktree; a project needs "Follow and fix the checks"
+  before it can be switched on, and a task whose fix cannot start three times is blocked with the reason.
+
+### Fixed
+- Autopilot: with an API model, the files a step proposed were never written into the worktree, so the checks ran on unchanged code;
+  the pull request gate had no checks to run, so it never opened on its own; an environment or install failure left its worktree
+  and branch behind; the release job failed to upload to the update feed when a platform's installers were missing.
 
 ### Changed
 - **Notice boxes, open/close regions, search boxes, the run's stage strip and step timeline, diffs, limit bars, help "i"s, the
