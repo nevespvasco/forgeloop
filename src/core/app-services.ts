@@ -345,7 +345,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     runCommand,
     devices,
     buildMemory: async (factory) =>
-      buildMemoryBlock(await memory.list(), factory.id, (await settings.get()).memoryBudgetChars),
+      buildMemoryBlock(await memory.list(), factory.id, (await settings.get()).memoryBudgetChars, factory.projectId),
     remember: async (factory, step, text) => {
       const entry = await memory.save({
         scope: factory.id,

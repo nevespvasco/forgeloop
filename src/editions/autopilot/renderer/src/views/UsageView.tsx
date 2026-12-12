@@ -47,6 +47,17 @@ export function UsageView({ onOpenTask }: { onOpenTask(task: { projectId: string
             ))}
           </section>
 
+          {history.data?.loop ? (
+            <section aria-label="How the loop is doing" className="ap-card">
+              <strong>The loop</strong>
+              <p className="ap-faint">
+                {history.data.loop.merged} of {history.data.loop.tasks} tasks merged ({history.data.loop.firstPass} with no fix needed), {history.data.loop.blocked} blocked.
+                Fix runs: {history.data.loop.fixRuns.checks} for checks, {history.data.loop.fixRuns.review} for reviews, {history.data.loop.fixRuns.merge} after a merge.
+                {history.data.loop.highRisk > 0 ? ` ${history.data.loop.highRisk} with high risk.` : ''}
+              </p>
+            </section>
+          ) : null}
+
           <TrendChart
             className="ap-trend"
             title="Spend per day"

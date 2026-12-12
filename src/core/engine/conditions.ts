@@ -1,5 +1,5 @@
 import type { Condition, Run, Step, StepRun } from '@shared/domain'
-import { VERIFICATION_LABEL } from '@shared/verification'
+import { VERIFICATION_LABEL, parseVerificationVerdict } from '@shared/verification'
 import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, formatProbability, judgeOutcome, judgedConditionProblem } from '@shared/condition-helpers'
 import { errorMessage } from '../errors'
 import { decide } from '../policy/decide'
@@ -8,7 +8,7 @@ import type { Ctx, Judgement } from './common'
 import type { Fns, RunContext } from './context'
 
 export function makeConditions(c: RunContext): Pick<Fns, 'judge' | 'doubtText' | 'askAboutCondition' | 'judgedLimits' | 'evaluateJudged' | 'skip' | 'skipIfNeeded'> {
-  const { host, policy, attended, judged } = c
+  const { host, policy, attended, judged, run } = c
   const outputsOf: Fns['outputsOf'] = (...args: Parameters<Fns['outputsOf']>) => c.fns.outputsOf(...args)
   const emit: Fns['emit'] = (...args: Parameters<Fns['emit']>) => c.fns.emit(...args)
   const planVerification: Fns['planVerification'] = (...args: Parameters<Fns['planVerification']>) => c.fns.planVerification(...args)
@@ -108,6 +108,15 @@ export function makeConditions(c: RunContext): Pick<Fns, 'judge' | 'doubtText' |
     if (step.verifies && !(await planVerification()).categories.includes(step.verifies)) {
       await skip(step, path, iteration, `Not needed for this task: ${VERIFICATION_LABEL[step.verifies]} was not chosen.`)
       return true
+    }
+    // The code review is only worth a model's time once the diff does everything the task asked: if the task coverage failed in this
+    // pass, the next fix changes the diff anyway.
+    if (step.verifies === 'review' && (await planVerification()).categories.includes('acceptance')) {
+      const acceptance = run.stepRuns.find((r) => r.path === `${path.slice(0, path.lastIndexOf('/') + 1)}acceptance`)
+      if (!acceptance || acceptance.status !== 'succeeded' || parseVerificationVerdict(acceptance.output, 'acceptance').verdict !== 'pass') {
+        await skip(step, path, iteration, 'Waits for the task coverage: part of the task is still missing, so the diff will change and a review of it now would be wasted.')
+        return true
+      }
     }
     if (!step.when) return false
     let verdict: { pass: boolean; reason?: string }

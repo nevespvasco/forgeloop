@@ -1,9 +1,11 @@
 import { REPO_PATTERN } from '@shared/ci-helpers'
-import { assertMergeAllowed, type MergeInput, type TopicVerdict } from '@autopilot/shared/merge-gate'
+import { assertMergeAllowed, type MergeConfig, type MergeInput, type TopicVerdict } from '@autopilot/shared/merge-gate'
 import type { EditionProjectConfig } from '@autopilot/shared/types'
 import { z } from 'zod'
 import { assertNotProd } from '@autopilot/shared/branch-guard'
 import { isPng, MAX_SHOT_BYTES, MAX_SHOTS, SCREENSHOT_BRANCH, shotFileName, shotFolder, shotLink, withScreenshots, type ShotLink } from '@autopilot/shared/screenshots'
+import { withEvidence, type Evidence } from '@autopilot/shared/evidence'
+import { hasWritePermission, type SubmittedReview } from '@autopilot/shared/review-fix'
 import { AppError } from '../errors'
 import type { GithubClient } from './github'
 
@@ -44,6 +46,28 @@ const ReviewData = z.object({
     }).nullable()
   }),
   errors: z.array(z.object({ message: z.string().optional() })).optional()
+})
+
+const SUBMITTED_QUERY = `query Submitted($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    reviews(last: 30) { nodes { id state body commit { oid } author { login __typename }
+      comments(first: 50) { nodes { id databaseId path line body } } } }
+  } }
+}`
+
+const SubmittedData = z.object({
+  data: z.object({
+    repository: z.object({
+      pullRequest: z.object({
+        reviews: z.object({
+          nodes: z.array(z.object({
+            id: z.string(), state: z.string(), body: z.string(), commit: z.object({ oid: z.string() }).nullish(), author: Author,
+            comments: z.object({ nodes: z.array(z.object({ id: z.string(), databaseId: z.number().int().nullish(), path: z.string().nullish(), line: z.number().int().nullish(), body: z.string() })) })
+          }))
+        })
+      })
+    }).nullable()
+  })
 })
 
 export interface ReviewState {
@@ -88,6 +112,49 @@ export class GithubEditionApi {
       threads: pr.reviewThreads.nodes.map((t) => ({ id: t.id, resolved: t.isResolved })),
       texts: texts.slice(0, 100)
     }
+  }
+
+  /** Submitted reviews with the comments they carry, newest 30. Text is hostile: the caller caps and fences it before a model sees it. */
+  async submittedReviews(repo: string, number: number): Promise<SubmittedReview[]> {
+    repoPath(repo)
+    const http = await this.github.apiHttp()
+    const [owner, name] = repo.split('/') as [string, string]
+    const parsed = SubmittedData.safeParse(await http.json({ method: 'POST', path: '/graphql', json: { query: SUBMITTED_QUERY, variables: { owner, name, number } } }))
+    const nodes = parsed.success ? parsed.data.data.repository?.pullRequest.reviews.nodes : undefined
+    if (!nodes) return []
+    return nodes
+      .filter((r) => r.author?.login && !r.body.includes(AGENT_MARKER))
+      .map((r) => ({
+        id: r.id, state: r.state, body: r.body, login: r.author?.login ?? '', actor: r.author?.__typename ?? '',
+        ...(r.commit?.oid ? { commitSha: r.commit.oid } : {}),
+        comments: r.comments.nodes.filter((c) => !c.body.includes(AGENT_MARKER)).map((c) => ({ id: c.id, ...(c.databaseId ? { databaseId: c.databaseId } : {}), path: c.path ?? null, line: c.line ?? null, body: c.body }))
+      }))
+  }
+
+  /** What the repository lets this person do, asked of the API (never read from the association printed on a comment). Any failure is "no". */
+  async canWrite(repo: string, login: string): Promise<boolean> {
+    if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(login)) return false
+    const http = await this.github.apiHttp()
+    const answer = z.object({ permission: z.string().optional(), role_name: z.string().optional() }).safeParse(await http.json({ path: `${repoPath(repo)}/collaborators/${encodeURIComponent(login)}/permission` }).catch(() => null))
+    return answer.success && (hasWritePermission(answer.data.role_name) || hasWritePermission(answer.data.permission))
+  }
+
+  /** Puts the evidence section into the pull request's description: exactly one section, the rest untouched. */
+  async publishEvidence(repo: string, number: number, evidence: readonly Evidence[]): Promise<void> {
+    const pr = await this.github.getPrBody({ repo, number })
+    const next = withEvidence(pr.body, evidence)
+    if (next !== pr.body) await this.github.setPrBody({ repo, number }, next)
+  }
+
+  /** Answers inside a review thread, or on the pull request when there is no comment to answer. The text is built by the app and signed. */
+  async reply(repo: string, number: number, body: string, inReplyTo?: number): Promise<void> {
+    const http = await this.github.apiHttp()
+    const text = `${body.slice(0, 9_000)}\n\n${AGENT_MARKER}`
+    if (inReplyTo !== undefined && Number.isInteger(inReplyTo) && inReplyTo > 0) {
+      await http.json({ method: 'POST', path: `${repoPath(repo)}/pulls/${number}/comments/${inReplyTo}/replies`, json: { body: text } })
+      return
+    }
+    await http.json({ method: 'POST', path: `${repoPath(repo)}/issues/${number}/comments`, json: { body: text } })
   }
 
   async requestReviewers(repo: string, number: number, reviewers: { users: readonly string[]; teams: readonly string[] }): Promise<void> {
@@ -161,7 +228,7 @@ export class GithubEditionApi {
    * Merges into the integration branch, only if the gate says yes right now. The head commit is sent with the request, so GitHub
    * refuses if anything was pushed after the gate looked. There is no other function that merges.
    */
-  async mergeIfAllowed(repo: string, number: number, input: MergeInput, config: Pick<EditionProjectConfig, 'prodBranches' | 'integrationBranch'>, headSha: string): Promise<{ merged: boolean; sha?: string }> {
+  async mergeIfAllowed(repo: string, number: number, input: MergeInput, config: MergeConfig, headSha: string): Promise<{ merged: boolean; sha?: string }> {
     assertMergeAllowed(input, config)
     if (!/^[0-9a-f]{40}$/.test(headSha)) throw new AppError('The merge needs the commit the checks ran on.', 'invalid')
     const http = await this.github.apiHttp()
