@@ -3,20 +3,21 @@ import { Button, EmptyState, FlowBuilder, Switch, type FlowStep } from '@nevespv
 import type { ChecklistItem, DetectedCommands, EnvView, ProjectCard, PromotionChoice } from '@autopilot/shared/api'
 import type { EditionProjectConfig, StateEvent } from '@autopilot/shared/types'
 import { STATE_EVENTS } from '@autopilot/shared/types'
+import { Bot, CheckCheck, ClipboardList, Code2, GitBranch, GitMerge, GitPullRequest, Workflow } from 'lucide-react'
 import { api } from '../api'
 import { errorText, useLoad } from '../hooks'
 import { EVENT_LABEL, formIssues, joinList, parseLimit, parsePercent, setState, splitList } from '../lib/setup'
 
 /** The fixed spine every task follows (ADR-0094), drawn with the kit's flow canvas so the person sees what will happen. */
 const SPINE: FlowStep[] = [
-  { id: 'take', title: 'Take the task', subtitle: 'Ready and assigned to you', kind: 'Intake', description: 'Moves it to the "work started" state.' },
-  { id: 'worktree', title: 'Make a worktree', subtitle: 'From the integration branch', kind: 'Git', description: 'Filtered .env, detected install. Never your project folder.' },
-  { id: 'build', title: 'Plan and implement', subtitle: 'Model, tier chosen per step', kind: 'Agent', description: 'Project skills first.' },
-  { id: 'verify', title: 'Verify until clean', subtitle: 'Your tests plus the reviews the task needs', kind: 'Loop', description: 'Security, architecture, design, UI, data, API, performance, dependencies.' },
-  { id: 'pr', title: 'Open the pull request', subtitle: 'Into the integration branch', kind: 'Pull request', description: 'Plan in the body, reviewers when checks pass.' },
-  { id: 'ci', title: 'Follow the checks', subtitle: 'Fix until green or blocked', kind: 'CI', description: 'At most the number of attempts you set.' },
-  { id: 'merge', title: 'Merge on approval', subtitle: 'Only with a human approval', kind: 'Merge', description: 'Resolved threads and no open topic. Never production.' },
-  { id: 'back', title: 'Write back', subtitle: 'State, follow-ups, worktree removed', kind: 'Tracker', description: 'The task ends here.' }
+  { id: 'take', icon: <ClipboardList />, title: 'Take the task', subtitle: 'Ready and assigned to you', kind: 'Intake', description: 'Moves it to the "work started" state.' },
+  { id: 'worktree', icon: <GitBranch />, title: 'Make a worktree', subtitle: 'From the integration branch', kind: 'Git', description: 'Filtered .env, detected install. Never your project folder.' },
+  { id: 'build', icon: <Code2 />, title: 'Plan and implement', subtitle: 'Model, tier chosen per step', kind: 'Agent', description: 'Project skills first.' },
+  { id: 'verify', icon: <Workflow />, title: 'Verify until clean', subtitle: 'Your tests plus the reviews the task needs', kind: 'Loop', description: 'Security, architecture, design, UI, data, API, performance, dependencies.' },
+  { id: 'pr', icon: <GitPullRequest />, title: 'Open the pull request', subtitle: 'Into the integration branch', kind: 'Pull request', description: 'Plan in the body, reviewers when checks pass.' },
+  { id: 'ci', icon: <CheckCheck />, title: 'Follow the checks', subtitle: 'Fix until green or blocked', kind: 'CI', description: 'At most the number of attempts you set.' },
+  { id: 'merge', icon: <GitMerge />, title: 'Merge on approval', subtitle: 'Only with a human approval', kind: 'Merge', description: 'Resolved threads and no open topic. Never production.' },
+  { id: 'back', icon: <Bot />, title: 'Write back', subtitle: 'State, follow-ups, worktree removed', kind: 'Tracker', description: 'The task ends here.' }
 ]
 
 export function ProjectsView({ onChanged }: { onChanged(): void }) {
@@ -66,7 +67,7 @@ export function ProjectsView({ onChanged }: { onChanged(): void }) {
       {chosen ? <Setup key={chosen.id} project={chosen} onSaved={() => { void board.reload(); onChanged() }} onRemoved={() => { setSelected(undefined); void board.reload(); onChanged() }} /> : null}
       <section className="ap-card" aria-label="How a task runs">
         <h2>How a task runs</h2>
-        <FlowBuilder title="Every task" steps={SPINE} hint="The middle is chosen per task; the steps around it never change." canvasHeight={420} labels={{ run: 'Preview', running: 'Previewing' }} />
+        <FlowBuilder className="ap-flow" title="Every task" steps={SPINE} hint="The middle is chosen per task; the steps around it never change." canvasHeight={SPINE.length * 146} labels={{ run: 'Preview', running: 'Previewing' }} />
       </section>
     </>
   )

@@ -22,8 +22,8 @@ export function createMockApi(): AutopilotApi {
 
   const tasks: TaskRow[] = [
     { projectId: 'p1', taskId: 'ENG-41', title: 'Retry failed invoice webhooks', phase: 'working', size: 'M', runId: 'run-1', agentState: 'In progress', updatedAt: minutes(3) },
-    { projectId: 'p1', taskId: 'ENG-38', title: 'Add pagination to the invoices endpoint', phase: 'waiting-review', size: 'S', pullRequest: { repo: 'acme/billing-api', number: 212 }, pullRequestUrl: 'https://github.com/acme/billing-api/pull/212', reason: 'It needs an approval from a person.', updatedAt: minutes(25) },
-    { projectId: 'p1', taskId: 'ENG-35', title: 'Fix rounding on refunds', phase: 'blocked', size: 'L', reason: 'Checks were still failing after 5 fix attempts.', pullRequest: { repo: 'acme/billing-api', number: 209 }, pullRequestUrl: 'https://github.com/acme/billing-api/pull/209', updatedAt: minutes(90) },
+    { projectId: 'p1', taskId: 'ENG-38', title: 'Add pagination to the invoices endpoint', phase: 'waiting-review', size: 'S', fixAttempts: 1, reviewersRequested: true, pullRequest: { repo: 'acme/billing-api', number: 212 }, pullRequestUrl: 'https://github.com/acme/billing-api/pull/212', reason: 'It needs an approval from a person.', updatedAt: minutes(25) },
+    { projectId: 'p1', taskId: 'ENG-35', title: 'Fix rounding on refunds', phase: 'blocked', size: 'L', fixAttempts: 5, reason: 'Checks were still failing after 5 fix attempts.', pullRequest: { repo: 'acme/billing-api', number: 209 }, pullRequestUrl: 'https://github.com/acme/billing-api/pull/209', updatedAt: minutes(90) },
     { projectId: 'p1', taskId: 'ENG-44', title: 'Export invoices as CSV', phase: 'queued', size: 'XL', reason: 'Waiting for room in the allowance window.', updatedAt: minutes(5) },
     { projectId: 'p1', taskId: 'ENG-30', title: 'Rename the tax field', phase: 'merged', size: 'S', pullRequest: { repo: 'acme/billing-api', number: 201 }, pullRequestUrl: 'https://github.com/acme/billing-api/pull/201', updatedAt: minutes(600) }
   ]
@@ -31,14 +31,34 @@ export function createMockApi(): AutopilotApi {
 
   const step = (path: string, title: string, kind: StepRun['kind'], status: StepRun['status'], at: number, took: number | undefined, extra: Partial<StepRun> = {}): StepRun =>
     ({ path, stepId: path.split('/').pop() as string, title, kind, status, output: '', startedAt: minutes(at), ...(took !== undefined ? { finishedAt: minutes(at) + took * 1000 } : {}), model: 'sonnet', ...extra }) as StepRun
+  // The run's own snapshot of its factory: the steps the task page draws from the start, queued until they run.
+  const spine = [
+    { id: 'classify', title: 'Choose the checks', kind: 'plan' },
+    { id: 'explore', title: 'Read the project in parallel', kind: 'parallel', steps: [{ id: 'explore_1', title: 'Reader 1', kind: 'plan' }, { id: 'explore_2', title: 'Reader 2', kind: 'plan' }] },
+    { id: 'implement', title: 'Implement the task', kind: 'generate' },
+    {
+      id: 'verify', title: 'Verify until everything passes', kind: 'loop',
+      steps: [
+        { id: 'fixes', title: 'Fix what the last round found', kind: 'refine' },
+        { id: 'baseline', title: 'Project checks', kind: 'command' },
+        { id: 'security', title: 'Security review', kind: 'review' },
+        { id: 'api', title: 'API review', kind: 'review' },
+        { id: 'data', title: 'Data review', kind: 'review' }
+      ]
+    },
+    { id: 'pr', title: 'Open the pull request', kind: 'pull-request' }
+  ]
   const run = {
     id: 'run-1', factoryId: 'fac-1', startedAt: minutes(12), status: 'running', trigger: 'autopilot',
-    factory: { id: 'fac-1', name: 'ENG-41 Retry failed invoice webhooks' },
+    factory: { id: 'fac-1', name: 'ENG-41 Retry failed invoice webhooks', steps: spine },
     stepRuns: [
-      step('classify', 'Choose the checks', 'plan', 'succeeded', 12, 20, { output: 'security, api', model: 'haiku' }),
-      step('implement', 'Implement the task', 'generate', 'succeeded', 11, 300, { output: 'Added a retry queue with backoff.', model: 'opus' }),
-      step('verify#1/baseline', 'Project checks', 'command', 'succeeded', 6, 90, { iteration: 1, output: 'exit code: 0' }),
-      step('verify#1/security', 'Security review', 'review', 'running', 4, undefined, { iteration: 1, model: 'opus' })
+      step('classify', 'Choose the checks', 'plan', 'succeeded', 12, 20, { output: 'security, api, data', model: 'haiku', usage: { inputTokens: 0, outputTokens: 0, costUsd: 0.01 } }),
+      step('explore/explore_1', 'Reader 1', 'plan', 'succeeded', 11.6, 40, { output: 'Webhooks are sent from src/billing/webhooks.ts.', model: 'haiku', usage: { inputTokens: 0, outputTokens: 0, costUsd: 0.02 } }),
+      step('explore/explore_2', 'Reader 2', 'plan', 'succeeded', 11.6, 46, { output: 'Retries today: none; failures are only logged.', model: 'haiku', usage: { inputTokens: 0, outputTokens: 0, costUsd: 0.02 } }),
+      step('implement', 'Implement the task', 'generate', 'succeeded', 10.5, 300, { output: 'Added a retry queue with exponential backoff.', model: 'opus', usage: { inputTokens: 0, outputTokens: 0, costUsd: 0.24 } }),
+      step('verify#1/fixes', 'Fix what the last round found', 'refine', 'skipped', 5.4, 1, { iteration: 1, output: 'Nothing to fix in the first round.' }),
+      step('verify#1/baseline', 'Project checks', 'command', 'succeeded', 5.3, 90, { iteration: 1, output: 'exit code: 0' }),
+      step('verify#1/security', 'Security review', 'review', 'running', 3.5, undefined, { iteration: 1, model: 'opus', output: 'Reading the signature check of the webhook endpoint…' })
     ],
     usage: { inputTokens: 48_000, outputTokens: 9_000, costUsd: 0.42 }
   } as unknown as Run
@@ -53,13 +73,23 @@ export function createMockApi(): AutopilotApi {
     if (row) Object.assign(row, patch, { updatedAt: Date.now() })
     changed()
   }
+  const watching = (): boolean => {
+    const ci = (settings as unknown as { integrations: { github: { ci: { watch: boolean; autoFix: boolean } } } }).integrations.github.ci
+    return ci.watch && ci.autoFix
+  }
   const checklist = (id: string): ChecklistItem[] => {
     const c = configs.get(id) ?? defaultProjectConfig()
     return [
+      // The same nine items, ids, labels and hints as the app's own checklist (`setup.checklist` in the edition's services).
       { id: 'github', label: 'GitHub is connected', ok: true },
-      { id: 'source', label: 'Linear is connected', ok: true },
-      { id: 'integration', label: `The branch "${c.integrationBranch}" exists`, ok: branches.includes(c.integrationBranch), hint: 'Create it from the setup.' },
-      { id: 'ready', label: 'A ready state is chosen', ok: c.readyStates.length > 0 }
+      { id: 'checks', label: 'Following and fixing pull request checks is on', ok: watching(), ...(watching() ? {} : { hint: 'Settings → Integrations → GitHub: follow and fix the checks of the pull requests it opens.' }) },
+      { id: 'source', label: `${c.source.kind === 'linear' ? 'Linear' : 'Notion'} is connected`, ok: true },
+      { id: 'typesafe', label: 'TypeSafe is connected (sizes, review topics)', ok: true },
+      { id: 'remote', label: 'The folder is a git repository with a GitHub remote', ok: true },
+      { id: 'integration', label: `The branch "${c.integrationBranch}" exists`, ok: branches.includes(c.integrationBranch), ...(branches.includes(c.integrationBranch) ? {} : { hint: 'Create it from the setup: nothing starts without an integration branch.' }) },
+      { id: 'ready', label: 'A ready state is chosen', ok: c.readyStates.length > 0 },
+      { id: 'taken', label: 'The state for "work started" is chosen', ok: !!c.stateMap.taken },
+      { id: 'env', label: 'Every key the project needs has a usable value', ok: false, hint: 'Missing: SENTRY_DSN' }
     ]
   }
 

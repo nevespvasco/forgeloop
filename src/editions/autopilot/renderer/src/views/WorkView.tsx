@@ -5,12 +5,12 @@ import type { TaskRow } from '@autopilot/shared/types'
 import { api } from '../api'
 import { errorText, type Loadable } from '../hooks'
 import { describeEvaluation, PHASE_LABEL, PHASE_TONE, sizeLabel, taskActions, tasksByProject } from '../lib/work'
-import { TaskDetail } from './TaskDetail'
+import type { OpenTask } from '../App'
 
 const KIT_TONE = { neutral: 'neutral', accent: 'neutral', success: 'success', warning: 'warning', error: 'danger', info: 'info' } as const
 
-export function WorkView({ board }: { board: Loadable<WorkBoard> }) {
-  const [selected, setSelected] = useState<{ projectId: string; taskId: string } | undefined>()
+/** The tasks of every project; a task opens on its own full page. */
+export function WorkView({ board, onOpen }: { board: Loadable<WorkBoard>; onOpen(task: OpenTask): void }) {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | undefined>()
 
@@ -38,7 +38,6 @@ export function WorkView({ board }: { board: Loadable<WorkBoard> }) {
 
   const data = board.data
   const groups = tasksByProject(data)
-  const chosen = selected ? data.tasks.find((t) => t.projectId === selected.projectId && t.taskId === selected.taskId) : undefined
 
   return (
     <>
@@ -73,7 +72,7 @@ export function WorkView({ board }: { board: Loadable<WorkBoard> }) {
                 </thead>
                 <tbody>
                   {group.tasks.map((row) => (
-                    <TaskLine key={row.taskId} row={row} selected={chosen?.taskId === row.taskId && chosen.projectId === row.projectId} busy={busy} onSelect={() => setSelected({ projectId: row.projectId, taskId: row.taskId })} onStop={() => void act(() => api.work.stopTask(row.projectId, row.taskId))} onResume={() => void act(() => api.work.resumeTask(row.projectId, row.taskId))} />
+                    <TaskLine key={row.taskId} row={row} busy={busy} onSelect={() => onOpen({ projectId: row.projectId, taskId: row.taskId })} onStop={() => void act(() => api.work.stopTask(row.projectId, row.taskId))} onResume={() => void act(() => api.work.resumeTask(row.projectId, row.taskId))} />
                   ))}
                 </tbody>
               </table>
@@ -81,16 +80,15 @@ export function WorkView({ board }: { board: Loadable<WorkBoard> }) {
           </section>
         ))
       )}
-      {chosen ? <TaskDetail row={chosen} /> : null}
     </>
   )
 }
 
-function TaskLine(props: { row: TaskRow; selected: boolean; busy: boolean; onSelect(): void; onStop(): void; onResume(): void }) {
+function TaskLine(props: { row: TaskRow; busy: boolean; onSelect(): void; onStop(): void; onResume(): void }) {
   const { row } = props
   const can = taskActions(row)
   return (
-    <tr data-selected={props.selected} onClick={props.onSelect}>
+    <tr className="ap-row-link" onClick={props.onSelect}>
       <td>
         <button type="button" className="ap-link" onClick={props.onSelect} aria-label={`Open ${row.taskId}`} style={{ all: 'unset', cursor: 'pointer' }}>
           <strong>{row.taskId}</strong> <span className="ap-muted">{row.title}</span>
