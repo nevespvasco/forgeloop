@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { writeFile, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { AUTONOMY_PRESETS, assistedPolicy, autonomousPolicy, guardedPolicy, supervisedPolicy } from '../src/shared/autonomy-helpers'
+import type { AutonomyPolicy } from '../src/shared/domain'
 import { harness } from './service-harness'
 import { testProject } from './helpers'
 
@@ -34,6 +35,26 @@ describe('assisted services', () => {
     expect((await assisted.api.settings.set({ autonomy: autonomousPolicy() })).autonomy?.gates.pullRequest).toBe('always')
     const open = await harness()
     expect((await open.api.settings.set({ autonomy: autonomousPolicy() })).autonomy?.gates.pullRequest).toBe('auto-when-checks-pass')
+  })
+
+  it('fills a partial policy from the bridge before clamping it, for a factory and for the default', async () => {
+    const h = await harness({ autonomy: 'assisted' })
+    const projectId = await testProject(h.api)
+    const base = await h.api.factories.createFromTemplate('pr-description', undefined, projectId)
+    // Only what the UI chose: no permissions, files, terminals, budget or unattended sections.
+    const partial = { preset: 'autonomous', gates: { steps: 'auto-when-checks-pass', checks: ['npm test'], pullRequest: 'auto-when-checks-pass', push: 'ask' } } as unknown as AutonomyPolicy
+    const saved = await h.api.factories.save({ ...base, autonomy: partial })
+    expect(saved.autonomy?.gates).toEqual({ steps: 'as-configured', checks: [], pullRequest: 'always', push: 'ask' })
+    expect(saved.autonomy?.files.writes).toBe('direct')
+    expect((await h.api.settings.set({ autonomy: partial })).autonomy?.gates.steps).toBe('as-configured')
+  })
+
+  it('still refuses a policy that does not parse', async () => {
+    const h = await harness({ autonomy: 'assisted' })
+    const projectId = await testProject(h.api)
+    const base = await h.api.factories.createFromTemplate('pr-description', undefined, projectId)
+    const broken = { gates: { steps: 'whenever' } } as unknown as AutonomyPolicy
+    await expect(h.api.factories.save({ ...base, autonomy: broken })).rejects.toThrow()
   })
 
   it('forgets autopilot.json and the project field on start', async () => {

@@ -9,6 +9,8 @@ import { resolveFactory } from '@shared/project-helpers'
 import {
   ProjectSchema,
   IntegrationsSettingsSchema,
+  AutonomyPolicySchema,
+  type AutonomyPolicy,
   newId,
   type AppInfo,
   type AppRunStatus,
@@ -509,6 +511,15 @@ export function createAppServices<Extra extends object = Record<never, never>>(
   }
 
   /**
+   * A policy that came over the bridge is untrusted and may be partial: the schema fills its defaults, so it is read with the
+   * schema before it is clamped. One that does not parse is passed on as it came, and the store's own validation refuses it.
+   */
+  const clampIncomingAutonomy = (raw: AutonomyPolicy): AutonomyPolicy => {
+    const parsed = AutonomyPolicySchema.safeParse(raw)
+    return parsed.success ? assistedPolicy(parsed.data) : raw
+  }
+
+  /**
    * The assisted app no longer has project autopilot or automatic approval (ADR-0110): forget what an older version stored.
    * Idempotent, and it only writes when something differs.
    */
@@ -609,7 +620,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     factories: {
       list: () => listFactories(),
       get: (id) => getFactory(id),
-      save: (factory) => catalog.save(options.autonomy === 'assisted' && factory.autonomy ? { ...factory, autonomy: assistedPolicy(factory.autonomy) } : factory),
+      save: (factory) => catalog.save(options.autonomy === 'assisted' && factory.autonomy ? { ...factory, autonomy: clampIncomingAutonomy(factory.autonomy) } : factory),
       async delete(id, options) {
         await removeFactory(id, options?.runs ?? 'archive')
       },
@@ -932,7 +943,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
       get: () => settings.get(),
       // async so that a validation error rejects instead of throwing before a promise exists
       set: async (input) => {
-        const patch = options.autonomy === 'assisted' && input.autonomy ? { ...input, autonomy: assistedPolicy(input.autonomy) } : input
+        const patch = options.autonomy === 'assisted' && input.autonomy ? { ...input, autonomy: clampIncomingAutonomy(input.autonomy) } : input
         const saved = await settings.set(
           patch.integrations
             ? { ...patch, integrations: normalizeIntegrationSettings(IntegrationsSettingsSchema.parse(patch.integrations)) }
