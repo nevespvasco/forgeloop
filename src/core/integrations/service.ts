@@ -24,7 +24,8 @@ import type { FactoryApi } from '@shared/api'
 import type { NotionBoardInfo, NotionUser } from '@shared/autopilot'
 import type { NotionIntakeFilter } from '@shared/autopilot-helpers'
 import { cleanObsidianVaults, normalizeObsidianFolder, obsidianFolderProblem, obsidianVaultsProblem } from '@shared/obsidian-helpers'
-import { buildObsidianNote } from '@shared/obsidian-publish'
+import { buildObsidianAppend, buildObsidianNote } from '@shared/obsidian-publish'
+import { getObsidianItem, listObsidianWork, vaultFor } from './obsidian-work'
 import { extractNotionId, workItemKey } from '@shared/work'
 import { buildIssueDraft } from '@shared/follow-up-issue'
 import { AppError, errorMessage } from '../errors'
@@ -37,6 +38,7 @@ import { buildDescriptionPreview } from './pr-description-publish'
 import { createPullRequestService, type PullRequestDeps, type PullRequestService } from './pull-request'
 import { NotionClient } from './notion'
 import { ObsidianVault } from './obsidian'
+import type { ObsidianVault as ObsidianVaultSetting } from '@shared/domain'
 import { LinearClient } from './linear'
 import { SLACK_TEXT_LIMIT, SlackClient, isSlackWebhookUrl } from './slack'
 import { TypesafeClient } from './typesafe'
@@ -260,10 +262,17 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
 
   const fetchItem = async (rawRef: WorkItemRef): Promise<WorkItemDetail> => {
     const parsed = WorkItemRefSchema.safeParse(rawRef)
-    if (!parsed.success) throw new AppError('That is not a valid GitHub, Notion or Linear item.', 'invalid')
+    if (!parsed.success) throw new AppError('That is not a valid GitHub, Notion, Linear or Obsidian item.', 'invalid')
     const ref = parsed.data
     await requireEnabled(ref.source)
-    const detail = ref.source === 'github' ? await github.getItem(ref) : ref.source === 'linear' ? await linear.getItem(ref) : await notion.getItem(ref)
+    const detail =
+      ref.source === 'github'
+        ? await github.getItem(ref)
+        : ref.source === 'linear'
+          ? await linear.getItem(ref)
+          : ref.source === 'obsidian'
+            ? await getObsidianItem((await integrations()).obsidian, ref)
+            : await notion.getItem(ref)
     cache.set(workItemKey(ref), { at: Date.now(), detail })
     return detail
   }
@@ -282,7 +291,7 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
     return undefined
   }
 
-  const buildPreview = async (request: PublishRequest): Promise<{ preview: PublishPreview; path: string; run: Run; describedAtSha?: string }> => {
+  const buildPreview = async (request: PublishRequest): Promise<{ preview: PublishPreview; path: string; run: Run; describedAtSha?: string; appendBase?: { vault: ObsidianVaultSetting; path: string; sha: string } }> => {
     const run = await deps.getRun(request.runId)
     if (!run) throw new AppError('Run not found.', 'not-found')
 
@@ -308,6 +317,8 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
     let title: string | undefined
     let target: PublishTarget
     let describedAtSha: string | undefined
+    let digestExtra: string | undefined
+    let appendBase: { vault: ObsidianVaultSetting; path: string; sha: string } | undefined
 
     const t = request.target
     if (t.kind === 'github-comment') {
@@ -355,6 +366,19 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
       body = draft.text
       truncated = draft.truncated
       destination = `Obsidian · ${vault.name} / ${folder === '' ? '' : `${folder}/`}${draft.fileName}.md`
+    } else if (t.kind === 'obsidian-append') {
+      await requireEnabled('obsidian')
+      const ref = run.origin?.ref
+      if (ref?.source !== 'obsidian') throw new AppError('This run did not start from an Obsidian note, so there is no note to add to.', 'invalid')
+      const vault = vaultFor((await integrations()).obsidian, ref.vaultId)
+      const note = await (await ObsidianVault.open(vault)).readNote(ref.path)
+      const draft = buildObsidianAppend({ factoryName: run.factoryName, runId: run.id, output: chosen.output, startedAt: run.startedAt })
+      target = { kind: 'obsidian-append' }
+      body = draft.text
+      truncated = draft.truncated
+      destination = `Obsidian · ${vault.name} / ${note.path} (end of the note)`
+      digestExtra = note.sha256
+      appendBase = { vault, path: note.path, sha: note.sha256 }
     } else if (t.kind === 'slack-message') {
       await requireEnabled('slack')
       target = { kind: 'slack-message' }
@@ -384,12 +408,13 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
       }
     }
 
-    const digest = createHash('sha256').update(JSON.stringify([target, title ?? null, body])).digest('hex').slice(0, 32)
+    const digest = createHash('sha256').update(JSON.stringify(digestExtra === undefined ? [target, title ?? null, body] : [target, title ?? null, body, digestExtra])).digest('hex').slice(0, 32)
     return {
       preview: { target, destination, ...(title ? { title } : {}), body, bytes: Buffer.byteLength(body), truncated, digest },
       path,
       run,
-      ...(describedAtSha ? { describedAtSha } : {})
+      ...(describedAtSha ? { describedAtSha } : {}),
+      ...(appendBase ? { appendBase } : {})
     }
   }
 
@@ -438,13 +463,17 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
 
     async listWork(options) {
       const settings = await integrations()
-      const sources: WorkSource[] = (options?.sources ?? ['github', 'notion', 'linear']).filter((s) => settings[s].enabled)
+      const sources: WorkSource[] = (options?.sources ?? ['github', 'notion', 'linear', 'obsidian']).filter((s) => settings[s].enabled)
       const items: WorkItem[] = []
       const errors: WorkListing['errors'] = []
       await Promise.all(
         sources.map(async (source) => {
           try {
-            items.push(...(source === 'github' ? await github.listWork() : source === 'linear' ? await linear.listWork() : await notion.listBoard()))
+            if (source === 'obsidian') {
+              const listed = await listObsidianWork(settings.obsidian)
+              items.push(...listed.items)
+              for (const message of listed.errors) errors.push({ source, message })
+            } else items.push(...(source === 'github' ? await github.listWork() : source === 'linear' ? await linear.listWork() : await notion.listBoard()))
           } catch (error) {
             errors.push({ source, message: errorMessage(error) })
           }
@@ -460,7 +489,7 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
     },
 
     async publish(request, digest) {
-      const { preview, path, describedAtSha } = await buildPreview(request)
+      const { preview, path, describedAtSha, appendBase } = await buildPreview(request)
       if (preview.digest !== digest) throw new AppError('The output changed since you previewed it. Open the preview again before sending.', 'invalid')
       const lock = `${request.runId}:${digest}`
       if (inFlight.has(lock)) throw new AppError('This is already being sent.', 'invalid')
@@ -477,14 +506,18 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
         else if (t.kind === 'github-issue') url = await github.createIssue(t.repo, { title: preview.title ?? '', body: preview.body })
         else if (t.kind === 'linear-comment') url = await linear.postComment(t.issue, preview.body)
         else if (t.kind === 'slack-message') await slack.post(preview.body)
-        else if (t.kind === 'obsidian-note') {
+        else if (t.kind === 'obsidian-append' && appendBase) {
+          const written = await (await ObsidianVault.open(appendBase.vault)).appendToNote(appendBase.path, preview.body, appendBase.sha)
+          destination = `Obsidian · ${appendBase.vault.name} / ${written.path}`
+        } else if (t.kind === 'obsidian-note') {
           const vault = (await integrations()).obsidian.vaults.find((v) => v.id === t.vaultId)
           if (!vault) throw new AppError('That Obsidian vault is not in Settings → Integrations.', 'invalid')
           const written = await (await ObsidianVault.open(vault)).createNote(t.folder ?? '', preview.title ?? 'Forgeloop', preview.body)
           destination = `Obsidian · ${vault.name} / ${written.path}`
         }
         else if (t.kind === 'notion-page') url = await notion.createPage(t.parentPageId as string, preview.title ?? 'Forgeloop', preview.body)
-        else url = await notion.appendToPage(t.pageId, preview.body)
+        else if (t.kind === 'notion-append') url = await notion.appendToPage(t.pageId, preview.body)
+        else throw new AppError('That cannot be sent.', 'invalid')
         await deps.appendEvent(request.runId, { type: 'integration.published', destination, ...(url ? { url } : {}), bytes: preview.bytes, path })
         return { destination, bytes: preview.bytes, ...(url ? { url } : {}) } satisfies PublishResult
       } finally {

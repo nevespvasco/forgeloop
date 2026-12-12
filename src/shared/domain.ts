@@ -38,7 +38,8 @@ import {
 } from './domain-helpers'
 import { MAX_IGNORE_PATTERNS, MAX_IGNORE_PATTERN_CHARS } from './context-defaults'
 import { MAX_JUDGED_QUESTION } from './condition-helpers'
-import { OBSIDIAN_ID_PATTERN, OBSIDIAN_MAX_VAULTS, OBSIDIAN_PATH_LIMIT } from './obsidian-helpers'
+import { OBSIDIAN_ID_PATTERN, OBSIDIAN_MAX_VAULTS, OBSIDIAN_PATH_LIMIT, hasControlChar } from './obsidian-helpers'
+import { isSafeRelativePath } from './paths'
 import { VERIFICATION_CATEGORIES, MAX_VERIFICATION_ROUNDS, type RunVerification, type VerificationCategory, type VerificationSource } from './verification'
 import {
   AUTOPILOT_DEFAULT_INTERVAL_MINUTES,
@@ -1477,7 +1478,7 @@ export interface IntegrationStatus {
 /** A Linear issue identifier: the team key, a dash, the number. */
 export const LINEAR_IDENTIFIER = /^[A-Z][A-Z0-9]{0,9}-\d{1,7}$/
 
-/** A reference to one thing in GitHub, Notion or Linear. Validated again in core: the renderer is not trusted. */
+/** A reference to one thing in GitHub, Notion, Linear or an Obsidian vault. Validated again in core: the renderer is not trusted. */
 export const WorkItemRefSchema = z.discriminatedUnion('source', [
   z.object({
     source: z.literal('github'),
@@ -1495,6 +1496,17 @@ export const WorkItemRefSchema = z.discriminatedUnion('source', [
     source: z.literal('linear'),
     /** The issue identifier, team key and number (`ENG-123`). It is sent as a GraphQL variable, never spliced into a query. */
     id: z.string().regex(LINEAR_IDENTIFIER)
+  }),
+  z.object({
+    source: z.literal('obsidian'),
+    /** A vault from Settings. Core looks it up again; an unknown id is refused. */
+    vaultId: z.string().regex(OBSIDIAN_ID_PATTERN),
+    /** The note, relative to the vault, with `/`. A Markdown file, never hidden, never `..` or absolute. Checked again when read. */
+    path: z
+      .string()
+      .max(OBSIDIAN_PATH_LIMIT)
+      .regex(/\.md$/i)
+      .refine((p) => isSafeRelativePath(p) && !hasControlChar(p) && !p.split('/').some((part) => part.startsWith('.')), 'Not a note path inside the vault')
   })
 ])
 export type WorkItemRef = z.infer<typeof WorkItemRefSchema>
@@ -1578,6 +1590,11 @@ export type PublishTarget =
    * notes. Both are checked in core; the note's name and text come from the stored run, never from here. Never replaces a note.
    */
   | { kind: 'obsidian-note'; vaultId?: string; folder?: string }
+  /**
+   * Text added to the end of the Obsidian note the run started from. It carries no path: core takes the note from the run's origin and
+   * refuses a run that did not start from one. The note's current hash is part of the digest, so a note edited since the preview is refused.
+   */
+  | { kind: 'obsidian-append' }
 
 export interface PublishRequest {
   runId: string

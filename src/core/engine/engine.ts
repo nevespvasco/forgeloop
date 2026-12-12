@@ -366,7 +366,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   const diffBlock = lazy(() => host.buildDiff(factory).catch(() => ''))
   const itemBlock = lazy(() => {
     const origin = run.origin
-    if (!origin) return Promise.resolve('(No GitHub or Notion item is attached to this run.)')
+    if (!origin) return Promise.resolve('(No issue, pull request, page or note is attached to this run.)')
     return host.buildItem(origin).catch((e) => {
       throw new Stop('failed', `Could not load ${origin.title ? `"${origin.title}"` : 'the linked item'}: ${errorMessage(e)}`)
     })

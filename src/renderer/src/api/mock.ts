@@ -6,7 +6,7 @@ import { toImported } from '@shared/factory-portability'
 import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type Project, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type ModelChoice, type ModelTier, type ProviderTierModels, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin, type WorkSource } from '@shared/domain'
 import { contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { cleanObsidianVaults, normalizeObsidianFolder, obsidianFolderProblem, obsidianVaultsProblem } from '@shared/obsidian-helpers'
-import { buildObsidianNote } from '@shared/obsidian-publish'
+import { buildObsidianAppend, buildObsidianNote } from '@shared/obsidian-publish'
 import { workItemKey } from '@shared/work'
 import { buildIssueDraft } from '@shared/follow-up-issue'
 import { followUpBlocker, followUpsOf } from '@shared/follow-ups'
@@ -450,6 +450,20 @@ export function createMockApi(): FactoryApi {
     let title: string | undefined
     let limit = 65_536
     let url: string
+    if (target.kind === 'obsidian-append') {
+      requireIntegration('obsidian')
+      const ref = run.origin?.ref
+      if (ref?.source !== 'obsidian') throw new Error('This run did not start from an Obsidian note, so there is no note to add to.')
+      const vault = settings.integrations.obsidian.vaults.find((v) => v.id === ref.vaultId)
+      if (!vault) throw new Error('That Obsidian vault is not in Settings → Integrations.')
+      const draft = buildObsidianAppend({ factoryName: run.factoryName, runId: run.id, output: step.output, startedAt: run.startedAt })
+      const destination = `Obsidian · ${vault.name} / ${ref.path} (end of the note)`
+      return {
+        preview: { target, destination, body: draft.text, bytes: new TextEncoder().encode(draft.text).length, truncated: draft.truncated, digest: digestOf(`${ref.path}\n${draft.text}`) },
+        path: step.path,
+        url: ''
+      }
+    }
     if (target.kind === 'obsidian-note') {
       requireIntegration('obsidian')
       const vaults = settings.integrations.obsidian.vaults
@@ -1431,7 +1445,7 @@ export function createMockApi(): FactoryApi {
         return latency(integrationStatus(kind), 700)
       },
       listWork: async (options) => {
-        const sources = options?.sources ?? ['github', 'notion', 'linear']
+        const sources = options?.sources ?? ['github', 'notion', 'linear', 'obsidian']
         const items = []
         const errors: { source: WorkSource; message: string }[] = []
         for (const source of sources) {
@@ -1443,6 +1457,16 @@ export function createMockApi(): FactoryApi {
             continue
           }
           if (source === 'notion' && !settings.integrations.notion.databaseId) continue
+          if (source === 'obsidian') {
+            // Like core: only notes of a listed vault, in that vault's inbox folder.
+            for (const seed of seeds) {
+              const ref = seed.item.ref
+              if (ref.source !== 'obsidian') continue
+              const vault = settings.integrations.obsidian.vaults.find((v) => v.id === ref.vaultId)
+              if (vault?.inboxFolder && ref.path.startsWith(`${vault.inboxFolder}/`)) items.push(clone(seed.item))
+            }
+            continue
+          }
           const owners = settings.integrations.github.owners
           for (const seed of seeds) {
             if (seed.item.ref.source !== source) continue
@@ -1454,7 +1478,7 @@ export function createMockApi(): FactoryApi {
       },
       getItem: async (ref) => {
         const parsed = WorkItemRefSchema.safeParse(ref)
-        if (!parsed.success) throw new Error('That is not a GitHub issue, pull request or Notion page.')
+        if (!parsed.success) throw new Error('That is not a GitHub issue, pull request, Linear issue, Obsidian note or Notion page.')
         requireIntegration(parsed.data.source)
         return latency(clone(detailFrom(seedFor(parsed.data))), 260)
       },

@@ -51,6 +51,15 @@ export function publishChoices(origin: WorkOrigin | undefined, integrations: Int
       ...(notion?.enabled ? {} : { disabledReason: 'Turn on Notion in Settings → Integrations first.' })
     })
   }
+  if (origin?.ref.source === 'obsidian') {
+    choices.push({
+      id: 'obsidian-append',
+      label: 'Add to the end of the note',
+      icon: 'send',
+      target: { kind: 'obsidian-append' },
+      ...(obsidian?.enabled ? {} : { disabledReason: 'Turn on Obsidian in Settings → Integrations first.' })
+    })
+  }
   if (origin?.ref.source === 'linear') {
     choices.push({
       id: 'linear-comment',

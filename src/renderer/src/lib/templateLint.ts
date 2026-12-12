@@ -17,7 +17,7 @@ export const BASE_VARIABLES: readonly TemplateVariable[] = [
   { name: 'each', description: 'The item this copy works on, inside a “For each item” step', eachOnly: true },
   { name: 'each.index', description: 'The number of the item, starting at 1', eachOnly: true },
   { name: 'each.total', description: 'How many items the list had', eachOnly: true },
-  { name: 'item', description: 'The GitHub issue, pull request or Notion page this run was started from: title, description, comments and, for pull requests, the diff. Empty when the run did not start from one' },
+  { name: 'item', description: 'The GitHub or Linear issue, pull request, Notion page or Obsidian note this run was started from: title, description, comments and, for pull requests, the diff. Empty when the run did not start from one' },
   { name: 'diff', description: 'git diff of the project working tree (empty outside a git repository)' },
   { name: 'feedback', description: 'The reviewer\'s reason when this step is re-run with "Reject & retry"; empty on the first attempt', retryOnly: true },
   { name: 'rejected', description: 'The output the reviewer rejected, when this step is re-run with "Reject & retry"; empty on the first attempt', retryOnly: true }
