@@ -19,10 +19,16 @@
 @import '@nevespvasco/dark-ui-kit/source/meter.css';
 @import '@nevespvasco/dark-ui-kit/source/callout.css';
 @import '@nevespvasco/dark-ui-kit/source/dialog.css';
+@import '@nevespvasco/dark-ui-kit/source/kbd.css';
+@import '@nevespvasco/dark-ui-kit/source/command-menu.css';
 @import '@nevespvasco/dark-ui-kit/source/text-field.css';
 @import '@nevespvasco/dark-ui-kit/source/empty-state.css';
 @import '@nevespvasco/dark-ui-kit/source/spinner.css';
 @import '@nevespvasco/dark-ui-kit/source/agent-orchestration.css';
+@import '@nevespvasco/dark-ui-kit/source/agent-lanes.css';
+@import '@nevespvasco/dark-ui-kit/source/critical-path.css';
+@import '@nevespvasco/dark-ui-kit/source/context-window.css';
+@import '@nevespvasco/dark-ui-kit/source/cost-waterfall.css';
 @import '@nevespvasco/dark-ui-kit/source/workflow-builder.css';
 @import '@nevespvasco/dark-ui-kit/source/flow-builder.css';
 @import '@nevespvasco/dark-ui-kit/source/combobox.css';

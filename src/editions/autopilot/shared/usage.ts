@@ -18,6 +18,9 @@ export interface UsageSeries {
   /** One entry per day of `UsageHistory.days`. */
   costUsd: number[]
   tokens: number[]
+  /** `tokens` split in what was sent and what came back (the cost waterfall draws both). */
+  inputTokens: number[]
+  outputTokens: number[]
   runs: number[]
 }
 
@@ -73,10 +76,12 @@ export function usageHistory(input: UsageInput): UsageHistory {
     days.push(localMidnight(day.getTime()))
   }
   const indexOf = new Map(days.map((d, i) => [d, i]))
-  const series = (id: string, name: string): UsageSeries => ({ id, name, costUsd: days.map(() => 0), tokens: days.map(() => 0), runs: days.map(() => 0) })
-  const add = (s: UsageSeries, at: number, cost: number, tokens: number): void => {
+  const series = (id: string, name: string): UsageSeries => ({ id, name, costUsd: days.map(() => 0), tokens: days.map(() => 0), inputTokens: days.map(() => 0), outputTokens: days.map(() => 0), runs: days.map(() => 0) })
+  const add = (s: UsageSeries, at: number, cost: number, tokensIn: number, tokensOut: number): void => {
     s.costUsd[at] = (s.costUsd[at] ?? 0) + cost
-    s.tokens[at] = (s.tokens[at] ?? 0) + tokens
+    s.tokens[at] = (s.tokens[at] ?? 0) + tokensIn + tokensOut
+    s.inputTokens[at] = (s.inputTokens[at] ?? 0) + tokensIn
+    s.outputTokens[at] = (s.outputTokens[at] ?? 0) + tokensOut
     s.runs[at] = (s.runs[at] ?? 0) + 1
   }
 
@@ -103,9 +108,10 @@ export function usageHistory(input: UsageInput): UsageHistory {
     const at = indexOf.get(localMidnight(run.startedAt))
     if (at === undefined) continue
     const cost = finite(run.usage?.costUsd)
-    const tokens = finite(run.usage?.inputTokens) + finite(run.usage?.outputTokens)
-    add(all, at, cost, tokens)
-    add(run.trigger === 'ci' ? fixes : tasks, at, cost, tokens)
+    const tokensIn = finite(run.usage?.inputTokens)
+    const tokensOut = finite(run.usage?.outputTokens)
+    add(all, at, cost, tokensIn, tokensOut)
+    add(run.trigger === 'ci' ? fixes : tasks, at, cost, tokensIn, tokensOut)
     const ref = run.origin?.ref
     const pull = ref?.source === 'github' ? `${ref.repo}#${ref.number}` : undefined
     const row = byRun.get(run.id) ?? (run.requestId ? byRequest.get(run.requestId) : undefined) ?? (run.trigger === 'ci' && pull ? byPull.get(pull) : undefined)
@@ -113,13 +119,13 @@ export function usageHistory(input: UsageInput): UsageHistory {
     if (projectId) {
       const project = projects.get(projectId) ?? series(projectId, projectName.get(projectId) ?? 'Removed project')
       projects.set(projectId, project)
-      add(project, at, cost, tokens)
+      add(project, at, cost, tokensIn, tokensOut)
     }
     if (row) {
       const key = `${row.projectId}/${row.taskId}`
       const task = perTask.get(key) ?? { ...series(key, `${row.taskId} ${row.title}`.slice(0, 120)), projectId: row.projectId, taskId: row.taskId, title: row.title.slice(0, 200), fixCostUsd: 0 }
       perTask.set(key, task)
-      add(task, at, cost, tokens)
+      add(task, at, cost, tokensIn, tokensOut)
       if (run.trigger === 'ci') task.fixCostUsd += cost
     }
   }

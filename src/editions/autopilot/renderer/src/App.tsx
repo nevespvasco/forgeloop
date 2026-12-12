@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { AppShell, Button, type AppNavSection } from '@nevespvasco/dark-ui-kit'
 import { Activity, FolderGit2, Gauge, ListChecks, Settings as SettingsIcon } from 'lucide-react'
 import { api } from './api'
+import { CommandMenu, OPEN_KEYS, useCommandMenuHotkey } from './components/CommandMenu'
+import type { CommandTarget } from './lib/command-menu'
 import { errorText, useBoard } from './hooks'
 import { ProjectsView } from './views/ProjectsView'
 import { SettingsView } from './views/SettingsView'
@@ -42,6 +44,8 @@ export function App() {
   const [view, setView] = useState<View>('work')
   const [open, setOpen] = useState<OpenTask | undefined>()
   const [rail, setRail] = useState(false)
+  const [menu, setMenu] = useState(false)
+  const [focusProject, setFocusProject] = useState<string | undefined>()
   const narrow = useNarrow()
   const board = useBoard()
   const [problem, setProblem] = useState<string | undefined>()
@@ -61,6 +65,28 @@ export function App() {
       setProblem(errorText(error))
     }
   }
+
+  const toggleMenu = useCallback(() => setMenu((m) => !m), [])
+  useCommandMenuHotkey(toggleMenu)
+  const choose = useCallback(
+    (target: CommandTarget): void => {
+      if (target.kind === 'pause') {
+        void togglePause()
+        return
+      }
+      setFocusProject(target.kind === 'project' ? target.projectId : undefined)
+      if (target.kind === 'task') {
+        setView('work')
+        setOpen({ projectId: target.projectId, taskId: target.taskId })
+      } else {
+        setView(target.kind === 'project' ? 'projects' : target.view)
+        setOpen(undefined)
+      }
+    },
+    // togglePause reads `paused`; the menu only offers Pause while autonomy runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [paused]
+  )
 
   const active = board.data?.tasks.filter((t) => t.phase === 'working' || t.phase === 'waiting-checks').length ?? 0
   const needs = board.data?.tasks.filter((t) => t.phase === 'blocked').length ?? 0
@@ -103,7 +129,11 @@ export function App() {
       onNavigate={(id) => {
         setView(id as View)
         setOpen(undefined)
+        setFocusProject(undefined)
       }}
+      searchPlaceholder="Search"
+      searchShortcut={OPEN_KEYS}
+      onSearch={() => setMenu(true)}
       labels={{ sidebar: 'Sidebar', primary: 'Main', toggleSidebar: rail ? 'Show the sidebar' : 'Hide the sidebar' }}
       sidebarFooter={
         <div className="ap-sidebar-foot">
@@ -127,7 +157,7 @@ export function App() {
       ) : (
         <div className="ap-page">
           {view === 'work' ? <WorkView board={board} onOpen={setOpen} /> : null}
-          {view === 'projects' ? <ProjectsView onChanged={() => void board.reload()} /> : null}
+          {view === 'projects' ? <ProjectsView key={focusProject ?? ''} focus={focusProject} onChanged={() => void board.reload()} /> : null}
           {view === 'usage' ? (
             <UsageView
               onOpenTask={(task) => {
@@ -139,6 +169,7 @@ export function App() {
           {view === 'settings' ? <SettingsView /> : null}
         </div>
       )}
+      <CommandMenu open={menu} onOpenChange={setMenu} board={board.data} onChoose={choose} />
     </AppShell>
   )
 }
