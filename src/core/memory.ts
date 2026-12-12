@@ -4,10 +4,11 @@ import type { MemoryEntry } from '@shared/domain'
  * Build the `{{memory}}` block for a factory: its own entries plus global ones, pinned first and
  * then newest first, cut at `budgetChars` on entry boundaries so a note is never half-included.
  */
-export function buildMemoryBlock(entries: readonly MemoryEntry[], factoryId: string, budgetChars: number): string {
+export function buildMemoryBlock(entries: readonly MemoryEntry[], factoryId: string, budgetChars: number, projectId?: string): string {
   if (budgetChars <= 0) return ''
   const relevant = entries
-    .filter((e) => e.scope === 'global' || e.scope === factoryId)
+    // A note kept for a project (scope `project:<id>`) is read by every factory of that project, which is what an autopilot task needs: each task makes a new factory.
+    .filter((e) => e.scope === 'global' || e.scope === factoryId || (projectId !== undefined && e.scope === `project:${projectId}`))
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt - a.createdAt)
   const lines: string[] = []
   let used = 0
