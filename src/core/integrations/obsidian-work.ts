@@ -1,4 +1,5 @@
 import type { ObsidianSettings, ObsidianVault as VaultSetting, WorkItem, WorkItemDetail, WorkItemRef } from '@shared/domain'
+import { compareCodeUnits } from '@shared/compare'
 import { cleanFrontmatterValue, fieldText, noteBody, parseFrontmatter, type FrontmatterValue } from '@shared/frontmatter'
 import { normalizeAssignee, obsidianFilterProblem, type ObsidianIntakeFilter } from '@shared/autopilot-helpers'
 import type { ObsidianVaultInfo } from '@shared/autopilot'
@@ -112,8 +113,8 @@ export async function describeVault(settings: ObsidianSettings, vaultId: string)
   }
   return {
     vaultName: vault.name,
-    folders: [...folders].sort(),
-    fields: [...fields].map(([name, values]) => ({ name, values: [...values].sort() })).sort((a, b) => (a.name < b.name ? -1 : 1)),
+    folders: [...folders].sort(compareCodeUnits),
+    fields: [...fields].map(([name, values]) => ({ name, values: [...values].sort(compareCodeUnits) })).sort((a, b) => compareCodeUnits(a.name, b.name)),
     truncated
   }
 }
