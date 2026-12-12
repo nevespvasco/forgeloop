@@ -12,7 +12,7 @@ import { GithubEditionApi } from '../../integrations/github-edition'
 import { LinearEditionClient } from '../../integrations/linear-edition'
 import { NotionEditionClient } from '../../integrations/notion-edition'
 import { TypesafeClient } from '../../integrations/typesafe'
-import { usageHistory } from '@autopilot/shared/usage'
+import { taskRequestId, usageHistory } from '@autopilot/shared/usage'
 import type { AutopilotApi, ChecklistItem, DetectedCommands, EnvView, EvaluationView, PromotionChoice, ProjectCard, WorkBoard } from '@autopilot/shared/api'
 import type { EditionProjectConfig, TaskRow, TaskSize } from '@autopilot/shared/types'
 import { configIssues, EditionProjectConfigSchema } from './config'
@@ -236,7 +236,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const fixer = await i.factories.save(toStoredFactory(buildFixFactory(common)))
         const factory = buildTaskFactory({ ...common, size, budgetAllows: (scheduler.last()?.remaining ?? 0) >= 0.4, fixFactoryId: fixer.id })
         const saved = await i.factories.save(toStoredFactory(factory))
-        const started = await i.manager.start({ factoryId: saved.id, input: `${task.id}: ${task.title}`, origin: task.ref, requestId: `autopilot-${projectId}-${task.id}`.slice(0, 100) }, 'autopilot')
+        const started = await i.manager.start({ factoryId: saved.id, input: `${task.id}: ${task.title}`, origin: task.ref, requestId: taskRequestId(projectId, task.id) }, 'autopilot')
         return { runId: started.runId }
       },
       cancel: async (runId) => void i.manager.cancel(runId),
