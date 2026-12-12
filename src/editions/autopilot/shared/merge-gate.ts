@@ -24,6 +24,8 @@ export interface MergeInput {
   /** The commit that would be merged, and the record of the checks on it. Asked for when the project requires evidence. */
   headSha?: string
   evidence?: Evidence
+  /** Open pull requests of the same project that touch the same files and were opened first (ADR-0106). This one waits for them. */
+  waitsFor?: { task: string; files: string[] }[]
 }
 
 /** What the gate reads of a project's configuration. The last two are optional so a caller without them asks for nothing more. */
@@ -53,6 +55,7 @@ export function decideMerge(input: MergeInput, config: MergeConfig): MergeDecisi
   if (open > 0) reasons.push(`${open} review ${open === 1 ? 'thread is' : 'threads are'} still open.`)
   // No record of the checks on this very commit is not a pass (ADR-0105). New pushes bring new evidence; old evidence never carries over.
   if (config.requireEvidence === true) reasons.push(...evidenceGaps(input.evidence, input.headSha ?? '', config.gateRules ?? []))
+  for (const w of input.waitsFor ?? []) reasons.push(`It waits for ${w.task}, which changes the same files (${w.files.join(', ')}).`)
   const doubtful = input.comments.filter((c) => c.verdict !== 'clear').length
   if (doubtful > 0) reasons.push(`${doubtful} ${doubtful === 1 ? 'comment may still ask' : 'comments may still ask'} for something.`)
   return { allowed: reasons.length === 0, reasons }

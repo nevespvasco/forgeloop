@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { gitBranches, gitFetch, gitPull } from '../src/core/git'
+import { gitBranches, gitFetch, gitMergeBase, gitPull } from '../src/core/git'
 import { git, hasGit, projectWithRemote } from './git-helpers'
 import { tempDir } from './helpers'
 
@@ -175,5 +175,35 @@ describe.skipIf(!hasGit)('git branches, fetch and pull', () => {
     git(work, 'config', 'core.hooksPath', hooks)
     await expect(gitPull({ projectPath: work, remote: 'origin', branch: 'main', ...LOCAL })).resolves.toMatchObject({ commits: 1 })
     expect(existsSync(marker)).toBe(false)
+  })
+})
+
+describe.skipIf(!hasGit)('merging the integration branch into a task branch', () => {
+  it('brings new commits in with a merge commit, and says it is current when there is nothing to bring', async () => {
+    const { work, other } = await fixture()
+    git(work, 'switch', '-q', '-c', 'task')
+    await writeFile(join(work, 't.txt'), 't\n')
+    git(work, 'add', '.')
+    git(work, 'commit', '-q', '-m', 'task')
+    await pushFrom(other, 'main', 'm.txt', 'm\n')
+    const result = await gitMergeBase({ projectPath: work, remote: 'origin', branch: 'main', ...LOCAL })
+    expect(result.result).toBe('merged')
+    expect(await readFile(join(work, 'm.txt'), 'utf8')).toBe('m\n')
+    expect(git(work, 'rev-list', '--merges', '--count', 'HEAD')).toBe('1')
+    expect((await gitMergeBase({ projectPath: work, remote: 'origin', branch: 'main', ...LOCAL })).result).toBe('current')
+  })
+
+  it('undoes a merge that conflicts and names the files; nothing is left half done', async () => {
+    const { work, other } = await fixture()
+    git(work, 'switch', '-q', '-c', 'task')
+    await writeFile(join(work, 'README.md'), 'mine\n')
+    git(work, 'add', '.')
+    git(work, 'commit', '-q', '-m', 'task')
+    const head = git(work, 'rev-parse', 'HEAD')
+    await pushFrom(other, 'main', 'README.md', 'theirs\n')
+    const result = await gitMergeBase({ projectPath: work, remote: 'origin', branch: 'main', ...LOCAL })
+    expect(result).toEqual({ result: 'conflict', files: ['README.md'] })
+    expect(git(work, 'rev-parse', 'HEAD')).toBe(head)
+    expect(git(work, 'status', '--porcelain')).toBe('')
   })
 })
