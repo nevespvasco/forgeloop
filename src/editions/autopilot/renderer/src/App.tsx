@@ -9,6 +9,8 @@ import { TaskPage } from './views/TaskPage'
 import { UsageView } from './views/UsageView'
 import { WorkView } from './views/WorkView'
 
+const brand = { name: 'Autopilot', icon: <span className="ap-brand-mark" aria-hidden="true"><Activity className="size-3.5" /></span> }
+
 type View = 'work' | 'projects' | 'usage' | 'settings'
 const VIEWS: { id: View; label: string; icon: typeof ListChecks }[] = [
   { id: 'work', label: 'Work', icon: ListChecks },
@@ -91,7 +93,9 @@ export function App() {
     <AppShell
       fluid
       className="ap-app"
-      brand={{ name: 'Autopilot', icon: <span className="ap-brand-mark" aria-hidden="true"><Activity className="size-3.5" /></span> }}
+      brand={brand}
+      // The kit draws `brand` as a workspace switcher (with an arrow); Autopilot has nothing to switch, so the header is a plain label.
+      sidebarHeader={<span className="ap-brand">{brand.icon}{brand.name}</span>}
       nav={nav}
       activeId={view}
       collapsed={rail}
