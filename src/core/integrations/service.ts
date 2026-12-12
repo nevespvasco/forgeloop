@@ -589,7 +589,7 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
           id: kind,
           label,
           status: s.configured ? 'ok' : 'warn',
-          detail: s.configured ? s.detail : s.detail,
+          detail: s.detail,
           ...(s.fix ? { fix: s.fix } : {})
         })
       }

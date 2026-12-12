@@ -29,7 +29,7 @@ export async function startServer(handler: Handler): Promise<{ url: string; requ
     let body = ''
     req.on('data', (c) => (body += c))
     req.on('end', () => {
-      const url = new URL(req.url ?? '/', 'http://x')
+      const url = new URL(req.url ?? '/', 'http://localhost')
       requests.push({ method: req.method ?? 'GET', path: `${url.pathname}${url.search}`, headers: req.headers, body })
       handler(req, res, body, url)
     })

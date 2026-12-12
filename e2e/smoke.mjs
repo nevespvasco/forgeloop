@@ -262,7 +262,7 @@ try {
   const llm = (id, prompt) => ({ ...f2.steps[0], id, title: id, kind: 'generate', prompt })
 
   // 6a. Git through the API: the applied file shows up as a change and can be committed.
-  const git = (...a) => execFileSync('git', a, { cwd: project, stdio: 'pipe' })
+  const git = (...a) => execFileSync('git', a, { cwd: project, stdio: 'pipe' }) // NOSONAR: the test machine's git, in a temp project
   git('init', '-q')
   git('config', 'user.email', 'e2e@example.test')
   git('config', 'user.name', 'E2E')
@@ -1043,7 +1043,7 @@ try {
   const send = (res, status, body, headers = {}) => (res.writeHead(status, { 'content-type': 'application/json', ...headers }), res.end(JSON.stringify(body)))
   let ghPosts = []
   // Pull request 7 of acme/api for the checks features: red checks, a job log served behind a redirect, a patchable description.
-  const ci = { sha: 'a'.repeat(40), body: 'Fixes the flaky login.', patches: [], logAuth: [], logRange: [], patchAuth: [] }
+  const ci = { sha: 'a'.repeat(40), body: 'Fixes the flaky login.', patches: [], logAuth: /** @type {string[]} */ ([]), logRange: /** @type {string[]} */ ([]), patchAuth: [] }
   const ciRoutes = (req, res, url, body) => {
     const p = url.pathname
     if (p === '/repos/acme/api/pulls/7' && req.method === 'PATCH') {
@@ -1076,7 +1076,7 @@ try {
     let body = ''
     req.on('data', (c) => (body += c))
     req.on('end', () => {
-      const url = new URL(req.url, 'http://x')
+      const url = new URL(req.url, 'http://localhost')
       if (url.pathname === '/blob/job-11') {
         if (ciRoutes(req, res, url, body)) return
       }

@@ -27,7 +27,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm test
 
       # A repository secret that is not set still arrives as an *empty but defined* variable, which
@@ -62,7 +62,7 @@ jobs:
       # Notes = download table (Linux files, macOS table) + this version's CHANGELOG.md section.
       - name: Write release notes
         run: node scripts/release-notes.mjs "$GITHUB_REF_NAME" > release-notes.md
-      - uses: softprops/action-gh-release@v3
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           body_path: release-notes.md
           files: |

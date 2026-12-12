@@ -43,7 +43,7 @@ describe('scrubSecrets', () => {
 
 describe('prepareCiLog', () => {
   it('removes ANSI, invisible and bidi characters and the Actions timestamps', () => {
-    const raw = '2024-05-01T10:00:00.1234567Z \u001b[31mFAIL\u001b[0m src/a.test.ts‮​\r\n2024-05-01T10:00:01Z ok'
+    const raw = '2024-05-01T10:00:00.1234567Z \u001b[31mFAIL\u001b[0m src/a.test.ts\u202e\u200b\r\n2024-05-01T10:00:01Z ok'
     expect(stripAnsi(raw)).not.toContain('\u001b')
     expect(prepareCiLog(raw)).toBe('FAIL src/a.test.ts\nok')
   })

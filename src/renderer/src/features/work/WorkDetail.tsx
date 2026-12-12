@@ -35,7 +35,7 @@ function RunOnItem({ detail }: { detail: WorkItemDetail }) {
   // The same key is reused until a run really started, so a retry after a failed call cannot start two runs.
   const attempt = useRef(0)
   // A new panel is a new intent: without this, opening the same item again later would reuse an old key and be handed the old run.
-  const nonce = useRef(Math.random().toString(36).slice(2, 8))
+  const nonce = useRef(crypto.randomUUID().slice(0, 8))
 
   const start = async (): Promise<void> => {
     setBusy(true)
