@@ -1,6 +1,6 @@
 # ADR-0085: Project autopilot: from an assigned task to a green pull request, unattended
 
-* Status: Superseded by [ADR-0109](0109-forgeloop-is-attended-only.md) for the assisted app. The autonomous edition ([ADR-0093](0093-a-second-edition-in-the-same-repository.md)) keeps the trigger, verification and push machinery.
+* Status: Superseded by [ADR-0110](0110-forgeloop-is-attended-only.md) for the assisted app. The autonomous edition ([ADR-0093](0093-a-second-edition-in-the-same-repository.md)) keeps the trigger, verification and push machinery.
 * Date: 2026-12-11
 * Amends: [ADR-0021](0021-pushing-a-fix-to-the-pull-request-branch.md) (a fix may be pushed without a confirmation, only
   under autopilot), [ADR-0022](0022-following-pull-request-checks-and-proposing-fixes.md) (a second kind of background
@@ -248,3 +248,5 @@ Phases 1 to 5 are built; phase 6 is deliberately left out until autopilot has be
   factory checks, it is looked at again before each task starts, so switching one off later stops new tasks.
 * The Autopilot panel lives on the project's *Workspace* tab. Home lists tasks that stopped (`not-good-enough`, `failed`,
   `gave-up`) under *Needs you*.
+
+Amended by [ADR-0109](0109-obsidian-vault-integration.md): a project's tasks may also be notes in a local Obsidian vault (read-only here, the polling is a capped local folder scan, and the assignee is required).

@@ -1,4 +1,4 @@
-# ADR-0109: Forgeloop is attended only
+# ADR-0110: Forgeloop is attended only
 
 * Status: Accepted
 * Date: 2026-12-12
@@ -22,6 +22,8 @@ approved by passing checks, gates skipped, pushes without asking, changes applie
 * The edition is unchanged. `createAppServices` takes `autonomy: 'assisted' | 'unrestricted'`, default `unrestricted`; only
   Forgeloop's entry passes `assisted`. The `autopilot` trigger, verification, the template, `pushAutopilotFix` and the Notion
   client stay in shared code because the edition uses them.
+
+* The vault source of ADR-0109 for the project autopilot goes with it (panel, `autopilot.vault`). What stays is what the edition reads: `listAssignedNotes`, `describeVault` and the filter helpers in `shared/autopilot-helpers.ts`; the assisted app still reads, publishes to and gives context from a vault by hand.
 
 ## Consequences
 

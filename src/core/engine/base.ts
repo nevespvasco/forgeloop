@@ -7,7 +7,7 @@ import { Stop, formatBudgetPair } from './common'
 import type { Ctx } from './common'
 import type { Fns, RunContext } from './context'
 
-export function makeBase(c: RunContext): Pick<Fns, 'outputsOf' | 'closeStepMcp' | 'askHuman' | 'filesBlock' | 'memoryBlock' | 'diffBlock' | 'resetDiff' | 'itemBlock' | 'emit' | 'planVerification' | 'widenVerification' | 'sleep' | 'cancelStop' | 'checkAbort' | 'checkBudget' | 'upsert'> {
+export function makeBase(c: RunContext): Pick<Fns, 'outputsOf' | 'closeStepMcp' | 'askHuman' | 'filesBlock' | 'vaultBlock' | 'memoryBlock' | 'diffBlock' | 'resetDiff' | 'itemBlock' | 'emit' | 'planVerification' | 'widenVerification' | 'sleep' | 'cancelStop' | 'checkAbort' | 'checkBudget' | 'upsert'> {
   const { options, run, host, factory, outputs, policy, attended, mcpServers } = c
   const awaitDecision: Fns['awaitDecision'] = (...args: Parameters<Fns['awaitDecision']>) => c.fns.awaitDecision(...args)
 
@@ -43,6 +43,8 @@ export function makeBase(c: RunContext): Pick<Fns, 'outputsOf' | 'closeStepMcp' 
     })
   )
 
+  const vaultBlock = lazy(() => (host.buildVault ? host.buildVault(factory) : Promise.resolve('(No Obsidian vault is linked to this project.)')).catch((e) => `(The Obsidian vault could not be read: ${errorMessage(e)})`))
+
   const memoryBlock = lazy(() => host.buildMemory(factory))
 
   // The diff is read again at the start of every verification round: reviewers must see what the last fix changed, not the first diff.
@@ -54,7 +56,7 @@ export function makeBase(c: RunContext): Pick<Fns, 'outputsOf' | 'closeStepMcp' 
 
   const itemBlock = lazy(() => {
     const origin = run.origin
-    if (!origin) return Promise.resolve('(No GitHub or Notion item is attached to this run.)')
+    if (!origin) return Promise.resolve('(No issue, pull request, page or note is attached to this run.)')
     return host.buildItem(origin).catch((e) => {
       throw new Stop('failed', `Could not load ${origin.title ? `"${origin.title}"` : 'the linked item'}: ${errorMessage(e)}`)
     })
@@ -117,5 +119,5 @@ export function makeBase(c: RunContext): Pick<Fns, 'outputsOf' | 'closeStepMcp' 
     else run.stepRuns[index] = step
   }
 
-  return { outputsOf, closeStepMcp, askHuman, filesBlock, memoryBlock, diffBlock, resetDiff, itemBlock, emit, planVerification, widenVerification, sleep, cancelStop, checkAbort, checkBudget, upsert }
+  return { outputsOf, closeStepMcp, askHuman, filesBlock, vaultBlock, memoryBlock, diffBlock, resetDiff, itemBlock, emit, planVerification, widenVerification, sleep, cancelStop, checkAbort, checkBudget, upsert }
 }

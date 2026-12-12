@@ -25,7 +25,7 @@ export interface ProjectCard {
   name: string
   path: string
   enabled: boolean
-  source: 'notion' | 'linear'
+  source: 'notion' | 'linear' | 'obsidian'
   /** The setup is complete: autonomy may run. */
   ready: boolean
 }

@@ -53,7 +53,7 @@ export function autonomousPolicy(): AutonomyPolicy {
 }
 
 /**
- * What the assisted app allows (ADR-0109): a person follows the steps and approves them. Everything that approves, skips or
+ * What the assisted app allows (ADR-0110): a person follows the steps and approves them. Everything that approves, skips or
  * allows by itself is put back to asking; the user's own lists, paths, terminal and budget settings stay. The autonomous
  * edition does not call this. Pure and idempotent.
  */

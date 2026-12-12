@@ -3,6 +3,7 @@ import { Button, ContextWindow, CostWaterfall, EmptyState, FlowBuilder, Switch, 
 import type { ChecklistItem, DetectedCommands, EnvView, ProjectCard, PromotionChoice } from '@autopilot/shared/api'
 import type { EditionProjectConfig, StateEvent } from '@autopilot/shared/types'
 import { STATE_EVENTS } from '@autopilot/shared/types'
+import { sourceLabel } from '@autopilot/shared/source-label'
 import { Bot, CheckCheck, ClipboardList, Code2, GitBranch, GitMerge, GitPullRequest, Workflow } from 'lucide-react'
 import { api } from '../api'
 import { errorText, useLoad } from '../hooks'
@@ -60,7 +61,7 @@ export function ProjectsView({ onChanged, focus }: { onChanged(): void; focus?: 
             <div className="ap-row">
               <strong>{p.name}</strong>
               <span className="ap-code">{p.path}</span>
-              <span className="ap-faint">{p.source === 'linear' ? 'Linear' : 'Notion'} · {p.enabled ? 'on' : 'off'}{p.ready ? '' : ' · setup incomplete'}</span>
+              <span className="ap-faint">{sourceLabel(p.source)} · {p.enabled ? 'on' : 'off'}{p.ready ? '' : ' · setup incomplete'}</span>
               <Button size="sm" onClick={() => setSelected(selected === p.id ? undefined : p.id)} aria-expanded={selected === p.id}>{selected === p.id ? 'Close' : 'Set up'}</Button>
             </div>
           </li>
@@ -116,6 +117,7 @@ function Setup({ project, onSaved, onRemoved }: { project: ProjectCard; onSaved(
   const [commands, setCommands] = useState<DetectedCommands | undefined>()
   const [promotions, setPromotions] = useState<PromotionChoice[]>([])
   const [states, setStates] = useState<string[]>([])
+  const [vaults, setVaults] = useState<{ id: string; name: string }[]>([])
   const [message, setMessage] = useState<{ ok: boolean; text: string } | undefined>()
   const [newBranch, setNewBranch] = useState('develop')
   const [overrideKey, setOverrideKey] = useState('')
@@ -130,6 +132,7 @@ function Setup({ project, onSaved, onRemoved }: { project: ProjectCard; onSaved(
     setCommands(cmd)
     setPromotions(await api.setup.promotionChoices(project.id).catch(() => []))
     setStates(await api.setup.sourceStates(project.id).catch(() => []))
+    setVaults((await api.settings.get().catch(() => undefined))?.integrations.obsidian.vaults.map((v) => ({ id: v.id, name: v.name })) ?? [])
   }
   useEffect(() => {
     refresh().catch((e) => setMessage({ ok: false, text: errorText(e) }))
@@ -173,15 +176,18 @@ function Setup({ project, onSaved, onRemoved }: { project: ProjectCard; onSaved(
       <h3>Where tasks come from</h3>
       <div className="ap-row">
         <Field label="Source">
-          <select value={config.source.kind} onChange={(e) => patch({ source: e.target.value === 'notion' ? { kind: 'notion' } : { kind: 'linear' } })}>
+          <select value={config.source.kind} onChange={(e) => patch({ source: e.target.value === 'notion' ? { kind: 'notion' } : e.target.value === 'obsidian' ? { kind: 'obsidian', statusField: 'status' } : { kind: 'linear' } })}>
             <option value="linear">Linear</option>
             <option value="notion">Notion</option>
+            <option value="obsidian">Obsidian notes</option>
           </select>
         </Field>
         {config.source.kind === 'linear' ? (
           <Field label="Team key (optional)">
             <input value={config.source.teamKey ?? ''} maxLength={20} onChange={(e) => patch({ source: { kind: 'linear', ...(e.target.value ? { teamKey: e.target.value.toUpperCase() } : {}) } })} />
           </Field>
+        ) : config.source.kind === 'obsidian' ? (
+          <ObsidianSourceFields source={config.source} vaults={vaults} onChange={(source) => patch({ source })} />
         ) : (
           <>
             <Field label="People property"><input value={config.source.assigneeProperty ?? ''} onChange={(e) => patch({ source: { ...config.source, kind: 'notion', assigneeProperty: e.target.value } })} /></Field>
@@ -289,5 +295,29 @@ function Setup({ project, onSaved, onRemoved }: { project: ProjectCard; onSaved(
         <Button variant="primary" size="sm" onClick={() => void save()}>Save</Button>
       </div>
     </section>
+  )
+}
+
+type ObsidianSource = Extract<EditionProjectConfig['source'], { kind: 'obsidian' }>
+
+/**
+ * Where the tasks are in a vault (ADR-0109): a folder, the header field that holds the status, and the person. Every part is needed,
+ * the assignee included: there is no "every ready note". Autopilot rewrites the status line of a note and nothing else.
+ */
+function ObsidianSourceFields({ source, vaults, onChange }: { source: ObsidianSource; vaults: { id: string; name: string }[]; onChange(source: ObsidianSource): void }) {
+  const set = (patch: Partial<ObsidianSource>): void => onChange({ ...source, ...patch })
+  return (
+    <>
+      <Field label="Vault">
+        <select value={source.vaultId ?? ''} onChange={(e) => set({ vaultId: e.target.value || undefined })}>
+          <option value="">Choose a vault…</option>
+          {vaults.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+        </select>
+      </Field>
+      <Field label="Folder of the tasks"><input value={source.folder ?? ''} maxLength={400} placeholder="Tasks" onChange={(e) => set({ folder: e.target.value })} /></Field>
+      <Field label="Status field"><input value={source.statusField} maxLength={59} onChange={(e) => set({ statusField: e.target.value || 'status' })} /></Field>
+      <Field label="Assignee field"><input value={source.assigneeField ?? ''} maxLength={59} placeholder="assignee" onChange={(e) => set({ assigneeField: e.target.value })} /></Field>
+      <Field label="Your name in that field (required)"><input value={source.assigneeValue ?? ''} maxLength={120} onChange={(e) => set({ assigneeValue: e.target.value })} /></Field>
+    </>
   )
 }

@@ -116,4 +116,5 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0106](0106-conflicts-and-overlapping-pull-requests.md) | Conflicts with the integration branch, and pull requests that overlap | Proposed |
 | [0107](0107-an-offline-secret-scan-of-the-diff.md) | An offline secret scan of the diff | Proposed |
 | [0108](0108-the-loop-learns-and-is-measured.md) | What the loop reads, what it learns, and how it is measured | Proposed |
-| [0109](0109-forgeloop-is-attended-only.md) | Forgeloop is attended only: no project autopilot, no automatic approval | Accepted |
+| [0109](0109-obsidian-vault-integration.md) | Obsidian vault integration: publish, work items, read-only context and an autopilot source | Proposed |
+| [0110](0110-forgeloop-is-attended-only.md) | Forgeloop is attended only: no project autopilot, no automatic approval | Accepted |

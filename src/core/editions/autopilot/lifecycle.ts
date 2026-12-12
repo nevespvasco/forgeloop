@@ -118,7 +118,10 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     } catch (error) {
       const errors = (row.fixStartErrors ?? 0) + 1
       const why = (error instanceof Error ? error.message : 'unknown error').slice(0, 300)
-      if (errors >= FIX_START_LIMIT) return block(row, `Could not start a fix: ${why}`)
+      if (errors >= FIX_START_LIMIT) {
+        await block(row, `Could not start a fix: ${why}`)
+        return
+      }
       await save(row, { fixStartErrors: errors, reason: `Could not start a fix (${errors} of ${FIX_START_LIMIT}): ${why}` })
       return
     }

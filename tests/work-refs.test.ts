@@ -51,3 +51,21 @@ describe('refs', () => {
     expect(WorkItemRefSchema.safeParse({ source: 'gitlab', repo: 'a/b', number: 1 }).success).toBe(false)
   })
 })
+
+describe('Obsidian note refs', () => {
+  const note = (path: string, vaultId = 'notes') => ({ source: 'obsidian' as const, vaultId, path })
+
+  it('have a stable key and a short label', () => {
+    expect(workItemKey(note('Tasks/Fix it.md'))).toBe('obsidian:notes:Tasks/Fix it.md')
+    expect(workItemLabel(note('Tasks/Fix it.md'))).toBe('Fix it')
+    // the same name typed two ways is one note
+    expect(workItemKey(note('Tasks/Café.md'))).toBe(workItemKey(note('Tasks/Café.md')))
+  })
+
+  it('accept only a Markdown file inside the vault', () => {
+    for (const path of ['Tasks/a.md', 'a b/c d.MD', 'Tasks/Café.md']) expect(WorkItemRefSchema.safeParse(note(path)).success, path).toBe(true)
+    for (const path of ['../x.md', '/etc/x.md', 'a/../x.md', '.obsidian/app.md', 'Tasks/.hidden.md', 'x.txt', 'a\\b.md', 'a\nb.md', '', `${'x'.repeat(401)}.md`])
+      expect(WorkItemRefSchema.safeParse(note(path)).success, JSON.stringify(path)).toBe(false)
+    for (const vaultId of ['', '../x', 'a b', 'x'.repeat(61)]) expect(WorkItemRefSchema.safeParse(note('a.md', vaultId)).success, vaultId).toBe(false)
+  })
+})

@@ -34,14 +34,14 @@ describe('integration settings', () => {
     expect(settings.integrations.notion.enabled).toBe(false)
     expect(settings.integrations.typesafe).toEqual({ enabled: false, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false })
     const status = await h.api.integrations.status()
-    expect(status.map((s) => [s.kind, s.enabled, s.configured])).toEqual([['github', false, false], ['notion', false, false], ['typesafe', false, false], ['linear', false, false], ['slack', false, false]])
+    expect(status.map((s) => [s.kind, s.enabled, s.configured])).toEqual([['github', false, false], ['notion', false, false], ['typesafe', false, false], ['linear', false, false], ['slack', false, false], ['obsidian', false, false]])
     expect(await h.api.integrations.listWork()).toMatchObject({ items: [], errors: [] })
   })
 
   it('validates URLs and ids before storing them, and normalises Notion links', async () => {
     const h = await harness()
     const base = (await h.api.settings.get()).integrations
-    const set = (patch: object) => h.api.settings.set({ integrations: { github: { ...base.github, ...((patch as { github?: object }).github ?? {}) }, notion: { ...base.notion, ...((patch as { notion?: object }).notion ?? {}) }, typesafe: { ...base.typesafe, ...((patch as { typesafe?: object }).typesafe ?? {}) }, linear: { ...base.linear, ...((patch as { linear?: object }).linear ?? {}) }, slack: base.slack } })
+    const set = (patch: object) => h.api.settings.set({ integrations: { github: { ...base.github, ...((patch as { github?: object }).github ?? {}) }, notion: { ...base.notion, ...((patch as { notion?: object }).notion ?? {}) }, typesafe: { ...base.typesafe, ...((patch as { typesafe?: object }).typesafe ?? {}) }, linear: { ...base.linear, ...((patch as { linear?: object }).linear ?? {}) }, slack: base.slack, obsidian: base.obsidian } })
 
     await expect(set({ github: { apiUrl: 'http://evil.example' } })).rejects.toThrow(/https/)
     await expect(set({ notion: { apiUrl: 'https://user:pw@api.notion.com/v1' } })).rejects.toThrow(/user name/)
@@ -84,7 +84,7 @@ describe('tokens', () => {
     expect(everything).not.toContain(GH_TOKEN)
     expect(everything).not.toContain(NOTION_TOKEN)
     expect(everything).not.toContain(TYPESAFE_KEY)
-    expect((await h.api.integrations.status()).map((s) => s.hasSecret)).toEqual([true, true, true, false, false])
+    expect((await h.api.integrations.status()).map((s) => s.hasSecret)).toEqual([true, true, true, false, false, false])
 
     const walk = async (dir: string): Promise<string[]> =>
       (await Promise.all((await readdir(dir)).map(async (n) => ((await stat(join(dir, n))).isDirectory() ? walk(join(dir, n)) : [join(dir, n)])))).flat()
@@ -129,7 +129,7 @@ describe('connection test', () => {
 
   it('says what is missing when a switched-on integration has no credential', async () => {
     const h = await harness()
-    await h.api.settings.set({ integrations: { github: { enabled: true, apiUrl: 'https://api.github.com', auth: 'token', owners: [] }, notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }, typesafe: { enabled: false, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false }, linear: { enabled: false, apiUrl: 'https://api.linear.app', teamKeys: [] }, slack: { enabled: false } } })
+    await h.api.settings.set({ integrations: { github: { enabled: true, apiUrl: 'https://api.github.com', auth: 'token', owners: [] }, notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }, typesafe: { enabled: false, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false }, linear: { enabled: false, apiUrl: 'https://api.linear.app', teamKeys: [] }, slack: { enabled: false }, obsidian: { enabled: false, vaults: [] } } })
     const status = (await h.api.integrations.test('github'))
     expect(status).toMatchObject({ enabled: true, configured: false, detail: expect.stringMatching(/No GitHub token/) })
     const checks = await h.api.app.doctor()
@@ -164,7 +164,7 @@ describe('work inbox', () => {
     const h = await harness()
     await connect(h, { github: gh.url })
     for (const ref of [{ source: 'github', repo: '../../user', number: 1, kind: 'pr' }, { source: 'github', repo: 'a/b', number: 'x', kind: 'pr' }, { source: 'other' }, null]) {
-      await expect(h.api.integrations.getItem(ref as never)).rejects.toThrow(/not a valid GitHub, Notion or Linear item/)
+      await expect(h.api.integrations.getItem(ref as never)).rejects.toThrow(/not a valid GitHub, Notion, Linear or Obsidian item/)
     }
     expect(gh.requests).toHaveLength(0)
   })
@@ -223,7 +223,7 @@ describe('runs started from a work item', () => {
     const h = await harness()
     const factory = await factoryWith(h, model.url, 'Item: {{item}}')
     await runToEnd(h, { factoryId: factory.id, input: 'x' })
-    expect(model.prompts[0]).toContain('(No GitHub or Notion item is attached to this run.)')
+    expect(model.prompts[0]).toContain('(No issue, pull request, page or note is attached to this run.)')
 
     await expect(h.api.runs.start({ factoryId: factory.id, input: 'x', origin: PR42 })).rejects.toThrow(/switched off/)
     expect(await h.api.runs.list()).toHaveLength(1)
