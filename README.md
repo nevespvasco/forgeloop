@@ -61,7 +61,6 @@ flowchart LR
 | 🌿 **Git-aware** | Branch status, real diffs, commit applied files, pull from a remote, open a pull request from a run. |
 | 📬 **GitHub, Notion, Linear & Slack** *(opt-in)* | Work inbox, start runs from issues or PRs, follow CI, send results back to an item or a Slack channel after a preview. |
 | 🗒️ **Obsidian** *(opt-in, a folder on your computer)* | Add one or more vaults. Start a run from a note, save a result as a new note (or add it to the note it came from) after a preview, give a run read-only notes with `{{vault}}`, and let autopilot work the notes assigned to you. Nothing leaves your machine. |
-| 🤖 **Project autopilot** *(opt-in, per project)* | Takes the Notion tasks assigned to you, implements each with a factory you reviewed, verifies it by category (project checks, security, UI, data, contracts, performance, dependencies) in a loop until everything passes together, opens a pull request and fixes failing checks. Never merges, never writes to Notion, stops at once with *Pause autonomy*. Needs GitHub with *Follow pull request checks* and *Allow fixing failing checks* switched on. |
 | ✋ **Needs you** | Everything waiting on an approval or an answer in one list, answered in place with the keyboard. |
 | 📈 **Usage** | Tokens, cost and time per day, factory, model and project, from your local history. |
 | 🔀 **For each item** *(opt-in)* | One step reads a list and runs the same steps per item, a few at a time, with caps, a gate and a budget per item. |

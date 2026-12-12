@@ -527,11 +527,12 @@ try {
   await api('factories.delete', accessImport.id) // keeps the sidebar's recent list as the later steps expect
   log('command access: stored, not exported, reset on import, suggestions ok')
 
-  // 6f2. Autonomy policy (ADR-0052) crosses the bridge: stored as set, never exported, reset on import (unless accepted), kill switch toggles.
+  // 6f2. Autonomy policy (ADR-0052) crosses the bridge: a partial one is filled and stored clamped to asking in the assisted
+  // app (ADR-0109), never exported, reset on import (unless accepted), kill switch toggles.
   const policy = { preset: 'autonomous', gates: { steps: 'auto-when-checks-pass', checks: ['npm test'], pullRequest: 'auto-when-checks-pass', push: 'ask' } }
   const withPolicy = await api('factories.save', { ...flaky, autonomy: policy })
   const policyBack = await api('factories.get', withPolicy.id)
-  if (policyBack.autonomy?.gates?.steps !== 'auto-when-checks-pass' || policyBack.autonomy.gates.checks[0] !== 'npm test') throw new Error(`autonomy not stored: ${JSON.stringify(policyBack.autonomy)}`)
+  if (policyBack.autonomy?.gates?.steps !== 'as-configured' || policyBack.autonomy.gates.pullRequest !== 'always' || policyBack.autonomy.gates.checks.length !== 0 || policyBack.autonomy.files?.writes !== 'direct') throw new Error(`autonomy not stored clamped: ${JSON.stringify(policyBack.autonomy)}`)
   const policyExport = await api('factories.exportToText', withPolicy.id)
   if (/autonomy/.test(policyExport)) throw new Error('export carried the autonomy policy')
   const policyImport = await api('factories.importFromText', JSON.stringify({ ...JSON.parse(policyExport), factory: { ...JSON.parse(policyExport).factory, autonomy: policy } }), mainProject.id)
@@ -542,7 +543,7 @@ try {
   await api('autonomy.setPaused', false)
   await api('factories.save', { ...flaky, autonomy: undefined })
   await api('factories.delete', policyImport.id)
-  log('autonomy policy: stored, never exported, reset on import, kill switch toggles')
+  log('autonomy policy: stored clamped, never exported, reset on import, kill switch toggles')
 
   // 6f2b. An ACP agent (ADR-0053) runs a step through the real app: answer, reasoning and tool calls reach the audit trail.
   const fakeAgent = join(process.cwd(), 'tests', 'fixtures', 'fake-acp-agent.mjs')
@@ -890,16 +891,11 @@ try {
   await api('runs.deleteMany', keptRuns)
   log('projects: used live and never moved, a setup is proposed from a task; archive, bulk delete and project deletion keep or remove runs as asked')
 
-  // 6f2b. Project autopilot (ADR-0085): off by default; switching it on is refused with what is missing, and a project save
-  // cannot switch it on by itself.
+  // 6f2b. The assisted app has no project autopilot (ADR-0109): the bridge does not offer it, and a project keeps no such field.
   const apProject = (await api('projects.list'))[0]
-  const apStatus = await api('autopilot.status', apProject.id)
-  if (apStatus.config.enabled || apStatus.records.length !== 0) throw new Error(`autopilot should start off: ${JSON.stringify(apStatus)}`)
-  const apRefused = await api('autopilot.configure', apProject.id, { enabled: true, source: 'notion', intervalMinutes: 30 }).then(() => 'enabled', (e) => String(e?.message ?? e))
-  if (apRefused === 'enabled') throw new Error('autopilot switched on without a filter or a factory')
-  await api('projects.save', { ...apProject, autopilot: { enabled: true, source: 'notion', intervalMinutes: 30 } })
-  if ((await api('autopilot.status', apProject.id)).config.enabled) throw new Error('projects.save switched autopilot on')
-  log('autopilot: off by default, refuses to switch on without a filter and a reviewed factory, not switchable by a project save')
+  const apGone = await api('autopilot.status', apProject.id).then(() => 'answered', (e) => String(e?.message ?? e))
+  if (apGone === 'answered') throw new Error('the assisted app still answers autopilot.status')
+  log('autopilot: not part of the assisted app')
 
   // 6f3b. Daily limits (ADR-0028): today's use per provider, a forecast from the factory's history, the Run tab warning,
   // and the refusal once a provider's limit is used up. Token limits, so it holds whether or not the provider is priced.

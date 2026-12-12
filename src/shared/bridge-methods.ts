@@ -19,7 +19,6 @@ export const BRIDGE_METHODS = {
   projects: ['list', 'get', 'save', 'delete', 'archive', 'createFromFolder', 'factoriesUsing'],
   templates: ['list', 'saveFromFactory', 'update', 'delete', 'saveFromShape', 'restoreShipped'],
   autonomy: ['paused', 'setPaused'],
-  autopilot: ['users', 'board', 'vault', 'status', 'records', 'configure', 'checkNow', 'retry'],
   providers: ['list', 'save', 'delete', 'setSecret', 'clearSecret', 'test', 'listModels'],
   runs: ['start', 'cancel', 'resolveApproval', 'list', 'get', 'events', 'delete', 'archive', 'deleteMany', 'active', 'rerun', 'resume', 'dismissFollowUp', 'search', 'exportToFile', 'screenshot', 'artifacts', 'applyArtifact'],
   planner: ['breakdown', 'suggestTiers', 'proposeSetup', 'editSteps', 'refinePrompt'],

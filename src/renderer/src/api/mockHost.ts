@@ -5,6 +5,7 @@ import { branchNameFor, itemLabel } from '@shared/workspace-helpers'
 import { parseQuestions } from '@shared/questions'
 import type { ResolvedSkill } from '@shared/skills'
 import { AppError } from '@core/errors'
+import { assistedPolicy } from '@shared/autonomy-helpers'
 import { RunManager, type RunManagerDeps } from '@core/engine/run-manager'
 import type { ModelSelector, ResolvedProvider, WorkspaceKit } from '@core/engine/engine'
 import { MemoryRunStore } from '@core/store/memory-run-store'
@@ -69,6 +70,13 @@ function flatten(steps: readonly Step[]): Step[] {
 /** The run an engine call belongs to, found from what the host is given: the newest active run of that factory whose task the prompt carries. */
 function newest<T extends { startedAt: number }>(items: T[]): T | undefined {
   return items.sort((a, b) => b.startedAt - a.startedAt)[0]
+}
+
+/** The text without the slashes it ends with (no pattern, so nothing to backtrack). */
+function trimTrailingSlashes(text: string): string {
+  let end = text.length
+  while (end > 0 && text[end - 1] === '/') end--
+  return text.slice(0, end)
 }
 
 export class MockRuns {
@@ -162,9 +170,9 @@ export class MockRuns {
     return {
       async acquire(target, { signal }): Promise<DeviceHandle> {
         if (!fast()) await sleep(500, signal)
-        const act = async (ms: number, outcome: { ok: boolean; detail?: string } = { ok: true }) => {
+        const act = async (ms: number, outcome?: { ok: boolean; detail?: string }) => {
           if (!fast()) await sleep(ms, signal)
-          return outcome
+          return outcome ?? { ok: true }
         }
         const actions: DeviceActions = {
           uninstall: () => act(300, { ok: true, detail: 'It was not installed.' }),
@@ -237,6 +245,7 @@ export class MockRuns {
   private managerDeps(): RunManagerDeps {
     const d = this.deps
     return {
+      clampAutonomy: assistedPolicy,
       runs: this.store,
       getFactory: async (id) => d.getFactory(id),
       resolveProvider: async (selector, factory) => {
@@ -294,7 +303,7 @@ export class MockRuns {
         if (!sourcePath) throw new AppError('This factory works on its own branch, so it needs a project folder. Set it on the project.', 'config')
         if (config.mode === 'worktree' && !config.worktreeRoot?.trim()) throw new AppError('This factory works in a worktree, so it needs a folder for it. Set it on the project.', 'config')
         const branch = branchNameFor(config.branchPattern, { factory: factory.name, run: runId, item: itemLabel(origin) })
-        return { mode: config.mode, sourcePath, path: config.mode === 'worktree' ? `${(config.worktreeRoot ?? '').replace(/\/+$/, '')}/${branch.replace(/\//g, '-')}` : sourcePath, branch, base: 'main' }
+        return { mode: config.mode, sourcePath, path: config.mode === 'worktree' ? `${trimTrailingSlashes(config.worktreeRoot ?? '')}/${branch.replace(/\//g, '-')}` : sourcePath, branch, base: 'main' }
       },
       maxRunsKept: async () => 0,
       publish: (event) => {

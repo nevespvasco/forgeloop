@@ -1,5 +1,5 @@
 import { MAX_FACTORY_VERSIONS, restoreFromVersion, travelingFingerprint, versionOf } from '@shared/factory-versions'
-import { createMockAutopilot } from './mockAutopilot'
+import { assistedPolicy } from '@shared/autonomy-helpers'
 import type { BulkRunResult, FactoryApi } from '@shared/api'
 import { SCHEMA_VERSION, WORKFLOW_FORMAT, isFactoryNameTaken, newId, priceFor, uniqueFactoryName, isCommandProvider, modelLevels } from '@shared/domain-helpers'
 import { toImported } from '@shared/factory-portability'
@@ -748,7 +748,7 @@ export function createMockApi(): FactoryApi {
         }
         try {
           const before = existing ? clone(existing) : undefined
-          const saved = store({ ...factory, name })
+          const saved = store({ ...factory, name, ...(factory.autonomy ? { autonomy: assistedPolicy(factory.autonomy) } : {}) })
           const after = factories.get(saved.id)
           if (before && after && travelingFingerprint(before) !== travelingFingerprint(after)) {
             factoryVersions.set(before.id, [...(factoryVersions.get(before.id) ?? []), before].slice(-MAX_FACTORY_VERSIONS))
@@ -908,10 +908,7 @@ export function createMockApi(): FactoryApi {
         if (project.obsidianVaultId !== undefined && project.obsidianVaultId !== existing?.obsidianVaultId && !settings.integrations.obsidian.vaults.some((v) => v.id === project.obsidianVaultId)) {
           return Promise.reject(new Error('That Obsidian vault is not in Settings → Integrations.'))
         }
-        // Autopilot is switched on only through `autopilot.configure` (ADR-0085): a saved project keeps the one it had.
-        const { autopilot: _ignored, ...rest } = clone(project)
-        void _ignored
-        const saved: Project = { ...rest, ...(existing?.autopilot ? { autopilot: existing.autopilot } : {}), createdAt: existing?.createdAt ?? project.createdAt, updatedAt: Date.now() }
+        const saved: Project = { ...clone(project), createdAt: existing?.createdAt ?? project.createdAt, updatedAt: Date.now() }
         projects.set(saved.id, saved)
         if (saved.path !== existing?.path) settings = { ...settings, recentProjects: touchRecentProject(settings.recentProjects, saved.path, Date.now()) }
         return latency(clone(saved))
@@ -1022,8 +1019,6 @@ export function createMockApi(): FactoryApi {
         return latency(undefined)
       }
     },
-
-    autopilot: createMockAutopilot({ projects, factories, github: () => settings.integrations.github, obsidian: () => settings.integrations.obsidian, paused: () => mockPaused, latency, clone }),
 
     autonomy: {
       paused: async () => mockPaused,
@@ -1140,7 +1135,7 @@ export function createMockApi(): FactoryApi {
         const known = git.changes.find((c) => c.path === artifact.file)
         if (known) known.code = created ? '??' : ' M'
         else git.changes.push({ path: artifact.file, code: created ? '??' : ' M' })
-        engine.recordApplied(runId, artifact.file, artifact.content.length)
+        void engine.recordApplied(runId, artifact.file, artifact.content.length)
         return latency({ file: artifact.file, created }, 250)
       }
     },
@@ -1348,7 +1343,7 @@ export function createMockApi(): FactoryApi {
         const sha = randomSha()
         git.head = sha
         git.changes = git.changes.filter((c) => !files.includes(c.path))
-        engine.recordCommitted(runId, sha, files, message)
+        void engine.recordCommitted(runId, sha, files, message)
         return latency({ sha }, 500)
       }
     },
@@ -1464,7 +1459,7 @@ export function createMockApi(): FactoryApi {
       publish: async (request, digest) => {
         const { preview, path, url } = buildPublish(request)
         if (preview.digest !== digest) throw new Error('The text changed since you looked at it. Open the preview again before sending.')
-        engine.recordPublished(request.runId, preview.destination, url, preview.bytes, path)
+        void engine.recordPublished(request.runId, preview.destination, url, preview.bytes, path)
         if (preview.target.kind === 'github-pr-description') ci.markDescribed({ repo: preview.target.repo, number: preview.target.number })
         return latency({ url, destination: preview.destination, bytes: preview.bytes }, 600)
       },
@@ -1481,7 +1476,8 @@ export function createMockApi(): FactoryApi {
 
     settings: {
       get: () => latency(clone(settings)),
-      set: (patch) => {
+      set: (input) => {
+        const patch = input.autonomy ? { ...input, autonomy: assistedPolicy(input.autonomy) } : input
         const parsed = SettingsSchema.safeParse({ ...settings, ...patch })
         if (!parsed.success) return Promise.reject(new Error(parsed.error.issues[0]?.message ?? 'Invalid settings'))
         for (const kind of IntegrationKindSchema.options) {

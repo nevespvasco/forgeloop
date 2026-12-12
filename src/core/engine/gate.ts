@@ -84,13 +84,14 @@ export function makeGate(c: RunContext): Pick<Fns, 'awaitDecision' | 'commandGat
     which: 'before' | 'after',
     ctx: Ctx,
     retriesSoFar = 0,
-    /** What the policy is asked. A pull-request step's approval is `pull-request`, never an ordinary gate (ADR-0033). */
-    request: PolicyRequest = { kind: 'gate', gate: which },
+    /** What the policy is asked; an ordinary gate when left out. A pull-request step's approval is `pull-request` (ADR-0033). */
+    requested?: PolicyRequest,
     /** False for gates the policy must not settle (a skill whose content is not trusted, ADR-0020). */
     policyMayDecide = true,
     /** Questions the model asked (ADR-0061): the gate then waits for answers, and the autonomy policy never settles it. */
     questions?: StepQuestion[]
   ): Promise<{ retry: false; decision: Extract<ApprovalDecision, { action: 'approve' }>; answered?: AnsweredQuestion[] } | { retry: true; reason: string }> => {
+    const request: PolicyRequest = requested ?? { kind: 'gate', gate: which }
     if (policy && policyMayDecide && !questions) {
       const needsChecks = (request.kind === 'gate' && policy.gates.steps === 'auto-when-checks-pass') || (request.kind === 'pull-request' && policy.gates.pullRequest === 'auto-when-checks-pass')
       let checksPassed: boolean | undefined
