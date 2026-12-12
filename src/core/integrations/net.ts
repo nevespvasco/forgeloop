@@ -28,7 +28,7 @@ export function validateApiUrl(raw: string, label: string): string {
 }
 
 export interface HttpRequest {
-  method?: 'GET' | 'POST' | 'PATCH'
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT'
   /** Path (and query) below the API root; must start with `/`. */
   path: string
   headers?: Record<string, string>

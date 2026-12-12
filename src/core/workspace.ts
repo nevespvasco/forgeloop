@@ -18,7 +18,7 @@ export async function prepareWorkspace(input: { factory: Factory; runId: string;
 
   const branch = branchNameFor(config.branchPattern, { factory: input.factory.name, run: input.runId, item: itemLabel(input.origin) })
   // A detached HEAD has no branch to merge back into; the pull request step then asks GitHub for the default branch.
-  const base = status.branch && status.branch !== 'HEAD' ? status.branch : undefined
+  const base = config.baseBranch?.trim() || (status.branch && status.branch !== 'HEAD' ? status.branch : undefined)
 
   if (config.mode === 'branch') {
     await gitCreateBranch(sourcePath, branch)
