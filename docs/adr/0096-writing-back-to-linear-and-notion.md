@@ -20,4 +20,4 @@ The tracker always shows where a task is. A state the person did not map is left
 
 See ADR-0093 for the edition this belongs to.
 
-Amended by [ADR-0102](0102-obsidian-vault-integration.md): a third source, Obsidian notes. The edition rewrites only a note's status line, writes no comment, and a follow-up is a new note with no status and no assignee.
+Amended by [ADR-0109](0109-obsidian-vault-integration.md): a third source, Obsidian notes. The edition rewrites only a note's status line, writes no comment, and a follow-up is a new note with no status and no assignee.

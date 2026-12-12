@@ -1,12 +1,18 @@
 import { join } from 'node:path'
 import { ProjectSchema, newId, type Project, type Run, type RunEvent } from '@shared/domain'
 import { toStoredFactory } from '@shared/project-helpers'
+import { CI_FIX_MAX_ATTEMPTS } from '@shared/ci-helpers'
 import { STANDARD_EXCLUDE } from '@shared/context-defaults'
 import { createAppServices, type AppInternals, type Host, type ServiceOptions } from '../../app-services'
 import { AppError } from '../../errors'
+import { scrubSecrets } from '../../integrations/ci-logs'
+import { addEvidence, evidenceFrom, type Evidence } from '@autopilot/shared/evidence'
+import { scanDiffForSecrets, secretWarnings } from '@autopilot/shared/secret-scan'
+import { actionableReviews, asksForWork, heldReply, holdForPerson, pushedReply, renderReviewReport, scriptsChanged } from '@autopilot/shared/review-fix'
+import { readFile } from 'node:fs/promises'
 import { proposedArtifacts, writeArtifact } from '../../artifacts'
 import { runCommand } from '../../exec'
-import { gitBranches, gitBranchCreate, gitCommit, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitWorktreeRemove } from '../../git'
+import { gitBranches, gitBranchCreate, gitCommit, gitDiff, gitDiffAgainstBase, gitMergeBase, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitWorktreeRemove } from '../../git'
 import { GithubClient } from '../../integrations/github'
 import { GithubEditionApi } from '../../integrations/github-edition'
 import { LinearEditionClient } from '../../integrations/linear-edition'
@@ -21,7 +27,7 @@ import type { EditionProjectConfig, TaskRow, TaskSize } from '@autopilot/shared/
 import { configIssues, EditionProjectConfigSchema } from './config'
 import { detectCommands, type Argv } from './commands'
 import { inspectEnv, writeWorktreeEnv, type FilterOptions } from './env'
-import { buildFixFactory, buildTaskFactory } from './factory-builder'
+import { buildFixFactory, buildTaskFactory, verificationForFix } from './factory-builder'
 import { draftSkill, learnFrom } from './learned-skills'
 import { adoptExternalSkills, type AdoptionResult } from './skill-adoption'
 import { createLifecycle } from './lifecycle'
@@ -88,9 +94,17 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     if (trigger !== 'ci' || origin?.source !== 'github' || origin.kind !== 'pr') return undefined
     const row = (await store.tasks()).find((r) => r.pullRequest?.repo === origin.repo && r.pullRequest.number === origin.number)
     if (!row?.runId) return undefined
-    const work = await i.runs.get(row.runId)
+    return startFixRun(row, startOptions)
+  }
+
+  /** A fix run goes on in the worktree of the run that opened the pull request, checked like the task was. */
+  const startFixRun = async (row: TaskRow, startOptions: Parameters<NonNullable<ServiceOptions['startCiRun']>>[0]): Promise<{ runId: string }> => {
+    const i = need()
+    const work = row.runId ? await i.runs.get(row.runId) : null
     if (!work?.workspace) throw new AppError('The run that opened this pull request has no worktree to continue in.', 'invalid')
-    return i.manager.start(startOptions, 'autopilot', { workspace: work.workspace })
+    // It starts from the categories the task chose, so a review that applied then applies again.
+    const verification = verificationForFix(work.verification)
+    return i.manager.start(startOptions, 'autopilot', { workspace: work.workspace, ...(verification ? { verification } : {}) })
   }
 
   /**
@@ -182,7 +196,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
           else if (task.ref.source === 'notion') await notion.setStatus(task.ref.pageId, notionStatusProperty(config), state)
         },
         async comment(task, body) {
-          // A note is never commented on: only its status line ever changes (ADR-0102).
+          // A note is never commented on: only its status line ever changes (ADR-0109).
           if (task.ref.source === 'obsidian') return
           if (task.ref.source === 'linear') await linear.postComment(task.ref.id, body)
           else if (task.ref.source === 'notion') await notion.appendToPage(task.ref.pageId, body)
@@ -269,17 +283,56 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     const prPort: PullRequestPort = {
       async state(repo, number) {
         const status = await i.ci.api.getPrStatus({ repo, number })
-        return { state: status.state, checks: status.ci, failing: status.checks.filter((c) => c.conclusion === 'failure' || c.conclusion === 'timed_out').map((c) => c.name), url: `https://github.com/${repo}/pull/${number}` }
+        return { state: status.state, checks: status.ci, headSha: status.headSha, failing: status.checks.filter((c) => c.conclusion === 'failure' || c.conclusion === 'timed_out').map((c) => c.name), url: `https://github.com/${repo}/pull/${number}` }
       },
       reviewState: (repo, number) => githubEdition.reviewState(repo, number),
       requestReviewers: (repo, number, reviewers) => githubEdition.requestReviewers(repo, number, reviewers),
       async merge(repo, number, headSha, input, config) {
         const merged = await githubEdition.mergeIfAllowed(repo, number, input, config, headSha)
-        return { merged: merged.merged }
+        return { merged: merged.merged, ...(merged.sha ? { sha: merged.sha } : {}) }
       },
       markDraft: (repo, number) => githubEdition.markDraft(repo, number),
+      async nextReviewFix(repo, number, handled, reviewers) {
+        const reviews = await githubEdition.submittedReviews(repo, number)
+        // The permission is asked of the API, once per person, and only for a review that could start something.
+        const named = new Set(reviewers.users.map((u) => u.toLowerCase()))
+        const allowed = new Map<string, boolean>()
+        for (const login of new Set(reviews.filter((r) => r.actor === 'User' && !handled.includes(r.id) && asksForWork(r)).map((r) => r.login)))
+          if (!named.has(login.toLowerCase())) allowed.set(login, await githubEdition.canWrite(repo, login))
+        const [first] = actionableReviews(reviews, handled, reviewers.users, (login) => allowed.get(login) === true)
+        if (!first) return undefined
+        const replyTo = first.comments.find((c) => c.databaseId)?.databaseId
+        return { id: first.id, comments: first.comments.length, report: renderReviewReport(repo, number, first, scrubSecrets), ...(replyTo ? { replyTo } : {}) }
+      },
+      async updateBranch(row, config) {
+        const work = row.runId ? await i.runs.get(row.runId) : null
+        const path = work?.workspace?.path
+        if (!path) throw new AppError('The run that opened this pull request has no worktree to continue in.', 'invalid')
+        const remote = (await gitRepoOfFolder(path, options.allowLocalRemote))?.remote
+        if (!remote) throw new AppError('The worktree has no remote to bring the integration branch from.', 'config')
+        const merged = await gitMergeBase({ projectPath: path, remote, branch: config.integrationBranch, ...(options.allowLocalRemote ? { allowLocalRemote: true } : {}) })
+        return merged.result === 'conflict' ? { result: 'conflict', files: merged.files } : { result: merged.result }
+      },
+      async startMergeCheck(row) {
+        if (!row.pullRequest) throw new AppError('This task has no pull request yet.', 'invalid')
+        const { repo, number } = row.pullRequest
+        const view = (await i.ci.api.ciWatches()).find((w) => w.watch.ref.repo === repo && w.watch.ref.number === number)
+        if (!view?.watch.factoryId) throw new AppError('The pull request has no fix factory to use.', 'invalid')
+        const input = 'The integration branch was merged into this pull request branch. Nothing is known to fail. Check that the change still works with what came in, and change something only if a check or a review finds a problem.'
+        return startFixRun(row, { factoryId: view.watch.factoryId, input, origin: { source: 'github', repo, number, kind: 'pr' } })
+      },
+      async startReviewFix(row, review) {
+        if (!row.pullRequest) throw new AppError('This task has no pull request yet.', 'invalid')
+        const { repo, number } = row.pullRequest
+        const view = (await i.ci.api.ciWatches()).find((w) => w.watch.ref.repo === repo && w.watch.ref.number === number)
+        if (!view?.watch.factoryId) throw new AppError('The pull request has no fix factory to use.', 'invalid')
+        return startFixRun(row, { factoryId: view.watch.factoryId, input: review.report, origin: { source: 'github', repo, number, kind: 'pr' } })
+      },
       async startFix(row) {
         if (!row.pullRequest) throw new AppError('This task has no pull request yet.', 'invalid')
+        // The watch is made with the CI default (2 attempts); the project's own limit is the one that counts here.
+        const config = await store.getConfig(row.projectId)
+        await i.ci.api.updateWatch({ repo: row.pullRequest.repo, number: row.pullRequest.number }, { maxAttempts: Math.max(1, Math.min(config.maxFixAttempts, CI_FIX_MAX_ATTEMPTS)) })
         const result = await i.ci.api.fixNow({ repo: row.pullRequest.repo, number: row.pullRequest.number })
         if ('skipped' in result) throw new AppError(result.skipped, 'invalid')
         return { runId: result.runId }
@@ -298,19 +351,21 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       return (run?.stepRuns ?? []).flatMap((s) => s.followUps ?? []).filter((f) => f.dismissedAt === undefined && f.startedRunId === undefined).map((f) => ({ title: f.title, detail: f.detail, ...(f.reason ? { reason: f.reason } : {}) }))
     }
 
+    /** Counts what repeats (a failing check, a review category that did not pass) and proposes a skill by pull request once it is clear. */
+    const learn = async (row: TaskRow, config: EditionProjectConfig, pattern: string): Promise<void> => {
+      if (!config.learnSkills) return
+      const step = learnFrom(await store.patterns(), pattern, row.taskId)
+      await store.setPatterns(step.counts)
+      if (!step.propose) return
+      const drafted = draftSkill(step.propose.key, step.propose.tasks)
+      const repo = await repoOf(row.projectId)
+      if (!drafted || !repo) return
+      await githubEdition.proposeNewFile({ repo, base: config.integrationBranch, prodBranches: config.prodBranches, branch: `autopilot/learned-${drafted.name}`, path: drafted.path, content: drafted.content, title: `Add the skill ${drafted.name}`, body: `The same thing came up on ${step.propose.tasks.length} tasks. This adds a short skill so later tasks look for it first. Review it like any change.` })
+    }
     let scheduler: ReturnType<typeof createScheduler>
     const lifecycle = createLifecycle({
       store, source: sourceFor, pr: prPort, judge, quota, runs, worktrees, followUps,
-      async onFailurePattern(row, config, pattern) {
-        if (!config.learnSkills) return
-        const step = learnFrom(await store.patterns(), pattern, row.taskId)
-        await store.setPatterns(step.counts)
-        if (!step.propose) return
-        const drafted = draftSkill(step.propose.key, step.propose.tasks)
-        const repo = await repoOf(row.projectId)
-        if (!drafted || !repo) return
-        await githubEdition.proposeNewFile({ repo, base: config.integrationBranch, prodBranches: config.prodBranches, branch: `autopilot/learned-${drafted.name}`, path: drafted.path, content: drafted.content, title: `Add the skill ${drafted.name}`, body: `A check failed the same way on ${step.propose.tasks.length} tasks. This adds a short skill so later tasks run it first. Review it like any change.` })
-      },
+      onFailurePattern: (row, config, pattern) => learn(row, config, pattern),
       afterTerminal: () => {
         changed()
         void Promise.resolve(scheduler?.evaluate()).then(changed, () => undefined)
@@ -328,12 +383,58 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     // ---- what finished runs mean ----
     const finishFix = async (run: Run, row: TaskRow): Promise<void> => {
       const projectPath = run.workspace?.path
-      if (!projectPath) return
+      const pr = row.pullRequest
+      if (!projectPath || !pr) return
       // The fix's files are already in the worktree (applyProposals); what is left is one commit and the push the policy allows.
       const pending = await gitPendingFiles(projectPath)
-      if (pending.files.length === 0) return
-      await gitCommit({ projectPath, message: `Fix failing checks (${row.taskId})`, files: pending.files.map((f) => f.path) })
-      await i.ci.pushAutopilotFix(run.id)
+      // A merge check always pushes: the merge commit is ahead of the pull request even when the check changed nothing.
+      if (pending.files.length === 0 && row.fixKind !== 'merge') return
+      const paths = pending.files.map((f) => f.path)
+      // What can change how the project is built, run or released is never pushed without a person (ADR-0104).
+      let scripts = false
+      for (const p of paths.filter((x) => x === 'package.json' || x.endsWith('/package.json'))) {
+        const after = await readFile(join(projectPath, ...p.split('/')), 'utf8').catch(() => undefined)
+        if (scriptsChanged(await gitShowHead(projectPath, p).catch(() => undefined), after)) scripts = true
+      }
+      const hold = holdForPerson(paths, scripts)
+      if (hold.hold) {
+        const diff = `Files: ${paths.slice(0, 40).join(', ')}\n\n${await gitDiff(projectPath).catch(() => '')}`
+        await githubEdition.reply(pr.repo, pr.number, heldReply(hold.reasons, diff), row.fixReview?.replyTo).catch(() => undefined)
+        const why = `A fix needs your approval: it changes ${hold.reasons.join(', ')}. The proposed change is in a comment on the pull request.`
+        if (row.fixKind !== 'review') return lifecycle.block(row, why)
+        const fresh = (await store.tasks(row.projectId)).find((t) => t.taskId === row.taskId)
+        if (fresh) await store.upsertTask({ ...fresh, reason: why.slice(0, 500), updatedAt: Date.now() })
+        return
+      }
+      if (paths.length > 0) await gitCommit({ projectPath, message: row.fixKind === 'review' ? `Address review comments (${row.taskId})` : row.fixKind === 'merge' ? `Adjust after merging the integration branch (${row.taskId})` : `Fix failing checks (${row.taskId})`, files: paths })
+      const pushed = await i.ci.pushAutopilotFix(run.id)
+      if (row.fixKind === 'review' && row.fixReview) await githubEdition.reply(pr.repo, pr.number, pushedReply(pushed.sha, row.fixReview.comments), row.fixReview.replyTo).catch(() => undefined)
+      await recordEvidence(row, run, pushed.sha, 'fix', paths)
+    }
+    /**
+     * What was checked on a commit of the pull request, from the run's stored events: kept on the task for the merge gate, and shown in the
+     * description. A failure to write the description changes nothing else. A change that touched paths before keeps them (the rules ask about the whole change).
+     */
+    const recordEvidence = async (row: TaskRow, run: Run, sha: string, source: Evidence['source'], paths: readonly string[]): Promise<void> => {
+      const wt = run.workspace?.path
+      const integration = (await store.getConfig(row.projectId)).integrationBranch
+      const remote = wt ? (await gitRepoOfFolder(wt, options.allowLocalRemote).catch(() => undefined))?.remote : undefined
+      const diff = wt && remote ? await gitDiffAgainstBase(wt, remote, integration).catch(() => '') : ''
+      const secrets = secretWarnings(scanDiffForSecrets(diff))
+      const pr = row.pullRequest
+      if (!pr || !/^[0-9a-f]{40}$/.test(sha)) return
+      const events = await i.runs.events(run.id).catch(() => [])
+      const fresh = (await store.tasks(row.projectId)).find((t) => t.taskId === row.taskId) ?? row
+      const before = fresh.evidence?.[fresh.evidence.length - 1]
+      const all = source === 'fix' && before ? [...new Set([...before.paths, ...paths])] : [...paths]
+      const made = evidenceFrom(events, { sha, at: Date.now(), source, paths: all, secrets })
+      if (!made) return
+      const list = addEvidence(fresh.evidence, made)
+      await store.upsertTask({ ...fresh, evidence: list, updatedAt: Date.now() })
+      await githubEdition.publishEvidence(pr.repo, pr.number, list).catch(() => undefined)
+      // What repeats across tasks becomes a proposal, from the category only (ADR-0108).
+      const config = await store.getConfig(row.projectId)
+      for (const category of made.failed) if (category !== 'baseline') await learn(fresh, config, `review found: ${category}`).catch(() => undefined)
     }
     /** The pictures a run took go into its task's pull request description (ADR-0094). A failure leaves a note and changes nothing else. */
     const publishShots = async (run: Run, row: TaskRow): Promise<void> => {
@@ -364,7 +465,12 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
             await lifecycle.onPullRequestOpened(event.runId, { repo: event.repo, number: event.number, url: event.url })
             const run = await i.runs.get(event.runId)
             const opened = (await store.tasks(row.projectId)).find((t) => t.taskId === row.taskId)
-            if (run && opened) await publishShots(run, opened)
+            if (run && opened) {
+              await publishShots(run, opened)
+              const state = await prPort.state(event.repo, event.number).catch(() => undefined)
+              const committed = (await i.runs.events(run.id).catch(() => [])).flatMap((e) => (e.type === 'git.committed' ? e.files : []))
+              if (state?.headSha) await recordEvidence(opened, run, state.headSha, 'work', committed)
+            }
           }
         } else if (event.type === 'run.finished') {
           const run = await i.runs.get(event.runId)
@@ -480,7 +586,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
           const issues = await enableIssues(projectId, config)
           if (issues.length) throw new AppError(issues.join(' '), 'config')
         }
-        // A vault must be one of the vaults in Settings: the folder and the name in the setup are only ever read inside it (ADR-0102).
+        // A vault must be one of the vaults in Settings: the folder and the name in the setup are only ever read inside it (ADR-0109).
         const vaultId = config.source.kind === 'obsidian' ? config.source.vaultId : undefined
         if (vaultId && !(await settings()).obsidian.vaults.some((v) => v.id === vaultId)) throw new AppError('That vault is not in Settings → Integrations → Obsidian.', 'config')
         await store.setConfig(projectId, config)

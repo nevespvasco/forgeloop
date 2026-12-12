@@ -301,7 +301,7 @@ function Setup({ project, onSaved, onRemoved }: { project: ProjectCard; onSaved(
 type ObsidianSource = Extract<EditionProjectConfig['source'], { kind: 'obsidian' }>
 
 /**
- * Where the tasks are in a vault (ADR-0102): a folder, the header field that holds the status, and the person. Every part is needed,
+ * Where the tasks are in a vault (ADR-0109): a folder, the header field that holds the status, and the person. Every part is needed,
  * the assignee included: there is no "every ready note". Autopilot rewrites the status line of a note and nothing else.
  */
 function ObsidianSourceFields({ source, vaults, onChange }: { source: ObsidianSource; vaults: { id: string; name: string }[]; onChange(source: ObsidianSource): void }) {

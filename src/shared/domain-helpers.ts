@@ -10,6 +10,10 @@ import type { AppRunConfig, DeviceStepConfig, DeviceTarget, Price, Step, StepKin
 
 export const SCHEMA_VERSION = 1
 
+/** For-each steps (ADR-0072): at most this many items and this many copies at once, whatever the settings say. */
+export const FOR_EACH_MAX_ITEMS = 50
+export const FOR_EACH_MAX_CONCURRENCY = 8
+
 /** In the user's list (every custom provider, and the shipped presets the user has added). */
 export const isProviderAdded = (provider: { added?: boolean }): boolean => provider.added !== false
 

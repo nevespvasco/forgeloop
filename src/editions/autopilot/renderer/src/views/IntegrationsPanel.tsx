@@ -99,7 +99,7 @@ export function IntegrationsPanel() {
   )
 }
 
-/** The vaults the edition may open: a folder each. A vault has no key, only a folder that is never left (ADR-0102). */
+/** The vaults the edition may open: a folder each. A vault has no key, only a folder that is never left (ADR-0109). */
 function ObsidianSetup({ current, status, save }: { current: IntegrationsSettings; status: IntegrationStatus | undefined; save: (next: IntegrationsSettings) => Promise<void> }) {
   const [problem, setProblem] = useState<string | undefined>()
   const obsidian = current.obsidian

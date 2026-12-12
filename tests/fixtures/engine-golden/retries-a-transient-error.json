@@ -1,0 +1,75 @@
+{
+ "outcome": {
+  "status": "succeeded",
+  "error": null,
+  "usage": {
+   "inputTokens": 10,
+   "outputTokens": 5
+  },
+  "steps": [
+   "work:succeeded"
+  ]
+ },
+ "events": [
+  {
+   "type": "step.started",
+   "step": {
+    "path": "work",
+    "stepId": "work",
+    "title": "work",
+    "kind": "custom",
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "work task",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 2
+     },
+     {
+      "source": "task",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake"
+   }
+  },
+  {
+   "type": "step.delta",
+   "path": "work",
+   "text": "fine"
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "work",
+    "stepId": "work",
+    "title": "work",
+    "kind": "custom",
+    "status": "succeeded",
+    "output": "fine",
+    "startedAt": 0,
+    "prompt": "work task",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 2
+     },
+     {
+      "source": "task",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "finishedAt": 0
+   }
+  }
+ ]
+}

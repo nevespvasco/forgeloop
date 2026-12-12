@@ -22,7 +22,7 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0012](0012-parallel-and-conditional-steps.md) | Parallel groups, conditions and non-nesting composition | Accepted |
 | [0013](0013-scheduler-while-app-open.md) | Scheduler runs only while the app is open | Accepted |
 | [0014](0014-git-via-execfile-hardened.md) | Git through `execFile` with hardened flags | Accepted |
-| [0015](0015-renderer-mock-api.md) | Renderer developed against an in-memory mock API | Accepted |
+| [0015](0015-renderer-mock-api.md) | Renderer developed against an in-memory mock API | Superseded by 0102 |
 | [0016](0016-github-and-notion-integrations.md) | GitHub and Notion: opt-in, host-pinned, write only after confirmation | Accepted |
 | [0017](0017-run-start-guards-idempotency-and-daily-budget.md) | Run start guards: idempotency key and daily budget | Accepted |
 | [0018](0018-workflows-as-files-in-the-project.md) | Workflows as files in the project | Accepted |
@@ -92,7 +92,7 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0082](0082-home-composer-drafts-a-factory-for-review.md) | Home opens on a composer that drafts a factory for review | Accepted |
 | [0083](0083-linear-and-slack-integrations.md) | Linear as a work source and Slack as a publish target | Accepted |
 | [0084](0084-follow-ups-the-agent-proposes.md) | Follow-ups the agent proposes: written down, never started by the run | Accepted |
-| [0085](0085-project-autopilot.md) | Project autopilot: from an assigned task to a green pull request, unattended | Accepted |
+| [0085](0085-project-autopilot.md) | Project autopilot: from an assigned task to a green pull request, unattended | Superseded by 0109 (the assisted app) |
 | [0086](0086-renderer-ui-kit.md) | The renderer is built on a shared component kit, in the app's own colours, dark only | Accepted |
 | [0087](0087-home-a-conversation-that-drafts-a-factory.md) | The first page is a conversation that drafts a factory; nothing is saved until Create | Accepted (amends 0082) |
 | [0088](0088-pages-composed-from-kit-primitives.md) | The factory, work and list pages are composed from the kit's primitives | Accepted |
@@ -109,4 +109,12 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0099](0099-projecting-the-allowance-window.md) | Cost: sizing, a global evaluation and a reserve in the allowance window | Proposed |
 | [0100](0100-limited-sub-agents-and-a-model-per-role.md) | Limited sub-agents and a model per role | Proposed |
 | [0101](0101-skills-in-the-autonomous-edition.md) | Skills: the project first, then a pinned allow-list with a clean scan | Proposed |
-| [0102](0102-obsidian-vault-integration.md) | Obsidian vault integration: publish, work items, read-only context and an autopilot source | Proposed |
+| [0102](0102-the-ui-preview-runs-the-real-engine.md) | The UI preview runs the app's own run engine | Accepted |
+| [0103](0103-task-coverage-and-code-review-in-the-verify-loop.md) | Task coverage and code review in the verify loop, and fixes that verify again | Proposed |
+| [0104](0104-fixes-from-submitted-reviews.md) | Fixes from submitted reviews, with a hold for sensitive paths | Proposed |
+| [0105](0105-evidence-per-commit-and-a-risk-band.md) | Evidence per commit, a risk band, and a merge gate that reads them | Proposed |
+| [0106](0106-conflicts-and-overlapping-pull-requests.md) | Conflicts with the integration branch, and pull requests that overlap | Proposed |
+| [0107](0107-an-offline-secret-scan-of-the-diff.md) | An offline secret scan of the diff | Proposed |
+| [0108](0108-the-loop-learns-and-is-measured.md) | What the loop reads, what it learns, and how it is measured | Proposed |
+| [0109](0109-obsidian-vault-integration.md) | Obsidian vault integration: publish, work items, read-only context and an autopilot source | Proposed |
+| [0110](0110-forgeloop-is-attended-only.md) | Forgeloop is attended only: no project autopilot, no automatic approval | Accepted |

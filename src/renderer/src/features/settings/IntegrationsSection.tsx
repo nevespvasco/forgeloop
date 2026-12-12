@@ -319,7 +319,7 @@ interface ObsidianPanelProps {
 const folderProblem = (text: string): string | undefined => obsidianFolderProblem(text)
 
 /**
- * Obsidian vaults are folders on this computer (ADR-0102): no token, no network. Each vault can have a folder for new notes and an
+ * Obsidian vaults are folders on this computer (ADR-0109): no token, no network. Each vault can have a folder for new notes and an
  * inbox folder with the values of its `status` field that mean "ready". Removing a vault only forgets the path; no note is touched.
  */
 function ObsidianPanel({ obsidian, status, setObsidian }: ObsidianPanelProps) {

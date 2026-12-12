@@ -1,0 +1,156 @@
+import type { ApprovalCommand, ApprovalGateKind, CommandAccess, StepRun } from '@shared/domain'
+import type { ApprovalDecision } from '@shared/api'
+import { resolveAnswers, type AnsweredQuestion, type StepQuestion } from '@shared/questions'
+import { AppError } from '../errors'
+import type { PermissionAnswer, PermissionAsk } from '../providers/types'
+import { supervisedPolicy } from '@shared/autonomy-helpers'
+import { allowKey, decide, describeRequest, type PolicyRequest } from '../policy/decide'
+import { toolKindOf } from '../policy/tool-kind'
+import { MAX_REJECT_RETRIES, Stop } from './common'
+import type { Ctx } from './common'
+import type { Fns, RunContext } from './context'
+
+export function makeGate(c: RunContext): Pick<Fns, 'awaitDecision' | 'commandGate' | 'gate'> {
+  const { run, host, factory, policy, attended, allowAlways } = c
+  const emit: Fns['emit'] = (...args: Parameters<Fns['emit']>) => c.fns.emit(...args)
+
+  /** Opens a gate and waits for the human's decision. Several gates can be open at once (parallel steps), so the run is "awaiting" until the last one closes. */
+  const awaitDecision = async (step: StepRun, which: ApprovalGateKind, ctx: Ctx, command?: ApprovalCommand, questions?: StepQuestion[]): Promise<ApprovalDecision> => {
+    step.status = 'awaiting-approval'
+    step.gate = which
+    step.pendingCommand = command
+    step.questions = questions
+    c.pendingGates++
+    run.status = 'awaiting-approval'
+    let decision: ApprovalDecision
+    try {
+      await emit({ type: 'approval.requested', path: step.path, gate: which, step: { ...step } })
+      let onAbort: (() => void) | undefined
+      const aborted = new Promise<never>((_, reject) => {
+        onAbort = () => reject(new AppError('Cancelled', 'cancelled'))
+        if (ctx.signal.aborted) onAbort()
+        else ctx.signal.addEventListener('abort', onAbort, { once: true })
+      })
+      aborted.catch(() => undefined)
+      try {
+        decision = await Promise.race([host.requestApproval(step.path, which, ctx.signal), aborted])
+      } finally {
+        if (onAbort) ctx.signal.removeEventListener('abort', onAbort)
+      }
+    } finally {
+      step.pendingCommand = undefined
+      step.questions = undefined
+      if (--c.pendingGates === 0) run.status = 'running'
+    }
+    step.status = 'running'
+    step.gate = undefined
+    return decision
+  }
+
+  /**
+   * A CLI provider asked whether it may run something during a model step (ADR-0034). The step waits, the user answers,
+   * and the answer goes back to the tool: a refusal is told to the model and the step carries on, it does not stop the run.
+   */
+  const commandGate = async (step: StepRun, ask: PermissionAsk, ctx: Ctx, access?: { commandAccess?: CommandAccess; allowEdits: boolean }): Promise<PermissionAnswer> => {
+    const request: PolicyRequest = { kind: 'tool', tool: ask.tool, toolKind: ask.toolKind ?? toolKindOf(ask.tool), text: ask.text }
+    const command: ApprovalCommand = { tool: ask.tool, text: ask.text }
+    // An ACP agent names what each call does and asks about all of them, so it is always judged: by the run's policy, or by
+    // `supervised` when there is none. The Claude CLI only asks what its own rules leave open, and keeps its legacy path.
+    const effective = policy ?? (ask.toolKind ? supervisedPolicy() : undefined)
+    if (effective) {
+      const d = decide(request, { policy: effective, commandAccess: access?.commandAccess, attended, allowEdits: access?.allowEdits ?? true, allowAlways, paused: host.autonomy?.paused() === true })
+      if (d.verdict === 'allow' || d.verdict === 'deny') {
+        await emit({ type: 'policy.decision', path: step.path, request: describeRequest(request), verdict: d.verdict, ruleId: d.ruleId })
+        return d.verdict === 'allow' ? { allow: true } : { allow: false, reason: `Refused by the autonomy policy (${d.ruleId}).` }
+      }
+    }
+    if (effective?.permissions.allowAlways === 'run' && allowKey(request)) command.canAlways = true
+    const decision = await awaitDecision(step, 'command', ctx, command)
+    if (decision.action === 'approve') {
+      const key = allowKey(request)
+      if (effective?.permissions.allowAlways === 'run' && decision.always === true && key) allowAlways.add(key)
+      await emit({ type: 'approval.resolved', path: step.path, action: 'approve', edited: false, command })
+      return { allow: true }
+    }
+    // Answers only fit a gate that asked questions; here they count as a refusal.
+    const refusal = decision.action === 'reject' ? decision.reason : undefined
+    await emit({ type: 'approval.resolved', path: step.path, action: 'reject', edited: false, reason: refusal, command })
+    return { allow: false, ...(refusal ? { reason: refusal } : {}) }
+  }
+
+  /** Wait for a human at a step's before or after gate. A rejection ends the step (or retries it, for an after gate). */
+  const gate = async (
+    step: StepRun,
+    which: 'before' | 'after',
+    ctx: Ctx,
+    retriesSoFar = 0,
+    /** What the policy is asked; an ordinary gate when left out. A pull-request step's approval is `pull-request` (ADR-0033). */
+    requested?: PolicyRequest,
+    /** False for gates the policy must not settle (a skill whose content is not trusted, ADR-0020). */
+    policyMayDecide = true,
+    /** Questions the model asked (ADR-0061): the gate then waits for answers, and the autonomy policy never settles it. */
+    questions?: StepQuestion[]
+  ): Promise<{ retry: false; decision: Extract<ApprovalDecision, { action: 'approve' }>; answered?: AnsweredQuestion[] } | { retry: true; reason: string }> => {
+    const request: PolicyRequest = requested ?? { kind: 'gate', gate: which }
+    if (policy && policyMayDecide && !questions) {
+      const needsChecks = (request.kind === 'gate' && policy.gates.steps === 'auto-when-checks-pass') || (request.kind === 'pull-request' && policy.gates.pullRequest === 'auto-when-checks-pass')
+      let checksPassed: boolean | undefined
+      if (needsChecks) checksPassed = policy.gates.checks.length > 0 && host.autonomy?.runChecks ? await host.autonomy.runChecks(policy.gates.checks, factory.context.projectPath, ctx.signal) : false
+      const d = decide(request, { policy, attended, allowEdits: true, allowAlways, paused: host.autonomy?.paused() === true, checksPassed })
+      if (d.verdict !== 'inherit')
+        await emit({ type: 'policy.decision', path: step.path, request: describeRequest(request), verdict: d.verdict, ruleId: d.ruleId })
+      if (d.verdict === 'allow') return { retry: false, decision: { action: 'approve' } }
+      if (d.verdict === 'deny') {
+        const message = `Stopped by the autonomy policy (${d.ruleId}) at "${step.title}"`
+        step.status = 'failed'
+        step.error = message
+        step.finishedAt = Date.now()
+        await emit({ type: 'step.finished', step: { ...step } })
+        throw new Stop('failed', message)
+      }
+    }
+    let decision = await awaitDecision(step, which, ctx, undefined, questions)
+    // The manager checks answers before it hands them over; a wrong one that still gets here asks again instead of guessing.
+    while (decision.action === 'answer') {
+      const checked = questions ? resolveAnswers(questions, decision.answers) : undefined
+      if (checked?.ok) {
+        await emit({ type: 'approval.resolved', path: step.path, action: 'approve', edited: false })
+        return { retry: false, decision: { action: 'approve' }, answered: checked.answered }
+      }
+      decision = await awaitDecision(step, which, ctx, undefined, questions)
+    }
+
+    if (decision.action === 'approve') {
+      await emit({
+        type: 'approval.resolved',
+        path: step.path,
+        action: 'approve',
+        edited: decision.editedOutput !== undefined && decision.editedOutput !== step.output
+      })
+      return { retry: false, decision }
+    }
+
+    const wantsRetry = decision.retry === true && which === 'after'
+    const retryAllowed = wantsRetry && retriesSoFar < MAX_REJECT_RETRIES
+    await emit({ type: 'approval.resolved', path: step.path, action: 'reject', edited: false, reason: decision.reason, retry: retryAllowed })
+    if (retryAllowed) return { retry: true, reason: decision.reason ?? '' }
+
+    step.finishedAt = Date.now()
+    const reason = decision.reason ? `: ${decision.reason}` : ''
+    if (wantsRetry) {
+      const message = `"${step.title}" was rejected ${MAX_REJECT_RETRIES + 1} times (${MAX_REJECT_RETRIES} retries used)${reason}`
+      step.status = 'failed'
+      step.error = message
+      await emit({ type: 'step.finished', step: { ...step } })
+      throw new Stop('failed', message)
+    }
+    step.status = 'cancelled'
+    step.error = `Rejected at ${which} gate${reason}`
+    await emit({ type: 'step.finished', step: { ...step } })
+    throw new Stop('cancelled', `Rejected at "${step.title}"${reason}`)
+  }
+
+  /* ---------------------------- judged conditions ---------------------------- */
+
+  return { awaitDecision, commandGate, gate }
+}

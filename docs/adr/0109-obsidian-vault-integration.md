@@ -1,4 +1,4 @@
-# ADR-0102: Obsidian vault integration
+# ADR-0109: Obsidian vault integration
 
 * Status: Proposed
 * Date: 2026-12-12

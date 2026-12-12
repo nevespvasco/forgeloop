@@ -11,7 +11,7 @@ import { tempDir } from './helpers'
 const SOURCE = { vaultId: 'notes', folder: 'Tasks', statusField: 'status', assigneeField: 'assignee', assigneeValue: 'Ada Lovelace' }
 const note = (status: string, assignee: string, body = 'Do the thing.\n') => `---\nstatus: ${status}\nassignee: ${assignee}\ntitle: Original\n---\n${body}`
 
-describe('the edition’s side of a vault (ADR-0102)', () => {
+describe('the edition’s side of a vault (ADR-0109)', () => {
   let dir: string
   let client: ObsidianEditionClient
   const ref = (path: string) => ({ source: 'obsidian' as const, vaultId: 'notes', path })

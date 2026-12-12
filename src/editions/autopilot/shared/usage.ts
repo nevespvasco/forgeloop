@@ -32,7 +32,40 @@ export interface UsageTask extends UsageSeries {
   fixCostUsd: number
 }
 
+/** How the loop is doing over the tasks on the board: counts only, from what the app recorded. */
+export interface LoopMetrics {
+  tasks: number
+  merged: number
+  blocked: number
+  /** Merged with no fix run at all. */
+  firstPass: number
+  fixRuns: { checks: number; review: number; merge: number }
+  /** Tasks whose pull request was held back by a rule or missing evidence is not counted here: that is on the task. */
+  highRisk: number
+}
+
+export function loopMetrics(rows: readonly Partial<Pick<TaskRow, 'phase' | 'fixAttempts' | 'fixCounts' | 'evidence'>>[]): LoopMetrics {
+  const fixRuns = { checks: 0, review: 0, merge: 0 }
+  let merged = 0
+  let blocked = 0
+  let firstPass = 0
+  let highRisk = 0
+  for (const r of rows) {
+    fixRuns.checks += r.fixCounts?.checks ?? 0
+    fixRuns.review += r.fixCounts?.review ?? 0
+    fixRuns.merge += r.fixCounts?.merge ?? 0
+    const done = r.phase === 'merged' || r.phase === 'promoted'
+    if (done) merged++
+    if (done && (r.fixAttempts ?? 0) === 0) firstPass++
+    if (r.phase === 'blocked') blocked++
+    if (r.evidence?.[r.evidence.length - 1]?.risk === 'high') highRisk++
+  }
+  return { tasks: rows.length, merged, blocked, firstPass, fixRuns, highRisk }
+}
+
 export interface UsageHistory {
+  /** How the loop is doing; absent from histories made before it existed. */
+  loop?: LoopMetrics
   /** Local midnights, oldest first; the last one is today. */
   days: number[]
   all: UsageSeries
@@ -49,7 +82,7 @@ export type UsageRun = Pick<RunSummary, 'id' | 'startedAt' | 'usage' | 'trigger'
 
 export interface UsageInput {
   runs: readonly UsageRun[]
-  rows: readonly Pick<TaskRow, 'projectId' | 'taskId' | 'title' | 'runId' | 'fixRunId' | 'pullRequest'>[]
+  rows: readonly (Pick<TaskRow, 'projectId' | 'taskId' | 'title' | 'runId' | 'fixRunId' | 'pullRequest'> & Partial<Pick<TaskRow, 'phase' | 'fixAttempts' | 'fixCounts' | 'evidence'>>)[]
   projects: readonly { id: string; name: string }[]
   now: number
   days?: number
@@ -132,5 +165,5 @@ export function usageHistory(input: UsageInput): UsageHistory {
 
   const total = (s: UsageSeries): number => s.costUsd.reduce((a, b) => a + b, 0) * 1e6 + s.tokens.reduce((a, b) => a + b, 0)
   const byTotal = <T extends UsageSeries>(list: Iterable<T>): T[] => [...list].sort((a, b) => total(b) - total(a))
-  return { days, all, tasks, fixes, projects: byTotal(projects.values()), topTasks: byTotal(perTask.values()).slice(0, TOP_TASKS) }
+  return { loop: loopMetrics(input.rows), days, all, tasks, fixes, projects: byTotal(projects.values()), topTasks: byTotal(perTask.values()).slice(0, TOP_TASKS) }
 }

@@ -1,7 +1,7 @@
 import { isSafeRelativePath } from './paths'
 
 /**
- * Zod-free helpers for the Obsidian vault settings (ADR-0102), shared by core (which enforces them) and the renderer
+ * Zod-free helpers for the Obsidian vault settings (ADR-0109), shared by core (which enforces them) and the renderer
  * (which explains a problem before the user saves). The schemas themselves are in `domain.ts`.
  */
 

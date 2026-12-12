@@ -21,7 +21,7 @@ running steps in isolated git worktrees, Windows, and integrations that need OAu
 | **Factory** | A saved, reusable workflow: the task it is for, default provider/model, project context settings, an ordered list of steps, optional budget and schedule. Belongs to exactly one **Project**, chosen when it is created and never changed (copy it to use it elsewhere). Stored one file per factory. |
 | **Project** | A saved folder with the settings that belong to it: the files the model sees, where a run works, and the templates suggested for it. Every factory in it uses them live; they are edited only on the project, never on a factory. Stored one file per project; machine-specific, never exported. |
 | **Step** | One unit of work in a factory. Kinds: `plan`, `generate`, `review`, `refine`, `test`, `document`, `custom` (all model calls, differing only in default prompt and badge), `command` (shell), `device` (emulator or simulator actions), `pull-request`, `loop`, `parallel`. |
-| **Vault** | A folder of Markdown notes (an Obsidian vault) the user added in Settings; a project picks one. Read and written only through `ObsidianVault`: confined, no symlinks, hash-checked writes (ADR-0102). Machine-local, never exported. |
+| **Vault** | A folder of Markdown notes (an Obsidian vault) the user added in Settings; a project picks one. Read and written only through `ObsidianVault`: confined, no symlinks, hash-checked writes (ADR-0109). Machine-local, never exported. |
 | **Model step** | A step whose output comes from a provider. Has a prompt template, optional system prompt, optional provider/model override. |
 | **Command step** | A step that runs a literal shell command in the project folder. Never templated. Output ends with `exit code: N`. |
 | **Device target** | Optional `target` on a command step: the browser, Android emulator or iOS simulator it runs against. Prepared only after approval; adds only allow-listed environment names, never changes the command. All three have a driver; iOS simulators need macOS. |
@@ -75,6 +75,7 @@ running steps in isolated git worktrees, Windows, and integrations that need OAu
 | **Fix run** | A run started for a failing commit of a watched pull request (trigger `ci`, `requestId = ci-fix:…:<sha>`). It only proposes; applying, committing and pushing are separate confirmed actions. |
 | **AI section** | The part of a pull request description between the `forgeloop:begin` / `forgeloop:end` markers. The only part the app ever edits. |
 | **Host** | The interface core uses for what only Electron can do (dialogs, keychain, reveal). |
+| **Engine host / `host.workspace`** | What the run engine is given by whoever runs it: providers, project text, commands, devices, approvals and events. `host.workspace` is the part that gives an agent staged files, terminals and artifact writes on this machine (ADR-0054); a host without it fails such a run closed. The app supplies it (`engine/node-workspace.ts`). |
 | **Bridge** | `window.factory`, the typed, contract-only API the renderer uses. |
 
 ## Prompt variables

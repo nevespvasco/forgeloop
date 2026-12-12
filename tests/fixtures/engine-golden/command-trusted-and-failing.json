@@ -1,0 +1,111 @@
+{
+ "outcome": {
+  "status": "succeeded",
+  "error": null,
+  "usage": {
+   "inputTokens": 10,
+   "outputTokens": 5
+  },
+  "steps": [
+   "cmd:succeeded",
+   "next:succeeded"
+  ]
+ },
+ "events": [
+  {
+   "type": "step.started",
+   "step": {
+    "path": "cmd",
+    "stepId": "cmd",
+    "title": "cmd",
+    "kind": "command",
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "command": "run-tests",
+    "prompt": "run-tests"
+   }
+  },
+  {
+   "type": "step.delta",
+   "path": "cmd",
+   "text": "FAIL one\nexit code: 1"
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "cmd",
+    "stepId": "cmd",
+    "title": "cmd",
+    "kind": "command",
+    "status": "succeeded",
+    "output": "FAIL one\nexit code: 1",
+    "startedAt": 0,
+    "command": "run-tests",
+    "prompt": "run-tests",
+    "exitCode": 1,
+    "finishedAt": 0
+   }
+  },
+  {
+   "type": "step.started",
+   "step": {
+    "path": "next",
+    "stepId": "next",
+    "title": "next",
+    "kind": "custom",
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "next FAIL one\nexit code: 1",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 2
+     },
+     {
+      "source": "earlier-steps",
+      "tokens": 6
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake"
+   }
+  },
+  {
+   "type": "step.delta",
+   "path": "next",
+   "text": "out(26)"
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "next",
+    "stepId": "next",
+    "title": "next",
+    "kind": "custom",
+    "status": "succeeded",
+    "output": "out(26)",
+    "startedAt": 0,
+    "prompt": "next FAIL one\nexit code: 1",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 2
+     },
+     {
+      "source": "earlier-steps",
+      "tokens": 6
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "finishedAt": 0
+   }
+  }
+ ]
+}

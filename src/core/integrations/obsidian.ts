@@ -10,7 +10,7 @@ import { AppError } from '../errors'
 import { atomicWrite } from '../store/fs-util'
 
 /**
- * Reading and writing the notes of an Obsidian vault (ADR-0102). A vault is a folder of Markdown files on this machine, so
+ * Reading and writing the notes of an Obsidian vault (ADR-0109). A vault is a folder of Markdown files on this machine, so
  * there is no network and no secret; the rules that matter are the file ones:
  *  - every path is relative to the vault, plain, and has no hidden segment (`.obsidian`, `.trash`, `.git`);
  *  - no folder on the way and no note is a symbolic link, and a note is opened with `O_NOFOLLOW`;

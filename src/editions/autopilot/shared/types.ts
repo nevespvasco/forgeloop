@@ -1,4 +1,5 @@
 import type { WorkItemRef } from '@shared/domain'
+import type { Evidence, GateRule } from './evidence'
 
 /**
  * The vocabulary of the Autopilot edition (ADR-0093). Plain types, no Zod: the edition's renderer imports this file.
@@ -13,7 +14,7 @@ export type TaskSource =
   /** The board is the one chosen in Settings → Integrations; these say whose tasks and which property holds the state. */
   | { kind: 'notion'; assigneeProperty?: string; assigneeUserId?: string; statusProperty?: string }
   | { kind: 'linear'; teamKey?: string }
-  /** A folder of notes in a local Obsidian vault (ADR-0102). Only the status line of a note is ever rewritten. */
+  /** A folder of notes in a local Obsidian vault (ADR-0109). Only the status line of a note is ever rewritten. */
   | { kind: 'obsidian'; vaultId?: string; folder?: string; statusField: string; assigneeField?: string; assigneeValue?: string }
 
 /** What happened to a task that can move it to another state of the source. */
@@ -53,6 +54,10 @@ export interface EditionProjectConfig {
   skillRepos: string[]
   /** Write a skill from a failure that repeats in three tasks, and propose it as a pull request to the integration branch. Off by default (ADR-0101). */
   learnSkills: boolean
+  /** The merge needs a record of the checks on the latest commit (ADR-0105). On by default; the record can only be asked for more, never less. */
+  requireEvidence: boolean
+  /** Extra rules that only tighten the gate: when the change touches a path, that category must have passed on the latest commit. */
+  gateRules: GateRule[]
   /** Host and domain fragments that mark an environment value as production (`prod.example.com`). */
   prodHosts: string[]
   /** Keys the person chose to give a different value on the worktree (the values live in the secret store). */
@@ -79,6 +84,8 @@ export function defaultProjectConfig(): EditionProjectConfig {
     maxSubagents: 2,
     skillRepos: [],
     learnSkills: false,
+    requireEvidence: true,
+    gateRules: [],
     prodHosts: [],
     envOverrides: [],
     prodKeyExceptions: []
@@ -114,6 +121,18 @@ export interface TaskRow {
   pullRequestUrl?: string
   /** Fix runs started so far for failing checks. */
   fixAttempts?: number
+  /** What was checked on each commit of the pull request, newest last (ADR-0105). */
+  evidence?: Evidence[]
+  /** How many fix runs the task has had, by what they were for. Counts only (ADR-0108). */
+  fixCounts?: { checks: number; review: number; merge: number }
+  /** What the current fix run is for. A `merge` run checks the change again after the base branch was merged in, and its push is the merge commit. */
+  fixKind?: 'checks' | 'review' | 'merge'
+  /** Reviews a fix run was started for, so one review never starts two (oldest dropped past a cap). */
+  handledReviews?: string[]
+  /** The review the current fix run answers: what to say in its thread when the fix is pushed. */
+  fixReview?: { id: string; comments: number; replyTo?: number }
+  /** The pull request's head commit when the current fix run started: a fix that ends with the same head changed nothing. */
+  fixHeadSha?: string
   /** Fixes that could not even start in a row; at three the task is blocked. */
   fixStartErrors?: number
   /** Links of the follow-up tasks the agent created in the source. */

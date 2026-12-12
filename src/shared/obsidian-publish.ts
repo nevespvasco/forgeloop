@@ -27,7 +27,7 @@ export interface ObsidianNoteDraft {
 const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10)
 
 /**
- * The note a run's result becomes (ADR-0102). Pure, so the preview in the renderer's mock and the core write the same bytes.
+ * The note a run's result becomes (ADR-0109). Pure, so the preview in the renderer's mock and the core write the same bytes.
  * The model's text goes through `inertForObsidian`; every header value is cleaned, never taken as written.
  */
 export function buildObsidianNote(input: ObsidianNoteInput): ObsidianNoteDraft {

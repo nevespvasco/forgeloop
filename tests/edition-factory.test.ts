@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { baselineCommand, buildFixFactory, buildTaskFactory } from '@core/editions/autopilot/factory-builder'
+import { baselineCommand, buildFixFactory, buildTaskFactory, verificationForFix } from '@core/editions/autopilot/factory-builder'
 import { gitBranchCreate, gitDeleteUnpushedBranch, gitLocalBranches, gitWorktreeAdd, gitWorktreeRemove } from '@core/git'
 import { prepareWorkspace } from '@core/workspace'
 import { defaultProjectConfig } from '@autopilot/shared/types'
@@ -149,12 +149,24 @@ describe('the fix factory', () => {
     projectId: 'p1', worktreeRoot: '/tmp/wt', projectPath: '/tmp/p', config: { ...defaultProjectConfig(), integrationBranch: 'develop' },
     commands: { test: ['npm', 'test'], source: 'package.json' } as never, task: { id: 'ENG-1', title: 'X' }
   }
-  it('fixes from the check report and runs the project checks, with no pull request and no git step', () => {
+  it('fixes from the check report, then verifies like the task did, with no pull request and no git step', () => {
     const fix = buildFixFactory(base)
-    expect(fix.steps.map((s) => s.kind)).toEqual(['refine', 'command'])
+    expect(fix.steps.map((s) => s.kind)).toEqual(['refine', 'loop'])
     expect(fix.steps[0]?.prompt).toContain('{{input}}')
-    expect(fix.steps[1]?.command).toBe('npm test')
+    const verify = fix.steps[1]
+    expect(verify).toMatchObject({ stopWhenVerified: true, maxIterations: 3 })
+    expect(verify?.steps?.find((s) => s.id === 'baseline')?.command).toBe('npm test')
+    // The code review and the themed reviews run again; the task coverage reads the task's text, which a fix run does not have.
+    const ids = (verify?.steps ?? []).map((s) => s.id)
+    expect(ids).toContain('review')
+    expect(ids).toContain('security')
+    expect(ids).not.toContain('acceptance')
     expect(JSON.stringify(fix.steps)).not.toContain('pull-request')
+  })
+  it('starts a fix run from the task categories, without the task coverage', () => {
+    const plan = { categories: ['baseline', 'acceptance', 'review', 'security'], sources: { baseline: ['always'], acceptance: ['rules'], review: ['diff'], security: ['model'] } } as never
+    expect(verificationForFix(plan)).toEqual({ categories: ['baseline', 'review', 'security'], sources: { baseline: ['always'], review: ['diff'], security: ['model'] } })
+    expect(verificationForFix(undefined)).toBeUndefined()
   })
   it('is the factory the task pull request names for its fixes', () => {
     const task = buildTaskFactory({ ...base, size: 'M', fixFactoryId: 'fac_fix1' })
@@ -180,5 +192,13 @@ describe('cleaning up a start that failed', () => {
     expect(await gitDeleteUnpushedBranch(dir, 'main')).toBe(false)
     expect(await gitLocalBranches(dir)).toEqual(['autopilot/pushed-1', 'main'])
     await rm(bare, { recursive: true, force: true })
+  })
+})
+
+describe('what the model reads of the project', () => {
+  it('starts with the instruction files and adds decision records when the task is about architecture, a contract or data', async () => {
+    const { contextInclude } = await import('../src/core/editions/autopilot/factory-builder')
+    expect(contextInclude('Fix a typo in the footer')).toEqual(['AGENTS.md', 'CLAUDE.md', 'CONTEXT.md', 'src'])
+    expect(contextInclude('Add a database migration for the users table')).toContain('docs/adr')
   })
 })

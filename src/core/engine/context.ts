@@ -1,0 +1,139 @@
+import type { ApprovalCommand, ApprovalGateKind, AutonomyPolicy, CommandAccess, Condition, Factory, Run, Step, StepRun } from '@shared/domain'
+import type { ApprovalDecision } from '@shared/api'
+import { type RunVerification, type VerificationCategory, type VerificationSource } from '@shared/verification'
+import { type AnsweredQuestion, type StepQuestion } from '@shared/questions'
+import type { ResolvedSkill } from '@shared/skills'
+import type { GenerateRequest, ModelProvider, PermissionAnswer, PermissionAsk } from '../providers/types'
+import { type PolicyRequest } from '../policy/decide'
+import type { ForgeloopMcp } from '../mcp/host'
+import type { StagingOverlay } from '../acp/overlay'
+import { type PlanSlot } from './cache-plan'
+import type { AgentWorkspace } from '../providers/types'
+import type { EngineEvent, EngineHost, ExecuteOptions, ModelSelector, ResolvedProvider } from './engine'
+import { isUnattendedTrigger } from '@shared/domain-helpers'
+import type { Ctx, Judgement, Stop } from './common'
+
+/**
+ * Everything the step executors of one run share: the run itself, what it reads and the few things that change while it
+ * goes (open gates, what it verifies, the staging overlay, the cache plan). Each executor module builds its functions from
+ * this one object; `fns` is how they call each other, filled in once all of them are made.
+ */
+export interface RunContext {
+  options: ExecuteOptions
+  run: Run
+  host: EngineHost
+  factory: Factory
+  /** The outputs of the run's steps, by step id (a for-each copy reads its own scope first). */
+  outputs: Map<string, string>
+  /** The policy the run froze at its start. Absent means `supervised`: the original behaviour, untouched (ADR-0052). */
+  policy: AutonomyPolicy | undefined
+  attended: boolean
+  allowAlways: Set<string>
+  /** Providers that may hold sessions open for this run; they are closed when it ends (ADR-0055). */
+  usedProviders: Set<ModelProvider>
+  /** What a step's agent tools may reveal: the trusted skills it resolved and the output before it (ADR-0056). */
+  stepScope: Map<string, { skills: ResolvedSkill[]; previous: string }>
+  /** Forgeloop's MCP server per scope (the whole run when sessions are shared, else one call), closed when the scope ends. */
+  mcpServers: Map<string, { mcp: ForgeloopMcp; current: { stepRun: StepRun; ctx: Ctx; access: { commandAccess?: CommandAccess; allowEdits: boolean } } }>
+  /** Answers already received in this run, by question and text: asking the same thing about the same text again costs a request and changes nothing. */
+  judged: Map<string, number>
+  cacheHints: Map<string, NonNullable<GenerateRequest['cache']>>
+  stableChars: Map<string, number>
+  /** Gates open at the same time (parallel steps): the run is "awaiting" until the last one closes. */
+  pendingGates: number
+  /** What this run verifies (ADR-0085); it only ever grows. */
+  verification: RunVerification | undefined
+  overlay: StagingOverlay | undefined
+  plannedSlots: PlanSlot[] | undefined
+  /** The executors of the run, by name: how they call one another. */
+  fns: Fns
+}
+
+export interface Fns {
+  outputsOf: (ctx: Ctx) => ReadonlyMap<string, string>
+  closeStepMcp: (path: string) => Promise<void>
+  askHuman: (stepRun: StepRun, ctx: Ctx, question: string) => Promise<string | undefined>
+  filesBlock: () => Promise<string>
+  vaultBlock: () => Promise<string>
+  memoryBlock: () => Promise<string>
+  diffBlock: () => Promise<string>
+  /** Forget the cached diff so the next `{{diff}}` reads the project again. */
+  resetDiff: () => void
+  itemBlock: () => Promise<string>
+  emit: (event: EngineEvent) => Promise<void>
+  planVerification: () => Promise<RunVerification>
+  widenVerification: (categories: Iterable<VerificationCategory>, source: VerificationSource) => Promise<void>
+  sleep: (ms: number, signal: AbortSignal) => Promise<void>
+  cancelStop: (ctx: Ctx) => Stop
+  checkAbort: (ctx: Ctx) => void
+  checkBudget: () => void
+  upsert: (step: StepRun) => void
+  awaitDecision: (step: StepRun, which: ApprovalGateKind, ctx: Ctx, command?: ApprovalCommand, questions?: StepQuestion[]) => Promise<ApprovalDecision>
+  commandGate: (step: StepRun, ask: PermissionAsk, ctx: Ctx, access?: { commandAccess?: CommandAccess; allowEdits: boolean }) => Promise<PermissionAnswer>
+  gate: (
+    step: StepRun,
+    which: 'before' | 'after',
+    ctx: Ctx,
+    retriesSoFar?: number,
+    /** What the policy is asked. A pull-request step's approval is `pull-request`, never an ordinary gate (ADR-0033). Default: an ordinary gate. */
+    request?: PolicyRequest,
+    /** False for gates the policy must not settle (a skill whose content is not trusted, ADR-0020). Default: true. */
+    policyMayDecide?: boolean,
+    /** Questions the model asked (ADR-0061): the gate then waits for answers, and the autonomy policy never settles it. */
+    questions?: StepQuestion[]
+  ) => Promise<{ retry: false; decision: Extract<ApprovalDecision, { action: 'approve' }>; answered?: AnsweredQuestion[] } | { retry: true; reason: string }>
+  judge: (path: string, question: string, text: string, limits: { yesAbove: number; noBelow: number }, ctx: Ctx) => Promise<Judgement>
+  doubtText: (question: string, j: Judgement, what: string) => string
+  askAboutCondition: (stepRun: StepRun, ctx: Ctx, question: string, j: Judgement, what: string) => Promise<boolean | undefined>
+  judgedLimits: (limits: { question?: string; yesAbove?: number; noBelow?: number }) => { question: string; yesAbove: number; noBelow: number }
+  evaluateJudged: (step: Step, when: Condition, path: string, iteration: number | undefined, previous: string, ctx: Ctx) => Promise<{ pass: boolean; reason?: string }>
+  skip: (step: Step, path: string, iteration: number | undefined, reason: string) => Promise<void>
+  skipIfNeeded: (step: Step, path: string, iteration: number | undefined, previous: string, ctx: Ctx) => Promise<boolean>
+  recordFollowUps: (stepRun: StepRun) => Promise<void>
+  runLeaf: (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previous: string, resumeFrom?: StepRun) => Promise<string>
+  buildWorkspace: (
+    stepRun: StepRun, ctx: Ctx, projectPath: string | undefined, access: { commandAccess?: CommandAccess; allowEdits: boolean }
+  ) => { workspace?: AgentWorkspace; finish: (succeeded: boolean) => Promise<void> }
+  selectorOf: (step: Step, escalate: boolean | undefined) => ModelSelector
+  planCache: (step: Step, stepRun: StepRun, resolved: ResolvedProvider, promptChars: number) => Promise<void>
+  produceText: (stepRun: StepRun, resolved: ResolvedProvider, system: string, ctx: Ctx) => Promise<void>
+  producePullRequest: (
+    step: Step, stepRun: StepRun, resolved: ResolvedProvider | undefined, system: string, previous: string, iteration: number | undefined, ctx: Ctx
+  ) => Promise<void>
+  openPullRequest: (step: Step, stepRun: StepRun, ctx: Ctx) => Promise<void>
+  produceCommand: (step: Step, stepRun: StepRun, command: string, ctx: Ctx) => Promise<void>
+  produceDevice: (step: Step, stepRun: StepRun, ctx: Ctx) => Promise<void>
+  verificationSuites: (steps: readonly Step[], base: string) => { step: Step; rel: string }[]
+  prepareVerificationRound: (suites: { step: Step }[]) => Promise<void>
+  verificationResults: (suites: { step: Step; rel: string }[], prefix: string) => { category: VerificationCategory; verdict: 'pass' | 'fail'; findings: string[]; warnings?: string[] }[]
+  runLoop: (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previousIn: string) => Promise<string>
+  runParallel: (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previous: string) => Promise<string>
+  runForEach: (step: Step, path: string, ctx: Ctx, previous: string) => Promise<string>
+  reuseSeed: (step: Step, path: string, previous: string, seeds: StepRun[]) => Promise<string | undefined>
+  runSteps: (steps: Step[], prefix: string, ctx: Ctx, previousIn: string, iteration?: number, seeds?: StepRun[]) => Promise<string>
+}
+
+export function createRunContext(options: ExecuteOptions): RunContext {
+  const { run, host } = options
+  return {
+    options,
+    run,
+    host,
+    factory: run.factory,
+    outputs: new Map(),
+    policy: run.autonomy,
+    attended: !isUnattendedTrigger(run.trigger),
+    allowAlways: new Set(),
+    usedProviders: new Set(),
+    stepScope: new Map(),
+    mcpServers: new Map(),
+    judged: new Map(),
+    cacheHints: new Map(),
+    stableChars: new Map(),
+    pendingGates: 0,
+    verification: run.verification,
+    overlay: undefined,
+    plannedSlots: undefined,
+    fns: {} as Fns
+  }
+}

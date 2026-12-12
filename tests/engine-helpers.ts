@@ -1,6 +1,7 @@
 import type { ApprovalDecision } from '../src/shared/api'
 import { FactorySchema, type Factory, type Step } from '../src/shared/domain'
 import { createRun, type EngineEvent, type EngineHost } from '../src/core/engine/engine'
+import { nodeWorkspace } from '../src/core/engine/node-workspace'
 import type { Chunk, GenerateRequest, ModelProvider } from '../src/core/providers/types'
 
 export type { ApprovalDecision, EngineEvent, GenerateRequest, ModelProvider }
@@ -41,6 +42,7 @@ export function host(provider: ModelProvider, extra: Partial<EngineHost> = {}) {
     remember: async () => 'mem_1',
     requestApproval: async () => ({ action: 'approve' }),
     emit: (e) => void events.push(e),
+    workspace: nodeWorkspace,
     ...extra
   }
   return { h, events }

@@ -9,7 +9,7 @@ import { parseFrontmatter } from '@shared/frontmatter'
 
 type NoteRef = Extract<WorkItemRef, { source: 'obsidian' }>
 
-/** Where the edition looks: one folder of one vault, for the notes of one person (ADR-0102). Every part is required to take a task. */
+/** Where the edition looks: one folder of one vault, for the notes of one person (ADR-0109). Every part is required to take a task. */
 export interface ObsidianSourceConfig {
   vaultId?: string
   folder?: string
@@ -35,7 +35,7 @@ const BODY_CAP = 6000
 export const obsidianTaskId = (ref: Pick<NoteRef, 'vaultId' | 'path'>): string => `OBS-${createHash('sha256').update(`${ref.vaultId}\0${ref.path.normalize('NFC')}`).digest('hex').slice(0, 16)}`
 
 /**
- * The edition's side of a vault (ADR-0102): it reads the tasks like the assisted app does, and it is the only code that writes
+ * The edition's side of a vault (ADR-0109): it reads the tasks like the assisted app does, and it is the only code that writes
  * one: a task moves by rewriting its one `status` line (checked against the note's hash, the body never touched), and a follow-up
  * is a new note that carries no status and no assignee, so nothing ever picks it up by itself.
  */

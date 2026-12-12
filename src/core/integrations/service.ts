@@ -21,11 +21,9 @@ import {
   type WorkSource
 } from '@shared/domain'
 import type { FactoryApi } from '@shared/api'
-import type { NotionBoardInfo, NotionUser, ObsidianVaultInfo } from '@shared/autopilot'
-import type { NotionIntakeFilter, ObsidianIntakeFilter } from '@shared/autopilot-helpers'
 import { cleanObsidianVaults, normalizeObsidianFolder, obsidianFolderProblem, obsidianVaultsProblem } from '@shared/obsidian-helpers'
 import { buildObsidianAppend, buildObsidianNote } from '@shared/obsidian-publish'
-import { describeVault, getObsidianItem, listAssignedNotes, listObsidianWork, vaultFor } from './obsidian-work'
+import { getObsidianItem, listObsidianWork, vaultFor } from './obsidian-work'
 import { extractNotionId, workItemKey } from '@shared/work'
 import { buildIssueDraft } from '@shared/follow-up-issue'
 import { AppError, errorMessage } from '../errors'
@@ -45,7 +43,7 @@ import { TypesafeClient } from './typesafe'
 import { NOTION_MAX_BLOCKS, markdownToNotionBlocks } from './notion-blocks'
 import { ApiHttp, validateApiUrl } from './net'
 
-/** Obsidian has no credential: a vault is a folder on this computer (ADR-0102). */
+/** Obsidian has no credential: a vault is a folder on this computer (ADR-0109). */
 const SECRET_KEY: Record<Exclude<IntegrationKind, 'obsidian'>, string> & { obsidian: undefined } = {
   github: 'integration:github',
   notion: 'integration:notion',
@@ -67,7 +65,7 @@ export interface IntegrationDeps {
   settings(): Promise<Settings>
   secrets: SecretStore
   getRun(runId: string): Promise<Run | null>
-  /** The Obsidian vault of the project a run belongs to, if any: where an Obsidian note goes by default (ADR-0102). */
+  /** The Obsidian vault of the project a run belongs to, if any: where an Obsidian note goes by default (ADR-0109). */
   projectVaultId?(run: Run): Promise<string | undefined>
   appendEvent(runId: string, event: DistributiveOmit<RunEvent, 'seq' | 'ts' | 'runId'>): Promise<unknown>
   /** Tests inject a fake HTTP layer and a fake `gh`. */
@@ -96,24 +94,6 @@ export interface IntegrationService {
   doctorChecks(): Promise<DoctorCheck[]>
   /** Opens pull requests for the engine's pull-request steps (ADR-0033). Never called outside a run. */
   pullRequests: PullRequestService
-  /** What project autopilot reads from Notion (ADR-0085). Each call checks that Notion is switched on and has a token. */
-  autopilotSource: {
-    listUsers(): Promise<NotionUser[]>
-    describeBoard(): Promise<NotionBoardInfo>
-    listAssigned(filter: NotionIntakeFilter): Promise<WorkItem[]>
-    /** The Obsidian source (ADR-0102): local reads only, no network, never a write. */
-    obsidian: {
-      /** Whether Obsidian is switched on, and the ids of the vaults in Settings. */
-      vaults(): Promise<{ enabled: boolean; ids: string[] }>
-      describe(vaultId: string): Promise<ObsidianVaultInfo>
-      listAssigned(filter: ObsidianIntakeFilter): Promise<WorkItem[]>
-    }
-  }
-  /**
-   * Says a short, fixed sentence in the Slack channel the user connected, when Slack is switched on (ADR-0085). Written in code,
-   * escaped like every Slack text, never a model's words. False when nothing was sent, whatever the reason.
-   */
-  notifySlack(text: string): Promise<boolean>
   /** The GitHub HTTP layer for skill import, or undefined when GitHub is off or has no credential. Never contacts the network by itself. */
   githubHttp(): Promise<ApiHttp | undefined>
   /** Hosts whose web links may be imported from: the configured host (`github.com` for api.github.com). */
@@ -564,46 +544,6 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
   return {
     api,
     pullRequests,
-
-    autopilotSource: {
-      async listUsers() {
-        await requireEnabled('notion')
-        return notion.listUsers()
-      },
-      async describeBoard() {
-        await requireEnabled('notion')
-        return notion.describeBoard()
-      },
-      async listAssigned(filter) {
-        await requireEnabled('notion')
-        return notion.listAssigned(filter)
-      },
-      obsidian: {
-        async vaults() {
-          const { enabled, vaults } = (await integrations()).obsidian
-          return { enabled, ids: vaults.map((v) => v.id) }
-        },
-        async describe(vaultId) {
-          await requireEnabled('obsidian')
-          return describeVault((await integrations()).obsidian, vaultId)
-        },
-        async listAssigned(filter) {
-          await requireEnabled('obsidian')
-          return listAssignedNotes((await integrations()).obsidian, filter)
-        }
-      }
-    },
-
-    async notifySlack(text) {
-      try {
-        const status = await statusOf('slack')
-        if (!status.enabled || !status.configured) return false
-        await slack.post(text.slice(0, SLACK_TEXT_LIMIT))
-        return true
-      } catch {
-        return false
-      }
-    },
 
     async resolveOrigin(ref) {
       const detail = await fetchItem(ref)
