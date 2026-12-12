@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline'
 
 const scenario = process.argv[2] ?? 'simple'
 const log = (line) => {
-  if (process.argv[3]) appendFileSync(process.argv[3], `${line}\n`)
+  if (process.argv[3]) appendFileSync(process.argv[3], `${line}\n`) // NOSONAR: a test fixture; the tests pass a file in their own temp folder
 }
 const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`)
 const update = (u) => send({ method: 'session/update', params: { sessionId: 's1', update: u } })

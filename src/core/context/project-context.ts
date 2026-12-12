@@ -3,6 +3,7 @@ import { basename, join, relative, sep } from 'node:path'
 import { TreeScopeSchema, type ContextConfig, type ContextPreview, type TreeNode, type TreeScope, type TreeSearchMatch, type TreeSearchResult } from '@shared/domain'
 import { effectiveIgnore } from '@shared/context-defaults'
 import { compileIgnore, contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
+import { compareCodeUnits } from '@shared/compare'
 import { languageFromPath } from '@shared/paths'
 import { AppError } from '../errors'
 
@@ -67,7 +68,7 @@ async function walk(root: string, ignored: IgnoreMatcher): Promise<{ files: Walk
 }
 
 function renderTree(name: string, files: WalkedFile[], dirs: string[], limit = 400): string {
-  const paths = [...dirs.map((d) => `${d}/`), ...files.map((f) => f.rel)].sort()
+  const paths = [...dirs.map((d) => `${d}/`), ...files.map((f) => f.rel)].sort(compareCodeUnits)
   const shown = paths.slice(0, limit)
   const lines = shown.map((p) => {
     const depth = p.replace(/\/$/, '').split('/').length - 1

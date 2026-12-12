@@ -84,7 +84,7 @@ const encodePath = (path: string): string => path.split('/').map(encodeURICompon
 /** The git object id of a text blob, to check that what the API sent is what the pinned commit contains. */
 export function gitBlobSha(text: string): string {
   const bytes = Buffer.from(text, 'utf8')
-  return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex')
+  return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex') // NOSONAR: git names objects by SHA-1; this compares with git's id, it protects nothing
 }
 
 /**
