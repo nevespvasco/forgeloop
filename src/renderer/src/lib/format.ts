@@ -50,6 +50,16 @@ export function formatRelative(ts: number, now = Date.now()): string {
   return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
+/** How long until a moment still to come ("in 30 min"). `formatRelative` is for the past and would read "just now". */
+export function formatFromNow(ts: number, now = Date.now()): string {
+  const minutes = Math.max(0, Math.round((ts - now) / 60_000))
+  if (minutes < 1) return 'in under a minute'
+  if (minutes < 60) return `in ${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `in ${hours} h ${minutes % 60 ? `${minutes % 60} min` : ''}`.trim()
+  return `in ${Math.floor(hours / 24)} d`
+}
+
 export function formatUsage(usage: Usage): string {
   return `${formatCount(usage.inputTokens)} in · ${formatCount(usage.outputTokens)} out`
 }
