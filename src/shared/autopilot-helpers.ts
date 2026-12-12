@@ -2,7 +2,7 @@
  * Zod-free parts of the project autopilot (ADR-0085): constants and the rules the renderer, the core and the mock all
  * apply. Browser-safe. The schemas that use these live in `domain.ts` and `autopilot.ts`.
  */
-import type { Factory, Step } from './domain'
+import type { Factory, GithubSettings, Step } from './domain'
 
 /** Intake never polls faster than this: a database query every few minutes is not worth the traffic. */
 export const AUTOPILOT_MIN_INTERVAL_MINUTES = 15
@@ -118,6 +118,23 @@ export function autopilotFactoryIssues(factory: Factory, role: 'work' | 'fix'): 
   return issues
 }
 
+/** Where the switches autopilot depends on live in Settings, named as the screen names them. */
+const CHECKS_SETTINGS = 'Settings → Integrations → GitHub → Pull request checks'
+
+/**
+ * Why the app-wide GitHub settings cannot carry autopilot's pull requests to green (ADR-0085), or an empty list. A pull
+ * request is followed only with GitHub and "Follow pull request checks" on, and a failing one is fixed only with "Allow
+ * fixing failing checks" on too; with any of them off, autopilot would open pull requests and leave them where they stand.
+ */
+export function autopilotSettingsIssues(github: Pick<GithubSettings, 'enabled' | 'ci'> | undefined): string[] {
+  if (!github?.enabled)
+    return [`GitHub is switched off, so the pull requests autopilot opens would never be followed. Turn it on in Settings → Integrations → GitHub, then turn on "Follow pull request checks" and "Allow fixing failing checks" in ${CHECKS_SETTINGS}.`]
+  if (!github.ci?.watch)
+    return [`Following pull request checks is off for the whole app, so autopilot's pull requests would never be followed or fixed. Turn on "Follow pull request checks" and "Allow fixing failing checks" in ${CHECKS_SETTINGS}.`]
+  if (!github.ci.autoFix) return [`Fixing failing checks is off for the whole app, so a failing pull request would wait for a person. Turn on "Allow fixing failing checks" in ${CHECKS_SETTINGS}.`]
+  return []
+}
+
 /** Everything that stops a project's autopilot from being switched on, in words for the person. */
 export function autopilotIssues(input: {
   intake: Partial<NotionIntakeFilter> | undefined
@@ -126,6 +143,8 @@ export function autopilotIssues(input: {
   fixFactoryId: string | undefined
   fixFactory: Factory | undefined
   projectId: string
+  /** The app-wide GitHub settings: following and fixing a pull request's checks is switched on there, not per project. */
+  github: Pick<GithubSettings, 'enabled' | 'ci'> | undefined
 }): string[] {
   const issues: string[] = []
   const filter = notionFilterProblem(input.intake)
@@ -137,5 +156,6 @@ export function autopilotIssues(input: {
   if (workFactory && input.fixFactoryId && !fixFactory) issues.push('The factory that fixes failing checks was not found.')
   else if (fixFactory && fixFactory.projectId !== projectId) issues.push(`"${fixFactory.name}" belongs to another project.`)
   else if (fixFactory) issues.push(...autopilotFactoryIssues(fixFactory, 'fix'))
+  issues.push(...autopilotSettingsIssues(input.github))
   return issues
 }

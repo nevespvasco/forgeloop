@@ -352,6 +352,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     store: autopilotStore,
     projects,
     getFactory,
+    githubSettings: async () => (await settings.get()).integrations.github,
     source: integrations.autopilotSource,
     startRun: (startOptions, trigger, inherit) => manager.start(startOptions, trigger, inherit),
     getRun: (id) => runs.get(id),

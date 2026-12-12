@@ -241,5 +241,10 @@ Phases 1 to 5 are built; phase 6 is deliberately left out until autopilot has be
   command step that runs the checks after the edits instead.
 * `gates.push` is chosen in the autonomy editor (*Pushing a fix*). No preset sets it to `auto`, not even *Autonomous*:
   pushing without a dialog stays a separate, deliberate choice on the fix factory.
+* Switching on also needs the app-wide GitHub switches the pull requests depend on: GitHub itself, *Follow pull request
+  checks* and *Allow fixing failing checks* (Settings → Integrations → GitHub → Pull request checks). Without them a pull
+  request opens and is then never followed or fixed, so `autopilotSettingsIssues` (in `shared/autopilot-helpers.ts`, called
+  through `autopilotIssues` by the core service and the `dev:ui` mock) refuses with one sentence per missing switch. Like the
+  factory checks, it is looked at again before each task starts, so switching one off later stops new tasks.
 * The Autopilot panel lives on the project's *Workspace* tab. Home lists tasks that stopped (`not-good-enough`, `failed`,
   `gave-up`) under *Needs you*.

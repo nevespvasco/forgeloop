@@ -1,6 +1,6 @@
 import type { AutopilotRecord, AutopilotStatus, NotionBoardInfo, NotionUser } from '@shared/autopilot'
 import { autopilotIssues, fixFactoryIdOf, isActiveAutopilotState } from '@shared/autopilot-helpers'
-import { AutopilotConfigSchema, type Factory, type Project, type WorkItemRef } from '@shared/domain'
+import { AutopilotConfigSchema, type Factory, type GithubSettings, type Project, type WorkItemRef } from '@shared/domain'
 import { resolveFactory } from '@shared/project-helpers'
 import { workItemKey } from '@shared/work'
 import type { FactoryApi } from '@shared/api'
@@ -25,6 +25,8 @@ const BOARD: NotionBoardInfo = {
 export interface MockAutopilotDeps {
   projects: Map<string, Project>
   factories: Map<string, Factory>
+  /** The app-wide GitHub settings as they are now (read on every call: the mock's settings object is replaced on save). */
+  github(): GithubSettings
   paused(): boolean
   latency<T>(value: T): Promise<T>
   clone<T>(value: T): T
@@ -51,7 +53,7 @@ export function createMockAutopilot(deps: MockAutopilotDeps): FactoryApi['autopi
     const config = AutopilotConfigSchema.parse(p.autopilot ?? {})
     const workFactory = config.factoryId ? effectiveFactory(config.factoryId) : undefined
     const fixFactoryId = workFactory ? fixFactoryIdOf(workFactory) : undefined
-    return autopilotIssues({ intake: config.notion, workFactory, fixFactoryId, fixFactory: fixFactoryId ? effectiveFactory(fixFactoryId) : undefined, projectId: p.id })
+    return autopilotIssues({ intake: config.notion, workFactory, fixFactoryId, fixFactory: fixFactoryId ? effectiveFactory(fixFactoryId) : undefined, projectId: p.id, github: deps.github() })
   }
 
   const statusOf = (p: Project): AutopilotStatus => {
