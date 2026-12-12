@@ -612,6 +612,10 @@ A run's verification set (`Run.verification`) is decided by code rules on the ta
 categories each round (suites are steps with `verifies`) and ends only when all pass in one round; otherwise the run fails with
 the verification prefix and no pull request opens. The *Autopilot* template is the reviewed starting point.
 
+`autopilotIssues` also asks `autopilotSettingsIssues` about the app-wide GitHub settings (GitHub on, `ci.watch`, `ci.autoFix`):
+the core reads them through the service's `githubSettings` dependency, the mock from its own settings, at switch-on and before
+every task.
+
 ### Custom templates
 
 A template the user saved lives in `templates/<id>.json` (`CustomTemplateSchema`, `core/templates/custom.ts`,

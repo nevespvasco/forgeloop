@@ -10,7 +10,7 @@ import {
 } from '@shared/autopilot-helpers'
 import type { StartRunOptions } from '@shared/api'
 import type { CiWatchView, PrRef } from '@shared/ci'
-import { AutopilotConfigSchema, type AutopilotConfig, type Factory, type Project, type Run, type RunEvent, type RunTrigger, type RunWorkspace, type WorkItem, type WorkItemRef } from '@shared/domain'
+import { AutopilotConfigSchema, type AutopilotConfig, type Factory, type GithubSettings, type Project, type Run, type RunEvent, type RunTrigger, type RunWorkspace, type WorkItem, type WorkItemRef } from '@shared/domain'
 import { normalizePageId } from '@shared/work'
 import { addVerification, isVerificationCategory, newVerification, type RunVerification } from '@shared/verification'
 import { AppError, errorMessage } from '../errors'
@@ -27,6 +27,8 @@ export interface AutopilotDeps {
   projects: { get(id: string): Promise<Project | null>; list(): Promise<Project[]>; save(project: Project): Promise<Project> }
   /** A factory as a run would see it (its project's settings applied). */
   getFactory(id: string): Promise<Factory | null>
+  /** The app-wide GitHub settings as they are now: following and fixing checks must be switched on there. */
+  githubSettings(): Promise<GithubSettings>
   source: {
     listUsers(): Promise<NotionUser[]>
     describeBoard(): Promise<NotionBoardInfo>
@@ -93,12 +95,12 @@ export function createAutopilotService(deps: AutopilotDeps): AutopilotService {
     return project
   }
 
-  /** What stops this configuration from running, found from the factories as they are now. */
+  /** What stops this configuration from running, found from the factories and the GitHub settings as they are now. */
   const issuesFor = async (project: Project, config: AutopilotConfig): Promise<string[]> => {
     const workFactory = config.factoryId ? ((await deps.getFactory(config.factoryId)) ?? undefined) : undefined
     const fixFactoryId = workFactory ? fixFactoryIdOf(workFactory) : undefined
     const fixFactory = fixFactoryId ? ((await deps.getFactory(fixFactoryId)) ?? undefined) : undefined
-    return autopilotIssues({ intake: config.notion, workFactory, fixFactoryId, fixFactory, projectId: project.id })
+    return autopilotIssues({ intake: config.notion, workFactory, fixFactoryId, fixFactory, projectId: project.id, github: await deps.githubSettings() })
   }
 
   const viewOf = (config: AutopilotConfig | undefined): AutopilotStatus['config'] => {
