@@ -445,3 +445,125 @@ body {
 .ap-inbox svg [fill='#1f1f21'] { fill: var(--bg-raised); }
 .ap-inbox svg [stroke='#27405c'] { stroke: var(--border-strong); }
 .ap-inbox svg [fill='#52cf90'], .ap-inbox svg [stroke='#52cf90'] { fill: var(--success); }
+
+/* Providers: a card per provider with its status, key, model and test; then the shipped providers and custom kinds to add. */
+.ap-provider__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.ap-provider__meta {
+  margin-right: auto;
+  font-family: var(--font-mono);
+}
+.ap-grow {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.ap-form {
+  background: var(--bg-sunken);
+  max-width: 34rem;
+}
+.ap-choices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--space-3);
+}
+.ap-choice {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 120ms, background-color 120ms;
+}
+.ap-choice:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+.ap-choice[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+.ap-choice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.ap-choice__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+}
+.ap-choice__name {
+  font-weight: 600;
+}
+.ap-choice__why {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* The body of a confirmation dialog (components/ConfirmDialog.tsx). */
+.ap-dialog {
+  margin-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.ap-dialog > p {
+  margin: 0;
+}
+
+/* Integrations: the kit's settings card, with the key entry joined to its bottom edge. */
+.ap-integrations {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5, 1.25rem);
+  max-width: 52rem;
+}
+.ap-integrations h2 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+.ap-integration {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.ap-integration > section {
+  width: 100%;
+}
+.ap-integration__key {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0 var(--space-1);
+}
+.ap-integration__key > label {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.ap-integration__input {
+  flex: 1;
+  min-width: 12rem;
+}
+/* The kit card paints its own switch blue; the window's accent is the one colour for what you can act on (ADR-0019). */
+.ap-integration [role='switch'][data-state='checked'] {
+  background: var(--accent);
+}
+.ap-integration > .ap-row {
+  padding: 0 var(--space-1);
+}
+
