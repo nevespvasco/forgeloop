@@ -22,6 +22,7 @@ afterEach(async () => {
 const config = (over: Partial<EditionProjectConfig> = {}): EditionProjectConfig => ({
   ...defaultProjectConfig(),
   enabled: true,
+  requireEvidence: false,
   readyStates: ['Ready'],
   stateMap: { taken: 'In progress', 'pr-opened': 'In review', 'merged-integration': 'Testing', promoted: 'Done', blocked: 'Blocked' },
   integrationBranch: 'develop',

@@ -1,9 +1,10 @@
 import { REPO_PATTERN } from '@shared/ci-helpers'
-import { assertMergeAllowed, type MergeInput, type TopicVerdict } from '@autopilot/shared/merge-gate'
+import { assertMergeAllowed, type MergeConfig, type MergeInput, type TopicVerdict } from '@autopilot/shared/merge-gate'
 import type { EditionProjectConfig } from '@autopilot/shared/types'
 import { z } from 'zod'
 import { assertNotProd } from '@autopilot/shared/branch-guard'
 import { isPng, MAX_SHOT_BYTES, MAX_SHOTS, SCREENSHOT_BRANCH, shotFileName, shotFolder, shotLink, withScreenshots, type ShotLink } from '@autopilot/shared/screenshots'
+import { withEvidence, type Evidence } from '@autopilot/shared/evidence'
 import { hasWritePermission, type SubmittedReview } from '@autopilot/shared/review-fix'
 import { AppError } from '../errors'
 import type { GithubClient } from './github'
@@ -138,6 +139,13 @@ export class GithubEditionApi {
     return answer.success && (hasWritePermission(answer.data.role_name) || hasWritePermission(answer.data.permission))
   }
 
+  /** Puts the evidence section into the pull request's description: exactly one section, the rest untouched. */
+  async publishEvidence(repo: string, number: number, evidence: readonly Evidence[]): Promise<void> {
+    const pr = await this.github.getPrBody({ repo, number })
+    const next = withEvidence(pr.body, evidence)
+    if (next !== pr.body) await this.github.setPrBody({ repo, number }, next)
+  }
+
   /** Answers inside a review thread, or on the pull request when there is no comment to answer. The text is built by the app and signed. */
   async reply(repo: string, number: number, body: string, inReplyTo?: number): Promise<void> {
     const http = await this.github.apiHttp()
@@ -220,7 +228,7 @@ export class GithubEditionApi {
    * Merges into the integration branch, only if the gate says yes right now. The head commit is sent with the request, so GitHub
    * refuses if anything was pushed after the gate looked. There is no other function that merges.
    */
-  async mergeIfAllowed(repo: string, number: number, input: MergeInput, config: Pick<EditionProjectConfig, 'prodBranches' | 'integrationBranch'>, headSha: string): Promise<{ merged: boolean; sha?: string }> {
+  async mergeIfAllowed(repo: string, number: number, input: MergeInput, config: MergeConfig, headSha: string): Promise<{ merged: boolean; sha?: string }> {
     assertMergeAllowed(input, config)
     if (!/^[0-9a-f]{40}$/.test(headSha)) throw new AppError('The merge needs the commit the checks ran on.', 'invalid')
     const http = await this.github.apiHttp()
