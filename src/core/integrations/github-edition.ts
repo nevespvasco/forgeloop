@@ -2,6 +2,8 @@ import { REPO_PATTERN } from '@shared/ci-helpers'
 import { assertMergeAllowed, type MergeInput, type TopicVerdict } from '@autopilot/shared/merge-gate'
 import type { EditionProjectConfig } from '@autopilot/shared/types'
 import { z } from 'zod'
+import { assertNotProd } from '@autopilot/shared/branch-guard'
+import { isPng, MAX_SHOT_BYTES, MAX_SHOTS, SCREENSHOT_BRANCH, shotFileName, shotFolder, shotLink, withScreenshots, type ShotLink } from '@autopilot/shared/screenshots'
 import { AppError } from '../errors'
 import type { GithubClient } from './github'
 
@@ -94,6 +96,46 @@ export class GithubEditionApi {
     if (users.length === 0 && teams.length === 0) return
     const http = await this.github.apiHttp()
     await http.json({ method: 'POST', path: `${repoPath(repo)}/pulls/${number}/requested_reviewers`, json: { reviewers: users, team_reviewers: teams } })
+  }
+
+  /**
+   * Commits a run's screenshots to the pictures-only branch and puts links to them in the pull request's description (ADR-0094).
+   * The branch starts as an orphan commit (no history shared with the code) and is never a pull request base or merged. Returns the
+   * links, or none when there was nothing valid to publish.
+   */
+  async publishScreenshots(input: { repo: string; number: number; webHost: string; taskId: string; runId: string; shots: readonly { name: string; png: Uint8Array }[]; prodBranches: readonly string[] }): Promise<ShotLink[]> {
+    assertNotProd(SCREENSHOT_BRANCH, { prodBranches: [...input.prodBranches], integrationBranch: '' }, 'write')
+    const folder = shotFolder(input.taskId, input.runId)
+    if (!folder) throw new AppError('The task or run id cannot name a folder.', 'invalid')
+    const files = input.shots
+      .filter((s) => isPng(s.png) && s.png.length <= MAX_SHOT_BYTES)
+      .map((s) => ({ file: shotFileName(s.name), png: s.png }))
+      .filter((s): s is { file: string; png: Uint8Array } => !!s.file)
+      .slice(0, MAX_SHOTS)
+    if (files.length === 0) return []
+    const http = await this.github.apiHttp()
+    const root = repoPath(input.repo)
+    const Sha = z.object({ sha: z.string().regex(/^[0-9a-f]{40}$/) })
+    const refPath = `${root}/git/refs/heads/${SCREENSHOT_BRANCH}`
+    const existing = z.object({ object: Sha }).safeParse(await http.json({ path: `${root}/git/ref/heads/${SCREENSHOT_BRANCH}` }).catch(() => null))
+    const parent = existing.success ? existing.data.object.sha : undefined
+    const baseTree = parent ? z.object({ tree: Sha }).safeParse(await http.json({ path: `${root}/git/commits/${parent}` })) : undefined
+    const tree: { path: string; mode: '100644'; type: 'blob'; sha: string }[] = []
+    for (const f of files) {
+      const blob = Sha.safeParse(await http.json({ method: 'POST', path: `${root}/git/blobs`, json: { content: Buffer.from(f.png).toString('base64'), encoding: 'base64' } }))
+      if (!blob.success) throw new AppError('GitHub did not keep a screenshot.', 'unknown')
+      tree.push({ path: `${folder}/${f.file}`, mode: '100644', type: 'blob', sha: blob.data.sha })
+    }
+    const madeTree = Sha.safeParse(await http.json({ method: 'POST', path: `${root}/git/trees`, json: { ...(baseTree?.success ? { base_tree: baseTree.data.tree.sha } : {}), tree } }))
+    if (!madeTree.success) throw new AppError('GitHub did not make the screenshots tree.', 'unknown')
+    const commit = Sha.safeParse(await http.json({ method: 'POST', path: `${root}/git/commits`, json: { message: `Screenshots of ${input.taskId} (${input.runId})`, tree: madeTree.data.sha, parents: parent ? [parent] : [] } }))
+    if (!commit.success) throw new AppError('GitHub did not make the screenshots commit.', 'unknown')
+    if (parent) await http.json({ method: 'PATCH', path: refPath, json: { sha: commit.data.sha, force: false } })
+    else await http.json({ method: 'POST', path: `${root}/git/refs`, json: { ref: `refs/heads/${SCREENSHOT_BRANCH}`, sha: commit.data.sha } })
+    const links = tree.map((t) => ({ name: t.path.split('/').pop() as string, url: shotLink(input.webHost, input.repo, commit.data.sha, t.path) })).filter((l): l is ShotLink => !!l.url)
+    const pr = await this.github.getPrBody({ repo: input.repo, number: input.number })
+    await this.github.setPrBody({ repo: input.repo, number: input.number }, withScreenshots(pr.body, links, input.runId))
+    return links
   }
 
   /**
