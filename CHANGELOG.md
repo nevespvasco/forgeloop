@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Forgeloop Autopilot, a second app in this repository** ([ADR-0093](docs/adr/0093-a-second-edition-in-the-same-repository.md) to
+  [ADR-0101](docs/adr/0101-skills-in-the-autonomous-edition.md)). It takes the tasks assigned to you in a ready state from Linear or
+  Notion, works each in its own worktree cut from an integration branch, opens the pull request, follows the checks and fixes them,
+  and merges on the integration branch only with a human approval, resolved threads and no open topic. It never touches a
+  production branch. Own app id, data folder and update feed (`autopilot-v*` tags); Forgeloop's rules are unchanged.
+
 ### Changed
 - **Notice boxes, open/close regions, search boxes, the run's stage strip and step timeline, diffs, limit bars, help "i"s, the
   copy button, suggestion fields and key fields are new items in the component kit** ([ADR-0090](docs/adr/0090-new-kit-items-and-compact-density.md)),

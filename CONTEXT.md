@@ -104,3 +104,13 @@ only). Rendering is single pass.
 | Workflow files in the project | `src/core/project-flows.ts` |
 | What the larger design asks for and what is left | `docs/roadmap-gaps.md` |
 | Decisions and rationale | `docs/adr/` |
+
+## Forgeloop Autopilot (second edition)
+
+* **Edition**: a separate app built from this repository (`src/editions/autopilot`). It shares `core` and `shared` and keeps its own rules; the assisted app's rules do not change ([ADR-0093](docs/adr/0093-a-second-edition-in-the-same-repository.md)).
+* **Spine**: the fixed steps every task follows, from taking it to writing back. Only the middle is chosen per task.
+* **Integration branch**: where an Autopilot task's work starts and where it may merge. It is never a production branch.
+* **Production branch**: a branch the person marked as production. The edition never opens a pull request, pushes or merges into one.
+* **Blocked**: a task the edition stopped on (fixes ran out, budget, an unanswered question, a missing key). It leaves a comment, a draft pull request and a state in the source, and the queue goes on.
+* **Promotion**: an optional, read-only look at whether a merged task reached production, to move it to its last state.
+* **Window projection**: the estimate of how much of an allowance window a task will use, and the batch that fits.
