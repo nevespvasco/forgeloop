@@ -32,8 +32,9 @@
 @import '@nevespvasco/dark-ui-kit/source/stat-card.css';
 @import '@nevespvasco/dark-ui-kit/source/trend-chart.css';
 @import '@nevespvasco/dark-ui-kit/source/breakdown-chart.css';
-@import '@nevespvasco/dark-ui-kit/source/task-board.css';
+@import '@nevespvasco/dark-ui-kit/source/agent-inbox.css';
 @import '@nevespvasco/dark-ui-kit/source/integration-settings.css';
+@import '@nevespvasco/dark-ui-kit/source/app-directory.css';
 @import '@nevespvasco/dark-ui-kit/source/secret-field.css';
 
 @import './edition.css';
