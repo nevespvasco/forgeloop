@@ -765,7 +765,14 @@
   transition: stroke-dashoffset var(--dur-slower) var(--ease-out);
 }
 
-/* The switch to the other app (sibling.css) keeps the size of one control in the rail. */
+/* The switch to the other app (sibling.css) keeps the size of one control in the rail: there is no room to widen, and its tooltip names it. */
 .sidebar--collapsed .sibling {
   margin-left: 0;
+}
+.sidebar--collapsed .sibling .sibling__pill {
+  max-width: var(--control);
+}
+.sidebar--collapsed .sibling .sibling__label,
+.sidebar--collapsed .sibling .sibling__swap {
+  display: none;
 }
