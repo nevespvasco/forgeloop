@@ -333,19 +333,21 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       return (run?.stepRuns ?? []).flatMap((s) => s.followUps ?? []).filter((f) => f.dismissedAt === undefined && f.startedRunId === undefined).map((f) => ({ title: f.title, detail: f.detail, ...(f.reason ? { reason: f.reason } : {}) }))
     }
 
+    /** Counts what repeats (a failing check, a review category that did not pass) and proposes a skill by pull request once it is clear. */
+    const learn = async (row: TaskRow, config: EditionProjectConfig, pattern: string): Promise<void> => {
+      if (!config.learnSkills) return
+      const step = learnFrom(await store.patterns(), pattern, row.taskId)
+      await store.setPatterns(step.counts)
+      if (!step.propose) return
+      const drafted = draftSkill(step.propose.key, step.propose.tasks)
+      const repo = await repoOf(row.projectId)
+      if (!drafted || !repo) return
+      await githubEdition.proposeNewFile({ repo, base: config.integrationBranch, prodBranches: config.prodBranches, branch: `autopilot/learned-${drafted.name}`, path: drafted.path, content: drafted.content, title: `Add the skill ${drafted.name}`, body: `The same thing came up on ${step.propose.tasks.length} tasks. This adds a short skill so later tasks look for it first. Review it like any change.` })
+    }
     let scheduler: ReturnType<typeof createScheduler>
     const lifecycle = createLifecycle({
       store, source: sourceFor, pr: prPort, judge, quota, runs, worktrees, followUps,
-      async onFailurePattern(row, config, pattern) {
-        if (!config.learnSkills) return
-        const step = learnFrom(await store.patterns(), pattern, row.taskId)
-        await store.setPatterns(step.counts)
-        if (!step.propose) return
-        const drafted = draftSkill(step.propose.key, step.propose.tasks)
-        const repo = await repoOf(row.projectId)
-        if (!drafted || !repo) return
-        await githubEdition.proposeNewFile({ repo, base: config.integrationBranch, prodBranches: config.prodBranches, branch: `autopilot/learned-${drafted.name}`, path: drafted.path, content: drafted.content, title: `Add the skill ${drafted.name}`, body: `A check failed the same way on ${step.propose.tasks.length} tasks. This adds a short skill so later tasks run it first. Review it like any change.` })
-      },
+      onFailurePattern: (row, config, pattern) => learn(row, config, pattern),
       afterTerminal: () => {
         changed()
         void Promise.resolve(scheduler?.evaluate()).then(changed, () => undefined)
@@ -412,6 +414,9 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       const list = addEvidence(fresh.evidence, made)
       await store.upsertTask({ ...fresh, evidence: list, updatedAt: Date.now() })
       await githubEdition.publishEvidence(pr.repo, pr.number, list).catch(() => undefined)
+      // What repeats across tasks becomes a proposal, from the category only (ADR-0108).
+      const config = await store.getConfig(row.projectId)
+      for (const category of made.failed) if (category !== 'baseline') await learn(fresh, config, `review found: ${category}`).catch(() => undefined)
     }
     /** The pictures a run took go into its task's pull request description (ADR-0094). A failure leaves a note and changes nothing else. */
     const publishShots = async (run: Run, row: TaskRow): Promise<void> => {

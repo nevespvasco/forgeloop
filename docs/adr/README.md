@@ -115,3 +115,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0105](0105-evidence-per-commit-and-a-risk-band.md) | Evidence per commit, a risk band, and a merge gate that reads them | Proposed |
 | [0106](0106-conflicts-and-overlapping-pull-requests.md) | Conflicts with the integration branch, and pull requests that overlap | Proposed |
 | [0107](0107-an-offline-secret-scan-of-the-diff.md) | An offline secret scan of the diff | Proposed |
+| [0108](0108-the-loop-learns-and-is-measured.md) | What the loop reads, what it learns, and how it is measured | Proposed |
