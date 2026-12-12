@@ -6,7 +6,7 @@ import { SkeletonBlock } from '@/components/Skeleton'
 import { Field, Segmented, Switch, TextArea, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { Link } from '@/components/Link'
-import { formatDateTime, formatRelative } from '@/lib/format'
+import { formatDateTime, formatFromNow, formatRelative } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { describeSchedule, MAX_INTERVAL_MINUTES, MIN_INTERVAL_MINUTES, validateSchedule } from '@/lib/schedule'
 import { countCommandSteps, countDeviceSteps } from '@/lib/steps'
@@ -186,7 +186,7 @@ export function SchedulePanel({ draft }: { draft: FactoryDraft }) {
                 <dd>
                   {info?.nextRunAt ? (
                     <>
-                      <strong>{formatDateTime(info.nextRunAt)}</strong> <span className="faint">({inFuture(info.nextRunAt)})</span>
+                      <strong>{formatDateTime(info.nextRunAt)}</strong> <span className="faint">({formatFromNow(info.nextRunAt)})</span>
                     </>
                   ) : (
                     <span className="faint">{!form.enabled ? 'Not scheduled' : settings && !settings.schedulerEnabled ? 'Scheduler is off' : 'Saving…'}</span>
@@ -212,13 +212,4 @@ export function SchedulePanel({ draft }: { draft: FactoryDraft }) {
       </div>
     </>
   )
-}
-
-function inFuture(ts: number, now = Date.now()): string {
-  const minutes = Math.max(0, Math.round((ts - now) / 60_000))
-  if (minutes < 1) return 'in under a minute'
-  if (minutes < 60) return `in ${minutes} min`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `in ${hours} h ${minutes % 60 ? `${minutes % 60} min` : ''}`.trim()
-  return `in ${Math.floor(hours / 24)} d`
 }

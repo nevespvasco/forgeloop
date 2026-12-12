@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Factory, Run, RunEvent, Step, StepRun } from '@shared/domain'
 import { budgetProgress, cleanBudget, parseOptionalPositive } from '../src/renderer/src/lib/budget'
 import { describeCondition, validateCondition } from '../src/renderer/src/lib/condition'
-import { COST_TOOLTIP, formatCost, totalTokens } from '../src/renderer/src/lib/format'
+import { COST_TOOLTIP, formatCost, formatFromNow, totalTokens } from '../src/renderer/src/lib/format'
 import { defaultCommitMessage, describeChange, pendingCommitFiles } from '../src/renderer/src/lib/git'
 import { highlightSegments, isSearchQuery } from '../src/renderer/src/lib/highlight'
 import { parsePriceRows, rowsFromPricing } from '../src/renderer/src/lib/pricing'
@@ -36,6 +36,23 @@ describe('cost formatting', () => {
     expect(formatCost(undefined)).toBeUndefined()
     expect(COST_TOOLTIP).toBe('Estimate; steps without pricing are not included')
     expect(totalTokens({ inputTokens: 3, outputTokens: 4 })).toBe(7)
+  })
+})
+
+describe('a time still to come', () => {
+  const now = 1_000_000_000
+  const min = 60_000
+  // "Next look at the board" and "next run" are in the future: they must count down, never read "just now".
+  it('says how long until it, from minutes to days', () => {
+    expect(formatFromNow(now + 30 * min, now)).toBe('in 30 min')
+    expect(formatFromNow(now + 20_000, now)).toBe('in under a minute')
+    expect(formatFromNow(now + 60 * min, now)).toBe('in 1 h')
+    expect(formatFromNow(now + 90 * min, now)).toBe('in 1 h 30 min')
+    expect(formatFromNow(now + 3 * 24 * 60 * min, now)).toBe('in 3 d')
+  })
+
+  it('says it is due when the moment has passed', () => {
+    expect(formatFromNow(now - 5 * min, now)).toBe('in under a minute')
   })
 })
 

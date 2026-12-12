@@ -12,7 +12,7 @@ import { DataTable, type DataTableColumn } from '@nevespvasco/dark-ui-kit'
 import { Skeleton } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
 import { AUTOPILOT_STATE, filterComplete } from '@/lib/autopilot'
-import { formatRelative } from '@/lib/format'
+import { formatFromNow } from '@/lib/format'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 
@@ -120,7 +120,7 @@ export function AutopilotPanel({ project, factories }: { project: Project; facto
 
       {on ? (
         <p role="status" className="field__hint">
-          {status.paused ? 'Autonomy is paused: nothing starts.' : status.nextCheckAt ? `Next look at the board ${formatRelative(status.nextCheckAt)}.` : 'On.'}
+          {status.paused ? 'Autonomy is paused: nothing starts.' : status.nextCheckAt ? `Next look at the board ${formatFromNow(status.nextCheckAt)}.` : 'On.'}
           {status.lastError ? ` Last check failed: ${status.lastError}` : ''}
         </p>
       ) : null}
