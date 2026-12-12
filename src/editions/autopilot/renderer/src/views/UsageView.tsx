@@ -1,6 +1,7 @@
-import { BreakdownChart, Button, Meter, StatCard, TrendChart } from '@nevespvasco/dark-ui-kit'
+import { BreakdownChart, Button, CostWaterfall, Meter, StatCard, TrendChart } from '@nevespvasco/dark-ui-kit'
 import { api } from '../api'
 import { useLoad } from '../hooks'
+import { usageCostSteps } from '../lib/cost'
 import { usageView, type UsageView as UsageModel } from '../lib/usage'
 
 const money = (usd: number): string => `$${usd.toFixed(2)}`
@@ -66,6 +67,19 @@ export function UsageView({ onOpenTask }: { onOpenTask(task: { projectId: string
             rows={view.lastWeek}
             rowHeader="Day"
             totalHeader="Spent"
+          />
+
+          <CostWaterfall
+            className="ap-cost"
+            title="Where 30 days went"
+            subtitle="Per project, with the tasks that cost most inside it"
+            steps={history.data ? usageCostSteps(history.data) : []}
+            autoPlay={false}
+            live={false}
+            defaultMode="cost"
+            formatDuration={() => ''}
+            labels={{ done: 'Last 30 days', columns: { step: 'Project and task', in: 'In', out: 'Out', cost: 'Cost', time: '' } }}
+            emptyLabel="Nothing was spent in the last 30 days."
           />
 
           <section className="ap-card" aria-label="Costliest tasks">

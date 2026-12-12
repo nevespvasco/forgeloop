@@ -1,7 +1,7 @@
 import type { Run, StepRun } from '@shared/domain'
 import type { EvaluationView, WorkBoard } from '@autopilot/shared/api'
 import type { TaskPhase, TaskRow } from '@autopilot/shared/types'
-import type { AgentInboxColumn, AgentInboxItem, AgentInboxLogEntry, AgentInboxStatus } from '@nevespvasco/dark-ui-kit'
+import type { AgentInboxColumn, AgentInboxItem, AgentInboxLogEntry, AgentInboxStatus, CriticalPathAgent, CriticalPathEdge, CriticalPathSpan } from '@nevespvasco/dark-ui-kit'
 
 /** Pure view logic of the Work screen: kept out of the components so it is tested without a DOM (ADR-0093). */
 
@@ -388,4 +388,173 @@ export function orchestrationOf(input: OrchestrationInput, now: number = Date.no
     return { id: s.path, name: `${s.title}${s.iteration ? ` · round ${s.iteration}` : ''}`.slice(0, 60), depth: nested ? 1 : 0, start, duration: s.startedAt ? Math.max(0.1, (end - s.startedAt) / 1000) : 0.1, ...(s.status === 'running' ? { running: true } : {}) }
   })
   return { rootId: 'task', nodes, rows, runSeconds }
+}
+
+export type LaneTaskStatus = 'done' | 'running' | 'failed' | 'waiting'
+
+export interface OrchestrationLane {
+  id: string
+  name: string
+  model: string
+  status?: 'running' | 'needs-you'
+  tasks: { id: string; label: string; start: number; end?: number; status: LaneTaskStatus }[]
+}
+
+const LANE_STATUS: Record<StepRun['status'], LaneTaskStatus> = {
+  pending: 'waiting',
+  running: 'running',
+  'awaiting-approval': 'waiting',
+  succeeded: 'done',
+  failed: 'failed',
+  skipped: 'done',
+  cancelled: 'failed'
+}
+
+/**
+ * The same run as lanes on a clock: one lane per top-level step of the run, named as the run's factory names it (a loop or a
+ * parallel group keeps its children in its own lane), one bar per step run, in minutes before the edge. The edge is now while something runs, else when the last step
+ * ended, so a finished run is not squeezed against the left. `windowMinutes` covers the whole run.
+ */
+export function lanesOf(run: (Pick<Run, 'stepRuns' | 'startedAt'> & { factory?: { steps?: readonly PlannedStep[] } }) | undefined, now: number = Date.now()): { lanes: OrchestrationLane[]; windowMinutes: number; tickMinutes: number } {
+  const planned = new Map((run?.factory?.steps ?? []).map((p) => [p.id, p.title]))
+  const steps = (run?.stepRuns ?? []).filter((s) => s.startedAt !== undefined)
+  const open = steps.some((s) => s.status === 'running' || s.status === 'awaiting-approval' || !s.finishedAt)
+  const edge = open || steps.length === 0 ? now : Math.max(...steps.map((s) => s.finishedAt ?? now))
+  const ago = (at: number): number => Math.max(0, (edge - at) / 60_000)
+  const lanes = new Map<string, OrchestrationLane>()
+  for (const s of steps) {
+    const top = s.path.split(/[/#]/)[0] ?? s.path
+    let lane = lanes.get(top)
+    if (!lane) {
+      const own = steps.find((o) => o.path === top)
+      lane = { id: top, name: (planned.get(top) ?? own?.title ?? s.title).slice(0, 40), model: '', tasks: [] }
+      lanes.set(top, lane)
+    }
+    if (s.model) lane.model = s.model
+    const status = LANE_STATUS[s.status]
+    if (s.status === 'awaiting-approval') lane.status = 'needs-you'
+    else if (s.status === 'running' && lane.status !== 'needs-you') lane.status = 'running'
+    // A loop's or group's own run spans its children: drawing it too would cover them.
+    if (s.path === top && steps.some((o) => o.path !== top && o.path.split(/[/#]/)[0] === top)) continue
+    lane.tasks.push({
+      id: s.path,
+      label: `${s.title}${s.iteration ? ` · round ${s.iteration}` : ''}`.slice(0, 60),
+      start: ago(s.startedAt ?? edge),
+      ...(status === 'done' || status === 'failed' ? { end: ago(s.finishedAt ?? edge) } : {}),
+      status
+    })
+  }
+  const earliest = run ? Math.min(run.startedAt, ...steps.map((s) => s.startedAt ?? edge)) : edge
+  const span = Math.max(1, ago(earliest))
+  const windowMinutes = Math.max(5, Math.ceil(span * 1.05))
+  const tickMinutes = [1, 2, 5, 10, 15, 30, 60, 120, 240, 360, 720].find((t) => windowMinutes / t <= 6) ?? 1440
+  return { lanes: [...lanes.values()], windowMinutes, tickMinutes }
+}
+
+// ---- Critical path ------------------------------------------------------------------------------------------------------------
+
+export interface CriticalPathFailure {
+  /** The span that ended the run, when a step did; absent when the run failed with no failed step. */
+  spanId?: string
+  title: string
+  error: string
+  /** True when it is the fix run that failed, not the task's own run. */
+  inFix: boolean
+}
+
+export interface CriticalPathView {
+  agents: CriticalPathAgent[]
+  spans: CriticalPathSpan[]
+  edges: CriticalPathEdge[]
+  /** Every span whose step failed, even one a later round recovered from. */
+  failed: string[]
+  failure?: CriticalPathFailure
+  /** True when the wait between the task's run and the fix run was shortened, so the axis does not stretch over hours of waiting for checks. */
+  collapsed: boolean
+  /** Seconds the time axis ticks at, so a run of hours does not draw hundreds of ticks. */
+  tickEvery: number
+}
+
+const ROW_COLORS = ['#8b87d8', '#4ea2f0', '#5cc59a', '#e0a458', '#d27fb0', '#7fc4c9']
+const ROW_PATTERNS = ['000111111', '111101111', '101010101', '010111010', '110110000', '011011011']
+const FIX_GAP_S = 30
+const TICKS = [10, 30, 60, 120, 300, 600, 1800, 3600, 7200, 21600, 43200]
+
+const inside = (path: string, parent: string): boolean => path.startsWith(`${parent}/`) || path.startsWith(`${parent}#`)
+
+/**
+ * The run of a task as the kit's critical-path chart: one row per stage (and one for the fix run), one block per step that ran.
+ * A block depends on the block that ended last before it started, so steps run side by side share a predecessor and the
+ * chart's own critical path runs through the slowest chain. The step that ended the run is named in `failure`.
+ */
+export function criticalPathOf(input: { run?: Run | undefined; fixRun?: Run | undefined; fixAttempt?: number | undefined }, now: number = Date.now()): CriticalPathView {
+  const { run, fixRun } = input
+  const agents: CriticalPathAgent[] = []
+  const spans: CriticalPathSpan[] = []
+  const edges: CriticalPathEdge[] = []
+  const failed: string[] = []
+  const empty: CriticalPathView = { agents, spans, edges, failed, collapsed: false, tickEvery: 30 }
+  if (!run) return empty
+  const origin = Math.min(run.startedAt, ...run.stepRuns.flatMap((s) => (s.startedAt === undefined ? [] : [s.startedAt])))
+  const planned = new Map(((run.factory?.steps ?? []) as readonly PlannedStep[]).map((p) => [p.id, p.title]))
+  const rowOf = new Map<string, string>()
+  const lastFailed: { main?: CriticalPathSpan; fix?: CriticalPathSpan } = {}
+  const errors = new Map<string, string>()
+
+  let shift = 0
+  const addRun = (source: Run, prefix: string, fixed: boolean): void => {
+    const steps = source.stepRuns.filter((s) => s.startedAt !== undefined)
+    if (fixed) {
+      // Earlier fix attempts are not drawn, so the wait for checks before this one is shortened to FIX_GAP_S.
+      const mainEnd = Math.max(0, ...spans.map((x) => x.end))
+      const fixStart = Math.min(source.startedAt, ...steps.map((x) => x.startedAt ?? source.startedAt))
+      shift = Math.max(0, (fixStart - origin) / 1000 - mainEnd - FIX_GAP_S)
+    }
+    for (const s of steps) {
+      if (steps.some((o) => o.path !== s.path && inside(o.path, s.path))) continue // a container's own bar would cover its children
+      const top = fixed ? 'fix' : (s.path.split(/[/#]/)[0] ?? s.path)
+      if (!rowOf.has(top)) {
+        const index = agents.length
+        rowOf.set(top, top)
+        const own = steps.find((o) => o.path === top)
+        agents.push({
+          id: top,
+          name: fixed ? `Fix attempt${input.fixAttempt ? ` ${input.fixAttempt}` : ''}` : (planned.get(top) ?? own?.title ?? s.title).slice(0, 28),
+          color: ROW_COLORS[index % ROW_COLORS.length] ?? '#8b87d8',
+          pattern: ROW_PATTERNS[index % ROW_PATTERNS.length] ?? '000111111'
+        })
+      }
+      const start = Math.max(0, ((s.startedAt ?? origin) - origin) / 1000 - (fixed ? shift : 0))
+      const end = Math.max(start + 1, ((s.finishedAt ?? now) - origin) / 1000 - (fixed ? shift : 0))
+      const kind: CriticalPathSpan['kind'] = s.status === 'awaiting-approval' ? 'wait' : s.kind === 'command' || s.kind === 'device' ? 'tool' : 'agent'
+      const span: CriticalPathSpan = { id: `${prefix}${s.path}`, agentId: top, start, end, kind, label: `${s.title}${s.iteration ? ` · round ${s.iteration}` : ''}`.slice(0, 60) }
+      spans.push(span)
+      if (s.status === 'failed') {
+        failed.push(span.id)
+        errors.set(span.id, s.error ?? '')
+        if (fixed) lastFailed.fix = span
+        else lastFailed.main = span
+      }
+    }
+  }
+  addRun(run, '', false)
+  if (fixRun) addRun(fixRun, 'fix:', true)
+
+  for (const s of spans) {
+    let before: CriticalPathSpan | undefined
+    for (const o of spans) if (o.id !== s.id && o.start < s.start + 0.001 && o.end <= s.start + 0.5 && (!before || o.end > before.end)) before = o
+    if (before) edges.push({ from: before.id, to: s.id })
+  }
+
+  let failure: CriticalPathFailure | undefined
+  const ended = fixRun?.status === 'failed' ? { source: fixRun, span: lastFailed.fix, inFix: true } : run.status === 'failed' ? { source: run, span: lastFailed.main, inFix: false } : undefined
+  if (ended) {
+    const span = ended.span
+    const text = (span ? errors.get(span.id) : '') || ended.source.error || 'No reason was recorded.'
+    failure = { ...(span ? { spanId: span.id } : {}), title: span?.label ?? 'The run', error: text, inFix: ended.inFix }
+    if (span) span.label = `Failed · ${span.label ?? ''}`.slice(0, 60)
+  }
+  const total = Math.max(1, ...spans.map((s) => s.end))
+  const tickEvery = TICKS.find((t) => total / t <= 8) ?? 86400
+  return { agents, spans, edges, failed, collapsed: shift > 0, ...(failure ? { failure } : {}), tickEvery }
 }

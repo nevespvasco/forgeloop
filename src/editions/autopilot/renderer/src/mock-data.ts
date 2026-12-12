@@ -149,7 +149,8 @@ export function mockWorld(now: number): MockWorld {
             const fix = fixRun(project, seed, attempt, opened + attempt * 22 * 60_000, now, live)
             runs.set(fix.id, fix)
             summaries.push(summaryOf(fix, project.id))
-            if (live) row.fixRunId = fix.id
+            // Like the real backend: a fix run that failed stays linked to a blocked task, so its page can show where it broke.
+            if (live || (seed.phase === 'blocked' && attempt === seed.fixes)) row.fixRunId = fix.id
           }
           if (seed.fixes) row.fixAttempts = seed.fixes
         }
@@ -249,6 +250,7 @@ function taskRun(project: ProjectSeed, seed: TaskSeed, now: number): Run {
       path, stepId: path.split('/').pop()?.replace(/#\d+$/, '') ?? path, title, kind, status: 'succeeded', output, startedAt: t, finishedAt: t + seconds * 1000,
       ...(model ? { model, providerId: model === 'haiku' ? PROVIDER.api : PROVIDER.cli } : {}),
       ...(cost > 0 ? { usage: { inputTokens: Math.round(tokens * 0.88), outputTokens: Math.round(tokens * 0.12), costUsd: Math.round(cost * 100) / 100 } } : {}),
+      ...(model && cost > 0 ? promptPartsOf(Math.round(tokens * 0.88), model, seed.id) : {}),
       ...extra
     } as unknown as StepRun
     steps.push(step)
@@ -314,6 +316,18 @@ function taskRun(project: ProjectSeed, seed: TaskSeed, now: number): Run {
     stepRuns: kept,
     usage
   } as unknown as Run
+}
+
+/**
+ * What filled a step's prompt, as the engine estimates it: the same shares for every step, so the cards have something to show.
+ * The agent's window size is reported by every model but the cheap one, and by no step of a task whose id ends in 7, so the
+ * "did not report its window" line can be seen too.
+ */
+function promptPartsOf(input: number, model: string, taskId: string): { promptParts: { source: string; tokens: number }[]; context?: { used: number; size: number } } {
+  const shares: [string, number][] = [['system', 0.04], ['instructions', 0.12], ['task', 0.1], ['files', 0.38], ['skills', 0.14], ['earlier-steps', 0.22]]
+  const promptParts = shares.map(([source, share]) => ({ source, tokens: Math.max(1, Math.round(input * share)) }))
+  const reports = model !== 'haiku' && !taskId.endsWith('7')
+  return { promptParts, ...(reports ? { context: { used: Math.min(input, 190_000), size: 200_000 } } : {}) }
 }
 
 /** A fix of failing checks: the fix factory (a fix, then the project checks), started by the checks of the pull request. */

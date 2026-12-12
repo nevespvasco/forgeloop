@@ -77,6 +77,7 @@ body {
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  overflow-y: auto;
 }
 .ap-task__head {
   display: flex;
@@ -136,8 +137,8 @@ body {
   padding: var(--space-4);
 }
 .ap-task__orch {
-  flex: 1;
-  min-height: 0;
+  /* Fills the page, but never shrinks below its content: the context card below it makes the page scroll instead of overlap. */
+  flex: 1 0 auto;
 }
 /* Unlayered, so it wins over the kit's fixed canvas height: the canvas takes what the trace leaves. */
 .ap-task__canvas {
@@ -147,6 +148,93 @@ body {
 }
 .ap-task__orch > :last-child {
   flex: 0 0 13rem;
+}
+/* The Agent lanes tab: the kit's waterfall (second child of the trace panel) gives way to the lanes rendered into the panel. */
+.ap-task__orch[data-trace-view='lanes'] > :last-child > :nth-child(2) {
+  display: none;
+}
+/* The Cost tab: the same trace panel, taller, with the waterfall drawn into it like the lanes. */
+.ap-task__orch[data-trace-view='cost'] > :last-child {
+  flex: 0 0 24rem;
+}
+.ap-task__orch[data-trace-view='path'] > :last-child {
+  flex: 0 0 30rem;
+}
+.ap-task__orch[data-trace-view='cost'] > :last-child > :nth-child(2),
+.ap-task__orch[data-trace-view='path'] > :last-child > :nth-child(2) {
+  display: none;
+}
+.ap-task__cost-card {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.ap-context {
+  max-width: 34rem;
+  flex: none;
+}
+.ap-task > .ap-context {
+  margin: var(--space-3) var(--space-4) var(--space-4);
+}
+.ap-context h2 {
+  margin: 0 0 var(--space-2);
+}
+.ap-cost-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+.ap-task__lanes {
+  height: calc(100% - 2.25rem);
+  overflow: auto;
+  padding: 0 var(--space-3) var(--space-2);
+}
+.ap-task__lanes-card {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.ap-task__lanes-card li svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.ap-task__path {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  height: 100%;
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+}
+.ap-task__path-card {
+  width: 100%;
+  flex: none;
+}
+.ap-task__failure {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--error);
+  border-radius: var(--radius);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.ap-task__failure svg,
+.ap-task__path-fail {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  color: var(--error);
+}
+.ap-task__lanes-empty {
+  padding: var(--space-3);
 }
 .ap-head {
   display: flex;
@@ -308,7 +396,7 @@ body {
 .ap-inbox { width: 100%; }
 .ap-inbox__more { margin: var(--space-2) var(--space-1) 0; }
 .ap-inbox__queued { margin-top: var(--space-3); display: grid; gap: var(--space-2); }
-.ap-inbox__queued li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.ap-inbox__queued li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); }
 .ap-need__task { all: unset; flex: 1; min-width: 0; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ap-need__task:focus-visible { outline: 2px solid var(--focus, var(--info)); outline-offset: 2px; }
 
