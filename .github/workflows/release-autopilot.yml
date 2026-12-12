@@ -63,5 +63,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view autopilot-latest >/dev/null 2>&1 || gh release create autopilot-latest --prerelease --title "Forgeloop Autopilot (update feed)" --notes "The newest Autopilot installers. The installed app reads this release; download a specific version from its own autopilot-v* release." --latest=false
-          gh release upload autopilot-latest release-autopilot/*.AppImage release-autopilot/*.deb release-autopilot/*.dmg release-autopilot/*.zip release-autopilot/*.blockmap release-autopilot/latest-*.yml --clobber
+          # Each job uploads only what it built: a pattern with no file (no .dmg on Linux) must not reach gh as literal text.
+          shopt -s nullglob
+          files=(release-autopilot/*.AppImage release-autopilot/*.deb release-autopilot/*.dmg release-autopilot/*.zip release-autopilot/*.blockmap release-autopilot/latest-*.yml)
+          if [ ${#files[@]} -eq 0 ]; then echo "Nothing was built." >&2; exit 1; fi
+          # The two jobs may both find no feed release yet: the second create fails harmlessly, then both upload.
+          gh release view autopilot-latest >/dev/null 2>&1 || gh release create autopilot-latest --prerelease --title "Forgeloop Autopilot (update feed)" --notes "The newest Autopilot installers. The installed app reads this release; download a specific version from its own autopilot-v* release." --latest=false || gh release view autopilot-latest >/dev/null
+          gh release upload autopilot-latest "${files[@]}" --clobber
