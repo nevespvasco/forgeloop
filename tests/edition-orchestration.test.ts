@@ -243,6 +243,35 @@ describe('lifecycle', () => {
     expect(row.reason).toMatch(/^Could not start a fix: Automatic fixing is switched off/)
     expect(h.log).toContain('draft')
   })
+  it('blocks at once when a fix run failed and the pull request still has the same commit', async () => {
+    const sha = 'b'.repeat(40)
+    const h = lifecycleHarness({ pr: { state: async () => ({ state: 'open', checks: 'failure', headSha: sha }) } })
+    await seedWorking({ pullRequest: { repo: 'acme/api', number: 5 }, phase: 'waiting-checks', fixAttempts: 1, fixRunId: 'fix-1', fixHeadSha: sha })
+    h.runs.port.status = async () => 'failed'
+    await h.lifecycle.reconcile()
+    const row = (await store.tasks('p1'))[0] as TaskRow
+    expect(row.phase).toBe('blocked')
+    expect(row.reason).toMatch(/fix run failed without changing the pull request/)
+    expect(h.log).not.toContain('fix')
+  })
+  it('remembers the commit a fix started from, and keeps going when the fix did change the pull request', async () => {
+    let head = 'b'.repeat(40)
+    const h = lifecycleHarness({ pr: { state: async () => ({ state: 'open', checks: 'failure', headSha: head }) } })
+    await seedWorking({ pullRequest: { repo: 'acme/api', number: 5 }, phase: 'waiting-checks' })
+    await h.lifecycle.reconcile()
+    expect(((await store.tasks('p1'))[0] as TaskRow)).toMatchObject({ fixHeadSha: 'b'.repeat(40), fixRunId: 'fix-1' })
+    head = 'c'.repeat(40)
+    h.runs.port.status = async () => 'failed'
+    await h.lifecycle.reconcile()
+    expect(((await store.tasks('p1'))[0] as TaskRow).phase).not.toBe('blocked')
+    expect(h.log.filter((l) => l === 'fix')).toHaveLength(2)
+  })
+  it('records the merge commit, not the head commit that was squashed', async () => {
+    const h = lifecycleHarness({ pr: { merge: async () => ({ merged: true, sha: 'd'.repeat(40) }) } })
+    await seedWorking({ pullRequest: { repo: 'acme/api', number: 5 }, phase: 'waiting-checks' })
+    await h.lifecycle.reconcile()
+    expect(((await store.tasks('p1'))[0] as TaskRow)).toMatchObject({ phase: 'merged', mergedSha: 'd'.repeat(40) })
+  })
   it('blocks a run that fails, creates follow-ups for one that succeeds, and blocks one without a pull request', async () => {
     const h = lifecycleHarness()
     await seedWorking()
