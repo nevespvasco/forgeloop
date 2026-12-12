@@ -121,6 +121,8 @@ export interface TaskRow {
   fixAttempts?: number
   /** What was checked on each commit of the pull request, newest last (ADR-0105). */
   evidence?: Evidence[]
+  /** How many fix runs the task has had, by what they were for. Counts only (ADR-0108). */
+  fixCounts?: { checks: number; review: number; merge: number }
   /** What the current fix run is for. A `merge` run checks the change again after the base branch was merged in, and its push is the merge commit. */
   fixKind?: 'checks' | 'review' | 'merge'
   /** Reviews a fix run was started for, so one review never starts two (oldest dropped past a cap). */
