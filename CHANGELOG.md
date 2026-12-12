@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-12
+
+### Added
+- Autopilot: the GitHub dialog can sign in with the `gh` command's login instead of a pasted token (it was already supported by the engine, the screen had no way to choose it).
+
+### Changed
+- Autopilot: the GitHub dialog follows the order you do things in (sign in with, token, test), shows the result and any warnings inside the dialog, links to GitHub's token page with the permissions Autopilot needs, and shows *NO LOGIN* instead of *NO KEY* when the `gh` login is missing.
+
 ## [0.16.0] - 2026-12-12
 
 ### Added
