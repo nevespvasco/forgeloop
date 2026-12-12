@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { link, lstat, mkdir, open, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
@@ -227,7 +227,7 @@ export class ObsidianVault {
 
   /** Writes a file that did not exist: a hidden temporary file, then a hard link, which fails if the name is taken. false = taken. */
   private async place(abs: string, data: string): Promise<boolean> {
-    const tmp = join(dirname(abs), `.${basename(abs)}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`)
+    const tmp = join(dirname(abs), `.${basename(abs)}.${process.pid}.${randomUUID()}.tmp`)
     await writeFile(tmp, data, { encoding: 'utf8', flag: 'wx', mode: 0o666 })
     try {
       await link(tmp, abs)
