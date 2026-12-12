@@ -65,6 +65,14 @@ export interface PullRequestState {
   url?: string
 }
 
+export interface ReviewFix {
+  id: string
+  comments: number
+  report: string
+  /** The first inline comment, to answer in its thread. */
+  replyTo?: number
+}
+
 export interface PullRequestPort {
   state(repo: string, number: number): Promise<PullRequestState>
   reviewState(repo: string, number: number): Promise<{
@@ -82,6 +90,13 @@ export interface PullRequestPort {
   markDraft(repo: string, number: number): Promise<void>
   /** Starts a fix run for failing checks, in the worktree of the task. */
   startFix(row: TaskRow): Promise<{ runId: string }>
+  /**
+   * The oldest submitted review that may start a fix (ADR-0104): written by a person the project asked, or who can push; it asks for
+   * changes or comments on code; not in `handled`. `report` is the run input, already capped, defused and fenced.
+   */
+  nextReviewFix(repo: string, number: number, handled: readonly string[], reviewers: EditionProjectConfig['reviewers']): Promise<ReviewFix | undefined>
+  /** Starts the fix run for that review, in the worktree of the task. */
+  startReviewFix(row: TaskRow, review: ReviewFix): Promise<{ runId: string }>
 }
 
 export interface WorktreePort {

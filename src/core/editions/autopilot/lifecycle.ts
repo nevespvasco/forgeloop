@@ -1,9 +1,10 @@
 import { blockReason, BLOCKED_WORKTREE_DAYS } from '@autopilot/shared/failure'
+import { MAX_HANDLED_REVIEWS } from '@autopilot/shared/review-fix'
 import { decideMerge } from '@autopilot/shared/merge-gate'
 import { recordSpend } from '@autopilot/shared/projection'
 import { expectedBefore, mayMove, stateFor } from '@autopilot/shared/state-map'
 import type { EditionProjectConfig, StateEvent, TaskRow } from '@autopilot/shared/types'
-import type { JudgePort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSourcePort, TaskStorePort, WorktreePort } from './ports'
+import type { JudgePort, PullRequestPort, QuotaPort, ReviewFix, RunPort, SourceTask, TaskSourcePort, TaskStorePort, WorktreePort } from './ports'
 
 /**
  * What happens to a task after its run starts (ADR-0095 to ADR-0097): the pull request, the checks, the fixes, the review gate,
@@ -100,6 +101,30 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     deps.afterTerminal?.()
   }
 
+  /**
+   * Starts one fix run and records it: for failing checks or for one review. A start that fails is tried again on the next look, but the
+   * third failure in a row blocks the task.
+   */
+  async function startFix(row: TaskRow, headSha: string | undefined, attempts: number, config: EditionProjectConfig, start: () => Promise<{ runId: string }>, review: ReviewFix | undefined): Promise<void> {
+    let runId: string
+    try {
+      runId = (await start()).runId
+    } catch (error) {
+      const errors = (row.fixStartErrors ?? 0) + 1
+      const why = (error instanceof Error ? error.message : 'unknown error').slice(0, 300)
+      if (errors >= FIX_START_LIMIT) return block(row, `Could not start a fix: ${why}`)
+      await save(row, { fixStartErrors: errors, reason: `Could not start a fix (${errors} of ${FIX_START_LIMIT}): ${why}` })
+      return
+    }
+    const handled = review ? [...(row.handledReviews ?? []), review.id].slice(-MAX_HANDLED_REVIEWS) : row.handledReviews
+    await save(row, {
+      phase: 'waiting-checks', fixRunId: runId, fixStartErrors: 0, fixAttempts: attempts + 1, fixHeadSha: headSha,
+      ...(handled ? { handledReviews: handled } : {}),
+      fixReview: review ? { id: review.id, comments: review.comments, ...(review.replyTo ? { replyTo: review.replyTo } : {}) } : undefined,
+      reason: review ? `A fix run is working on a review (attempt ${attempts + 1} of ${config.maxFixAttempts}).` : `A fix run is working on the failing checks (attempt ${attempts + 1} of ${config.maxFixAttempts}).`
+    })
+  }
+
   async function checkPullRequest(row: TaskRow, config: EditionProjectConfig): Promise<void> {
     const pr = row.pullRequest
     if (!pr) return
@@ -119,18 +144,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       const verdict = blockReason({ fixAttempts: attempts, maxFixAttempts: config.maxFixAttempts, checksFailing: true, budgetExhausted: false, unansweredQuestion: false, missingEnvKeys: [], prodAccessNeeded: [] })
       if (verdict) return block(row, verdict.text)
       if (deps.onFailurePattern) for (const name of (state.failing ?? []).slice(0, 5)) await deps.onFailurePattern(row, config, `ci check failed: ${name}`).catch(() => undefined)
-      let runId: string
-      try {
-        runId = (await deps.pr.startFix(row)).runId
-      } catch (error) {
-        // A fix that cannot start is retried on the next look, but not forever: the third failure in a row blocks the task.
-        const errors = (row.fixStartErrors ?? 0) + 1
-        const why = (error instanceof Error ? error.message : 'unknown error').slice(0, 300)
-        if (errors >= FIX_START_LIMIT) return block(row, `Could not start a fix: ${why}`)
-        await save(row, { fixStartErrors: errors, reason: `Could not start a fix (${errors} of ${FIX_START_LIMIT}): ${why}` })
-        return
-      }
-      await save(row, { phase: 'waiting-checks', fixRunId: runId, fixStartErrors: 0, fixAttempts: attempts + 1, fixHeadSha: state.headSha, reason: `A fix run is working on the failing checks (attempt ${attempts + 1} of ${config.maxFixAttempts}).` })
+      await startFix(row, state.headSha, attempts, config, () => deps.pr.startFix(row), undefined)
       return
     }
 
@@ -140,6 +154,16 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       await deps.pr.requestReviewers(pr.repo, pr.number, config.reviewers).catch(() => undefined)
       current = await save(row, { phase: 'waiting-review', reviewersRequested: true, reason: 'Waiting for a review.' })
       current = await move(current, config, 'pr-opened')
+    }
+    // A fix is still being made (for a review or for checks that have since turned green): nothing is judged or merged under it.
+    if (row.fixRunId && (await deps.runs.status(row.fixRunId)) === 'running') return
+    // A submitted review that asks for work starts one fix run (ADR-0104). It counts as one attempt, like a fix for failing checks.
+    const asked = await deps.pr.nextReviewFix(pr.repo, pr.number, row.handledReviews ?? [], config.reviewers).catch(() => undefined)
+    if (asked) {
+      const attempts = row.fixAttempts ?? 0
+      if (attempts >= config.maxFixAttempts) return block(current, `Review comments still ask for changes after ${attempts} fix attempts.`)
+      await startFix(current, state.headSha, attempts, config, () => deps.pr.startReviewFix(current, asked), asked)
+      return
     }
     const review = await deps.pr.reviewState(pr.repo, pr.number)
     const base = { baseBranch: review.baseBranch, draft: review.draft, checks: state.checks, humanApproved: review.humanApproved, changesRequested: review.changesRequested, mergeable: review.mergeable, threads: review.threads }

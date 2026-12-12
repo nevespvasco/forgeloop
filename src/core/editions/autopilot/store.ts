@@ -26,6 +26,8 @@ const TaskRowSchema = z.object({
   fixAttempts: z.number().int().min(0).max(100).optional(),
   fixStartErrors: z.number().int().min(0).max(100).optional(),
   fixHeadSha: z.string().max(64).optional(),
+  handledReviews: z.array(z.string().max(200)).max(50).optional(),
+  fixReview: z.object({ id: z.string().max(200), comments: z.number().int().min(0).max(1000), replyTo: z.number().int().positive().optional() }).optional(),
   followUps: z.array(z.string().max(500)).max(20).optional(),
   spent: z.number().min(0).max(1).optional(),
   usedAtStart: z.number().optional(),

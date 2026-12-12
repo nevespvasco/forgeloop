@@ -5,9 +5,12 @@ import { CI_FIX_MAX_ATTEMPTS } from '@shared/ci-helpers'
 import { STANDARD_EXCLUDE } from '@shared/context-defaults'
 import { createAppServices, type AppInternals, type Host, type ServiceOptions } from '../../app-services'
 import { AppError } from '../../errors'
+import { scrubSecrets } from '../../integrations/ci-logs'
+import { actionableReviews, asksForWork, heldReply, holdForPerson, pushedReply, renderReviewReport, scriptsChanged } from '@autopilot/shared/review-fix'
+import { readFile } from 'node:fs/promises'
 import { proposedArtifacts, writeArtifact } from '../../artifacts'
 import { runCommand } from '../../exec'
-import { gitBranches, gitBranchCreate, gitCommit, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitWorktreeRemove } from '../../git'
+import { gitBranches, gitBranchCreate, gitCommit, gitDiff, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitWorktreeRemove } from '../../git'
 import { GithubClient } from '../../integrations/github'
 import { GithubEditionApi } from '../../integrations/github-edition'
 import { LinearEditionClient } from '../../integrations/linear-edition'
@@ -86,9 +89,15 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     if (trigger !== 'ci' || origin?.source !== 'github' || origin.kind !== 'pr') return undefined
     const row = (await store.tasks()).find((r) => r.pullRequest?.repo === origin.repo && r.pullRequest.number === origin.number)
     if (!row?.runId) return undefined
-    const work = await i.runs.get(row.runId)
+    return startFixRun(row, startOptions)
+  }
+
+  /** A fix run goes on in the worktree of the run that opened the pull request, checked like the task was. */
+  const startFixRun = async (row: TaskRow, startOptions: Parameters<NonNullable<ServiceOptions['startCiRun']>>[0]): Promise<{ runId: string }> => {
+    const i = need()
+    const work = row.runId ? await i.runs.get(row.runId) : null
     if (!work?.workspace) throw new AppError('The run that opened this pull request has no worktree to continue in.', 'invalid')
-    // The fix is checked like the task was: it starts from the categories the task chose, so a review that applied then applies again.
+    // It starts from the categories the task chose, so a review that applied then applies again.
     const verification = verificationForFix(work.verification)
     return i.manager.start(startOptions, 'autopilot', { workspace: work.workspace, ...(verification ? { verification } : {}) })
   }
@@ -263,6 +272,25 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         return { merged: merged.merged, ...(merged.sha ? { sha: merged.sha } : {}) }
       },
       markDraft: (repo, number) => githubEdition.markDraft(repo, number),
+      async nextReviewFix(repo, number, handled, reviewers) {
+        const reviews = await githubEdition.submittedReviews(repo, number)
+        // The permission is asked of the API, once per person, and only for a review that could start something.
+        const named = new Set(reviewers.users.map((u) => u.toLowerCase()))
+        const allowed = new Map<string, boolean>()
+        for (const login of new Set(reviews.filter((r) => r.actor === 'User' && !handled.includes(r.id) && asksForWork(r)).map((r) => r.login)))
+          if (!named.has(login.toLowerCase())) allowed.set(login, await githubEdition.canWrite(repo, login))
+        const [first] = actionableReviews(reviews, handled, reviewers.users, (login) => allowed.get(login) === true)
+        if (!first) return undefined
+        const replyTo = first.comments.find((c) => c.databaseId)?.databaseId
+        return { id: first.id, comments: first.comments.length, report: renderReviewReport(repo, number, first, scrubSecrets), ...(replyTo ? { replyTo } : {}) }
+      },
+      async startReviewFix(row, review) {
+        if (!row.pullRequest) throw new AppError('This task has no pull request yet.', 'invalid')
+        const { repo, number } = row.pullRequest
+        const view = (await i.ci.api.ciWatches()).find((w) => w.watch.ref.repo === repo && w.watch.ref.number === number)
+        if (!view?.watch.factoryId) throw new AppError('The pull request has no fix factory to use.', 'invalid')
+        return startFixRun(row, { factoryId: view.watch.factoryId, input: review.report, origin: { source: 'github', repo, number, kind: 'pr' } })
+      },
       async startFix(row) {
         if (!row.pullRequest) throw new AppError('This task has no pull request yet.', 'invalid')
         // The watch is made with the CI default (2 attempts); the project's own limit is the one that counts here.
@@ -316,12 +344,31 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     // ---- what finished runs mean ----
     const finishFix = async (run: Run, row: TaskRow): Promise<void> => {
       const projectPath = run.workspace?.path
-      if (!projectPath) return
+      const pr = row.pullRequest
+      if (!projectPath || !pr) return
       // The fix's files are already in the worktree (applyProposals); what is left is one commit and the push the policy allows.
       const pending = await gitPendingFiles(projectPath)
       if (pending.files.length === 0) return
-      await gitCommit({ projectPath, message: `Fix failing checks (${row.taskId})`, files: pending.files.map((f) => f.path) })
-      await i.ci.pushAutopilotFix(run.id)
+      const paths = pending.files.map((f) => f.path)
+      // What can change how the project is built, run or released is never pushed without a person (ADR-0104).
+      let scripts = false
+      for (const p of paths.filter((x) => x === 'package.json' || x.endsWith('/package.json'))) {
+        const after = await readFile(join(projectPath, ...p.split('/')), 'utf8').catch(() => undefined)
+        if (scriptsChanged(await gitShowHead(projectPath, p).catch(() => undefined), after)) scripts = true
+      }
+      const hold = holdForPerson(paths, scripts)
+      if (hold.hold) {
+        const diff = `Files: ${paths.slice(0, 40).join(', ')}\n\n${await gitDiff(projectPath).catch(() => '')}`
+        await githubEdition.reply(pr.repo, pr.number, heldReply(hold.reasons, diff), row.fixReview?.replyTo).catch(() => undefined)
+        const why = `A fix needs your approval: it changes ${hold.reasons.join(', ')}. The proposed change is in a comment on the pull request.`
+        if (!row.fixReview) return lifecycle.block(row, why)
+        const fresh = (await store.tasks(row.projectId)).find((t) => t.taskId === row.taskId)
+        if (fresh) await store.upsertTask({ ...fresh, reason: why.slice(0, 500), updatedAt: Date.now() })
+        return
+      }
+      await gitCommit({ projectPath, message: row.fixReview ? `Address review comments (${row.taskId})` : `Fix failing checks (${row.taskId})`, files: paths })
+      const pushed = await i.ci.pushAutopilotFix(run.id)
+      if (row.fixReview) await githubEdition.reply(pr.repo, pr.number, pushedReply(pushed.sha, row.fixReview.comments), row.fixReview.replyTo).catch(() => undefined)
     }
     /** The pictures a run took go into its task's pull request description (ADR-0094). A failure leaves a note and changes nothing else. */
     const publishShots = async (run: Run, row: TaskRow): Promise<void> => {

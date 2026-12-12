@@ -160,6 +160,14 @@ export async function gitDiff(projectPath: string, file?: string, limit = DIFF_L
   return text
 }
 
+/** The text of a tracked file at HEAD, or undefined when there is none (a new file, or no commit yet). Read only. */
+export async function gitShowHead(projectPath: string, file: string): Promise<string | undefined> {
+  const root = await projectRoot(projectPath)
+  if (!isSafeRelativePath(file)) throw new AppError(`Refusing unsafe path "${file}".`, 'invalid')
+  const r = await run(root, ['show', `HEAD:${file}`])
+  return r.code === 0 ? r.stdout : undefined
+}
+
 /** Validate a branch name from the UI. Returns the trimmed name or throws. */
 async function validBranchName(root: string, raw: string): Promise<string> {
   const name = raw.trim()
