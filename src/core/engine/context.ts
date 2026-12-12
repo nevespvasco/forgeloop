@@ -56,6 +56,8 @@ export interface Fns {
   filesBlock: () => Promise<string>
   memoryBlock: () => Promise<string>
   diffBlock: () => Promise<string>
+  /** Forget the cached diff so the next `{{diff}}` reads the project again. */
+  resetDiff: () => void
   itemBlock: () => Promise<string>
   emit: (event: EngineEvent) => Promise<void>
   planVerification: () => Promise<RunVerification>
@@ -102,7 +104,7 @@ export interface Fns {
   produceDevice: (step: Step, stepRun: StepRun, ctx: Ctx) => Promise<void>
   verificationSuites: (steps: readonly Step[], base: string) => { step: Step; rel: string }[]
   prepareVerificationRound: (suites: { step: Step }[]) => Promise<void>
-  verificationResults: (suites: { step: Step; rel: string }[], prefix: string) => { category: VerificationCategory; verdict: 'pass' | 'fail'; findings: string[] }[]
+  verificationResults: (suites: { step: Step; rel: string }[], prefix: string) => { category: VerificationCategory; verdict: 'pass' | 'fail'; findings: string[]; warnings?: string[] }[]
   runLoop: (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previousIn: string) => Promise<string>
   runParallel: (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previous: string) => Promise<string>
   runForEach: (step: Step, path: string, ctx: Ctx, previous: string) => Promise<string>

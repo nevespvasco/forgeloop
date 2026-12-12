@@ -1,9 +1,11 @@
 import { blockReason, BLOCKED_WORKTREE_DAYS } from '@autopilot/shared/failure'
+import { overlappingPaths } from '@autopilot/shared/evidence'
+import { MAX_HANDLED_REVIEWS } from '@autopilot/shared/review-fix'
 import { decideMerge } from '@autopilot/shared/merge-gate'
 import { recordSpend } from '@autopilot/shared/projection'
 import { expectedBefore, mayMove, stateFor } from '@autopilot/shared/state-map'
 import type { EditionProjectConfig, StateEvent, TaskRow } from '@autopilot/shared/types'
-import type { JudgePort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSourcePort, TaskStorePort, WorktreePort } from './ports'
+import type { JudgePort, PullRequestPort, QuotaPort, ReviewFix, RunPort, SourceTask, TaskSourcePort, TaskStorePort, WorktreePort } from './ports'
 
 /**
  * What happens to a task after its run starts (ADR-0095 to ADR-0097): the pull request, the checks, the fixes, the review gate,
@@ -48,7 +50,12 @@ const ref = (row: TaskRow): Pick<SourceTask, 'id' | 'ref'> | undefined => (row.r
 
 export function createLifecycle(deps: LifecycleDeps): Lifecycle {
   const now = deps.now ?? Date.now
-  const save = (row: TaskRow, patch: Partial<TaskRow>): Promise<TaskRow> => deps.store.upsertTask({ ...row, ...patch })
+  // The record of the checks is written by a fix run that finishes while a tick is working: a save never puts back an older copy of it.
+  const save = async (row: TaskRow, patch: Partial<TaskRow>): Promise<TaskRow> => {
+    const latest = (await deps.store.tasks(row.projectId)).find((t) => t.taskId === row.taskId)
+    const evidence = latest?.evidence
+    return deps.store.upsertTask({ ...row, ...(evidence ? { evidence } : {}), ...patch })
+  }
 
   /** Moves the task in the source for an event, only if a person has not moved it since. Failures never stop the task. */
   const move = async (row: TaskRow, config: EditionProjectConfig, event: StateEvent): Promise<TaskRow> => {
@@ -100,6 +107,43 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     deps.afterTerminal?.()
   }
 
+  /**
+   * Starts one fix run and records it: for failing checks or for one review. A start that fails is tried again on the next look, but the
+   * third failure in a row blocks the task.
+   */
+  async function startFix(row: TaskRow, headSha: string | undefined, attempts: number, config: EditionProjectConfig, start: () => Promise<{ runId: string }>, review: ReviewFix | undefined, kind: NonNullable<TaskRow['fixKind']> = review ? 'review' : 'checks'): Promise<void> {
+    let runId: string
+    try {
+      runId = (await start()).runId
+    } catch (error) {
+      const errors = (row.fixStartErrors ?? 0) + 1
+      const why = (error instanceof Error ? error.message : 'unknown error').slice(0, 300)
+      if (errors >= FIX_START_LIMIT) return block(row, `Could not start a fix: ${why}`)
+      await save(row, { fixStartErrors: errors, reason: `Could not start a fix (${errors} of ${FIX_START_LIMIT}): ${why}` })
+      return
+    }
+    const handled = review ? [...(row.handledReviews ?? []), review.id].slice(-MAX_HANDLED_REVIEWS) : row.handledReviews
+    await save(row, {
+      phase: 'waiting-checks', fixRunId: runId, fixKind: kind, fixCounts: { checks: 0, review: 0, merge: 0, ...row.fixCounts, [kind]: (row.fixCounts?.[kind] ?? 0) + 1 }, fixStartErrors: 0, fixAttempts: attempts + 1, fixHeadSha: headSha,
+      ...(handled ? { handledReviews: handled } : {}),
+      fixReview: review ? { id: review.id, comments: review.comments, ...(review.replyTo ? { replyTo: review.replyTo } : {}) } : undefined,
+      reason: kind === 'merge' ? `Checking the change again after merging ${config.integrationBranch} into it (attempt ${attempts + 1} of ${config.maxFixAttempts}).` : review ? `A fix run is working on a review (attempt ${attempts + 1} of ${config.maxFixAttempts}).` : `A fix run is working on the failing checks (attempt ${attempts + 1} of ${config.maxFixAttempts}).`
+    })
+  }
+
+  /** Open pull requests of the same project that were opened before this one and change some of the same files. */
+  async function olderOverlaps(row: TaskRow, paths: readonly string[]): Promise<{ task: string; files: string[] }[]> {
+    const opened = (r: TaskRow): number => r.evidence?.[0]?.at ?? Number.MAX_SAFE_INTEGER
+    const found: { task: string; files: string[] }[] = []
+    for (const other of await deps.store.tasks(row.projectId)) {
+      if (other.taskId === row.taskId || !other.pullRequest || (other.phase !== 'waiting-checks' && other.phase !== 'waiting-review')) continue
+      if (opened(other) >= opened(row)) continue
+      const files = overlappingPaths(paths, other.evidence?.[other.evidence.length - 1]?.paths ?? [])
+      if (files.length > 0) found.push({ task: other.taskId, files })
+    }
+    return found
+  }
+
   async function checkPullRequest(row: TaskRow, config: EditionProjectConfig): Promise<void> {
     const pr = row.pullRequest
     if (!pr) return
@@ -109,35 +153,52 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
 
     if (state.checks === 'pending') return void (row.phase !== 'waiting-checks' && (await save(row, { phase: 'waiting-checks' })))
     if (state.checks === 'failure') {
-      if (row.fixRunId && (await deps.runs.status(row.fixRunId)) === 'running') return
+      const fixStatus = row.fixRunId ? await deps.runs.status(row.fixRunId) : undefined
+      if (fixStatus === 'running') return
+      // A fix that failed or was cancelled pushed nothing: the same commit is still red and cannot be fixed twice, so say so now
+      // instead of failing to start a new one three times.
+      if ((fixStatus === 'failed' || fixStatus === 'cancelled') && row.fixHeadSha && state.headSha === row.fixHeadSha)
+        return block(row, `The fix run ${fixStatus === 'failed' ? 'failed' : 'was cancelled'} without changing the pull request, and its checks are still failing.`)
       const attempts = row.fixAttempts ?? 0
       const verdict = blockReason({ fixAttempts: attempts, maxFixAttempts: config.maxFixAttempts, checksFailing: true, budgetExhausted: false, unansweredQuestion: false, missingEnvKeys: [], prodAccessNeeded: [] })
       if (verdict) return block(row, verdict.text)
       if (deps.onFailurePattern) for (const name of (state.failing ?? []).slice(0, 5)) await deps.onFailurePattern(row, config, `ci check failed: ${name}`).catch(() => undefined)
-      let runId: string
-      try {
-        runId = (await deps.pr.startFix(row)).runId
-      } catch (error) {
-        // A fix that cannot start is retried on the next look, but not forever: the third failure in a row blocks the task.
-        const errors = (row.fixStartErrors ?? 0) + 1
-        const why = (error instanceof Error ? error.message : 'unknown error').slice(0, 300)
-        if (errors >= FIX_START_LIMIT) return block(row, `Could not start a fix: ${why}`)
-        await save(row, { fixStartErrors: errors, reason: `Could not start a fix (${errors} of ${FIX_START_LIMIT}): ${why}` })
-        return
-      }
-      await save(row, { phase: 'waiting-checks', fixRunId: runId, fixStartErrors: 0, fixAttempts: attempts + 1, reason: `A fix run is working on the failing checks (attempt ${attempts + 1} of ${config.maxFixAttempts}).` })
+      await startFix(row, state.headSha, attempts, config, () => deps.pr.startFix(row), undefined)
       return
     }
 
-    // Checks are green (or there are none): the pull request now waits for a person.
+    // Checks are green, or there are none (which the merge gate still refuses: nothing says the change works): it waits for a person.
     let current = row
     if (!row.reviewersRequested) {
       await deps.pr.requestReviewers(pr.repo, pr.number, config.reviewers).catch(() => undefined)
       current = await save(row, { phase: 'waiting-review', reviewersRequested: true, reason: 'Waiting for a review.' })
       current = await move(current, config, 'pr-opened')
     }
+    // A fix is still being made (for a review or for checks that have since turned green): nothing is judged or merged under it.
+    if (row.fixRunId && (await deps.runs.status(row.fixRunId)) === 'running') return
     const review = await deps.pr.reviewState(pr.repo, pr.number)
-    const base = { baseBranch: review.baseBranch, draft: review.draft, checks: state.checks, humanApproved: review.humanApproved, changesRequested: review.changesRequested, mergeable: review.mergeable, threads: review.threads }
+    // The pull request conflicts with the integration branch: bring the branch in, with a merge and not a rebase, and check the change again (ADR-0106).
+    if (review.mergeable === 'conflicting') {
+      const attempts = row.fixAttempts ?? 0
+      if (attempts >= config.maxFixAttempts) return block(current, `The pull request still conflicts with ${config.integrationBranch} after ${attempts} attempts.`)
+      const updated = await deps.pr.updateBranch(current, config).catch((error: unknown) => ({ result: 'error' as const, why: error instanceof Error ? error.message : 'unknown error' }))
+      if (updated.result === 'conflict') return block(current, `It conflicts with ${config.integrationBranch} in ${(updated.files ?? []).slice(0, 10).join(', ') || 'some files'}. Resolve it by hand, then resume.`)
+      if (updated.result === 'merged') return startFix(current, state.headSha, attempts, config, () => deps.pr.startMergeCheck(current), undefined, 'merge')
+      await save(current, { phase: 'waiting-review', reason: updated.result === 'error' ? `Could not bring ${config.integrationBranch} in: ${updated.why}`.slice(0, 500) : 'The pull request conflicts with the integration branch.' })
+      return
+    }
+    // A submitted review that asks for work starts one fix run (ADR-0104). It counts as one attempt, like a fix for failing checks.
+    const asked = await deps.pr.nextReviewFix(pr.repo, pr.number, row.handledReviews ?? [], config.reviewers).catch(() => undefined)
+    if (asked) {
+      const attempts = row.fixAttempts ?? 0
+      if (attempts >= config.maxFixAttempts) return block(current, `Review comments still ask for changes after ${attempts} fix attempts.`)
+      await startFix(current, state.headSha, attempts, config, () => deps.pr.startReviewFix(current, asked), asked)
+      return
+    }
+    // Another open pull request of this project that was opened first and touches the same files goes first (ADR-0106).
+    const mine = (row.evidence ?? []).find((e) => e.sha === review.headSha)
+    const waitsFor = mine ? await olderOverlaps(row, mine.paths) : []
+    const base = { waitsFor, headSha: review.headSha, evidence: mine, baseBranch: review.baseBranch, draft: review.draft, checks: state.checks, humanApproved: review.humanApproved, changesRequested: review.changesRequested, mergeable: review.mergeable, threads: review.threads }
     // The cheap conditions first: the TypeSafe question is only asked once nothing else stands in the way.
     const cheap = decideMerge({ ...base, comments: review.texts.map((t) => ({ id: t.id, verdict: 'clear' as const })) }, config)
     if (!cheap.allowed) {
@@ -152,7 +213,8 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       return
     }
     const result = await deps.pr.merge(pr.repo, pr.number, review.headSha, input, config)
-    if (result.merged) await merged(current, config, review.headSha)
+    // The merge commit is what the promotion check looks for later, not the head commit that was squashed.
+    if (result.merged) await merged(current, config, result.sha ?? review.headSha)
   }
 
   return {

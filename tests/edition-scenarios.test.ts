@@ -156,6 +156,8 @@ async function scenario(options: Options = {}) {
     if (!row.runId) throw new Error(`${id} has no run: ${row.reason ?? row.phase}`)
     const done = await runFinished(row.runId)
     await until(`${id} leaves working`, async () => (await task(id)).phase !== 'working')
+    // The record of the checks on the opened commit is written just after the pull request opens; the gate asks for it.
+    if ((await task(id)).pullRequest) await until(`${id} has its checks recorded`, async () => ((await task(id)).evidence?.length ?? 0) >= 1)
     return { ...(await task(id)), finished: done } as TaskRow & { finished: typeof done }
   }
 
@@ -232,6 +234,8 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     // The fix run's prompt got the scrubbed report of the failing check, never a second pull request.
     expect(s.model.prompts.some((p) => p.includes('Report of the failing checks') && p.includes('expected 2, got 1'))).toBe(true)
     expect(s.world.pullsOpened()).toHaveLength(1)
+    // The record of the checks on the new commit is written just after the push; the gate asks for it.
+    await s.until('the checks of the fix are recorded', async () => ((await s.task('ENG-1')).evidence?.length ?? 0) >= 2)
 
     s.world.approve(pr)
     await s.tick()
@@ -443,6 +447,7 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     expect(row.phase, row.reason).toBe('waiting-checks')
     expect(mine.status).toBe('In Review')
     expect(mine.appended.join('\n')).toMatch(/pull request/i)
+    await s.until('the checks are recorded', async () => ((await s.task('NOTION-aaaabbbbccccddddeeeeffff00001111')).evidence?.length ?? 0) >= 1)
     s.world.approve(s.world.pull())
     await s.tick()
     await s.tick()

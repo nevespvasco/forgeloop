@@ -5,7 +5,7 @@
  */
 
 /** A fixed list. A model cannot invent a category, and an unknown name is dropped. */
-export const VERIFICATION_CATEGORIES = ['baseline', 'security', 'ui', 'data', 'api', 'performance', 'dependencies', 'architecture', 'design'] as const
+export const VERIFICATION_CATEGORIES = ['baseline', 'acceptance', 'review', 'security', 'ui', 'data', 'api', 'performance', 'dependencies', 'architecture', 'design'] as const
 export type VerificationCategory = (typeof VERIFICATION_CATEGORIES)[number]
 
 export const isVerificationCategory = (value: unknown): value is VerificationCategory =>
@@ -13,6 +13,8 @@ export const isVerificationCategory = (value: unknown): value is VerificationCat
 
 export const VERIFICATION_LABEL: Record<VerificationCategory, string> = {
   baseline: 'Project checks',
+  acceptance: 'Task coverage',
+  review: 'Code review',
   security: 'Security review',
   ui: 'UI review',
   data: 'Stored data',
@@ -25,6 +27,8 @@ export const VERIFICATION_LABEL: Record<VerificationCategory, string> = {
 
 export const VERIFICATION_ABOUT: Record<VerificationCategory, string> = {
   baseline: 'The project’s own checks pass (typecheck, tests, lint) and new behaviour has tests.',
+  acceptance: 'The diff does what the task asks, all of it. Anything it adds that nobody asked for is reported as a warning, not a failure.',
+  review: 'A careful read of the diff for bugs, missed cases and tests that prove nothing. Runs only after the task coverage passed, and not for a change that is only documentation.',
   security: 'A security review of the diff: input handling, secrets, injection, auth, file and process access.',
   ui: 'The app is started, screens are captured and checked for layout, states (loading, empty, error), keyboard access and labels.',
   data: 'Stored shapes and migrations: old data still loads, and changes are additive or migrated.',
@@ -83,8 +87,11 @@ export function addVerification(plan: RunVerification, categories: Iterable<Veri
 /* Rules in code                                                              */
 /* -------------------------------------------------------------------------- */
 
+/** The categories a task's words or a diff's paths pick. `acceptance` and `review` come from `generalChecks` instead. */
+export type ThemeCategory = Exclude<VerificationCategory, 'baseline' | 'acceptance' | 'review'>
+
 /** Word beginnings (so `authentication` matches `auth`). Fixed lists, one alternation each: nothing nested, nothing to backtrack. */
-const WORDS: Record<Exclude<VerificationCategory, 'baseline'>, RegExp> = {
+const WORDS: Record<ThemeCategory, RegExp> = {
   security: /\b(?:auth|login|log in|password|passwd|secret|token|credential|permission|session|cookie|csrf|xss|inject|sanitiz|escap|encrypt|decrypt|crypto|hash|upload|vulnerab|security|oauth|jwt|ssrf|privilege|cors|sandbox|shell|exploit|sensitive|private key|api key)/i,
   ui: /\b(?:ui|ux|button|screen|layout|style|styling|css|theme|dark mode|responsive|modal|dialog|form|component|icon|animation|accessib|a11y|colou?r|font|menu|sidebar|tooltip|toast|tab|dropdown|card|badge|page)\b/i,
   data: /\b(?:schema|migrat|database|sql|persist|backward|serializ|data model|stored|storage|column|table)/i,
@@ -96,7 +103,7 @@ const WORDS: Record<Exclude<VerificationCategory, 'baseline'>, RegExp> = {
 }
 
 /** Path rules: a part of the path, or an extension. Lower-case; the path is lower-cased before it is looked at. */
-const PATHS: Record<Exclude<VerificationCategory, 'baseline'>, { parts: readonly string[]; endings: readonly string[] }> = {
+const PATHS: Record<ThemeCategory, { parts: readonly string[]; endings: readonly string[] }> = {
   security: {
     parts: ['src/main/', 'src/preload/', 'auth', 'login', 'secret', 'crypto', 'permission', 'credential', '.github/workflows/', 'dockerfile', '.env', 'policy/'],
     endings: ['.pem', '.key', '.p12']
@@ -122,19 +129,44 @@ export interface RuleHit {
 export function classifyByRules(text: string, paths: readonly string[] = []): RuleHit[] {
   const hits = new Map<VerificationCategory, string>()
   const scanned = text.slice(0, MAX_SCAN_CHARS)
-  for (const category of Object.keys(WORDS) as Exclude<VerificationCategory, 'baseline'>[]) {
+  for (const category of Object.keys(WORDS) as ThemeCategory[]) {
     const found = WORDS[category].exec(scanned)
     if (found) hits.set(category, `the task mentions "${found[0].trim().slice(0, 30)}"`)
   }
   for (const raw of paths.slice(0, MAX_PATHS)) {
     const path = raw.toLowerCase().replace(/\\/g, '/')
-    for (const category of Object.keys(PATHS) as Exclude<VerificationCategory, 'baseline'>[]) {
+    for (const category of Object.keys(PATHS) as ThemeCategory[]) {
       if (hits.has(category) && hits.get(category)?.startsWith('the change touches')) continue
       const rule = PATHS[category]
       if (rule.parts.some((p) => path.includes(p)) || rule.endings.some((e) => path.endsWith(e))) hits.set(category, `the change touches ${raw.slice(0, 80)}`)
     }
   }
   return [...hits].map(([category, reason]) => ({ category, reason }))
+}
+
+const DOC_ENDINGS = ['.md', '.mdx', '.markdown', '.txt', '.rst', '.adoc'] as const
+const DOC_IMAGE_ENDINGS = ['.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp'] as const
+
+/**
+ * A file that is only documentation: a prose file, or a picture inside a docs folder. Everything else counts as code, and that includes
+ * configuration (`package.json`, workflows, `tsconfig`, build files): a wrong line there breaks the project as surely as one in a source file.
+ */
+export function isDocsPath(raw: string): boolean {
+  const path = raw.toLowerCase().replace(/\\/g, '/')
+  if (DOC_ENDINGS.some((e) => path.endsWith(e))) return true
+  return (path.startsWith('docs/') || path.includes('/docs/')) && DOC_IMAGE_ENDINGS.some((e) => path.endsWith(e))
+}
+
+/**
+ * The two checks every change of code gets, by rule and not by topic: does the diff do what the task asked, and is it correct. The task
+ * coverage needs a task text; the review needs a diff that is not only documentation. They only add, like every other rule.
+ */
+export function generalChecks(text: string, paths: readonly string[] = []): RuleHit[] {
+  const hits: RuleHit[] = []
+  if (text.trim().length > 0) hits.push({ category: 'acceptance', reason: 'the task has a text to check the change against' })
+  const code = paths.slice(0, MAX_PATHS).find((p) => !isDocsPath(p))
+  if (code !== undefined) hits.push({ category: 'review', reason: `the change touches code or configuration: ${code.slice(0, 80)}` })
+  return hits
 }
 
 /* -------------------------------------------------------------------------- */
@@ -179,6 +211,8 @@ export function parseVerificationPlan(output: string): VerificationCategory[] {
 export interface VerificationVerdict {
   verdict: 'pass' | 'fail'
   findings: string[]
+  /** Things worth a person's eye that do not fail the round (the task coverage lists what the diff added that nobody asked for). */
+  warnings?: string[]
 }
 
 const clip = (text: string): string => text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, MAX_FINDING_CHARS)
@@ -197,16 +231,21 @@ export function parseVerificationVerdict(output: string, category: VerificationC
   } catch {
     return fail('The verification block is not valid JSON, so the review counts as failed.')
   }
-  const body = parsed as { category?: unknown; verdict?: unknown; findings?: unknown } | null
+  const body = parsed as { category?: unknown; verdict?: unknown; findings?: unknown; extras?: unknown } | null
   if (!body || typeof body !== 'object') return fail('The verification block is not an object, so the review counts as failed.')
   const findings = (Array.isArray(body.findings) ? body.findings : [])
     .slice(0, MAX_FINDINGS)
     .map((f) => (typeof f === 'string' ? f : typeof f === 'object' && f ? [(f as { title?: unknown }).title, (f as { detail?: unknown }).detail].filter((x): x is string => typeof x === 'string').join(': ') : ''))
     .map(clip)
     .filter(Boolean)
+  // Only the task coverage may warn: what the diff added that was not asked for is shown to the person, and never fails the round.
+  const warnings =
+    category === 'acceptance' && Array.isArray(body.extras)
+      ? body.extras.slice(0, MAX_FINDINGS).filter((x): x is string => typeof x === 'string').map(clip).filter(Boolean)
+      : []
   if (body.category !== category) return fail(`The verification block is for "${String(body.category).slice(0, 30)}", not "${category}".`)
-  if (body.verdict === 'pass') return { verdict: 'pass', findings }
-  return { verdict: 'fail', findings: findings.length > 0 ? findings : ['The review did not approve.'] }
+  if (body.verdict === 'pass') return { verdict: 'pass', findings, ...(warnings.length > 0 ? { warnings } : {}) }
+  return { verdict: 'fail', findings: findings.length > 0 ? findings : ['The review did not approve.'], ...(warnings.length > 0 ? { warnings } : {}) }
 }
 
 /** A command suite passes only on exit code 0 (the engine writes `exit code: N` into a command step's output). */
