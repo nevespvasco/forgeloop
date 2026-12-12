@@ -12,6 +12,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@shared': resolve(import.meta.dirname, '../shared'),
+      // Only `dev:ui`: the preview runs the app's own run engine on pretend adapters (`src/renderer/src/api/mockHost.ts`, ADR-0102).
+      '@core': resolve(import.meta.dirname, '../core'),
       '@': resolve(import.meta.dirname, 'src')
     }
   },
