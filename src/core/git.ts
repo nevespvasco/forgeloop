@@ -605,6 +605,20 @@ export async function gitFetch(input: FetchInput): Promise<GitBranches> {
   return gitBranches(input.projectPath, input.allowLocalRemote)
 }
 
+/**
+ * What the checked-out branch adds on top of `<remote>/<branch>` as last fetched (no network), as a diff with no context lines, capped.
+ * Empty when that branch is unknown here.
+ */
+export async function gitDiffAgainstBase(projectPath: string, remote: string, branch: string): Promise<string> {
+  const root = await projectRoot(projectPath)
+  if (!REMOTE_NAME.test(remote)) throw new AppError('That is not a valid remote name.', 'invalid')
+  const name = await validBranchName(root, branch)
+  const target = `refs/remotes/${remote}/${name}`
+  if ((await run(root, ['rev-parse', '--verify', '--quiet', `${target}^{commit}`])).code !== 0) return ''
+  const out = await run(root, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-U0', `${target}...HEAD`, '--'], DIFF_LIMIT * 4)
+  return out.stdout.slice(0, DIFF_LIMIT * 4)
+}
+
 export interface MergeBaseInput extends FetchInput {
   /** The branch to bring in, such as `develop`. */
   branch: string

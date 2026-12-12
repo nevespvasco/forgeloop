@@ -55,14 +55,17 @@ export function riskBand(input: { categories: readonly VerificationCategory[]; p
  * The evidence of a run's last verification round, for the commit `sha`. Nothing when the run had no round (it checked nothing, so
  * there is nothing to show), and `failed` is whatever did not pass in that round.
  */
-export function evidenceFrom(events: readonly RunEvent[], input: { sha: string; at: number; source: Evidence['source']; paths: readonly string[] }): Evidence | undefined {
+export function evidenceFrom(events: readonly RunEvent[], input: { sha: string; at: number; source: Evidence['source']; paths: readonly string[]; secrets?: readonly string[] }): Evidence | undefined {
   let round: Extract<RunEvent, { type: 'verification.round' }> | undefined
   for (const e of events) if (e.type === 'verification.round') round = e
   if (!round) return undefined
   const known = round.results.filter((r) => isVerificationCategory(r.category))
-  const passed = known.filter((r) => r.verdict === 'pass').map((r) => r.category)
+  // A possible credential in the added lines fails the security category for this commit, whatever the model's review said (ADR-0107).
+  const secrets = input.secrets ?? []
+  const passed = known.filter((r) => r.verdict === 'pass' && !(secrets.length > 0 && r.category === 'security')).map((r) => r.category)
   const failed = known.filter((r) => r.verdict !== 'pass').map((r) => r.category)
-  const warnings = known.flatMap((r) => r.warnings ?? []).slice(0, MAX_WARNINGS)
+  if (secrets.length > 0 && !failed.includes('security')) failed.push('security')
+  const warnings = [...secrets, ...known.flatMap((r) => r.warnings ?? [])].slice(0, MAX_WARNINGS)
   const paths = input.paths.slice(0, MAX_PATHS)
   const risk = riskBand({ categories: known.map((r) => r.category), paths })
   return { sha: input.sha, at: input.at, source: input.source, passed, failed, warnings, paths, risk: risk.band, riskReasons: risk.reasons }

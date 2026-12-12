@@ -445,6 +445,7 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     expect(row.phase, row.reason).toBe('waiting-checks')
     expect(mine.status).toBe('In Review')
     expect(mine.appended.join('\n')).toMatch(/pull request/i)
+    await s.until('the checks are recorded', async () => ((await s.task('NOTION-aaaabbbbccccddddeeeeffff00001111')).evidence?.length ?? 0) >= 1)
     s.world.approve(s.world.pull())
     await s.tick()
     await s.tick()
