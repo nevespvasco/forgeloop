@@ -596,28 +596,14 @@ previewPublish(github-pr-description) ─ getPrBody ─ applyAiSection ─ diges
   `stripAfterOpenAutoFix` (`core/portability.ts`) resets `autoFix` on import, flow files and templates. `ci.factoryId` is
   only a read-only last fallback for watches without a factory.
 
-### 8e. Project autopilot (ADR-0085)
+### 8e. Unattended work lives in the edition (ADR-0109)
 
-Decision: [ADR-0085](adr/0085-project-autopilot.md). Pure shared code: `shared/autopilot-helpers.ts` (states, filter checks,
-`autopilotIssues`), `shared/autopilot.ts` (record schema, API views), `shared/verification.ts` (categories, rules, block parsers).
-
-```
-Project.autopilot ─ AutopilotService (core/autopilot/service.ts) ── tick ── NotionClient.listAssigned (assignee + ready status)
-   │                    │ claim (AutopilotStore: one record per task, one active per project)
-   │                    └─ RunManager.start(trigger 'autopilot', requestId autopilot:<project>:<page>)
-   ├─ run events ──► onRunEvent: pr.opened → waiting-checks · run.finished → failed / not-good-enough
-   │                    └─ reconcile (CI status) → green (Slack notice once) / gave-up / fix run in the same worktree
-   └─ fix run finished ─► apply files → commit → CiService.pushAutopilotFix (decide({kind:'push'}), autopilot runs only)
-```
-
-A run's verification set (`Run.verification`) is decided by code rules on the task's words, a `verification-plan` block from a
-`classifies` step, and the real diff paths; it only grows. A loop with `stopWhenVerified` runs every suite of the chosen
-categories each round (suites are steps with `verifies`) and ends only when all pass in one round; otherwise the run fails with
-the verification prefix and no pull request opens. The *Autopilot* template is the reviewed starting point.
-
-`autopilotIssues` also asks `autopilotSettingsIssues` about the app-wide GitHub settings (GitHub on, `ci.watch`, `ci.autoFix`):
-the core reads them through the service's `githubSettings` dependency, the mock from its own settings, at switch-on and before
-every task.
+The assisted app has no project autopilot and no automatic approval. `assistedPolicy` (`shared/autonomy-helpers.ts`) puts every
+policy back to asking: `createAppServices(host, { autonomy: 'assisted' })` applies it when a policy is saved and again when a run
+freezes it (`RunManager.deps.clampAutonomy`). The default is `unrestricted`, which is what the autonomous edition uses. The shared
+machinery the edition builds on stays here: the `autopilot` run trigger, `shared/verification.ts` (categories, rules, block
+parsers), `stopWhenVerified` loops, the *Autopilot* template and `CiService.pushAutopilotFix`. See
+[ADR-0093](adr/0093-a-second-edition-in-the-same-repository.md).
 
 ### Custom templates
 
