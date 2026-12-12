@@ -295,9 +295,23 @@ export async function gitWorktreeAdd(input: WorktreeInput): Promise<{ path: stri
   const dir = resolve(root, branch.replace(/\//g, '-'))
   if (!dir.startsWith(root + sep)) throw new AppError('That worktree would be outside its folder.', 'invalid')
   if (await lstat(dir).then(() => true, () => false)) throw new AppError(`${dir} already exists. Choose another branch name or remove the folder.`, 'invalid')
-  const made = await run(repo, ['worktree', 'add', '-b', branch, '--', dir, ...(base ? [base] : [])], 1024 * 1024, PUSH_TIMEOUT_MS)
+  const start = base ? await worktreeStart(repo, base) : undefined
+  // `--no-track`: the new branch never follows its base, so nothing it pushes can land on the base branch by default.
+  const made = await run(repo, ['worktree', 'add', '--no-track', '-b', branch, '--', dir, ...(start ? [start] : [])], 1024 * 1024, PUSH_TIMEOUT_MS)
   if (made.code !== 0) throw failure(made, `Could not make a worktree for "${branch}"`)
   return { path: await realpath(dir), branch }
+}
+
+/**
+ * The commit a worktree starts from, for a base branch name: the local branch when there is one, otherwise the same branch of
+ * `origin` (a fresh clone has only `origin/develop`, and newer git no longer guesses that). Full ref names, so a tag or a file of
+ * the same name can never be taken instead.
+ */
+async function worktreeStart(repo: string, base: string): Promise<string> {
+  for (const ref of [`refs/heads/${base}`, `refs/remotes/origin/${base}`]) {
+    if ((await run(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])).code === 0) return ref
+  }
+  throw new AppError(`The branch "${base}" does not exist here or on origin. Create it, or fetch it, before starting.`, 'invalid')
 }
 
 /**
