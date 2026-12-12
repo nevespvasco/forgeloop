@@ -15,6 +15,12 @@ describe('the offline secret scan', () => {
     const text = ['--- a/x.ts', '+++ b/x.ts', '@@ -1,1 +1,1 @@', '-const k = "AKIAABCDEFGHIJKLMNOP"', '+const k = process.env.API_KEY', '+const password = "your-password-here"'].join('\n')
     expect(scanDiffForSecrets(text)).toEqual([])
   })
+  it('treats an angle-bracket example as a placeholder, and a long line of open brackets stays quick', () => {
+    expect(scanDiffForSecrets(diff(['const apiKey = "<your-key-goes-here>"']))).toEqual([])
+    const started = Date.now()
+    scanDiffForSecrets(diff([`const k = "AKIAABCDEFGHIJKLMNOP" ${'<'.repeat(20_000)}`]))
+    expect(Date.now() - started).toBeLessThan(500)
+  })
   it('is capped', () => {
     const lines = Array.from({ length: 100 }, () => 'const k = "AKIAABCDEFGHIJKLMNOP"')
     expect(scanDiffForSecrets(diff(lines))).toHaveLength(20)

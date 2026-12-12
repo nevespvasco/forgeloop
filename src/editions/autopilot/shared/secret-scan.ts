@@ -24,7 +24,7 @@ const PATTERNS: readonly [string, RegExp][] = [
 ]
 
 /** Placeholders and examples are not findings. */
-const PLACEHOLDER = /(?:example|placeholder|changeme|your[_-]|xxxx|\*{4}|<[^>]+>|\$\{|process\.env|test|dummy|fake)/i
+const PLACEHOLDER = /(?:example|placeholder|changeme|your[_-]|xxxx|\*{4}|<[^<>\n]{1,80}>|\$\{|process\.env|test|dummy|fake)/i
 
 /** The added lines of a unified diff that look like credentials, in order, with the file and the line in the new file. */
 export function scanDiffForSecrets(diff: string): SecretHit[] {
