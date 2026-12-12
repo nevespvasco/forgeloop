@@ -2,7 +2,7 @@
   "name": "forgeloop",
   "productName": "Forgeloop",
   "desktopName": "forgeloop.desktop",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "A keyboard-first desktop workbench for planning, delegating and reviewing AI-assisted development work.",
   "author": "Forgeloop contributors",
   "license": "MIT",
@@ -14,6 +14,7 @@
   },
   "scripts": {
     "dev": "electron-vite dev",
+    "dev:mock": "FORGELOOP_MOCK_API=1 electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "dev:ui": "vite --config src/renderer/vite.ui.config.ts",
@@ -29,6 +30,7 @@
     "bench:startup": "npm run build && node scripts/bench-startup.mjs",
     "bench:streaming": "npm run build && node scripts/bench-streaming.mjs",
     "dev:autopilot": "electron-vite dev -c electron.vite.autopilot.config.ts --entry src/editions/autopilot/dev-app",
+    "dev:autopilot:mock": "FORGELOOP_MOCK_API=1 npm run dev:autopilot",
     "dev:ui:autopilot": "vite --config src/editions/autopilot/renderer/vite.ui.config.ts",
     "build:autopilot": "electron-vite build -c electron.vite.autopilot.config.ts",
     "pack:autopilot": "npm run build:autopilot && electron-builder --dir --config electron-builder.autopilot.yml",
@@ -38,7 +40,7 @@
   },
   "devDependencies": {
     "@agentclientprotocol/sdk": "1.9.0",
-    "@nevespvasco/dark-ui-kit": "file:vendor/nevespvasco-dark-ui-kit-0.6.0.tgz",
+    "@nevespvasco/dark-ui-kit": "file:vendor/nevespvasco-dark-ui-kit-0.6.1.tgz",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",

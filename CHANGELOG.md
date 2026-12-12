@@ -5,6 +5,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-12
+
+### Added
+- Autopilot: the Work screen is the kit's Kanban board, one per project, with the kit's Agent Inbox beside it (Needs you, Working, Done): cards expand to show what happened, a blocked task offers Resume or Open task, and queued tasks are listed under it.
+- Autopilot: **Usage** on the kit's charts: what was spent today and over the last 7 days, tokens, and how much went to fixing
+  checks (cards with sparklines); spend per day over 7, 14 or 30 days against the period before; where it went per project over
+  the last week; and the costliest tasks, each opening its page. The history is computed from the local run summaries, with no
+  network (`work.usage`).
+- Autopilot: switch between the tasks of a project from the task's page: a search by id or title grouped by state, previous and
+  next buttons, and Alt+↑ / Alt+↓. The canvas starts afresh for each task.
+- Autopilot: a command menu, cost figures on Usage and the task page, and a resizable trace panel on the task page.
+- Development: `npm run dev:mock` and `npm run dev:autopilot:mock` run the real Electron shell on the in-memory mock API.
+
+### Changed
+- Both apps use dark-ui-kit 0.6.1 (agent crew detail panel, interactive model wheel, reworked critical path).
+- Autopilot no longer offers ACP agents in the providers panel.
+
+### Fixed
+- Autopilot: provider, dialog and integration styles that had been dropped from the edition's stylesheet are back; Work cards open their task when toggled.
+
 ## [0.15.0] - 2026-12-12
 
 ### Added

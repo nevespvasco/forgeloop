@@ -1,6 +1,7 @@
 import type { FactoryApi } from '@shared/api'
 import type { RunEvent, UpdateStatus } from '@shared/domain'
 import type { EditionProjectConfig, TaskRow } from './types'
+import type { UsageHistory } from './usage'
 
 /**
  * The only API the Autopilot edition's window sees (ADR-0093): a few of the shared services (providers, integrations, settings,
@@ -91,6 +92,8 @@ export interface AutopilotApi {
     resumeTask(projectId: string, taskId: string): Promise<void>
     /** Pause or resume one project's autonomy. */
     setProjectEnabled(projectId: string, enabled: boolean): Promise<void>
+    /** Spend and tokens per day over the last days: all, task runs and fixes, per project and the costliest tasks. No network. */
+    usage(): Promise<UsageHistory>
   }
 
   setup: {

@@ -37,11 +37,17 @@ show invented data (ADR-0088, ADR-0089).
 
 ## Consequences
 
-* The kit tarball is `vendor/nevespvasco-dark-ui-kit-0.6.0.tgz` (built from the kit's `forgeloop-components` work). The five
+* The kit tarball is `vendor/nevespvasco-dark-ui-kit-0.6.1.tgz` (built from the kit's `forgeloop-components` work). The five
   bodies are there for the next page that can use one; none of them is imported by the app except the board.
 * Lost on the board: the old column-only layout's per-card expansion and its *Approve* button (it only opened the run).
 * The kit's board draws lists with markers and margins and expects a reset; `.board__inbox` in `work.css` removes them.
 * `source/agent-inbox-board.css` is imported in `styles/index.css`, as every kit item needs.
+* The Autopilot edition also uses two kit cards, both read-only and built from stored runs (`renderer/src/lib/cost.ts`):
+  * `CostWaterfall`: the task page's *Cost* tab, the project's *Last task* section and the Usage screen ("Where 30 days went": a
+    group per project, its costliest tasks inside, no durations). `UsageSeries` carries `inputTokens` / `outputTokens` next to `tokens`.
+  * `ContextWindow`: the task page and the project's *Last task*, from the last model step's `promptParts`. It needs the window
+    the agent reported (`StepRun.context.size`); without it the card says so instead of guessing a model's limit. No remove
+    or compact buttons: the app does not edit a run's prompt. Usage has none, as it has no single window to fill.
 
 ## Alternatives considered
 
