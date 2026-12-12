@@ -112,6 +112,8 @@ export interface TaskRow {
   pullRequestUrl?: string
   /** Fix runs started so far for failing checks. */
   fixAttempts?: number
+  /** Fixes that could not even start in a row; at three the task is blocked. */
+  fixStartErrors?: number
   /** Links of the follow-up tasks the agent created in the source. */
   followUps?: string[]
   /** What the task cost, as a fraction of the window, once it finished (feeds the projection). */

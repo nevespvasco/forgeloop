@@ -17,7 +17,7 @@ import type { EditionProjectConfig, TaskRow, TaskSize } from '@autopilot/shared/
 import { configIssues, EditionProjectConfigSchema } from './config'
 import { detectCommands, type Argv } from './commands'
 import { inspectEnv, writeWorktreeEnv, type FilterOptions } from './env'
-import { buildTaskFactory } from './factory-builder'
+import { buildFixFactory, buildTaskFactory } from './factory-builder'
 import { draftSkill, learnFrom } from './learned-skills'
 import { adoptExternalSkills, type AdoptionResult } from './skill-adoption'
 import { createLifecycle } from './lifecycle'
@@ -89,7 +89,22 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     return i.manager.start(startOptions, 'autopilot', { workspace: work.workspace })
   }
 
-  return createAppServices(host, { ...options, afterWorkspace, startCiRun }, (i, base) => {
+  /**
+   * What an implement or fix step proposed is written into the task's worktree at once, so the checks that follow and the pull request
+   * see it (an agent that edits files itself proposes nothing here). Only for this edition's runs, only in a worktree, through the
+   * same confined writer as every artifact.
+   */
+  const applyProposals: NonNullable<ServiceOptions['applyProposals']> = async (run, step) => {
+    if (run.trigger !== 'autopilot' || run.workspace?.mode !== 'worktree') return []
+    const written: { file: string; bytes: number }[] = []
+    for (const artifact of await proposedArtifacts(run.id, step.path, step, undefined)) {
+      const done = await writeArtifact(run.workspace.path, artifact)
+      written.push({ file: done.file, bytes: done.bytes })
+    }
+    return written
+  }
+
+  return createAppServices(host, { ...options, afterWorkspace, startCiRun, applyProposals }, (i, base) => {
     internals = i
     const settings = async () => (await i.settings.get()).integrations
     const changed = (): void => host.publishWorkChanged?.()
@@ -210,7 +225,15 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const project = await projectOf(projectId)
         if (!project.workspace) throw new AppError('This project has no worktree folder yet. Save its setup again.', 'config')
         const commands = await detectCommands(project.path)
-        const factory = buildTaskFactory({ projectId, worktreeRoot: project.workspace.worktreeRoot ?? join(host.dataDir, 'worktrees', projectId), projectPath: project.path, config, commands, task: { id: task.id, title: task.title }, size, budgetAllows: (scheduler.last()?.remaining ?? 0) >= 0.4, skills: await skillsFor(project.path, config.skillRepos), ...(project.runApp?.web?.command?.trim() ? { webApp: { command: project.runApp.web.command, url: project.runApp.web.url, readyTimeoutSec: project.runApp.web.readyTimeoutSec } } : {}), ...(project.runApp?.android || project.runApp?.ios ? { mobileApp: { ...(project.runApp.android ? { android: project.runApp.android } : {}), ...(project.runApp.ios ? { ios: project.runApp.ios } : {}) } } : {}) })
+        const common = {
+          projectId, worktreeRoot: project.workspace.worktreeRoot ?? join(host.dataDir, 'worktrees', projectId), projectPath: project.path, config, commands, task: { id: task.id, title: task.title },
+          skills: await skillsFor(project.path, config.skillRepos),
+          ...(project.runApp?.web?.command?.trim() ? { webApp: { command: project.runApp.web.command, url: project.runApp.web.url, readyTimeoutSec: project.runApp.web.readyTimeoutSec } } : {}),
+          ...(project.runApp?.android || project.runApp?.ios ? { mobileApp: { ...(project.runApp.android ? { android: project.runApp.android } : {}), ...(project.runApp.ios ? { ios: project.runApp.ios } : {}) } } : {})
+        }
+        // The fix factory first, so the task's pull request knows which factory fixes its checks.
+        const fixer = await i.factories.save(toStoredFactory(buildFixFactory(common)))
+        const factory = buildTaskFactory({ ...common, size, budgetAllows: (scheduler.last()?.remaining ?? 0) >= 0.4, fixFactoryId: fixer.id })
         const saved = await i.factories.save(toStoredFactory(factory))
         const started = await i.manager.start({ factoryId: saved.id, input: `${task.id}: ${task.title}`, origin: task.ref, requestId: `autopilot-${projectId}-${task.id}`.slice(0, 100) }, 'autopilot')
         return { runId: started.runId }
@@ -287,25 +310,51 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     const finishFix = async (run: Run, row: TaskRow): Promise<void> => {
       const projectPath = run.workspace?.path
       if (!projectPath) return
-      for (const stepRun of run.stepRuns) {
-        if (stepRun.status !== 'succeeded' || (stepRun.kind !== 'generate' && stepRun.kind !== 'refine')) continue
-        for (const artifact of await proposedArtifacts(run.id, stepRun.path, stepRun, undefined)) await writeArtifact(projectPath, artifact)
-      }
+      // The fix's files are already in the worktree (applyProposals); what is left is one commit and the push the policy allows.
       const pending = await gitPendingFiles(projectPath)
       if (pending.files.length === 0) return
       await gitCommit({ projectPath, message: `Fix failing checks (${row.taskId})`, files: pending.files.map((f) => f.path) })
       await i.ci.pushAutopilotFix(run.id)
     }
+    /** The pictures a run took go into its task's pull request description (ADR-0094). A failure leaves a note and changes nothing else. */
+    const publishShots = async (run: Run, row: TaskRow): Promise<void> => {
+      const pr = row.pullRequest
+      if (!pr) return
+      const names = run.stepRuns.flatMap((sr) => sr.screenshots ?? []).map((s) => s.name)
+      if (names.length === 0) return
+      const shots: { name: string; png: Uint8Array }[] = []
+      for (const name of names) {
+        const png = await i.runs.readScreenshot(run.id, name).catch(() => null)
+        if (png) shots.push({ name, png })
+      }
+      try {
+        const config = await store.getConfig(row.projectId)
+        const webHost = (await i.integrations.githubWebHosts())[0] ?? 'github.com'
+        await githubEdition.publishScreenshots({ repo: pr.repo, number: pr.number, webHost, taskId: row.taskId, runId: run.id, shots, prodBranches: config.prodBranches })
+      } catch (error) {
+        const fresh = (await store.tasks(row.projectId)).find((t) => t.taskId === row.taskId)
+        if (fresh) await store.upsertTask({ ...fresh, reason: `Screenshots were not added to the pull request: ${error instanceof Error ? error.message : 'unknown error'}`.slice(0, 500), updatedAt: Date.now() })
+      }
+    }
+
     const stopListening = i.onRunEvent((event: RunEvent) => {
       void (async () => {
         if (event.type === 'pr.opened') {
           const row = (await store.tasks()).find((r) => r.runId === event.runId)
-          if (row) await lifecycle.onPullRequestOpened(event.runId, { repo: event.repo, number: event.number, url: event.url })
+          if (row) {
+            await lifecycle.onPullRequestOpened(event.runId, { repo: event.repo, number: event.number, url: event.url })
+            const run = await i.runs.get(event.runId)
+            const opened = (await store.tasks(row.projectId)).find((t) => t.taskId === row.taskId)
+            if (run && opened) await publishShots(run, opened)
+          }
         } else if (event.type === 'run.finished') {
           const run = await i.runs.get(event.runId)
           if (!run || run.trigger !== 'autopilot') return
           const row = (await store.tasks()).find((r) => r.fixRunId === event.runId)
-          if (row && row.runId !== event.runId && event.status === 'succeeded') await finishFix(run, row).catch(() => undefined)
+          if (row && row.runId !== event.runId && event.status === 'succeeded') {
+            await finishFix(run, row).catch(() => undefined)
+            await publishShots(run, row)
+          }
           await lifecycle.onRunFinished(event.runId, event.status === 'succeeded' ? 'succeeded' : event.status === 'cancelled' ? 'cancelled' : 'failed', event.error)
         }
         changed()
@@ -353,6 +402,14 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       return [...new Set([...info.branches.map((b) => b.branch), ...(await gitLocalBranches(path))])].sort()
     }
 
+    /** What stops a project from being switched on: its setup, and the app-wide switches the fixes need (ADR-0095). */
+    const enableIssues = async (projectId: string, config: EditionProjectConfig): Promise<string[]> => {
+      const issues = configIssues(config, await branchNames(projectId).catch(() => undefined))
+      const github = (await i.settings.get()).integrations.github
+      if (!github.enabled || github.ci?.watch !== true || github.ci?.autoFix !== true) issues.push('Turn on "Follow and fix the checks" in Settings → Integrations → GitHub: without it a failing check is never fixed.')
+      return issues
+    }
+
     const work: AutopilotApi['work'] = {
       async board(): Promise<WorkBoard> {
         const projects = await Promise.all((await listProjects()).map(card))
@@ -370,7 +427,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       async setProjectEnabled(projectId, enabled) {
         const config = await store.getConfig(projectId)
         if (enabled) {
-          const issues = configIssues(config, await branchNames(projectId).catch(() => undefined))
+          const issues = await enableIssues(projectId, config)
           if (issues.length) throw new AppError(issues.join(' '), 'config')
         }
         await store.setConfig(projectId, { ...config, enabled })
@@ -397,7 +454,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const project = await projectOf(projectId)
         const config = EditionProjectConfigSchema.parse(raw) as EditionProjectConfig
         if (config.enabled) {
-          const issues = configIssues(config, await branchNames(projectId).catch(() => undefined))
+          const issues = await enableIssues(projectId, config)
           if (issues.length) throw new AppError(issues.join(' '), 'config')
         }
         await store.setConfig(projectId, config)
@@ -414,10 +471,11 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const repo = await gitRepoOfFolder(project.path, options.allowLocalRemote).catch(() => null)
         const names = await branchNames(projectId).catch(() => [] as string[])
         const env = await envView(projectId).catch(() => undefined)
-        const watching = (await i.settings.get()).integrations.github.ci?.watch === true
+        const ciSettings = (await i.settings.get()).integrations.github.ci
+        const watching = ciSettings?.watch === true && ciSettings?.autoFix === true
         const items: ChecklistItem[] = [
           { id: 'github', label: 'GitHub is connected', ok: has('github'), hint: 'Settings → Integrations → GitHub.' },
-          { id: 'checks', label: 'Following pull request checks is on', ok: watching, hint: 'Settings → Integrations → GitHub: follow the checks of the pull requests it opens. Fixing them needs it.' },
+          { id: 'checks', label: 'Following and fixing pull request checks is on', ok: watching, hint: 'Settings → Integrations → GitHub: follow and fix the checks of the pull requests it opens.' },
           { id: 'source', label: `${config.source.kind === 'linear' ? 'Linear' : 'Notion'} is connected`, ok: has(config.source.kind), hint: 'Settings → Integrations.' },
           { id: 'typesafe', label: 'TypeSafe is connected (sizes, review topics)', ok: has('typesafe'), hint: 'Without it every task counts as large and a review comment blocks the merge.' },
           { id: 'remote', label: 'The folder is a git repository with a GitHub remote', ok: !!repo, hint: 'The pull request needs a repository on GitHub.' },

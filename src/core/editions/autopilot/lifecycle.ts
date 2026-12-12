@@ -14,6 +14,9 @@ import type { JudgePort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSo
 export const AGENT_SIGNATURE = '— written by Forgeloop Autopilot'
 const DAY = 24 * 60 * 60 * 1000
 
+/** Fixes that fail to start in a row before the task is blocked. */
+export const FIX_START_LIMIT = 3
+
 export interface LifecycleDeps {
   store: TaskStorePort
   source(projectId: string): TaskSourcePort | undefined
@@ -111,8 +114,18 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       const verdict = blockReason({ fixAttempts: attempts, maxFixAttempts: config.maxFixAttempts, checksFailing: true, budgetExhausted: false, unansweredQuestion: false, missingEnvKeys: [], prodAccessNeeded: [] })
       if (verdict) return block(row, verdict.text)
       if (deps.onFailurePattern) for (const name of (state.failing ?? []).slice(0, 5)) await deps.onFailurePattern(row, config, `ci check failed: ${name}`).catch(() => undefined)
-      const { runId } = await deps.pr.startFix(row)
-      await save(row, { phase: 'waiting-checks', fixRunId: runId, fixAttempts: attempts + 1, reason: `A fix run is working on the failing checks (attempt ${attempts + 1} of ${config.maxFixAttempts}).` })
+      let runId: string
+      try {
+        runId = (await deps.pr.startFix(row)).runId
+      } catch (error) {
+        // A fix that cannot start is retried on the next look, but not forever: the third failure in a row blocks the task.
+        const errors = (row.fixStartErrors ?? 0) + 1
+        const why = (error instanceof Error ? error.message : 'unknown error').slice(0, 300)
+        if (errors >= FIX_START_LIMIT) return block(row, `Could not start a fix: ${why}`)
+        await save(row, { fixStartErrors: errors, reason: `Could not start a fix (${errors} of ${FIX_START_LIMIT}): ${why}` })
+        return
+      }
+      await save(row, { phase: 'waiting-checks', fixRunId: runId, fixStartErrors: 0, fixAttempts: attempts + 1, reason: `A fix run is working on the failing checks (attempt ${attempts + 1} of ${config.maxFixAttempts}).` })
       return
     }
 
