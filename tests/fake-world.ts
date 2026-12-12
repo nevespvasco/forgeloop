@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { GH_TOKEN, TYPESAFE_KEY } from './service-harness'
+import { GH_TOKEN, NOTION_TOKEN, TYPESAFE_KEY } from './service-harness'
 
 /**
  * Everything outside the machine that the Autopilot edition talks to, in one stateful fake behind an injected `fetch`:
@@ -12,6 +12,11 @@ export const LINEAR_KEY = 'lin_api_scenariokey0123456789'
 export const GITHUB_API = 'https://api.github.com'
 export const LINEAR_API = 'https://api.linear.app'
 export const TYPESAFE_API = 'https://api.typesafe.ai'
+export const NOTION_API = 'https://api.notion.com/v1'
+export const NOTION_ME = '12345678123412341234123456789abc'
+
+export interface NotionPage { id: string; title: string; status: string; owner: string; appended: string[] }
+const dashed = (id: string): string => id.replace(/-/g, '').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5')
 
 export interface Check { id: number; name: string; status: 'queued' | 'in_progress' | 'completed'; conclusion: string | null }
 export const green = (name = 'test', id = 21): Check => ({ id, name, status: 'completed', conclusion: 'success' })
@@ -55,7 +60,9 @@ export function fakeWorld(options: { bare: string; linearStates?: string[]; defa
     objects: new Map<string, { kind: 'blob' | 'tree' | 'commit'; value: any }>(),
     refs: new Map<string, string>(),
     contents: [] as { path: string; branch: string; content: string }[],
-    deployments: [] as { id: number; sha: string; environment: string; state: string }[]
+    deployments: [] as { id: number; sha: string; environment: string; state: string }[],
+    pages: new Map<string, NotionPage>(),
+    notionFollowUps: [] as string[]
   }
   const requests: Recorded[] = []
   const realFetch = globalThis.fetch
@@ -251,6 +258,38 @@ export function fakeWorld(options: { bare: string; linearStates?: string[]; defa
     return reply(200, { model: 'jev-1.0.0', answers, usage: { input_tokens: 1, output_tokens: 1 } })
   }
 
+  const notionPage = (p: NotionPage) => ({
+    object: 'page', id: dashed(p.id), url: `https://www.notion.so/${p.id}`, archived: false, last_edited_time: '2026-12-01T00:00:00.000Z',
+    properties: { Name: { type: 'title', title: [{ plain_text: p.title }] }, Status: { type: 'status', status: { name: p.status } }, Owner: { type: 'people', people: [{ id: dashed(p.owner) }] } }
+  })
+  const notion = (method: string, path: string, body: any): Response => {
+    const plain = (id: string) => id.replace(/-/g, '').toLowerCase()
+    const db = /^\/v1\/databases\/([0-9a-f-]+)(\/query)?$/.exec(path)
+    if (db && !db[2]) return reply(200, { title: [{ plain_text: 'Board' }], properties: { Name: { type: 'title' }, Status: { type: 'status' }, Owner: { type: 'people' } } })
+    if (db && db[2]) return reply(200, { results: [...state.pages.values()].map(notionPage), has_more: false })
+    const page = /^\/v1\/pages\/([0-9a-f-]+)$/.exec(path)
+    if (page) {
+      const p = state.pages.get(plain(page[1] as string))
+      if (!p) return reply(404, { message: 'not found' })
+      if (method === 'PATCH' && body?.properties?.Status?.status?.name) p.status = body.properties.Status.status.name
+      return reply(200, notionPage(p))
+    }
+    if (path === '/v1/pages' && method === 'POST') {
+      state.notionFollowUps.push(JSON.stringify(body))
+      return reply(200, { id: dashed('f'.repeat(32)), url: 'https://www.notion.so/followup' })
+    }
+    const blocks = /^\/v1\/blocks\/([0-9a-f-]+)\/children/.exec(path)
+    if (blocks) {
+      const p = state.pages.get(plain(blocks[1] as string))
+      if (method === 'PATCH') {
+        p?.appended.push(JSON.stringify(body))
+        return reply(200, { results: [] })
+      }
+      return reply(200, { results: [], has_more: false, next_cursor: null })
+    }
+    return reply(404, { message: `no fake for ${method} ${path}` })
+  }
+
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input))
     if (url.hostname === '127.0.0.1' || url.hostname === 'localhost') return realFetch(input, init)
@@ -267,6 +306,7 @@ export function fakeWorld(options: { bare: string; linearStates?: string[]; defa
     const auth = headers.get('authorization') ?? ''
     if (url.origin === GITHUB_API) return auth === `Bearer ${GH_TOKEN}` ? github(method, `${url.pathname}${url.search}`, body, headers.get('accept') ?? '') : reply(401, { message: 'Bad credentials' })
     if (url.origin === LINEAR_API) return auth.includes(LINEAR_KEY) ? linear(body) : reply(401, { errors: [{ message: 'auth' }] })
+    if (url.origin === new URL(NOTION_API).origin) return auth === `Bearer ${NOTION_TOKEN}` ? notion(method, url.pathname, body) : reply(401, { message: 'unauthorized' })
     if (url.origin === TYPESAFE_API) return auth === `Bearer ${TYPESAFE_KEY}` ? typesafe(body) : reply(401, { detail: 'Invalid API key.' })
     return reply(404, { message: `no fake for ${url.href}` })
   }
@@ -279,6 +319,11 @@ export function fakeWorld(options: { bare: string; linearStates?: string[]; defa
     issue(identifier: string, title: string, extra: Partial<LinearIssue> = {}): LinearIssue {
       const made: LinearIssue = { identifier, title, description: '', state: 'Ready', comments: [], children: [], ...extra }
       state.issues.set(identifier, made)
+      return made
+    },
+    page(id: string, title: string, extra: Partial<NotionPage> = {}): NotionPage {
+      const made: NotionPage = { id, title, status: 'Ready', owner: NOTION_ME, appended: [], ...extra }
+      state.pages.set(id, made)
       return made
     },
     pull(number?: number): FakePull {
