@@ -81,7 +81,7 @@ function readProperties(properties: Record<string, unknown>): { title: string; s
 export class NotionClient {
   constructor(private readonly deps: NotionDeps) {}
 
-  private async http(): Promise<{ http: ApiHttp; settings: NotionSettings }> {
+  protected async http(): Promise<{ http: ApiHttp; settings: NotionSettings }> {
     const settings = await this.deps.settings()
     const base = validateApiUrl(settings.apiUrl, 'The Notion API URL')
     const tokenRef = { value: '' }

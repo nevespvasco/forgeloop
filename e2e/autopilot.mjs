@@ -1,0 +1,103 @@
+// End-to-end smoke test of the Autopilot edition (ADR-0093): launches the built app in Electron and drives the real UI and the real
+// services over its own bridge. Run with `npm run e2e:autopilot` (needs a display or xvfb-run). No model, no network.
+import { existsSync } from 'node:fs'
+import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { _electron as electron } from 'playwright-core'
+
+const gitBin = (process.env.PATH ?? '').split(delimiter).map((dir) => join(dir, 'git')).find((file) => existsSync(file)) ?? 'git'
+const log = (m) => console.log(`• ${m}`)
+const fail = (m) => {
+  throw new Error(m)
+}
+
+const userData = await mkdtemp(join(tmpdir(), 'autopilot-e2e-data-'))
+const project = await mkdtemp(join(tmpdir(), 'autopilot-e2e-proj-'))
+const git = (...args) => execFileSync(gitBin, args, { cwd: project, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
+git('init', '-q', '-b', 'main')
+await writeFile(join(project, 'package.json'), JSON.stringify({ name: 'demo', scripts: { test: 'echo ok', lint: 'echo lint' } }))
+await writeFile(join(project, '.env'), 'DATABASE_URL=postgres://localhost/dev\nPORT=3000\n')
+git('add', '-A')
+git('commit', '-q', '-m', 'init')
+
+const packaged = process.env.E2E_EXECUTABLE
+const app = await electron.launch({
+  ...(packaged ? { executablePath: packaged } : {}),
+  args: [...(packaged ? [] : ['src/editions/autopilot/dev-app']), `--user-data-dir=${userData}`, '--no-sandbox'],
+  cwd: process.cwd(),
+  env: { ...process.env, FORGELOOP_DISABLE_UPDATES: '1' }
+})
+const page = await app.firstWindow()
+const errors = []
+page.on('pageerror', (e) => errors.push(e.message))
+page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+await page.waitForLoadState('domcontentloaded')
+
+try {
+  // 1. Its own bridge, and only its own: the assisted app's bridge is not exposed here.
+  const surface = await page.evaluate(() => ({ autopilot: typeof window.autopilot, factory: typeof window.factory }))
+  if (surface.autopilot !== 'object' || surface.factory !== 'undefined') fail(`unexpected bridges: ${JSON.stringify(surface)}`)
+  const info = await page.evaluate(() => window.autopilot.app.info())
+  if (!info.dataDir.startsWith(userData)) fail('not using the isolated data folder')
+  log(`Forgeloop Autopilot ${info.version}: own bridge, isolated data folder`)
+
+  // 2. The Work screen renders against the real services, empty.
+  await page.getByRole('heading', { name: 'Work' }).waitFor()
+  await page.getByText('No projects yet').waitFor()
+  log('Work: empty state')
+
+  // 3. A project, its defaults, and the rule that stops autonomy being switched on before the setup is done.
+  const card = await page.evaluate((path) => window.autopilot.setup.addProject(path), project)
+  const config = await page.evaluate((id) => window.autopilot.setup.get(id), card.id)
+  if (config.enabled || !config.prodBranches.includes('main') || config.prodBranches.includes(config.integrationBranch)) fail(`bad defaults: ${JSON.stringify(config)}`)
+  const refused = await page.evaluate((id) => window.autopilot.work.setProjectEnabled(id, true).then(() => 'switched on', (e) => String(e.message ?? e)), card.id)
+  if (refused === 'switched on') fail('autonomy switched on without a setup')
+  log('project: safe defaults, switching on refused until the setup is done')
+
+  // 4. Commands and environment come from the project; the environment reports names, never values.
+  const commands = await page.evaluate((id) => window.autopilot.setup.commands(id), card.id)
+  if (commands.source !== 'package.json') fail(`commands not detected: ${JSON.stringify(commands)}`)
+  const env = await page.evaluate((id) => window.autopilot.setup.env(id), card.id)
+  const text = JSON.stringify(env)
+  if (!env.present.includes('DATABASE_URL') || text.includes('postgres://')) fail(`environment view is wrong or leaks a value: ${text}`)
+  log('commands detected; environment shows key names only')
+
+  // 5. The integration branch can be created in one step, and then exists.
+  const before = await page.evaluate((id) => window.autopilot.setup.branches(id), card.id)
+  if (before.includes('develop')) fail('develop should not exist yet')
+  const after = await page.evaluate((id) => window.autopilot.setup.createIntegrationBranch(id, 'develop'), card.id)
+  if (!after.includes('develop')) fail('integration branch not created')
+  log('integration branch created from the setup')
+
+  // 6. The UI: the project is listed, its setup opens, pause works and shows.
+  await page.getByRole('button', { name: 'Projects' }).click()
+  await page.getByRole('heading', { name: 'Projects' }).waitFor()
+  await page.getByRole('button', { name: 'Set up' }).click()
+  await page.getByText('Where tasks come from').waitFor()
+  await page.getByRole('button', { name: 'Pause autonomy' }).click()
+  await page.getByRole('button', { name: 'Resume autonomy' }).waitFor()
+  if ((await page.evaluate(() => window.autopilot.autonomy.paused())) !== true) fail('pause did not reach the services')
+  await page.getByRole('button', { name: 'Resume autonomy' }).click()
+  log('Projects setup opens; pause and resume cross the bridge')
+
+  // 7. Settings and Usage render with real data.
+  await page.getByRole('button', { name: 'Usage' }).click()
+  await page.getByRole('heading', { name: 'Usage' }).waitFor()
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('tab', { name: 'Integrations' }).click()
+  await page.getByText('Tasks assigned to you, and their states.').waitFor()
+  log('Usage and Settings render')
+
+  // 8. Hardening survived the shell split: nothing can be reached from the page that is not on the table.
+  const denied = await page.evaluate(() => window.autopilot.app.__proto__ === undefined || typeof window.autopilot.app.openAnything)
+  if (denied === 'function') fail('an unlisted method is on the bridge')
+
+  if (errors.length) fail(`page errors:\n${errors.join('\n')}`)
+  console.log('• AUTOPILOT E2E OK')
+} finally {
+  await app.close().catch(() => undefined)
+  await rm(userData, { recursive: true, force: true })
+  await rm(project, { recursive: true, force: true })
+}

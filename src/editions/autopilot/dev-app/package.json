@@ -1,0 +1,8 @@
+{
+  "name": "forgeloop-autopilot",
+  "productName": "Forgeloop Autopilot",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Entry used to run the built Autopilot edition from a checkout (Electron needs a package.json to read the app name and version). The packaged app gets its own metadata from electron-builder.autopilot.yml.",
+  "main": "../../../../out-autopilot/main/index.js"
+}

@@ -38,22 +38,30 @@ type Missing = { [K in keyof RequestApi]: Exclude<keyof RequestApi[K], (typeof B
 /** `true` while every method of `FactoryApi` is listed; otherwise it names the ones that are not. */
 export type BridgeMethodsMatchApi = [Missing] extends [never] ? true : { missing: Missing }
 
-/** Whether `method` (`namespace.name`) is one the renderer may call. Own names only: nothing inherited, no extra parts. */
-export function isBridgeMethod(method: string): boolean {
+/** A table of request methods by namespace: the shape both editions list theirs in. */
+export type MethodTable = Readonly<Record<string, readonly string[]>>
+
+/** Whether `method` (`namespace.name`) is in `table`. Own names only: nothing inherited, no extra parts. */
+export function isMethodIn(table: MethodTable, method: string): boolean {
   const parts = method.split('.')
   if (parts.length !== 2) return false
   const [namespace, name] = parts as [string, string]
-  if (!Object.hasOwn(BRIDGE_METHODS, namespace)) return false
-  return (BRIDGE_METHODS[namespace as keyof typeof BRIDGE_METHODS] as readonly string[]).includes(name)
+  if (!Object.hasOwn(table, namespace)) return false
+  return (table[namespace] as readonly string[]).includes(name)
 }
 
-/** `window.factory` without its push channels: every listed method sends its name and arguments through `call`. */
-export function buildBridge(call: (method: string, ...args: unknown[]) => Promise<unknown>): RequestApi {
+/** The object of request methods for `table`: every listed method sends its name and arguments through `call`. */
+export function bridgeFrom<T>(table: MethodTable, call: (method: string, ...args: unknown[]) => Promise<unknown>): T {
   const bridge: Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>> = {}
-  for (const [namespace, names] of Object.entries(BRIDGE_METHODS)) {
+  for (const [namespace, names] of Object.entries(table)) {
     const group: Record<string, (...args: unknown[]) => Promise<unknown>> = {}
-    for (const name of names as readonly string[]) group[name] = (...args) => call(`${namespace}.${name}`, ...args)
+    for (const name of names) group[name] = (...args) => call(`${namespace}.${name}`, ...args)
     bridge[namespace] = group
   }
-  return bridge as unknown as RequestApi
+  return bridge as unknown as T
 }
+
+export const isBridgeMethod = (method: string): boolean => isMethodIn(BRIDGE_METHODS, method)
+
+/** `window.factory` without its push channels. */
+export const buildBridge = (call: (method: string, ...args: unknown[]) => Promise<unknown>): RequestApi => bridgeFrom<RequestApi>(BRIDGE_METHODS, call)

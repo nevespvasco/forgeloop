@@ -64,6 +64,26 @@ describe.skipIf(!hasGit)('gitWorktreeAdd', () => {
     await expect(gitWorktreeAdd({ projectPath: work, root: trees, branch: 'three', base: '--upload-pack=x' })).rejects.toThrow(/branch name/)
   })
 
+  it('starts from the base on origin when a fresh clone has no local copy of it, and never tracks the base', async () => {
+    const { root, bare, work } = await fixture()
+    git(work, 'checkout', '-q', '-b', 'develop')
+    await writeFile(join(work, 'b.txt'), 'develop only\n')
+    git(work, 'add', '.')
+    git(work, 'commit', '-q', '-m', 'develop')
+    git(work, 'push', '-q', 'origin', 'develop')
+    const clone = join(root, 'clone')
+    git(root, 'clone', '-q', bare, clone)
+    expect(git(clone, 'branch', '--list', 'develop')).toBe('')
+    const made = await gitWorktreeAdd({ projectPath: clone, root: join(root, 'trees'), branch: 'autopilot/x', base: 'develop' })
+    expect(existsSync(join(made.path, 'b.txt'))).toBe(true)
+    expect(git(made.path, 'rev-parse', 'HEAD')).toBe(git(clone, 'rev-parse', 'refs/remotes/origin/develop'))
+    expect(() => git(made.path, 'rev-parse', '--abbrev-ref', '@{upstream}')).toThrow()
+    // A local base wins over origin's, and a base that is nowhere is refused in words.
+    const fromLocal = await gitWorktreeAdd({ projectPath: work, root: join(root, 'trees2'), branch: 'autopilot/y', base: 'develop' })
+    expect(() => git(fromLocal.path, 'rev-parse', '--abbrev-ref', '@{upstream}')).toThrow()
+    await expect(gitWorktreeAdd({ projectPath: clone, root: join(root, 'trees'), branch: 'autopilot/z', base: 'nowhere' })).rejects.toThrow(/does not exist here or on origin/)
+  })
+
   it('refuses a folder that is not a repository, or one with no commit yet', async () => {
     const plain = await tempDir('aif-plain-')
     await expect(gitWorktreeAdd({ projectPath: plain, root: join(plain, 't'), branch: 'x' })).rejects.toThrow(/not a git repository/)
