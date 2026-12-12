@@ -85,7 +85,7 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
     let mcpScope: string | undefined
     let mcpSpec: ForgeloopMcp['server'] | undefined
     if (resolved.asksPermission && host.agentTools) {
-      mcpScope = sharing ? 'run' : `${stepRun.path}:${Math.random().toString(36).slice(2)}`
+      mcpScope = sharing ? 'run' : `${stepRun.path}:${globalThis.crypto.randomUUID()}`
       const access = { commandAccess, allowEdits }
       let entry = mcpServers.get(mcpScope)
       if (entry) entry.current = { stepRun, ctx, access }
