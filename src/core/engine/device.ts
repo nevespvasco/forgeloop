@@ -131,7 +131,10 @@ export function makeDevice(c: RunContext): Pick<Fns, 'produceDevice'> {
         if (!host.workspace) throw new AppError('This host cannot find project files for a device step.', 'invalid')
         paths = await host.workspace.resolveDevicePaths(config, factory.context.projectPath)
       } catch (error) {
-        if (several) return void failures.push(errorMessage(error))
+        if (several) {
+          failures.push(errorMessage(error))
+          return
+        }
         throw new Stop('failed', errorMessage(error))
       }
 
@@ -141,7 +144,10 @@ export function makeDevice(c: RunContext): Pick<Fns, 'produceDevice'> {
       } catch (error) {
         if (ctx.signal.aborted || isAbort(error)) throw cancelStop(ctx)
         const message = `Could not prepare ${describeTarget(target)}: ${errorMessage(error)}`
-        if (several) return void failures.push(message)
+        if (several) {
+          failures.push(message)
+          return
+        }
         throw new Stop('failed', message)
       }
       stepRun.device ??= device.device
@@ -167,7 +173,10 @@ export function makeDevice(c: RunContext): Pick<Fns, 'produceDevice'> {
         })
       } catch (error) {
         if (ctx.signal.aborted || isAbort(error)) throw cancelStop(ctx)
-        if (several) return void failures.push(errorMessage(error))
+        if (several) {
+          failures.push(errorMessage(error))
+          return
+        }
         throw new Stop('failed', errorMessage(error))
       } finally {
         await device.release().catch(() => undefined)
