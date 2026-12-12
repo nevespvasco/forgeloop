@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Forgeloop and Forgeloop Autopilot open each other: a round button at the top of the sidebar (also Ctrl/⌘+Shift+O, and in Forgeloop's command palette) with the other app's mark. It widens on hover, runs a ring round itself while the other app starts, and when the other app is not installed explains that it is a separate download and offers its page. Each app finds the other without a shell ([ADR-0111](docs/adr/0111-the-two-apps-open-each-other.md)).
+- Autopilot has its own icon and mark (teal, with a heading needle) so it tells apart from Forgeloop in the dock, in the sidebar and in the switch.
+
 ## [0.16.1] - 2026-12-12
 
 ### Added

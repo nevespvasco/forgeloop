@@ -7,7 +7,16 @@ import { buildMenu } from './menu'
 import { createShell, isDev } from './shell'
 
 const APP_NAME = 'Forgeloop'
-const shell = createShell({ appName: APP_NAME })
+const shell = createShell({
+  appName: APP_NAME,
+  // The other app is a separate install (ADR-0093); the button only opens it, or offers its download page (ADR-0111).
+  sibling: {
+    name: 'Forgeloop Autopilot',
+    bundleId: 'dev.forgeloop.autopilot',
+    executable: 'forgeloop-autopilot',
+    downloadUrl: 'https://github.com/nevespvasco/forgeloop/releases/tag/autopilot-latest'
+  }
+})
 
 let services: AppServices | null = null
 

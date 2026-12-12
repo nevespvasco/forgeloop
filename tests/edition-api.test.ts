@@ -48,7 +48,7 @@ describe('the bridge table of the Autopilot edition', () => {
   })
 })
 
-type Subject = Pick<AutopilotApi, 'autonomy' | 'setup' | 'work'>
+type Subject = Pick<AutopilotApi, 'autonomy' | 'setup' | 'work' | 'app'>
 const adapters: Record<string, () => Promise<Subject>> = {
   core: async () => (await realServices()) as unknown as Subject,
   mock: async () => createMockApi()
@@ -56,6 +56,11 @@ const adapters: Record<string, () => Promise<Subject>> = {
 
 /** The mock (`npm run dev:ui:autopilot`) and the services are two adapters of one `AutopilotApi`: they give the same answers to the same questions (ADR-0015). */
 describe.each(Object.entries(adapters))('AutopilotApi contract: %s', (_name, make) => {
+  it('names the other app and says whether it is installed (ADR-0111)', async () => {
+    const other = await (await make()).app.sibling()
+    expect(other).toEqual({ name: expect.stringContaining('Forgeloop'), installed: expect.any(Boolean) })
+  })
+
   it('pauses and resumes autonomy', async () => {
     const api = await make()
     await api.autonomy.setPaused(true)
