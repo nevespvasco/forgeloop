@@ -1,0 +1,149 @@
+{
+ "outcome": {
+  "status": "succeeded",
+  "error": null,
+  "usage": {
+   "inputTokens": 20,
+   "outputTokens": 10
+  },
+  "steps": [
+   "plan:succeeded",
+   "build:succeeded"
+  ]
+ },
+ "events": [
+  {
+   "type": "step.started",
+   "step": {
+    "path": "plan",
+    "stepId": "plan",
+    "title": "plan",
+    "kind": "custom",
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "plan task",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 2
+     },
+     {
+      "source": "task",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake"
+   }
+  },
+  {
+   "type": "step.delta",
+   "path": "plan",
+   "text": "out(9)"
+  },
+  {
+   "type": "memory.saved",
+   "entryId": "mem_1",
+   "path": "plan"
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "plan",
+    "stepId": "plan",
+    "title": "plan",
+    "kind": "custom",
+    "status": "succeeded",
+    "output": "out(9)",
+    "startedAt": 0,
+    "prompt": "plan task",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 2
+     },
+     {
+      "source": "task",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "finishedAt": 0
+   }
+  },
+  {
+   "type": "step.started",
+   "step": {
+    "path": "build",
+    "stepId": "build",
+    "title": "build",
+    "kind": "custom",
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "build out(9) MEMORY",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 3
+     },
+     {
+      "source": "earlier-steps",
+      "tokens": 2
+     },
+     {
+      "source": "memory",
+      "tokens": 2
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake"
+   }
+  },
+  {
+   "type": "step.delta",
+   "path": "build",
+   "text": "out(19)"
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "build",
+    "stepId": "build",
+    "title": "build",
+    "kind": "custom",
+    "status": "succeeded",
+    "output": "out(19)",
+    "startedAt": 0,
+    "prompt": "build out(9) MEMORY",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 3
+     },
+     {
+      "source": "earlier-steps",
+      "tokens": 2
+     },
+     {
+      "source": "memory",
+      "tokens": 2
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "finishedAt": 0
+   }
+  }
+ ]
+}

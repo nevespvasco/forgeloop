@@ -1,0 +1,303 @@
+{
+ "outcome": {
+  "status": "succeeded",
+  "error": null,
+  "usage": {
+   "inputTokens": 40,
+   "outputTokens": 20
+  },
+  "steps": [
+   "group:succeeded",
+   "group/a:succeeded",
+   "group/b:succeeded",
+   "group/c:succeeded",
+   "merge:succeeded"
+  ]
+ },
+ "events": [
+  {
+   "type": "step.started",
+   "step": {
+    "path": "group",
+    "stepId": "group",
+    "title": "group",
+    "kind": "parallel",
+    "status": "running",
+    "output": "",
+    "startedAt": 0
+   }
+  },
+  {
+   "type": "step.started",
+   "step": {
+    "path": "group/a",
+    "stepId": "a",
+    "title": "a",
+    "kind": "custom",
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "a task",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     },
+     {
+      "source": "task",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake"
+   }
+  },
+  {
+   "type": "step.started",
+   "step": {
+    "path": "group/b",
+    "stepId": "b",
+    "title": "b",
+    "kind": "custom",
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "b task",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     },
+     {
+      "source": "task",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake"
+   }
+  },
+  {
+   "type": "step.started",
+   "step": {
+    "path": "group/c",
+    "stepId": "c",
+    "title": "c",
+    "kind": "custom",
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "c task",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     },
+     {
+      "source": "task",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake"
+   }
+  },
+  {
+   "type": "step.delta",
+   "path": "group/a",
+   "text": "out(6"
+  },
+  {
+   "type": "step.delta",
+   "path": "group/b",
+   "text": "out(6"
+  },
+  {
+   "type": "step.delta",
+   "path": "group/c",
+   "text": "out(6"
+  },
+  {
+   "type": "step.delta",
+   "path": "group/a",
+   "text": ")"
+  },
+  {
+   "type": "step.delta",
+   "path": "group/b",
+   "text": ")"
+  },
+  {
+   "type": "step.delta",
+   "path": "group/c",
+   "text": ")"
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "group/a",
+    "stepId": "a",
+    "title": "a",
+    "kind": "custom",
+    "status": "succeeded",
+    "output": "out(6)",
+    "startedAt": 0,
+    "prompt": "a task",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     },
+     {
+      "source": "task",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "finishedAt": 0
+   }
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "group/b",
+    "stepId": "b",
+    "title": "b",
+    "kind": "custom",
+    "status": "succeeded",
+    "output": "out(6)",
+    "startedAt": 0,
+    "prompt": "b task",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     },
+     {
+      "source": "task",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "finishedAt": 0
+   }
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "group/c",
+    "stepId": "c",
+    "title": "c",
+    "kind": "custom",
+    "status": "succeeded",
+    "output": "out(6)",
+    "startedAt": 0,
+    "prompt": "c task",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     },
+     {
+      "source": "task",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "finishedAt": 0
+   }
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "group",
+    "stepId": "group",
+    "title": "group",
+    "kind": "parallel",
+    "status": "succeeded",
+    "output": "### a\nout(6)\n\n### b\nout(6)\n\n### c\nout(6)",
+    "startedAt": 0,
+    "usage": {
+     "inputTokens": 30,
+     "outputTokens": 15
+    },
+    "finishedAt": 0
+   }
+  },
+  {
+   "type": "step.started",
+   "step": {
+    "path": "merge",
+    "stepId": "merge",
+    "title": "merge",
+    "kind": "custom",
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "merge ### a\nout(6)\n\n### b\nout(6)\n\n### c\nout(6)",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 2
+     },
+     {
+      "source": "previous",
+      "tokens": 10
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake"
+   }
+  },
+  {
+   "type": "step.delta",
+   "path": "merge",
+   "text": "out(46)"
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "merge",
+    "stepId": "merge",
+    "title": "merge",
+    "kind": "custom",
+    "status": "succeeded",
+    "output": "out(46)",
+    "startedAt": 0,
+    "prompt": "merge ### a\nout(6)\n\n### b\nout(6)\n\n### c\nout(6)",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 2
+     },
+     {
+      "source": "previous",
+      "tokens": 10
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "finishedAt": 0
+   }
+  }
+ ]
+}

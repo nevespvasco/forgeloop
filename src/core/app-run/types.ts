@@ -37,7 +37,7 @@ export interface AppRunProvider {
 export interface WebBrowser {
   open(url: string): Promise<void>
   /** A PNG of the page, or undefined when this build cannot take one. */
-  capture(url: string, delayMs: number, signal: AbortSignal): Promise<Buffer | undefined>
+  capture(url: string, delayMs: number, signal: AbortSignal): Promise<Uint8Array | undefined>
 }
 
 /** A web start that failed, with the action it failed in, for the audit trail. */

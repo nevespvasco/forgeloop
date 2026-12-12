@@ -1,6 +1,6 @@
 # ADR-0015: Renderer developed against an in-memory mock API
 
-* Status: Accepted
+* Status: Superseded by [ADR-0102](0102-the-ui-preview-runs-the-real-engine.md) (the in-memory API stays; its runner is now the real engine)
 * Date: 2026-12-03
 
 ## Context

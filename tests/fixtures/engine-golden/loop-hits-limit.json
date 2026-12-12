@@ -1,0 +1,171 @@
+{
+ "outcome": {
+  "status": "succeeded",
+  "error": null,
+  "usage": {
+   "inputTokens": 20,
+   "outputTokens": 10
+  },
+  "steps": [
+   "fix:succeeded",
+   "fix#1/try:succeeded",
+   "fix#2/try:succeeded"
+  ]
+ },
+ "events": [
+  {
+   "type": "step.started",
+   "step": {
+    "path": "fix",
+    "stepId": "fix",
+    "title": "fix",
+    "kind": "loop",
+    "status": "running",
+    "output": "",
+    "startedAt": 0
+   }
+  },
+  {
+   "type": "step.started",
+   "step": {
+    "path": "fix#1/try",
+    "stepId": "try",
+    "title": "try",
+    "kind": "custom",
+    "iteration": 1,
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "try task",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     },
+     {
+      "source": "task",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake"
+   }
+  },
+  {
+   "type": "step.delta",
+   "path": "fix#1/try",
+   "text": "out(8)"
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "fix#1/try",
+    "stepId": "try",
+    "title": "try",
+    "kind": "custom",
+    "iteration": 1,
+    "status": "succeeded",
+    "output": "out(8)",
+    "startedAt": 0,
+    "prompt": "try task",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     },
+     {
+      "source": "task",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "finishedAt": 0
+   }
+  },
+  {
+   "type": "step.started",
+   "step": {
+    "path": "fix#2/try",
+    "stepId": "try",
+    "title": "try",
+    "kind": "custom",
+    "iteration": 2,
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "prompt": "try task",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     },
+     {
+      "source": "task",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake"
+   }
+  },
+  {
+   "type": "step.delta",
+   "path": "fix#2/try",
+   "text": "out(8)"
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "fix#2/try",
+    "stepId": "try",
+    "title": "try",
+    "kind": "custom",
+    "iteration": 2,
+    "status": "succeeded",
+    "output": "out(8)",
+    "startedAt": 0,
+    "prompt": "try task",
+    "promptParts": [
+     {
+      "source": "instructions",
+      "tokens": 1
+     },
+     {
+      "source": "task",
+      "tokens": 1
+     }
+    ],
+    "providerId": "fake",
+    "providerName": "Fake",
+    "usage": {
+     "inputTokens": 10,
+     "outputTokens": 5
+    },
+    "finishedAt": 0
+   }
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "fix",
+    "stepId": "fix",
+    "title": "fix",
+    "kind": "loop",
+    "status": "succeeded",
+    "output": "out(8)",
+    "startedAt": 0,
+    "loopEnd": {
+     "reason": "limit",
+     "iterations": 2,
+     "stopText": "NEVER"
+    },
+    "finishedAt": 0
+   }
+  }
+ ]
+}

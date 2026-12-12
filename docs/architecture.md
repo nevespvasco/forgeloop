@@ -41,7 +41,10 @@ importing anything from them at runtime loads Zod and every schema. Their plain 
 `skills-helpers.ts`, which the original modules re-export. Renderer code (and `shared` code the renderer uses) imports
 runtime values from the `*-helpers` modules and only `import type` from the schema modules; core and main can keep
 importing from `domain`. The in-memory mock API is the one exception, and it is compiled out of the Electron build
-(`__MOCK_API__`).
+(`__MOCK_API__`). It is also the only renderer code that imports `@core` (compiled out of production builds): its runs are the real `RunManager` and
+`executeRun` over `MemoryRunStore` and pretend adapters in `src/renderer/src/api/mockHost.ts`, so the engine reaches the machine only
+through `EngineHost` (`host.workspace` for staged files, terminals and device paths), and `tests/bundle-graph.test.ts` keeps Zod and Node
+built-ins out of its import graph ([ADR-0102](adr/0102-the-ui-preview-runs-the-real-engine.md)).
 
 ### Startup and streaming costs
 

@@ -31,6 +31,8 @@ import {
   TEMPLATE_CATEGORIES,
   WORKFLOW_FORMAT,
   DEVICE_ACTION_NAMES,
+  FOR_EACH_MAX_CONCURRENCY,
+  FOR_EACH_MAX_ITEMS,
   isValidCommandPattern,
   type AppPlatform,
   type WebActionName,
@@ -617,10 +619,6 @@ export interface Step extends z.infer<typeof BaseStepSchema> {
   /** For-each steps only: where the list comes from and how many copies may run (ADR-0072). */
   forEach?: ForEachConfig
 }
-
-/** Hard caps of a for-each step, whatever a file or the UI says. Settings may only lower them. */
-export const FOR_EACH_MAX_ITEMS = 50
-export const FOR_EACH_MAX_CONCURRENCY = 8
 
 export const ForEachConfigSchema = z.object({
   /** `previous` (the output just before) or the id of an earlier step whose output holds the list. */
