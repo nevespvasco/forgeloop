@@ -112,6 +112,10 @@ export interface TaskRow {
   pullRequestUrl?: string
   /** Fix runs started so far for failing checks. */
   fixAttempts?: number
+  /** Reviews a fix run was started for, so one review never starts two (oldest dropped past a cap). */
+  handledReviews?: string[]
+  /** The review the current fix run answers: what to say in its thread when the fix is pushed. */
+  fixReview?: { id: string; comments: number; replyTo?: number }
   /** The pull request's head commit when the current fix run started: a fix that ends with the same head changed nothing. */
   fixHeadSha?: string
   /** Fixes that could not even start in a row; at three the task is blocked. */

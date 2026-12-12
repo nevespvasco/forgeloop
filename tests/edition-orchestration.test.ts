@@ -143,6 +143,8 @@ function lifecycleHarness(opts: { states?: Record<string, string>; pr?: Partial<
     merge: async () => (log.push('merge'), { merged: true }),
     markDraft: async () => void log.push('draft'),
     startFix: async () => (log.push('fix'), { runId: 'fix-1' }),
+    nextReviewFix: async () => undefined,
+    startReviewFix: async () => (log.push('review-fix'), { runId: 'fix-r1' }),
     ...opts.pr
   }
   let terminal = 0
@@ -265,6 +267,35 @@ describe('lifecycle', () => {
     await h.lifecycle.reconcile()
     expect(((await store.tasks('p1'))[0] as TaskRow).phase).not.toBe('blocked')
     expect(h.log.filter((l) => l === 'fix')).toHaveLength(2)
+  })
+  it('starts one fix run for a review that asks for work, counts it as an attempt, and never starts two for the same review', async () => {
+    const asked = { id: 'rev-1', comments: 2, report: 'r', replyTo: 77 }
+    let next: typeof asked | undefined = asked
+    const seen: string[][] = []
+    const h = lifecycleHarness({ pr: { nextReviewFix: async (_r, _n, handled) => (seen.push([...handled]), next && !handled.includes(next.id) ? next : undefined) } })
+    await seedWorking({ pullRequest: { repo: 'acme/api', number: 5 }, phase: 'waiting-checks' })
+    await h.lifecycle.reconcile()
+    expect(h.log).toContain('review-fix')
+    expect(((await store.tasks('p1'))[0] as TaskRow)).toMatchObject({ fixAttempts: 1, fixRunId: 'fix-r1', handledReviews: ['rev-1'], fixReview: { id: 'rev-1', comments: 2, replyTo: 77 } })
+    h.runs.port.status = async () => 'succeeded'
+    await h.lifecycle.reconcile()
+    expect(h.log.filter((l) => l === 'review-fix')).toHaveLength(1)
+    expect(seen[1]).toEqual(['rev-1'])
+    next = undefined
+  })
+  it('does not judge or merge while a fix for a review is still running, and blocks when the attempts are used up', async () => {
+    const h = lifecycleHarness({ pr: { nextReviewFix: async () => ({ id: 'rev-2', comments: 1, report: 'r' }) } })
+    await seedWorking({ pullRequest: { repo: 'acme/api', number: 5 }, phase: 'waiting-checks', fixRunId: 'fix-r0', fixAttempts: 1 })
+    h.runs.port.status = async () => 'running'
+    await h.lifecycle.reconcile()
+    expect(h.log).not.toContain('merge')
+    expect(h.log).not.toContain('review-fix')
+    h.runs.port.status = async () => 'succeeded'
+    await store.setConfig('p1', config({ maxFixAttempts: 1 }))
+    await h.lifecycle.reconcile()
+    const row = (await store.tasks('p1'))[0] as TaskRow
+    expect(row).toMatchObject({ phase: 'blocked' })
+    expect(row.reason).toMatch(/Review comments still ask for changes after 1 fix attempts/)
   })
   it('records the merge commit, not the head commit that was squashed', async () => {
     const h = lifecycleHarness({ pr: { merge: async () => ({ merged: true, sha: 'd'.repeat(40) }) } })
