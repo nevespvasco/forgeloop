@@ -5,7 +5,7 @@
  */
 
 /** A fixed list. A model cannot invent a category, and an unknown name is dropped. */
-export const VERIFICATION_CATEGORIES = ['baseline', 'security', 'ui', 'data', 'api', 'performance', 'dependencies'] as const
+export const VERIFICATION_CATEGORIES = ['baseline', 'security', 'ui', 'data', 'api', 'performance', 'dependencies', 'architecture', 'design'] as const
 export type VerificationCategory = (typeof VERIFICATION_CATEGORIES)[number]
 
 export const isVerificationCategory = (value: unknown): value is VerificationCategory =>
@@ -18,7 +18,9 @@ export const VERIFICATION_LABEL: Record<VerificationCategory, string> = {
   data: 'Stored data',
   api: 'Public contracts',
   performance: 'Performance',
-  dependencies: 'Dependencies'
+  dependencies: 'Dependencies',
+  architecture: 'Architecture',
+  design: 'Design'
 }
 
 export const VERIFICATION_ABOUT: Record<VerificationCategory, string> = {
@@ -28,7 +30,9 @@ export const VERIFICATION_ABOUT: Record<VerificationCategory, string> = {
   data: 'Stored shapes and migrations: old data still loads, and changes are additive or migrated.',
   api: 'Public contracts (APIs, IPC, CLI flags, file formats) stay compatible, or the break is deliberate and documented.',
   performance: 'Hot paths, loops over large inputs and start-up; a benchmark runs if the factory has one.',
-  dependencies: 'Added or upgraded packages: why each is needed, licence, maintenance, known advisories.'
+  dependencies: 'Added or upgraded packages: why each is needed, licence, maintenance, known advisories.',
+  architecture: 'Structure and boundaries: the change follows the layers and decisions the project records, and does not add coupling that will be hard to undo.',
+  design: 'Visual and interaction design: consistency with the existing system, hierarchy, spacing, and states that match the rest of the app.'
 }
 
 /** Where a category came from. `always` is `baseline`; the rest are the three sources of ADR-0085. */
@@ -86,7 +90,9 @@ const WORDS: Record<Exclude<VerificationCategory, 'baseline'>, RegExp> = {
   data: /\b(?:schema|migrat|database|sql|persist|backward|serializ|data model|stored|storage|column|table)/i,
   api: /\b(?:api|endpoint|route|contract|public interface|ipc|bridge|cli flag|protocol|breaking change|openapi|graphql|webhook|rest)\b/i,
   performance: /\b(?:performance|slow|speed|latency|optimi[sz]|memory leak|cache|benchmark|start-?up|throughput|n\+1|scal)/i,
-  dependencies: /\b(?:dependenc|package|upgrade|bump|library|npm|yarn|pnpm|pip|cargo|gem)/i
+  dependencies: /\b(?:dependenc|package|upgrade|bump|library|npm|yarn|pnpm|pip|cargo|gem)/i,
+  architecture: /\b(?:architect|refactor|restructur|decoupl|module boundar|layering|monorepo|adr\b)/i,
+  design: /\b(?:design system|redesign|visual design|mockup|figma|look and feel|design token)/i
 }
 
 /** Path rules: a part of the path, or an extension. Lower-case; the path is lower-cased before it is looked at. */
@@ -99,7 +105,9 @@ const PATHS: Record<Exclude<VerificationCategory, 'baseline'>, { parts: readonly
   data: { parts: ['migrations/', 'migration', 'schema', 'prisma/', 'shared/domain.ts', 'store/'], endings: ['.sql', '.prisma'] },
   api: { parts: ['routes/', 'openapi', 'bridge-methods', 'shared/api.ts', 'preload/', 'graphql'], endings: ['.graphql', '.proto'] },
   performance: { parts: ['bench/', 'benchmark'], endings: [] },
-  dependencies: { parts: [], endings: ['package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'requirements.txt', 'go.mod', 'go.sum', 'cargo.toml', 'cargo.lock', 'gemfile', 'gemfile.lock'] }
+  dependencies: { parts: [], endings: ['package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'requirements.txt', 'go.mod', 'go.sum', 'cargo.toml', 'cargo.lock', 'gemfile', 'gemfile.lock'] },
+  architecture: { parts: ['docs/adr/', 'architecture'], endings: [] },
+  design: { parts: ['design-system', 'tokens.css', 'design/'], endings: [] }
 }
 
 export interface RuleHit {

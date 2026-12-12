@@ -1,7 +1,7 @@
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join } from 'node:path'
-import type { BulkRunResult, FactoryApi, RunListFilter } from '@shared/api'
+import type { BulkRunResult, FactoryApi, RunListFilter, StartRunOptions } from '@shared/api'
 import { STANDARD_EXCLUDE } from '@shared/context-defaults'
 import { runDailyLimits } from '@shared/spend'
 import { touchRecentProject } from '@shared/recent-projects-helpers'
@@ -17,6 +17,9 @@ import {
   type Project,
   type ProviderConfig,
   type Run,
+  type RunTrigger,
+  type RunWorkspace,
+  type StepRun,
   WorkItemRefSchema,
   type RunEvent,
   type UpdateStatus
@@ -47,7 +50,7 @@ import type { DeviceDriver } from './devices/types'
 import { runCommand } from './exec'
 import { runChecks } from './policy/checks'
 import { KillSwitch } from './policy/kill-switch'
-import { buildDiffBlock, gitBranches, gitCommit, gitPendingFiles, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
+import { buildDiffBlock, gitDeleteUnpushedBranch, gitWorktreeRemove, gitBranches, gitCommit, gitPendingFiles, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
 import { prepareWorkspace } from './workspace'
 import { buildMemoryBlock } from './memory'
 import { withPresetModels } from '@shared/model-presets'
@@ -59,7 +62,7 @@ import type { BridgeLauncher } from './providers/approval-bridge/server'
 import type { McpLauncher } from './mcp/host'
 import { ProviderRegistry } from './providers/registry'
 import { searchRuns } from './run-search'
-import { createSkillService, type SkillServiceDeps } from './skills/service'
+import { createSkillService, type SkillService, type SkillServiceDeps } from './skills/service'
 import { Scheduler } from './scheduler'
 import { createQuotaService } from './quota'
 import { createSpendService } from './spend'
@@ -141,9 +144,46 @@ export interface ServiceOptions {
   ciTiming?: NonNullable<Parameters<typeof createCiService>[0]['timing']>
   /** Timing of the automatic update check (tests run it on fake time). */
   updateTiming?: UpdateTiming
+  /**
+   * An edition's step right after a run's workspace exists and before its first step (ADR-0093): the filtered environment file,
+   * the install. A thrown error stops the start: `manager.start` rejects with that message, no run is recorded, and the worktree
+   * and its unpushed branch are removed again (the caller reports the failure).
+   */
+  afterWorkspace?: (workspace: RunWorkspace, factory: Factory) => Promise<void>
+  /** An edition's step after a generate or refine step succeeded: it may write the proposed files into the run's worktree (ADR-0093). */
+  applyProposals?: (run: Run, step: StepRun) => Promise<{ file: string; bytes: number }[]>
+  /** An edition's own way to start the run that fixes failing checks (it works in the task's worktree). Returning nothing leaves it to the default. */
+  startCiRun?: (options: StartRunOptions, trigger: RunTrigger) => Promise<{ runId: string } | undefined>
 }
 
-export function createAppServices(host: Host, options: ServiceOptions = {}): AppServices {
+/**
+ * What an edition built on these services may reach (ADR-0093): the stores and managers that already exist, never a way around
+ * them. An edition adds its own methods through `extend` and overrides `init` and `shutdown` to call the base ones.
+ */
+export interface AppInternals {
+  host: Host
+  options: ServiceOptions
+  settings: SettingsStore
+  secrets: FileSecretStore
+  projects: ProjectStore
+  factories: FactoryStore
+  runs: RunStore
+  manager: RunManager
+  quota: ReturnType<typeof createQuotaService>
+  integrations: ReturnType<typeof createIntegrationService>
+  ci: CiService
+  killSwitch: KillSwitch
+  skills: SkillService
+  getFactory(id: string): Promise<Factory | null>
+  /** Run events as they are published, for everything that follows a run. Returns the way to stop listening. */
+  onRunEvent(listener: (event: RunEvent) => void): () => void
+}
+
+export function createAppServices<Extra extends object = Record<never, never>>(
+  host: Host,
+  options: ServiceOptions = {},
+  extend?: (internals: AppInternals, base: AppServices) => Extra
+): AppServices & Extra {
   // Every run event goes to the UI and to whoever listens in the app, such as an ACP client (ADR-0057).
   const eventListeners = new Set<(event: RunEvent) => void>()
   const publish = (event: RunEvent): void => {
@@ -282,7 +322,23 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     pullRequests: integrations.pullRequests,
     judge: { noul: (input) => integrations.judge.noul(input) },
     quota,
-    prepareWorkspace: (input) => prepareWorkspace(input),
+    ...(options.applyProposals ? { applyProposals: options.applyProposals } : {}),
+    prepareWorkspace: async (input) => {
+      const made = await prepareWorkspace(input)
+      if (made && options.afterWorkspace) {
+        try {
+          await options.afterWorkspace(made, input.factory)
+        } catch (error) {
+          // Nothing ran in it: take the worktree and its never-pushed branch away again, so a failed start leaves nothing behind.
+          if (made.mode === 'worktree') {
+            await gitWorktreeRemove(made.sourcePath, made.path).catch(() => undefined)
+            await gitDeleteUnpushedBranch(made.sourcePath, made.branch).catch(() => undefined)
+          }
+          throw error
+        }
+      }
+      return made
+    },
     runCommand,
     devices,
     buildMemory: async (factory) =>
@@ -309,6 +365,8 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
     appendEvent: async (id, event) => publish(await runs.append(id, event)),
     // A pull request autopilot opened is fixed in the worktree that has its branch, as one of autopilot's own runs (ADR-0085).
     startRun: async (startOptions, trigger) => {
+      const custom = await options.startCiRun?.(startOptions, trigger)
+      if (custom) return custom
       const origin = startOptions.origin
       if (trigger === 'ci' && origin?.source === 'github' && origin.kind === 'pr') {
         const owner = await autopilot.ownerOfPr({ repo: origin.repo, number: origin.number })
@@ -483,7 +541,7 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
 
   const planner = createPlannerService({ registry, settings, skills, assist: integrations.assist })
 
-  return {
+  const services: AppServices = {
     async init() {
       await manager.recoverInterrupted()
       await syncAcpAgent()
@@ -913,6 +971,12 @@ export function createAppServices(host: Host, options: ServiceOptions = {}): App
       }
     }
   }
+  if (!extend) return services as AppServices & Extra
+  const internals: AppInternals = {
+    host, options, settings, secrets, projects, factories, runs, manager, quota, integrations, ci: ciService, killSwitch, skills, getFactory,
+    onRunEvent: (listener) => (eventListeners.add(listener), () => void eventListeners.delete(listener))
+  }
+  return { ...services, ...extend(internals, services) } as AppServices & Extra
 }
 
 /** Run exports contain prompts and outputs but never credentials; drop the project path to avoid leaking local layout. */

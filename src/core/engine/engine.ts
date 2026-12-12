@@ -145,6 +145,12 @@ export interface EngineHost {
   resolveSkills?(factory: Factory, names: readonly string[]): Promise<ResolvedSkill[]>
   remember(factory: Factory, step: StepRun, text: string): Promise<string>
   /**
+   * An edition's step after a generate or refine step succeeded (ADR-0093): the Autopilot edition writes the files the answer proposed
+   * into the run's own worktree, so later checks and the pull request see them. Returns what it wrote. Absent in the assisted app,
+   * where a person applies proposals.
+   */
+  applyProposals?(run: Run, step: StepRun): Promise<{ file: string; bytes: number }[]>
+  /**
    * Resolves when a human decides. `signal` aborts just this wait (a parallel sibling failed);
    * the run-level cancellation must reject it too.
    */
@@ -920,6 +926,8 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
 
       stepRun.status = 'succeeded'
       stepRun.finishedAt = Date.now()
+      if (host.applyProposals && (step.kind === 'generate' || step.kind === 'refine'))
+        for (const written of await host.applyProposals(run, stepRun)) await emit({ type: 'artifact.applied', file: written.file, bytes: written.bytes })
       // A command's whole output stays on the step; what later prompts and conditions read is the failure-focused version.
       promptText = leaf === 'command' ? commandOutputForPrompt(stepRun.output) : stepRun.output
       ;(ctx.scope ?? outputs).set(step.id, promptText)
@@ -1613,7 +1621,8 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       const failed = ran.flatMap(({ step: s, stepRun }) => {
         const sr = stepRun as StepRun
         if (sr.status !== 'succeeded') return [{ verdict: 'fail' as const, findings: [`${s.title} did not finish${sr.error ? `: ${sr.error}` : ''}.`] }]
-        const v = s.kind === 'command' ? commandVerdict(sr.output, category) : parseVerificationVerdict(sr.output, category)
+        // A device step that finished succeeded in every action it was asked to do (a failed one stops the step), so finishing is the pass.
+        const v = s.kind === 'command' ? commandVerdict(sr.output, category) : s.kind === 'device' ? { verdict: 'pass' as const, findings: [] as string[] } : parseVerificationVerdict(sr.output, category)
         return v.verdict === 'fail' ? [v] : []
       })
       return { category, verdict: failed.length > 0 ? ('fail' as const) : ('pass' as const), findings: failed.flatMap((v) => v.findings).slice(0, 20) }

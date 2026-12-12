@@ -5,7 +5,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-12
+
+### Added
+- **Forgeloop Autopilot, a second app in this repository** ([ADR-0093](docs/adr/0093-a-second-edition-in-the-same-repository.md) to
+  [ADR-0101](docs/adr/0101-skills-in-the-autonomous-edition.md)). It takes the tasks assigned to you in a ready state from Linear or
+  Notion, works each in its own worktree cut from an integration branch, opens the pull request, follows the checks and fixes them,
+  and merges on the integration branch only with a human approval, resolved threads and no open topic. It never touches a
+  production branch. Own app id, data folder and update feed (`autopilot-v*` tags); Forgeloop's rules are unchanged.
+- Autopilot puts the screenshots its UI checks take into the pull request's description, from a pictures-only branch that is never
+  merged; fixes of failing checks run a dedicated fix factory in the task's worktree; a project needs "Follow and fix the checks"
+  before it can be switched on, and a task whose fix cannot start three times is blocked with the reason.
+
+### Fixed
+- Autopilot: with an API model, the files a step proposed were never written into the worktree, so the checks ran on unchanged code;
+  the pull request gate had no checks to run, so it never opened on its own; an environment or install failure left its worktree
+  and branch behind; the release job failed to upload to the update feed when a platform's installers were missing.
+- A worktree whose base branch exists only on `origin` (a fresh clone with `develop` never checked out) failed with newer git;
+  it now starts from `origin`'s copy, and the new branch never tracks its base.
+
 ### Changed
+- Autopilot: the window uses the kit's application frame, and a task opens on its own full page: the task, its five stages (plan,
+  implement, verify, pull request, merge) and what each is made of on the kit's orchestration canvas, every step drawn from the
+  start and queued until it runs, with a ticking clock and the trace under it. The flow in Projects shows all eight steps, and the
+  preview's setup checklist has the app's nine items.
+- Autopilot: the window's content security policy no longer allows inline styles (`style-src 'self'`); only the dev server
+  relaxes it, to inject its CSS.
 - **Notice boxes, open/close regions, search boxes, the run's stage strip and step timeline, diffs, limit bars, help "i"s, the
   copy button, suggestion fields and key fields are new items in the component kit** ([ADR-0090](docs/adr/0090-new-kit-items-and-compact-density.md)),
   and the hand-drawn versions are gone. The whole app is one density step tighter: smaller text, 28 px controls and less

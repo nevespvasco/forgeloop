@@ -1,0 +1,99 @@
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, describe, expect, it, vi } from 'vitest'
+import { createAutopilotServices } from '@core/editions/autopilot/services'
+import type { EditionHost } from '@core/editions/autopilot/services'
+import type { AutopilotApi } from '@autopilot/shared/api'
+import { AUTOPILOT_BRIDGE_METHODS } from '@autopilot/shared/bridge-methods'
+import { defaultProjectConfig } from '@autopilot/shared/types'
+
+vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis) })
+vi.stubGlobal('__MOCK_API__', true)
+const { createMockApi } = await import('../src/editions/autopilot/renderer/src/mock')
+
+const cleanup: string[] = []
+afterAll(async () => {
+  for (const d of cleanup) await rm(d, { recursive: true, force: true })
+})
+
+async function realServices() {
+  const dataDir = await mkdtemp(join(tmpdir(), 'edition-api-'))
+  cleanup.push(dataDir)
+  const host: EditionHost = {
+    dataDir,
+    cipher: { backend: async () => 'os-keychain', encrypt: async (s) => Buffer.from(`enc:${s}`), decrypt: async (b) => b.toString().replace(/^enc:/, '') },
+    appVersion: '0.0.0-test',
+    platform: 'linux',
+    chooseSavePath: async () => null,
+    chooseOpenFile: async () => null,
+    chooseDirectory: async () => null,
+    revealInFileManager: async () => undefined,
+    writeTextFile: async () => undefined,
+    readTextFile: async () => '',
+    publish: () => undefined
+  }
+  const services = createAutopilotServices(host)
+  await services.init()
+  return services
+}
+
+describe('the bridge table of the Autopilot edition', () => {
+  it('lists only methods the services really have, so main never dispatches into nothing', async () => {
+    const services = (await realServices()) as unknown as Record<string, Record<string, unknown>>
+    for (const [ns, methods] of Object.entries(AUTOPILOT_BRIDGE_METHODS)) {
+      for (const m of methods) expect(typeof services[ns]?.[m], `${ns}.${m}`).toBe('function')
+    }
+  })
+})
+
+type Subject = Pick<AutopilotApi, 'autonomy' | 'setup' | 'work'>
+const adapters: Record<string, () => Promise<Subject>> = {
+  core: async () => (await realServices()) as unknown as Subject,
+  mock: async () => createMockApi()
+}
+
+/** The mock (`npm run dev:ui:autopilot`) and the services are two adapters of one `AutopilotApi`: they give the same answers to the same questions (ADR-0015). */
+describe.each(Object.entries(adapters))('AutopilotApi contract: %s', (_name, make) => {
+  it('pauses and resumes autonomy', async () => {
+    const api = await make()
+    await api.autonomy.setPaused(true)
+    expect(await api.autonomy.paused()).toBe(true)
+    await api.autonomy.setPaused(false)
+    expect(await api.autonomy.paused()).toBe(false)
+  })
+
+  it('refuses to switch a project on before its setup is done', async () => {
+    const api = await make()
+    let id: string
+    if (_name === 'core') {
+      const dir = await mkdtemp(join(tmpdir(), 'edition-proj-'))
+      cleanup.push(dir)
+      execFileSync('git', ['init', '-q'], { cwd: dir })
+      id = (await api.setup.addProject(dir)).id
+    } else {
+      id = (await api.setup.addProject('/home/dev/another')).id
+    }
+    await expect(api.setup.save(id, { ...defaultProjectConfig(), enabled: true })).rejects.toThrow()
+    const card = (await api.work.board()).projects.find((p) => p.id === id)
+    expect(card?.enabled).toBe(false)
+  })
+
+  it('shows a new project with the safe defaults: off, integration branch set, production branches listed', async () => {
+    const api = await make()
+    const dir = _name === 'core' ? await mkdtemp(join(tmpdir(), 'edition-proj-')) : '/home/dev/third'
+    if (_name === 'core') {
+      cleanup.push(dir)
+      execFileSync('git', ['init', '-q'], { cwd: dir })
+      await writeFile(join(dir, 'a.txt'), 'x')
+    }
+    const { id } = await api.setup.addProject(dir)
+    const config = await api.setup.get(id)
+    expect(config.enabled).toBe(false)
+    expect(config.integrationBranch).toBeTruthy()
+    expect(config.prodBranches).toContain('main')
+    expect(config.prodBranches).not.toContain(config.integrationBranch)
+    expect(config.maxActiveTasks).toBe(1)
+  })
+})

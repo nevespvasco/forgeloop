@@ -1,0 +1,99 @@
+import type { WorkItemRef } from '@shared/domain'
+import type { TopicVerdict } from '@autopilot/shared/merge-gate'
+import type { EditionProjectConfig, TaskRow, TaskSize } from '@autopilot/shared/types'
+
+/**
+ * What the edition's logic needs from the outside, as small interfaces (ADR-0093). The scheduler, the lifecycle and the promotion
+ * check are written against these, so they are tested with fakes and wired to the real services in one place (`services.ts`).
+ */
+
+/** A task as the source gave it. The text is hostile: it feeds `{{item}}` and a TypeSafe question, never a command. */
+export interface SourceTask {
+  id: string
+  ref: WorkItemRef
+  title: string
+  url: string
+  text: string
+}
+
+export interface TaskSourcePort {
+  /** Ready tasks assigned to the person, most important first. */
+  listReady(): Promise<SourceTask[]>
+  currentState(task: Pick<SourceTask, 'id' | 'ref'>): Promise<string>
+  moveTo(task: Pick<SourceTask, 'id' | 'ref'>, state: string): Promise<void>
+  comment(task: Pick<SourceTask, 'id' | 'ref'>, body: string): Promise<void>
+  /** A new task linked to this one. Returns its link. */
+  createFollowUp(task: Pick<SourceTask, 'id' | 'ref'>, title: string, body: string): Promise<string | undefined>
+}
+
+export interface JudgePort {
+  /** How big a task is. Any doubt or failure answers `L`: the cautious size. */
+  sizeOf(task: SourceTask): Promise<TaskSize>
+  /** Whether each review text still asks for something. A missing answer counts as `unsure`. */
+  topics(texts: readonly { id: string; text: string }[]): Promise<Record<string, TopicVerdict>>
+}
+
+export interface QuotaPort {
+  /** What is left of the tightest window, 0..1, or `null` when no provider reports one. */
+  remaining(): Promise<number | null>
+  /** When that window resets, if known. */
+  resetAt(): Promise<number | undefined>
+  /** A monotonic reading of how much of the window has been used, to measure what a task cost between two readings. */
+  used(): Promise<number | null>
+}
+
+export interface StartTaskInput {
+  projectId: string
+  config: EditionProjectConfig
+  task: SourceTask
+  size: TaskSize
+}
+
+export interface RunPort {
+  start(input: StartTaskInput): Promise<{ runId: string }>
+  cancel(runId: string): Promise<void>
+  status(runId: string): Promise<'running' | 'succeeded' | 'failed' | 'cancelled' | 'paused' | 'unknown'>
+}
+
+export interface PullRequestState {
+  state: 'open' | 'merged' | 'closed'
+  checks: 'success' | 'failure' | 'pending' | 'none'
+  /** Names of the checks that failed, when known. */
+  failing?: string[]
+  url?: string
+}
+
+export interface PullRequestPort {
+  state(repo: string, number: number): Promise<PullRequestState>
+  reviewState(repo: string, number: number): Promise<{
+    baseBranch: string
+    headSha: string
+    draft: boolean
+    mergeable: 'clean' | 'conflicting' | 'unknown'
+    humanApproved: boolean
+    changesRequested: boolean
+    threads: { id: string; resolved: boolean }[]
+    texts: { id: string; text: string }[]
+  }>
+  requestReviewers(repo: string, number: number, reviewers: EditionProjectConfig['reviewers']): Promise<void>
+  merge(repo: string, number: number, headSha: string, input: import('@autopilot/shared/merge-gate').MergeInput, config: EditionProjectConfig): Promise<{ merged: boolean }>
+  markDraft(repo: string, number: number): Promise<void>
+  /** Starts a fix run for failing checks, in the worktree of the task. */
+  startFix(row: TaskRow): Promise<{ runId: string }>
+}
+
+export interface WorktreePort {
+  /** Removes the task's worktree. Never the project folder. */
+  remove(row: TaskRow): Promise<void>
+}
+
+export interface TaskStorePort {
+  getConfig(projectId: string): Promise<EditionProjectConfig>
+  tasks(projectId?: string): Promise<TaskRow[]>
+  upsertTask(row: Omit<TaskRow, 'updatedAt'> & { updatedAt?: number }): Promise<TaskRow>
+  history(): Promise<import('@autopilot/shared/projection').SizeHistory>
+  setHistory(history: import('@autopilot/shared/projection').SizeHistory): Promise<void>
+  projectIds(): Promise<string[]>
+  cursor(projectId: string): Promise<string | undefined>
+  setCursor(projectId: string, value: string): Promise<void>
+}
