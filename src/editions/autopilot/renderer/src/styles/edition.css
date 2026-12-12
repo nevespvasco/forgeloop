@@ -594,3 +594,5 @@ body {
 .ap-kanban svg rect[fill='#6f93c8'] { fill: var(--info); }
 .ap-kanban svg rect[fill='#e8b63c'] { fill: var(--warning); }
 .ap-kanban svg rect[fill='#ef5a4c'] { fill: var(--error); }
+/* The kit sizes this text for a tight line; the window's body line-height (20px) pushes the counts below the titles. */
+.ap-kanban h3, .ap-kanban h3 > span { line-height: 1; }
