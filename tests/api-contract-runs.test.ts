@@ -1,0 +1,206 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { FactoryApi } from '../src/shared/api'
+import { FactorySchema, newId, type Factory, type Run, type RunEvent, type Step } from '../src/shared/domain'
+import { fakeModel, harness } from './service-harness'
+import { testProject } from './helpers'
+
+// The mock uses `window.setTimeout` for latency; the node test environment has no window.
+vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), location: { search: '?fresh=1' } })
+const { createMockApi } = await import('../src/renderer/src/api/mock')
+
+type Api = Pick<FactoryApi, 'runs' | 'factories' | 'projects' | 'providers' | 'settings'>
+
+/**
+ * Run lifecycle, asked of both adapters of `FactoryApi.runs`: the real services (`createAppServices` → `RunManager` → engine)
+ * and the renderer's mock (`npm run dev:ui`). The real engine is the truth; when the two disagree, the mock is wrong.
+ *
+ * What is NOT compared on purpose: model text, timing, token counts, ids and error wording. The mock writes canned text and the
+ * real side uses a fake model, so only what does not depend on the words is asserted: statuses, step paths, the order of events.
+ * Scenarios whose outcome depends on the words (for-each lists, question rounds, judged conditions, reject-and-retry feedback)
+ * are not here; they are covered by the engine tests and by `renderer-mock-*`.
+ */
+interface Side {
+  api: Api
+  /** The events the run has produced so far. */
+  events(runId: string): Promise<RunEvent[]>
+}
+
+const adapters: Record<string, () => Promise<Side>> = {
+  core: async () => {
+    const model = await fakeModel(() => 'ok')
+    const h = await harness()
+    const ollama = (await h.api.providers.list()).find((p) => p.id === 'ollama')!
+    await h.api.providers.save({ ...ollama, baseUrl: model.url, enabled: true, defaultModel: 'local' })
+    return { api: h.api, events: (id) => h.api.runs.events(id) }
+  },
+  mock: async () => {
+    const api = createMockApi()
+    return { api, events: (id) => api.runs.events(id) }
+  }
+}
+
+const step = (s: Partial<Step> & Pick<Step, 'id'>): Step => ({
+  title: s.id, kind: 'custom', prompt: 'do {{input}}', system: '', gate: 'none', remember: false, disabled: false, ...s
+})
+
+const until = async <T>(read: () => Promise<T | undefined>, what: string): Promise<T> => {
+  const deadline = Date.now() + 10_000
+  for (;;) {
+    const value = await read()
+    if (value !== undefined) return value
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`)
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}
+
+describe.each(Object.keys(adapters))('runs: %s adapter', (adapter) => {
+  async function setup(steps: Step[], extra: Partial<Factory> = {}) {
+    const side = await (adapters[adapter] as () => Promise<Side>)()
+    const { api } = side
+    const projectId = await testProject(api)
+    const factory = await api.factories.save(
+      FactorySchema.parse({ id: newId('fac'), name: 'Runs', projectId, providerId: 'ollama', createdAt: 1, updatedAt: 1, steps, ...extra })
+    )
+    const types = async (runId: string) => (await side.events(runId)).map((e) => e.type)
+    /** Resolves with the run once it has ended. */
+    const finish = (runId: string): Promise<Run> =>
+      until(async () => {
+        const run = (await api.runs.get(runId)) as Run | undefined
+        return run && run.status !== 'running' && run.status !== 'awaiting-approval' ? run : undefined
+      }, `run ${runId} to end`)
+    /** Resolves with the path of the nth approval request, once it is waiting. */
+    const asked = (runId: string, n = 1): Promise<string> =>
+      until(async () => {
+        const requests = (await side.events(runId)).filter((e) => e.type === 'approval.requested')
+        const resolved = (await side.events(runId)).filter((e) => e.type === 'approval.resolved')
+        const open = requests.length > resolved.length && requests.length >= n
+        return open ? (requests[n - 1] as Extract<RunEvent, { type: 'approval.requested' }>).path : undefined
+      }, `approval ${n} of ${runId}`)
+    const paths = (run: Run) => run.stepRuns.map((s) => `${s.path}:${s.status}`)
+    return { ...side, factory, finish, asked, types, paths, start: (input = 'task', extraStart: { requestId?: string } = {}) => api.runs.start({ factoryId: factory.id, input, ...extraStart }) }
+  }
+
+  it('refuses to start without a factory or without a task, and only accepts a plain request id', async () => {
+    const { api, factory } = await setup([step({ id: 'work' })])
+    await expect(api.runs.start({ factoryId: 'fac_nope', input: 'x' })).rejects.toThrow()
+    await expect(api.runs.start({ factoryId: factory.id, input: '   ' })).rejects.toThrow()
+    await expect(api.runs.start({ factoryId: factory.id, input: 'x', requestId: 'has space' })).rejects.toThrow()
+  })
+
+  it('returns the same run for the same request id', async () => {
+    const { start, finish } = await setup([step({ id: 'work' })])
+    const first = await start('task', { requestId: 'req-1' })
+    const second = await start('task again', { requestId: 'req-1' })
+    expect(second.runId).toBe(first.runId)
+    await finish(first.runId)
+  })
+
+  it('runs the steps in order and ends with the same events', async () => {
+    const { start, finish, paths, types } = await setup([step({ id: 'plan' }), step({ id: 'build' })])
+    const { runId } = await start()
+    const run = await finish(runId)
+    expect(run.status).toBe('succeeded')
+    expect(paths(run)).toEqual(['plan:succeeded', 'build:succeeded'])
+    const kinds = (await types(runId)).filter((t) => t !== 'step.delta')
+    expect(kinds).toEqual(['run.started', 'step.started', 'step.finished', 'step.started', 'step.finished', 'run.finished'])
+  })
+
+  it('waits at an after-gate and goes on when it is approved', async () => {
+    const { api, start, finish, asked, paths, types } = await setup([step({ id: 'work', gate: 'after' }), step({ id: 'next' })])
+    const { runId } = await start()
+    const path = await asked(runId)
+    expect(path).toBe('work')
+    expect((await api.runs.active()).map((r) => r.id)).toContain(runId)
+    await api.runs.resolveApproval(runId, path, { action: 'approve' })
+    const run = await finish(runId)
+    expect(run.status).toBe('succeeded')
+    expect(paths(run)).toEqual(['work:succeeded', 'next:succeeded'])
+    expect((await types(runId)).filter((t) => t.startsWith('approval'))).toEqual(['approval.requested', 'approval.resolved'])
+  })
+
+  it('asks again when a gate is rejected with feedback and goes on once the retry is approved', async () => {
+    const { api, start, finish, asked, types } = await setup([step({ id: 'work', gate: 'after' })])
+    const { runId } = await start()
+    await api.runs.resolveApproval(runId, await asked(runId, 1), { action: 'reject', reason: 'shorter please', retry: true })
+    await api.runs.resolveApproval(runId, await asked(runId, 2), { action: 'approve' })
+    const run = await finish(runId)
+    expect(run.status).toBe('succeeded')
+    expect((await types(runId)).filter((t) => t.startsWith('approval'))).toEqual(['approval.requested', 'approval.resolved', 'approval.requested', 'approval.resolved'])
+  })
+
+  it('cancels a run that waits at a gate, and cancelling a run nobody knows is a no-op', async () => {
+    const { api, start, finish, asked } = await setup([step({ id: 'work', gate: 'before' })])
+    const { runId } = await start()
+    await asked(runId)
+    await api.runs.cancel(runId)
+    expect((await finish(runId)).status).toBe('cancelled')
+    await expect(api.runs.cancel('run_unknown')).resolves.toBeUndefined()
+  })
+
+  it('stops a loop at its limit when the stop text never shows up', async () => {
+    const { start, finish, paths } = await setup([step({ id: 'loop', kind: 'loop', prompt: '', maxIterations: 2, stopWhen: 'NEVER-APPEARS-ZZZ', steps: [step({ id: 'body' })] })])
+    const { runId } = await start()
+    const run = await finish(runId)
+    expect(run.status).toBe('succeeded')
+    expect(paths(run).filter((p) => p.startsWith('loop#'))).toEqual(['loop#1/body:succeeded', 'loop#2/body:succeeded'])
+    expect(run.stepRuns.find((s) => s.path === 'loop')?.loopEnd?.reason).toBe('limit')
+  })
+
+  it('stops a loop as soon as the stop text appears', async () => {
+    const { start, finish, paths } = await setup(
+      [step({ id: 'loop', kind: 'loop', prompt: '', maxIterations: 3, stopWhen: 'exit code: 0', steps: [step({ id: 'check', kind: 'command', command: 'echo ok', prompt: '' })] })],
+      { trustCommands: true }
+    )
+    const { runId } = await start()
+    const run = await finish(runId)
+    expect(run.status).toBe('succeeded')
+    expect(paths(run).filter((p) => p.startsWith('loop#'))).toEqual(['loop#1/check:succeeded'])
+    expect(run.stepRuns.find((s) => s.path === 'loop')?.loopEnd?.reason).toBe('stop-text')
+  })
+
+  it('asks before a command runs unless the factory trusts commands', async () => {
+    const { api, start, finish, asked, types } = await setup([step({ id: 'cmd', kind: 'command', command: 'echo ok', prompt: '' })])
+    const { runId } = await start()
+    await api.runs.resolveApproval(runId, await asked(runId), { action: 'approve' })
+    expect((await finish(runId)).status).toBe('succeeded')
+    expect((await types(runId)).filter((t) => t.startsWith('approval'))).toEqual(['approval.requested', 'approval.resolved'])
+  })
+
+  it('ends the run as cancelled when a command is declined', async () => {
+    const { api, start, finish, asked } = await setup([step({ id: 'cmd', kind: 'command', command: 'echo ok', prompt: '' })])
+    const { runId } = await start()
+    await api.runs.resolveApproval(runId, await asked(runId), { action: 'reject' })
+    expect((await finish(runId)).status).toBe('cancelled')
+  })
+
+  it('skips a step whose condition is not met without failing the run', async () => {
+    const { start, finish, paths } = await setup([step({ id: 'first' }), step({ id: 'second', when: { source: 'first', op: 'contains', value: 'NEVER-APPEARS-ZZZ' } })])
+    const { runId } = await start()
+    const run = await finish(runId)
+    expect(run.status).toBe('succeeded')
+    expect(paths(run)).toEqual(['first:succeeded', 'second:skipped'])
+  })
+
+  it('fails a run that goes over its token budget, and resume reuses the steps that finished', async () => {
+    const { api, start, finish } = await setup([step({ id: 'one' }), step({ id: 'two' })], { budget: { maxTokens: 1 } })
+    const { runId } = await start()
+    const failed = await finish(runId)
+    expect(failed.status).toBe('failed')
+    const done = failed.stepRuns.filter((s) => s.status === 'succeeded').map((s) => s.path)
+    const { runId: resumed } = await api.runs.resume(runId)
+    const again = await finish(resumed)
+    expect(again.resumedFrom).toBe(runId)
+    for (const path of done) expect(again.stepRuns.find((s) => s.path === path)?.status).toBe('succeeded')
+  })
+
+  it('lists the run with its status and can archive and delete it', async () => {
+    const { api, start, finish } = await setup([step({ id: 'work' })])
+    const { runId } = await start()
+    await finish(runId)
+    expect((await api.runs.list({})).find((r) => r.id === runId)?.status).toBe('succeeded')
+    await api.runs.archive([runId], true)
+    expect((await api.runs.list({})).some((r) => r.id === runId)).toBe(false)
+    await api.runs.delete(runId)
+    expect(await api.runs.get(runId)).toBeNull()
+  })
+})
