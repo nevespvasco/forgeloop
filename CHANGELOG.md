@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-12
+
 ### Added
 - Autopilot: the GitHub dialog can sign in with the `gh` command's login instead of a pasted token (it was already supported by the engine, the screen had no way to choose it).
 
