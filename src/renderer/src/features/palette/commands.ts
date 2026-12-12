@@ -4,6 +4,7 @@ import { navigate, useRoute, type FactoryTab, type Route } from '@/lib/router'
 import { useAwaitingCount } from '@/state/runs'
 import { useNewFactoryActions } from '@/features/factories/newFactory'
 import { useUi } from '@/state/ui'
+import { useSibling } from '@/state/sibling'
 
 export type PaletteGroup = 'Here' | 'Actions' | 'Go to' | 'Factories' | 'Runs'
 
@@ -58,6 +59,7 @@ export function useStaticCommands(): PaletteItem[] {
       { id: 'open-about', title: 'Open About (data folder, secret storage)', group: 'Actions', icon: 'sliders', keywords: 'version data folder keychain storage secrets', run: () => navigate({ page: 'settings', section: 'about' }) },
       { id: 'import-project', title: 'Import factory from project folder…', group: 'Actions', icon: 'folder', keywords: '.factory flows committed repository', run: actions.fromProject },
       { id: 'open-setup', title: 'Open setup checklist', group: 'Actions', icon: 'clipboard', keywords: 'doctor check providers git keychain first run', run: () => navigate({ page: 'settings', section: 'setup' }) },
+      { id: 'open-sibling', title: 'Open Forgeloop Autopilot', group: 'Actions', icon: 'loop', shortcut: 'mod+shift+o', keywords: 'switch other app autonomous edition', run: () => void useSibling.getState().press() },
       { id: 'toggle-sidebar', title: 'Toggle sidebar', group: 'Actions', icon: 'sidebar', shortcut: 'mod+b', run: toggleSidebar },
       { id: 'shortcuts', title: 'Show keyboard shortcuts', group: 'Actions', icon: 'help', shortcut: '?', keywords: 'help cheat sheet', run: () => setShortcutsOpen(true) },
       { id: 'go-decisions', title: 'Go to Needs you', group: 'Go to', icon: 'inbox', shortcut: 'g d', keywords: 'waiting approvals decisions answer inbox', run: () => navigate({ page: 'work', tab: 'decisions' }) },

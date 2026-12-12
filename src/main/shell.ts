@@ -12,6 +12,7 @@ import { isLoopbackHttpUrl } from '@shared/domain-helpers'
 import type { Host } from '@core/app-services'
 import { errorMessage } from '@core/errors'
 import { createEventCoalescer } from '@core/engine/event-coalescer'
+import { createSiblingLauncher, nodeSiblingDeps, type SiblingDescriptor } from '@core/sibling-launcher'
 import type { Cipher } from '@core/store/secrets'
 import { capturePage } from './capture-page'
 import { createHostUpdater } from './updater'
@@ -39,9 +40,10 @@ export function scriptLauncher(file: string): { execPath: string; script: string
 }
 
 /** Linux only: the window's own icon, used by docks when no launcher matches it. macOS takes the bundle's icon. */
-function linuxWindowIcon(): string | undefined {
+function linuxWindowIcon(iconFolder: string): string | undefined {
   if (process.platform !== 'linux') return undefined
-  return app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(app.getAppPath(), 'build/icons/256x256.png')
+  // A packaged app ships its own `icon.png` (extraResources); a checkout reads the edition's folder under build/.
+  return app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(process.cwd(), 'build', iconFolder, '256x256.png')
 }
 
 export interface Shell {
@@ -62,6 +64,10 @@ export interface ShellOptions {
   approvalBridge?: boolean
   forgeloopMcp?: boolean
   acpRelay?: boolean
+  /** The other Forgeloop app this one can open (ADR-0111). Fixed by each entry point; nothing about it comes from the window. */
+  sibling?: SiblingDescriptor
+  /** The edition's Linux icons under `build/` (default `icons`). */
+  iconFolder?: string
 }
 
 export function createShell(options: ShellOptions): Shell {
@@ -105,6 +111,7 @@ export function createShell(options: ShellOptions): Shell {
         ...(options.approvalBridge === false ? {} : { approvalBridge: scriptLauncher('approval-bridge.mjs') }),
         ...(options.forgeloopMcp === false ? {} : { forgeloopMcp: scriptLauncher('forgeloop-mcp.mjs') }),
         ...(options.acpRelay === false ? {} : { acpRelay: scriptLauncher('forgeloop-acp.mjs') }),
+        ...(options.sibling ? { sibling: createSiblingLauncher(options.sibling, nodeSiblingDeps((url) => shell.openExternal(url))) } : {}),
         updater: createHostUpdater(),
         publishUpdateStatus(status) {
           for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send(IPC.update, status)
@@ -204,7 +211,7 @@ export function createShell(options: ShellOptions): Shell {
         minHeight: 640,
         show: false,
         title: options.appName,
-        icon: linuxWindowIcon(),
+        icon: linuxWindowIcon(options.iconFolder ?? 'icons'),
         backgroundColor: options.backgroundColor ?? '#141312',
         webPreferences: {
           preload: join(import.meta.dirname, '../preload/index.cjs'),

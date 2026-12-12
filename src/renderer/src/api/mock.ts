@@ -1,3 +1,4 @@
+import { siblingPreviewFlag } from '@shared/sibling-helpers'
 import { MAX_FACTORY_VERSIONS, restoreFromVersion, travelingFingerprint, versionOf } from '@shared/factory-versions'
 import { assistedPolicy } from '@shared/autonomy-helpers'
 import type { BulkRunResult, FactoryApi } from '@shared/api'
@@ -131,6 +132,8 @@ const INTEGRATION_LABELS: Record<IntegrationKind, string> = { github: 'GitHub', 
 /** What the secret is called to a person: Slack's is a webhook URL. */
 const CREDENTIAL_WORD: Record<IntegrationKind, string> = { github: 'token', notion: 'token', typesafe: 'API key', linear: 'API key', slack: 'webhook URL', obsidian: 'vault folder' }
 const MOCK_SLACK_WEBHOOK = 'https://hooks.slack.com/services/tmockid/bmockid/placeholder0'
+
+const siblingFlag = (flag: 'missing' | 'fails'): boolean => siblingPreviewFlag(typeof window === 'undefined' ? '' : (window.location?.search ?? ''), flag)
 
 export function createMockApi(): FactoryApi {
   const fresh = freshStart()
@@ -701,6 +704,14 @@ export function createMockApi(): FactoryApi {
     app: {
       info: () => latency({ version: '0.1.0 (mock)', platform: 'linux', secretBackend: secretBackend(), dataDir: '/home/dev/.config/Forgeloop' }),
       doctor: () => latency(doctor(), 450),
+      // The browser preview has no second app: `?sibling=missing` shows the "not installed" state, `?sibling=fails` a launch that fails.
+      sibling: () => latency({ name: 'Forgeloop Autopilot', installed: !siblingFlag('missing') }, 120),
+      async openSibling() {
+        await latency(undefined, 900)
+        if (siblingFlag('fails')) throw new Error('Forgeloop Autopilot could not be started. (preview)')
+        if (siblingFlag('missing')) throw new Error('The other app is not installed on this computer.')
+      },
+      openSiblingDownload: () => latency(undefined, 150),
       async resetAll() {
         // The real app wipes its data folder and restarts; the browser preview does the same by reloading its in-memory state.
         await latency(undefined, 600)
