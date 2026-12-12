@@ -9,9 +9,9 @@ import type { Step } from '@shared/domain'
  */
 
 /** Variables whose value does not change during a run. Everything else (`previous`, `steps.*`, `iteration`, feedback) does. */
-export const STABLE_VARIABLES: ReadonlySet<string> = new Set(['input', 'files', 'memory', 'diff', 'item'])
+export const STABLE_VARIABLES: ReadonlySet<string> = new Set(['input', 'files', 'vault', 'memory', 'diff', 'item'])
 /** Of those, the ones that are large enough to be worth caching. `input` alone is usually a few lines. */
-const BLOCK_VARIABLES: ReadonlySet<string> = new Set(['files', 'memory', 'diff', 'item'])
+const BLOCK_VARIABLES: ReadonlySet<string> = new Set(['files', 'vault', 'memory', 'diff', 'item'])
 
 const VARIABLE = /\{\{\s*([A-Za-z_][\w.-]*)\s*\}\}/g
 

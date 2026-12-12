@@ -1,5 +1,5 @@
 import type { AutopilotConfigView, AutopilotRecord } from '@shared/autopilot'
-import { isActiveAutopilotState } from '@shared/autopilot-helpers'
+import { isActiveAutopilotState, obsidianFilterProblem } from '@shared/autopilot-helpers'
 
 type State = AutopilotRecord['state']
 
@@ -22,6 +22,7 @@ export const autopilotActive = (records: readonly AutopilotRecord[]): AutopilotR
 
 /** Whether the filter is complete enough to ask the app to switch autopilot on (the app checks it again). */
 export function filterComplete(config: AutopilotConfigView): boolean {
+  if (config.source === 'obsidian') return config.obsidian !== undefined && obsidianFilterProblem(config.obsidian) === undefined && Boolean(config.factoryId)
   const n = config.notion
   return Boolean(n && n.assigneeProperty && n.assigneeUserId && n.statusProperty && n.readyValues.length > 0 && config.factoryId)
 }

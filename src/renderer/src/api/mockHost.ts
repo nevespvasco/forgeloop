@@ -240,6 +240,7 @@ export class MockRuns {
         return { provider: this.providerFor(selector, factory), ...d.pickProvider(selector, factory) }
       },
       buildFiles: async () => '',
+      buildVault: async () => 'Notes from the Obsidian vault "Notes" (mock):\n### File: Tasks/Write the release notes.md\nKeep it to five bullets.',
       buildDiff: async () => 'diff --git a/src/index.ts b/src/index.ts\n@@ -1,3 +1,4 @@ (mock working tree diff)',
       buildItem: async (origin) => d.itemText(origin),
       buildMemory: async (factory) => d.memoryText(factory.id),

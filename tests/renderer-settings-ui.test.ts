@@ -58,7 +58,7 @@ describe('integrations gallery: Linear, Slack and sections', () => {
 
   it('groups the cards in page order and leaves out empty sections', () => {
     expect(groupIntegrations(INTEGRATIONS).map((g) => [g.id, g.entries.map((e) => e.id)])).toEqual([
-      ['sources', ['github', 'notion', 'linear']],
+      ['sources', ['github', 'notion', 'linear', 'obsidian']],
       ['publish', ['slack']],
       ['judgments', ['typesafe']],
       ['planned', ['gitlab', 'jira']]

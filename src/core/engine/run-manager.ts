@@ -21,6 +21,7 @@ export interface RunManagerDeps {
   getFactory(id: string): Promise<Factory | null>
   resolveProvider: EngineHost['resolveProvider']
   buildFiles: EngineHost['buildFiles']
+  buildVault?: EngineHost['buildVault']
   buildDiff: EngineHost['buildDiff']
   /** The paths the run changed in its folder so far (ADR-0085). */
   changedPaths?: EngineHost['changedPaths']
@@ -297,6 +298,7 @@ export class RunManager {
     const host: EngineHost = {
       resolveProvider: (selector, f) => this.deps.resolveProvider(selector, f),
       buildFiles: (f) => this.deps.buildFiles(f),
+      ...(this.deps.buildVault ? { buildVault: (f: Factory) => this.deps.buildVault!(f) } : {}),
       buildDiff: (f) => this.deps.buildDiff(f),
       ...(this.deps.changedPaths ? { changedPaths: (f) => this.deps.changedPaths!(f) } : {}),
       buildItem: (o) => this.deps.buildItem(o),

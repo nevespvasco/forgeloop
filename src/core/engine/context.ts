@@ -54,6 +54,7 @@ export interface Fns {
   closeStepMcp: (path: string) => Promise<void>
   askHuman: (stepRun: StepRun, ctx: Ctx, question: string) => Promise<string | undefined>
   filesBlock: () => Promise<string>
+  vaultBlock: () => Promise<string>
   memoryBlock: () => Promise<string>
   diffBlock: () => Promise<string>
   /** Forget the cached diff so the next `{{diff}}` reads the project again. */

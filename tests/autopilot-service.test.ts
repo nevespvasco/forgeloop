@@ -12,6 +12,8 @@ import { intake, projectWith, readyFactory } from './autopilot-fixtures'
 const page = (n: number) => ({ source: 'notion' as const, pageId: `${String(n).padStart(8, '0')}111122223333444444444444` })
 const item = (n: number, updatedAt = n): WorkItem => ({ ref: page(n), title: `Task ${n}`, url: 'https://www.notion.so/x', state: 'Ready', reasons: ['board'], labels: [], container: 'Board', updatedAt })
 const PR = { repo: 'acme/app', number: 7 }
+const noObsidian = { vaults: async () => ({ enabled: false, ids: [] as string[] }), describe: async () => ({ vaultName: '', folders: [], fields: [], truncated: false }), listAssigned: async () => [] as WorkItem[] }
+const note = (path: string, updatedAt = 1): WorkItem => ({ ref: { source: 'obsidian', vaultId: 'notes', path }, title: path, url: '', state: 'ready', reasons: ['board'], labels: [], container: 'Notes', updatedAt })
 
 describe('project autopilot service (ADR-0085)', () => {
   let dir: string
@@ -20,6 +22,8 @@ describe('project autopilot service (ADR-0085)', () => {
   let started: { options: { factoryId: string; input: string; origin?: unknown; requestId?: string }; trigger: string; inherit?: unknown }[]
   let runs: Map<string, Run>
   let tasks: WorkItem[]
+  let notes: WorkItem[]
+  let vaultList: { enabled: boolean; ids: string[] }
   let watches: CiWatchView[]
   let paused: boolean
   let notified: string[]
@@ -38,7 +42,9 @@ describe('project autopilot service (ADR-0085)', () => {
       },
       getFactory: async (id) => factories.get(id) ?? null,
       githubSettings: async () => github,
-      source: { listUsers: async () => [], describeBoard: async () => ({ title: 'B', people: [], statuses: [] }), listAssigned: async () => tasks },
+      source: { listUsers: async () => [], describeBoard: async () => ({ title: 'B', people: [], statuses: [] }), listAssigned: async () => tasks,
+        obsidian: { vaults: async () => vaultList, describe: async () => ({ vaultName: 'Notes', folders: [], fields: [], truncated: false }), listAssigned: async () => notes }
+      },
       startRun: async (options, trigger, inherit) => {
         started.push({ options, trigger, ...(inherit ? { inherit } : {}) })
         const runId = `run${started.length}`
@@ -75,6 +81,8 @@ describe('project autopilot service (ADR-0085)', () => {
     started = []
     runs = new Map()
     tasks = [item(1)]
+    notes = []
+    vaultList = { enabled: true, ids: ['notes'] }
     watches = []
     paused = false
     notified = []
@@ -186,7 +194,7 @@ describe('project autopilot service (ADR-0085)', () => {
       const svc = make({ startRun: async () => { throw new Error('daily limit reached') } })
       const status = await svc.checkNow('proj')
       expect(status.records[0]).toMatchObject({ state: 'failed', reason: expect.stringContaining('daily limit reached') })
-      const broken = make({ source: { listUsers: async () => [], describeBoard: async () => ({ title: '', people: [], statuses: [] }), listAssigned: async () => { throw new Error('Notion is down') } } })
+      const broken = make({ source: { listUsers: async () => [], describeBoard: async () => ({ title: '', people: [], statuses: [] }), listAssigned: async () => { throw new Error('Notion is down') }, obsidian: noObsidian } })
       await expect(broken.checkNow('proj')).rejects.toThrow(/Notion is down/)
       expect((await broken.status('proj')).lastError).toMatch(/Notion is down/)
     })
@@ -317,7 +325,7 @@ describe('project autopilot service (ADR-0085)', () => {
   describe('the timer', () => {
     it('looks again only after the interval, and not while paused', async () => {
       const calls = vi.fn(async () => [] as WorkItem[])
-      const svc = make({ tickMs: 5, source: { listUsers: async () => [], describeBoard: async () => ({ title: '', people: [], statuses: [] }), listAssigned: calls } })
+      const svc = make({ tickMs: 5, source: { listUsers: async () => [], describeBoard: async () => ({ title: '', people: [], statuses: [] }), listAssigned: calls, obsidian: noObsidian } })
       svc.start()
       await vi.waitFor(() => expect(calls).toHaveBeenCalledTimes(1))
       await new Promise((r) => setTimeout(r, 40))

@@ -22,7 +22,7 @@ import { WorkDetail } from './WorkDetail'
 type SourceFilter = 'all' | WorkSource
 
 function itemIcon(ref: WorkItemRef): IconName {
-  return ref.source === 'notion' ? 'file' : ref.source === 'github' && ref.kind === 'pr' ? 'branch' : 'circle'
+  return ref.source === 'notion' || ref.source === 'obsidian' ? 'file' : ref.source === 'github' && ref.kind === 'pr' ? 'branch' : 'circle'
 }
 
 /** One reason's items as the kit's table: the title opens the item (the selected one is marked), the rest is read off the row. */
@@ -43,7 +43,7 @@ function ItemTable({ items, selectedKey, onSelect }: { items: readonly WorkItem[
                 <Badge tone={workStateTone(item)}>{item.draft ? 'draft' : item.state}</Badge>
                 {item.labels.map((label) => <Badge key={label}>{label}</Badge>)}
               </span>
-              <span className="faint work-item__where truncate">{item.container ? `${item.container} · ` : ''}{item.ref.source === 'github' ? `#${item.ref.number}` : item.ref.source === 'linear' ? item.ref.id : 'Notion'} · {formatRelative(item.updatedAt)}</span>
+              <span className="faint work-item__where truncate">{item.container ? `${item.container} · ` : ''}{item.ref.source === 'github' ? `#${item.ref.number}` : item.ref.source === 'linear' ? item.ref.id : item.ref.source === 'obsidian' ? 'Obsidian' : 'Notion'} · {formatRelative(item.updatedAt)}</span>
             </span>
           </button>
         )
@@ -158,7 +158,7 @@ export function InboxTab() {
           linkRef ? (
             <button type="button" id="work-link-hint" className="work__link-hint" onClick={openLink}>
               <Icon name="arrowRightSmall" size={14} />
-              <span className="truncate">Open {linkRef.source === 'notion' ? 'Notion page' : linkRef.source === 'linear' ? `Linear issue ${linkRef.id}` : linkRef.kind === 'pr' ? `pull request #${linkRef.number}` : `issue #${linkRef.number}`}</span>
+              <span className="truncate">Open {linkRef.source === 'notion' ? 'Notion page' : linkRef.source === 'obsidian' ? 'Obsidian note' : linkRef.source === 'linear' ? `Linear issue ${linkRef.id}` : linkRef.kind === 'pr' ? `pull request #${linkRef.number}` : `issue #${linkRef.number}`}</span>
               <Kbd shortcut="enter" />
             </button>
           ) : (

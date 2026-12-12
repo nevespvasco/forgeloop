@@ -5,6 +5,8 @@ import { SCHEMA_VERSION, WORKFLOW_FORMAT, isFactoryNameTaken, newId, priceFor, u
 import { toImported } from '@shared/factory-portability'
 import { FactoryExportSchema, FactorySchema, IntegrationKindSchema, ProviderConfigSchema, SettingsSchema, WorkItemRefSchema, type AppInfo, type ContextConfig, type DeviceInfo, type DoctorCheck, type Factory, type FactoryTemplate, type Project, type FileContent, type GitBranches, type GitStatus, type IntegrationKind, type IntegrationStatus, type ModelChoice, type ModelTier, type ProviderTierModels, type Run, type MemoryEntry, type ProviderView, type PublishPreview, type PublishRequest, type RunEvent, type ScheduleInfo, type Settings, type Step, type WorkItemRef, type WorkOrigin, type WorkSource } from '@shared/domain'
 import { contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
+import { cleanObsidianVaults, normalizeObsidianFolder, obsidianFolderProblem, obsidianVaultsProblem } from '@shared/obsidian-helpers'
+import { buildObsidianAppend, buildObsidianNote } from '@shared/obsidian-publish'
 import { workItemKey } from '@shared/work'
 import { buildIssueDraft } from '@shared/follow-up-issue'
 import { followUpBlocker, followUpsOf } from '@shared/follow-ups'
@@ -125,9 +127,9 @@ const BROKEN_FLOW = { file: `${MOCK_FLOW_DIR}/broken.flow.json`, error: 'factory
 
 let mockPaused = false
 
-const INTEGRATION_LABELS: Record<IntegrationKind, string> = { github: 'GitHub', notion: 'Notion', typesafe: 'TypeSafe', linear: 'Linear', slack: 'Slack' }
+const INTEGRATION_LABELS: Record<IntegrationKind, string> = { github: 'GitHub', notion: 'Notion', typesafe: 'TypeSafe', linear: 'Linear', slack: 'Slack', obsidian: 'Obsidian' }
 /** What the secret is called to a person: Slack's is a webhook URL. */
-const CREDENTIAL_WORD: Record<IntegrationKind, string> = { github: 'token', notion: 'token', typesafe: 'API key', linear: 'API key', slack: 'webhook URL' }
+const CREDENTIAL_WORD: Record<IntegrationKind, string> = { github: 'token', notion: 'token', typesafe: 'API key', linear: 'API key', slack: 'webhook URL', obsidian: 'vault folder' }
 const MOCK_SLACK_WEBHOOK = 'https://hooks.slack.com/services/tmockid/bmockid/placeholder0'
 
 export function createMockApi(): FactoryApi {
@@ -159,6 +161,7 @@ export function createMockApi(): FactoryApi {
   const notionOff = sourceMode('notion') === 'off'
   const linearOff = sourceMode('linear') === 'off'
   const slackOff = sourceMode('slack') === 'off'
+  const obsidianOff = sourceMode('obsidian') === 'off'
   let settings: Settings = SettingsSchema.parse({
     defaultProviderId: 'anthropic',
     ...(fresh ? {} : { recentProjects: [
@@ -170,10 +173,12 @@ export function createMockApi(): FactoryApi {
       github: { enabled: !githubOff },
       notion: { enabled: !notionOff, databaseId: MOCK_NOTION_DATABASE_ID, parentPageId: MOCK_NOTION_PARENT_ID },
       linear: { enabled: !linearOff, teamKeys: [] },
-      slack: { enabled: !slackOff }
+      slack: { enabled: !slackOff },
+      obsidian: { enabled: !obsidianOff, vaults: fresh ? [] : [{ id: 'notes', name: 'Notes', path: '/home/dev/Documents/Notes', publishFolder: 'Forgeloop', inboxFolder: 'Tasks', readyValues: ['ready'] }] }
     }
   })
-  const secrets: Record<IntegrationKind, string | undefined> = { github: githubOff ? undefined : 'github_pat_mock', notion: notionOff ? undefined : 'secret_mock', typesafe: undefined, linear: linearOff ? undefined : 'lin_api_mock', slack: slackOff ? undefined : MOCK_SLACK_WEBHOOK }
+  /** Obsidian has no credential: a vault is a folder, so its entry here is never set. */
+  const secrets: Record<IntegrationKind, string | undefined> = { github: githubOff ? undefined : 'github_pat_mock', notion: notionOff ? undefined : 'secret_mock', typesafe: undefined, linear: linearOff ? undefined : 'lin_api_mock', slack: slackOff ? undefined : MOCK_SLACK_WEBHOOK, obsidian: undefined }
   const tested: Partial<Record<IntegrationKind, { account: string; warnings: string[] }>> = {}
   const seeds = seedWork()
   const seedFor = (ref: WorkItemRef) => seeds.find((s) => workItemKey(s.item.ref) === workItemKey(ref)) ?? syntheticSeed(ref)
@@ -354,10 +359,11 @@ export function createMockApi(): FactoryApi {
         ? { id: 'cli-claude', label: 'Claude CLI', status: 'ok', detail: '`claude` found on PATH (2.1.4).' }
         : { id: 'cli-claude', label: 'Claude CLI', status: 'warn', detail: '`claude` is installed but the provider is disabled.', fix: 'Enable "Claude CLI" in Settings → Providers to use your subscription.' },
       { id: 'git', label: 'git', status: 'ok', detail: 'git 2.45.1 found on PATH. Needed for the Git panel, {{diff}} and committing applied files.' },
-      ...(['github', 'notion', 'linear', 'slack'] as const).flatMap<DoctorCheck>((kind) => {
+      ...(['github', 'notion', 'linear', 'slack', 'obsidian'] as const).flatMap<DoctorCheck>((kind) => {
         const status = integrationStatus(kind)
         if (!status.enabled) return []
         const label = INTEGRATION_LABELS[kind]
+        if (kind === 'obsidian') return [{ id: kind, label, status: status.configured ? 'ok' : 'warn', detail: status.detail, ...(status.fix ? { fix: status.fix } : {}) }]
         if (!status.configured) return [{ id: kind, label, status: 'warn', detail: `${label} is turned on, but no ${CREDENTIAL_WORD[kind]} is stored.`, fix: `Add a ${label} ${CREDENTIAL_WORD[kind]} in Settings → Integrations, then test the connection.` }]
         if (sourceMode(kind) === 'error') return [{ id: kind, label, status: 'fail', detail: `${label} rejected the stored token (HTTP 401).`, fix: `Create a new ${label} token and paste it in Settings → Integrations.` }]
         return [{ id: kind, label, status: 'ok', detail: `${label} ${CREDENTIAL_WORD[kind]} stored; last test ${tested[kind] ? `succeeded as ${tested[kind]?.account}` : 'not run yet'}.` }]
@@ -393,6 +399,14 @@ export function createMockApi(): FactoryApi {
   }
 
   const integrationStatus = (kind: IntegrationKind): IntegrationStatus => {
+    if (kind === 'obsidian') {
+      // Same words as core: a vault is "configured" when at least one folder is there (here, when one is listed).
+      const { enabled, vaults } = settings.integrations.obsidian
+      const base = { kind, hasSecret: false, configured: vaults.length > 0, warnings: [] as string[] }
+      if (!enabled) return { ...base, enabled: false, detail: 'Obsidian is switched off. No vault is read or written.' }
+      if (vaults.length === 0) return { ...base, enabled: true, detail: 'No vault is added yet.', fix: 'Add a vault folder in Settings → Integrations.' }
+      return { ...base, enabled: true, detail: `${vaults.length} of ${vaults.length} ${vaults.length === 1 ? 'vault' : 'vaults'} found. Press Test connection to count the notes.` }
+    }
     const config = settings.integrations[kind]
     const viaCli = kind === 'github' && settings.integrations.github.auth === 'gh'
     const hasSecret = secrets[kind] !== undefined
@@ -467,6 +481,44 @@ export function createMockApi(): FactoryApi {
     let title: string | undefined
     let limit = 65_536
     let url: string
+    if (target.kind === 'obsidian-append') {
+      requireIntegration('obsidian')
+      const ref = run.origin?.ref
+      if (ref?.source !== 'obsidian') throw new Error('This run did not start from an Obsidian note, so there is no note to add to.')
+      const vault = settings.integrations.obsidian.vaults.find((v) => v.id === ref.vaultId)
+      if (!vault) throw new Error('That Obsidian vault is not in Settings → Integrations.')
+      const draft = buildObsidianAppend({ factoryName: run.factoryName, runId: run.id, output: step.output, startedAt: run.startedAt })
+      const destination = `Obsidian · ${vault.name} / ${ref.path} (end of the note)`
+      return {
+        preview: { target, destination, body: draft.text, bytes: new TextEncoder().encode(draft.text).length, truncated: draft.truncated, digest: digestOf(`${ref.path}\n${draft.text}`) },
+        path: step.path,
+        url: ''
+      }
+    }
+    if (target.kind === 'obsidian-note') {
+      requireIntegration('obsidian')
+      const vaults = settings.integrations.obsidian.vaults
+      const vault = vaults.find((v) => v.id === (target.vaultId ?? (vaults.length === 1 ? vaults[0]?.id : undefined)))
+      if (!vault) throw new Error(target.vaultId ? 'That Obsidian vault is not in Settings → Integrations.' : 'Choose an Obsidian vault: this project has none, and Settings has several.')
+      const folder = normalizeObsidianFolder(target.folder ?? vault.publishFolder ?? '')
+      const problem = obsidianFolderProblem(folder)
+      if (problem) throw new Error(problem)
+      const draft = buildObsidianNote({
+        factoryName: run.factoryName,
+        subject: run.origin?.title ?? run.input,
+        runId: run.id,
+        output: step.output,
+        startedAt: run.startedAt,
+        ...(run.origin?.url ? { sourceUrl: run.origin.url } : {})
+      })
+      const resolved = { kind: 'obsidian-note' as const, vaultId: vault.id, folder }
+      const destination = `Obsidian · ${vault.name} / ${folder === '' ? '' : `${folder}/`}${draft.fileName}.md`
+      return {
+        preview: { target: resolved, destination, title: draft.fileName, body: draft.text, bytes: new TextEncoder().encode(draft.text).length, truncated: draft.truncated, digest: digestOf(`${JSON.stringify(resolved)}\n${draft.fileName}\n${draft.text}`) },
+        path: step.path,
+        url: ''
+      }
+    }
     if (target.kind === 'github-pr-description') {
       requireIntegration('github')
       const current = `Adds a rate limiter to the public API.\n\nCloses #31.`
@@ -853,6 +905,9 @@ export function createMockApi(): FactoryApi {
         if (!project.name.trim()) return Promise.reject(new Error('A project needs a name.'))
         if (!project.path.startsWith('/')) return Promise.reject(new Error('A project needs the full path of its folder.'))
         const existing = projects.get(project.id)
+        if (project.obsidianVaultId !== undefined && project.obsidianVaultId !== existing?.obsidianVaultId && !settings.integrations.obsidian.vaults.some((v) => v.id === project.obsidianVaultId)) {
+          return Promise.reject(new Error('That Obsidian vault is not in Settings → Integrations.'))
+        }
         // Autopilot is switched on only through `autopilot.configure` (ADR-0085): a saved project keeps the one it had.
         const { autopilot: _ignored, ...rest } = clone(project)
         void _ignored
@@ -968,7 +1023,7 @@ export function createMockApi(): FactoryApi {
       }
     },
 
-    autopilot: createMockAutopilot({ projects, factories, github: () => settings.integrations.github, paused: () => mockPaused, latency, clone }),
+    autopilot: createMockAutopilot({ projects, factories, github: () => settings.integrations.github, obsidian: () => settings.integrations.obsidian, paused: () => mockPaused, latency, clone }),
 
     autonomy: {
       paused: async () => mockPaused,
@@ -1335,6 +1390,7 @@ export function createMockApi(): FactoryApi {
       status: () => latency(IntegrationKindSchema.options.map(integrationStatus), 80),
       setSecret: (kind, secret) => {
         if (!IntegrationKindSchema.safeParse(kind).success) return Promise.reject(new Error('Unknown integration.'))
+        if (kind === 'obsidian') return Promise.reject(new Error('Obsidian has no token. Add a vault folder instead.'))
         if (!secret.trim()) return Promise.reject(new Error(`The ${CREDENTIAL_WORD[kind]} is empty.`))
         if (kind === 'slack' && !/^https:\/\/hooks\.slack\.com\/services\/[\w]+\/[\w]+\/[\w]+$/.test(secret.trim())) return Promise.reject(new Error('That is not a Slack incoming-webhook URL. It looks like https://hooks.slack.com/services/T…/B…/…'))
         if (secretBackend() === 'unavailable') return Promise.reject(new Error('Secure storage is unavailable on this machine.'))
@@ -1343,6 +1399,7 @@ export function createMockApi(): FactoryApi {
         return latency(integrationStatus(kind), 200)
       },
       clearSecret: (kind) => {
+        if (kind === 'obsidian') return latency(integrationStatus(kind), 120)
         secrets[kind] = undefined
         delete tested[kind]
         return latency(integrationStatus(kind), 120)
@@ -1350,6 +1407,10 @@ export function createMockApi(): FactoryApi {
       test: async (kind) => {
         const status = integrationStatus(kind)
         if (!status.enabled || !status.configured) return latency(status, 300)
+        if (kind === 'obsidian') {
+          const read = settings.integrations.obsidian.vaults.map((vault) => `${vault.name}: 12 notes`)
+          return latency({ ...status, detail: `Read ${read.join('; ')}.` }, 500)
+        }
         requireIntegration(kind)
         const token = secrets[kind] ?? ''
         tested[kind] = {
@@ -1362,7 +1423,7 @@ export function createMockApi(): FactoryApi {
         return latency(integrationStatus(kind), 700)
       },
       listWork: async (options) => {
-        const sources = options?.sources ?? ['github', 'notion', 'linear']
+        const sources = options?.sources ?? ['github', 'notion', 'linear', 'obsidian']
         const items = []
         const errors: { source: WorkSource; message: string }[] = []
         for (const source of sources) {
@@ -1374,6 +1435,16 @@ export function createMockApi(): FactoryApi {
             continue
           }
           if (source === 'notion' && !settings.integrations.notion.databaseId) continue
+          if (source === 'obsidian') {
+            // Like core: only notes of a listed vault, in that vault's inbox folder.
+            for (const seed of seeds) {
+              const ref = seed.item.ref
+              if (ref.source !== 'obsidian') continue
+              const vault = settings.integrations.obsidian.vaults.find((v) => v.id === ref.vaultId)
+              if (vault?.inboxFolder && ref.path.startsWith(`${vault.inboxFolder}/`)) items.push(clone(seed.item))
+            }
+            continue
+          }
           const owners = settings.integrations.github.owners
           for (const seed of seeds) {
             if (seed.item.ref.source !== source) continue
@@ -1385,7 +1456,7 @@ export function createMockApi(): FactoryApi {
       },
       getItem: async (ref) => {
         const parsed = WorkItemRefSchema.safeParse(ref)
-        if (!parsed.success) throw new Error('That is not a GitHub issue, pull request or Notion page.')
+        if (!parsed.success) throw new Error('That is not a GitHub issue, pull request, Linear issue, Obsidian note or Notion page.')
         requireIntegration(parsed.data.source)
         return latency(clone(detailFrom(seedFor(parsed.data))), 260)
       },
@@ -1419,7 +1490,10 @@ export function createMockApi(): FactoryApi {
           const problem = apiUrlProblem(config.apiUrl)
           if (problem) return Promise.reject(new Error(`${INTEGRATION_LABELS[kind]} address: ${problem}`))
         }
-        settings = parsed.data
+        // The same vault-list rule as core (`shared/obsidian-helpers.ts`).
+        const vaultProblem = obsidianVaultsProblem(parsed.data.integrations.obsidian.vaults)
+        if (vaultProblem) return Promise.reject(new Error(vaultProblem))
+        settings = { ...parsed.data, integrations: { ...parsed.data.integrations, obsidian: { ...parsed.data.integrations.obsidian, vaults: cleanObsidianVaults(parsed.data.integrations.obsidian.vaults) } } }
         return latency(clone(settings))
       }
     },

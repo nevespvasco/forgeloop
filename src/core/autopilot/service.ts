@@ -1,4 +1,5 @@
-import type { AutopilotRecord, AutopilotStatus, NotionBoardInfo, NotionUser } from '@shared/autopilot'
+import { createHash } from 'node:crypto'
+import type { AutopilotRecord, AutopilotStatus, NotionBoardInfo, NotionUser, ObsidianVaultInfo } from '@shared/autopilot'
 import {
   AUTOPILOT_TASK_INPUT,
   VERIFICATION_ERROR_PREFIX,
@@ -6,12 +7,14 @@ import {
   fixFactoryIdOf,
   isActiveAutopilotState,
   notionFilterProblem,
-  type NotionIntakeFilter
+  obsidianFilterProblem,
+  type NotionIntakeFilter,
+  type ObsidianIntakeFilter
 } from '@shared/autopilot-helpers'
 import type { StartRunOptions } from '@shared/api'
 import type { CiWatchView, PrRef } from '@shared/ci'
 import { AutopilotConfigSchema, type AutopilotConfig, type Factory, type GithubSettings, type Project, type Run, type RunEvent, type RunTrigger, type RunWorkspace, type WorkItem, type WorkItemRef } from '@shared/domain'
-import { normalizePageId } from '@shared/work'
+import { normalizePageId, workItemKey } from '@shared/work'
 import { addVerification, isVerificationCategory, newVerification, type RunVerification } from '@shared/verification'
 import { AppError, errorMessage } from '../errors'
 import type { AutopilotStore } from './store'
@@ -33,6 +36,12 @@ export interface AutopilotDeps {
     listUsers(): Promise<NotionUser[]>
     describeBoard(): Promise<NotionBoardInfo>
     listAssigned(filter: NotionIntakeFilter): Promise<WorkItem[]>
+    /** The vault source (ADR-0109): local reads, never a write. */
+    obsidian: {
+      vaults(): Promise<{ enabled: boolean; ids: string[] }>
+      describe(vaultId: string): Promise<ObsidianVaultInfo>
+      listAssigned(filter: ObsidianIntakeFilter): Promise<WorkItem[]>
+    }
   }
   /** Starts a run. `inherit` runs it in the folder of an earlier run (a fix goes on in the worktree that has the branch). */
   startRun(options: StartRunOptions, trigger: RunTrigger, inherit?: { workspace: RunWorkspace; verification?: RunVerification }): Promise<{ runId: string }>
@@ -53,6 +62,8 @@ export interface AutopilotDeps {
 export interface AutopilotService {
   users(): Promise<NotionUser[]>
   board(): Promise<NotionBoardInfo>
+  /** The folders, header fields and values of the project's vault, for the filter's pickers. */
+  vault(projectId: string): Promise<ObsidianVaultInfo>
   status(projectId: string): Promise<AutopilotStatus>
   records(): Promise<AutopilotRecord[]>
   /** Saves the settings. Switching on needs every check to pass; switching off always works. */
@@ -77,6 +88,15 @@ export interface AutopilotService {
 
 const MINUTE = 60_000
 
+/**
+ * The idempotency key of a task's run. A Notion task keeps the key it always had, so a run already in flight stays one run; any
+ * other source hashes the task's identity (a note path may hold spaces or characters a key cannot).
+ */
+export function autopilotRequestId(projectId: string, ref: WorkItemRef): string {
+  const task = ref.source === 'notion' ? normalizePageId(ref.pageId) : createHash('sha256').update(workItemKey(ref)).digest('hex').slice(0, 32)
+  return `autopilot:${projectId.slice(0, 40)}:${task}`
+}
+
 export function createAutopilotService(deps: AutopilotDeps): AutopilotService {
   const now = deps.now ?? Date.now
   /** When each project was last looked at, and why the last look failed. Memory only: a restart looks again. */
@@ -100,7 +120,11 @@ export function createAutopilotService(deps: AutopilotDeps): AutopilotService {
     const workFactory = config.factoryId ? ((await deps.getFactory(config.factoryId)) ?? undefined) : undefined
     const fixFactoryId = workFactory ? fixFactoryIdOf(workFactory) : undefined
     const fixFactory = fixFactoryId ? ((await deps.getFactory(fixFactoryId)) ?? undefined) : undefined
-    return autopilotIssues({ intake: config.notion, workFactory, fixFactoryId, fixFactory, projectId: project.id, github: await deps.githubSettings() })
+    const vaults = config.source === 'obsidian' ? await deps.source.obsidian.vaults() : undefined
+    return autopilotIssues({
+      source: config.source,
+      ...(vaults ? { obsidian: { filter: config.obsidian, enabled: vaults.enabled, vaultIds: vaults.ids, projectVaultId: project.obsidianVaultId } } : {}),
+      intake: config.notion, workFactory, fixFactoryId, fixFactory, projectId: project.id, github: await deps.githubSettings() })
   }
 
   const viewOf = (config: AutopilotConfig | undefined): AutopilotStatus['config'] => {
@@ -109,6 +133,7 @@ export function createAutopilotService(deps: AutopilotDeps): AutopilotService {
       enabled: parsed.enabled,
       source: parsed.source,
       ...(parsed.notion ? { notion: { ...parsed.notion, readyValues: [...parsed.notion.readyValues] } } : {}),
+      ...(parsed.obsidian ? { obsidian: { ...parsed.obsidian, readyValues: [...parsed.obsidian.readyValues] } } : {}),
       ...(parsed.factoryId ? { factoryId: parsed.factoryId } : {}),
       intervalMinutes: parsed.intervalMinutes
     }
@@ -118,7 +143,7 @@ export function createAutopilotService(deps: AutopilotDeps): AutopilotService {
     const config = AutopilotConfigSchema.parse(project.autopilot ?? {})
     const last = checks.get(project.id)
     // What is wrong is shown for a project that has it on or has started filling it in; a bare project shows nothing.
-    const issues = config.enabled || config.factoryId || config.notion ? await issuesFor(project, config) : []
+    const issues = config.enabled || config.factoryId || config.notion || config.obsidian ? await issuesFor(project, config) : []
     return {
       config: viewOf(config),
       issues,
@@ -146,16 +171,24 @@ export function createAutopilotService(deps: AutopilotDeps): AutopilotService {
         checks.set(project.id, { at: now(), error: `Autopilot cannot run: ${issues[0]}` })
         return
       }
-      const filter = config.notion as NotionIntakeFilter
-      const problem = notionFilterProblem(filter)
-      if (problem) throw new AppError(problem, 'config')
-      const items = await deps.source.listAssigned(filter)
+      let items: WorkItem[]
+      if (config.source === 'obsidian') {
+        const filter = config.obsidian as ObsidianIntakeFilter
+        const problem = obsidianFilterProblem(filter)
+        if (problem) throw new AppError(problem, 'config')
+        items = await deps.source.obsidian.listAssigned(filter)
+      } else {
+        const filter = config.notion as NotionIntakeFilter
+        const problem = notionFilterProblem(filter)
+        if (problem) throw new AppError(problem, 'config')
+        items = await deps.source.listAssigned(filter)
+      }
       // Oldest edit first: the task that has waited longest goes first.
       for (const item of [...items].sort((a, b) => a.updatedAt - b.updatedAt)) {
         const claim = await deps.store.claim({ projectId: project.id, ref: item.ref, title: item.title })
         if (claim.outcome === 'exists') continue
         if (claim.outcome === 'busy') break
-        const requestId = `autopilot:${project.id.slice(0, 40)}:${item.ref.source === 'notion' ? normalizePageId(item.ref.pageId) : 'x'}`
+        const requestId = autopilotRequestId(project.id, item.ref)
         try {
           const { runId } = await deps.startRun({ factoryId: config.factoryId as string, input: AUTOPILOT_TASK_INPUT, origin: item.ref, requestId }, 'autopilot')
           await deps.store.update(project.id, item.ref, { runId })
@@ -269,6 +302,12 @@ export function createAutopilotService(deps: AutopilotDeps): AutopilotService {
   return {
     users: () => deps.source.listUsers(),
     board: () => deps.source.describeBoard(),
+
+    async vault(projectId) {
+      const project = await requireProject(projectId)
+      if (!project.obsidianVaultId) throw new AppError('Choose a vault for this project first.', 'invalid')
+      return deps.source.obsidian.describe(project.obsidianVaultId)
+    },
 
     async status(projectId) {
       return statusOf(await requireProject(projectId))

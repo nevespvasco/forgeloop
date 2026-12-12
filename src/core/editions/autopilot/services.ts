@@ -17,8 +17,11 @@ import { GithubClient } from '../../integrations/github'
 import { GithubEditionApi } from '../../integrations/github-edition'
 import { LinearEditionClient } from '../../integrations/linear-edition'
 import { NotionEditionClient } from '../../integrations/notion-edition'
+import { ObsidianEditionClient } from '../../integrations/obsidian-edition'
+import { describeVault } from '../../integrations/obsidian-work'
 import { TypesafeClient } from '../../integrations/typesafe'
 import { taskRequestId, usageHistory } from '@autopilot/shared/usage'
+import { sourceCheckLabel } from '@autopilot/shared/source-label'
 import type { AutopilotApi, ChecklistItem, DetectedCommands, EnvView, EvaluationView, PromotionChoice, ProjectCard, WorkBoard } from '@autopilot/shared/api'
 import type { EditionProjectConfig, TaskRow, TaskSize } from '@autopilot/shared/types'
 import { configIssues, EditionProjectConfigSchema } from './config'
@@ -126,6 +129,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
 
     // ---- clients, built like the shared integration service builds its own ----
     const linear = new LinearEditionClient({ settings: async () => (await settings()).linear, token: () => i.secrets.get(SECRET.linear), fetch: options.fetch })
+    const obsidian = new ObsidianEditionClient({ settings: async () => (await settings()).obsidian })
     const notion = new NotionEditionClient({ settings: async () => (await settings()).notion, token: () => i.secrets.get(SECRET.notion), fetch: options.fetch })
     const github = new GithubClient({ settings: async () => (await settings()).github, storedToken: () => i.secrets.get(SECRET.github), ghPath: options.ghPath, fetch: options.fetch, logHostAllowed: options.logHostAllowed })
     const githubEdition = new GithubEditionApi(github)
@@ -163,6 +167,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     // ---- the task source of a project, chosen by its setup ----
     const sourceFor = (projectId: string): TaskSourcePort => {
       const pick = async () => ({ config: await store.getConfig(projectId) })
+      const obsidianStatusField = (c: EditionProjectConfig): string => (c.source.kind === 'obsidian' ? c.source.statusField : 'status')
       const notionStatusProperty = (c: EditionProjectConfig): string => (c.source.kind === 'notion' ? c.source.statusProperty ?? '' : '')
       return {
         async listReady() {
@@ -171,24 +176,37 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
             const found = await linear.listReady(config.readyStates, config.source.teamKey ? [config.source.teamKey] : [])
             return found.map((t): SourceTask => ({ id: t.ref.id, ref: t.ref, title: t.title, url: t.url, text: t.description.slice(0, MAX_TEXT) }))
           }
+          if (config.source.kind === 'obsidian') {
+            const tasks = await obsidian.listReady(config.source, config.readyStates)
+            return tasks.map((t): SourceTask => ({ id: t.id, ref: t.ref, title: t.title, url: '', text: t.text }))
+          }
           const { assigneeProperty, assigneeUserId, statusProperty } = config.source
           const items = await notion.listAssigned({ assigneeProperty: assigneeProperty ?? '', assigneeUserId: assigneeUserId ?? '', statusProperty: statusProperty ?? '', readyValues: config.readyStates })
           return items.flatMap((item): SourceTask[]  => (item.ref.source === 'notion' ? [{ id: `NOTION-${item.ref.pageId.replace(/-/g, '').toLowerCase()}`, ref: item.ref, title: item.title, url: item.url, text: '' }] : []))
         },
         async currentState(task) {
           const { config } = await pick()
+          if (task.ref.source === 'obsidian') return obsidian.currentState(task.ref, obsidianStatusField(config))
           return task.ref.source === 'linear' ? linear.currentState(task.ref.id) : task.ref.source === 'notion' ? notion.currentStatus(task.ref.pageId, notionStatusProperty(config)) : ''
         },
         async moveTo(task, state) {
           const { config } = await pick()
-          if (task.ref.source === 'linear') await linear.moveTo(task.ref.id, state)
+          if (task.ref.source === 'obsidian') await obsidian.moveTo(task.ref, obsidianStatusField(config), state)
+          else if (task.ref.source === 'linear') await linear.moveTo(task.ref.id, state)
           else if (task.ref.source === 'notion') await notion.setStatus(task.ref.pageId, notionStatusProperty(config), state)
         },
         async comment(task, body) {
+          // A note is never commented on: only its status line ever changes (ADR-0109).
+          if (task.ref.source === 'obsidian') return
           if (task.ref.source === 'linear') await linear.postComment(task.ref.id, body)
           else if (task.ref.source === 'notion') await notion.appendToPage(task.ref.pageId, body)
         },
         async createFollowUp(task, title, body) {
+          if (task.ref.source === 'obsidian') {
+            const { config } = await pick()
+            await obsidian.createFollowUp(task.ref, config.source.kind === 'obsidian' ? (config.source.folder ?? '') : '', title, body)
+            return undefined
+          }
           if (task.ref.source === 'linear') return (await linear.createFollowUp(task.ref.id, title, body)).url
           return notion.createFollowUp(title, body)
         }
@@ -568,9 +586,12 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
           const issues = await enableIssues(projectId, config)
           if (issues.length) throw new AppError(issues.join(' '), 'config')
         }
+        // A vault must be one of the vaults in Settings: the folder and the name in the setup are only ever read inside it (ADR-0109).
+        const vaultId = config.source.kind === 'obsidian' ? config.source.vaultId : undefined
+        if (vaultId && !(await settings()).obsidian.vaults.some((v) => v.id === vaultId)) throw new AppError('That vault is not in Settings → Integrations → Obsidian.', 'config')
         await store.setConfig(projectId, config)
         // Every task works in a worktree cut from the integration branch; the project owns that, as it owns the folder.
-        await i.projects.save({ ...project, workspace: { mode: 'worktree', branchPattern: BRANCH_PATTERN, worktreeRoot: join(host.dataDir, 'worktrees', projectId), baseBranch: config.integrationBranch }, updatedAt: Date.now() })
+        await i.projects.save({ ...project, ...(vaultId ? { obsidianVaultId: vaultId } : {}), workspace: { mode: 'worktree', branchPattern: BRANCH_PATTERN, worktreeRoot: join(host.dataDir, 'worktrees', projectId), baseBranch: config.integrationBranch }, updatedAt: Date.now() })
         changed()
         return card(project)
       },
@@ -587,7 +608,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const items: ChecklistItem[] = [
           { id: 'github', label: 'GitHub is connected', ok: has('github'), hint: 'Settings → Integrations → GitHub.' },
           { id: 'checks', label: 'Following and fixing pull request checks is on', ok: watching, hint: 'Settings → Integrations → GitHub: follow and fix the checks of the pull requests it opens.' },
-          { id: 'source', label: `${config.source.kind === 'linear' ? 'Linear' : 'Notion'} is connected`, ok: has(config.source.kind), hint: 'Settings → Integrations.' },
+          { id: 'source', label: sourceCheckLabel(config.source.kind), ok: has(config.source.kind), hint: 'Settings → Integrations.' },
           { id: 'typesafe', label: 'TypeSafe is connected (sizes, review topics)', ok: has('typesafe'), hint: 'Without it every task counts as large and a review comment blocks the merge.' },
           { id: 'remote', label: 'The folder is a git repository with a GitHub remote', ok: !!repo, hint: 'The pull request needs a repository on GitHub.' },
           { id: 'integration', label: `The branch "${config.integrationBranch}" exists`, ok: names.includes(config.integrationBranch), hint: 'Create it from the setup: nothing starts without an integration branch.' },
@@ -643,6 +664,12 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         if (config.source.kind === 'notion') {
           const wanted = config.source.statusProperty
           return (await notion.describeBoard()).statuses.find((s) => s.name === wanted)?.options ?? []
+        }
+        if (config.source.kind === 'obsidian') {
+          const { vaultId, statusField } = config.source
+          if (!vaultId) return []
+          const info = await describeVault((await settings()).obsidian, vaultId).catch(() => undefined)
+          return info?.fields.find((f) => f.name === statusField)?.values ?? []
         }
         return []
       }

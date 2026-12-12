@@ -37,6 +37,7 @@ import { createCiService, type CiService } from './integrations/ci-service'
 import { AutopilotStore } from './autopilot/store'
 import { createAutopilotService } from './autopilot/service'
 import { createIntegrationService, normalizeIntegrationSettings } from './integrations/service'
+import { buildVaultContext, NO_VAULT_TEXT } from './integrations/obsidian-context'
 import { RunManager } from './engine/run-manager'
 import { nodeWorkspace } from './engine/node-workspace'
 import { AppRunManager } from './app-run/manager'
@@ -232,6 +233,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     settings: () => settings.get(),
     secrets,
     getRun: (id) => runs.get(id),
+    projectVaultId: async (run) => (run.factory.projectId ? (await projects.get(run.factory.projectId))?.obsidianVaultId : undefined),
     // Persisted first, then pushed to the UI, like every other run event.
     appendEvent: async (id, event) => publish(await runs.append(id, event)),
     fetch: options.fetch,
@@ -305,6 +307,13 @@ export function createAppServices<Extra extends object = Record<never, never>>(
       const projectPath = factory.context.projectPath
       if (!projectPath) throw new AppError('This factory uses {{files}} but has no project folder. Choose one in Setup → Project.', 'config')
       return (await buildProjectContext(projectPath, factory.context, (await settings.get()).contextIgnore)).text
+    },
+    buildVault: async (factory) => {
+      const all = await settings.get()
+      const project = factory.projectId ? await projects.get(factory.projectId) : undefined
+      const vault = all.integrations.obsidian.enabled ? all.integrations.obsidian.vaults.find((v) => v.id === project?.obsidianVaultId) : undefined
+      if (!vault) return NO_VAULT_TEXT
+      return buildVaultContext(vault, project?.obsidianContext ?? { include: [], maxBytes: 60_000 }, all.contextIgnore)
     },
     buildDiff: (factory) => buildDiffBlock(factory.context.projectPath),
     changedPaths: async (factory) => {
@@ -685,6 +694,11 @@ export function createAppServices<Extra extends object = Record<never, never>>(
       async save(project) {
         if (!isAbsolute(project.path)) throw new AppError('A project needs the full path of its folder.', 'invalid')
         const existing = await projects.get(project.id)
+        // A project may only pick a vault that Settings lists (ADR-0109). One it already had stays valid even if the vault was removed since, so an unrelated save never fails.
+        if (project.obsidianVaultId !== undefined && project.obsidianVaultId !== existing?.obsidianVaultId) {
+          const vaults = (await settings.get()).integrations.obsidian.vaults
+          if (!vaults.some((vault) => vault.id === project.obsidianVaultId)) throw new AppError('That Obsidian vault is not in Settings → Integrations.', 'invalid')
+        }
         // Autopilot is switched on only through `autopilot.configure`, which checks everything first (ADR-0085): a saved project keeps the one it had.
         const { autopilot: _ignored, ...rest } = project
         void _ignored
@@ -789,6 +803,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     autopilot: {
       users: () => autopilot.users(),
       board: () => autopilot.board(),
+      vault: (projectId) => autopilot.vault(projectId),
       status: (projectId) => autopilot.status(projectId),
       records: () => autopilot.records(),
       configure: (projectId, config) => autopilot.configure(projectId, config),

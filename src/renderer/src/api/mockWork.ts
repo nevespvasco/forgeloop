@@ -79,8 +79,21 @@ const RATE_LIMIT_DIFF = [
   ''
 ].join('\n')
 
+/** A note of the mock vault: the inbox lists the ones whose status is ready. */
+function note(now: number, path: string, title: string, ageMs: number, labels: string[] = []): WorkItem {
+  return { ref: { source: 'obsidian', vaultId: 'notes', path }, title, url: '', state: 'ready', reasons: ['board'], labels, container: 'Notes', updatedAt: now - ageMs }
+}
+
 export function seedWork(now = Date.now()): SeedItem[] {
   return [
+    {
+      item: note(now, 'Tasks/Write the release notes.md', 'Write the release notes', 90 * MIN, ['docs']),
+      body: 'Summarise what changed since 0.16 for the changelog.\n\n- keep it to five bullets\n- link each to its pull request'
+    },
+    {
+      item: note(now, 'Tasks/Tidy the settings page copy.md', 'Tidy the settings page copy', 20 * HOUR),
+      body: 'The integrations page has three different words for the same thing. Pick one.'
+    },
     {
       item: gh(now, 'acme/api', 412, 'pr', 'Add rate limiting middleware', ['review-requested'], { author: 'priya', labels: ['backend', 'security'], ageMs: 2 * HOUR }),
       body: 'Adds a per-client rate limiter in front of the router.\n\n- 100 requests per minute by default\n- keyed on `x-forwarded-for`\n- returns 429 with a `retry-after` header\n\nCloses #398.',
@@ -234,6 +247,10 @@ export function syntheticSeed(ref: WorkItemRef, now = Date.now()): SeedItem {
       updatedAt: now - 2 * HOUR
     }
     return { item, body: 'This issue was opened from a pasted link, so the mock has no real description for it.' }
+  }
+  if (ref.source === 'obsidian') {
+    const name = ref.path.replace(/\.md$/i, '').split('/').pop() ?? ref.path
+    return { item: note(now, ref.path, name, 2 * HOUR), body: 'This note is not in the mock vault, so the mock has no real text for it.' }
   }
   const item: WorkItem = {
     ref,
