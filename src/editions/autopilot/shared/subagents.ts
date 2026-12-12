@@ -1,0 +1,62 @@
+import type { TaskSize } from './types'
+
+/** What a step does, as far as the cost of the model for it goes. */
+export type StepRole = 'explore' | 'read' | 'simple-review' | 'implement' | 'security-review' | 'architecture-review' | 'design-review' | 'verify-summary'
+
+/** The existing model tiers: a provider's table maps them to its own models. */
+export type ModelTier = 'fast' | 'balanced' | 'strong'
+
+/**
+ * Cheap models read and explore; the strong one implements and reviews what is risky (ADR-0100). Anything not listed is `balanced`,
+ * so a new role costs the middle price until someone decides otherwise.
+ */
+export function tierForRole(role: StepRole): ModelTier {
+  switch (role) {
+    case 'explore':
+    case 'read':
+    case 'simple-review':
+    case 'verify-summary':
+      return 'fast'
+    case 'implement':
+    case 'security-review':
+    case 'architecture-review':
+      return 'strong'
+    case 'design-review':
+      return 'balanced'
+  }
+}
+
+export interface SubagentInput {
+  size: TaskSize
+  /** The projection allows spending more on this task (it fits with room to spare). */
+  budgetAllows: boolean
+  /** The project's limit on parallel sub-agents. */
+  maxParallel: number
+}
+
+/** How many sub-agents a task may use. Small and medium tasks never split; a large one only when the projection allows it. */
+export function subagentCount(input: SubagentInput): number {
+  const cap = Math.max(0, Math.min(input.maxParallel, HARD_LIMIT))
+  if (!input.budgetAllows) return 0
+  switch (input.size) {
+    case 'S':
+    case 'M':
+      return 0
+    case 'L':
+      return Math.min(1, cap)
+    case 'XL':
+      return cap
+  }
+}
+
+/** Whatever the setting says, a task never fans out wider than this. */
+export const HARD_LIMIT = 4
+
+/** The review steps worth running for a task, from what it touched. Security and architecture are the costly ones, so they are asked for, not default. */
+export function reviewRoles(touched: { auth: boolean; dependencies: boolean; ui: boolean; structure: boolean; data: boolean }): StepRole[] {
+  const roles: StepRole[] = ['simple-review']
+  if (touched.auth || touched.dependencies || touched.data) roles.push('security-review')
+  if (touched.structure) roles.push('architecture-review')
+  if (touched.ui) roles.push('design-review')
+  return roles
+}

@@ -1,0 +1,24 @@
+/*
+ * The Autopilot window's stylesheet (ADR-0093). It uses the assisted app's tokens, base rules and kit bridge, so the two apps look
+ * like one family (ADR-0019, ADR-0086), and imports only the kit components this window renders.
+ */
+@layer theme, base, components, utilities;
+
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+
+@import '../../../../../renderer/src/styles/tokens.css';
+@import '../../../../../renderer/src/styles/base.css' layer(base);
+@import '../../../../../renderer/src/styles/kit-bridge.css';
+@import '@nevespvasco/dark-ui-kit/source/button.css';
+@import '@nevespvasco/dark-ui-kit/source/icon-button.css';
+@import '@nevespvasco/dark-ui-kit/source/badge.css';
+@import '@nevespvasco/dark-ui-kit/source/switch.css';
+@import '@nevespvasco/dark-ui-kit/source/meter.css';
+@import '@nevespvasco/dark-ui-kit/source/callout.css';
+@import '@nevespvasco/dark-ui-kit/source/empty-state.css';
+@import '@nevespvasco/dark-ui-kit/source/spinner.css';
+@import '@nevespvasco/dark-ui-kit/source/agent-orchestration.css';
+@import '@nevespvasco/dark-ui-kit/source/workflow-builder.css';
+
+@import './edition.css';
