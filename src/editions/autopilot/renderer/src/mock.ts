@@ -1,5 +1,6 @@
 import type { AutopilotApi, ChecklistItem, ProjectCard, WorkBoard } from '@autopilot/shared/api'
 import { defaultProjectConfig, type TaskRow } from '@autopilot/shared/types'
+import { sourceCheckLabel } from '@autopilot/shared/source-label'
 import type { ProviderConfig, Settings, UpdateStatus } from '@shared/domain'
 import { PRESET_PROVIDERS } from '@shared/provider-presets'
 import { usageHistory } from '@autopilot/shared/usage'
@@ -50,7 +51,7 @@ export function createMockApi(): AutopilotApi {
       // The same nine items, ids, labels and hints as the app's own checklist (`setup.checklist` in the edition's services).
       { id: 'github', label: 'GitHub is connected', ok: true },
       { id: 'checks', label: 'Following and fixing pull request checks is on', ok: watching(), ...(watching() ? {} : { hint: 'Settings → Integrations → GitHub: follow and fix the checks of the pull requests it opens.' }) },
-      { id: 'source', label: `${c.source.kind === 'linear' ? 'Linear' : 'Notion'} is connected`, ok: true },
+      { id: 'source', label: sourceCheckLabel(c.source.kind), ok: true },
       { id: 'typesafe', label: 'TypeSafe is connected (sizes, review topics)', ok: true },
       { id: 'remote', label: 'The folder is a git repository with a GitHub remote', ok: true },
       { id: 'integration', label: `The branch "${c.integrationBranch}" exists`, ok: branches.includes(c.integrationBranch), ...(branches.includes(c.integrationBranch) ? {} : { hint: 'Create it from the setup: nothing starts without an integration branch.' }) },

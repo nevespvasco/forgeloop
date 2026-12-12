@@ -552,6 +552,25 @@ gh auth token (opt.) ──┘   │             └─ NotionClient ─┘
 * **Storage.** Connection settings live in `settings.json`; tokens in `secrets.json` under `integration:github` and
   `integration:notion`.
 
+### 8b-2. Obsidian vaults
+
+Decision and reasons: [ADR-0109](adr/0109-obsidian-vault-integration.md). A vault is a local folder, so none of `ApiHttp` applies; the file rules do.
+
+```
+settings.integrations.obsidian.vaults ─ ObsidianVault (core/integrations/obsidian.ts: the one door to the files)
+  ├─ obsidian-work.ts       notes → WorkItem (inbox, {{item}}), assigned notes + vault description for autopilot
+  ├─ service.ts             publish: obsidian-note / obsidian-append (preview → digest → hash-checked write)
+  ├─ obsidian-context.ts    {{vault}}: buildProjectContext over the vault with forced excludes
+  └─ obsidian-edition.ts    the edition only: status-line move, follow-up note
+shared: frontmatter.ts (strict header reader, one-value rewrite) · obsidian-markdown.ts (inertForObsidian) ·
+        obsidian-publish.ts (the note text) · obsidian-helpers.ts (vault list rules, used by core and mock)
+```
+
+* **Access.** Relative path check, real path inside the vault, no symlink, hidden folders skipped, size and count caps. A write re-reads
+  the note and compares its sha256 right before the atomic rename (`NOTE_CHANGED` otherwise); a new note uses `wx`.
+* **Autopilot.** `AutopilotConfig.source` is `notion` or `obsidian`; `autopilotRequestId` keeps the Notion key and hashes any other task.
+  The assisted app never writes the vault; the edition moves a note by `setField(status)` only.
+
 ### 8c. Pull request checks, fixes and descriptions
 
 Decisions: [ADR-0021](adr/0021-pushing-a-fix-to-the-pull-request-branch.md),

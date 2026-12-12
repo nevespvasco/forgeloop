@@ -53,6 +53,17 @@ export interface NotionBoardInfo {
   statuses: { name: string; type: 'status' | 'select'; options: string[] }[]
 }
 
+/** What a vault holds, for the pickers of the project's Autopilot panel (ADR-0109): folders, header fields and the values they take. */
+export interface ObsidianVaultInfo {
+  vaultName: string
+  /** Vault-relative folders that hold notes. */
+  folders: string[]
+  /** Header fields found in the notes, with a few of the values each takes (cleaned, capped). */
+  fields: { name: string; values: string[] }[]
+  /** The scan stopped early, so the lists may be incomplete. */
+  truncated: boolean
+}
+
 /** What the project's Autopilot panel shows. */
 export interface AutopilotStatus {
   config: AutopilotConfigView
@@ -70,7 +81,8 @@ export interface AutopilotStatus {
 /** The settings as the panel edits them. A structural copy of `AutopilotConfig` so this file does not import it as a value. */
 export interface AutopilotConfigView {
   enabled: boolean
-  source: 'notion'
+  source: 'notion' | 'obsidian'
+  obsidian?: { vaultId: string; folder: string; statusField: string; readyValues: string[]; assigneeField: string; assigneeValue: string }
   notion?: { assigneeProperty: string; assigneeUserId: string; statusProperty: string; readyValues: string[] }
   factoryId?: string
   intervalMinutes: number

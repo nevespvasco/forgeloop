@@ -60,6 +60,7 @@ flowchart LR
 | 💰 **Budgets** | Tokens and cost per step and run, per-run caps and daily limits, and for the Claude CLI its own 5-hour and weekly allowance with when each resets. |
 | 🌿 **Git-aware** | Branch status, real diffs, commit applied files, pull from a remote, open a pull request from a run. |
 | 📬 **GitHub, Notion, Linear & Slack** *(opt-in)* | Work inbox, start runs from issues or PRs, follow CI, send results back to an item or a Slack channel after a preview. |
+| 🗒️ **Obsidian** *(opt-in, a folder on your computer)* | Add one or more vaults. Start a run from a note, save a result as a new note (or add it to the note it came from) after a preview, give a run read-only notes with `{{vault}}`, and let autopilot work the notes assigned to you. Nothing leaves your machine. |
 | 🤖 **Project autopilot** *(opt-in, per project)* | Takes the Notion tasks assigned to you, implements each with a factory you reviewed, verifies it by category (project checks, security, UI, data, contracts, performance, dependencies) in a loop until everything passes together, opens a pull request and fixes failing checks. Never merges, never writes to Notion, stops at once with *Pause autonomy*. Needs GitHub with *Follow pull request checks* and *Allow fixing failing checks* switched on. |
 | ✋ **Needs you** | Everything waiting on an approval or an answer in one list, answered in place with the keyboard. |
 | 📈 **Usage** | Tokens, cost and time per day, factory, model and project, from your local history. |
@@ -169,8 +170,9 @@ The first time you press **Run** on a factory with no skills chosen, Forgeloop a
 | **Escalation** | A loop can switch its later passes to the most capable tier when the first passes did not settle it. |
 | **Run** | One execution, saved with prompts, outputs, cost and audit log. |
 | **Memory** | Short notes for what your project's docs don't say, read by steps whose prompt has `{{memory}}`. Global notes reach every factory; the rest only their own factory. |
-| **Work item** | A GitHub issue or PR, a Linear issue or a Notion page, that a run starts from. |
-| **Publish** | Send a step's output back to GitHub, Linear, Notion or a Slack channel, always previewed first. |
+| **Work item** | A GitHub issue or PR, a Linear issue, a Notion page or an Obsidian note, that a run starts from. |
+| **Vault** | A folder of Markdown notes on this computer that you added in *Settings → Integrations → Obsidian*. A project picks one. Forgeloop only opens the vaults you add, never follows a link out of one and skips hidden folders such as `.obsidian`. |
+| **Publish** | Send a step's output back to GitHub, Linear, Notion, an Obsidian note or a Slack channel, always previewed first. |
 
 <details>
 <summary><b>Prompt variables</b></summary>
@@ -180,7 +182,8 @@ The first time you press **Run** on a factory with no skills chosen, Forgeloop a
 | `{{input}}` | The task you typed |
 | `{{files}}` | Project files (what the context inspector shows) |
 | `{{diff}}` | Uncommitted changes |
-| `{{item}}` | The GitHub / Notion item the run started from |
+| `{{item}}` | The GitHub / Notion / Obsidian item the run started from |
+| `{{vault}}` | Notes of the project's Obsidian vault that the project lists (read-only) |
 | `{{memory}}` | Memory entries |
 | `{{previous}}` | The previous step's output |
 | `{{steps.<id>.output}}` | A specific step's output |
@@ -235,7 +238,7 @@ The first time you press **Run** on a factory with no skills chosen, Forgeloop a
 * **No telemetry, no account.**
 * The app only talks to the model endpoints you set up, GitHub, Notion, Linear, Slack and TypeSafe if you switch them on (TypeSafe only receives the question and the one output a *judged* condition looks at, plus the task and step prompts if you also switch on “Also help the planner”, and scrubbed failing-check logs if you switch on “Also read failing checks”), and GitHub's release
   page for this project to look for updates (switch that off in *Settings → About*).
-* It writes to GitHub, Linear, Notion or Slack **only after you confirm a preview**.
+* It writes to GitHub, Linear, Notion, an Obsidian vault or Slack **only after you confirm a preview**. (The Autopilot edition also rewrites the status line of a task note, and nothing else in it.)
 
 ## 🧪 Develop
 

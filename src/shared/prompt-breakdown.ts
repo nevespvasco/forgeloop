@@ -2,7 +2,7 @@ import { estimateTokens } from './domain-helpers'
 import { renderTemplateParts } from './template'
 
 /** What filled the prompt of a model step, in estimated tokens (the same estimate budgets use). */
-export type PromptSource = 'instructions' | 'task' | 'files' | 'memory' | 'diff' | 'item' | 'previous' | 'earlier-steps' | 'feedback' | 'system' | 'skills'
+export type PromptSource = 'instructions' | 'task' | 'files' | 'vault' | 'memory' | 'diff' | 'item' | 'previous' | 'earlier-steps' | 'feedback' | 'system' | 'skills'
 
 export interface PromptPart {
   source: PromptSource
@@ -12,6 +12,7 @@ export interface PromptPart {
 const VARIABLE_SOURCE: Readonly<Record<string, PromptSource>> = {
   input: 'task',
   files: 'files',
+  vault: 'vault',
   memory: 'memory',
   diff: 'diff',
   item: 'item',

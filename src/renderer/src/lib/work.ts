@@ -85,7 +85,9 @@ export function defaultTask(item: Pick<WorkItem, 'ref' | 'title'>): string {
         : `Work on issue ${label}`
       : item.ref.source === 'linear'
         ? `Work on issue ${label}`
-        : 'Work on this Notion page'
+        : item.ref.source === 'obsidian'
+          ? 'Work on this note'
+          : 'Work on this Notion page'
   const line = title ? `${lead}: ${title}` : lead
   return line.length > MAX_TASK_CHARS ? `${line.slice(0, MAX_TASK_CHARS - 1)}…` : line
 }

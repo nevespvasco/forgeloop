@@ -17,6 +17,7 @@ Short, task-focused guides. New here? Start with the [Quick start](../README.md#
 * [Costs and budgets](#costs-and-budgets)
 * [Schedules](#schedules)
 * [Workflows in the project](#workflows-in-the-project)
+* [Obsidian](#obsidian)
 * [GitHub and Notion](#github-and-notion)
 * [Pull request checks, fixes and descriptions](#pull-request-checks-fixes-and-descriptions)
 
@@ -462,6 +463,25 @@ A factory can run **daily at a set time** or **every N minutes**.
 Details: [ADR-0018](adr/0018-workflows-as-files-in-the-project.md).
 
 ---
+
+## Obsidian
+
+A vault is a folder of Markdown notes on your computer, so there is no token and no network. Add one in *Settings → Integrations →
+Obsidian* (you can add several: different projects can use different vaults), then pick it for a project on its *Overview*.
+
+* **Send a result to a note.** *Publish* offers a new note in the project's vault (in the vault's "folder for new notes") or, when the run
+  started from a note, adding to that note. You see the exact text first. A note is never replaced, and an append is refused if the note
+  changed after the preview. Model text is made inert: `dataview`, `dataviewjs`, `tasks` and `query` blocks become plain text, embeds and
+  Templater tags are disarmed.
+* **Start a run from a note.** Set an *inbox folder* and the *ready values* of the vault (default `ready`): notes in that folder whose
+  `status` header says so show in the inbox. `{{item}}` is the note's text.
+* **Give a run notes to read.** In the project's *Overview*, list the notes (files, folders or simple patterns, relative to the vault)
+  under *Notes the model may read*, and put `{{vault}}` in a prompt. Read-only; `.obsidian`, hidden folders and credential files are never
+  included.
+* **Autopilot.** In the project's *Autopilot* panel choose *Notes in an Obsidian vault*: the folder, the status field and its ready values,
+  the assignee field and **your name in it** (required; `[[Ada]]` and an alias are ignored). The app only reads: the note keeps whatever
+  status you give it. The Autopilot edition also moves the note by rewriting its status line, and nothing else; a note that is renamed or
+  moved counts as a new task.
 
 ## GitHub and Notion
 

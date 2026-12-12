@@ -22,6 +22,7 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
   const outputsOf: Fns['outputsOf'] = (...args: Parameters<Fns['outputsOf']>) => c.fns.outputsOf(...args)
   const closeStepMcp: Fns['closeStepMcp'] = (...args: Parameters<Fns['closeStepMcp']>) => c.fns.closeStepMcp(...args)
   const filesBlock: Fns['filesBlock'] = (...args: Parameters<Fns['filesBlock']>) => c.fns.filesBlock(...args)
+  const vaultBlock: Fns['vaultBlock'] = (...args: Parameters<Fns['vaultBlock']>) => c.fns.vaultBlock(...args)
   const memoryBlock: Fns['memoryBlock'] = (...args: Parameters<Fns['memoryBlock']>) => c.fns.memoryBlock(...args)
   const diffBlock: Fns['diffBlock'] = (...args: Parameters<Fns['diffBlock']>) => c.fns.diffBlock(...args)
   const itemBlock: Fns['itemBlock'] = (...args: Parameters<Fns['itemBlock']>) => c.fns.itemBlock(...args)
@@ -119,6 +120,7 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
         const vars: Record<string, string> = {
           input: run.input,
           files: mentions('files') ? await filesBlock() : '',
+          vault: mentions('vault') ? await vaultBlock() : '',
           memory: mentions('memory') ? await memoryBlock() : '',
           diff: mentions('diff') ? await diffBlock() : '',
           item: mentions('item') ? await itemBlock() : '',

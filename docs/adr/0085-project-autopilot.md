@@ -248,3 +248,5 @@ Phases 1 to 5 are built; phase 6 is deliberately left out until autopilot has be
   factory checks, it is looked at again before each task starts, so switching one off later stops new tasks.
 * The Autopilot panel lives on the project's *Workspace* tab. Home lists tasks that stopped (`not-good-enough`, `failed`,
   `gave-up`) under *Needs you*.
+
+Amended by [ADR-0109](0109-obsidian-vault-integration.md): a project's tasks may also be notes in a local Obsidian vault (read-only here, the polling is a capped local folder scan, and the assignee is required).

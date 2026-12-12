@@ -27,6 +27,8 @@ export interface MockAutopilotDeps {
   factories: Map<string, Factory>
   /** The app-wide GitHub settings as they are now (read on every call: the mock's settings object is replaced on save). */
   github(): GithubSettings
+  /** Whether Obsidian is on and which vaults Settings lists, as they are now. */
+  obsidian(): { enabled: boolean; vaults: { id: string; name: string }[] }
   paused(): boolean
   latency<T>(value: T): Promise<T>
   clone<T>(value: T): T
@@ -53,15 +55,25 @@ export function createMockAutopilot(deps: MockAutopilotDeps): FactoryApi['autopi
     const config = AutopilotConfigSchema.parse(p.autopilot ?? {})
     const workFactory = config.factoryId ? effectiveFactory(config.factoryId) : undefined
     const fixFactoryId = workFactory ? fixFactoryIdOf(workFactory) : undefined
-    return autopilotIssues({ intake: config.notion, workFactory, fixFactoryId, fixFactory: fixFactoryId ? effectiveFactory(fixFactoryId) : undefined, projectId: p.id, github: deps.github() })
+    const vaults = deps.obsidian()
+    return autopilotIssues({
+      source: config.source,
+      ...(config.source === 'obsidian' ? { obsidian: { filter: config.obsidian, enabled: vaults.enabled, vaultIds: vaults.vaults.map((v) => v.id), projectVaultId: p.obsidianVaultId } } : {}),
+      intake: config.notion,
+      workFactory,
+      fixFactoryId,
+      fixFactory: fixFactoryId ? effectiveFactory(fixFactoryId) : undefined,
+      projectId: p.id,
+      github: deps.github()
+    })
   }
 
   const statusOf = (p: Project): AutopilotStatus => {
     const config = AutopilotConfigSchema.parse(p.autopilot ?? {})
     const last = checks.get(p.id)
     return deps.clone({
-      config: { enabled: config.enabled, source: config.source, ...(config.notion ? { notion: config.notion } : {}), ...(config.factoryId ? { factoryId: config.factoryId } : {}), intervalMinutes: config.intervalMinutes },
-      issues: config.enabled || config.factoryId || config.notion ? issuesFor(p) : [],
+      config: { enabled: config.enabled, source: config.source, ...(config.notion ? { notion: config.notion } : {}), ...(config.obsidian ? { obsidian: config.obsidian } : {}), ...(config.factoryId ? { factoryId: config.factoryId } : {}), intervalMinutes: config.intervalMinutes },
+      issues: config.enabled || config.factoryId || config.notion || config.obsidian ? issuesFor(p) : [],
       records: [...records.values()].filter((r) => r.projectId === p.id),
       paused: deps.paused(),
       ...(last ? { lastCheckAt: last } : {}),
@@ -72,6 +84,22 @@ export function createMockAutopilot(deps: MockAutopilotDeps): FactoryApi['autopi
   return {
     users: () => deps.latency(deps.clone(USERS)),
     board: () => deps.latency(deps.clone(BOARD)),
+    async vault(projectId) {
+      const p = project(projectId)
+      const vault = deps.obsidian().vaults.find((v) => v.id === p.obsidianVaultId)
+      if (!vault) throw new Error('Choose a vault for this project first.')
+      return deps.latency(
+        deps.clone({
+          vaultName: vault.name,
+          folders: ['Projects', 'Tasks'],
+          fields: [
+            { name: 'assignee', values: ['Ada Lovelace', 'Grace Hopper'] },
+            { name: 'status', values: ['done', 'doing', 'ready'] }
+          ],
+          truncated: false
+        })
+      )
+    },
     records: () => deps.latency(deps.clone([...records.values()])),
     status: (projectId) => deps.latency(statusOf(project(projectId))),
     async configure(projectId, input) {

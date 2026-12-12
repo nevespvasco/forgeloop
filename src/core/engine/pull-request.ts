@@ -10,6 +10,7 @@ import type { Fns, RunContext } from './context'
 export function makePullRequest(c: RunContext): Pick<Fns, 'producePullRequest' | 'openPullRequest'> {
   const { run, host, factory, outputs } = c
   const filesBlock: Fns['filesBlock'] = (...args: Parameters<Fns['filesBlock']>) => c.fns.filesBlock(...args)
+  const vaultBlock: Fns['vaultBlock'] = (...args: Parameters<Fns['vaultBlock']>) => c.fns.vaultBlock(...args)
   const memoryBlock: Fns['memoryBlock'] = (...args: Parameters<Fns['memoryBlock']>) => c.fns.memoryBlock(...args)
   const diffBlock: Fns['diffBlock'] = (...args: Parameters<Fns['diffBlock']>) => c.fns.diffBlock(...args)
   const itemBlock: Fns['itemBlock'] = (...args: Parameters<Fns['itemBlock']>) => c.fns.itemBlock(...args)
@@ -36,6 +37,7 @@ export function makePullRequest(c: RunContext): Pick<Fns, 'producePullRequest' |
       const vars: Record<string, string> = {
         input: run.input,
         files: mentionsText(scan, 'files') ? await filesBlock() : '',
+        vault: mentionsText(scan, 'vault') ? await vaultBlock() : '',
         memory: mentionsText(scan, 'memory') ? await memoryBlock() : '',
         diff: mentionsText(scan, 'diff') ? await diffBlock() : '',
         item: mentionsText(scan, 'item') ? await itemBlock() : '',

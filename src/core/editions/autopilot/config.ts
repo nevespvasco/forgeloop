@@ -11,7 +11,15 @@ export const EditionProjectConfigSchema = z.object({
   enabled: z.boolean().default(false),
   source: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('notion'), assigneeProperty: z.string().max(100).optional(), assigneeUserId: z.string().max(60).optional(), statusProperty: z.string().max(100).optional() }),
-    z.object({ kind: z.literal('linear'), teamKey: z.string().max(20).optional() })
+    z.object({ kind: z.literal('linear'), teamKey: z.string().max(20).optional() }),
+    z.object({
+      kind: z.literal('obsidian'),
+      vaultId: z.string().max(60).optional(),
+      folder: z.string().max(400).optional(),
+      statusField: z.string().trim().min(1).max(59).default('status'),
+      assigneeField: z.string().max(59).optional(),
+      assigneeValue: z.string().max(120).optional()
+    })
   ]).default({ kind: 'linear' }),
   readyStates: z.array(name).max(10).default([]),
   stateMap: z.object({ taken: name.optional(), 'pr-opened': name.optional(), 'merged-integration': name.optional(), promoted: name.optional(), blocked: name.optional() }).default({}),
@@ -46,6 +54,12 @@ export function parseProjectConfig(raw: unknown): EditionProjectConfig {
 /** What stops autonomy from being switched on, in words for the person. */
 export function configIssues(config: EditionProjectConfig, existingBranches?: readonly string[]): string[] {
   const issues = branchIssues(config, existingBranches)
+  if (config.source.kind === 'obsidian') {
+    const { vaultId, folder, assigneeField, assigneeValue } = config.source
+    if (!vaultId) issues.push('Choose the Obsidian vault of this project.')
+    if (!folder?.trim()) issues.push('Choose the folder of the task notes.')
+    if (!assigneeField?.trim() || !assigneeValue?.trim()) issues.push('Say whose notes to take: the assignee field and your name in it are required.')
+  }
   if (config.readyStates.length === 0) issues.push('Say which state of your tasks means "ready".')
   if (!config.stateMap.taken) issues.push('Choose the state a task moves to when work starts, so you can see it in your tracker.')
   for (const repo of config.skillRepos) if (!parseRepoPin(repo)) issues.push(`"${repo}" is not a pinned skill source. Use owner/repo@<full commit hash>.`)
