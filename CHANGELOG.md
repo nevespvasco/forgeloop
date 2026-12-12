@@ -21,6 +21,8 @@ All notable changes to this project are documented here. The format follows
 - Autopilot: with an API model, the files a step proposed were never written into the worktree, so the checks ran on unchanged code;
   the pull request gate had no checks to run, so it never opened on its own; an environment or install failure left its worktree
   and branch behind; the release job failed to upload to the update feed when a platform's installers were missing.
+- A worktree whose base branch exists only on `origin` (a fresh clone with `develop` never checked out) failed with newer git;
+  it now starts from `origin`'s copy, and the new branch never tracks its base.
 
 ### Changed
 - Autopilot: the window uses the kit's application frame, and a task opens on its own full page: the task, its five stages (plan,
