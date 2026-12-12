@@ -1,0 +1,120 @@
+import type { FactoryApi } from '@shared/api'
+import type { RunEvent, UpdateStatus } from '@shared/domain'
+import type { EditionProjectConfig, TaskRow } from './types'
+
+/**
+ * The only API the Autopilot edition's window sees (ADR-0093): a few of the shared services (providers, integrations, settings,
+ * updates, usage) and the edition's own `work` and `setup`. Types only, so the renderer never loads Zod.
+ */
+
+export interface EvaluationView {
+  at: number
+  /** What is left of the tightest allowance window, 0..1; null when no provider reports one. */
+  remaining: number | null
+  resetAt?: number
+  fits: number
+  of: number
+  started: { projectId: string; taskId: string }[]
+  deferred: { projectId: string; taskId: string; reason: 'does-not-fit' | 'no-slot' }[]
+  notes: string[]
+}
+
+export interface ProjectCard {
+  id: string
+  name: string
+  path: string
+  enabled: boolean
+  source: 'notion' | 'linear'
+  /** The setup is complete: autonomy may run. */
+  ready: boolean
+}
+
+export interface WorkBoard {
+  projects: ProjectCard[]
+  tasks: TaskRow[]
+  evaluation?: EvaluationView
+  paused: boolean
+}
+
+export interface ChecklistItem {
+  id: string
+  label: string
+  ok: boolean
+  /** What to do when it is not ok. */
+  hint?: string
+}
+
+/** What the environment files say, as names only. No value ever reaches this type. */
+export interface EnvView {
+  files: string[]
+  present: string[]
+  required: string[]
+  missing: string[]
+  suspectedProd: string[]
+  /** Names that have a value of their own for the worktree, kept in the secret store. */
+  overrides: string[]
+}
+
+export interface DetectedCommands {
+  source: string
+  install?: string
+  lint?: string
+  typecheck?: string
+  test?: string
+  build?: string
+}
+
+export interface PromotionChoice {
+  signal: EditionProjectConfig['promotion']
+  /** In words, for the person to confirm. */
+  label: string
+  suggested: boolean
+}
+
+export interface AutopilotApi {
+  app: Pick<FactoryApi['app'], 'info' | 'doctor' | 'resetAll'>
+  providers: FactoryApi['providers']
+  integrations: Pick<FactoryApi['integrations'], 'status' | 'setSecret' | 'clearSecret' | 'test'>
+  settings: FactoryApi['settings']
+  updates: FactoryApi['updates']
+  spend: Pick<FactoryApi['spend'], 'today' | 'allowance'>
+  /** Pause or resume all autonomy at once. */
+  autonomy: FactoryApi['autonomy']
+  project: Pick<FactoryApi['project'], 'pickDirectory'>
+  runs: Pick<FactoryApi['runs'], 'get' | 'events'>
+
+  work: {
+    board(): Promise<WorkBoard>
+    /** Looks at every project's ready tasks now and starts what fits. */
+    evaluateNow(): Promise<EvaluationView>
+    stopTask(projectId: string, taskId: string): Promise<void>
+    resumeTask(projectId: string, taskId: string): Promise<void>
+    /** Pause or resume one project's autonomy. */
+    setProjectEnabled(projectId: string, enabled: boolean): Promise<void>
+  }
+
+  setup: {
+    /** Adds a project from a folder. It starts switched off. */
+    addProject(path: string): Promise<ProjectCard>
+    removeProject(projectId: string): Promise<void>
+    get(projectId: string): Promise<EditionProjectConfig>
+    /** Saves the setup. Rejects with every thing that is wrong when it is switched on. */
+    save(projectId: string, config: EditionProjectConfig): Promise<ProjectCard>
+    checklist(projectId: string): Promise<ChecklistItem[]>
+    env(projectId: string): Promise<EnvView>
+    setEnvOverride(projectId: string, key: string, value: string): Promise<EnvView>
+    clearEnvOverride(projectId: string, key: string): Promise<EnvView>
+    commands(projectId: string): Promise<DetectedCommands>
+    branches(projectId: string): Promise<string[]>
+    /** Makes the integration branch from the default one. Only ever on a press. */
+    createIntegrationBranch(projectId: string, name: string): Promise<string[]>
+    promotionChoices(projectId: string): Promise<PromotionChoice[]>
+    /** Names the source can use: states, or the people of a Notion board. */
+    sourceStates(projectId: string): Promise<string[]>
+  }
+
+  onRunEvent(listener: (event: RunEvent) => void): () => void
+  onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
+  /** The board changed: ask for it again. */
+  onWorkChanged(listener: () => void): () => void
+}

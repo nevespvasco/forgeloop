@@ -8,3 +8,5 @@ release/
 .env.*
 coverage/
 .vite/
+out-autopilot/
+release-autopilot/

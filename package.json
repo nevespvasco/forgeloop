@@ -27,7 +27,14 @@
     "dist:mac": "npm run build && electron-builder --mac --publish never",
     "e2e": "npm run build && node e2e/smoke.mjs",
     "bench:startup": "npm run build && node scripts/bench-startup.mjs",
-    "bench:streaming": "npm run build && node scripts/bench-streaming.mjs"
+    "bench:streaming": "npm run build && node scripts/bench-streaming.mjs",
+    "dev:autopilot": "electron-vite dev -c electron.vite.autopilot.config.ts --entry src/editions/autopilot/dev-app",
+    "dev:ui:autopilot": "vite --config src/editions/autopilot/renderer/vite.ui.config.ts",
+    "build:autopilot": "electron-vite build -c electron.vite.autopilot.config.ts",
+    "pack:autopilot": "npm run build:autopilot && electron-builder --dir --config electron-builder.autopilot.yml",
+    "dist:autopilot:linux": "npm run build:autopilot && electron-builder --linux --publish never --config electron-builder.autopilot.yml",
+    "dist:autopilot:mac": "npm run build:autopilot && electron-builder --mac --publish never --config electron-builder.autopilot.yml",
+    "e2e:autopilot": "npm run build:autopilot && node e2e/autopilot.mjs"
   },
   "devDependencies": {
     "@agentclientprotocol/sdk": "1.9.0",

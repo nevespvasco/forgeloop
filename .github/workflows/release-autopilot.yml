@@ -1,0 +1,67 @@
+name: Release Autopilot
+on:
+  push:
+    tags: ['autopilot-v*']
+
+# The second app ships from the same repository (ADR-0093). Its tag is `autopilot-v<semver>`, its release is never marked
+# "latest" (so the assisted app's update check, which reads the latest release, never sees it), and the newest installers are
+# also copied to a rolling release called `autopilot-latest`, which is the feed the installed app reads.
+permissions: {}
+
+jobs:
+  package:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            script: dist:autopilot:linux
+          - os: macos-latest
+            script: dist:autopilot:mac
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+      - name: Configure macOS signing
+        if: runner.os == 'macOS'
+        env:
+          CSC_LINK_SECRET: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD_SECRET: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          if [ -n "$CSC_LINK_SECRET" ]; then
+            echo "CSC_LINK=$CSC_LINK_SECRET" >> "$GITHUB_ENV"
+            echo "CSC_KEY_PASSWORD=$CSC_KEY_PASSWORD_SECRET" >> "$GITHUB_ENV"
+          else
+            echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
+            echo "No signing certificate configured: building an unsigned macOS app."
+          fi
+      - run: npm run ${{ matrix.script }}
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          name: Forgeloop Autopilot ${{ github.ref_name }}
+          make_latest: 'false'
+          files: |
+            release-autopilot/*.AppImage
+            release-autopilot/*.deb
+            release-autopilot/*.dmg
+            release-autopilot/*.zip
+            release-autopilot/*.blockmap
+            release-autopilot/latest-linux.yml
+            release-autopilot/latest-mac.yml
+
+      # The feed: one rolling release that always holds the newest installers and their latest-*.yml.
+      - name: Refresh the autopilot-latest feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view autopilot-latest >/dev/null 2>&1 || gh release create autopilot-latest --prerelease --title "Forgeloop Autopilot (update feed)" --notes "The newest Autopilot installers. The installed app reads this release; download a specific version from its own autopilot-v* release." --latest=false
+          gh release upload autopilot-latest release-autopilot/*.AppImage release-autopilot/*.deb release-autopilot/*.dmg release-autopilot/*.zip release-autopilot/*.blockmap release-autopilot/latest-*.yml --clobber

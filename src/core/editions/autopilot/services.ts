@@ -1,0 +1,501 @@
+import { join } from 'node:path'
+import { ProjectSchema, newId, type Project, type Run, type RunEvent } from '@shared/domain'
+import { toStoredFactory } from '@shared/project-helpers'
+import { STANDARD_EXCLUDE } from '@shared/context-defaults'
+import { createAppServices, type AppInternals, type Host, type ServiceOptions } from '../../app-services'
+import { AppError } from '../../errors'
+import { proposedArtifacts, writeArtifact } from '../../artifacts'
+import { runCommand } from '../../exec'
+import { gitBranches, gitBranchCreate, gitCommit, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitWorktreeRemove } from '../../git'
+import { GithubClient } from '../../integrations/github'
+import { GithubEditionApi } from '../../integrations/github-edition'
+import { LinearEditionClient } from '../../integrations/linear-edition'
+import { NotionEditionClient } from '../../integrations/notion-edition'
+import { TypesafeClient } from '../../integrations/typesafe'
+import type { AutopilotApi, ChecklistItem, DetectedCommands, EnvView, EvaluationView, PromotionChoice, ProjectCard, WorkBoard } from '@autopilot/shared/api'
+import type { EditionProjectConfig, TaskRow, TaskSize } from '@autopilot/shared/types'
+import { configIssues, EditionProjectConfigSchema } from './config'
+import { detectCommands, type Argv } from './commands'
+import { inspectEnv, writeWorktreeEnv, type FilterOptions } from './env'
+import { buildTaskFactory } from './factory-builder'
+import { draftSkill, learnFrom } from './learned-skills'
+import { adoptExternalSkills, type AdoptionResult } from './skill-adoption'
+import { createLifecycle } from './lifecycle'
+import { createPromotionCheck } from './promotion-check'
+import { createScheduler } from './scheduler'
+import { EditionStore } from './store'
+import type { JudgePort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSourcePort } from './ports'
+
+/**
+ * The Autopilot edition's service layer (ADR-0093): the shared services, plus the scheduler, the task lifecycle and the setup.
+ * Every rule that makes it autonomous is injected here; `core/policy/decide.ts` and the assisted app's invariants are untouched.
+ */
+
+export interface EditionHost extends Host {
+  /** The board changed: the window asks for it again. */
+  publishWorkChanged?(): void
+}
+
+const SECRET = { github: 'integration:github', notion: 'integration:notion', linear: 'integration:linear', typesafe: 'integration:typesafe' } as const
+const envOverrideKey = (projectId: string, key: string): string => `edition:env:${projectId}:${key}`
+const BRANCH_PATTERN = 'autopilot/{factory}-{run}'
+const TICK_MS = 60_000
+const PROMOTION_EVERY_MS = 15 * 60_000
+const MAX_TEXT = 6000
+
+const sizeFromScore = (score: number | undefined): TaskSize => (score === undefined ? 'L' : score < 0.5 ? 'S' : score < 1.5 ? 'M' : score < 2.5 ? 'L' : 'XL')
+const verdictFromProbability = (p: number | undefined): 'clear' | 'pending' | 'unsure' => (p === undefined ? 'unsure' : p >= 0.65 ? 'pending' : p <= 0.25 ? 'clear' : 'unsure')
+const joinArgv = (argv: Argv | undefined): string | undefined => (argv ? argv.join(' ') : undefined)
+
+export function createAutopilotServices(host: EditionHost, options: ServiceOptions = {}) {
+  const store = new EditionStore(`${host.dataDir}/edition.json`)
+  let internals: AppInternals | undefined
+  const need = (): AppInternals => {
+    if (!internals) throw new AppError('The services are still starting.', 'invalid')
+    return internals
+  }
+
+  /** The environment of a worktree, and its install, before the first step (ADR-0098). A problem here fails the run with its words. */
+  const afterWorkspace: NonNullable<ServiceOptions['afterWorkspace']> = async (workspace, factory) => {
+    const i = need()
+    if (!factory.projectId || workspace.mode !== 'worktree') return
+    const project = await i.projects.get(factory.projectId)
+    if (!project) throw new AppError('The project of this task no longer exists.', 'not-found')
+    const config = await store.getConfig(project.id)
+    const overrides: Record<string, string> = {}
+    for (const key of config.envOverrides) {
+      const value = await i.secrets.get(envOverrideKey(project.id, key))
+      if (value !== undefined && value !== null) overrides[key] = value
+    }
+    const written = await writeWorktreeEnv(project.path, workspace.path, { prodHosts: config.prodHosts, overrides, exceptions: config.prodKeyExceptions })
+    if (written.missing.length) throw new AppError(`Missing environment keys: ${written.missing.join(', ')}. Add them to the project's .env, or give them a value for the worktree in the setup.`, 'config')
+    const commands = await detectCommands(workspace.path)
+    if (commands.install) {
+      const [file, ...args] = commands.install
+      const result = await runCommand(commands.install.join(' '), { cwd: workspace.path, timeoutMs: 15 * 60_000, signal: new AbortController().signal, argv: { file: file as string, args } })
+      if (result.exitCode !== 0) throw new AppError(`Installing the dependencies failed (${commands.install.join(' ')}).`, 'invalid')
+    }
+  }
+
+  /** The run that fixes failing checks goes on in the worktree of the run that opened the pull request. */
+  const startCiRun: NonNullable<ServiceOptions['startCiRun']> = async (startOptions, trigger) => {
+    const i = need()
+    const origin = startOptions.origin
+    if (trigger !== 'ci' || origin?.source !== 'github' || origin.kind !== 'pr') return undefined
+    const row = (await store.tasks()).find((r) => r.pullRequest?.repo === origin.repo && r.pullRequest.number === origin.number)
+    if (!row?.runId) return undefined
+    const work = await i.runs.get(row.runId)
+    if (!work?.workspace) throw new AppError('The run that opened this pull request has no worktree to continue in.', 'invalid')
+    return i.manager.start(startOptions, 'autopilot', { workspace: work.workspace })
+  }
+
+  return createAppServices(host, { ...options, afterWorkspace, startCiRun }, (i, base) => {
+    internals = i
+    const settings = async () => (await i.settings.get()).integrations
+    const changed = (): void => host.publishWorkChanged?.()
+
+    // ---- clients, built like the shared integration service builds its own ----
+    const linear = new LinearEditionClient({ settings: async () => (await settings()).linear, token: () => i.secrets.get(SECRET.linear), fetch: options.fetch })
+    const notion = new NotionEditionClient({ settings: async () => (await settings()).notion, token: () => i.secrets.get(SECRET.notion), fetch: options.fetch })
+    const github = new GithubClient({ settings: async () => (await settings()).github, storedToken: () => i.secrets.get(SECRET.github), ghPath: options.ghPath, fetch: options.fetch, logHostAllowed: options.logHostAllowed })
+    const githubEdition = new GithubEditionApi(github)
+    const typesafe = new TypesafeClient({ settings: async () => (await settings()).typesafe, key: () => i.secrets.get(SECRET.typesafe), fetch: options.fetch })
+    const typesafeOn = async (): Promise<boolean> => (await settings()).typesafe.enabled && (await i.secrets.has(SECRET.typesafe))
+
+    const projectOf = async (projectId: string): Promise<Project> => {
+      const project = await i.projects.get(projectId)
+      if (!project) throw new AppError('Project not found.', 'not-found')
+      return project
+    }
+    const repoOf = async (projectId: string): Promise<string | undefined> => (await gitRepoOfFolder((await projectOf(projectId)).path, options.allowLocalRemote))?.repo
+
+    /** Names of the project's own skills whose exact content a person already trusted (ADR-0101). Nothing is trusted here; a skill that is not, is simply not used. */
+    const projectSkills = async (projectPath: string): Promise<string[]> => {
+      const listing = await need().skills.list({ projectPath }).catch(() => undefined)
+      return (listing?.skills ?? []).filter((k) => k.trusted && !k.shadowedBy && k.source === 'project').map((k) => k.name)
+    }
+
+    /** Outside skills are fetched, scanned and trusted at most once every six hours per allow-list; a failure just means none. */
+    const adopted = new Map<string, { at: number; result: AdoptionResult }>()
+    const skillsFor = async (projectPath: string, allowList: readonly string[]): Promise<string[]> => {
+      const own = await projectSkills(projectPath)
+      if (allowList.length === 0) return own
+      const key = allowList.join('\n')
+      let hit = adopted.get(key)
+      if (!hit || Date.now() - hit.at > 6 * 3_600_000) {
+        hit = { at: Date.now(), result: await adoptExternalSkills(need().skills, allowList).catch(() => ({ trusted: [], skipped: [] })) }
+        adopted.set(key, hit)
+      }
+      // The project's own come first and a name is used once (shared/skills-policy.ts `orderSkills`).
+      return [...new Set([...own, ...hit.result.trusted])]
+    }
+
+    // ---- the task source of a project, chosen by its setup ----
+    const sourceFor = (projectId: string): TaskSourcePort => {
+      const pick = async () => ({ config: await store.getConfig(projectId) })
+      const notionStatusProperty = (c: EditionProjectConfig): string => (c.source.kind === 'notion' ? c.source.statusProperty ?? '' : '')
+      return {
+        async listReady() {
+          const { config } = await pick()
+          if (config.source.kind === 'linear') {
+            const found = await linear.listReady(config.readyStates, config.source.teamKey ? [config.source.teamKey] : [])
+            return found.map((t): SourceTask => ({ id: t.ref.id, ref: t.ref, title: t.title, url: t.url, text: t.description.slice(0, MAX_TEXT) }))
+          }
+          const { assigneeProperty, assigneeUserId, statusProperty } = config.source
+          const items = await notion.listAssigned({ assigneeProperty: assigneeProperty ?? '', assigneeUserId: assigneeUserId ?? '', statusProperty: statusProperty ?? '', readyValues: config.readyStates })
+          return items.flatMap((item): SourceTask[]  => (item.ref.source === 'notion' ? [{ id: `NOTION-${item.ref.pageId.replace(/-/g, '').toLowerCase()}`, ref: item.ref, title: item.title, url: item.url, text: '' }] : []))
+        },
+        async currentState(task) {
+          const { config } = await pick()
+          return task.ref.source === 'linear' ? linear.currentState(task.ref.id) : task.ref.source === 'notion' ? notion.currentStatus(task.ref.pageId, notionStatusProperty(config)) : ''
+        },
+        async moveTo(task, state) {
+          const { config } = await pick()
+          if (task.ref.source === 'linear') await linear.moveTo(task.ref.id, state)
+          else if (task.ref.source === 'notion') await notion.setStatus(task.ref.pageId, notionStatusProperty(config), state)
+        },
+        async comment(task, body) {
+          if (task.ref.source === 'linear') await linear.postComment(task.ref.id, body)
+          else if (task.ref.source === 'notion') await notion.appendToPage(task.ref.pageId, body)
+        },
+        async createFollowUp(task, title, body) {
+          if (task.ref.source === 'linear') return (await linear.createFollowUp(task.ref.id, title, body)).url
+          return notion.createFollowUp(title, body)
+        }
+      }
+    }
+
+    // ---- TypeSafe: sizes and "is anything still being asked" ----
+    const judge: JudgePort = {
+      async sizeOf(task) {
+        if (!(await typesafeOn())) return 'L'
+        const score = await typesafe
+          .score({
+            state: { title: task.title, description: task.text.slice(0, 3000) },
+            question: 'How large is the work this task asks for?',
+            criteria: ['a small change in one place', 'a change in a few places', 'a feature across several modules', 'a large change across the whole project']
+          })
+          .catch(() => undefined)
+        return sizeFromScore(score)
+      },
+      async topics(texts) {
+        if (!texts.length || !(await typesafeOn())) return {}
+        const questions = Object.fromEntries(texts.map((t) => [t.id, `Does the review comment "${t.id}" still ask for a change that has not been made, or raise a question that is not answered?`]))
+        const answers = await typesafe.noulMany({ state: { comments: Object.fromEntries(texts.map((t) => [t.id, t.text.slice(0, 2000)])) }, questions }).catch(() => ({}) as Record<string, number>)
+        return Object.fromEntries(texts.map((t) => [t.id, verdictFromProbability(answers[t.id])]))
+      }
+    }
+
+    // ---- the allowance window: what is left, when it resets, how much has been used ----
+    const windows = async () => (await i.quota.allowance()).flatMap((a) => a.windows).filter((w) => !w.stale && typeof w.usedFraction === 'number')
+    const quota: QuotaPort = {
+      async remaining() {
+        const w = await windows()
+        return w.length ? Math.max(0, 1 - Math.max(...w.map((x) => x.usedFraction as number))) : null
+      },
+      async resetAt() {
+        const w = (await windows()).sort((a, b) => (b.usedFraction as number) - (a.usedFraction as number))[0]
+        const at = w?.resetsAt ? Date.parse(w.resetsAt) : NaN
+        return Number.isFinite(at) ? at : undefined
+      },
+      async used() {
+        const w = await windows()
+        return w.length ? Math.max(...w.map((x) => x.usedFraction as number)) : null
+      }
+    }
+
+    // ---- runs ----
+    const runs: RunPort = {
+      async start({ projectId, config, task, size }) {
+        const project = await projectOf(projectId)
+        if (!project.workspace) throw new AppError('This project has no worktree folder yet. Save its setup again.', 'config')
+        const commands = await detectCommands(project.path)
+        const factory = buildTaskFactory({ projectId, worktreeRoot: project.workspace.worktreeRoot ?? join(host.dataDir, 'worktrees', projectId), projectPath: project.path, config, commands, task: { id: task.id, title: task.title }, size, budgetAllows: (scheduler.last()?.remaining ?? 0) >= 0.4, skills: await skillsFor(project.path, config.skillRepos), ...(project.runApp?.web?.command?.trim() ? { webApp: { command: project.runApp.web.command, url: project.runApp.web.url, readyTimeoutSec: project.runApp.web.readyTimeoutSec } } : {}), ...(project.runApp?.android || project.runApp?.ios ? { mobileApp: { ...(project.runApp.android ? { android: project.runApp.android } : {}), ...(project.runApp.ios ? { ios: project.runApp.ios } : {}) } } : {}) })
+        const saved = await i.factories.save(toStoredFactory(factory))
+        const started = await i.manager.start({ factoryId: saved.id, input: `${task.id}: ${task.title}`, origin: task.ref, requestId: `autopilot-${projectId}-${task.id}`.slice(0, 100) }, 'autopilot')
+        return { runId: started.runId }
+      },
+      cancel: async (runId) => void i.manager.cancel(runId),
+      async status(runId) {
+        const run = await i.runs.get(runId)
+        if (!run) return 'unknown'
+        return run.status === 'succeeded' ? 'succeeded' : run.status === 'failed' ? 'failed' : run.status === 'cancelled' ? 'cancelled' : run.status === 'awaiting-approval' ? 'paused' : 'running'
+      }
+    }
+
+    // ---- pull requests ----
+    const prPort: PullRequestPort = {
+      async state(repo, number) {
+        const status = await i.ci.api.getPrStatus({ repo, number })
+        return { state: status.state, checks: status.ci, failing: status.checks.filter((c) => c.conclusion === 'failure' || c.conclusion === 'timed_out').map((c) => c.name), url: `https://github.com/${repo}/pull/${number}` }
+      },
+      reviewState: (repo, number) => githubEdition.reviewState(repo, number),
+      requestReviewers: (repo, number, reviewers) => githubEdition.requestReviewers(repo, number, reviewers),
+      async merge(repo, number, headSha, input, config) {
+        const merged = await githubEdition.mergeIfAllowed(repo, number, input, config, headSha)
+        return { merged: merged.merged }
+      },
+      markDraft: (repo, number) => githubEdition.markDraft(repo, number),
+      async startFix(row) {
+        if (!row.pullRequest) throw new AppError('This task has no pull request yet.', 'invalid')
+        const result = await i.ci.api.fixNow({ repo: row.pullRequest.repo, number: row.pullRequest.number })
+        if ('skipped' in result) throw new AppError(result.skipped, 'invalid')
+        return { runId: result.runId }
+      }
+    }
+
+    const worktrees = {
+      async remove(row: TaskRow): Promise<void> {
+        const run = row.runId ? await i.runs.get(row.runId) : null
+        if (run?.workspace?.mode === 'worktree') await gitWorktreeRemove(run.workspace.sourcePath, run.workspace.path)
+      }
+    }
+
+    const followUps = async (runId: string) => {
+      const run = await i.runs.get(runId)
+      return (run?.stepRuns ?? []).flatMap((s) => s.followUps ?? []).filter((f) => f.dismissedAt === undefined && f.startedRunId === undefined).map((f) => ({ title: f.title, detail: f.detail, ...(f.reason ? { reason: f.reason } : {}) }))
+    }
+
+    let scheduler: ReturnType<typeof createScheduler>
+    const lifecycle = createLifecycle({
+      store, source: sourceFor, pr: prPort, judge, quota, runs, worktrees, followUps,
+      async onFailurePattern(row, config, pattern) {
+        if (!config.learnSkills) return
+        const step = learnFrom(await store.patterns(), pattern, row.taskId)
+        await store.setPatterns(step.counts)
+        if (!step.propose) return
+        const drafted = draftSkill(step.propose.key, step.propose.tasks)
+        const repo = await repoOf(row.projectId)
+        if (!drafted || !repo) return
+        await githubEdition.proposeNewFile({ repo, base: config.integrationBranch, prodBranches: config.prodBranches, branch: `autopilot/learned-${drafted.name}`, path: drafted.path, content: drafted.content, title: `Add the skill ${drafted.name}`, body: `A check failed the same way on ${step.propose.tasks.length} tasks. This adds a short skill so later tasks run it first. Review it like any change.` })
+      },
+      afterTerminal: () => {
+        changed()
+        void Promise.resolve(scheduler?.evaluate()).then(changed, () => undefined)
+      }
+    })
+    scheduler = createScheduler({
+      store, source: sourceFor, judge, quota, runs, paused: () => i.killSwitch.paused,
+      onStartFailure: (row, reason) => lifecycle.block(row, reason)
+    })
+    const promotion = createPromotionCheck({
+      store, source: sourceFor, repoOf,
+      github: { liveDeployment: (r, e) => githubEdition.liveDeployment(r, e), latestRelease: (r) => githubEdition.latestRelease(r), branchHead: (r, b) => githubEdition.branchHead(r, b), compare: (r, b, h) => githubEdition.compare(r, b, h) }
+    })
+
+    // ---- what finished runs mean ----
+    const finishFix = async (run: Run, row: TaskRow): Promise<void> => {
+      const projectPath = run.workspace?.path
+      if (!projectPath) return
+      for (const stepRun of run.stepRuns) {
+        if (stepRun.status !== 'succeeded' || (stepRun.kind !== 'generate' && stepRun.kind !== 'refine')) continue
+        for (const artifact of await proposedArtifacts(run.id, stepRun.path, stepRun, undefined)) await writeArtifact(projectPath, artifact)
+      }
+      const pending = await gitPendingFiles(projectPath)
+      if (pending.files.length === 0) return
+      await gitCommit({ projectPath, message: `Fix failing checks (${row.taskId})`, files: pending.files.map((f) => f.path) })
+      await i.ci.pushAutopilotFix(run.id)
+    }
+    const stopListening = i.onRunEvent((event: RunEvent) => {
+      void (async () => {
+        if (event.type === 'pr.opened') {
+          const row = (await store.tasks()).find((r) => r.runId === event.runId)
+          if (row) await lifecycle.onPullRequestOpened(event.runId, { repo: event.repo, number: event.number, url: event.url })
+        } else if (event.type === 'run.finished') {
+          const run = await i.runs.get(event.runId)
+          if (!run || run.trigger !== 'autopilot') return
+          const row = (await store.tasks()).find((r) => r.fixRunId === event.runId)
+          if (row && row.runId !== event.runId && event.status === 'succeeded') await finishFix(run, row).catch(() => undefined)
+          await lifecycle.onRunFinished(event.runId, event.status === 'succeeded' ? 'succeeded' : event.status === 'cancelled' ? 'cancelled' : 'failed', event.error)
+        }
+        changed()
+      })().catch(() => undefined)
+    })
+
+    // ---- the loop ----
+    let timer: ReturnType<typeof setInterval> | undefined
+    let lastPromotion = 0
+    let evaluation: EvaluationView | undefined
+    const tick = async (): Promise<void> => {
+      if (i.killSwitch.paused) return
+      await lifecycle.reconcile()
+      await lifecycle.sweep()
+      evaluation = await scheduler.evaluate()
+      if (Date.now() - lastPromotion >= PROMOTION_EVERY_MS) {
+        lastPromotion = Date.now()
+        for (const id of await store.projectIds()) await promotion.check(id).catch(() => [])
+      }
+      changed()
+    }
+
+    // ---- setup and board ----
+    const card = async (project: Project): Promise<ProjectCard> => {
+      const config = await store.getConfig(project.id)
+      return { id: project.id, name: project.name, path: project.path, enabled: config.enabled, source: config.source.kind, ready: configIssues(config).length === 0 }
+    }
+    const listProjects = async (): Promise<Project[]> => (await i.projects.list()).filter((p) => !p.archivedAt)
+
+    const envView = async (projectId: string): Promise<EnvView> => {
+      const project = await projectOf(projectId)
+      const config = await store.getConfig(projectId)
+      const { report } = await inspectEnv(project.path, { prodHosts: config.prodHosts, exceptions: config.prodKeyExceptions, overrides: Object.fromEntries(config.envOverrides.map((k) => [k, ''])) })
+      return { ...report, overrides: config.envOverrides }
+    }
+
+    const commandsView = async (projectId: string): Promise<DetectedCommands> => {
+      const found = await detectCommands((await projectOf(projectId)).path)
+      return { source: found.source, install: joinArgv(found.install), lint: joinArgv(found.lint), typecheck: joinArgv(found.typecheck), test: joinArgv(found.test), build: joinArgv(found.build) }
+    }
+
+    const branchNames = async (projectId: string): Promise<string[]> => {
+      const path = (await projectOf(projectId)).path
+      const info = await gitBranches(path, options.allowLocalRemote)
+      return [...new Set([...info.branches.map((b) => b.branch), ...(await gitLocalBranches(path))])].sort()
+    }
+
+    const work: AutopilotApi['work'] = {
+      async board(): Promise<WorkBoard> {
+        const projects = await Promise.all((await listProjects()).map(card))
+        const last = scheduler.last()
+        return { projects, tasks: await store.tasks(), ...(last ? { evaluation: last } : evaluation ? { evaluation } : {}), paused: i.killSwitch.paused }
+      },
+      async evaluateNow() {
+        await lifecycle.reconcile()
+        const result = await scheduler.evaluate()
+        changed()
+        return result
+      },
+      stopTask: async (projectId, taskId) => (await lifecycle.stop(projectId, taskId), changed()),
+      resumeTask: async (projectId, taskId) => (await lifecycle.resume(projectId, taskId), changed()),
+      async setProjectEnabled(projectId, enabled) {
+        const config = await store.getConfig(projectId)
+        if (enabled) {
+          const issues = configIssues(config, await branchNames(projectId).catch(() => undefined))
+          if (issues.length) throw new AppError(issues.join(' '), 'config')
+        }
+        await store.setConfig(projectId, { ...config, enabled })
+        changed()
+      }
+    }
+
+    const setup: AutopilotApi['setup'] = {
+      async addProject(path) {
+        const existing = (await i.projects.list()).find((p) => p.path === path)
+        if (existing) return card(existing)
+        const now = Date.now()
+        const saved = await i.projects.save(ProjectSchema.parse({ id: newId('prj'), name: path.split('/').filter(Boolean).pop() ?? path, path, context: { include: [], exclude: [...STANDARD_EXCLUDE], maxBytes: 60_000, includeTree: true }, createdAt: now, updatedAt: now }))
+        return card(saved)
+      },
+      async removeProject(projectId) {
+        if ((await store.tasks(projectId)).some((t) => t.phase === 'working' || t.phase === 'waiting-checks')) throw new AppError('Stop the tasks of this project first.', 'invalid')
+        await store.removeProject(projectId)
+        await i.projects.delete(projectId)
+        changed()
+      },
+      get: (projectId) => store.getConfig(projectId),
+      async save(projectId, raw) {
+        const project = await projectOf(projectId)
+        const config = EditionProjectConfigSchema.parse(raw) as EditionProjectConfig
+        if (config.enabled) {
+          const issues = configIssues(config, await branchNames(projectId).catch(() => undefined))
+          if (issues.length) throw new AppError(issues.join(' '), 'config')
+        }
+        await store.setConfig(projectId, config)
+        // Every task works in a worktree cut from the integration branch; the project owns that, as it owns the folder.
+        await i.projects.save({ ...project, workspace: { mode: 'worktree', branchPattern: BRANCH_PATTERN, worktreeRoot: join(host.dataDir, 'worktrees', projectId), baseBranch: config.integrationBranch }, updatedAt: Date.now() })
+        changed()
+        return card(project)
+      },
+      async checklist(projectId): Promise<ChecklistItem[]> {
+        const project = await projectOf(projectId)
+        const config = await store.getConfig(projectId)
+        const statuses = await i.integrations.api.status()
+        const has = (kind: string) => statuses.find((s) => s.kind === kind)?.configured === true && statuses.find((s) => s.kind === kind)?.enabled === true
+        const repo = await gitRepoOfFolder(project.path, options.allowLocalRemote).catch(() => null)
+        const names = await branchNames(projectId).catch(() => [] as string[])
+        const env = await envView(projectId).catch(() => undefined)
+        const watching = (await i.settings.get()).integrations.github.ci?.watch === true
+        const items: ChecklistItem[] = [
+          { id: 'github', label: 'GitHub is connected', ok: has('github'), hint: 'Settings → Integrations → GitHub.' },
+          { id: 'checks', label: 'Following pull request checks is on', ok: watching, hint: 'Settings → Integrations → GitHub: follow the checks of the pull requests it opens. Fixing them needs it.' },
+          { id: 'source', label: `${config.source.kind === 'linear' ? 'Linear' : 'Notion'} is connected`, ok: has(config.source.kind), hint: 'Settings → Integrations.' },
+          { id: 'typesafe', label: 'TypeSafe is connected (sizes, review topics)', ok: has('typesafe'), hint: 'Without it every task counts as large and a review comment blocks the merge.' },
+          { id: 'remote', label: 'The folder is a git repository with a GitHub remote', ok: !!repo, hint: 'The pull request needs a repository on GitHub.' },
+          { id: 'integration', label: `The branch "${config.integrationBranch}" exists`, ok: names.includes(config.integrationBranch), hint: 'Create it from the setup: nothing starts without an integration branch.' },
+          { id: 'ready', label: 'A ready state is chosen', ok: config.readyStates.length > 0 },
+          { id: 'taken', label: 'The state for "work started" is chosen', ok: !!config.stateMap.taken },
+          { id: 'env', label: 'Every key the project needs has a usable value', ok: !env || env.missing.length === 0, hint: env?.missing.length ? `Missing: ${env.missing.join(', ')}` : undefined }
+        ]
+        return items.map((item) => (item.hint === undefined ? { id: item.id, label: item.label, ok: item.ok } : item))
+      },
+      env: envView,
+      async setEnvOverride(projectId, key, value) {
+        const config = await store.getConfig(projectId)
+        if (!/^[A-Za-z_][A-Za-z0-9_]{0,100}$/.test(key)) throw new AppError('That is not a valid variable name.', 'invalid')
+        await i.secrets.set(envOverrideKey(projectId, key), value)
+        if (!config.envOverrides.includes(key)) await store.setConfig(projectId, { ...config, envOverrides: [...config.envOverrides, key] })
+        return envView(projectId)
+      },
+      async clearEnvOverride(projectId, key) {
+        const config = await store.getConfig(projectId)
+        await i.secrets.delete(envOverrideKey(projectId, key))
+        await store.setConfig(projectId, { ...config, envOverrides: config.envOverrides.filter((k) => k !== key) })
+        return envView(projectId)
+      },
+      commands: commandsView,
+      branches: branchNames,
+      async createIntegrationBranch(projectId, name) {
+        const project = await projectOf(projectId)
+        const config = await store.getConfig(projectId)
+        if (config.prodBranches.includes(name)) throw new AppError('That is a production branch. Choose another name.', 'invalid')
+        const from = (await gitBranches(project.path, options.allowLocalRemote)).current
+        if (!from) throw new AppError('The project is on no branch, so there is nothing to cut the new one from.', 'invalid')
+        // Cut at the current commit without switching: the project's checkout is left as it is. When the folder has a GitHub remote the
+        // branch is pushed too (this is the person's own press), because the pull requests are opened against it there.
+        await gitBranchCreate(project.path, name)
+        const repo = await repoOf(projectId)
+        if (repo) await gitPush({ projectPath: project.path, repo, branch: name, requireCheckedOut: false, ...(options.allowLocalRemote ? { allowLocalRemote: true } : {}) })
+        return branchNames(projectId)
+      },
+      async promotionChoices(projectId): Promise<PromotionChoice[]> {
+        const repo = await repoOf(projectId)
+        const config = await store.getConfig(projectId)
+        const found = repo ? await githubEdition.promotionOptions(repo).catch(() => ({ deploymentEnvironments: [], hasReleases: false })) : { deploymentEnvironments: [], hasReleases: false }
+        const choices: PromotionChoice[] = [
+          ...found.deploymentEnvironments.map((environment, n) => ({ signal: { kind: 'deployment' as const, environment }, label: `A GitHub deployment to "${environment}"`, suggested: n === 0 })),
+          ...(found.hasReleases ? [{ signal: { kind: 'release' as const }, label: 'A new release or tag', suggested: found.deploymentEnvironments.length === 0 }] : []),
+          ...config.prodBranches.map((branch) => ({ signal: { kind: 'branch' as const, branch }, label: `A merge into ${branch}`, suggested: false })),
+          { signal: { kind: 'none' as const }, label: 'Do not follow it. The task ends at the merge into the integration branch.', suggested: found.deploymentEnvironments.length === 0 && !found.hasReleases }
+        ]
+        return choices
+      },
+      async sourceStates(projectId) {
+        const config = await store.getConfig(projectId)
+        if (config.source.kind === 'notion') {
+          const wanted = config.source.statusProperty
+          return (await notion.describeBoard()).statuses.find((s) => s.name === wanted)?.options ?? []
+        }
+        return []
+      }
+    }
+
+    return {
+      work,
+      setup,
+      async init() {
+        await base.init()
+        timer = setInterval(() => void tick().catch(() => undefined), TICK_MS)
+        timer.unref?.()
+        void tick().catch(() => undefined)
+      },
+      shutdown() {
+        if (timer) clearInterval(timer)
+        timer = undefined
+        stopListening()
+        base.shutdown()
+      }
+    }
+  })
+}
+
+export type AutopilotServices = ReturnType<typeof createAutopilotServices>

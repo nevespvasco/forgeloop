@@ -1,0 +1,141 @@
+import { planBatch } from '@autopilot/shared/projection'
+import { expectedBefore, mayMove, stateFor } from '@autopilot/shared/state-map'
+import type { TaskRow, TaskSize } from '@autopilot/shared/types'
+import type { JudgePort, QuotaPort, RunPort, SourceTask, TaskSourcePort, TaskStorePort } from './ports'
+
+/**
+ * The global evaluation (ADR-0099): looks at every project's ready tasks once, sizes them, asks how much of the allowance window
+ * is left, and starts the ones that fit, in the source's order, skipping a big one to fit a smaller one behind it. It runs at
+ * start, on a timer, and whenever a task ends; with nothing that fits it waits for the window to reset.
+ */
+
+export interface Evaluation {
+  at: number
+  /** What is left of the tightest window, 0..1; `null` when no provider reports one. */
+  remaining: number | null
+  resetAt?: number
+  /** "3 of 5 fit". */
+  fits: number
+  of: number
+  started: { projectId: string; taskId: string }[]
+  deferred: { projectId: string; taskId: string; reason: 'does-not-fit' | 'no-slot' }[]
+  /** Why nothing was looked at, or what went wrong for one project. */
+  notes: string[]
+}
+
+export interface SchedulerDeps {
+  store: TaskStorePort
+  source(projectId: string): TaskSourcePort | undefined
+  judge: JudgePort
+  quota: QuotaPort
+  runs: RunPort
+  paused(): boolean
+  now?(): number
+  /** The run could not start (a missing key, no integration branch…): the task is blocked with this reason. */
+  onStartFailure(row: TaskRow, reason: string): Promise<void>
+}
+
+export interface Scheduler {
+  evaluate(): Promise<Evaluation>
+  last(): Evaluation | undefined
+}
+
+const WAITING = 'Waiting for room in the allowance window.'
+
+export function createScheduler(deps: SchedulerDeps): Scheduler {
+  const now = deps.now ?? Date.now
+  let last: Evaluation | undefined
+  let running: Promise<Evaluation> | undefined
+
+  const evaluateOnce = async (): Promise<Evaluation> => {
+    const evaluation: Evaluation = { at: now(), remaining: null, fits: 0, of: 0, started: [], deferred: [], notes: [] }
+    if (deps.paused()) {
+      evaluation.notes.push('Autonomy is paused, so nothing was started.')
+      return (last = evaluation)
+    }
+    const [history, remaining, resetAt] = await Promise.all([deps.store.history(), deps.quota.remaining().catch(() => null), deps.quota.resetAt().catch(() => undefined)])
+    evaluation.remaining = remaining
+    if (resetAt !== undefined) evaluation.resetAt = resetAt
+
+    interface Candidate { projectId: string; task: SourceTask; size: TaskSize }
+    const perProject: Candidate[][] = []
+    let reserve = 0
+    for (const projectId of await deps.store.projectIds()) {
+      const config = await deps.store.getConfig(projectId)
+      if (!config.enabled) continue
+      reserve = Math.max(reserve, config.reserveFraction)
+      const rows = await deps.store.tasks(projectId)
+      const active = rows.filter((r) => r.phase === 'working' || r.phase === 'waiting-checks').length
+      const slots = config.maxActiveTasks === null ? Number.POSITIVE_INFINITY : config.maxActiveTasks - active
+      if (slots <= 0) continue
+      const source = deps.source(projectId)
+      if (!source) continue
+      let ready: SourceTask[]
+      try {
+        ready = await source.listReady()
+      } catch (error) {
+        evaluation.notes.push(`${projectId}: ${error instanceof Error ? error.message : 'the source could not be read'}`.slice(0, 300))
+        continue
+      }
+      const known = new Map(rows.map((r) => [r.taskId, r]))
+      const fresh = ready.filter((t) => {
+        const row = known.get(t.id)
+        return !row || row.phase === 'queued'
+      })
+      const chosen: Candidate[] = []
+      for (const task of fresh.slice(0, Number.isFinite(slots) ? slots : fresh.length)) {
+        const size = known.get(task.id)?.size ?? (await deps.judge.sizeOf(task).catch(() => 'L' as const))
+        chosen.push({ projectId, task, size })
+      }
+      if (chosen.length) perProject.push(chosen)
+    }
+
+    // Round robin across projects, so one busy project does not take the whole window.
+    const ordered: Candidate[] = []
+    for (let i = 0; perProject.some((list) => i < list.length); i++) for (const list of perProject) if (list[i]) ordered.push(list[i] as Candidate)
+    const key = (c: Candidate): string => `${c.projectId}|${c.task.id}`
+    const plan = planBatch({ tasks: ordered.map((c) => ({ id: key(c), size: c.size })), remaining, reserveFraction: reserve, history, slots: null })
+    evaluation.fits = plan.fits
+    evaluation.of = plan.of
+    const chosen = new Set(plan.selected)
+
+    for (const c of ordered) {
+      if (!chosen.has(key(c))) {
+        await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, phase: 'queued', size: c.size, reason: WAITING })
+        evaluation.deferred.push({ projectId: c.projectId, taskId: c.task.id, reason: 'does-not-fit' })
+        continue
+      }
+      const config = await deps.store.getConfig(c.projectId)
+      const used = (await deps.quota.used().catch(() => null)) ?? undefined
+      const row = await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, phase: 'working', size: c.size, reason: undefined, ...(used !== undefined ? { usedAtStart: used } : {}) })
+      try {
+        const source = deps.source(c.projectId)
+        const taken = stateFor('taken', config.stateMap)
+        if (source && taken) {
+          const current = await source.currentState(c.task).catch(() => undefined)
+          if (mayMove(current, expectedBefore('taken', config.stateMap, config.readyStates))) {
+            await source.moveTo(c.task, taken)
+            await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, phase: 'working', agentState: taken })
+          }
+        }
+        const { runId } = await deps.runs.start({ projectId: c.projectId, config, task: c.task, size: c.size })
+        await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, phase: 'working', runId })
+        evaluation.started.push({ projectId: c.projectId, taskId: c.task.id })
+      } catch (error) {
+        await deps.onStartFailure(row, (error instanceof Error ? error.message : 'The run could not start.').slice(0, 500))
+      }
+    }
+    return (last = evaluation)
+  }
+
+  return {
+    // Two evaluations never overlap: a second call while one runs gets the same answer.
+    evaluate() {
+      running ??= evaluateOnce().finally(() => {
+        running = undefined
+      })
+      return running
+    },
+    last: () => last
+  }
+}

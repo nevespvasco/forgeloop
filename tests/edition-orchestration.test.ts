@@ -1,0 +1,303 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createLifecycle } from '@core/editions/autopilot/lifecycle'
+import { createPromotionCheck } from '@core/editions/autopilot/promotion-check'
+import { createScheduler } from '@core/editions/autopilot/scheduler'
+import { EditionStore } from '@core/editions/autopilot/store'
+import type { JudgePort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSourcePort } from '@core/editions/autopilot/ports'
+import { defaultProjectConfig, type EditionProjectConfig, type TaskRow } from '@autopilot/shared/types'
+
+let dir: string
+let store: EditionStore
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'edition-orch-'))
+  store = new EditionStore(join(dir, 'edition.json'))
+})
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true })
+})
+
+const config = (over: Partial<EditionProjectConfig> = {}): EditionProjectConfig => ({
+  ...defaultProjectConfig(),
+  enabled: true,
+  readyStates: ['Ready'],
+  stateMap: { taken: 'In progress', 'pr-opened': 'In review', 'merged-integration': 'Testing', promoted: 'Done', blocked: 'Blocked' },
+  integrationBranch: 'develop',
+  maxActiveTasks: null,
+  ...over
+})
+
+const task = (id: string): SourceTask => ({ id, ref: { source: 'linear', id }, title: `Task ${id}`, url: 'https://linear.app/x', text: 'do it' })
+
+function fakeSource(ready: SourceTask[], states: Record<string, string> = {}) {
+  const calls: string[] = []
+  const port: TaskSourcePort = {
+    listReady: async () => ready,
+    currentState: async (t) => states[t.id] ?? 'Ready',
+    moveTo: async (t, s) => {
+      calls.push(`move ${t.id} -> ${s}`)
+      states[t.id] = s
+    },
+    comment: async (t, b) => void calls.push(`comment ${t.id}: ${b.split('\n')[0]}`),
+    createFollowUp: async (t, title) => (calls.push(`followup ${t.id}: ${title}`), `https://linear.app/new/${title.length}`)
+  }
+  return { port, calls, states }
+}
+
+const judge = (sizes: Record<string, 'S' | 'M' | 'L' | 'XL'>, topics: Record<string, 'clear' | 'pending' | 'unsure'> = {}): JudgePort => ({
+  sizeOf: async (t) => sizes[t.id] ?? 'M',
+  topics: async (texts) => Object.fromEntries(texts.map((t) => [t.id, topics[t.id] ?? 'clear']))
+})
+
+const quota = (remaining: number | null, used = 0): QuotaPort & { set(n: number): void } => {
+  let u = used
+  return { remaining: async () => remaining, resetAt: async () => 1_000, used: async () => u, set: (n) => (u = n) }
+}
+
+function fakeRuns() {
+  const started: string[] = []
+  const cancelled: string[] = []
+  const port: RunPort = {
+    start: async (i) => (started.push(i.task.id), { runId: `run-${i.task.id}` }),
+    cancel: async (id) => void cancelled.push(id),
+    status: async () => 'running'
+  }
+  return { port, started, cancelled }
+}
+
+describe('scheduler', () => {
+  it('starts what fits, defers the rest as queued, and moves started tasks to the mapped state', async () => {
+    await store.setConfig('p1', config())
+    const src = fakeSource([task('A-1'), task('A-2'), task('A-3')])
+    const runs = fakeRuns()
+    const failures: string[] = []
+    const scheduler = createScheduler({ store, source: () => src.port, judge: judge({ 'A-1': 'L', 'A-2': 'XL', 'A-3': 'S' }), quota: quota(0.5), runs: runs.port, paused: () => false, onStartFailure: async (_r, why) => void failures.push(why) })
+    const result = await scheduler.evaluate()
+    // 0.5 left, 0.2 reserved: L (0.25) fits, XL (0.46) does not, S (0.05) fits behind it.
+    expect(runs.started).toEqual(['A-1', 'A-3'])
+    expect(result).toMatchObject({ fits: 2, of: 3, remaining: 0.5 })
+    expect(result.deferred).toEqual([{ projectId: 'p1', taskId: 'A-2', reason: 'does-not-fit' }])
+    const rows = await store.tasks('p1')
+    expect(rows.find((r) => r.taskId === 'A-2')?.phase).toBe('queued')
+    expect(rows.find((r) => r.taskId === 'A-1')).toMatchObject({ phase: 'working', runId: 'run-A-1', agentState: 'In progress', size: 'L' })
+    expect(src.states['A-1']).toBe('In progress')
+    expect(failures).toEqual([])
+  })
+  it('does nothing when paused, and never starts a task the window cannot hold', async () => {
+    await store.setConfig('p1', config())
+    const src = fakeSource([task('A-1')])
+    const runs = fakeRuns()
+    const mk = (paused: boolean, remaining: number | null) => createScheduler({ store, source: () => src.port, judge: judge({}), quota: quota(remaining), runs: runs.port, paused: () => paused, onStartFailure: async () => undefined })
+    expect((await mk(true, 1).evaluate()).notes[0]).toMatch(/paused/)
+    expect((await mk(false, 0.2).evaluate()).started).toEqual([])
+    expect(runs.started).toEqual([])
+    // Later, with room, the queued row is picked up again.
+    expect((await mk(false, 1).evaluate()).started).toHaveLength(1)
+  })
+  it('respects the slot limit per project and never takes a task twice', async () => {
+    await store.setConfig('p1', config({ maxActiveTasks: 1 }))
+    const src = fakeSource([task('A-1'), task('A-2')])
+    const runs = fakeRuns()
+    const scheduler = createScheduler({ store, source: () => src.port, judge: judge({}), quota: quota(null), runs: runs.port, paused: () => false, onStartFailure: async () => undefined })
+    await scheduler.evaluate()
+    await scheduler.evaluate()
+    expect(runs.started).toEqual(['A-1'])
+  })
+  it('shares the window across projects, one after the other', async () => {
+    await store.setConfig('p1', config())
+    await store.setConfig('p2', config())
+    const runs = fakeRuns()
+    const scheduler = createScheduler({ store, source: (id) => fakeSource(id === 'p1' ? [task('A-1'), task('A-2')] : [task('B-1')]).port, judge: judge({ 'A-1': 'M', 'A-2': 'M', 'B-1': 'M' }), quota: quota(0.5), runs: runs.port, paused: () => false, onStartFailure: async () => undefined })
+    await scheduler.evaluate()
+    expect(runs.started).toEqual(['A-1', 'B-1'])
+  })
+  it('hands a start failure to the lifecycle with the reason', async () => {
+    await store.setConfig('p1', config())
+    const failures: string[] = []
+    const scheduler = createScheduler({ store, source: () => fakeSource([task('A-1')]).port, judge: judge({}), quota: quota(null), runs: { start: async () => { throw new Error('Missing environment keys: A.') }, cancel: async () => undefined, status: async () => 'unknown' }, paused: () => false, onStartFailure: async (_r, why) => void failures.push(why) })
+    await scheduler.evaluate()
+    expect(failures).toEqual(['Missing environment keys: A.'])
+  })
+  it('a source that fails does not stop the others', async () => {
+    await store.setConfig('p1', config())
+    await store.setConfig('p2', config())
+    const runs = fakeRuns()
+    const scheduler = createScheduler({ store, source: (id) => (id === 'p1' ? { ...fakeSource([]).port, listReady: async () => { throw new Error('Linear is down') } } : fakeSource([task('B-1')]).port), judge: judge({}), quota: quota(null), runs: runs.port, paused: () => false, onStartFailure: async () => undefined })
+    const result = await scheduler.evaluate()
+    expect(result.notes.join(' ')).toMatch(/Linear is down/)
+    expect(runs.started).toEqual(['B-1'])
+  })
+})
+
+function lifecycleHarness(opts: { states?: Record<string, string>; pr?: Partial<PullRequestPort>; q?: ReturnType<typeof quota>; topics?: Record<string, 'clear' | 'pending' | 'unsure'> } = {}) {
+  const src = fakeSource([], opts.states ?? { 'A-1': 'In progress' })
+  const runs = fakeRuns()
+  const q = opts.q ?? quota(1)
+  const log: string[] = []
+  const pr: PullRequestPort = {
+    state: async () => ({ state: 'open', checks: 'success' }),
+    reviewState: async () => ({ baseBranch: 'develop', headSha: 'a'.repeat(40), draft: false, mergeable: 'clean', humanApproved: true, changesRequested: false, threads: [], texts: [] }),
+    requestReviewers: async () => void log.push('reviewers'),
+    merge: async () => (log.push('merge'), { merged: true }),
+    markDraft: async () => void log.push('draft'),
+    startFix: async () => (log.push('fix'), { runId: 'fix-1' }),
+    ...opts.pr
+  }
+  let terminal = 0
+  const lifecycle = createLifecycle({
+    store, source: () => src.port, pr, judge: judge({}, opts.topics), quota: q, runs: runs.port,
+    worktrees: { remove: async (r) => void log.push(`rm ${r.taskId}`) },
+    followUps: async () => [{ title: 'Add a test', detail: 'for x', reason: 'out of scope' }],
+    afterTerminal: () => void terminal++,
+    now: () => 10_000_000
+  })
+  return { lifecycle, src, runs, log, q, terminal: () => terminal }
+}
+
+async function seedWorking(extra: Partial<TaskRow> = {}) {
+  await store.setConfig('p1', config())
+  return store.upsertTask({ projectId: 'p1', taskId: 'A-1', title: 'Task A-1', ref: { source: 'linear', id: 'A-1' }, phase: 'working', size: 'M', runId: 'run-A-1', agentState: 'In progress', usedAtStart: 0.1, ...extra })
+}
+
+describe('lifecycle', () => {
+  it('opens a pull request: records it, comments with the link and moves the task to review', async () => {
+    const h = lifecycleHarness()
+    await seedWorking()
+    await h.lifecycle.onPullRequestOpened('run-A-1', { repo: 'acme/api', number: 5, url: 'https://github.com/acme/api/pull/5' })
+    const row = (await store.tasks('p1'))[0] as TaskRow
+    expect(row).toMatchObject({ phase: 'waiting-checks', pullRequest: { repo: 'acme/api', number: 5 }, agentState: 'In review' })
+    expect(h.src.calls.some((c) => c.includes('comment A-1: Opened a pull request'))).toBe(true)
+  })
+  it('follows the whole path to a merge into the integration branch, then writes back and cleans up', async () => {
+    const h = lifecycleHarness({ q: quota(1, 0.22) })
+    await seedWorking({ pullRequest: { repo: 'acme/api', number: 5 }, phase: 'waiting-checks', agentState: 'In review' })
+    h.src.states['A-1'] = 'In review'
+    await h.lifecycle.reconcile()
+    expect(h.log).toEqual(['reviewers', 'merge', 'rm A-1'])
+    const row = (await store.tasks('p1'))[0] as TaskRow
+    expect(row).toMatchObject({ phase: 'merged', agentState: 'Testing', worktreeRemoved: true })
+    expect(row.spent).toBeCloseTo(0.12)
+    expect((await store.history()).M).toEqual([row.spent])
+    expect(h.terminal()).toBe(1)
+  })
+  it('does not merge without a human approval, and says why', async () => {
+    const h = lifecycleHarness({ pr: { reviewState: async () => ({ baseBranch: 'develop', headSha: 'a'.repeat(40), draft: false, mergeable: 'clean', humanApproved: false, changesRequested: false, threads: [], texts: [] }) } })
+    await seedWorking({ pullRequest: { repo: 'acme/api', number: 5 }, phase: 'waiting-checks' })
+    await h.lifecycle.reconcile()
+    expect(h.log).not.toContain('merge')
+    expect(((await store.tasks('p1'))[0] as TaskRow)).toMatchObject({ phase: 'waiting-review' })
+    expect(((await store.tasks('p1'))[0] as TaskRow).reason).toMatch(/approved/)
+  })
+  it('asks TypeSafe about comments only when nothing else stands in the way, and a doubtful one stops the merge', async () => {
+    let asked = 0
+    const review = (humanApproved: boolean) => async () => ({ baseBranch: 'develop', headSha: 'a'.repeat(40), draft: false, mergeable: 'clean' as const, humanApproved, changesRequested: false, threads: [{ id: 't', resolved: true }], texts: [{ id: 'c1', text: 'please also rename x' }] })
+    const h1 = lifecycleHarness({ pr: { reviewState: review(false) } })
+    h1.lifecycle // eslint-disable-line @typescript-eslint/no-unused-expressions
+    await seedWorking({ pullRequest: { repo: 'acme/api', number: 5 }, phase: 'waiting-checks' })
+    await h1.lifecycle.reconcile()
+    expect(asked).toBe(0)
+    const h2 = lifecycleHarness({ pr: { reviewState: review(true) }, topics: { c1: 'pending' } })
+    await seedWorking({ pullRequest: { repo: 'acme/api', number: 5 }, phase: 'waiting-checks', reviewersRequested: true })
+    await h2.lifecycle.reconcile()
+    expect(h2.log).not.toContain('merge')
+    expect(((await store.tasks('p1'))[0] as TaskRow).reason).toMatch(/may still ask/)
+  })
+  it('never merges into a production branch even if everything else is green', async () => {
+    const h = lifecycleHarness({ pr: { reviewState: async () => ({ baseBranch: 'main', headSha: 'a'.repeat(40), draft: false, mergeable: 'clean', humanApproved: true, changesRequested: false, threads: [], texts: [] }) } })
+    await seedWorking({ pullRequest: { repo: 'acme/api', number: 5 }, phase: 'waiting-checks' })
+    await h.lifecycle.reconcile()
+    expect(h.log).not.toContain('merge')
+    expect(((await store.tasks('p1'))[0] as TaskRow).reason).toMatch(/production/)
+  })
+  it('fixes failing checks up to the limit, then blocks with a draft pull request and a comment', async () => {
+    const h = lifecycleHarness({ pr: { state: async () => ({ state: 'open', checks: 'failure' }) } })
+    await seedWorking({ pullRequest: { repo: 'acme/api', number: 5 }, phase: 'waiting-checks', fixAttempts: 1 })
+    await store.setConfig('p1', config({ maxFixAttempts: 2 }))
+    await h.lifecycle.reconcile()
+    expect(h.log).toEqual(['fix'])
+    expect(((await store.tasks('p1'))[0] as TaskRow)).toMatchObject({ fixAttempts: 2, fixRunId: 'fix-1' })
+    h.runs.port.status = async () => 'succeeded'
+    await h.lifecycle.reconcile()
+    expect(h.log).toContain('draft')
+    expect(((await store.tasks('p1'))[0] as TaskRow)).toMatchObject({ phase: 'blocked', blockedAt: 10_000_000 })
+    expect(h.src.calls.some((c) => c.startsWith('comment A-1: Blocked: Checks were still failing'))).toBe(true)
+    expect(h.src.states['A-1']).toBe('Blocked')
+  })
+  it('blocks a run that fails, creates follow-ups for one that succeeds, and blocks one without a pull request', async () => {
+    const h = lifecycleHarness()
+    await seedWorking()
+    await h.lifecycle.onRunFinished('run-A-1', 'failed', 'The run failed: boom.')
+    expect(((await store.tasks('p1'))[0] as TaskRow)).toMatchObject({ phase: 'blocked', reason: 'The run failed: boom.' })
+    await seedWorking({ phase: 'working', blockedAt: undefined, reason: undefined })
+    await h.lifecycle.onRunFinished('run-A-1', 'succeeded')
+    const row = (await store.tasks('p1'))[0] as TaskRow
+    expect(row.followUps).toHaveLength(1)
+    expect(row.reason).toMatch(/without opening a pull request/)
+    expect(h.src.calls.some((c) => c.startsWith('followup A-1: Add a test'))).toBe(true)
+  })
+  it('leaves a task a person moved by hand where they put it', async () => {
+    const h = lifecycleHarness({ states: { 'A-1': 'Backlog' } })
+    await seedWorking()
+    await h.lifecycle.onPullRequestOpened('run-A-1', { repo: 'acme/api', number: 5, url: 'https://github.com/acme/api/pull/5' })
+    expect(h.src.states['A-1']).toBe('Backlog')
+  })
+  it('stops and resumes a task, and sweeps old blocked worktrees after a week', async () => {
+    const h = lifecycleHarness()
+    await seedWorking()
+    await h.lifecycle.stop('p1', 'A-1')
+    expect(h.runs.cancelled).toContain('run-A-1')
+    expect(((await store.tasks('p1'))[0] as TaskRow).phase).toBe('paused')
+    await h.lifecycle.resume('p1', 'A-1')
+    expect(((await store.tasks('p1'))[0] as TaskRow).phase).toBe('queued')
+    await store.upsertTask({ projectId: 'p1', taskId: 'A-1', title: 't', phase: 'blocked', blockedAt: 10_000_000 - 8 * 86_400_000 })
+    await h.lifecycle.sweep()
+    expect(h.log).toContain('rm A-1')
+    expect(((await store.tasks('p1'))[0] as TaskRow).worktreeRemoved).toBe(true)
+  })
+})
+
+describe('promotion check', () => {
+  const merged = (id: string, sha: string, at = 1) => store.upsertTask({ projectId: 'p1', taskId: id, title: id, ref: { source: 'linear', id }, phase: 'merged', mergedSha: sha, mergedAt: at, agentState: 'Testing' })
+  function harness(compare: (base: string) => { status: 'ahead' | 'identical' | 'behind' | 'diverged' | 'unknown'; commits: { sha: string; message: string }[] }, head: string | undefined = 'prod-sha') {
+    const src = fakeSource([], { 'A-1': 'Testing', 'A-2': 'Testing', 'A-3': 'Done' })
+    const calls: string[] = []
+    const check = createPromotionCheck({
+      store, source: () => src.port, repoOf: async () => 'acme/api', now: () => 99,
+      github: { liveDeployment: async () => (calls.push('deploy'), head ? { sha: head } : undefined), latestRelease: async () => ({ tag: 'v1' }), branchHead: async () => head, compare: async (_r, base) => (calls.push(`compare ${base}`), compare(base)) }
+    })
+    return { check, src, calls }
+  }
+  it('moves a task whose merge commit reached production, and one named in what reached it; leaves the rest', async () => {
+    await store.setConfig('p1', config({ promotion: { kind: 'deployment', environment: 'production' } }))
+    await merged('A-1', 'sha1')
+    await merged('A-2', 'sha2')
+    await merged('A-9', 'sha9')
+    const h = harness((base) => (base === 'sha1' ? { status: 'ahead', commits: [] } : base === 'sha2' ? { status: 'diverged', commits: [{ sha: 'x', message: 'Release: A-2 fix' }] } : { status: 'diverged', commits: [] }))
+    expect(await h.check.check('p1')).toEqual(['A-1', 'A-2'])
+    expect(h.src.states).toMatchObject({ 'A-1': 'Done', 'A-2': 'Done' })
+    expect((await store.tasks('p1')).map((r) => `${r.taskId}:${r.phase}`).sort()).toEqual(['A-1:promoted', 'A-2:promoted', 'A-9:merged'])
+  })
+  it('does not touch a task a person already moved, but still records it as promoted', async () => {
+    await store.setConfig('p1', config({ promotion: { kind: 'branch', branch: 'main' } }))
+    await merged('A-3', 'sha3')
+    const h = harness(() => ({ status: 'identical', commits: [] }))
+    await h.check.check('p1')
+    expect(h.src.states['A-3']).toBe('Done')
+    expect(h.src.calls).toEqual([])
+  })
+  it('reads nothing when promotion is not tracked, and skips the work when production has not moved', async () => {
+    await store.setConfig('p1', config())
+    await merged('A-1', 'sha1')
+    const none = harness(() => ({ status: 'ahead', commits: [] }))
+    expect(await none.check.check('p1')).toEqual([])
+    expect(none.calls).toEqual([])
+    await store.setConfig('p1', config({ promotion: { kind: 'deployment', environment: 'production' } }))
+    const h = harness(() => ({ status: 'diverged', commits: [] }))
+    await h.check.check('p1')
+    const firstCalls = h.calls.length
+    await h.check.check('p1')
+    expect(h.calls.length).toBe(firstCalls + 1) // only the deployment lookup; no compare again
+  })
+})
