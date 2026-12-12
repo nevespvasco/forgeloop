@@ -316,6 +316,19 @@ export async function gitWorktreeRemove(projectPath: string, dir: string): Promi
   if (removed.code !== 0) throw failure(removed, 'Could not remove the worktree')
 }
 
+/**
+ * Deletes a local branch that a run made and never pushed, after its worktree is gone. Refuses the branch the project folder is on,
+ * and a branch with a remote-tracking counterpart (that one was published: it stays).
+ */
+export async function gitDeleteUnpushedBranch(projectPath: string, rawBranch: string): Promise<boolean> {
+  const root = await projectRoot(projectPath)
+  const branch = await validBranchName(root, rawBranch)
+  if (firstLine((await run(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).stdout) === branch) return false
+  const remotes = (await run(root, ['for-each-ref', '--format=%(refname:short)', 'refs/remotes'])).stdout.split('\n').map((l) => l.trim())
+  if (remotes.some((r) => r.endsWith(`/${branch}`))) return false
+  return (await run(root, ['branch', '-D', '--', branch])).code === 0
+}
+
 /** True when `branch` exists locally. */
 export async function gitBranchExists(projectPath: string, rawBranch: string): Promise<boolean> {
   const root = await projectRoot(projectPath)

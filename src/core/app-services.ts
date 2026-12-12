@@ -19,6 +19,7 @@ import {
   type Run,
   type RunTrigger,
   type RunWorkspace,
+  type StepRun,
   WorkItemRefSchema,
   type RunEvent,
   type UpdateStatus
@@ -49,7 +50,7 @@ import type { DeviceDriver } from './devices/types'
 import { runCommand } from './exec'
 import { runChecks } from './policy/checks'
 import { KillSwitch } from './policy/kill-switch'
-import { buildDiffBlock, gitBranches, gitCommit, gitPendingFiles, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
+import { buildDiffBlock, gitDeleteUnpushedBranch, gitWorktreeRemove, gitBranches, gitCommit, gitPendingFiles, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
 import { prepareWorkspace } from './workspace'
 import { buildMemoryBlock } from './memory'
 import { withPresetModels } from '@shared/model-presets'
@@ -145,9 +146,12 @@ export interface ServiceOptions {
   updateTiming?: UpdateTiming
   /**
    * An edition's step right after a run's workspace exists and before its first step (ADR-0093): the filtered environment file,
-   * the install. A thrown error fails the run with that message.
+   * the install. A thrown error stops the start: `manager.start` rejects with that message, no run is recorded, and the worktree
+   * and its unpushed branch are removed again (the caller reports the failure).
    */
   afterWorkspace?: (workspace: RunWorkspace, factory: Factory) => Promise<void>
+  /** An edition's step after a generate or refine step succeeded: it may write the proposed files into the run's worktree (ADR-0093). */
+  applyProposals?: (run: Run, step: StepRun) => Promise<{ file: string; bytes: number }[]>
   /** An edition's own way to start the run that fixes failing checks (it works in the task's worktree). Returning nothing leaves it to the default. */
   startCiRun?: (options: StartRunOptions, trigger: RunTrigger) => Promise<{ runId: string } | undefined>
 }
@@ -318,9 +322,21 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     pullRequests: integrations.pullRequests,
     judge: { noul: (input) => integrations.judge.noul(input) },
     quota,
+    ...(options.applyProposals ? { applyProposals: options.applyProposals } : {}),
     prepareWorkspace: async (input) => {
       const made = await prepareWorkspace(input)
-      if (made && options.afterWorkspace) await options.afterWorkspace(made, input.factory)
+      if (made && options.afterWorkspace) {
+        try {
+          await options.afterWorkspace(made, input.factory)
+        } catch (error) {
+          // Nothing ran in it: take the worktree and its never-pushed branch away again, so a failed start leaves nothing behind.
+          if (made.mode === 'worktree') {
+            await gitWorktreeRemove(made.sourcePath, made.path).catch(() => undefined)
+            await gitDeleteUnpushedBranch(made.sourcePath, made.branch).catch(() => undefined)
+          }
+          throw error
+        }
+      }
       return made
     },
     runCommand,
