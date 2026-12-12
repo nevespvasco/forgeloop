@@ -111,12 +111,27 @@ export function App() {
       contentClassName={onTask ? 'overflow-hidden' : undefined}
     >
       {onTask ? (
-        <TaskPage row={task} wanted={open} onBack={() => setOpen(undefined)} onChanged={() => void board.reload()} />
+        <TaskPage
+          key={`${open.projectId}/${open.taskId}`}
+          row={task}
+          wanted={open}
+          tasks={board.data?.tasks ?? []}
+          onBack={() => setOpen(undefined)}
+          onSwitch={setOpen}
+          onChanged={() => void board.reload()}
+        />
       ) : (
         <div className="ap-page">
           {view === 'work' ? <WorkView board={board} onOpen={setOpen} /> : null}
           {view === 'projects' ? <ProjectsView onChanged={() => void board.reload()} /> : null}
-          {view === 'usage' ? <UsageView /> : null}
+          {view === 'usage' ? (
+            <UsageView
+              onOpenTask={(task) => {
+                setView('work')
+                setOpen(task)
+              }}
+            />
+          ) : null}
           {view === 'settings' ? <SettingsView /> : null}
         </div>
       )}

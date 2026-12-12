@@ -23,5 +23,9 @@
 @import '@nevespvasco/dark-ui-kit/source/agent-orchestration.css';
 @import '@nevespvasco/dark-ui-kit/source/workflow-builder.css';
 @import '@nevespvasco/dark-ui-kit/source/flow-builder.css';
+@import '@nevespvasco/dark-ui-kit/source/combobox.css';
+@import '@nevespvasco/dark-ui-kit/source/stat-card.css';
+@import '@nevespvasco/dark-ui-kit/source/trend-chart.css';
+@import '@nevespvasco/dark-ui-kit/source/breakdown-chart.css';
 
 @import './edition.css';

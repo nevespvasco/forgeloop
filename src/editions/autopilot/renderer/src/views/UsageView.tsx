@@ -1,14 +1,21 @@
-import { Button, Meter } from '@nevespvasco/dark-ui-kit'
+import { BreakdownChart, Button, Meter, StatCard, TrendChart } from '@nevespvasco/dark-ui-kit'
 import { api } from '../api'
 import { useLoad } from '../hooks'
+import { usageView, type UsageView as UsageModel } from '../lib/usage'
 
 const money = (usd: number): string => `$${usd.toFixed(2)}`
+const tokens = (n: number): string => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(Math.round(n)))
 
-/** What was used today, and how much of each provider's allowance window is left. */
-export function UsageView() {
+/** Series colours: never the accent, which is kept for what a person can press (ADR-0019). */
+const SERIES = ['var(--info)', 'var(--success)', 'var(--warning)', 'var(--text-muted)', 'var(--text-faint)']
+
+/** What the agent spent: today, the last days as charts, where it went (projects, task runs against fixes), and the allowance windows. */
+export function UsageView({ onOpenTask }: { onOpenTask(task: { projectId: string; taskId: string }): void }) {
+  const history = useLoad(() => api.work.usage())
   const today = useLoad(() => api.spend.today())
   const allowance = useLoad(() => api.spend.allowance())
-  const reload = (): void => void Promise.all([today.reload(), allowance.reload()])
+  const reload = (): void => void Promise.all([history.reload(), today.reload(), allowance.reload()])
+  const view: UsageModel | undefined = history.data ? usageView(history.data) : undefined
 
   return (
     <>
@@ -16,6 +23,79 @@ export function UsageView() {
         <h1>Usage</h1>
         <Button size="sm" onClick={reload}>Refresh</Button>
       </header>
+
+      {history.loading ? <p className="ap-muted" role="status">Loading the last 30 days…</p> : null}
+      {history.error ? <p role="alert" className="ap-card">Could not read the usage history: {history.error}</p> : null}
+      {view && view.empty ? <p className="ap-card ap-muted">Nothing was spent in the last 30 days. The charts fill in after the first task runs.</p> : null}
+
+      {view && !view.empty ? (
+        <>
+          <section className="ap-stats" aria-label="Summary">
+            {view.stats.map((s, i) => (
+              <StatCard
+                key={s.id}
+                label={s.label}
+                value={s.value}
+                format={s.unit === 'usd' ? money : tokens}
+                data={s.data}
+                chart={s.chart}
+                color={SERIES[i % SERIES.length]}
+                {...(s.delta ? { delta: s.delta } : {})}
+                {...(s.deltaCaption ? { deltaCaption: s.deltaCaption } : {})}
+              />
+            ))}
+          </section>
+
+          <TrendChart
+            className="ap-trend"
+            title="Spend per day"
+            ranges={view.ranges}
+            defaultRange="7d"
+            defaultType="bar"
+            formatValue={money}
+            color={SERIES[0]}
+            metrics={view.metrics.map((m) => ({ label: m.label, value: m.unit === 'usd' ? money(m.value) : m.unit === 'tokens' ? tokens(m.value) : m.value.toLocaleString('en'), data: m.data }))}
+            labels={{ empty: 'Nothing was spent in this range.' }}
+          />
+
+          <BreakdownChart
+            className="ap-breakdown"
+            title="Where it went, last 7 days"
+            unit="USD"
+            formatNumber={money}
+            segments={view.projectSegments.map((p, i) => ({ id: p.id, label: p.name, color: SERIES[i % SERIES.length] as string }))}
+            rows={view.lastWeek}
+            rowHeader="Day"
+            totalHeader="Spent"
+          />
+
+          <section className="ap-card" aria-label="Costliest tasks">
+            <h2>Costliest tasks, last 30 days</h2>
+            <table className="ap-table">
+              <thead>
+                <tr><th>Task</th><th>Project</th><th>Runs</th><th>Tokens</th><th>Fixes</th><th>Cost</th></tr>
+              </thead>
+              <tbody>
+                {view.topTasks.map((t) => (
+                  <tr key={t.id}>
+                    <td>
+                      <button type="button" className="ap-row-link" onClick={() => onOpenTask({ projectId: t.projectId, taskId: t.taskId })} aria-label={`Open ${t.taskId}`}>
+                        <strong>{t.taskId}</strong> <span className="ap-muted">{t.title}</span>
+                      </button>
+                    </td>
+                    <td>{t.project}</td>
+                    <td>{t.runs}</td>
+                    <td>{tokens(t.tokens)}</td>
+                    <td>{t.fixShare > 0 ? `${Math.round(t.fixShare * 100)}%` : '–'}</td>
+                    <td>{money(t.costUsd)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        </>
+      ) : null}
+
       <section className="ap-card" aria-label="Allowance windows">
         <h2>Allowance windows</h2>
         {allowance.loading ? <p className="ap-muted" role="status">Loading…</p> : null}
@@ -41,8 +121,9 @@ export function UsageView() {
           ))}
         </ul>
       </section>
-      <section className="ap-card" aria-label="Today">
-        <h2>Today</h2>
+
+      <section className="ap-card" aria-label="Today by provider">
+        <h2>Today by provider</h2>
         {today.loading ? <p className="ap-muted" role="status">Loading…</p> : null}
         {today.error ? <p role="alert">Could not read today's usage: {today.error}</p> : null}
         {today.data ? (
