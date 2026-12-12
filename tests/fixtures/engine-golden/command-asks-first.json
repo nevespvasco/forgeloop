@@ -1,0 +1,73 @@
+{
+ "outcome": {
+  "status": "succeeded",
+  "error": null,
+  "usage": {
+   "inputTokens": 0,
+   "outputTokens": 0
+  },
+  "steps": [
+   "cmd:succeeded"
+  ]
+ },
+ "events": [
+  {
+   "type": "step.started",
+   "step": {
+    "path": "cmd",
+    "stepId": "cmd",
+    "title": "cmd",
+    "kind": "command",
+    "status": "running",
+    "output": "",
+    "startedAt": 0,
+    "command": "echo hi",
+    "prompt": "echo hi"
+   }
+  },
+  {
+   "type": "approval.requested",
+   "path": "cmd",
+   "gate": "before",
+   "step": {
+    "path": "cmd",
+    "stepId": "cmd",
+    "title": "cmd",
+    "kind": "command",
+    "status": "awaiting-approval",
+    "output": "",
+    "startedAt": 0,
+    "command": "echo hi",
+    "prompt": "echo hi",
+    "gate": "before"
+   }
+  },
+  {
+   "type": "approval.resolved",
+   "path": "cmd",
+   "action": "approve",
+   "edited": false
+  },
+  {
+   "type": "step.delta",
+   "path": "cmd",
+   "text": "exit code: 0"
+  },
+  {
+   "type": "step.finished",
+   "step": {
+    "path": "cmd",
+    "stepId": "cmd",
+    "title": "cmd",
+    "kind": "command",
+    "status": "succeeded",
+    "output": "exit code: 0",
+    "startedAt": 0,
+    "command": "echo hi",
+    "prompt": "echo hi",
+    "exitCode": 0,
+    "finishedAt": 0
+   }
+  }
+ ]
+}
