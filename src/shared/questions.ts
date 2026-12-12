@@ -324,3 +324,21 @@ export function resolveAnswers(questions: readonly StepQuestion[], answers: read
 export function formatAnswers(answered: readonly AnsweredQuestion[]): string {
   return answered.map((a, i) => `${i + 1}. ${a.question}\n   Answer: ${a.answer}${a.other ? ' (the person’s own words)' : a.recommended ? ' (your recommendation)' : ''}`).join('\n')
 }
+
+/**
+ * The answers a person sent back, checked without Zod (the run manager also runs in the UI preview): the same limits as the
+ * `QuestionAnswersSchema` in `domain.ts`, which stays the contract for the bridge. Unknown keys are dropped; anything else wrong is `undefined`.
+ */
+export function parseQuestionAnswers(value: unknown): QuestionAnswer[] | undefined {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_QUESTIONS) return undefined
+  const out: QuestionAnswer[] = []
+  for (const item of value as unknown[]) {
+    if (typeof item !== 'object' || item === null) return undefined
+    const { id, option, other } = item as { id?: unknown; option?: unknown; other?: unknown }
+    if (typeof id !== 'string' || id.length < 1 || id.length > 60) return undefined
+    if (option !== undefined && !(typeof option === 'number' && Number.isInteger(option) && option >= 0 && option < MAX_OPTIONS)) return undefined
+    if (other !== undefined && !(typeof other === 'string' && other.length <= MAX_OTHER_CHARS)) return undefined
+    out.push({ id, ...(option !== undefined ? { option } : {}), ...(other !== undefined ? { other } : {}) })
+  }
+  return out
+}
