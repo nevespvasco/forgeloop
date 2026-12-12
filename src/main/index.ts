@@ -19,7 +19,7 @@ app.whenReady().then(async () => {
   shell.hardenSession()
   const host = shell.createHost()
   await mkdir(host.dataDir, { recursive: true })
-  services = createAppServices(host)
+  services = createAppServices(host, { autonomy: 'assisted' })
   // Start recovery and the window together: the renderer loads and paints while the run index is read, and
   // every IPC call waits for `ready`, so first paint no longer depends on how much history there is.
   const ready = services.init()

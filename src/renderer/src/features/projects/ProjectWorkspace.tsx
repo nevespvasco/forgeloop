@@ -27,7 +27,6 @@ import { useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
 import { cleanUpRuns } from '@/features/factories/factoryActions'
 import { archiveProject, deleteProject, newFactoryFromTemplateInProject, newFactoryInProject } from './projectActions'
-import { AutopilotPanel } from './AutopilotPanel'
 import { RunAppButton, WithRunApp } from './RunAppButton'
 import '@/features/factories/factories.css'
 import './projects.css'
@@ -296,13 +295,6 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
                   <ContextInspector projectPath={draft.path} context={{ ...draft.context, projectPath: draft.path }} revision={revision} />
                 </Card>
               </>
-            ) : null}
-
-            {tab === 'workspace' ? (
-              <Card as="section" aria-label="Autopilot">
-                <CardHeader title="Autopilot" />
-                <AutopilotPanel project={project} factories={factories} />
-              </Card>
             ) : null}
 
             {tab === 'workspace' ? (

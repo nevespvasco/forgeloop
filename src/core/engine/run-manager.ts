@@ -34,6 +34,8 @@ export interface RunManagerDeps {
   appDailyLimits?(): Promise<RunDailyLimits | undefined>
   /** The app's default autonomy policy (Settings), used by a factory that sets none; frozen on every new run (ADR-0052). */
   appAutonomy?(): Promise<AutonomyPolicy | undefined>
+  /** The assisted app puts a policy back to asking before a run freezes it (ADR-0110). Unset in the autonomous edition. */
+  clampAutonomy?(policy: AutonomyPolicy): AutonomyPolicy
   /** Settings' for-each switch and caps (ADR-0072), frozen on every new run with this factory's own choice applied. */
   appForEach?(): Promise<Settings['forEach'] | undefined>
   /** The kill switch and the checks runner the policy needs (ADR-0052). */
@@ -262,7 +264,7 @@ export class RunManager {
       requestId: extra.requestId,
       providerTierModels: extra.providerTierModels,
       dailyLimits: await this.deps.appDailyLimits?.(),
-      autonomy: extra.autonomy,
+      autonomy: extra.autonomy && this.deps.clampAutonomy ? this.deps.clampAutonomy(extra.autonomy) : extra.autonomy,
       forEach: await this.frozenForEach(factory),
       ...(extra.followUpOf ? { followUpOf: extra.followUpOf } : {})
     })

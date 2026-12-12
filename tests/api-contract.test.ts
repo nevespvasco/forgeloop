@@ -5,13 +5,12 @@ import { FactorySchema, SCHEMA_VERSION, WORKFLOW_FORMAT, newId, type Run } from 
 import { inertBlock } from '../src/shared/follow-ups'
 import { GH_TOKEN, connect, fakeGithub, fakeModel, harness } from './service-harness'
 import { tempDir, testProject } from './helpers'
-import { intake, pullRequestStep, readyFactory } from './autopilot-fixtures'
 
 // The mock uses `window.setTimeout` for latency; the node test environment has no window.
 vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), location: { search: '?fresh=1' } })
 const { createMockApi } = await import('../src/renderer/src/api/mock')
 
-type Api = Pick<FactoryApi, 'factories' | 'projects' | 'spend' | 'skills' | 'planner' | 'autopilot' | 'settings'>
+type Api = Pick<FactoryApi, 'factories' | 'projects' | 'spend' | 'skills' | 'planner' | 'settings'>
 
 /**
  * The renderer's mock (`npm run dev:ui`) and the real services are two adapters of one `FactoryApi`. The compiler
@@ -50,93 +49,12 @@ const untrustedFile = (name: string): string =>
     }
   })
 
-/** Sets the app-wide switches for following and fixing pull request checks (Settings → Integrations → GitHub). */
-async function githubChecks(api: Api, ci: { watch: boolean; autoFix: boolean }): Promise<void> {
-  const base = (await api.settings.get()).integrations
-  await api.settings.set({ integrations: { ...base, github: { ...base.github, enabled: true, ci: { ...base.github.ci, ...ci } } } })
-}
-
 async function projectIn(api: Api): Promise<string> {
   return (await api.projects.createFromFolder(await tempDir('aif-prj-'))).id
 }
 
 describe.each(Object.keys(adapters))('FactoryApi contract: %s adapter', (adapter) => {
   const make = adapters[adapter] as () => Promise<Api>
-
-  describe('project autopilot (ADR-0085)', () => {
-    it('is off for a new project, and a plain project save can never switch it on', async () => {
-      const api = await make()
-      const projectId = await projectIn(api)
-      expect((await api.autopilot.status(projectId)).config.enabled).toBe(false)
-      const project = (await api.projects.get(projectId))!
-      const saved = await api.projects.save({ ...project, autopilot: { enabled: true, source: 'notion', intervalMinutes: 30 } })
-      expect(saved.autopilot).toBeUndefined()
-      expect((await api.autopilot.status(projectId)).config.enabled).toBe(false)
-    })
-
-    it('takes notes of a vault as a source only with the folder and the assignee, and needs the project’s vault first (ADR-0109)', async () => {
-      const api = await make()
-      const projectId = await projectIn(api)
-      await expect(api.autopilot.configure(projectId, { enabled: true, source: 'obsidian', intervalMinutes: 30 })).rejects.toThrow(/cannot be switched on[\s\S]*Choose the folder of the tasks[\s\S]*Choose the factory/)
-      await expect(api.autopilot.configure(projectId, { enabled: false, source: 'obsidian', intervalMinutes: 30, obsidian: { vaultId: 'notes', folder: 'Tasks', statusField: 'status', readyValues: ['ready'], assigneeField: 'assignee', assigneeValue: '' } })).rejects.toThrow(/not valid/)
-      const saved = await api.autopilot.configure(projectId, { enabled: false, source: 'obsidian', intervalMinutes: 30, obsidian: { vaultId: 'notes', folder: 'Tasks', statusField: 'status', readyValues: ['ready'], assigneeField: 'assignee', assigneeValue: 'Ada' } })
-      expect(saved.config.source).toBe('obsidian')
-      expect(saved.issues.join(' ')).toMatch(/vault/i)
-      await expect(api.autopilot.vault(projectId)).rejects.toThrow(/Choose a vault/)
-    })
-
-    it('refuses to switch on without a filter and a reviewed factory, saving nothing, and says what is missing', async () => {
-      const api = await make()
-      const projectId = await projectIn(api)
-      await expect(api.autopilot.configure(projectId, { enabled: true, source: 'notion', intervalMinutes: 30 })).rejects.toThrow(/cannot be switched on[\s\S]*Choose whose tasks[\s\S]*Choose the factory/)
-      expect((await api.autopilot.status(projectId)).config.enabled).toBe(false)
-    })
-
-    it('refuses to switch on while the app does not follow and fix pull request checks, and says where to turn them on', async () => {
-      const api = await make()
-      const projectId = await projectIn(api)
-      const config = { source: 'notion' as const, intervalMinutes: 30, notion: { assigneeProperty: 'Owner', assigneeUserId: 'dddddddd111122223333444444444444', statusProperty: 'Status', readyValues: ['Ready'] } }
-      const github = (issues: string[]) => issues.filter((i) => i.includes('Settings → Integrations → GitHub'))
-      await githubChecks(api, { watch: false, autoFix: false })
-      await expect(api.autopilot.configure(projectId, { ...config, enabled: true })).rejects.toThrow(/Following pull request checks is off[\s\S]*Settings → Integrations → GitHub/)
-      expect(github((await api.autopilot.configure(projectId, { ...config, enabled: false })).issues)).toEqual([expect.stringMatching(/"Follow pull request checks"/)])
-      await githubChecks(api, { watch: true, autoFix: false })
-      await expect(api.autopilot.configure(projectId, { ...config, enabled: true })).rejects.toThrow(/Fixing failing checks is off[\s\S]*"Allow fixing failing checks"/)
-      await githubChecks(api, { watch: true, autoFix: true })
-      expect(github((await api.autopilot.status(projectId)).issues)).toEqual([])
-      expect((await api.autopilot.status(projectId)).config.enabled).toBe(false)
-    })
-
-    it('keeps the settings of a project that is switched off, and refuses an interval under the minimum', async () => {
-      const api = await make()
-      const projectId = await projectIn(api)
-      const status = await api.autopilot.configure(projectId, { enabled: false, source: 'notion', intervalMinutes: 45, notion: { assigneeProperty: 'Owner', assigneeUserId: 'dddddddd111122223333444444444444', statusProperty: 'Status', readyValues: ['Ready'] } })
-      expect(status.config).toMatchObject({ enabled: false, intervalMinutes: 45, notion: { assigneeProperty: 'Owner' } })
-      await expect(api.autopilot.configure(projectId, { enabled: false, source: 'notion', intervalMinutes: 5 })).rejects.toThrow(/not valid/)
-      // A later plain save of the project keeps what was configured.
-      const project = (await api.projects.get(projectId))!
-      expect((await api.projects.save({ ...project, name: 'Renamed' })).autopilot?.intervalMinutes).toBe(45)
-    })
-
-    it("judges the factory with the project's workspace, since the project owns where a run works", async () => {
-      const api = await make()
-      await githubChecks(api, { watch: true, autoFix: true })
-      const projectId = await projectIn(api)
-      const project = (await api.projects.get(projectId))!
-      const id = newId('fac')
-      // Stored without a workspace of its own: a project's factory never keeps one (ADR-0046). It works the task and fixes its own pull request.
-      await api.factories.save(readyFactory(id, projectId, 'fix', { workspace: undefined, steps: [{ id: 'impl', title: 'Implement', kind: 'generate', prompt: 'do {{item}}' }, pullRequestStep({ pullRequest: { writer: 'template', draft: true, afterOpen: { follow: true, autoFix: true, fixFactoryId: id } } })] }))
-      const config = { enabled: true, source: 'notion' as const, intervalMinutes: 30, notion: intake, factoryId: id }
-
-      await api.projects.save({ ...project, workspace: { mode: 'folder' } })
-      await expect(api.autopilot.configure(projectId, config)).rejects.toThrow(/own worktree/)
-
-      await api.projects.save({ ...(await api.projects.get(projectId))!, workspace: { mode: 'worktree' } })
-      const status = await api.autopilot.configure(projectId, config)
-      expect(status.issues).toEqual([])
-      expect(status.config.enabled).toBe(true)
-    })
-  })
 
   describe('importing a workflow someone else wrote', () => {
     it('keeps it in the chosen project, untrusted, unscheduled and without anything of the sender’s machine', async () => {
