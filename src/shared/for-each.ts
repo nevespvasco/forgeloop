@@ -3,7 +3,8 @@
  * engine, the renderer's mock and the UI apply the same rules. Items come from model output: they are hostile text,
  * used only as template values (rendered once, never re-expanded) and never as a command.
  */
-import { FOR_EACH_MAX_CONCURRENCY, FOR_EACH_MAX_ITEMS, type Factory, type ForEachConfig, type Settings } from './domain'
+import { FOR_EACH_MAX_CONCURRENCY, FOR_EACH_MAX_ITEMS } from './domain-helpers'
+import type { Factory, ForEachConfig, Settings } from './domain'
 
 /** Longest item kept, in characters. Longer ones are cut. */
 export const MAX_ITEM_CHARS = 2000

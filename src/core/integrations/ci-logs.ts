@@ -1,4 +1,5 @@
-import { isFailedCheck, type CheckRun, type PrStatus } from '@shared/ci'
+import { isFailedCheck } from '@shared/ci-helpers'
+import type { CheckRun, PrStatus } from '@shared/ci'
 
 /**
  * CI logs are written by whoever controls the workflow, the dependencies and the test output: they are hostile text.
