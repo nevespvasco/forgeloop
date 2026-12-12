@@ -140,6 +140,8 @@ export interface EngineHost {
   resolveProvider(selector: ModelSelector, factory: Factory): Promise<ResolvedProvider>
   /** The `{{files}}` block. Called lazily, at most once per run. */
   buildFiles(factory: Factory): Promise<string>
+  /** The `{{vault}}` block: notes of the project's Obsidian vault, read-only (ADR-0109). Says so in words when there is none. */
+  buildVault?(factory: Factory): Promise<string>
   /** The `{{diff}}` block (capped working-tree diff; empty when there is no repository). Lazy, at most once per run. */
   buildDiff(factory: Factory): Promise<string>
   /** The `{{item}}` block for the GitHub / Notion item the run was started from. Lazy, at most once per run. */

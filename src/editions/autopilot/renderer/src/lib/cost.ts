@@ -56,6 +56,7 @@ const SOURCE: Record<NonNullable<StepRun['promptParts']>[number]['source'], { la
   instructions: { label: 'Step instructions', color: 'var(--info)' },
   task: { label: 'Task', color: 'var(--success)' },
   files: { label: 'Project files', color: 'var(--warning)' },
+  vault: { label: 'Obsidian notes', color: 'color-mix(in srgb, var(--warning) 60%, var(--info))' },
   memory: { label: 'Memory', color: 'var(--text-muted)' },
   diff: { label: 'Diff', color: 'var(--error)' },
   item: { label: 'Linked item', color: 'var(--text-faint)' },

@@ -1,8 +1,9 @@
 /**
- * Zod-free parts shared by the Notion client and the run engine: the id pattern, the intake filter check and the prefix of a
- * verification failure. Browser-safe. (The per-project autopilot of ADR-0085 is gone from the assisted app, ADR-0109; the
- * autonomous edition reads Notion through `NotionClient` and uses these.)
+ * Zod-free parts shared by the Notion client, the vault reader and the run engine: the id pattern, the intake filters and the
+ * prefix of a verification failure. Browser-safe. (The per-project autopilot of ADR-0085 is gone from the assisted app,
+ * ADR-0110; the autonomous edition reads Notion and vaults through these.)
  */
+import { obsidianFolderProblem } from './obsidian-helpers'
 
 /** "Ready" statuses a filter may list. A handful is plenty, and the value goes into the request body. */
 export const AUTOPILOT_MAX_READY_VALUES = 10
@@ -42,4 +43,36 @@ export function notionFilterProblem(filter: Partial<NotionIntakeFilter> | undefi
   if (ready.length === 0) return 'Choose at least one status that means "ready".'
   if (ready.length > AUTOPILOT_MAX_READY_VALUES) return `Choose at most ${AUTOPILOT_MAX_READY_VALUES} ready statuses.`
   return undefined
+}
+
+/** What picks "my tasks" in a vault folder. Every part is needed, the assignee included (ADR-0109). */
+export interface ObsidianIntakeFilter {
+  vaultId: string
+  folder: string
+  statusField: string
+  readyValues: readonly string[]
+  assigneeField: string
+  assigneeValue: string
+}
+
+/** Why an Obsidian filter cannot be used, in words for the person, or `undefined` when it is complete. */
+export function obsidianFilterProblem(filter: Partial<ObsidianIntakeFilter> | undefined): string | undefined {
+  if (!filter) return 'Choose the folder of the tasks, which status means "ready" and whose tasks to work on.'
+  if (!filter.vaultId) return 'Choose a vault for this project first.'
+  if (!filter.folder?.trim()) return 'Choose the folder of the task notes.'
+  const folder = obsidianFolderProblem(filter.folder)
+  if (folder) return folder
+  if (!filter.statusField?.trim()) return 'Choose the status field.'
+  const ready = (filter.readyValues ?? []).filter((v) => v.trim())
+  if (ready.length === 0) return 'Choose at least one status that means "ready".'
+  if (ready.length > AUTOPILOT_MAX_READY_VALUES) return `Choose at most ${AUTOPILOT_MAX_READY_VALUES} ready statuses.`
+  if (!filter.assigneeField?.trim()) return 'Choose the field that holds the assignee.'
+  if (!filter.assigneeValue?.trim()) return 'Say whose tasks to work on: Forgeloop cannot tell which notes are yours.'
+  return undefined
+}
+
+/** A name from a note's header as it is compared: `[[Ada Lovelace|Ada]]` and `Ada Lovelace` are the same person, in any case. */
+export function normalizeAssignee(text: string): string {
+  const inner = text.trim().replace(/^\[{1,2}/, '').replace(/\]{1,2}$/, '')
+  return (inner.split('|')[0] ?? '').normalize('NFC').trim().toLowerCase()
 }

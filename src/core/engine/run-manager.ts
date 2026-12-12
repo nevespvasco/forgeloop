@@ -21,6 +21,7 @@ export interface RunManagerDeps {
   getFactory(id: string): Promise<Factory | null>
   resolveProvider: EngineHost['resolveProvider']
   buildFiles: EngineHost['buildFiles']
+  buildVault?: EngineHost['buildVault']
   buildDiff: EngineHost['buildDiff']
   /** The paths the run changed in its folder so far (ADR-0085). */
   changedPaths?: EngineHost['changedPaths']
@@ -33,7 +34,7 @@ export interface RunManagerDeps {
   appDailyLimits?(): Promise<RunDailyLimits | undefined>
   /** The app's default autonomy policy (Settings), used by a factory that sets none; frozen on every new run (ADR-0052). */
   appAutonomy?(): Promise<AutonomyPolicy | undefined>
-  /** The assisted app puts a policy back to asking before a run freezes it (ADR-0109). Unset in the autonomous edition. */
+  /** The assisted app puts a policy back to asking before a run freezes it (ADR-0110). Unset in the autonomous edition. */
   clampAutonomy?(policy: AutonomyPolicy): AutonomyPolicy
   /** Settings' for-each switch and caps (ADR-0072), frozen on every new run with this factory's own choice applied. */
   appForEach?(): Promise<Settings['forEach'] | undefined>
@@ -299,6 +300,7 @@ export class RunManager {
     const host: EngineHost = {
       resolveProvider: (selector, f) => this.deps.resolveProvider(selector, f),
       buildFiles: (f) => this.deps.buildFiles(f),
+      ...(this.deps.buildVault ? { buildVault: (f: Factory) => this.deps.buildVault!(f) } : {}),
       buildDiff: (f) => this.deps.buildDiff(f),
       ...(this.deps.changedPaths ? { changedPaths: (f) => this.deps.changedPaths!(f) } : {}),
       buildItem: (o) => this.deps.buildItem(o),

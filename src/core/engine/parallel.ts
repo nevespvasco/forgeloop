@@ -31,7 +31,7 @@ export function makeParallel(c: RunContext): Pick<Fns, 'runParallel'> {
     else ctx.signal.addEventListener('abort', onParentAbort, { once: true })
 
     const children = step.steps ?? []
-    const ran: (string | undefined)[] = new Array(children.length).fill(undefined)
+    const ran: (string | undefined)[] = Array.from({ length: children.length }, () => undefined)
     let firstError: unknown
     let failed = false
 

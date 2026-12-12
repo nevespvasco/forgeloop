@@ -5,7 +5,7 @@ import { AUTONOMY_PRESETS, assistedPolicy, autonomousPolicy, guardedPolicy, supe
 import { harness } from './service-harness'
 import { testProject } from './helpers'
 
-describe('assistedPolicy (ADR-0109)', () => {
+describe('assistedPolicy (ADR-0110)', () => {
   it('puts every automatic approval back to asking', () => {
     const wild = { ...autonomousPolicy(), gates: { steps: 'skip' as const, checks: ['npm test'], pullRequest: 'off' as const, push: 'auto' as const }, unattended: { whenNobody: 'wait' as const } }
     const p = assistedPolicy(wild)
@@ -49,7 +49,7 @@ describe('assisted services', () => {
   })
 })
 
-describe('a run in the assisted app (ADR-0109)', () => {
+describe('a run in the assisted app (ADR-0110)', () => {
   it('freezes a clamped policy even when an autonomous one was stored before', async () => {
     const { createServer } = await import('node:http')
     const server = createServer((req, res) => {

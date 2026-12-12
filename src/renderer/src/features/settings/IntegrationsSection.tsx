@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { GithubSettings, IntegrationStatus, LinearSettings, NotionSettings, SlackSettings, TypesafeSettings } from '@shared/domain'
+import type { GithubSettings, IntegrationStatus, LinearSettings, NotionSettings, ObsidianSettings, ObsidianVault, SlackSettings, TypesafeSettings } from '@shared/domain'
+import { OBSIDIAN_MAX_VAULTS, newVaultId, obsidianFolderProblem } from '@shared/obsidian-helpers'
 import { extractNotionId } from '@shared/work'
 import { CardFooter, CardHeader, SearchField, InfoTip } from '@nevespvasco/dark-ui-kit'
 import { Callout } from '@/components/Callout'
@@ -7,7 +8,8 @@ import { Card } from '@/components/Card'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Field, Segmented, Switch, ToggleSwitch } from '@/components/Fields'
+import { api } from '@/api'
+import { Field, Segmented, Switch, TextInput, ToggleSwitch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { Modal } from '@/components/Modal'
 import { SectionHeading } from '@/components/SectionHeading'
@@ -24,10 +26,13 @@ import {
   type IntegrationEntry,
   type IntegrationFilter
 } from '@/lib/integrations'
+import { errorMessage } from '@/lib/errors'
 import { apiUrlProblem, parseOwners } from '@/lib/work'
 import { useCatalog } from '@/state/catalog'
+import { confirm } from '@/state/confirm'
 import { useIntegrations } from '@/state/integrations'
 import { saveSettings } from '@/state/theme'
+import { toast } from '@/state/toasts'
 import { CommitField, Connection, TokenField } from './integrationFields'
 
 const STATE_BADGE: Record<IntegrationCardState, { tone: 'success' | 'warning' | 'neutral'; label: string }> = {
@@ -305,6 +310,96 @@ function SlackPanel({ slack, status, setSlack }: SlackPanelProps) {
   )
 }
 
+interface ObsidianPanelProps {
+  obsidian: ObsidianSettings
+  status: IntegrationStatus | undefined
+  setObsidian(patch: Partial<ObsidianSettings>): Promise<void>
+}
+
+const folderProblem = (text: string): string | undefined => obsidianFolderProblem(text)
+
+/**
+ * Obsidian vaults are folders on this computer (ADR-0109): no token, no network. Each vault can have a folder for new notes and an
+ * inbox folder with the values of its `status` field that mean "ready". Removing a vault only forgets the path; no note is touched.
+ */
+function ObsidianPanel({ obsidian, status, setObsidian }: ObsidianPanelProps) {
+  const [adding, setAdding] = useState(false)
+  const change = (id: string, patch: Partial<ObsidianVault>): Promise<void> => setObsidian({ vaults: obsidian.vaults.map((v) => (v.id === id ? { ...v, ...patch } : v)) })
+
+  const add = async (): Promise<void> => {
+    setAdding(true)
+    try {
+      const path = await api.project.pickDirectory()
+      if (!path) return
+      const name = path.split('/').filter(Boolean).pop() ?? 'Vault'
+      const id = newVaultId(name, obsidian.vaults.map((v) => v.id))
+      await setObsidian({ enabled: true, vaults: [...obsidian.vaults, { id, name, path }] })
+    } catch (error) {
+      toast.error('Could not add the vault', errorMessage(error))
+    } finally {
+      setAdding(false)
+    }
+  }
+  const remove = async (vault: ObsidianVault): Promise<void> => {
+    const ok = await confirm({
+      title: `Remove “${vault.name}”?`,
+      message: 'Forgeloop forgets this folder. Your notes are not touched. Projects that used this vault go back to using none.',
+      confirmLabel: 'Remove vault',
+      danger: true
+    })
+    if (ok) await setObsidian({ vaults: obsidian.vaults.filter((v) => v.id !== vault.id) })
+  }
+
+  return (
+    <div className="stack">
+      <Switch checked={obsidian.enabled} onChange={(enabled) => void setObsidian({ enabled })} label="Use Obsidian" description="Read notes from a vault and save results as notes. Nothing is sent over the network." />
+      {obsidian.enabled ? (
+        <>
+          <Callout tone="info" role="note" icon={<Icon name="shield" size={16} />}>
+            Forgeloop only opens the folders you add here, never follows a link out of one, and skips hidden folders such as .obsidian. A note is written only after you press Send on a preview, and never over a note you changed meanwhile.
+          </Callout>
+          {obsidian.vaults.length === 0 ? <p className="faint">No vault yet. Add the folder you open in Obsidian.</p> : null}
+          {obsidian.vaults.map((vault) => (
+            <Card key={vault.id} as="div">
+              <div className="stack">
+                <Field label="Name" hint="Shown in lists and in the preview of what is saved.">
+                  {(id) => <CommitField id={id} value={vault.name} validate={(text) => (text.trim() === '' ? 'Enter a name.' : undefined)} onCommit={(name) => void change(vault.id, { name: name.trim() })} />}
+                </Field>
+                <Field label="Folder">
+                  {(id) => (
+                    <div className="token-row">
+                      <TextInput id={id} mono readOnly value={vault.path} />
+                      <Button variant="ghost" icon="external" onClick={() => void api.project.openInFileManager(vault.path).catch((e: unknown) => toast.error('Could not open the folder', errorMessage(e)))}>Show</Button>
+                    </div>
+                  )}
+                </Field>
+                <Field label="Folder for new notes" hint="Inside the vault. Empty = the vault's top folder.">
+                  {(id) => <CommitField id={id} mono value={vault.publishFolder ?? ''} placeholder="Forgeloop" validate={folderProblem} onCommit={(text) => void change(vault.id, { publishFolder: text.trim() === '' ? undefined : text })} />}
+                </Field>
+                <Field label="Inbox folder" hint="Notes in this folder whose status is one of the ready values below are listed as work. Empty = not listed.">
+                  {(id) => <CommitField id={id} mono value={vault.inboxFolder ?? ''} placeholder="Tasks" validate={folderProblem} onCommit={(text) => void change(vault.id, { inboxFolder: text.trim() === '' ? undefined : text })} />}
+                </Field>
+                <Field label="Ready values" hint="Values of a note's status field that mean “ready”, separated by commas.">
+                  {(id) => <CommitField id={id} value={(vault.readyValues ?? []).join(', ')} placeholder="ready" onCommit={(text) => void change(vault.id, { readyValues: parseOwners(text) })} />}
+                </Field>
+                <div>
+                  <Button variant="danger" icon="trash" onClick={() => void remove(vault)}>Remove vault</Button>
+                </div>
+              </div>
+            </Card>
+          ))}
+          <div>
+            <Button icon="plus" loading={adding} disabled={obsidian.vaults.length >= OBSIDIAN_MAX_VAULTS} onClick={() => void add()}>Add vault</Button>
+          </div>
+          <Connection kind="obsidian" status={status} />
+        </>
+      ) : (
+        <p className="faint">Switch it on to set it up.</p>
+      )}
+    </div>
+  )
+}
+
 interface TypesafePanelProps {
   typesafe: TypesafeSettings
   status: IntegrationStatus | undefined
@@ -399,10 +494,10 @@ export function IntegrationsSection() {
   if (state === 'error' && !settings) return <ErrorState title="Could not load settings" message={error ?? 'Unknown error'} onRetry={() => void loadSettings()} />
   if (!settings) return <SkeletonBlock rows={6} label="Loading settings" />
 
-  const { github, notion, typesafe, linear, slack } = settings.integrations
+  const { github, notion, typesafe, linear, slack, obsidian } = settings.integrations
   const statusOf = (kind: IntegrationEntry['kind']): IntegrationStatus | undefined => statuses.find((s) => s.kind === kind)
 
-  const save = async (next: Partial<{ github: GithubSettings; notion: NotionSettings; typesafe: TypesafeSettings; linear: LinearSettings; slack: SlackSettings }>): Promise<void> => {
+  const save = async (next: Partial<{ github: GithubSettings; notion: NotionSettings; typesafe: TypesafeSettings; linear: LinearSettings; slack: SlackSettings; obsidian: ObsidianSettings }>): Promise<void> => {
     const saved = await saveSettings({ integrations: { ...settings.integrations, ...next } })
     if (saved) void loadStatuses()
   }
@@ -411,7 +506,9 @@ export function IntegrationsSection() {
   const setTypesafe = (patch: Partial<TypesafeSettings>): Promise<void> => save({ typesafe: { ...typesafe, ...patch } })
   const setLinear = (patch: Partial<LinearSettings>): Promise<void> => save({ linear: { ...linear, ...patch } })
   const setSlack = (patch: Partial<SlackSettings>): Promise<void> => save({ slack: { ...slack, ...patch } })
+  const setObsidian = (patch: Partial<ObsidianSettings>): Promise<void> => save({ obsidian: { ...obsidian, ...patch } })
   const toggles: Partial<Record<NonNullable<IntegrationEntry['kind']>, (enabled: boolean) => void>> = {
+    obsidian: (enabled) => void setObsidian({ enabled }),
     github: (enabled) => void setGithub({ enabled }),
     notion: (enabled) => void setNotion({ enabled }),
     typesafe: (enabled) => void setTypesafe({ enabled }),
@@ -486,6 +583,7 @@ export function IntegrationsSection() {
         {open?.kind === 'typesafe' ? <TypesafePanel typesafe={typesafe} status={statusOf('typesafe')} setTypesafe={setTypesafe} /> : null}
         {open?.kind === 'linear' ? <LinearPanel linear={linear} status={statusOf('linear')} setLinear={setLinear} /> : null}
         {open?.kind === 'slack' ? <SlackPanel slack={slack} status={statusOf('slack')} setSlack={setSlack} /> : null}
+        {open?.kind === 'obsidian' ? <ObsidianPanel obsidian={obsidian} status={statusOf('obsidian')} setObsidian={setObsidian} /> : null}
       </Modal>
     </div>
   )

@@ -20,6 +20,7 @@ export function publishChoices(origin: WorkOrigin | undefined, integrations: Int
   const notion = integrations?.notion
   const linear = integrations?.linear
   const slack = integrations?.slack
+  const obsidian = integrations?.obsidian
   const choices: PublishChoice[] = []
 
   if (origin?.ref.source === 'github') {
@@ -50,6 +51,15 @@ export function publishChoices(origin: WorkOrigin | undefined, integrations: Int
       ...(notion?.enabled ? {} : { disabledReason: 'Turn on Notion in Settings → Integrations first.' })
     })
   }
+  if (origin?.ref.source === 'obsidian') {
+    choices.push({
+      id: 'obsidian-append',
+      label: 'Add to the end of the note',
+      icon: 'send',
+      target: { kind: 'obsidian-append' },
+      ...(obsidian?.enabled ? {} : { disabledReason: 'Turn on Obsidian in Settings → Integrations first.' })
+    })
+  }
   if (origin?.ref.source === 'linear') {
     choices.push({
       id: 'linear-comment',
@@ -77,6 +87,25 @@ export function publishChoices(origin: WorkOrigin | undefined, integrations: Int
     target: { kind: 'slack-message' },
     ...(slack?.enabled ? {} : { disabledReason: 'Turn on Slack and add a webhook in Settings → Integrations first.' })
   })
+  // One entry per vault: the note is new, in that vault's folder for new notes. Core checks the vault again.
+  const vaults = obsidian?.vaults ?? []
+  if (vaults.length === 0 || !obsidian?.enabled) {
+    choices.push({
+      id: 'obsidian-note',
+      label: 'Save as a new Obsidian note',
+      icon: 'file',
+      target: { kind: 'obsidian-note' },
+      disabledReason: obsidian?.enabled ? 'Add a vault in Settings → Integrations first.' : 'Turn on Obsidian and add a vault in Settings → Integrations first.'
+    })
+  } else {
+    for (const vault of vaults)
+      choices.push({
+        id: `obsidian-note:${vault.id}`,
+        label: vaults.length === 1 ? 'Save as a new Obsidian note' : `Save as a new note in ${vault.name}`,
+        icon: 'file',
+        target: { kind: 'obsidian-note', vaultId: vault.id }
+      })
+  }
   return choices
 }
 
