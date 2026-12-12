@@ -38,6 +38,7 @@ import {
 } from './domain-helpers'
 import { MAX_IGNORE_PATTERNS, MAX_IGNORE_PATTERN_CHARS } from './context-defaults'
 import { MAX_JUDGED_QUESTION } from './condition-helpers'
+import { OBSIDIAN_ID_PATTERN, OBSIDIAN_MAX_VAULTS, OBSIDIAN_PATH_LIMIT } from './obsidian-helpers'
 import { VERIFICATION_CATEGORIES, MAX_VERIFICATION_ROUNDS, type RunVerification, type VerificationCategory, type VerificationSource } from './verification'
 import {
   AUTOPILOT_DEFAULT_INTERVAL_MINUTES,
@@ -742,6 +743,8 @@ export const ProjectSchema = z.object({
   runApp: AppRunConfigSchema.optional(),
   /** Work the assigned tasks on its own (ADR-0085). Machine-local, never exported, off unless the user switched it on. */
   autopilot: AutopilotConfigSchema.optional(),
+  /** The Obsidian vault this project uses (ADR-0102), one of `settings.integrations.obsidian.vaults`. Machine-local, never exported. */
+  obsidianVaultId: z.string().regex(OBSIDIAN_ID_PATTERN).optional(),
   createdAt: z.number(),
   updatedAt: z.number()
 })
@@ -1340,7 +1343,7 @@ export type MemoryEntry = z.infer<typeof MemoryEntrySchema>
 /* Integrations (GitHub, Notion, Linear, Slack, TypeSafe)                      */
 /* -------------------------------------------------------------------------- */
 
-export const IntegrationKindSchema = z.enum(['github', 'notion', 'typesafe', 'linear', 'slack'])
+export const IntegrationKindSchema = z.enum(['github', 'notion', 'typesafe', 'linear', 'slack', 'obsidian'])
 export type IntegrationKind = z.infer<typeof IntegrationKindSchema>
 
 /** Connection settings only. Tokens are NEVER stored here: they live in the secret store (`hasSecret` in the status). */
@@ -1384,6 +1387,31 @@ export const SlackSettingsSchema = z.object({
 })
 export type SlackSettings = z.infer<typeof SlackSettingsSchema>
 
+/**
+ * A folder of Markdown notes on this computer (ADR-0102). Nothing to log in to, so there is no secret and no network.
+ * Folders are relative to the vault and checked in core (`obsidianFolderProblem`); `path` is absolute, so the whole
+ * setting is machine-local and never exported.
+ */
+export const ObsidianVaultSchema = z.object({
+  id: z.string().regex(OBSIDIAN_ID_PATTERN),
+  name: z.string().trim().min(1).max(80),
+  path: z.string().min(1).max(1000).refine((p) => !/[\0\r\n]/.test(p), 'No line breaks or NUL in a path.'),
+  /** Where "Save to Obsidian" puts new notes. Unset = the vault's top folder. */
+  publishFolder: z.string().max(OBSIDIAN_PATH_LIMIT).optional(),
+  /** The folder whose notes are listed in the Work inbox. Unset = this vault is not listed there. */
+  inboxFolder: z.string().max(OBSIDIAN_PATH_LIMIT).optional(),
+  /** Values of a note's `status` field that mean "ready to work on", for the inbox. */
+  /** Blanks are allowed here and dropped by `cleanObsidianVaults`, so a stray comma in the box is not an error. */
+  readyValues: z.array(z.string().trim().max(80)).max(10).optional()
+})
+export type ObsidianVault = z.infer<typeof ObsidianVaultSchema>
+
+export const ObsidianSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  vaults: z.array(ObsidianVaultSchema).max(OBSIDIAN_MAX_VAULTS).default([])
+})
+export type ObsidianSettings = z.infer<typeof ObsidianSettingsSchema>
+
 /** TypeSafe answers yes/no questions for judged conditions (ADR-0066). Off by default; the key lives in the secret store. */
 export const TypesafeSettingsSchema = z.object({
   enabled: z.boolean().default(false),
@@ -1425,7 +1453,9 @@ export const IntegrationsSettingsSchema = z.object({
   notion: NotionSettingsSchema.default({ enabled: false, apiUrl: 'https://api.notion.com/v1' }),
   typesafe: TypesafeSettingsSchema.default(DEFAULT_TYPESAFE_SETTINGS),
   linear: LinearSettingsSchema.default({ enabled: false, apiUrl: 'https://api.linear.app', teamKeys: [] }),
-  slack: SlackSettingsSchema.default({ enabled: false })
+  slack: SlackSettingsSchema.default({ enabled: false }),
+  /** Machine-local, never exported: it holds folder paths. */
+  obsidian: ObsidianSettingsSchema.default({ enabled: false, vaults: [] })
 })
 export type IntegrationsSettings = z.infer<typeof IntegrationsSettingsSchema>
 
@@ -1647,7 +1677,8 @@ export const SettingsSchema = z.object({
     notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' },
     typesafe: DEFAULT_TYPESAFE_SETTINGS,
     linear: { enabled: false, apiUrl: 'https://api.linear.app', teamKeys: [] },
-    slack: { enabled: false }
+    slack: { enabled: false },
+    obsidian: { enabled: false, vaults: [] }
   }),
   /** Allow the user's own skills (`~/.claude/skills`) in every factory. Off by default; a factory can opt in on its own. */
   userSkillsEnabled: z.boolean().default(false),

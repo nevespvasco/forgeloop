@@ -682,6 +682,11 @@ export function createAppServices<Extra extends object = Record<never, never>>(
       async save(project) {
         if (!isAbsolute(project.path)) throw new AppError('A project needs the full path of its folder.', 'invalid')
         const existing = await projects.get(project.id)
+        // A project may only pick a vault that Settings lists (ADR-0102). One it already had stays valid even if the vault was removed since, so an unrelated save never fails.
+        if (project.obsidianVaultId !== undefined && project.obsidianVaultId !== existing?.obsidianVaultId) {
+          const vaults = (await settings.get()).integrations.obsidian.vaults
+          if (!vaults.some((vault) => vault.id === project.obsidianVaultId)) throw new AppError('That Obsidian vault is not in Settings → Integrations.', 'invalid')
+        }
         // Autopilot is switched on only through `autopilot.configure`, which checks everything first (ADR-0085): a saved project keeps the one it had.
         const { autopilot: _ignored, ...rest } = project
         void _ignored

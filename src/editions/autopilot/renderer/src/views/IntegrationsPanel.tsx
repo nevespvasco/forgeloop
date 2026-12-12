@@ -5,7 +5,8 @@ import type { IntegrationKind, IntegrationsSettings, IntegrationStatus } from '@
 import { api } from '../api'
 import { errorText, useLoad } from '../hooks'
 
-type Kind = Exclude<IntegrationKind, 'slack'>
+/** Obsidian joins the edition with its autopilot task source (ADR-0102, phase 5). */
+type Kind = Exclude<IntegrationKind, 'slack' | 'obsidian'>
 interface Entry { kind: Kind; label: string; by: string; why: string; icon: ReactNode; category: string }
 
 /**
