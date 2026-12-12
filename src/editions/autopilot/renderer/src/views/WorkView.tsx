@@ -79,6 +79,8 @@ export function WorkView({ board, onOpen }: { board: Loadable<WorkBoard>; onOpen
                     live
                     disabled={busy}
                     openLabel="Open task"
+                    expandedId={null}
+                    onItemToggle={(item) => open(item.id)}
                     onApprove={(item) => void act(() => api.work.resumeTask(group.id, item.id))}
                     onReject={(item) => open(item.id)}
                     onOpen={(item) => open(item.id)}
