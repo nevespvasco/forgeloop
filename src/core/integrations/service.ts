@@ -23,6 +23,7 @@ import {
 import type { FactoryApi } from '@shared/api'
 import type { NotionBoardInfo, NotionUser } from '@shared/autopilot'
 import type { NotionIntakeFilter } from '@shared/autopilot-helpers'
+import { cleanObsidianVaults, obsidianVaultsProblem } from '@shared/obsidian-helpers'
 import { extractNotionId, workItemKey } from '@shared/work'
 import { buildIssueDraft } from '@shared/follow-up-issue'
 import { AppError, errorMessage } from '../errors'
@@ -34,23 +35,26 @@ import { GithubClient, ghHostFor } from './github'
 import { buildDescriptionPreview } from './pr-description-publish'
 import { createPullRequestService, type PullRequestDeps, type PullRequestService } from './pull-request'
 import { NotionClient } from './notion'
+import { ObsidianVault } from './obsidian'
 import { LinearClient } from './linear'
 import { SLACK_TEXT_LIMIT, SlackClient, isSlackWebhookUrl } from './slack'
 import { TypesafeClient } from './typesafe'
 import { NOTION_MAX_BLOCKS, markdownToNotionBlocks } from './notion-blocks'
 import { ApiHttp, validateApiUrl } from './net'
 
-const SECRET_KEY: Record<IntegrationKind, string> = {
+/** Obsidian has no credential: a vault is a folder on this computer (ADR-0102). */
+const SECRET_KEY: Record<Exclude<IntegrationKind, 'obsidian'>, string> & { obsidian: undefined } = {
   github: 'integration:github',
   notion: 'integration:notion',
   typesafe: 'integration:typesafe',
   linear: 'integration:linear',
-  slack: 'integration:slack'
+  slack: 'integration:slack',
+  obsidian: undefined
 }
-const LABEL: Record<IntegrationKind, string> = { github: 'GitHub', notion: 'Notion', typesafe: 'TypeSafe', linear: 'Linear', slack: 'Slack' }
+const LABEL: Record<IntegrationKind, string> = { github: 'GitHub', notion: 'Notion', typesafe: 'TypeSafe', linear: 'Linear', slack: 'Slack', obsidian: 'Obsidian' }
 /** What the secret is called to a person: Slack's is a webhook URL, not a token. */
-const CREDENTIAL: Record<IntegrationKind, string> = { github: 'token', notion: 'token', typesafe: 'API key', linear: 'API key', slack: 'webhook URL' }
-const ALL_KINDS = ['github', 'notion', 'typesafe', 'linear', 'slack'] as const
+const CREDENTIAL: Record<IntegrationKind, string> = { github: 'token', notion: 'token', typesafe: 'API key', linear: 'API key', slack: 'webhook URL', obsidian: 'vault folder' }
+const ALL_KINDS = ['github', 'notion', 'typesafe', 'linear', 'slack', 'obsidian'] as const
 const LINEAR_COMMENT_LIMIT = 60_000
 const ITEM_CACHE_MS = 2 * 60_000
 const GITHUB_COMMENT_LIMIT = 60_000
@@ -149,9 +153,11 @@ export function normalizeIntegrationSettings(next: IntegrationsSettings): Integr
     if (!/^[A-Z][A-Z0-9]{0,9}$/.test(key)) throw new AppError(`"${key}" is not a Linear team key (letters and digits, like ENG).`, 'invalid')
   if (teamKeys.length > 20) throw new AppError('List at most 20 Linear teams.', 'invalid')
   const linear = { ...next.linear, apiUrl: validateApiUrl(next.linear.apiUrl, 'The Linear API URL'), teamKeys }
-  return { github, notion, typesafe, linear, slack: { ...next.slack } }
+  // The vault list is checked by one rule that the browser mock applies too (`shared/obsidian-helpers.ts`).
+  const vaultProblem = obsidianVaultsProblem(next.obsidian.vaults)
+  if (vaultProblem) throw new AppError(vaultProblem, 'invalid')
+  return { github, notion, typesafe, linear, slack: { ...next.slack }, obsidian: { enabled: next.obsidian.enabled, vaults: cleanObsidianVaults(next.obsidian.vaults) } }
 }
-
 export function createIntegrationService(deps: IntegrationDeps): IntegrationService {
   const integrations = async (): Promise<IntegrationsSettings> => (await deps.settings()).integrations
   const github = new GithubClient({
@@ -186,7 +192,37 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
 
   const ghAvailable = (): boolean => (deps.ghPath ? true : findExecutable('gh') !== null)
 
+  /** Obsidian has no credential, so "configured" means at least one vault folder can be opened. No network, only a look at the folders. */
+  const obsidianStatus = async (): Promise<IntegrationStatus> => {
+    const settings = (await integrations()).obsidian
+    const missing: string[] = []
+    for (const vault of settings.vaults) if (!(await ObsidianVault.open(vault).then(() => true, () => false))) missing.push(vault.name)
+    const found = settings.vaults.length - missing.length
+    const warnings = missing.map((name) => `The folder of "${name}" was not found.`)
+    const base = { kind: 'obsidian' as const, hasSecret: false, configured: found > 0, warnings }
+    if (!settings.enabled) return { ...base, enabled: false, detail: 'Obsidian is switched off. No vault is read or written.' }
+    if (settings.vaults.length === 0) return { ...base, enabled: true, detail: 'No vault is added yet.', fix: 'Add a vault folder in Settings → Integrations.' }
+    if (found === 0) return { ...base, enabled: true, detail: 'No vault folder was found.', fix: 'Check the folder still exists, or add the vault again.' }
+    return { ...base, enabled: true, detail: `${found} of ${settings.vaults.length} ${settings.vaults.length === 1 ? 'vault' : 'vaults'} found. Press Test connection to count the notes.` }
+  }
+
+  /** Opens every vault and counts the notes in its inbox folder (or its top folder). Reads only; the numbers are the proof it works. */
+  const testObsidian = async (base: IntegrationStatus): Promise<IntegrationStatus> => {
+    const lines: string[] = []
+    const warnings: string[] = []
+    for (const vault of (await integrations()).obsidian.vaults) {
+      try {
+        const { notes, truncated } = await (await ObsidianVault.open(vault)).listNotes(vault.inboxFolder ?? '')
+        lines.push(`${vault.name}: ${notes.length}${truncated ? '+' : ''} ${notes.length === 1 && !truncated ? 'note' : 'notes'}`)
+      } catch (error) {
+        warnings.push(`${vault.name}: ${errorMessage(error)}`)
+      }
+    }
+    return { ...base, detail: lines.length > 0 ? `Read ${lines.join('; ')}.` : 'No vault could be read.', warnings }
+  }
+
   const statusOf = async (kind: IntegrationKind): Promise<IntegrationStatus> => {
+    if (kind === 'obsidian') return obsidianStatus()
     const settings = (await integrations())[kind]
     const hasSecret = await deps.secrets.has(SECRET_KEY[kind])
     const label = LABEL[kind]
@@ -340,6 +376,7 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
     status: async () => Promise.all(ALL_KINDS.map(statusOf)),
 
     async setSecret(kind, secret) {
+      if (kind === 'obsidian') throw new AppError('Obsidian has no token. Add a vault folder instead.', 'invalid')
       const value = secret.trim()
       if (!value) throw new AppError(`The ${CREDENTIAL[kind]} is empty.`, 'invalid')
       if (kind === 'slack' && !isSlackWebhookUrl(value))
@@ -350,6 +387,7 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
     },
 
     async clearSecret(kind) {
+      if (kind === 'obsidian') return statusOf(kind)
       await deps.secrets.delete(SECRET_KEY[kind])
       return statusOf(kind)
     },
@@ -358,6 +396,7 @@ export function createIntegrationService(deps: IntegrationDeps): IntegrationServ
       const base = await statusOf(kind)
       if (!base.enabled) return { ...base, fix: `Switch ${LABEL[kind]} on first.` }
       if (!base.configured) return base
+      if (kind === 'obsidian') return testObsidian(base)
       try {
         const who =
           kind === 'github' ? await github.whoami() : kind === 'notion' ? await notion.whoami() : kind === 'linear' ? await linear.whoami() : kind === 'slack' ? await slack.whoami() : await typesafe.whoami()

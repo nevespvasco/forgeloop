@@ -4,7 +4,7 @@ import type { Project, WorkspaceConfig } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Field, NumberField, Switch, TextInput } from '@/components/Fields'
+import { Field, NumberField, Select, Switch, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { FilterList } from '@/components/FilterList'
 import { Link } from '@/components/Link'
@@ -36,6 +36,8 @@ import { Checkbox } from '@/components/Checkbox'
 
 /** Templates shown as quick-start buttons before the rest fold into “+N more”. */
 const START_LIMIT = Number.POSITIVE_INFINITY
+
+const NO_VAULTS: readonly { id: string; name: string }[] = []
 
 const same = (a: Project, b: Project): boolean => JSON.stringify(a) === JSON.stringify(b)
 
@@ -88,6 +90,7 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
   const [showAllStarts, setShowAllStarts] = useState(false)
   const quickStart = useBusy()
   const factories = useCatalog((s) => s.factories.data)
+  const vaults = useCatalog((s) => s.settings.data?.integrations.obsidian.vaults) ?? NO_VAULTS
   const using = useMemo(() => factories.filter((f) => f.projectId === project.id && f.archivedAt === undefined), [factories, project.id])
   const { data: templates } = useAsync(() => api.templates.list(), [])
 
@@ -189,6 +192,17 @@ export function ProjectWorkspace({ project, tab }: { project: Project; tab: Proj
                   </Field>
                   <ProjectFolderPicker value={draft.path} onChange={(path) => path && set({ path })} manage={false} />
                   <p className="field__hint">Factories in this project work in this folder. Changing it moves all of them.</p>
+                  {vaults.length > 0 || draft.obsidianVaultId ? (
+                    <Field label="Obsidian vault" hint="The vault this project reads notes from and saves results to. Set up vaults in Settings → Integrations.">
+                      {(id) => (
+                        <Select id={id} value={draft.obsidianVaultId ?? ''} onChange={(e) => set({ obsidianVaultId: e.target.value === '' ? undefined : e.target.value })}>
+                          <option value="">None</option>
+                          {draft.obsidianVaultId && !vaults.some((v) => v.id === draft.obsidianVaultId) ? <option value={draft.obsidianVaultId}>{draft.obsidianVaultId} (removed)</option> : null}
+                          {vaults.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+                        </Select>
+                      )}
+                    </Field>
+                  ) : null}
                 </Card>
 
                 {suggested.length > 0 ? (

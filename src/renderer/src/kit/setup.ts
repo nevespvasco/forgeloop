@@ -1,3 +1,4 @@
+import { INTEGRATION_CHECK_ID } from '../lib/integrations'
 import type { DoctorCheck } from '@shared/domain'
 
 export interface CheckSection {
@@ -7,7 +8,7 @@ export interface CheckSection {
 }
 
 const SECTION_OF = (check: DoctorCheck): CheckSection['id'] =>
-  check.id === 'providers' || check.id === 'default-provider' || check.id.startsWith('cli:') ? 'providers' : /^(github|notion)/i.test(check.id) ? 'integrations' : 'computer'
+  check.id === 'providers' || check.id === 'default-provider' || check.id.startsWith('cli:') ? 'providers' : INTEGRATION_CHECK_ID.test(check.id) ? 'integrations' : 'computer'
 
 const TITLE: Record<CheckSection['id'], string> = { providers: 'AI providers', integrations: 'Integrations', computer: 'This computer' }
 

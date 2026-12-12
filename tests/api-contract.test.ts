@@ -256,6 +256,35 @@ describe.each(Object.keys(adapters))('FactoryApi contract: %s adapter', (adapter
       }
     })
   })
+
+  describe('Obsidian vaults (ADR-0102)', () => {
+    const setVaults = async (api: Api, vaults: Array<{ id: string; name: string; path: string; publishFolder?: string; inboxFolder?: string; readyValues?: string[] }>) => {
+      const base = (await api.settings.get()).integrations
+      return api.settings.set({ integrations: { ...base, obsidian: { enabled: true, vaults } } })
+    }
+
+    it('refuses the same vault lists and stores the same tidy one', async () => {
+      const api = await make()
+      await expect(setVaults(api, [{ id: 'a', name: 'A', path: 'relative/notes' }])).rejects.toThrow(/full path/)
+      await expect(setVaults(api, [{ id: 'a', name: 'A', path: '/x' }, { id: 'a', name: 'B', path: '/y' }])).rejects.toThrow(/id "a"/)
+      await expect(setVaults(api, [{ id: 'a', name: 'A', path: '/x' }, { id: 'b', name: 'B', path: '/x/' }])).rejects.toThrow(/added twice/)
+      await expect(setVaults(api, [{ id: 'a', name: 'A', path: '/x', inboxFolder: '../up' }])).rejects.toThrow(/inbox folder of "A"/i)
+      await expect(setVaults(api, [{ id: 'a', name: 'A', path: '/x', publishFolder: '.obsidian' }])).rejects.toThrow(/Hidden folders/)
+      const saved = await setVaults(api, [{ id: 'a', name: ' A ', path: '/x/', publishFolder: 'Notes/', readyValues: [' ready ', 'Ready', ''] }])
+      expect(saved.integrations.obsidian).toEqual({ enabled: true, vaults: [{ id: 'a', name: 'A', path: '/x', publishFolder: 'Notes', readyValues: ['ready'] }] })
+    })
+
+    it('lets a project pick only a listed vault, and keeps one that was removed later', async () => {
+      const api = await make()
+      await setVaults(api, [{ id: 'notes', name: 'Notes', path: '/x' }])
+      const projectId = await projectIn(api)
+      const project = (await api.projects.get(projectId))!
+      await expect(api.projects.save({ ...project, obsidianVaultId: 'nope' })).rejects.toThrow(/not in Settings/)
+      expect((await api.projects.save({ ...project, obsidianVaultId: 'notes' })).obsidianVaultId).toBe('notes')
+      await setVaults(api, [])
+      expect((await api.projects.save({ ...(await api.projects.get(projectId))!, name: 'Renamed' })).obsidianVaultId).toBe('notes')
+    })
+  })
 })
 
 describe('the policy table', () => {
