@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { siblingShortName } from '@shared/sibling-helpers'
+import { siblingLabels, siblingNoticeBox, watchNoticeDismiss } from '@shared/sibling-helpers'
 import { AutopilotMark } from '@/components/AutopilotMark'
 import { Button } from '@/components/Button'
 import { Icon } from '@/components/Icon'
@@ -31,9 +31,7 @@ export function SiblingButton({ collapsed }: { collapsed: boolean }) {
   }, [])
 
   if (!app) return null
-  const short = siblingShortName(app.name)
-  const label = !app.installed ? `Get ${short}` : phase.kind === 'opening' ? 'Opening…' : phase.kind === 'opened' ? 'Opened' : `Open ${short}`
-  const aria = app.installed ? `Open ${app.name}` : `${app.name} is not installed`
+  const { short, label, aria, announce } = siblingLabels(app, phase)
 
   const pill = (
     <button
@@ -64,7 +62,7 @@ export function SiblingButton({ collapsed }: { collapsed: boolean }) {
       style={{ ['--sibling-color' as string]: SIBLING_COLOR }}
     >
       {collapsed ? <Tooltip label={aria} shortcut={SIBLING_SHORTCUT} side="right">{pill}</Tooltip> : pill}
-      <span className="sr-only" role="status">{phase.kind === 'opening' ? `Opening ${app.name}` : phase.kind === 'opened' ? `${app.name} opened` : ''}</span>
+      <span className="sr-only" role="status">{announce}</span>
       {phase.kind === 'problem' ? (
         <SiblingNotice anchor={anchor} title={phase.missing ? `${short} isn't installed` : `${short} did not open`} message={phase.message} onDismiss={dismiss}>
           {phase.missing ? (
@@ -85,25 +83,10 @@ function SiblingNotice({ anchor, title, message, onDismiss, children }: { anchor
 
   useLayoutEffect(() => {
     const rect = anchor.current?.getBoundingClientRect()
-    if (rect) setBox({ top: rect.bottom + 8, left: Math.max(8, Math.min(rect.left, window.innerWidth - 264)) })
+    if (rect) setBox(siblingNoticeBox(rect, window.innerWidth, 'left'))
   }, [anchor])
 
-  useEffect(() => {
-    panel.current?.querySelector<HTMLElement>('button')?.focus()
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onDismiss()
-    }
-    const onDown = (event: MouseEvent): void => {
-      const target = event.target as Node
-      if (!panel.current?.contains(target) && !anchor.current?.contains(target)) onDismiss()
-    }
-    window.addEventListener('keydown', onKey)
-    window.addEventListener('mousedown', onDown)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      window.removeEventListener('mousedown', onDown)
-    }
-  }, [anchor, onDismiss])
+  useEffect(() => watchNoticeDismiss(() => panel.current, () => anchor.current, onDismiss), [anchor, onDismiss])
 
   if (!box) return null
   return createPortal(

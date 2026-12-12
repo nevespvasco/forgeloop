@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Button } from '@nevespvasco/dark-ui-kit'
 import { Check, ExternalLink, RefreshCw } from 'lucide-react'
 import type { SiblingApp } from '@shared/domain'
-import { pressSibling, SIBLING_OPENED_MS, siblingShortName, type SiblingPhase } from '@shared/sibling-helpers'
+import { pressSibling, SIBLING_OPENED_MS, siblingLabels, siblingNoticeBox, watchNoticeDismiss, type SiblingPhase } from '@shared/sibling-helpers'
 import { api } from '../api'
 import { errorText } from '../hooks'
 import { ForgeloopMark } from './ForgeloopMark'
@@ -96,15 +96,13 @@ export function SiblingButton({ switcher }: { switcher: SiblingSwitch }) {
   const { app, phase, press, dismiss, download } = switcher
   const anchor = useRef<HTMLDivElement>(null)
   if (!app) return null
-  const short = siblingShortName(app.name)
-  const label = !app.installed ? `Get ${short}` : phase.kind === 'opening' ? 'Opening…' : phase.kind === 'opened' ? 'Opened' : `Open ${short}`
-  const aria = app.installed ? `Open ${app.name}` : `${app.name} is not installed`
+  const { short, label, aria, announce } = siblingLabels(app, phase)
 
   return (
-    <div ref={anchor} className="ap-sibling" data-phase={phase.kind} data-installed={app.installed} style={{ ['--sibling-color' as string]: SIBLING_COLOR }}>
+    <div ref={anchor} className="sibling" data-phase={phase.kind} data-installed={app.installed} style={{ ['--sibling-color' as string]: SIBLING_COLOR }}>
       <button
         type="button"
-        className="ap-sibling__pill"
+        className="sibling__pill"
         aria-label={aria}
         title={`${aria} (${SIBLING_KEYS})`}
         aria-keyshortcuts="Control+Shift+O"
@@ -112,11 +110,11 @@ export function SiblingButton({ switcher }: { switcher: SiblingSwitch }) {
         aria-haspopup={phase.kind === 'problem' ? 'dialog' : undefined}
         onClick={press}
       >
-        <span className="ap-sibling__label" aria-hidden="true">{label}</span>
-        <span className="ap-sibling__swap" aria-hidden="true">{phase.kind === 'opened' ? <Check className="size-3" /> : <RefreshCw className="size-3" />}</span>
-        <span className="ap-sibling__icon" aria-hidden="true"><ForgeloopMark size={16} /></span>
+        <span className="sibling__label" aria-hidden="true">{label}</span>
+        <span className="sibling__swap" aria-hidden="true">{phase.kind === 'opened' ? <Check className="size-3" /> : <RefreshCw className="size-3" />}</span>
+        <span className="sibling__icon" aria-hidden="true"><ForgeloopMark size={16} /></span>
       </button>
-      <span className="sr-only" role="status">{phase.kind === 'opening' ? `Opening ${app.name}` : phase.kind === 'opened' ? `${app.name} opened` : ''}</span>
+      <span className="sr-only" role="status">{announce}</span>
       {phase.kind === 'problem' ? (
         <SiblingNotice anchor={anchor} title={phase.missing ? `${short} isn't installed` : `${short} did not open`} message={phase.message} onDismiss={dismiss}>
           {phase.missing ? (
@@ -137,32 +135,17 @@ function SiblingNotice({ anchor, title, message, onDismiss, children }: { anchor
 
   useLayoutEffect(() => {
     const rect = anchor.current?.getBoundingClientRect()
-    if (rect) setBox({ top: rect.bottom + 8, left: Math.max(8, Math.min(rect.right - 264, window.innerWidth - 272)) })
+    if (rect) setBox(siblingNoticeBox(rect, window.innerWidth, 'right'))
   }, [anchor])
 
-  useEffect(() => {
-    panel.current?.querySelector<HTMLElement>('button')?.focus()
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onDismiss()
-    }
-    const onDown = (event: MouseEvent): void => {
-      const target = event.target as Node
-      if (!panel.current?.contains(target) && !anchor.current?.contains(target)) onDismiss()
-    }
-    window.addEventListener('keydown', onKey)
-    window.addEventListener('mousedown', onDown)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      window.removeEventListener('mousedown', onDown)
-    }
-  }, [anchor, onDismiss])
+  useEffect(() => watchNoticeDismiss(() => panel.current, () => anchor.current, onDismiss), [anchor, onDismiss])
 
   if (!box) return null
   return createPortal(
-    <div ref={panel} className="ap-sibling-notice" role="dialog" aria-label={title} style={{ top: box.top, left: box.left }}>
-      <p className="ap-sibling-notice__title">{title}</p>
-      <p className="ap-sibling-notice__text">{message}</p>
-      <div className="ap-sibling-notice__actions">
+    <div ref={panel} className="sibling-notice" role="dialog" aria-label={title} style={{ top: box.top, left: box.left }}>
+      <p className="sibling-notice__title">{title}</p>
+      <p className="sibling-notice__text">{message}</p>
+      <div className="sibling-notice__actions">
         <Button variant="ghost" size="sm" onClick={onDismiss}>Dismiss</Button>
         {children}
       </div>
