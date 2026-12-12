@@ -1,4 +1,4 @@
-import { realpath } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join } from 'node:path'
 import type { BulkRunResult, FactoryApi, RunListFilter, StartRunOptions } from '@shared/api'
@@ -38,6 +38,7 @@ import { AutopilotStore } from './autopilot/store'
 import { createAutopilotService } from './autopilot/service'
 import { createIntegrationService, normalizeIntegrationSettings } from './integrations/service'
 import { RunManager } from './engine/run-manager'
+import { nodeWorkspace } from './engine/node-workspace'
 import { AppRunManager } from './app-run/manager'
 import { suggestAppRun } from './app-run/detect'
 import { requireLoopbackUrl } from './app-run/web'
@@ -59,7 +60,7 @@ import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flow
 import { readProjectFile } from './project-files'
 import { clearExecutableCache } from './providers/executable'
 import type { BridgeLauncher } from './providers/approval-bridge/server'
-import type { McpLauncher } from './mcp/host'
+import { startForgeloopMcp, type McpLauncher } from './mcp/host'
 import { ProviderRegistry } from './providers/registry'
 import { searchRuns } from './run-search'
 import { createSkillService, type SkillService, type SkillServiceDeps } from './skills/service'
@@ -296,7 +297,8 @@ export function createAppServices<Extra extends object = Record<never, never>>(
           }
         }
       : {}),
-    ...(host.forgeloopMcp ? { forgeloopMcp: host.forgeloopMcp } : {}),
+    ...(host.forgeloopMcp ? { agentTools: { start: (handler) => startForgeloopMcp(host.forgeloopMcp as McpLauncher, handler) } } : {}),
+    workspaceExists: (path) => stat(path).then((s) => s.isDirectory(), () => false),
     getFactory: async (id) => { const f = await getFactory(id); return f ? withModels(f) : null },
     resolveProvider: (selector, factory) => registry.resolve(selector, factory),
     buildFiles: async (factory) => {
@@ -318,6 +320,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     appForEach: async () => (await settings.get()).forEach,
     appAutonomy: async () => (await settings.get()).autonomy,
     autonomy: { paused: () => killSwitch.paused, runChecks: (commands, cwd, signal) => runChecks(commands, { cwd, signal }) },
+    workspace: nodeWorkspace,
     resolveSkills: (factory, names) => skills.resolveForRun(factory, names),
     pullRequests: integrations.pullRequests,
     judge: { noul: (input) => integrations.judge.noul(input) },
