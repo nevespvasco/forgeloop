@@ -1,7 +1,7 @@
 import type { Run, StepRun } from '@shared/domain'
 import type { EvaluationView, WorkBoard } from '@autopilot/shared/api'
 import type { TaskPhase, TaskRow } from '@autopilot/shared/types'
-import type { TaskCardData, TaskColumnData, TaskPriority, TaskStatus } from '@nevespvasco/dark-ui-kit'
+import type { AgentInboxColumn, AgentInboxItem, AgentInboxLogEntry, AgentInboxStatus } from '@nevespvasco/dark-ui-kit'
 
 /** Pure view logic of the Work screen: kept out of the components so it is tested without a DOM (ADR-0093). */
 
@@ -63,84 +63,70 @@ export function neighbourTask(tasks: readonly TaskRow[], current: Pick<TaskRow, 
   return list[(at + step + list.length) % list.length]
 }
 
-// ---- the Work screen as the kit's Kanban board ----
+// ---- the Work screen as the kit's Agent Inbox ----
 
-/** The four columns of the kit's board, in words of this app: what waits, what runs, what needs a person, what is finished. */
-export const KANBAN_COLUMNS: TaskColumnData[] = [
-  { status: 'todo', title: 'Queued' },
-  { status: 'in-progress', title: 'Working' },
-  { status: 'in-review', title: 'Needs you' },
-  { status: 'done', title: 'Done' }
-]
+/** Finished tasks kept on a board; the older ones stay in the history and the Usage screen. */
+export const DONE_SHOWN = 6
 
-const COLUMN_OF: Record<TaskPhase, TaskStatus> = {
-  queued: 'todo',
-  working: 'in-progress',
-  'waiting-checks': 'in-progress',
-  'waiting-review': 'in-review',
-  blocked: 'in-review',
-  paused: 'in-review',
+const INBOX_STATUS: Record<Exclude<TaskPhase, 'queued'>, AgentInboxStatus> = {
+  // The inbox only offers a decision (Resume) to a run that waits, and a blocked task does wait for a person.
+  blocked: 'waiting',
+  'waiting-review': 'waiting',
+  paused: 'waiting',
+  working: 'running',
+  'waiting-checks': 'running',
   merged: 'done',
   promoted: 'done'
 }
 
-/** The kit's priority bars say how much a task needs a person: red when blocked, yellow when it waits for you, blue otherwise. */
-const URGENCY: Record<TaskPhase, TaskPriority> = { blocked: 'high', 'waiting-review': 'medium', paused: 'medium', queued: 'low', working: 'low', 'waiting-checks': 'low', merged: 'low', promoted: 'low' }
-const DOT: Record<TaskPhase, string> = {
-  queued: 'var(--text-faint)',
-  working: 'var(--info)',
-  'waiting-checks': 'var(--info)',
-  'waiting-review': 'var(--warning)',
-  blocked: 'var(--error)',
-  paused: 'var(--text-muted)',
-  merged: 'var(--success)',
-  promoted: 'var(--success)'
-}
-/** Finished tasks kept on a board; the older ones stay in the history and the Usage screen. */
-export const DONE_SHOWN = 6
-
-/** The words the kit's board shows that are not ours by default. */
-export const KANBAN_LABELS = {
-  taskBoard: 'Tasks',
-  noLabels: '',
-  estimate: (size: string): string => `size ${size}`,
-  created: (when: string): string => when,
-  priority: (level: TaskPriority): string => (level === 'high' ? 'Blocked' : level === 'medium' ? 'Waits for you' : 'On its own'),
-  status: { todo: 'Queued', 'in-progress': 'Working', 'in-review': 'Needs you', done: 'Done' } as Record<TaskStatus, string>
-}
+/** Columns of the inbox, in this app's words: what needs a person, what runs, what is finished. */
+export const INBOX_COLUMNS: AgentInboxColumn[] = [
+  { id: 'needs-you', label: 'Needs you', statuses: ['failed', 'waiting'] },
+  { id: 'working', label: 'Working', statuses: ['running'] },
+  { id: 'done', label: 'Done', statuses: ['done'] }
+]
 
 export function agoLabel(at: number, now: number = Date.now()): string {
   const minutes = Math.max(0, Math.round((now - at) / 60_000))
-  if (minutes < 1) return 'updated just now'
-  if (minutes < 60) return `updated ${minutes} min ago`
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes}m ago`
   const hours = Math.round(minutes / 60)
-  if (hours < 48) return `updated ${hours} h ago`
-  return `updated ${Math.round(hours / 24)} d ago`
+  if (hours < 48) return `${hours}h ago`
+  return `${Math.round(hours / 24)}d ago`
 }
 
-/** One project's tasks as cards of the kit's board, and how many finished ones were left out. */
-export function kanbanOf(tasks: readonly TaskRow[], now: number = Date.now()): { cards: TaskCardData[]; hidden: number } {
-  const open = sortTasks(tasks.filter((t) => COLUMN_OF[t.phase] !== 'done'))
-  const finished = [...tasks.filter((t) => COLUMN_OF[t.phase] === 'done')].sort((a, b) => b.updatedAt - a.updatedAt)
-  const shown = finished.slice(0, DONE_SHOWN)
-  const card = (t: TaskRow): TaskCardData => ({
+/** What happened to a task, oldest first, from the facts the row holds (a log line is never model text). */
+function logOf(t: TaskRow, now: number): AgentInboxLogEntry[] {
+  const lines: { at: number; text: string }[] = []
+  if (t.pullRequest) lines.push({ at: t.updatedAt, text: `Pull request #${t.pullRequest.number} is open` })
+  if (t.fixAttempts) lines.push({ at: t.updatedAt, text: `${t.fixAttempts} ${t.fixAttempts === 1 ? 'attempt' : 'attempts'} to fix the checks` })
+  if (t.blockedAt) lines.push({ at: t.blockedAt, text: 'Blocked' })
+  if (t.mergedAt) lines.push({ at: t.mergedAt, text: 'Merged' })
+  return lines.sort((x, y) => x.at - y.at).map((l, i) => ({ id: `${t.taskId}-${i}`, text: l.text, time: agoLabel(l.at, now) }))
+}
+
+/** One task as a card of the kit's inbox. A task that can be resumed carries the decision: Resume, or open it. */
+export function inboxItem(t: TaskRow, now: number = Date.now()): AgentInboxItem | undefined {
+  if (t.phase === 'queued') return undefined
+  const status = INBOX_STATUS[t.phase]
+  const can = taskActions(t)
+  return {
     id: t.taskId,
-    key: t.taskId,
-    title: t.title,
-    status: COLUMN_OF[t.phase],
-    priority: URGENCY[t.phase],
-    ...(t.size ? { estimate: t.size } : {}),
-    created: agoLabel(t.updatedAt, now),
-    labels: [{ name: PHASE_LABEL[t.phase], color: DOT[t.phase] }],
-    ...(t.pullRequest ? { pullRequest: `#${t.pullRequest.number}` } : {}),
-    ...(t.fixAttempts ? { progress: `${t.fixAttempts} ${t.fixAttempts === 1 ? 'fix' : 'fixes'}` } : {})
-  })
-  return { cards: [...open, ...shown].map(card), hidden: finished.length - shown.length }
+    title: `${t.taskId} ${t.title}`,
+    description: t.reason ?? (t.pullRequest ? `${PHASE_LABEL[t.phase]}, pull request #${t.pullRequest.number}.` : `${PHASE_LABEL[t.phase]}.`),
+    status,
+    ...(status === 'waiting' || status === 'failed' ? { waitingSeconds: Math.max(0, Math.round((now - (t.blockedAt ?? t.updatedAt)) / 1000)) } : {}),
+    log: logOf(t, now),
+    ...(can.resume ? { approval: { approveLabel: 'Resume', rejectLabel: 'Open task' } } : {})
+  }
 }
 
-/** The tasks waiting for a person (blocked, stopped or waiting for an approval), most urgent first. */
-export function needsYou(tasks: readonly TaskRow[]): TaskRow[] {
-  return sortTasks(tasks.filter((t) => t.phase === 'blocked' || t.phase === 'waiting-review' || t.phase === 'paused'))
+/** One project's tasks for the inbox: open ones first, the latest finished ones, how many older ones were left out, and what is queued. */
+export function inboxOf(tasks: readonly TaskRow[], now: number = Date.now()): { items: AgentInboxItem[]; hidden: number; queued: TaskRow[] } {
+  const open = sortTasks(tasks.filter((t) => t.phase !== 'queued' && INBOX_STATUS[t.phase] !== 'done'))
+  const finished = tasks.filter((t) => t.phase !== 'queued' && INBOX_STATUS[t.phase] === 'done').sort((a, b) => b.updatedAt - a.updatedAt)
+  const items = [...open, ...finished.slice(0, DONE_SHOWN)].map((t) => inboxItem(t, now)).filter((i): i is AgentInboxItem => i !== undefined)
+  return { items, hidden: Math.max(0, finished.length - DONE_SHOWN), queued: tasks.filter((t) => t.phase === 'queued') }
 }
 
 export function formatDuration(ms: number): string {
