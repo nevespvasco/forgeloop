@@ -47,3 +47,20 @@ export function buildObsidianNote(input: ObsidianNoteInput): ObsidianNoteDraft {
   const body = `${inertForObsidian(shown)}\n\n---\n_Sent from Forgeloop · run ${cleanFrontmatterValue(input.runId, 80)}_\n`
   return { fileName, text: `${renderFrontmatter(fields)}\n${body}`, truncated }
 }
+
+export interface ObsidianAppendInput {
+  factoryName: string
+  runId: string
+  output: string
+  startedAt: number
+}
+
+/** What is added to the end of the note a run started from: a heading, the answer made inert, and the footer. */
+export function buildObsidianAppend(input: ObsidianAppendInput): { text: string; truncated: boolean } {
+  const output = input.output.trim()
+  const truncated = output.length > OBSIDIAN_NOTE_BODY_LIMIT
+  const shown = truncated ? `${output.slice(0, OBSIDIAN_NOTE_BODY_LIMIT)}\n\n… (cut to fit a note)` : output
+  const heading = `### Forgeloop · ${cleanFrontmatterValue(input.factoryName, 80) || 'factory'} · ${isoDay(input.startedAt)}`
+  const text = inertForObsidian(`${heading}\n\n${shown}`)
+  return { text: `${text}\n\n_Sent from Forgeloop · run ${cleanFrontmatterValue(input.runId, 80)}_\n`, truncated }
+}

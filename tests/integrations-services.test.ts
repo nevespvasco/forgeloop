@@ -164,7 +164,7 @@ describe('work inbox', () => {
     const h = await harness()
     await connect(h, { github: gh.url })
     for (const ref of [{ source: 'github', repo: '../../user', number: 1, kind: 'pr' }, { source: 'github', repo: 'a/b', number: 'x', kind: 'pr' }, { source: 'other' }, null]) {
-      await expect(h.api.integrations.getItem(ref as never)).rejects.toThrow(/not a valid GitHub, Notion or Linear item/)
+      await expect(h.api.integrations.getItem(ref as never)).rejects.toThrow(/not a valid GitHub, Notion, Linear or Obsidian item/)
     }
     expect(gh.requests).toHaveLength(0)
   })
@@ -223,7 +223,7 @@ describe('runs started from a work item', () => {
     const h = await harness()
     const factory = await factoryWith(h, model.url, 'Item: {{item}}')
     await runToEnd(h, { factoryId: factory.id, input: 'x' })
-    expect(model.prompts[0]).toContain('(No GitHub or Notion item is attached to this run.)')
+    expect(model.prompts[0]).toContain('(No issue, pull request, page or note is attached to this run.)')
 
     await expect(h.api.runs.start({ factoryId: factory.id, input: 'x', origin: PR42 })).rejects.toThrow(/switched off/)
     expect(await h.api.runs.list()).toHaveLength(1)
