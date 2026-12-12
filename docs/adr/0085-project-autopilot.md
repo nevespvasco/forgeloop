@@ -1,6 +1,6 @@
 # ADR-0085: Project autopilot: from an assigned task to a green pull request, unattended
 
-* Status: Accepted
+* Status: Superseded by [ADR-0109](0109-forgeloop-is-attended-only.md) for the assisted app. The autonomous edition ([ADR-0093](0093-a-second-edition-in-the-same-repository.md)) keeps the trigger, verification and push machinery.
 * Date: 2026-12-11
 * Amends: [ADR-0021](0021-pushing-a-fix-to-the-pull-request-branch.md) (a fix may be pushed without a confirmation, only
   under autopilot), [ADR-0022](0022-following-pull-request-checks-and-proposing-fixes.md) (a second kind of background

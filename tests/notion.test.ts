@@ -90,7 +90,7 @@ describe('Notion: writing', () => {
   })
 })
 
-describe('Notion: autopilot intake (ADR-0085)', () => {
+describe('Notion: task intake (ADR-0085, used by the edition)', () => {
   const rich = (text: string) => [{ type: 'text', plain_text: text, text: { content: text } }]
   const dashed = (id: string) => `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}`
   const filter = { assigneeProperty: 'Owner', assigneeUserId: NOTION_ME, statusProperty: 'Status', readyValues: ['Ready'] }

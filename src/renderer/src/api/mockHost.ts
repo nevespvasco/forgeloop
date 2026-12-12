@@ -5,6 +5,7 @@ import { branchNameFor, itemLabel } from '@shared/workspace-helpers'
 import { parseQuestions } from '@shared/questions'
 import type { ResolvedSkill } from '@shared/skills'
 import { AppError } from '@core/errors'
+import { assistedPolicy } from '@shared/autonomy-helpers'
 import { RunManager, type RunManagerDeps } from '@core/engine/run-manager'
 import type { ModelSelector, ResolvedProvider, WorkspaceKit } from '@core/engine/engine'
 import { MemoryRunStore } from '@core/store/memory-run-store'
@@ -234,6 +235,7 @@ export class MockRuns {
   private managerDeps(): RunManagerDeps {
     const d = this.deps
     return {
+      clampAutonomy: assistedPolicy,
       runs: this.store,
       getFactory: async (id) => d.getFactory(id),
       resolveProvider: async (selector, factory) => {

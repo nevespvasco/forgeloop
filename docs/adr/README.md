@@ -92,7 +92,7 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0082](0082-home-composer-drafts-a-factory-for-review.md) | Home opens on a composer that drafts a factory for review | Accepted |
 | [0083](0083-linear-and-slack-integrations.md) | Linear as a work source and Slack as a publish target | Accepted |
 | [0084](0084-follow-ups-the-agent-proposes.md) | Follow-ups the agent proposes: written down, never started by the run | Accepted |
-| [0085](0085-project-autopilot.md) | Project autopilot: from an assigned task to a green pull request, unattended | Accepted |
+| [0085](0085-project-autopilot.md) | Project autopilot: from an assigned task to a green pull request, unattended | Superseded by 0109 (the assisted app) |
 | [0086](0086-renderer-ui-kit.md) | The renderer is built on a shared component kit, in the app's own colours, dark only | Accepted |
 | [0087](0087-home-a-conversation-that-drafts-a-factory.md) | The first page is a conversation that drafts a factory; nothing is saved until Create | Accepted (amends 0082) |
 | [0088](0088-pages-composed-from-kit-primitives.md) | The factory, work and list pages are composed from the kit's primitives | Accepted |
@@ -116,3 +116,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0106](0106-conflicts-and-overlapping-pull-requests.md) | Conflicts with the integration branch, and pull requests that overlap | Proposed |
 | [0107](0107-an-offline-secret-scan-of-the-diff.md) | An offline secret scan of the diff | Proposed |
 | [0108](0108-the-loop-learns-and-is-measured.md) | What the loop reads, what it learns, and how it is measured | Proposed |
+| [0109](0109-forgeloop-is-attended-only.md) | Forgeloop is attended only: no project autopilot, no automatic approval | Accepted |

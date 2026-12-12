@@ -1,4 +1,4 @@
-import { realpath, stat } from 'node:fs/promises'
+import { realpath, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, isAbsolute, join } from 'node:path'
 import type { BulkRunResult, FactoryApi, RunListFilter, StartRunOptions } from '@shared/api'
@@ -25,6 +25,7 @@ import {
   type UpdateStatus
 } from '@shared/domain'
 import { AppError } from './errors'
+import { assistedPolicy } from '@shared/autonomy-helpers'
 import { createFactoryCatalog } from './factory-catalog'
 import { createPlannerService } from './planner-service'
 import { resetDataDir } from './store/fs-util'
@@ -34,8 +35,6 @@ import { buildProjectContext, searchProjectFiles, listTree } from './context/pro
 import { runDoctor } from './doctor'
 import { classifyCiFailure } from './integrations/ci-classify'
 import { createCiService, type CiService } from './integrations/ci-service'
-import { AutopilotStore } from './autopilot/store'
-import { createAutopilotService } from './autopilot/service'
 import { createIntegrationService, normalizeIntegrationSettings } from './integrations/service'
 import { RunManager } from './engine/run-manager'
 import { nodeWorkspace } from './engine/node-workspace'
@@ -131,6 +130,11 @@ export type AppServices = Omit<FactoryApi, 'onRunEvent' | 'onMenuCommand' | 'onU
 
 /** Test seams: a fake HTTP layer for GitHub / Notion and a fake `gh` executable. Production passes nothing. */
 export interface ServiceOptions {
+  /**
+   * `assisted` (Forgeloop): a person approves; every automatic approval is put back to asking when a policy is saved and again when
+   * a run freezes it (ADR-0109). `unrestricted` (default, the autonomous edition and tests): policies are used as saved.
+   */
+  autonomy?: 'assisted' | 'unrestricted'
   fetch?: typeof fetch
   ghPath?: string
   /** Replaces the GitHub HTTP layer skill import uses (a fake in unit tests of the skill service). */
@@ -319,6 +323,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     appDailyLimits: async () => runDailyLimits(await settings.get(), await providers.list()),
     appForEach: async () => (await settings.get()).forEach,
     appAutonomy: async () => (await settings.get()).autonomy,
+    ...(options.autonomy === 'assisted' ? { clampAutonomy: assistedPolicy } : {}),
     autonomy: { paused: () => killSwitch.paused, runChecks: (commands, cwd, signal) => runChecks(commands, { cwd, signal }) },
     workspace: nodeWorkspace,
     resolveSkills: (factory, names) => skills.resolveForRun(factory, names),
@@ -366,17 +371,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     watchFile: data('ci-watches.json'),
     getRun: (id) => runs.get(id),
     appendEvent: async (id, event) => publish(await runs.append(id, event)),
-    // A pull request autopilot opened is fixed in the worktree that has its branch, as one of autopilot's own runs (ADR-0085).
-    startRun: async (startOptions, trigger) => {
-      const custom = await options.startCiRun?.(startOptions, trigger)
-      if (custom) return custom
-      const origin = startOptions.origin
-      if (trigger === 'ci' && origin?.source === 'github' && origin.kind === 'pr') {
-        const owner = await autopilot.ownerOfPr({ repo: origin.repo, number: origin.number })
-        if (owner) return autopilot.startFix(owner, startOptions)
-      }
-      return manager.start(startOptions, trigger)
-    },
+    startRun: async (startOptions, trigger) => (await options.startCiRun?.(startOptions, trigger)) ?? manager.start(startOptions, trigger),
     paused: () => killSwitch.paused,
     classify: (report) => classifyCiFailure(integrations.ciAssist, report),
     fetch: options.fetch,
@@ -386,43 +381,6 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     timing: options.ciTiming
   })
   const ciService = ci
-
-  /** What a fix run made, put on the pull request branch: its proposed files, one commit, one push the policy allowed (ADR-0085). */
-  const finishAutopilotFix = async (run: Run): Promise<string> => {
-    const projectPath = run.factory.context.projectPath
-    if (!projectPath) throw new AppError('The fix run has no folder to work in.', 'config')
-    for (const stepRun of run.stepRuns) {
-      if (stepRun.status !== 'succeeded' || (stepRun.kind !== 'generate' && stepRun.kind !== 'refine')) continue
-      for (const artifact of await proposedArtifacts(run.id, stepRun.path, stepRun, undefined)) {
-        const written = await writeArtifact(projectPath, artifact)
-        publish(await runs.append(run.id, { type: 'artifact.applied', file: written.file, bytes: written.bytes }))
-      }
-    }
-    const pending = await gitPendingFiles(projectPath)
-    if (pending.files.length === 0) return 'The fix run changed nothing, so nothing was pushed.'
-    const files = pending.files.map((f) => f.path)
-    const message = 'Fix failing checks'
-    const commit = await gitCommit({ projectPath, message, files })
-    publish(await runs.append(run.id, { type: 'git.committed', sha: commit.sha, files, message }))
-    const pushed = await ciService.pushAutopilotFix(run.id)
-    return `Pushed a fix of ${files.length} file${files.length === 1 ? '' : 's'} to ${pushed.branch}.`
-  }
-
-  const autopilotStore = new AutopilotStore(data('autopilot.json'))
-  const autopilot = createAutopilotService({
-    store: autopilotStore,
-    projects,
-    getFactory,
-    githubSettings: async () => (await settings.get()).integrations.github,
-    source: integrations.autopilotSource,
-    startRun: (startOptions, trigger, inherit) => manager.start(startOptions, trigger, inherit),
-    getRun: (id) => runs.get(id),
-    ciWatches: () => ciService.api.ciWatches(),
-    finishFix: finishAutopilotFix,
-    notify: (text) => integrations.notifySlack(text),
-    paused: () => killSwitch.paused
-  })
-  eventListeners.add((event) => autopilot.onRunEvent(event))
 
   const updates = createUpdateService({
     currentVersion: host.appVersion,
@@ -538,20 +496,34 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     if (startTimer) clearTimeout(startTimer)
     scheduler.stop()
     ciService.stop()
-    autopilot.stop()
     updates.stop()
+  }
+
+  /**
+   * The assisted app no longer has project autopilot or automatic approval (ADR-0109): forget what an older version stored.
+   * Idempotent, and it only writes when something differs.
+   */
+  const dropRemovedAutonomy = async (): Promise<void> => {
+    await rm(data('autopilot.json'), { force: true }).catch(() => undefined)
+    // The schema no longer has the field, so reading a project drops it and saving writes the file without it.
+    for (const project of await projects.list()) await projects.save(project)
+    const current = (await settings.get()).autonomy
+    if (current && JSON.stringify(assistedPolicy(current)) !== JSON.stringify(current)) await settings.set({ autonomy: assistedPolicy(current) })
+    for (const factory of await factories.list()) {
+      if (factory.autonomy && JSON.stringify(assistedPolicy(factory.autonomy)) !== JSON.stringify(factory.autonomy)) await factories.save({ ...factory, autonomy: assistedPolicy(factory.autonomy) })
+    }
   }
 
   const planner = createPlannerService({ registry, settings, skills, assist: integrations.assist })
 
   const services: AppServices = {
     async init() {
+      if (options.autonomy === 'assisted') await dropRemovedAutonomy()
       await manager.recoverInterrupted()
       await syncAcpAgent()
       const startBackground = (): void => {
         scheduler.start()
         ciService.start()
-        autopilot.start()
         updates.start()
       }
       const delay = host.backgroundStartDelayMs ?? 0
@@ -628,7 +600,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     factories: {
       list: () => listFactories(),
       get: (id) => getFactory(id),
-      save: (factory) => catalog.save(factory),
+      save: (factory) => catalog.save(options.autonomy === 'assisted' && factory.autonomy ? { ...factory, autonomy: assistedPolicy(factory.autonomy) } : factory),
       async delete(id, options) {
         await removeFactory(id, options?.runs ?? 'archive')
       },
@@ -685,10 +657,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
       async save(project) {
         if (!isAbsolute(project.path)) throw new AppError('A project needs the full path of its folder.', 'invalid')
         const existing = await projects.get(project.id)
-        // Autopilot is switched on only through `autopilot.configure`, which checks everything first (ADR-0085): a saved project keeps the one it had.
-        const { autopilot: _ignored, ...rest } = project
-        void _ignored
-        const saved = await projects.save({ ...rest, ...(existing?.autopilot ? { autopilot: existing.autopilot } : {}), createdAt: existing?.createdAt ?? project.createdAt, updatedAt: Date.now() })
+        const saved = await projects.save({ ...project, createdAt: existing?.createdAt ?? project.createdAt, updatedAt: Date.now() })
         if (saved.path !== existing?.path) {
           await settings.set({ recentProjects: touchRecentProject((await settings.get()).recentProjects, saved.path, Date.now()) })
         }
@@ -703,7 +672,6 @@ export function createAppServices<Extra extends object = Record<never, never>>(
         await archiveOrDeleteRuns((await runs.list()).filter((r) => r.projectId === id).map((r) => r.id), mode)
         await appRuns.forget(id)
         await projects.delete(id)
-        await autopilotStore.removeProject(id)
       },
       async archive(id, archived) {
         const project = await projects.get(id)
@@ -784,20 +752,6 @@ export function createAppServices<Extra extends object = Record<never, never>>(
       },
       test: (id, model) => registry.test(id, model),
       listModels: (id) => registry.listModels(id)
-    },
-
-    autopilot: {
-      users: () => autopilot.users(),
-      board: () => autopilot.board(),
-      status: (projectId) => autopilot.status(projectId),
-      records: () => autopilot.records(),
-      configure: (projectId, config) => autopilot.configure(projectId, config),
-      checkNow: (projectId) => autopilot.checkNow(projectId),
-      async retry(projectId, rawRef) {
-        const ref = WorkItemRefSchema.safeParse(rawRef)
-        if (!ref.success) throw new AppError('That is not a valid work item.', 'invalid')
-        return autopilot.retry(projectId, ref.data)
-      }
     },
 
     autonomy: {
@@ -963,7 +917,8 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     settings: {
       get: () => settings.get(),
       // async so that a validation error rejects instead of throwing before a promise exists
-      set: async (patch) => {
+      set: async (input) => {
+        const patch = options.autonomy === 'assisted' && input.autonomy ? { ...input, autonomy: assistedPolicy(input.autonomy) } : input
         const saved = await settings.set(
           patch.integrations
             ? { ...patch, integrations: normalizeIntegrationSettings(IntegrationsSettingsSchema.parse(patch.integrations)) }
