@@ -474,7 +474,7 @@ export const TEMPLATES: FactoryTemplate[] = [
     steps: [
       step({
         id: 'classify', title: 'Choose the checks', kind: 'plan', system: ENGINEER, classifies: true,
-        prompt: `Task:\n{{item}}\n\nWhich of these checks does this task call for besides the project's own tests: security, ui, data, api, performance, dependencies? Think about what the change would touch. Answer in a few lines, then end with one fenced block named verification-plan holding a JSON array of the category names, for example ["security","ui"]. Use [] when none apply.`
+        prompt: `Task:\n{{item}}\n\nWhich of these checks does this task call for besides the project's own tests: security, ui, data, api, performance, dependencies, architecture, design? Think about what the change would touch. Answer in a few lines, then end with one fenced block named verification-plan holding a JSON array of the category names, for example ["security","ui"]. Use [] when none apply.`
       }),
       step({
         id: 'implement', title: 'Implement the task', kind: 'generate', reportFollowUps: true, system: ENGINEER,
@@ -483,14 +483,16 @@ export const TEMPLATES: FactoryTemplate[] = [
       step({
         id: 'verify', title: 'Verify until everything passes', kind: 'loop', prompt: '', maxIterations: 3, stopWhenVerified: true,
         steps: [
-          step({ id: 'fixes', title: 'Fix what the last round found', kind: 'refine', system: ENGINEER, prompt: `Project context:\n{{files}}\n\nTask:\n{{item}}\n\nFindings of the last round:\n{{steps.baseline.output}}\n{{steps.security.output}}\n{{steps.ui.output}}\n{{steps.data.output}}\n{{steps.api.output}}\n{{steps.performance.output}}\n{{steps.dependencies.output}}\n\nIn the first round there is nothing to fix: answer "Nothing to fix yet." and propose no files. Later, fix every finding, changing as little as possible. Never weaken or delete a test.\n\n${FILE_RULE}` }),
+          step({ id: 'fixes', title: 'Fix what the last round found', kind: 'refine', system: ENGINEER, prompt: `Project context:\n{{files}}\n\nTask:\n{{item}}\n\nFindings of the last round:\n{{steps.baseline.output}}\n{{steps.security.output}}\n{{steps.ui.output}}\n{{steps.data.output}}\n{{steps.api.output}}\n{{steps.performance.output}}\n{{steps.dependencies.output}}\n{{steps.architecture.output}}\n{{steps.design.output}}\n\nIn the first round there is nothing to fix: answer "Nothing to fix yet." and propose no files. Later, fix every finding, changing as little as possible. Never weaken or delete a test.\n\n${FILE_RULE}` }),
           step({ id: 'baseline', title: 'Project checks', kind: 'command', command: 'npm test', allowFailure: true, timeoutSec: 900, verifies: 'baseline', prompt: '' }),
           suite('security', 'Security review', 'Look for injection, unsafe input handling, secrets in code or logs, broken authorisation, unsafe file or process access.'),
           suite('ui', 'UI review', 'Look at layout, loading, empty and error states, keyboard access, labels and contrast of what changed.'),
           suite('data', 'Stored data review', 'Look at stored shapes: old data must still load; changes must be additive or migrated.'),
           suite('api', 'Public contract review', 'Look at public interfaces (APIs, IPC, CLI flags, file formats): compatible, or the break is deliberate and documented.'),
           suite('performance', 'Performance review', 'Look at hot paths, loops over large inputs, repeated work and start-up cost.'),
-          suite('dependencies', 'Dependency review', 'For each added or upgraded package: is it needed, maintained, licensed compatibly, free of known advisories?')
+          suite('dependencies', 'Dependency review', 'For each added or upgraded package: is it needed, maintained, licensed compatibly, free of known advisories?'),
+          suite('architecture', 'Architecture review', 'Look at layers and boundaries, the decisions the project records (ADRs, docs), and coupling that would be hard to undo.'),
+          suite('design', 'Design review', 'Look at consistency with the existing design system, hierarchy, spacing, and loading, empty and error states.')
         ]
       }),
       step({

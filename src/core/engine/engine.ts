@@ -1613,7 +1613,8 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       const failed = ran.flatMap(({ step: s, stepRun }) => {
         const sr = stepRun as StepRun
         if (sr.status !== 'succeeded') return [{ verdict: 'fail' as const, findings: [`${s.title} did not finish${sr.error ? `: ${sr.error}` : ''}.`] }]
-        const v = s.kind === 'command' ? commandVerdict(sr.output, category) : parseVerificationVerdict(sr.output, category)
+        // A device step that finished succeeded in every action it was asked to do (a failed one stops the step), so finishing is the pass.
+        const v = s.kind === 'command' ? commandVerdict(sr.output, category) : s.kind === 'device' ? { verdict: 'pass' as const, findings: [] as string[] } : parseVerificationVerdict(sr.output, category)
         return v.verdict === 'fail' ? [v] : []
       })
       return { category, verdict: failed.length > 0 ? ('fail' as const) : ('pass' as const), findings: failed.flatMap((v) => v.findings).slice(0, 20) }

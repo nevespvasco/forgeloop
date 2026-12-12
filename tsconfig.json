@@ -19,6 +19,7 @@
     "paths": {
       "@shared/*": ["./src/shared/*"],
       "@core/*": ["./src/core/*"],
+      "@autopilot/*": ["./src/editions/autopilot/*"],
       "@/*": ["./src/renderer/src/*"]
     }
   },

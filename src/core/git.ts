@@ -182,6 +182,26 @@ export async function gitCreateBranch(projectPath: string, rawName: string): Pro
 }
 
 /**
+ * A new branch at the current commit, WITHOUT switching to it: the project's own checkout stays exactly as the person left it
+ * (the Autopilot edition makes its integration branch this way, ADR-0094).
+ */
+export async function gitBranchCreate(projectPath: string, rawName: string): Promise<void> {
+  const root = await projectRoot(projectPath)
+  const name = await validBranchName(root, rawName)
+  if (!(await isRepo(root))) throw new AppError('This folder is not a git repository.', 'invalid')
+  if ((await run(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`])).code === 0) throw new AppError(`The branch "${name}" already exists.`, 'invalid')
+  const made = await run(root, ['branch', name, 'HEAD'])
+  if (made.code !== 0) throw failure(made, `Could not create branch "${name}"`)
+}
+
+/** Names of the local branches. */
+export async function gitLocalBranches(projectPath: string): Promise<string[]> {
+  const root = await projectRoot(projectPath)
+  if (!(await isRepo(root))) return []
+  return (await run(root, ['for-each-ref', '--format=%(refname:short)', 'refs/heads'])).stdout.split('\n').map((l) => l.trim()).filter(Boolean)
+}
+
+/**
  * A file the user wants to commit: a safe relative path inside the project whose real location is
  * still inside it. Files deleted from the working tree are allowed when git tracks them.
  */
@@ -278,6 +298,22 @@ export async function gitWorktreeAdd(input: WorktreeInput): Promise<{ path: stri
   const made = await run(repo, ['worktree', 'add', '-b', branch, '--', dir, ...(base ? [base] : [])], 1024 * 1024, PUSH_TIMEOUT_MS)
   if (made.code !== 0) throw failure(made, `Could not make a worktree for "${branch}"`)
   return { path: await realpath(dir), branch }
+}
+
+/**
+ * Removes a worktree made by `gitWorktreeAdd`. Only the folder goes; the branch stays, because a pull request may still point at it.
+ * `dir` must be a registered worktree of this repository and never the repository itself.
+ */
+export async function gitWorktreeRemove(projectPath: string, dir: string): Promise<void> {
+  const repo = await projectRoot(projectPath)
+  const target = await realpath(dir).catch(() => undefined)
+  if (!target) return
+  if (target === (await realpath(repo))) throw new AppError('That is the project folder, not a worktree.', 'invalid')
+  const listed = await run(repo, ['worktree', 'list', '--porcelain'])
+  const known = listed.stdout.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice('worktree '.length))
+  if (!known.includes(target)) throw new AppError('That folder is not a worktree of this project.', 'invalid')
+  const removed = await run(repo, ['worktree', 'remove', '--force', '--', target], 1024 * 1024, PUSH_TIMEOUT_MS)
+  if (removed.code !== 0) throw failure(removed, 'Could not remove the worktree')
 }
 
 /** True when `branch` exists locally. */
