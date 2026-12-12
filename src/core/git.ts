@@ -605,6 +605,40 @@ export async function gitFetch(input: FetchInput): Promise<GitBranches> {
   return gitBranches(input.projectPath, input.allowLocalRemote)
 }
 
+export interface MergeBaseInput extends FetchInput {
+  /** The branch to bring in, such as `develop`. */
+  branch: string
+}
+
+export type MergeBaseResult =
+  | { result: 'current' }
+  | { result: 'merged'; sha: string }
+  | { result: 'conflict'; files: string[] }
+
+/**
+ * Brings `<remote>/<branch>` into the checked-out branch with a merge commit, never a rebase, so nothing already pushed is rewritten
+ * and the push stays a plain one. Refuses a detached HEAD and tracked local changes. A merge that conflicts is undone completely and
+ * reports the files: it is never left half done, and no hook runs.
+ */
+export async function gitMergeBase(input: MergeBaseInput): Promise<MergeBaseResult> {
+  const root = await projectRoot(input.projectPath)
+  if (!(await isRepo(root))) throw new AppError('This folder is not a git repository.', 'invalid')
+  const branch = await validBranchName(root, input.branch)
+  if (!firstLine((await run(root, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).stdout)) throw new AppError('The folder is not on a branch (detached HEAD).', 'invalid')
+  const dirty = await run(root, ['status', '--porcelain=v1', '--untracked-files=no'])
+  if (dirty.stdout.trim()) throw new AppError('There are uncommitted changes to tracked files, so nothing was merged.', 'invalid')
+  const remote = await fetchRemote(root, input.remote, input.allowLocalRemote)
+  const target = `refs/remotes/${remote}/${branch}`
+  if ((await run(root, ['rev-parse', '--verify', '--quiet', `${target}^{commit}`])).code !== 0) throw new AppError(`"${remote}" has no branch "${branch}".`, 'invalid')
+  if ((await run(root, ['merge-base', '--is-ancestor', target, 'HEAD'])).code === 0) return { result: 'current' }
+  const merged = await run(root, ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', 'merge', '--no-ff', '--no-edit', '--quiet', target])
+  if (merged.code === 0) return { result: 'merged', sha: firstLine((await run(root, ['rev-parse', 'HEAD'])).stdout) }
+  const files = (await run(root, ['diff', '--name-only', '--diff-filter=U', '-z'])).stdout.split('\0').filter(Boolean).slice(0, 50)
+  await run(root, ['merge', '--abort'])
+  if (files.length === 0) throw failure(merged, `Could not merge ${remote}/${branch}`)
+  return { result: 'conflict', files }
+}
+
 export interface PullInput extends FetchInput {
   /** A branch of that remote, such as `develop`. */
   branch: string

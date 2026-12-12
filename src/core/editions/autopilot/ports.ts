@@ -95,6 +95,13 @@ export interface PullRequestPort {
    * changes or comments on code; not in `handled`. `report` is the run input, already capped, defused and fenced.
    */
   nextReviewFix(repo: string, number: number, handled: readonly string[], reviewers: EditionProjectConfig['reviewers']): Promise<ReviewFix | undefined>
+  /**
+   * Brings the integration branch into the task's branch in its worktree (a merge, never a rebase). A merge that conflicts is undone
+   * and names the files. Nothing is pushed here.
+   */
+  updateBranch(row: TaskRow, config: EditionProjectConfig): Promise<{ result: 'current' | 'merged' | 'conflict'; files?: string[] }>
+  /** Starts a run that checks the change again after a merge, in the worktree of the task; its push is the merge commit. */
+  startMergeCheck(row: TaskRow): Promise<{ runId: string }>
   /** Starts the fix run for that review, in the worktree of the task. */
   startReviewFix(row: TaskRow, review: ReviewFix): Promise<{ runId: string }>
 }

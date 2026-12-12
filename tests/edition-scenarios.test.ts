@@ -232,11 +232,11 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     // The fix run's prompt got the scrubbed report of the failing check, never a second pull request.
     expect(s.model.prompts.some((p) => p.includes('Report of the failing checks') && p.includes('expected 2, got 1'))).toBe(true)
     expect(s.world.pullsOpened()).toHaveLength(1)
+    // The record of the checks on the new commit is written just after the push; the gate asks for it.
+    await s.until('the checks of the fix are recorded', async () => ((await s.task('ENG-1')).evidence?.length ?? 0) >= 2)
 
     s.world.approve(pr)
     await s.tick()
-    // The record of the checks on the new commit is written just after the push; the gate asks for it.
-    await s.until('the checks of the fix are recorded', async () => ((await s.task('ENG-1')).evidence?.length ?? 0) >= 2)
     expect(merged(s)).toBe(1)
     expect((await s.task('ENG-1')).phase).toBe('merged')
   })

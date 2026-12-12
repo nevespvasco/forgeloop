@@ -111,3 +111,6 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0101](0101-skills-in-the-autonomous-edition.md) | Skills: the project first, then a pinned allow-list with a clean scan | Proposed |
 | [0102](0102-the-ui-preview-runs-the-real-engine.md) | The UI preview runs the app's own run engine | Accepted |
 | [0103](0103-task-coverage-and-code-review-in-the-verify-loop.md) | Task coverage and code review in the verify loop, and fixes that verify again | Proposed |
+| [0104](0104-fixes-from-submitted-reviews.md) | Fixes from submitted reviews, with a hold for sensitive paths | Proposed |
+| [0105](0105-evidence-per-commit-and-a-risk-band.md) | Evidence per commit, a risk band, and a merge gate that reads them | Proposed |
+| [0106](0106-conflicts-and-overlapping-pull-requests.md) | Conflicts with the integration branch, and pull requests that overlap | Proposed |

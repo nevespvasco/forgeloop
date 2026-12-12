@@ -73,6 +73,12 @@ export function addEvidence(list: readonly Evidence[] | undefined, next: Evidenc
   return [...(list ?? []).filter((e) => e.sha !== next.sha), next].slice(-MAX_EVIDENCE)
 }
 
+/** The paths two changes both touch (first few). Two pull requests that touch the same file are not merged at the same time. */
+export function overlappingPaths(a: readonly string[], b: readonly string[]): string[] {
+  const set = new Set(a)
+  return b.filter((p) => set.has(p)).slice(0, 5)
+}
+
 export interface GateRule {
   /** A path prefix, such as `src/main/`. */
   pathPrefix: string

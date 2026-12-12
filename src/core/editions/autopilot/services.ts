@@ -11,7 +11,7 @@ import { actionableReviews, asksForWork, heldReply, holdForPerson, pushedReply, 
 import { readFile } from 'node:fs/promises'
 import { proposedArtifacts, writeArtifact } from '../../artifacts'
 import { runCommand } from '../../exec'
-import { gitBranches, gitBranchCreate, gitCommit, gitDiff, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitWorktreeRemove } from '../../git'
+import { gitBranches, gitBranchCreate, gitCommit, gitDiff, gitMergeBase, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitWorktreeRemove } from '../../git'
 import { GithubClient } from '../../integrations/github'
 import { GithubEditionApi } from '../../integrations/github-edition'
 import { LinearEditionClient } from '../../integrations/linear-edition'
@@ -285,6 +285,23 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const replyTo = first.comments.find((c) => c.databaseId)?.databaseId
         return { id: first.id, comments: first.comments.length, report: renderReviewReport(repo, number, first, scrubSecrets), ...(replyTo ? { replyTo } : {}) }
       },
+      async updateBranch(row, config) {
+        const work = row.runId ? await i.runs.get(row.runId) : null
+        const path = work?.workspace?.path
+        if (!path) throw new AppError('The run that opened this pull request has no worktree to continue in.', 'invalid')
+        const remote = (await gitRepoOfFolder(path, options.allowLocalRemote))?.remote
+        if (!remote) throw new AppError('The worktree has no remote to bring the integration branch from.', 'config')
+        const merged = await gitMergeBase({ projectPath: path, remote, branch: config.integrationBranch, ...(options.allowLocalRemote ? { allowLocalRemote: true } : {}) })
+        return merged.result === 'conflict' ? { result: 'conflict', files: merged.files } : { result: merged.result }
+      },
+      async startMergeCheck(row) {
+        if (!row.pullRequest) throw new AppError('This task has no pull request yet.', 'invalid')
+        const { repo, number } = row.pullRequest
+        const view = (await i.ci.api.ciWatches()).find((w) => w.watch.ref.repo === repo && w.watch.ref.number === number)
+        if (!view?.watch.factoryId) throw new AppError('The pull request has no fix factory to use.', 'invalid')
+        const input = 'The integration branch was merged into this pull request branch. Nothing is known to fail. Check that the change still works with what came in, and change something only if a check or a review finds a problem.'
+        return startFixRun(row, { factoryId: view.watch.factoryId, input, origin: { source: 'github', repo, number, kind: 'pr' } })
+      },
       async startReviewFix(row, review) {
         if (!row.pullRequest) throw new AppError('This task has no pull request yet.', 'invalid')
         const { repo, number } = row.pullRequest
@@ -349,7 +366,8 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       if (!projectPath || !pr) return
       // The fix's files are already in the worktree (applyProposals); what is left is one commit and the push the policy allows.
       const pending = await gitPendingFiles(projectPath)
-      if (pending.files.length === 0) return
+      // A merge check always pushes: the merge commit is ahead of the pull request even when the check changed nothing.
+      if (pending.files.length === 0 && row.fixKind !== 'merge') return
       const paths = pending.files.map((f) => f.path)
       // What can change how the project is built, run or released is never pushed without a person (ADR-0104).
       let scripts = false
@@ -362,14 +380,14 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const diff = `Files: ${paths.slice(0, 40).join(', ')}\n\n${await gitDiff(projectPath).catch(() => '')}`
         await githubEdition.reply(pr.repo, pr.number, heldReply(hold.reasons, diff), row.fixReview?.replyTo).catch(() => undefined)
         const why = `A fix needs your approval: it changes ${hold.reasons.join(', ')}. The proposed change is in a comment on the pull request.`
-        if (!row.fixReview) return lifecycle.block(row, why)
+        if (row.fixKind !== 'review') return lifecycle.block(row, why)
         const fresh = (await store.tasks(row.projectId)).find((t) => t.taskId === row.taskId)
         if (fresh) await store.upsertTask({ ...fresh, reason: why.slice(0, 500), updatedAt: Date.now() })
         return
       }
-      await gitCommit({ projectPath, message: row.fixReview ? `Address review comments (${row.taskId})` : `Fix failing checks (${row.taskId})`, files: paths })
+      if (paths.length > 0) await gitCommit({ projectPath, message: row.fixKind === 'review' ? `Address review comments (${row.taskId})` : row.fixKind === 'merge' ? `Adjust after merging the integration branch (${row.taskId})` : `Fix failing checks (${row.taskId})`, files: paths })
       const pushed = await i.ci.pushAutopilotFix(run.id)
-      if (row.fixReview) await githubEdition.reply(pr.repo, pr.number, pushedReply(pushed.sha, row.fixReview.comments), row.fixReview.replyTo).catch(() => undefined)
+      if (row.fixKind === 'review' && row.fixReview) await githubEdition.reply(pr.repo, pr.number, pushedReply(pushed.sha, row.fixReview.comments), row.fixReview.replyTo).catch(() => undefined)
       await recordEvidence(row, run, pushed.sha, 'fix', paths)
     }
     /**

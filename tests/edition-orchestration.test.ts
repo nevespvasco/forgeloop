@@ -144,6 +144,8 @@ function lifecycleHarness(opts: { states?: Record<string, string>; pr?: Partial<
     merge: async () => (log.push('merge'), { merged: true }),
     markDraft: async () => void log.push('draft'),
     startFix: async () => (log.push('fix'), { runId: 'fix-1' }),
+    updateBranch: async () => (log.push('update-branch'), { result: 'merged' as const }),
+    startMergeCheck: async () => (log.push('merge-check'), { runId: 'fix-m1' }),
     nextReviewFix: async () => undefined,
     startReviewFix: async () => (log.push('review-fix'), { runId: 'fix-r1' }),
     ...opts.pr
@@ -184,6 +186,35 @@ describe('lifecycle', () => {
     expect(row.spent).toBeCloseTo(0.12)
     expect((await store.history()).M).toEqual([row.spent])
     expect(h.terminal()).toBe(1)
+  })
+  const conflicting = async () => ({ baseBranch: 'develop', headSha: 'a'.repeat(40), draft: false, mergeable: 'conflicting' as const, humanApproved: true, changesRequested: false, threads: [], texts: [] })
+  it('merges the integration branch into a conflicting pull request and checks the change again, as one attempt', async () => {
+    const h = lifecycleHarness({ pr: { reviewState: conflicting } })
+    await seedWorking({ pullRequest: { repo: 'acme/api', number: 5 }, phase: 'waiting-checks' })
+    await h.lifecycle.reconcile()
+    expect(h.log).toContain('update-branch')
+    expect(h.log).toContain('merge-check')
+    expect(h.log).not.toContain('merge')
+    expect(((await store.tasks('p1'))[0] as TaskRow)).toMatchObject({ phase: 'waiting-checks', fixKind: 'merge', fixAttempts: 1, fixRunId: 'fix-m1' })
+  })
+  it('blocks, naming the files, when the merge itself conflicts; and never starts a check', async () => {
+    const h = lifecycleHarness({ pr: { reviewState: conflicting, updateBranch: async () => ({ result: 'conflict' as const, files: ['src/a.ts'] }) } })
+    await seedWorking({ pullRequest: { repo: 'acme/api', number: 5 }, phase: 'waiting-checks' })
+    await h.lifecycle.reconcile()
+    expect(h.log).not.toContain('merge-check')
+    const row = (await store.tasks('p1'))[0] as TaskRow
+    expect(row.phase).toBe('blocked')
+    expect(row.reason).toMatch(/src\/a\.ts/)
+  })
+  it('a pull request waits for an older one that changes the same files', async () => {
+    const mk = (taskId: string, at: number, number: number): Partial<TaskRow> => ({ taskId, pullRequest: { repo: 'acme/api', number }, phase: 'waiting-review', evidence: [{ sha: 'a'.repeat(40), at, source: 'work', passed: ['baseline'], failed: [], warnings: [], paths: ['src/shared.ts'], risk: 'low', riskReasons: [] }] })
+    // The older one is not approved yet, so it stays open; the newer one is approved and still waits.
+    const h = lifecycleHarness({ pr: { reviewState: async (_repo: string, number: number) => ({ baseBranch: 'develop', headSha: 'a'.repeat(40), draft: false, mergeable: 'clean' as const, humanApproved: number === 5, changesRequested: false, threads: [], texts: [] }) } })
+    await seedWorking(mk('OLD-1', 1, 4))
+    await seedWorking(mk('NEW-1', 2, 5))
+    await h.lifecycle.reconcile()
+    const rows = await store.tasks('p1')
+    expect(rows.find((r) => r.taskId === 'NEW-1')?.reason).toMatch(/waits for OLD-1/)
   })
   it('does not merge without a human approval, and says why', async () => {
     const h = lifecycleHarness({ pr: { reviewState: async () => ({ baseBranch: 'develop', headSha: 'a'.repeat(40), draft: false, mergeable: 'clean', humanApproved: false, changesRequested: false, threads: [], texts: [] }) } })
