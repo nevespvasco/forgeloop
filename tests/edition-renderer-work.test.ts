@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeEvaluation, formatDuration, MAX_HELPERS, neighbourTask, ORCH_CARD, ORCH_WIDTH, orchestrationOf, sortTasks, switcherGroups, taskActions, tasksByProject, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
+import { describeEvaluation, DONE_SHOWN, formatDuration, kanbanOf, needsYou, MAX_HELPERS, neighbourTask, ORCH_CARD, ORCH_WIDTH, orchestrationOf, sortTasks, switcherGroups, taskActions, tasksByProject, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
 import type { StepRun } from '@shared/domain'
 import type { TaskRow } from '@autopilot/shared/types'
 
@@ -89,5 +89,27 @@ describe('work view logic', () => {
       expect(status(task('queued'))).toMatchObject({ task: 'queued', classify: 'queued', pr: 'queued', ci: 'queued' })
       expect(orchestrationOf({ task: task('merged', pr), integrationBranch: 'develop' }, 0).nodes.find((n) => n.id === 'merge')?.name).toBe('Merge into develop')
     })
+  })
+
+  it('puts each phase in a kanban column and keeps only the latest finished tasks', () => {
+    const tasks = [
+      row('a', 'queued'), row('b', 'working'), row('c', 'waiting-checks'), row('d', 'blocked'), row('e', 'waiting-review'), row('f', 'paused'),
+      ...Array.from({ length: DONE_SHOWN + 2 }, (_, i) => row(`m${i}`, i % 2 ? 'merged' : 'promoted', 100 + i))
+    ]
+    const { cards, hidden } = kanbanOf(tasks, 1_000_000)
+    const by = (status: string): string[] => cards.filter((c) => c.status === status).map((c) => c.id)
+    expect(by('todo')).toEqual(['a'])
+    expect(by('in-progress').sort()).toEqual(['b', 'c'])
+    expect(by('in-review').sort()).toEqual(['d', 'e', 'f'])
+    expect(by('done')).toHaveLength(DONE_SHOWN)
+    expect(by('done')).toContain(`m${DONE_SHOWN + 1}`)
+    expect(by('done')).not.toContain('m0')
+    expect(hidden).toBe(2)
+    expect(cards.find((c) => c.id === 'd')?.priority).toBe('high')
+  })
+
+  it('lists the tasks that wait for a person, blocked first', () => {
+    const waiting = needsYou([row('a', 'working'), row('b', 'waiting-review'), row('c', 'blocked'), row('d', 'merged')])
+    expect(waiting.map((t) => t.taskId)).toEqual(['c', 'b'])
   })
 })

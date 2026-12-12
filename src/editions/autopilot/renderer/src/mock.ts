@@ -1,6 +1,7 @@
 import type { AutopilotApi, ChecklistItem, ProjectCard, WorkBoard } from '@autopilot/shared/api'
 import { defaultProjectConfig, type TaskRow } from '@autopilot/shared/types'
-import type { Settings, UpdateStatus } from '@shared/domain'
+import type { ProviderConfig, Settings, UpdateStatus } from '@shared/domain'
+import { PRESET_PROVIDERS } from '@shared/provider-presets'
 import { usageHistory } from '@autopilot/shared/usage'
 import { mockWorld } from './mock-data'
 
@@ -16,6 +17,15 @@ export function createMockApi(): AutopilotApi {
   const { projects, configs, tasks, runs, summaries, evaluation } = world
   const branches = ['main', 'develop', 'feature/old']
   let paused = false
+  // The two providers the mock spend is booked against, then the shipped ones that are not added yet (what the real list returns).
+  const providerStore = new Map<string, ProviderConfig>(
+    [
+      { ...PRESET_PROVIDERS.find((p) => p.id === 'claude-cli')!, id: 'prov-cli', defaultModel: 'sonnet' },
+      { ...PRESET_PROVIDERS.find((p) => p.id === 'anthropic')!, id: 'prov-api', name: 'Anthropic API', defaultModel: 'haiku' },
+      ...PRESET_PROVIDERS.filter((p) => !['claude-cli', 'anthropic'].includes(p.id))
+    ].map((p) => [p.id, p])
+  )
+  const secretIds = new Set<string>(['prov-api'])
   let settings = { uiScale: 1, integrations: { github: { enabled: true, apiUrl: 'https://api.github.com', auth: 'token', owners: [], ci: { watch: true, autoFix: true } }, notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }, typesafe: { enabled: true, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false }, linear: { enabled: true, apiUrl: 'https://api.linear.app', teamKeys: [] }, slack: { enabled: false } } } as unknown as Settings
   const listeners = new Set<() => void>()
   const changed = (): void => listeners.forEach((l) => l())
@@ -57,11 +67,11 @@ export function createMockApi(): AutopilotApi {
       resetAll: async () => undefined
     },
     providers: {
-      list: async () => [{ id: 'prov-cli', name: 'Claude CLI', kind: 'cli', enabled: true, description: '', defaultModel: 'sonnet', models: ['sonnet', 'opus'], hasSecret: false } as never, { id: 'prov-api', name: 'Anthropic API', kind: 'anthropic', enabled: true, description: '', defaultModel: 'haiku', models: ['haiku'], hasSecret: true } as never],
-      save: async (p) => ({ ...p, hasSecret: false }) as never,
-      delete: async () => undefined,
-      setSecret: async (id) => ({ id, hasSecret: true }) as never,
-      clearSecret: async (id) => ({ id, hasSecret: false }) as never,
+      list: async () => [...providerStore.values()].map((p) => ({ ...p, hasSecret: secretIds.has(p.id) })) as never,
+      save: async (p) => (providerStore.set(p.id, p), { ...p, hasSecret: secretIds.has(p.id) }) as never,
+      delete: async (id) => void providerStore.delete(id),
+      setSecret: async (id) => (secretIds.add(id), { id, hasSecret: true }) as never,
+      clearSecret: async (id) => (secretIds.delete(id), { id, hasSecret: false }) as never,
       test: async () => ({ ok: true, message: 'Answered in 410 ms.' }),
       listModels: async () => ({ models: ['sonnet', 'opus', 'haiku'], source: 'stored' }) as never
     },
