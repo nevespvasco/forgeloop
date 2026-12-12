@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-12
+
 ### Added
 - **Forgeloop Autopilot, a second app in this repository** ([ADR-0093](docs/adr/0093-a-second-edition-in-the-same-repository.md) to
   [ADR-0101](docs/adr/0101-skills-in-the-autonomous-edition.md)). It takes the tasks assigned to you in a ready state from Linear or
