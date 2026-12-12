@@ -45,7 +45,7 @@ function gitEnv(): NodeJS.ProcessEnv {
 function run(cwd: string, args: string[], maxBuffer = 8 * 1024 * 1024, timeout = GIT_TIMEOUT_MS): Promise<GitResult & { overflow: boolean }> {
   return new Promise((resolve, reject) => {
     execFile(
-      'git',
+      'git', // NOSONAR: the user's own git from their PATH, run with an argument vector and an allow-listed environment (ADR-0014)
       // fsmonitor is a repo-config hook that can launch arbitrary programs on `git status`.
       ['-c', 'core.fsmonitor=false', ...args],
       { cwd, env: gitEnv(), timeout, maxBuffer, encoding: 'utf8', windowsHide: true },
