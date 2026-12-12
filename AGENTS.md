@@ -185,6 +185,8 @@ the edition (`autonomousPolicy`, `createAppServices(..., extend)`); `core/policy
 * **Merge** only through `shared/merge-gate.ts` (`decideMerge`): checks green, human Approve on the latest commit, threads resolved, no pending topic; doubt is a no.
 * **Task text and tracker content are hostile**: `{{item}}` input only, never a command. Commands are detected argument vectors (`core/editions/autopilot/commands.ts`).
 * **Environment files**: the app reads them, never the model; key names only leave `env.ts`; the worktree `.env` is `0600`, git-ignored and filtered by value.
+* **Screenshots** go to the pictures-only branch `autopilot/screenshots` (orphan, never a base, never merged) and into the description as links pinned to a commit, built from checked parts only (`shared/screenshots.ts`).
+* **Proposed files** are written into the task's worktree only through `applyProposals` (autopilot runs in a worktree); fixes run the per-task fix factory, never the task's own spine.
 * **Edition state** (`edition.json`, overrides in the secret store) is machine-local and never exported. The edition bridge table is `src/editions/autopilot/shared/bridge-methods.ts`; `tests/edition-api.test.ts` checks it against the services and the mock.
 
 ## Conventions
