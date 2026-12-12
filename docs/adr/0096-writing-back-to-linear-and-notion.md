@@ -19,3 +19,5 @@ ADR-0085 forbids writes to Notion. The edition has to move a task through its st
 The tracker always shows where a task is. A state the person did not map is left alone, and the agent never edits a task's description or assignee.
 
 See ADR-0093 for the edition this belongs to.
+
+Amended by [ADR-0102](0102-obsidian-vault-integration.md): a third source, Obsidian notes. The edition rewrites only a note's status line, writes no comment, and a follow-up is a new note with no status and no assignee.
