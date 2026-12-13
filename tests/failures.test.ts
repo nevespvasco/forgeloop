@@ -35,6 +35,7 @@ describe('failure signatures', () => {
 describe('what a run offers the ledger', () => {
   it('classifies the engine messages', () => {
     expect(classifyRunError('failed', 'Verification did not pass: Code review still failing after 4 rounds.')).toBe('verification-failed')
+    expect(classifyRunError('failed', 'Verification could not be judged: the review of Code review gave no usable answer in round 1, so nothing was sent to fix.')).toBe('verification-unjudged')
     expect(classifyRunError('failed', 'Verification did not pass: Design failed in each of the last 3 rounds and the number of failing checks did not go down, so the loop stopped after 6 rounds.')).toBe('verification-stalled')
     expect(classifyRunError('failed', 'Budget exceeded: $2.10 of $2.00')).toBe('budget')
     expect(classifyRunError('cancelled', 'Cancelled by user')).toBe('cancelled')

@@ -51,7 +51,7 @@ const BLOCKING_ONLY =
 
 /** The last lines of a verification suite's answer: the only thing the loop reads (ADR-0085). */
 const verdictRule = (category: string): string =>
-  `Review only what this category covers. ${READ_THE_FILES}${BLOCKING_ONLY} Finish with one fenced block named verification, holding JSON: {"category":"${category}","verdict":"pass" or "fail","findings":["one short line per problem"]}. Answer "pass" only when nothing is left to fix; a missing or unclear block counts as a failure.`
+  `Review only what this category covers. ${READ_THE_FILES}${BLOCKING_ONLY} Finish with one fenced block named verification, holding JSON: {"category":"${category}","verdict":"pass" or "fail","findings":["one short line per problem"]}. Answer "pass" only when nothing is left to fix; a missing or unclear block is not a pass and stops the task until a person looks.`
 
 const suite = (category: string, title: string, focus: string): Step =>
   step({
@@ -74,7 +74,7 @@ const reviewerSuite = (category: 'acceptance' | 'review', title: string, focus: 
   })
 
 const ACCEPTANCE_RULE =
-  `${READ_THE_FILES}${BLOCKING_ONLY}Finish with one fenced block named verification, holding JSON: {"category":"acceptance","verdict":"pass" or "fail","findings":["one short line per part of the task the change does not do yet"],"extras":["one short line per thing the change adds that nobody asked for"]}. Answer "pass" only when every part of the task is done. Extras only warn a person and never fail the review. A missing or unclear block counts as a failure.`
+  `${READ_THE_FILES}${BLOCKING_ONLY}Finish with one fenced block named verification, holding JSON: {"category":"acceptance","verdict":"pass" or "fail","findings":["one short line per part of the task the change does not do yet"],"extras":["one short line per thing the change adds that nobody asked for"]}. Answer "pass" only when every part of the task is done. Extras only warn a person and never fail the review. A missing or unclear block is not a pass and stops the task until a person looks.`
 
 export const TEMPLATES: FactoryTemplate[] = [
   {
