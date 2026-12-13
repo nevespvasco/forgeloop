@@ -323,6 +323,7 @@ describe('reduceRunEvent covers every event type', () => {
     'web.ready': { type: 'web.ready', path: 'a', web },
     'device.released': { type: 'device.released', id: 'd', label: 'D', shutDown: true },
     'artifact.applied': { type: 'artifact.applied', file: 'f', bytes: 1 },
+    'artifact.refused': { type: 'artifact.refused', file: 'f', reason: 'unclosed' },
     'git.committed': { type: 'git.committed', sha: 's', files: [], message: 'm' },
     'git.pushed': { type: 'git.pushed', remote: 'origin', branch: 'b', repo: 'o/r', sha: 's' },
     'workspace.created': { type: 'workspace.created', mode: 'branch', path: 'p', branch: 'b' },

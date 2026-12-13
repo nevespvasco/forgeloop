@@ -42,6 +42,9 @@ describe('what a model or command says', () => {
   it('reads the verification-plan block and drops unknown categories', () => {
     expect(parseVerificationPlan('x\n```verification-plan\n["security","nope",{"category":"ui"}]\n```')).toEqual(['security', 'ui'])
     expect(parseVerificationPlan('no block')).toEqual([])
+    // A verdict after a file with fenced blocks of its own is still read (ADR-0114): the inner fence must not end the file's block early.
+    const withFile = '```md file=d.md\n```ts\nx\n```\ntail\n```\n\n```verification\n{"category":"ui","verdict":"fail","findings":["a"]}\n```'
+    expect(parseVerificationVerdict(withFile, 'ui')).toMatchObject({ verdict: 'fail', findings: ['a'] })
     expect(parseVerificationPlan('```verification-plan\n{bad\n```')).toEqual([])
   })
   it('passes only on an explicit pass for the right category', () => {

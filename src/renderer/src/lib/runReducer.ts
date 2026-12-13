@@ -180,6 +180,7 @@ export function reduceRunEvent(live: LiveRun | undefined, event: RunEvent): Live
     case 'memory.saved':
     case 'skill.used':
     case 'artifact.applied':
+    case 'artifact.refused':
     case 'git.committed':
     case 'git.pushed':
     case 'workspace.created':

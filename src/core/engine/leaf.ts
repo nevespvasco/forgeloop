@@ -2,6 +2,7 @@ import { estimateTokens } from '@shared/domain-helpers'
 import type { AppRunConfig, Step, StepRun } from '@shared/domain'
 import { appRunOf, describeAppRun } from '@shared/domain-helpers'
 import { promptBreakdown } from '@shared/prompt-breakdown'
+import { FILE_NOTES_ID } from '@shared/artifacts'
 import { renderTemplate } from '@shared/template'
 import { FOLLOW_UPS_RULE, acceptFollowUps, followUpsOf } from '@shared/follow-ups'
 import { MAX_QUESTION_ROUNDS, QUESTIONS_RULE, formatAnswers, parseQuestions, recommendedAnswers, resolveAnswers, stripQuestions, type AnsweredQuestion } from '@shared/questions'
@@ -263,10 +264,24 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
 
       stepRun.status = 'succeeded'
       stepRun.finishedAt = Date.now()
-      if (host.applyProposals && (step.kind === 'generate' || step.kind === 'refine'))
-        for (const written of await host.applyProposals(run, stepRun)) await emit({ type: 'artifact.applied', file: written.file, bytes: written.bytes })
+      let notApplied: string[] | undefined
+      if (host.applyProposals && (step.kind === 'generate' || step.kind === 'refine')) {
+        const proposals = await host.applyProposals(run, stepRun)
+        for (const written of proposals.written) await emit({ type: 'artifact.applied', file: written.file, bytes: written.bytes })
+        for (const refused of proposals.refused) await emit({ type: 'artifact.refused', file: refused.file, reason: refused.reason })
+        notApplied = proposals.refused.map((r) => r.file)
+      }
       // A command's whole output stays on the step; what later prompts and conditions read is the failure-focused version.
       promptText = leaf === 'command' ? commandOutputForPrompt(stepRun.output) : stepRun.output
+      // The saved answer stays as the model wrote it. A later fix step reads what was not written, and why, as `{{steps.file-notes.output}}`;
+      // a step that wrote everything clears the note, so it never outlives the answer it was about (ADR-0114).
+      if (notApplied)
+        (ctx.scope ?? outputs).set(
+          FILE_NOTES_ID,
+          notApplied.length === 0
+            ? ''
+            : `Forgeloop did not apply ${notApplied.join(', ')}: the answer ended before the file's block closed, so it looks cut short and the project still has the earlier version. Propose ${notApplied.length === 1 ? 'it' : 'them'} again, the whole file.`
+        )
       ;(ctx.scope ?? outputs).set(step.id, promptText)
       if (step.remember && stepRun.output.trim()) {
         const entryId = await host.remember(factory, stepRun, stepRun.output)
