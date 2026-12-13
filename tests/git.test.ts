@@ -2,7 +2,9 @@ import { existsSync } from 'node:fs'
 import { chmod, mkdir, readFile, symlink, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { buildDiffBlock, gitCommit, gitCreateBranch, gitDiff, gitStatus, gitVersion } from '../src/core/git'
+import { buildDiffBlock, gitCommit, gitCreateBranch, gitDiff, gitStatus, gitUntrackedDiff, gitVersion } from '../src/core/git'
+import { BUILTIN_CONTEXT_IGNORE } from '../src/shared/context-defaults'
+import { contextIgnore } from '../src/shared/context-ignore'
 import { git, hasGit } from './git-helpers'
 import { tempDir } from './helpers'
 
@@ -166,6 +168,89 @@ describe.skipIf(!hasGit)('git', () => {
       const block = await buildDiffBlock(dir)
       expect(block.length).toBeLessThan(31 * 1024)
       expect(block).toContain('[diff truncated at 30 KB]')
+    })
+
+    it('buildDiffBlock shows new files next to changed ones, and leaves the index alone', async () => {
+      const dir = await repo()
+      await writeFile(join(dir, 'a.txt'), 'two\n')
+      await mkdir(join(dir, 'docs', 'design'), { recursive: true })
+      await writeFile(join(dir, 'docs', 'design', 'concept.md'), '# Concept\nsearch bar\n')
+      const block = await buildDiffBlock(dir)
+      expect(block).toContain('+two')
+      expect(block).toContain('new file mode 100644')
+      expect(block).toContain('+++ b/docs/design/concept.md')
+      expect(block).toContain('+search bar')
+      // Nothing was staged or marked intent-to-add: the file is still untracked.
+      expect(git(dir, 'status', '--porcelain')).toContain('?? docs/')
+      expect(git(dir, 'diff', '--cached', '--name-only').trim()).toBe('')
+    })
+
+    it('never shows credential files, ignored folders, git-ignored files or what a symlink points to', async () => {
+      const dir = await repo()
+      await writeFile(join(dir, '.env'), 'API_KEY=hunter2\n')
+      await writeFile(join(dir, '.env.local'), 'TOKEN=hunter3\n')
+      await writeFile(join(dir, 'server.key'), 'PRIVATE\n')
+      await writeFile(join(dir, '.env.example'), 'API_KEY=\n')
+      await mkdir(join(dir, 'node_modules', 'pkg'), { recursive: true })
+      await writeFile(join(dir, 'node_modules', 'pkg', 'index.js'), 'module.exports = 1\n')
+      await mkdir(join(dir, 'config'), { recursive: true })
+      await writeFile(join(dir, 'config', '.npmrc'), '//registry/:_authToken=secret\n')
+      await writeFile(join(dir, '.gitignore'), 'private.txt\n')
+      await writeFile(join(dir, 'private.txt'), 'ignored by git\n')
+      const outside = join(await tempDir('aif-git-out-'), 'secret.txt')
+      await writeFile(outside, 'outside content\n')
+      await symlink(outside, join(dir, 'link.txt'))
+      const block = await gitUntrackedDiff(dir)
+      for (const leak of ['hunter2', 'hunter3', 'PRIVATE', 'module.exports', '_authToken', 'ignored by git', 'outside content']) expect(block).not.toContain(leak)
+      expect(block).toContain('+++ b/.env.example')
+      expect(block).toContain('+++ b/.gitignore')
+      expect(block).toContain('new file mode 120000') // the link itself, as git would commit it
+    })
+
+    it('shows a binary file as one line, and names the new files that do not fit', async () => {
+      const dir = await repo()
+      await writeFile(join(dir, 'pic.bin'), Buffer.from([0, 1, 2, 0, 255]))
+      expect(await gitUntrackedDiff(dir)).toMatch(/Binary files \/dev\/null and b\/pic\.bin differ/)
+      await writeFile(join(dir, 'big.txt'), 'padding line\n'.repeat(5_000))
+      await writeFile(join(dir, 'later.txt'), 'later\n')
+      const capped = await gitUntrackedDiff(dir, 2_000)
+      expect(capped.length).toBeLessThan(3_000)
+      expect(capped).toContain('[prompt budget reached: only the start of big.txt is shown here; the file on disk is complete]')
+      expect(capped).toMatch(/new files not shown, the diff is full: .*later\.txt/)
+      expect(capped).not.toContain('+later')
+    })
+
+    it('leaves out new files the factory or the app-wide list excludes, and credential files even when those defaults are off', async () => {
+      const dir = await repo()
+      await mkdir(join(dir, 'config'), { recursive: true })
+      await writeFile(join(dir, 'config', 'credentials.json'), '{"token":"user-excluded"}\n')
+      await writeFile(join(dir, 'notes.snap'), 'factory-excluded\n')
+      await writeFile(join(dir, '.env'), 'API_KEY=still-secret\n')
+      await writeFile(join(dir, 'kept.md'), 'kept\n')
+      const ignore = contextIgnore({ exclude: ['*.snap'], disabledDefaults: ['.env'] }, [...BUILTIN_CONTEXT_IGNORE, 'config/credentials.json'])
+      const block = await buildDiffBlock(dir, undefined, ignore)
+      for (const leak of ['user-excluded', 'factory-excluded', 'still-secret']) expect(block).not.toContain(leak)
+      expect(block).toContain('+kept')
+    })
+
+    it('buildDiffBlock lists new files by name when the tracked diff fills the budget', async () => {
+      const dir = await repo()
+      await writeFile(join(dir, 'a.txt'), 'x'.repeat(100_000) + '\n')
+      await writeFile(join(dir, 'new.md'), 'fresh\n')
+      const block = await buildDiffBlock(dir)
+      expect(block).toContain('[diff truncated at 30 KB]')
+      expect(block).toContain('new files not shown, the diff is full: new.md')
+      expect(block).not.toContain('+fresh')
+    })
+
+    it('lists only the new files of the project folder when it is a subfolder of the repository', async () => {
+      const dir = await repo()
+      await mkdir(join(dir, 'app'), { recursive: true })
+      await writeFile(join(dir, 'app', 'inside.txt'), 'inside\n')
+      await writeFile(join(dir, 'outside.txt'), 'outside\n')
+      const block = await gitUntrackedDiff(join(dir, 'app'))
+      expect(block).toContain('+inside')
+      expect(block).not.toContain('+outside')
     })
   })
 
