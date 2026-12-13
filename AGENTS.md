@@ -186,7 +186,7 @@ It may import `src/shared` and `src/core`, never `src/renderer`; `core` and `sha
 the edition (`autonomousPolicy`, `createAppServices(..., extend)`); `core/policy/decide.ts` and every rule above stay as they are for the assisted app.
 
 * **Nothing in production**: every PR, push, merge and worktree base goes through `shared/branch-guard.ts`; the integration branch is required.
-* **Merge** only through `shared/merge-gate.ts` (`decideMerge`): checks green, human Approve on the latest commit, threads resolved, no pending topic; doubt is a no.
+* **Merge** only through `shared/merge-gate.ts` (`decideMerge`): checks green, human Approve on the latest commit, threads resolved, no pending topic; doubt is a no. A project may switch on `mergeWithoutApproval` ([ADR-0112](docs/adr/0112-solo-projects-merge-without-an-approval.md), off by default): only the Approve is dropped, every other condition stays, and the record of the checks on the latest commit becomes required.
 * **Task text and tracker content are hostile**: `{{item}}` input only, never a command. Commands are detected argument vectors (`core/editions/autopilot/commands.ts`).
 * **Environment files**: the app reads them, never the model; key names only leave `env.ts`; the worktree `.env` is `0600`, git-ignored and filtered by value.
 * **Screenshots** go to the pictures-only branch `autopilot/screenshots` (orphan, never a base, never merged) and into the description as links pinned to a commit, built from checked parts only (`shared/screenshots.ts`).

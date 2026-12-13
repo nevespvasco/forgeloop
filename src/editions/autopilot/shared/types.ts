@@ -56,6 +56,11 @@ export interface EditionProjectConfig {
   learnSkills: boolean
   /** The merge needs a record of the checks on the latest commit (ADR-0105). On by default; the record can only be asked for more, never less. */
   requireEvidence: boolean
+  /**
+   * Solo projects (ADR-0112): the merge does not wait for a person's Approve, because the author of a pull request cannot approve it on GitHub.
+   * Everything else in the gate still holds, and the record of the checks on the latest commit is then always required. Off by default.
+   */
+  mergeWithoutApproval: boolean
   /** Extra rules that only tighten the gate: when the change touches a path, that category must have passed on the latest commit. */
   gateRules: GateRule[]
   /** Host and domain fragments that mark an environment value as production (`prod.example.com`). */
@@ -85,6 +90,7 @@ export function defaultProjectConfig(): EditionProjectConfig {
     skillRepos: [],
     learnSkills: false,
     requireEvidence: true,
+    mergeWithoutApproval: false,
     gateRules: [],
     prodHosts: [],
     envOverrides: [],
