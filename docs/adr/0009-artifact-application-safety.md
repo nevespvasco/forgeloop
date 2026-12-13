@@ -31,3 +31,5 @@ content than the model produced.
 
 * Trusting the renderer's payload: simpler, unsafe.
 * Auto-applying without confirmation: faster, removes the human from the one step that matters.
+
+See also [ADR-0114](0114-reading-fenced-blocks-in-model-output.md): how the blocks are read, and why a file whose block never closed is not applied.

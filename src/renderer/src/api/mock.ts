@@ -1134,6 +1134,7 @@ export function createMockApi(): FactoryApi {
         if (artifact.file.startsWith('/') || artifact.file.split('/').includes('..')) {
           return Promise.reject(new Error(`Refusing to write "${artifact.file}": it is outside the project folder.`))
         }
+        if (artifact.incomplete) return Promise.reject(new Error('That file looks cut short (its block never closed), so it is not applied. Run the step again to get the whole file.'))
         const created = !(appliedFiles.has(artifact.file) || treeFiles().includes(artifact.file))
         appliedFiles.add(artifact.file)
         fileContents.set(artifact.file, artifact.content)

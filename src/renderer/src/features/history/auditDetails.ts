@@ -40,6 +40,7 @@ const EVENT_LABELS: Record<RunEvent['type'], string> = {
   'device.released': 'Device released',
   'web.ready': 'Web app ready',
   'artifact.applied': 'File applied',
+  'artifact.refused': 'File not applied',
   'git.committed': 'Committed',
   'git.pushed': 'Pushed',
   'workspace.created': 'Workspace created',
@@ -108,6 +109,8 @@ export function describeEvent(event: RunEvent): string {
       return `${event.label}${event.shutDown ? ' · shut down' : ' · left running'}`
     case 'artifact.applied':
       return `${event.file} · ${formatBytes(event.bytes)}`
+    case 'artifact.refused':
+      return `${event.file} · its block never closed, so the answer looks cut short`
     case 'git.committed':
       return `${event.sha} · ${event.files.length} ${event.files.length === 1 ? 'file' : 'files'} · ${event.message}`
     case 'git.pushed':
@@ -170,6 +173,7 @@ export function eventTone(event: RunEvent): 'neutral' | 'info' | 'success' | 'wa
     case 'policy.decision':
       return event.verdict === 'deny' ? 'warning' : event.verdict === 'allow' ? 'success' : 'info'
     case 'approval.requested':
+    case 'artifact.refused':
       return 'warning'
     case 'approval.resolved':
       return event.retry ? 'warning' : event.action === 'reject' ? 'error' : 'success'
