@@ -7,7 +7,9 @@ import { estimateFraction, planBatch, recordSpend, SAFETY_FACTOR, DEFAULT_SIZE_F
 import { HARD_LIMIT, reviewRoles, subagentCount, tierForRole } from '@autopilot/shared/subagents'
 import { isAllowedSource, LEARN_THRESHOLD, orderSkills, parseRepoPin, recordPattern, trustFromScan } from '@autopilot/shared/skills-policy'
 import { blockReason } from '@autopilot/shared/failure'
+import type { Evidence } from '@autopilot/shared/evidence'
 import { defaultProjectConfig } from '@autopilot/shared/types'
+import { parseProjectConfig } from '@core/editions/autopilot/config'
 
 const cfg = { integrationBranch: 'develop', prodBranches: ['main', 'master', 'release/*'] }
 
@@ -58,6 +60,49 @@ describe('merge gate', () => {
     expect(decision.allowed).toBe(false)
     expect(decision.reasons.length).toBeGreaterThan(0)
     expect(() => assertMergeAllowed({ ...good, ...patch }, cfg)).toThrow(/Not merging|production/)
+  })
+})
+
+describe('merge gate for a solo project (ADR-0112)', () => {
+  const solo = { ...cfg, mergeWithoutApproval: true, requireEvidence: false }
+  const SHA = 'a'.repeat(40)
+  const proof: Evidence = { sha: SHA, at: 1, source: 'work', passed: ['baseline'], failed: [], warnings: [], paths: ['src/a.ts'], risk: 'low', riskReasons: [] }
+  const ready: MergeInput = { ...good, humanApproved: false, headSha: SHA, evidence: proof }
+  it('an older stored setup without the field loads switched off, and a stored true is kept', () => {
+    expect(parseProjectConfig({}).mergeWithoutApproval).toBe(false)
+    expect(parseProjectConfig({ integrationBranch: 'develop' }).mergeWithoutApproval).toBe(false)
+    expect(parseProjectConfig({ mergeWithoutApproval: true }).mergeWithoutApproval).toBe(true)
+  })
+  it('is off by default: an approval is still needed', () => {
+    expect(decideMerge({ ...good, humanApproved: false }, cfg).reasons.join(' ')).toMatch(/No person has approved/)
+    expect(defaultProjectConfig().mergeWithoutApproval).toBe(false)
+  })
+  it('merges with no approval once everything else holds', () => {
+    expect(decideMerge(ready, solo)).toEqual({ allowed: true, reasons: [] })
+    expect(() => assertMergeAllowed(ready, solo)).not.toThrow()
+  })
+  it('always asks for the record of the checks on the latest commit, even when evidence is not required', () => {
+    expect(decideMerge({ ...ready, evidence: undefined }, solo).reasons.join(' ')).toMatch(/no record of the checks/)
+    expect(decideMerge({ ...ready, evidence: { ...proof, sha: 'b'.repeat(40) } }, solo).allowed).toBe(false)
+    expect(decideMerge({ ...ready, evidence: { ...proof, failed: ['security'] } }, solo).allowed).toBe(false)
+  })
+  it.each([
+    ['production target', { baseBranch: 'main' }],
+    ['other target', { baseBranch: 'feature/x' }],
+    ['draft', { draft: true }],
+    ['failing checks', { checks: 'failure' as const }],
+    ['pending checks', { checks: 'pending' as const }],
+    ['no checks', { checks: 'none' as const }],
+    ['changes requested', { changesRequested: true }],
+    ['conflicts', { mergeable: 'conflicting' as const }],
+    ['unknown mergeability', { mergeable: 'unknown' as const }],
+    ['open thread', { threads: [{ id: 't', resolved: false }] }],
+    ['pending topic', { comments: [{ id: 'c', verdict: 'pending' as const }] }],
+    ['unsure topic', { comments: [{ id: 'c', verdict: 'unsure' as const }] }],
+    ['an older pull request on the same files', { waitsFor: [{ task: 'A-2', files: ['src/a.ts'] }] }]
+  ])('still refuses: %s', (_name, patch) => {
+    expect(decideMerge({ ...ready, ...patch }, solo).allowed).toBe(false)
+    expect(() => assertMergeAllowed({ ...ready, ...patch }, solo)).toThrow(/Not merging|production/)
   })
 })
 

@@ -119,3 +119,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0109](0109-obsidian-vault-integration.md) | Obsidian vault integration: publish, work items, read-only context and an autopilot source | Proposed |
 | [0110](0110-forgeloop-is-attended-only.md) | Forgeloop is attended only: no project autopilot, no automatic approval | Accepted |
 | [0111](0111-the-two-apps-open-each-other.md) | The two apps open each other (a switch in the sidebar, found and started without a shell) | Accepted |
+| [0112](0112-solo-projects-merge-without-an-approval.md) | Solo projects: merging without an approval, on the checks alone | Proposed |
