@@ -40,6 +40,7 @@ export const EditionProjectConfigSchema = z.object({
   learnSkills: z.boolean().default(false),
   requireEvidence: z.boolean().default(true),
   mergeWithoutApproval: z.boolean().default(false),
+  managerActs: z.boolean().default(false),
   gateRules: z.array(z.object({ pathPrefix: z.string().trim().min(1).max(120).regex(/^[\w./-]+$/), category: z.enum(VERIFICATION_CATEGORIES) })).max(20).default([]),
   prodHosts: z.array(z.string().trim().max(200)).max(30).default([]),
   envOverrides: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,100}$/)).max(100).default([]),

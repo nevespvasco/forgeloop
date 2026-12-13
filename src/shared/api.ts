@@ -6,6 +6,7 @@
  * Failures reject with an `Error` whose message is safe to show to the user.
  */
 import type {
+  FailureRecord,
   AppInfo,
   AppRunConfig,
   AppRunStatus,
@@ -56,6 +57,7 @@ import type {
   WorkSource
 } from './domain'
 import type { QuestionAnswer } from './questions'
+import type { FailurePattern } from './failures-helpers'
 import type { FactoryVersion } from './factory-versions'
 import type { ProviderAllowance, SpendForecast, SpendReport } from './spend'
 import type {
@@ -383,6 +385,27 @@ export interface FactoryApi {
     editSteps(request: EditStepsRequest): Promise<StepEditProposal>
     /** Ask a model to tighten a passage of a prompt, add acceptance criteria or a checklist, or explain its variables. Returns text to accept or discard: nothing is applied or rendered. */
     refinePrompt(request: RefinePromptRequest): Promise<{ text: string }>
+  }
+
+  /** The failure ledger (ADR-0118): what went wrong in finished runs, grouped by signature. Machine-local, no model calls. */
+  failures: {
+    list(filter?: { projectId?: string; factoryId?: string }): Promise<FailureRecord[]>
+    /** Failures that repeated enough (same signature, several runs, still open) to be worth a project note. */
+    patterns(filter?: { projectId?: string }): Promise<FailurePattern[]>
+    /**
+     * Asks a cheap model why a failure happened and keeps a diagnosis on it (ADR-0119). At most three per run, once per failure.
+     * Only an answer: nothing starts from it.
+     */
+    diagnose(id: string): Promise<FailureRecord>
+    /**
+     * A person's press on the diagnosis: resumes the run with the failing step told what to change (the instructions may be edited
+     * first). One fix per failure, and only for a step a model writes.
+     */
+    applyFix(id: string, instructions?: string): Promise<{ runId: string }>
+    /** A person closes a failure and says how it was settled. */
+    resolve(id: string, note: string): Promise<FailureRecord>
+    /** Saves a project note for a repeating failure (fixed wording, no model text). Only on a person's press. */
+    proposeNote(signature: string, projectId: string): Promise<MemoryEntry>
   }
 
   memory: {
