@@ -237,7 +237,8 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
   }, [run.id, eventsAttempt])
 
   const all = groups.flatMap((g) => g.artifacts)
-  const pending = all.filter((a) => !applied[keyOf(a)])
+  // A file whose block never closed is shown but cannot be applied: it is probably cut short (ADR-0114).
+  const pending = all.filter((a) => !applied[keyOf(a)] && !a.incomplete)
   // One version per file: a loop that proposes the same file every pass is one file to apply, not three.
   const pendingLatest = latestPerFile(pending)
   const filesCount = latestPerFile(all).length
@@ -339,7 +340,7 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
                   <div className="artifact__row">
                     <Icon name="file" size={15} />
                     <code className="artifact__file truncate">{artifact.file}</code>
-                    <Badge tone={artifact.exists ? 'warning' : 'success'}>{artifact.exists ? 'Overwrite' : 'New file'}</Badge>
+                    {artifact.incomplete ? <Badge tone="error" title="The answer ended before this file was closed, so it is probably cut short and cannot be applied.">Incomplete</Badge> : <Badge tone={artifact.exists ? 'warning' : 'success'}>{artifact.exists ? 'Overwrite' : 'New file'}</Badge>}
                     <span className="faint">{artifact.language} · {pluralize(artifact.content.split('\n').length, 'line')}</span>
                     <span className="spacer" />
                     {state === 'superseded' ? <Badge tone="neutral">Replaced by a later version</Badge> : state ? <Badge tone="success" icon="check">{state === 'created' ? 'Created' : 'Updated'}</Badge> : null}
@@ -358,7 +359,7 @@ export function ArtifactsPanel({ run, onSummary }: { run: Run; onSummary?(summar
                     >
                       {open ? 'Hide' : 'Preview'}
                     </Button>
-                    <Button size="sm" loading={applying === key} disabled={!projectPath || (busy && applying !== key) || state !== undefined} onClick={() => void apply([artifact])}>
+                    <Button size="sm" loading={applying === key} disabled={!projectPath || (busy && applying !== key) || state !== undefined || artifact.incomplete !== undefined} onClick={() => void apply([artifact])}>
                       Apply to project
                     </Button>
                   </div>

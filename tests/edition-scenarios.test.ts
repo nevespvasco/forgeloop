@@ -244,6 +244,22 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     expect((await s.task('ENG-1')).phase).toBe('merged')
   })
 
+  it('B2. never writes a file whose block the answer left open, and tells the next step what was not applied', async () => {
+    const cut = (prompt: string) => (prompt.includes('Implement exactly what the task asks') ? 'Done.\n\n```txt file=feature.txt\nhel' : defaultModel(prompt))
+    const s = await scenario({ model: cut })
+    await s.save()
+    s.world.issue('ENG-1', 'Add a greeting file')
+    await s.tick()
+    const started = await s.task('ENG-1')
+    await s.runFinished(started.runId as string)
+    const run = await s.api.runs.get(started.runId as string)
+    const mine = s.events.filter((e) => e.runId === started.runId)
+    expect(mine).toContainEqual(expect.objectContaining({ type: 'artifact.refused', file: 'feature.txt', reason: 'unclosed' }))
+    expect(mine.some((e) => e.type === 'artifact.applied' && e.file === 'feature.txt')).toBe(false)
+    expect(existsSync(join(run?.workspace?.path as string, 'feature.txt'))).toBe(false)
+    expect(s.model.prompts.some((p) => p.includes('did not apply feature.txt'))).toBe(true)
+  })
+
   it('C. blocks after the last fix attempt: draft PR, comment and Blocked state; Resume checks it again', async () => {
     const s = await scenario()
     await s.save({ maxFixAttempts: 1 })

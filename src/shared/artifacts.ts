@@ -7,19 +7,24 @@
  *   first line comment:  // file: src/a.ts   # file: a.py   <!-- file: a.html -->   /* file: a.css *\/
  * Blocks without a target are ordinary code samples and are ignored.
  */
+import { scanFences } from './fences'
 import { isSafeRelativePath, languageFromPath, normalizeRelativePath } from './paths'
 
 /** What to tell a model so its proposed files are picked up as artifacts (and what a read-only CLI is told instead of editing). */
 export const FILE_PROPOSAL_RULE =
-  'When you propose file contents, put each file in its own fenced code block whose info string names the path, for example ```ts file=src/example.ts, and include the complete new file content.'
+  'When you propose file contents, put each file in its own fenced code block whose info string names the path, for example ```ts file=src/example.ts, and include the complete new file content. If the file itself contains fenced code blocks, open its block with a longer fence than any inside it (for example ````md file=docs/x.md).'
+
+/** The name under which a fix step reads files that were proposed but not written: `{{steps.file-notes.output}}` (ADR-0114). Not a step. */
+export const FILE_NOTES_ID = 'file-notes'
 
 export interface ExtractedArtifact {
   file: string
   language: string
   content: string
+  /** Set when the answer ended before the block's closing fence: the file is probably cut short and must not be applied. */
+  incomplete?: 'unclosed'
 }
 
-const FENCE_OPEN = /^(\s*)(`{3,}|~{3,})\s*([^\n]*)$/
 const MARKER_LINE =
   /^\s*(?:\/\/|#|--|<!--|\/\*)\s*(?:file|path|filename)\s*[:=]\s*(\S+?)\s*(?:-->|\*\/)?\s*$/i
 
@@ -42,29 +47,10 @@ function pathFromInfo(info: string): { file?: string; language: string } {
 }
 
 export function extractArtifacts(markdown: string): ExtractedArtifact[] {
-  const lines = markdown.split('\n')
   const result: ExtractedArtifact[] = []
-  let i = 0
-  while (i < lines.length) {
-    const open = FENCE_OPEN.exec(lines[i] as string)
-    if (!open) {
-      i++
-      continue
-    }
-    const fence = open[2] as string
-    const info = (open[3] as string).trim()
-    const body: string[] = []
-    i++
-    while (i < lines.length) {
-      const line = lines[i] as string
-      const trimmed = line.trim()
-      if (trimmed.startsWith(fence[0] as string) && /^(`+|~+)$/.test(trimmed) && trimmed.length >= fence.length) break
-      body.push(line)
-      i++
-    }
-    i++ // skip closing fence
-
-    const parsed = pathFromInfo(info)
+  for (const block of scanFences(markdown)) {
+    const body = block.body === '' ? [] : block.body.split('\n')
+    const parsed = pathFromInfo(block.info)
     let file = parsed.file
     if (!file && body.length > 0) {
       const marker = MARKER_LINE.exec(body[0] as string)
@@ -79,7 +65,8 @@ export function extractArtifacts(markdown: string): ExtractedArtifact[] {
     result.push({
       file: normalized,
       language: parsed.language || languageFromPath(normalized),
-      content: body.join('\n') + '\n'
+      content: body.join('\n') + '\n',
+      ...(block.closed ? {} : { incomplete: 'unclosed' as const })
     })
   }
   // Last block wins when the same file is proposed twice.
