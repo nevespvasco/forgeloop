@@ -130,3 +130,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0120](0120-the-edition-manager-retries-a-failed-task-once.md) | In Autopilot the manager may retry a failed task run once | Accepted |
 | [0119](0119-autopilot-tasks-always-have-a-way-out.md) | Autopilot tasks always have a way out | Accepted |
 | [0121](0121-files-per-pass-failed-checks-and-ports-in-the-shared-engine.md) | Files read again every pass, a check that cannot run is a failing round, and a check that refuses a server it did not start | Accepted |
+| [0122](0122-a-reviewer-that-gave-no-answer-is-not-a-finding.md) | A reviewer that gave no usable answer is not a finding about the code | Accepted |
