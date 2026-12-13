@@ -136,7 +136,7 @@ function webCheck(input: BuildInput): Step | undefined {
   return ({
     id: 'ui-run', title: 'Run the app and capture it', kind: 'device', prompt: '', system: '', gate: 'none', remember: false, disabled: false, verifies: 'ui',
     app: {
-      ...(web ? { web: { command: web.command.trim(), url: web.url, readyTimeoutSec: web.readyTimeoutSec ?? 90, keep: 'run', open: false, screenshot: true, screenshotDelaySec: 3 } } : {}),
+      ...(web ? { web: { command: web.command.trim(), url: web.url, readyTimeoutSec: web.readyTimeoutSec ?? 90, keep: 'run', open: false, screenshot: true, screenshotDelaySec: 3, refuseReuse: true } } : {}),
       ...(android ? { android: { ...android, screenshot: true } } : {}),
       ...(ios ? { ios: { ...ios, screenshot: true } } : {})
     }

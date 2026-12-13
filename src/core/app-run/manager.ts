@@ -112,7 +112,12 @@ export class AppRunManager implements AppRunProvider {
     const command = config.command.trim()
     const keep = config.keep
 
+    const refuseReuse = config.refuseReuse === true
     const existing = this.webs.get(projectId)
+    // A check that must see this run's own code (`refuseReuse`, ADR-0121) takes a server only if this run started it, from this folder.
+    // Another run's server, or one the user kept, is neither used nor replaced: stopping it would break whoever is using it.
+    const ours = owner.kind === 'run' && existing?.owner.kind === 'run' && existing.owner.runId === owner.runId && existing.cwd === cwd
+    if (refuseReuse && existing?.process.running && !ours) throw this.addressInUse(existing.url, 'a server Forgeloop started for another run or for the user is still running there')
     if (existing && existing.process.running && existing.command === command && existing.url === url) {
       // The same server is already up (or coming up): take it, and make it outlive the run if this step asks for that.
       if (keep === 'until-stopped') {
@@ -124,7 +129,10 @@ export class AppRunManager implements AppRunProvider {
     }
     if (existing) await this.stopWeb(projectId)
 
-    if (await isAnswering(url, signal)) return { url, reused: true, startMs: 0, readyMs: 0, keep, release: async () => undefined }
+    if (await isAnswering(url, signal)) {
+      if (refuseReuse) throw this.addressInUse(url, 'something Forgeloop did not start answers there')
+      return { url, reused: true, startMs: 0, readyMs: 0, keep, release: async () => undefined }
+    }
 
     const words = splitCommandLine(command)
     if (!words) throw new WebStartError('The command could not be read. Close the quotes in it.', 'start-server', 'invalid')
@@ -208,6 +216,11 @@ export class AppRunManager implements AppRunProvider {
         if (keep === 'step') await this.stopEntry(entry)
       }
     }
+  }
+
+  /** A start that was refused because the address is taken. Nothing was started, and what answers there is left running. */
+  private addressInUse(url: string, why: string): WebStartError {
+    return new WebStartError(`Port in use: ${why} at ${url}, and this check needs the app from this task's own folder. Forgeloop did not stop it. Stop it or give the project another port.`, 'start-server', 'config')
   }
 
   private async stopEntry(entry: WebEntry): Promise<void> {
