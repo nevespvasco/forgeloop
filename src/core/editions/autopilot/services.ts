@@ -4,6 +4,7 @@ import { toStoredFactory } from '@shared/project-helpers'
 import { CI_FIX_MAX_ATTEMPTS } from '@shared/ci-helpers'
 import { STANDARD_EXCLUDE } from '@shared/context-defaults'
 import { createAppServices, type AppInternals, type Host, type ServiceOptions } from '../../app-services'
+import type { ProposalsResult } from '../../engine/engine'
 import { AppError } from '../../errors'
 import { scrubSecrets } from '../../integrations/ci-logs'
 import { addEvidence, evidenceFrom, type Evidence } from '@autopilot/shared/evidence'
@@ -114,13 +115,18 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
    * same confined writer as every artifact.
    */
   const applyProposals: NonNullable<ServiceOptions['applyProposals']> = async (run, step) => {
-    if (run.trigger !== 'autopilot' || run.workspace?.mode !== 'worktree') return []
-    const written: { file: string; bytes: number }[] = []
+    if (run.trigger !== 'autopilot' || run.workspace?.mode !== 'worktree') return { written: [], refused: [] }
+    const result: ProposalsResult = { written: [], refused: [] }
     for (const artifact of await proposedArtifacts(run.id, step.path, step, undefined)) {
+      // A block the answer never closed is a file cut short: writing it would replace a good file with half of one (ADR-0114).
+      if (artifact.incomplete) {
+        result.refused.push({ file: artifact.file, reason: artifact.incomplete })
+        continue
+      }
       const done = await writeArtifact(run.workspace.path, artifact)
-      written.push({ file: done.file, bytes: done.bytes })
+      result.written.push({ file: done.file, bytes: done.bytes })
     }
-    return written
+    return result
   }
 
   return createAppServices(host, { ...options, afterWorkspace, startCiRun, applyProposals }, (i, base) => {
