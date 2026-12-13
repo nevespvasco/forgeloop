@@ -132,4 +132,6 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0121](0121-files-per-pass-failed-checks-and-ports-in-the-shared-engine.md) | Files read again every pass, a check that cannot run is a failing round, and a check that refuses a server it did not start | Accepted |
 | [0122](0122-a-reviewer-that-gave-no-answer-is-not-a-finding.md) | A reviewer that gave no usable answer is not a finding about the code | Accepted |
 | [0123](0123-the-text-of-a-ticket-is-closed-between-marker-lines.md) | The text of a ticket is closed between marker lines | Accepted |
+| [0124](0124-the-edition-shows-failures-that-repeat.md) | The Autopilot edition shows failures that repeat | Accepted |
+| [0125](0125-a-wall-clock-limit-for-each-kind-of-model-step.md) | A wall-clock limit for each kind of model step | Accepted |
 | [0126](0126-files-an-agent-may-not-change-are-put-back-before-review.md) | Files an agent may not change are put back before review | Accepted |
