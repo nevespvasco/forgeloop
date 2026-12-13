@@ -217,7 +217,15 @@ describe.each(Object.keys(adapters))('runs: %s adapter', (adapter) => {
     const first = failed.stepRuns.find((s) => s.path === 'loop#1/x')
     expect(first?.status).toBe('succeeded')
 
-    const { runId: resumed } = await api.runs.resume(runId)
+    // The run reads as failed a moment before the manager lets go of it: ask again until it can be resumed.
+    const { runId: resumed } = await until(async () => {
+      try {
+        return await api.runs.resume(runId)
+      } catch (error) {
+        if (/Only a failed or cancelled run can be resumed/.test(error instanceof Error ? error.message : String(error))) return undefined
+        throw error
+      }
+    }, `run ${runId} to be resumable`)
     const again = await finish(resumed)
     expect(again.resumedFrom).toBe(runId)
     // Round 1 is the very record of the first run, not a new one; the loop went on at round 2.
