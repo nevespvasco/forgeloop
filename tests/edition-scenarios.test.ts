@@ -380,7 +380,7 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     expect(git(s.work, 'branch', '--list')).not.toMatch(/autopilot/)
   })
 
-  it('H. pause stops new work, Stop cancels a running task, Resume puts it back in the queue', async () => {
+  it('H. pause stops new work, Stop cancels a running task, Resume goes on with the stopped run in its worktree', async () => {
     const s = await scenario({ model: (p) => (p.includes('Implement exactly') ? (Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500), defaultModel(p)) : defaultModel(p)) })
     await s.save()
     s.world.issue('ENG-1', 'Add a greeting file')
@@ -399,8 +399,24 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     expect((await s.task('ENG-1')).phase).toBe('paused')
     expect(s.world.pullsOpened()).toHaveLength(0)
 
+    // Resume is refused while autonomy is paused, and changes nothing.
+    await s.api.autonomy.setPaused(true)
+    await expect(s.api.work.resumeTask(s.projectId, 'ENG-1')).rejects.toThrow(/paused/i)
+    expect((await s.task('ENG-1')).phase).toBe('paused')
+    await s.api.autonomy.setPaused(false)
+
+    // Not the queue and not from the beginning: a new run that continues the stopped one, still an autopilot run, in the same worktree.
     await s.api.work.resumeTask(s.projectId, 'ENG-1')
-    expect((await s.task('ENG-1')).phase).toBe('queued')
+    const resumed = await s.task('ENG-1')
+    expect(resumed.phase).toBe('working')
+    expect(resumed.runId).not.toBe(running.runId)
+    const again = await s.api.runs.get(resumed.runId as string)
+    expect(again).toMatchObject({ trigger: 'autopilot', resumedFrom: running.runId })
+    expect(again?.workspace?.path).toBeTruthy()
+    expect(again?.workspace?.path).toBe((await s.api.runs.get(running.runId as string))?.workspace?.path)
+    // It finishes the work and the task reaches its pull request like any other.
+    const finished = await s.workThrough('ENG-1')
+    expect(finished.pullRequest).toBeDefined()
   })
 
   it('I. two projects share the window round robin, each with its own limit of tasks at once', async () => {
