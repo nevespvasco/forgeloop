@@ -7,6 +7,7 @@ import { createPromotionCheck } from '@core/editions/autopilot/promotion-check'
 import { createScheduler } from '@core/editions/autopilot/scheduler'
 import { EditionStore } from '@core/editions/autopilot/store'
 import type { JudgePort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSourcePort } from '@core/editions/autopilot/ports'
+import type { Evidence } from '@autopilot/shared/evidence'
 import { defaultProjectConfig, type EditionProjectConfig, type TaskRow } from '@autopilot/shared/types'
 
 let dir: string
@@ -328,6 +329,51 @@ describe('lifecycle', () => {
     const row = (await store.tasks('p1'))[0] as TaskRow
     expect(row).toMatchObject({ phase: 'blocked' })
     expect(row.reason).toMatch(/Review comments still ask for changes after 1 fix attempts/)
+  })
+  describe('a solo project (ADR-0112)', () => {
+    const unapproved = async () => ({ baseBranch: 'develop', headSha: 'a'.repeat(40), draft: false, mergeable: 'clean' as const, humanApproved: false, changesRequested: false, threads: [], texts: [] })
+    const proof: Evidence = { sha: 'a'.repeat(40), at: 1, source: 'work', passed: ['baseline'], failed: [], warnings: [], paths: ['src/a.ts'], risk: 'low', riskReasons: [] }
+    const seedSolo = async (over: Partial<EditionProjectConfig> = {}, extra: Partial<TaskRow> = {}) => {
+      await store.setConfig('p1', config({ mergeWithoutApproval: true, ...over }))
+      return store.upsertTask({ projectId: 'p1', taskId: 'A-1', title: 'Task A-1', ref: { source: 'linear', id: 'A-1' }, phase: 'waiting-checks', size: 'M', runId: 'run-A-1', agentState: 'In review', pullRequest: { repo: 'acme/api', number: 5 }, evidence: [proof], ...extra })
+    }
+    it('merges after green checks with no approval', async () => {
+      const h = lifecycleHarness({ pr: { reviewState: unapproved } })
+      await seedSolo()
+      h.src.states['A-1'] = 'In review'
+      await h.lifecycle.reconcile()
+      expect(h.log).toContain('merge')
+      expect(((await store.tasks('p1'))[0] as TaskRow)).toMatchObject({ phase: 'merged' })
+    })
+    it('waits, saying why, when there is no record of the checks on the latest commit', async () => {
+      const h = lifecycleHarness({ pr: { reviewState: unapproved } })
+      await seedSolo({}, { evidence: undefined })
+      await h.lifecycle.reconcile()
+      const row = (await store.tasks('p1'))[0] as TaskRow
+      expect(h.log).not.toContain('merge')
+      expect(row.phase).toBe('waiting-review')
+      expect(row.reason).toMatch(/no record of the checks/)
+    })
+    it('without the switch the same pull request waits for an approval', async () => {
+      const h = lifecycleHarness({ pr: { reviewState: unapproved } })
+      await seedSolo({ mergeWithoutApproval: false })
+      await h.lifecycle.reconcile()
+      expect(h.log).not.toContain('merge')
+      expect(((await store.tasks('p1'))[0] as TaskRow).reason).toMatch(/No person has approved/)
+    })
+    it('says in words when GitHub refuses the merge, and keeps the task waiting instead of blocking it', async () => {
+      const h = lifecycleHarness({ pr: { reviewState: unapproved, merge: async () => { throw new Error('Base branch policy prohibits the merge.') } } })
+      await seedSolo()
+      await h.lifecycle.reconcile()
+      const row = (await store.tasks('p1'))[0] as TaskRow
+      expect(row.phase).toBe('waiting-review')
+      expect(row.reason).toMatch(/GitHub did not merge it: Base branch policy prohibits the merge\./)
+      expect(row.reason).toMatch(/switch that rule off/)
+      const h2 = lifecycleHarness({ pr: { reviewState: unapproved, merge: async () => ({ merged: false }) } })
+      await seedSolo()
+      await h2.lifecycle.reconcile()
+      expect(((await store.tasks('p1'))[0] as TaskRow).reason).toMatch(/GitHub did not merge it\. If the branch "develop"/)
+    })
   })
   it('records the merge commit, not the head commit that was squashed', async () => {
     const h = lifecycleHarness({ pr: { merge: async () => ({ merged: true, sha: 'd'.repeat(40) }) } })

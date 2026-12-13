@@ -29,7 +29,7 @@ export interface MergeInput {
 }
 
 /** What the gate reads of a project's configuration. The last two are optional so a caller without them asks for nothing more. */
-export type MergeConfig = Pick<EditionProjectConfig, 'prodBranches' | 'integrationBranch'> & Partial<Pick<EditionProjectConfig, 'requireEvidence' | 'gateRules'>>
+export type MergeConfig = Pick<EditionProjectConfig, 'prodBranches' | 'integrationBranch'> & Partial<Pick<EditionProjectConfig, 'requireEvidence' | 'gateRules' | 'mergeWithoutApproval'>>
 
 export interface MergeDecision {
   allowed: boolean
@@ -50,11 +50,14 @@ export function decideMerge(input: MergeInput, config: MergeConfig): MergeDecisi
   if (input.mergeable === 'conflicting') reasons.push('It has conflicts with the base branch.')
   else if (input.mergeable === 'unknown') reasons.push('GitHub has not yet worked out whether it merges cleanly.')
   if (input.changesRequested) reasons.push('A reviewer asked for changes.')
-  if (!input.humanApproved) reasons.push('No person has approved the latest commit yet.')
+  // A solo project (ADR-0112) does not wait for an approval nobody else can give; every other condition still holds.
+  const solo = config.mergeWithoutApproval === true
+  if (!solo && !input.humanApproved) reasons.push('No person has approved the latest commit yet.')
   const open = input.threads.filter((t) => !t.resolved).length
   if (open > 0) reasons.push(`${open} review ${open === 1 ? 'thread is' : 'threads are'} still open.`)
   // No record of the checks on this very commit is not a pass (ADR-0105). New pushes bring new evidence; old evidence never carries over.
-  if (config.requireEvidence === true) reasons.push(...evidenceGaps(input.evidence, input.headSha ?? '', config.gateRules ?? []))
+  // Without a person looking, the record of the checks on this very commit takes the place of the approval, so solo projects always ask for it.
+  if (config.requireEvidence === true || solo) reasons.push(...evidenceGaps(input.evidence, input.headSha ?? '', config.gateRules ?? []))
   for (const w of input.waitsFor ?? []) reasons.push(`It waits for ${w.task}, which changes the same files (${w.files.join(', ')}).`)
   const doubtful = input.comments.filter((c) => c.verdict !== 'clear').length
   if (doubtful > 0) reasons.push(`${doubtful} ${doubtful === 1 ? 'comment may still ask' : 'comments may still ask'} for something.`)
