@@ -38,7 +38,7 @@ export function makeBase(c: RunContext): Pick<Fns, 'outputsOf' | 'closeStepMcp' 
   }
 
   // The files are read again at the start of every pass of a loop (like the diff): a step that applied files in the pass before must be
-  // seen by the next one, or a fix proposes whole files from the code as it was before the work and undoes it (ADR-0120).
+  // seen by the next one, or a fix proposes whole files from the code as it was before the work and undoes it (ADR-0121).
   let filesCached: Promise<string> | undefined
   const filesBlock = (): Promise<string> =>
     (filesCached ??= host.buildFiles(factory).catch((e) => {

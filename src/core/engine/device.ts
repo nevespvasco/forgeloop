@@ -24,7 +24,7 @@ export function makeDevice(c: RunContext): Pick<Fns, 'produceDevice'> {
     try {
       await runApp(step, stepRun, ctx)
     } catch (error) {
-      // The app did not start or a check failed: inside a verified loop that is the round's failing verdict, not the end of the run (ADR-0120).
+      // The app did not start or a check failed: inside a verified loop that is the round's failing verdict, not the end of the run (ADR-0121).
       if (error instanceof Stop && error.status === 'failed' && !error.asVerdict) throw new Stop('failed', error.message, true)
       throw error
     }
