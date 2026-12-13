@@ -12,6 +12,8 @@ export const NOTION_ID_PATTERN = /^[0-9a-fA-F-]{32,36}$/
 
 /** A run that fails because the verification categories did not all pass starts its error with this, so the task can say why. */
 export const VERIFICATION_ERROR_PREFIX = 'Verification did not pass'
+/** A run that stopped because a reviewer gave no usable answer (ADR-0122). It does not start like the line above: the code was not found wrong. */
+export const UNJUDGED_ERROR_PREFIX = 'Verification could not be judged'
 
 /** What picks "my tasks" in a Notion database. Every part is needed: there is no "everything recently edited" fallback. */
 export interface NotionIntakeFilter {

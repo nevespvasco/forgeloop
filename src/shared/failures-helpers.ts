@@ -1,3 +1,4 @@
+import { UNJUDGED_ERROR_PREFIX } from './autopilot-helpers'
 import type { FailureCandidate, FailureKind, FailureRecord, Run, StepRun } from './domain'
 
 /**
@@ -6,7 +7,7 @@ import type { FailureCandidate, FailureKind, FailureRecord, Run, StepRun } from 
  * error text, scrubbed and capped by the caller that stores it, and it is never used as a command or a template.
  */
 
-export const FAILURE_KINDS = ['step-failed', 'budget', 'verification-stalled', 'verification-failed', 'blocked', 'cancelled', 'interrupted'] as const
+export const FAILURE_KINDS = ['step-failed', 'budget', 'verification-stalled', 'verification-failed', 'verification-unjudged', 'blocked', 'cancelled', 'interrupted'] as const
 
 /** The same signature this many times (counting runs) is worth proposing a note for. */
 export const FAILURE_PATTERN_THRESHOLD = 3
@@ -22,6 +23,7 @@ export const FAILURE_KIND_LABEL: Record<FailureKind, string> = {
   budget: 'A budget stopped the run',
   'verification-stalled': 'Verification stopped going anywhere',
   'verification-failed': 'Verification did not pass',
+  'verification-unjudged': 'A reviewer gave no usable answer',
   blocked: 'A task was blocked',
   cancelled: 'Cancelled',
   interrupted: 'The app closed during the run'
@@ -54,6 +56,8 @@ export function classifyRunError(status: Run['status'], error: string | undefine
   if (/budget exceeded|daily .*limit|limit .*reached/i.test(text)) return 'budget'
   // The stall message starts like any verification failure, so it is told apart first.
   if (/did not go down, so the loop stopped/i.test(text)) return 'verification-stalled'
+  // A reviewer that said nothing is told apart from code that failed review (ADR-0122): the fix for one is the reviewer, for the other the code.
+  if (text.startsWith(UNJUDGED_ERROR_PREFIX)) return 'verification-unjudged'
   if (text.startsWith(VERIFICATION_PREFIX)) return 'verification-failed'
   return 'step-failed'
 }

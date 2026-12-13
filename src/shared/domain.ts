@@ -1257,7 +1257,7 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   /** The verification categories a run decided on, and who asked for each (ADR-0085). Written again whenever one is added. */
   | { type: 'verification.planned'; categories: VerificationCategory[]; sources: Partial<Record<VerificationCategory, VerificationSource[]>> }
   /** One round of a verification loop: every selected suite's verdict (ADR-0085). */
-  | { type: 'verification.round'; path: string; round: number; results: { category: VerificationCategory; verdict: 'pass' | 'fail'; findings: string[]; warnings?: string[] }[] }
+  | { type: 'verification.round'; path: string; round: number; results: { category: VerificationCategory; verdict: 'pass' | 'fail'; /** The reviewer gave no usable answer (ADR-0122). */ unjudged?: true; findings: string[]; warnings?: string[] }[] }
   | { type: 'policy.decision'; path: string; request: string; verdict: 'allow' | 'deny' | 'ask'; ruleId: string }
   | { type: 'run.finished'; status: RunStatus; error?: string; usage: Usage }
 )
@@ -1329,7 +1329,7 @@ export type MemoryEntry = z.infer<typeof MemoryEntrySchema>
 /* Failure ledger (ADR-0118)                                                  */
 /* -------------------------------------------------------------------------- */
 
-export type FailureKind = 'step-failed' | 'budget' | 'verification-stalled' | 'verification-failed' | 'blocked' | 'cancelled' | 'interrupted'
+export type FailureKind = 'step-failed' | 'budget' | 'verification-stalled' | 'verification-failed' | 'verification-unjudged' | 'blocked' | 'cancelled' | 'interrupted'
 
 /** One failed run, as the ledger keeps it. Machine-local: never exported, never in a flow file. The message is the engine's error, scrubbed and capped. */
 export const FailureRecordSchema = z.object({
@@ -1341,7 +1341,7 @@ export const FailureRecordSchema = z.object({
   stepPath: z.string().optional(),
   stepId: z.string().optional(),
   stepTitle: z.string().optional(),
-  kind: z.enum(['step-failed', 'budget', 'verification-stalled', 'verification-failed', 'blocked', 'cancelled', 'interrupted']),
+  kind: z.enum(['step-failed', 'budget', 'verification-stalled', 'verification-failed', 'verification-unjudged', 'blocked', 'cancelled', 'interrupted']),
   /** Groups the same failure across runs (`failureSignature`). */
   signature: z.string(),
   message: z.string(),

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { executeRun } from '../src/core/engine/engine'
 import type { Step } from '../src/shared/domain'
-import { VERIFICATION_ERROR_PREFIX } from '../src/shared/autopilot-helpers'
+import { UNJUDGED_ERROR_PREFIX, VERIFICATION_ERROR_PREFIX } from '../src/shared/autopilot-helpers'
 import {
   addVerification, classifyByRules, commandVerdict, generalChecks, isDocsPath, newVerification, parseVerificationPlan, parseVerificationVerdict, verificationStalled
 } from '../src/shared/verification'
@@ -55,6 +55,16 @@ describe('what a model or command says', () => {
     expect(parseVerificationVerdict('looks good to me', 'security').verdict).toBe('fail')
     expect(parseVerificationVerdict(block({ category: 'security', verdict: 'maybe' }), 'security').verdict).toBe('fail')
   })
+  it('tells a reviewer that gave no answer from one that found something wrong (ADR-0122)', () => {
+    const block = (o: object) => `review\n\`\`\`verification\n${JSON.stringify(o)}\n\`\`\``
+    // No usable answer: still not a pass, but nobody said the code is wrong.
+    for (const text of ['looks good to me', '```verification\n{bad\n```', block({ category: 'ui', verdict: 'pass' }), block({ category: 'security', verdict: 'maybe' }), block([])])
+      expect(parseVerificationVerdict(text, 'security'), text).toMatchObject({ verdict: 'fail', unjudged: true })
+    // A real "fail" is a finding about the code and carries no mark.
+    const real = parseVerificationVerdict(block({ category: 'security', verdict: 'fail', findings: ['SQL injection'] }), 'security')
+    expect(real).toEqual({ verdict: 'fail', findings: ['SQL injection'] })
+    expect(parseVerificationVerdict(block({ category: 'security', verdict: 'pass' }), 'security')).toEqual({ verdict: 'pass', findings: [] })
+  })
   it('trusts only the engine’s own exit line for a command', () => {
     expect(commandVerdict('ok\nexit code: 0', 'baseline').verdict).toBe('pass')
     expect(commandVerdict('exit code: 0\nboom\nexit code: 1', 'baseline').verdict).toBe('fail')
@@ -93,6 +103,53 @@ describe('the verification loop', () => {
     expect(r.status).toBe('succeeded')
     expect(r.stepRuns.find((s) => s.path === 'verify')?.loopEnd).toMatchObject({ reason: 'verified', iterations: 2 })
     expect(r.stepRuns.find((s) => s.path === 'verify#2/base')?.status).toBe('succeeded')
+  })
+
+  describe('a reviewer that gives no usable answer (ADR-0122)', () => {
+    const fixStep = step({ id: 'fix', prompt: 'apply the fix' })
+    it('stops after the round without sending anything to fix, and says so', async () => {
+      let fixes = 0
+      const provider = scripted((req) => {
+        if (req.prompt.includes('apply the fix')) return `fix ${++fixes}`
+        return 'I looked at it and it seems fine.'
+      })
+      const { h, events } = host(provider)
+      const r = await executeRun({ run: run(factory([loop([fixStep, suite('base', 'baseline')], 5)]), 'task'), host: h, signal: new AbortController().signal })
+      expect(r.status).toBe('failed')
+      expect(r.error?.startsWith(UNJUDGED_ERROR_PREFIX)).toBe(true)
+      expect(r.error?.startsWith(VERIFICATION_ERROR_PREFIX)).toBe(false)
+      expect(fixes).toBe(1)
+      const rounds = events.filter((e) => e.type === 'verification.round')
+      expect(rounds).toHaveLength(1)
+      expect(rounds[0]).toMatchObject({ results: [expect.objectContaining({ category: 'baseline', verdict: 'fail', unjudged: true })] })
+    })
+    it('stops when only one of several reviewers was unjudged, even if another found a real problem', async () => {
+      let fixes = 0
+      const provider = scripted((req) => {
+        if (req.prompt.includes('apply the fix')) return `fix ${++fixes}`
+        if (req.prompt.includes('review sec')) return verdict('security', 'fail')
+        return 'no block here'
+      })
+      const { h, events } = host(provider)
+      const r = await executeRun({ run: run(factory([loop([fixStep, suite('base', 'baseline'), suite('sec', 'security')], 5)]), 'harden the token handling'), host: h, signal: new AbortController().signal })
+      expect(r.error?.startsWith(UNJUDGED_ERROR_PREFIX)).toBe(true)
+      expect(fixes).toBe(1)
+      expect(events.find((e) => e.type === 'verification.round')).toMatchObject({
+        results: expect.arrayContaining([expect.objectContaining({ category: 'baseline', unjudged: true }), expect.not.objectContaining({ unjudged: true })])
+      })
+    })
+    it('still goes on to another round when the reviewer says the code is wrong', async () => {
+      let fixes = 0
+      let reviews = 0
+      const provider = scripted((req) => {
+        if (req.prompt.includes('apply the fix')) return `fix ${++fixes}`
+        return verdict('baseline', ++reviews < 2 ? 'fail' : 'pass')
+      })
+      const { h } = host(provider)
+      const r = await executeRun({ run: run(factory([loop([fixStep, suite('base', 'baseline')], 5)]), 'task'), host: h, signal: new AbortController().signal })
+      expect(r.status).toBe('succeeded')
+      expect(fixes).toBe(2)
+    })
   })
 
   it('fails the run with the verification prefix when the rounds run out', async () => {
