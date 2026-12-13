@@ -261,7 +261,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
 
     // ---- runs ----
     const runs: RunPort = {
-      async start({ projectId, config, task, size }) {
+      async start({ projectId, config, task, size, attempt }) {
         const project = await projectOf(projectId)
         if (!project.workspace) throw new AppError('This project has no worktree folder yet. Save its setup again.', 'config')
         const commands = await detectCommands(project.path)
@@ -275,7 +275,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const fixer = await i.factories.save(toStoredFactory(buildFixFactory(common)))
         const factory = buildTaskFactory({ ...common, size, budgetAllows: (scheduler.last()?.remaining ?? 0) >= 0.4, fixFactoryId: fixer.id })
         const saved = await i.factories.save(toStoredFactory(factory))
-        const started = await i.manager.start({ factoryId: saved.id, input: `${task.id}: ${task.title}`, origin: task.ref, requestId: taskRequestId(projectId, task.id) }, 'autopilot')
+        const started = await i.manager.start({ factoryId: saved.id, input: `${task.id}: ${task.title}`, origin: task.ref, requestId: taskRequestId(projectId, task.id, attempt) }, 'autopilot')
         return { runId: started.runId }
       },
       async resume(runId) {
@@ -305,6 +305,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         return { merged: merged.merged, ...(merged.sha ? { sha: merged.sha } : {}) }
       },
       markDraft: (repo, number) => githubEdition.markDraft(repo, number),
+      markReady: (repo, number) => githubEdition.markReady(repo, number),
       async nextReviewFix(repo, number, handled, reviewers) {
         const reviews = await githubEdition.submittedReviews(repo, number)
         // The permission is asked of the API, once per person, and only for a review that could start something.
@@ -555,7 +556,8 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         return { projects, tasks: await store.tasks(), ...(last ? { evaluation: last } : evaluation ? { evaluation } : {}), paused: i.killSwitch.paused }
       },
       async evaluateNow() {
-        await lifecycle.reconcile()
+        // Pausing stops fixes and merges too: reconcile starts both, so it waits with everything else (the scheduler says why).
+        if (!i.killSwitch.paused) await lifecycle.reconcile()
         const result = await scheduler.evaluate()
         changed()
         return result

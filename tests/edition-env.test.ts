@@ -99,6 +99,12 @@ describe('commands', () => {
     expect((await detectCommands(empty)).source).toBe('none found')
     await rm(empty, { recursive: true })
   })
+  it('never runs `make install` (it copies the build into PREFIX); only a target named for dependencies is an install', async () => {
+    await writeFile(join(dir, 'Makefile'), 'test:\n\techo\ninstall:\n\tcp app /usr/local/bin\n')
+    expect((await detectCommands(dir)).install).toBeUndefined()
+    await writeFile(join(dir, 'Makefile'), 'test:\n\techo\ninstall:\n\tcp app /usr/local/bin\ndeps:\n\techo\n')
+    expect((await detectCommands(dir)).install).toEqual(['make', 'deps'])
+  })
 })
 
 describe('config and store', () => {
