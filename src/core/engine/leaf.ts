@@ -48,10 +48,10 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
     device: ({ step, stepRun, ctx }) => produceDevice(step, stepRun, ctx),
     'pull-request': ({ step, stepRun, resolved, system, previous, iteration, ctx }) =>
       producePullRequest(step, stepRun, LEAF_TRAITS['pull-request'].usesModel(step) ? resolved : undefined, system, previous, iteration, ctx),
-    model: async ({ stepRun, resolved, system, skills, previous, ctx }) => {
+    model: async ({ step, stepRun, resolved, system, skills, previous, ctx }) => {
       stepScope.set(stepRun.path, { skills, previous })
       try {
-        await produceText(stepRun, resolved as ResolvedProvider, system, ctx)
+        await produceText(stepRun, resolved as ResolvedProvider, system, ctx, step.maxDurationSec)
       } finally {
         await closeStepMcp(stepRun.path)
       }
