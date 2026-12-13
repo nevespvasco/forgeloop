@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-13
+
+### Fixed
+- A file the model proposes inside a fenced block that holds fenced blocks of its own is no longer cut at the first inner fence. This made the Autopilot's verification loop rewrite a truncated design document every other round and never converge. One reader (`shared/fences.ts`) now serves artifacts, questions, follow-ups, verification blocks and the planner; a block the model never closed is read as before ([ADR-0114](docs/adr/0114-reading-fenced-blocks-in-model-output.md)).
+
+### Changed
+- A proposed file whose block the answer left open (a reply cut short) is shown as Incomplete and is never applied, in the Autopilot or by hand. The Autopilot records an `artifact.refused` event and the next fix step is told which file was not applied. The file proposal rule now asks for a longer fence when the file contains code blocks.
+
 ## [0.18.0] - 2026-12-13
 
 ### Added
