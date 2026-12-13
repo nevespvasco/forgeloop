@@ -39,6 +39,16 @@ export function taskActions(row: Pick<TaskRow, 'phase'>): { stop: boolean; resum
 }
 
 /**
+ * Whether the task page should keep asking for the run. A task that is working or waiting for checks is live, but so is a run
+ * that has not reached its end: Stop moves the task to paused at once while the engine is still winding the run down, and a page
+ * that stopped asking then would keep showing the last "running" it read until the person left and came back.
+ */
+export function pageIsLive(row: Pick<TaskRow, 'phase'> | undefined, run: Pick<Run, 'status'> | null | undefined): boolean {
+  if (row?.phase === 'working' || row?.phase === 'waiting-checks') return true
+  return run?.status === 'running' || run?.status === 'awaiting-approval'
+}
+
+/**
  * What the Resume button says (ADR-0113): where the task goes on, or that it starts again. It mirrors what the lifecycle does: a task with a
  * pull request has its checks looked at again; one without goes on with the run that stopped, if that run and its worktree are still there,
  * and starts from the queue otherwise.
@@ -346,10 +356,11 @@ export function orchestrationOf(
     stages.push(stage(plan.id, 'PLAN', plan.title, 'plan', ofStep(plan, byPath.get(plan.id)), helpers))
   }
   // 2. Implement.
-  const implement = spine.find((s) => s.kind === 'generate')
+  // A large task is built slice by slice (ADR-0117): the loop that builds them is the implementing, not the verifying.
+  const implement = spine.find((s) => s.kind === 'generate') ?? spine.find((s) => s.kind === 'loop' && s.id === 'build')
   if (implement) stages.push(stage(implement.id, 'IMPLEMENT', implement.title, 'implement', ofStep(implement, byPath.get(implement.id)), []))
   // 3. Verify: the loop, and under it the checks of its latest round.
-  const verify = spine.find((s) => s.kind === 'loop')
+  const verify = spine.find((s) => s.kind === 'loop' && (s.steps ?? []).some((c) => c.id === 'baseline')) ?? spine.find((s) => s.kind === 'loop' && s.id !== 'build')
   if (verify) {
     const round = latestRound(verify.id)
     const children = (verify.steps ?? []).map((c) => {

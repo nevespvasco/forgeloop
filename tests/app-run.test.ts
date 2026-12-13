@@ -268,7 +268,7 @@ describe('the apps a project has running', () => {
     expect((await fetch(`http://127.0.0.1:${port}`)).status).toBe(200)
   })
 
-  describe('when the check must see this task\'s own code (refuseReuse, ADR-0118)', () => {
+  describe('when the check must see this task\'s own code (refuseReuse, ADR-0120)', () => {
     it('fails with "port in use" when the user\'s own server answers, and leaves it running', async () => {
       const own = createServer((_req, res) => res.end('mine'))
       servers.push(own)

@@ -57,7 +57,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     evaluation.remaining = remaining
     if (resetAt !== undefined) evaluation.resetAt = resetAt
 
-    interface Candidate { projectId: string; task: SourceTask; size: TaskSize }
+    interface Candidate { projectId: string; task: SourceTask; size: TaskSize; attempt?: number }
     const perProject: Candidate[][] = []
     let reserve = 0
     for (const projectId of await deps.store.projectIds()) {
@@ -85,7 +85,8 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
       const chosen: Candidate[] = []
       for (const task of fresh.slice(0, Number.isFinite(slots) ? slots : fresh.length)) {
         const size = known.get(task.id)?.size ?? (await deps.judge.sizeOf(task).catch(() => 'L' as const))
-        chosen.push({ projectId, task, size })
+        const attempt = known.get(task.id)?.attempt
+        chosen.push({ projectId, task, size, ...(attempt ? { attempt } : {}) })
       }
       if (chosen.length) perProject.push(chosen)
     }
@@ -118,7 +119,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
             await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, phase: 'working', agentState: taken })
           }
         }
-        const { runId } = await deps.runs.start({ projectId: c.projectId, config, task: c.task, size: c.size })
+        const { runId } = await deps.runs.start({ projectId: c.projectId, config, task: c.task, size: c.size, ...(c.attempt ? { attempt: c.attempt } : {}) })
         await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, phase: 'working', runId })
         evaluation.started.push({ projectId: c.projectId, taskId: c.task.id })
       } catch (error) {

@@ -339,7 +339,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
       return buildVaultContext(vault, project?.obsidianContext ?? { include: [], maxBytes: 60_000 }, all.contextIgnore)
     },
     // New files in `{{diff}}` follow the same ignore rules as `{{files}}`: the factory's exclusions and the app-wide list.
-    buildDiff: async (factory) => buildDiffBlock(factory.context.projectPath, undefined, contextIgnore(factory.context, (await settings.get()).contextIgnore)),
+    buildDiff: async (factory, budget) => buildDiffBlock(factory.context.projectPath, budget, contextIgnore(factory.context, (await settings.get()).contextIgnore)),
     changedPaths: async (factory) => {
       const folder = factory.context.projectPath
       if (!folder) return []
