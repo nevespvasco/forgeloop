@@ -2,7 +2,7 @@
 
 * Status: Accepted
 * Date: 2026-12-13
-* Builds on: [ADR-0118](0118-failures-are-kept-in-a-ledger-not-in-memory.md), [ADR-0093](0093-autopilot-edition-its-own-window-and-api.md).
+* Builds on: [ADR-0118](0118-failures-are-kept-in-a-ledger-not-in-memory.md), [ADR-0093](0093-a-second-edition-in-the-same-repository.md).
 
 ## Context
 
