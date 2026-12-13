@@ -13,6 +13,18 @@ const rows: Pick<TaskRow, 'projectId' | 'taskId' | 'title' | 'runId' | 'fixRunId
 ]
 const projects = [{ id: 'p1', name: 'api' }, { id: 'p2', name: 'ops' }]
 
+describe('the request id of a task run', () => {
+  it('is the same for the first attempt as it always was, differs for a new attempt and always fits', () => {
+    expect(taskRequestId('p1', 'ENG-1')).toBe('autopilot-p1-ENG-1')
+    expect(taskRequestId('p1', 'ENG-1', 0)).toBe('autopilot-p1-ENG-1')
+    expect(taskRequestId('p1', 'ENG-1', 2)).toBe('autopilot-p1-ENG-1-a2')
+    const long = taskRequestId('p1', 'x'.repeat(200), 12)
+    expect(long).toHaveLength(100)
+    expect(long.endsWith('-a12')).toBe(true)
+    expect(long).toMatch(/^[\w.:#/@-]{1,100}$/)
+  })
+})
+
 describe('the usage history', () => {
   it('counts each run on its local day, splits task runs from fixes and finds the task of each run', () => {
     const h = usageHistory({
