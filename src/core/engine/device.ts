@@ -21,6 +21,16 @@ export function makeDevice(c: RunContext): Pick<Fns, 'produceDevice'> {
    * end with every reason.
    */
   const produceDevice = async (step: Step, stepRun: StepRun, ctx: Ctx): Promise<void> => {
+    try {
+      await runApp(step, stepRun, ctx)
+    } catch (error) {
+      // The app did not start or a check failed: inside a verified loop that is the round's failing verdict, not the end of the run (ADR-0121).
+      if (error instanceof Stop && error.status === 'failed' && !error.asVerdict) throw new Stop('failed', error.message, true)
+      throw error
+    }
+  }
+
+  const runApp = async (step: Step, stepRun: StepRun, ctx: Ctx): Promise<void> => {
     const app = appRunOf(step) as AppRunConfig
     const platforms = appPlatformsOf(app)
     // A step with one platform reports exactly what it always did; with several, each action says which platform it ran on.

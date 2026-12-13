@@ -268,6 +268,42 @@ describe('the apps a project has running', () => {
     expect((await fetch(`http://127.0.0.1:${port}`)).status).toBe(200)
   })
 
+  describe('when the check must see this task\'s own code (refuseReuse, ADR-0120)', () => {
+    it('fails with "port in use" when the user\'s own server answers, and leaves it running', async () => {
+      const own = createServer((_req, res) => res.end('mine'))
+      servers.push(own)
+      await new Promise<void>((resolve) => own.listen(0, '127.0.0.1', resolve))
+      const port = (own.address() as AddressInfo).port
+      const dir = await tempDir('aif-refuse-')
+      const { manager, published } = make()
+      const config = web({ command: `${process.execPath} -e "process.exit(9)"`, url: `http://127.0.0.1:${port}`, keep: 'run', refuseReuse: true })
+      const error = await manager.startWeb({ projectId: 'p1', cwd: dir, config, owner: { kind: 'run', runId: 'r1' }, signal: live() }).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(WebStartError)
+      expect((error as WebStartError).message).toMatch(/^Port in use/)
+      expect(published).toEqual([]) // nothing was started, nothing is ours to stop
+      await manager.releaseRun('r1')
+      expect((await fetch(`http://127.0.0.1:${port}`)).status).toBe(200)
+      // The same address without the option is reused, as it always was.
+      expect((await manager.startWeb({ projectId: 'p1', cwd: dir, config: { ...config, refuseReuse: undefined }, owner: { kind: 'run', runId: 'r1' }, signal: live() })).reused).toBe(true)
+    })
+
+    it('does not use, replace or stop the server of another run, but takes its own from an earlier step', async () => {
+      const { dir, command, url } = await devServerProject(await freePort())
+      const { manager } = make()
+      const config = web({ command, url, keep: 'run', refuseReuse: true })
+      const first = await manager.startWeb({ projectId: 'p1', cwd: dir, config, owner: { kind: 'run', runId: 'r1' }, signal: live() })
+      expect(first.reused).toBe(false)
+      const again = await manager.startWeb({ projectId: 'p1', cwd: dir, config, owner: { kind: 'run', runId: 'r1' }, signal: live() })
+      expect(again.reused).toBe(true) // the next round of the same run
+      const other = await tempDir('aif-refuse-other-')
+      await expect(manager.startWeb({ projectId: 'p1', cwd: other, config, owner: { kind: 'run', runId: 'r2' }, signal: live() })).rejects.toThrow(/^Port in use/)
+      await expect(manager.startWeb({ projectId: 'p1', cwd: dir, config, owner: { kind: 'run', runId: 'r2' }, signal: live() })).rejects.toThrow(/^Port in use/)
+      expect(manager.runningUrl('p1')).toBe(`${url}/`) // r1's server is still up
+      await manager.releaseRun('r1')
+      expect(manager.runningUrl('p1')).toBeUndefined()
+    })
+  })
+
   it('fails with the program\'s own words, and leaves nothing running', async () => {
     const dir = await tempDir('aif-fail-')
     const port = await freePort()
