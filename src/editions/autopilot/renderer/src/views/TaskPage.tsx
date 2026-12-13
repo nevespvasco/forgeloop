@@ -5,7 +5,7 @@ import type { TaskRow } from '@autopilot/shared/types'
 import { sourceLabel } from '@autopilot/shared/source-label'
 import { api } from '../api'
 import { errorText, useLoad } from '../hooks'
-import { neighbourTask, orchestrationOf, type OrchestrationEvent, PHASE_LABEL, PHASE_TONE, resumeLabel, switcherGroups, taskActions, type OrchestrationKind } from '../lib/work'
+import { neighbourTask, orchestrationOf, pageIsLive, type OrchestrationEvent, PHASE_LABEL, PHASE_TONE, resumeLabel, switcherGroups, taskActions, type OrchestrationKind } from '../lib/work'
 
 const STATUS_LABELS = { done: 'Done', running: 'Running', failed: 'Failed', needs: 'Needs you', queued: 'Queued' } as const
 const KIT_TONE = { neutral: 'neutral', accent: 'neutral', success: 'success', warning: 'warning', error: 'danger', info: 'info' } as const
@@ -193,7 +193,7 @@ export function TaskPage({ row, wanted, tasks, onBack, onSwitch, onChanged }: { 
   const [problem, setProblem] = useState<string | undefined>()
   const [view, setView] = useState<TraceView>('trace')
   const [traceOpen, setTraceOpen] = useState(true)
-  const live = row?.phase === 'working' || row?.phase === 'waiting-checks'
+  const live = pageIsLive(row, run.data)
   const now = useNow(live)
   const { reload } = run
   const showing = !run.loading || !row?.runId

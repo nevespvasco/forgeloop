@@ -58,13 +58,15 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
     // Edits and commands only where a person can see them happen: never on scheduled or CI-started runs, unless the
     // factory opted in (ADR-0031, ADR-0022, ADR-0034).
     const projectPath = factory.context.projectPath
-    const { allowEdits, commandAccess } = resolveRunAccess({
+    const granted = resolveRunAccess({
       factory,
       providerAccess: resolved.commandAccess,
       supported: resolved.supportsCommandAccess === true,
       trigger: options.run.trigger,
       hasProject: !!projectPath
     })
+    // A review reads and judges: it never edits or runs commands, whatever the run allows, so what it checks is what it was given (ADR-0115).
+    const { allowEdits, commandAccess } = stepRun.kind === 'review' ? { allowEdits: false, commandAccess: undefined } : granted
     if (allowEdits && resolved.canEditProject) stepRun.cliEdits = true
     if (allowEdits && resolved.canEditProject && commandAccess) stepRun.cliCommands = commandAccess.level === 'all' ? 'all' : 'allowed'
     // Usage is added as it arrives, so cost the provider reports while an answer streams is counted at once (ADR-0053).
@@ -182,6 +184,7 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
           ...(stableChars.get(stepRun.path) ? { stablePromptChars: stableChars.get(stepRun.path) } : {}),
           cwd: projectPath,
           allowEdits,
+          ...(stepRun.kind === 'review' ? { proposeFiles: false } : {}),
           ...(files.workspace ? { workspace: files.workspace } : {}),
           ...(mcpSpec ? { mcpServers: [mcpSpec] } : {}),
           ...(images.length ? { images } : {}),

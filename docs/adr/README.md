@@ -122,3 +122,6 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0112](0112-solo-projects-merge-without-an-approval.md) | Solo projects: merging without an approval, on the checks alone | Proposed |
 | [0113](0113-resume-continues-inside-loops-and-groups.md) | Resume continues inside loops and groups, with a fresh set of rounds | Accepted |
 | [0114](0114-reading-fenced-blocks-in-model-output.md) | One reader for fenced blocks in model output, and a cut-short file is never applied | Accepted |
+| [0115](0115-reviewers-read-the-files-and-never-judge-a-cut-copy.md) | Reviewers read the files and never judge a cut copy | Accepted |
+| [0116](0116-verification-remembers-passes-and-stops-without-progress.md) | Verification remembers what passed and stops when it goes nowhere | Accepted |
+| [0117](0117-large-autopilot-tasks-are-built-in-slices.md) | Large Autopilot tasks are built in slices | Accepted |

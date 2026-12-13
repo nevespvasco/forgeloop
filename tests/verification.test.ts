@@ -3,7 +3,7 @@ import { executeRun } from '../src/core/engine/engine'
 import type { Step } from '../src/shared/domain'
 import { VERIFICATION_ERROR_PREFIX } from '../src/shared/autopilot-helpers'
 import {
-  addVerification, classifyByRules, commandVerdict, generalChecks, isDocsPath, newVerification, parseVerificationPlan, parseVerificationVerdict
+  addVerification, classifyByRules, commandVerdict, generalChecks, isDocsPath, newVerification, parseVerificationPlan, parseVerificationVerdict, verificationStalled
 } from '../src/shared/verification'
 import { factory, host, run, scripted, step } from './engine-helpers'
 
@@ -197,6 +197,16 @@ describe('what the pull request says was added beyond the task', () => {
 })
 
 describe('the Autopilot template', () => {
+  it('tells every reviewer to open a cut file and to report only what blocks (ADR-0115, ADR-0116)', async () => {
+    const { TEMPLATES } = await import('../src/core/templates')
+    const t = TEMPLATES.find((x) => x.id === 'autopilot')
+    const reviewers = (t?.steps.find((s) => s.kind === 'loop')?.steps ?? []).filter((s) => s.verifies && s.verifies !== 'baseline')
+    expect(reviewers.length).toBeGreaterThan(5)
+    for (const s of reviewers) {
+      expect(s.prompt, s.id).toContain('open the file in the project folder')
+      expect(s.prompt, s.id).toContain('Leave out style, taste and optional improvements')
+    }
+  })
   it('shows the reviewers the task, the diff and the tests, and nothing the author wrote', async () => {
     const { TEMPLATES } = await import('../src/core/templates')
     const t = TEMPLATES.find((x) => x.id === 'autopilot')
@@ -219,5 +229,20 @@ describe('the Autopilot template', () => {
     expect((loopStep?.steps ?? []).map((s) => s.verifies).filter(Boolean).sort()).toEqual([...VERIFICATION_CATEGORIES].sort())
     expect(t?.steps.some((s) => s.classifies)).toBe(true)
     expect(t?.steps.find((s) => s.kind === 'pull-request')?.pullRequest?.afterOpen).toMatchObject({ follow: true, autoFix: true })
+  })
+})
+
+describe('a loop that goes nowhere (ADR-0116)', () => {
+  it('is stalled when one check failed in each of the last three rounds and the count never went down', () => {
+    expect(verificationStalled([['review', 'ui'], ['review', 'data'], ['review', 'ui', 'api']])).toEqual(['review'])
+    expect(verificationStalled([['ui', 'data', 'api', 'design'], ['ui', 'review', 'data', 'api'], ['ui', 'review', 'data', 'design', 'api']])).toEqual(['ui', 'data', 'api'])
+  })
+  it('is not stalled while it improves, with fewer than three rounds, or when no check failed every time', () => {
+    expect(verificationStalled([['a', 'b', 'c'], ['a', 'b'], ['a']] as never)).toBeUndefined()
+    expect(verificationStalled([['review'], ['review']])).toBeUndefined()
+    expect(verificationStalled([['review'], ['ui'], ['data']])).toBeUndefined()
+    expect(verificationStalled([[], [], []])).toBeUndefined()
+    // Only the last three rounds count: an old bad stretch does not stop a loop that has since improved.
+    expect(verificationStalled([['review', 'ui'], ['review', 'ui'], ['review', 'ui'], ['review'], []])).toBeUndefined()
   })
 })
