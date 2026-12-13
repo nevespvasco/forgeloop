@@ -16,6 +16,7 @@ import { errorMessage } from '@/lib/errors'
 import { formatDateTime, formatDuration, formatUsage } from '@/lib/format'
 import { useNow } from '@/lib/hooks'
 import { isActiveStatus, totalUsage, type ApprovalGate } from '@/lib/runReducer'
+import { describeResumePoint, resumePoint } from '@shared/resume-helpers'
 import { canResume, isBudgetExceeded, modelLabelsUsed, runDurationMs, triggerBadge } from '@/lib/runs'
 import { buildStages } from '@/lib/stages'
 import { buildTimeline, flattenTimeline } from '@/lib/timeline'
@@ -225,7 +226,7 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
                     )
                   }
                 >
-                  {run.status === 'cancelled' ? 'Resume' : 'Resume from failed step'}{designChanged ? ' (this version)' : ''}
+                  {describeResumePoint(resumePoint(run.factory.steps, run.stepRuns))}{designChanged ? ' (this version)' : ''}
                 </Button>
               ) : null}
             </>
@@ -233,7 +234,7 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
         </div>
         {!active && canResume(run) ? (
           <p className="run__hint">
-            <strong>Resume</strong> keeps the steps that already finished and continues from the first unfinished one (a loop that did not finish starts again from its first pass). <strong>Re-run</strong> starts over from the first step with the same task.
+            <strong>Resume</strong> keeps the steps that already finished and continues from the first unfinished one. A loop that ran out of rounds goes on at the next round and gets its full number of rounds again, and you can resume as often as you like. <strong>Re-run</strong> starts over from the first step with the same task.
           </p>
         ) : null}
         {!active && designChanged ? (

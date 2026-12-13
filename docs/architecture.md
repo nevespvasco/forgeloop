@@ -184,9 +184,12 @@ start ─► RunManager.launch
   seeded into the engine (`seed`). A seeded step, with its loop iterations or parallel children, is copied
   as-is, its outputs restored for `{{previous}}` and `{{steps.<id>.output}}`, and announced with
   `step.finished`; its usage is **not** added again. Execution continues at the first step without a seed;
-  everything after it runs for real. A loop or group that did not finish restarts from its beginning
-  (iteration 1), which is the simplest behaviour that is always correct. Every run records its `trigger`
-  (`manual`, `rerun`, `resume`, `schedule`).
+  everything after it runs for real. A loop or group that did not finish goes on from its records
+  ([ADR-0113](adr/0113-resume-continues-inside-loops-and-groups.md)): a loop copies the rounds that finished and runs at the next one
+  (or inside the one that stopped half way) with its full number of rounds again, a group runs only the children that did not finish,
+  a for-each starts whole, and the run keeps `Run.verification`. There is no limit to the number of resumes. A resumed autopilot run
+  keeps the trigger `autopilot`. `shared/resume-helpers.ts` decides where a resume goes on, for the engine and for the button.
+  Every run records its `trigger` (`manual`, `rerun`, `resume`, `schedule`).
 * **Crash safety**: events are appended per event; on the next start, runs still marked running are closed as
   `failed: Interrupted`. History never lies.
 * **Ordering**: `RunManager.record` serialises persistence per run, so event `seq` matches delivery order,

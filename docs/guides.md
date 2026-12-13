@@ -54,6 +54,8 @@ A choice whose provider was deleted or disabled is skipped, and the run says so.
 Every run records the provider, model and reason for each step (hover the model on a step, or open the audit trail).
 Resume and re-run use the same models, even if Settings changed since.
 
+**Resume** keeps the steps that finished and goes on where the run stopped, and the button says where ("Continue from verify, round 5"). A loop that ran out of rounds goes on at the next round and gets its full number of rounds again; you can resume as often as you like. In Autopilot, Resume on a blocked task does the same in the task's worktree. **Re-run** starts over from the first step.
+
 ---
 
 ## Command steps and trust

@@ -208,6 +208,23 @@ describe.each(Object.keys(adapters))('runs: %s adapter', (adapter) => {
     for (const path of done) expect(again.stepRuns.find((s) => s.path === path)?.status).toBe('succeeded')
   })
 
+  it('resumes a loop at the round after the last one that finished, keeping the earlier rounds as they were (ADR-0113)', async () => {
+    const loop = step({ id: 'loop', kind: 'loop', prompt: '', maxIterations: 3, stopWhen: 'never-said', steps: [step({ id: 'x' })] })
+    const { api, start, finish } = await setup([loop], { budget: { maxTokens: 1 } })
+    const { runId } = await start()
+    const failed = await finish(runId)
+    expect(failed.status).toBe('failed')
+    const first = failed.stepRuns.find((s) => s.path === 'loop#1/x')
+    expect(first?.status).toBe('succeeded')
+
+    const { runId: resumed } = await api.runs.resume(runId)
+    const again = await finish(resumed)
+    expect(again.resumedFrom).toBe(runId)
+    // Round 1 is the very record of the first run, not a new one; the loop went on at round 2.
+    expect(again.stepRuns.find((s) => s.path === 'loop#1/x')?.startedAt).toBe(first?.startedAt)
+    expect(again.stepRuns.find((s) => s.path === 'loop#2/x')?.status).toBe('succeeded')
+  })
+
   it('lists the run with its status and can archive and delete it', async () => {
     const { api, start, finish } = await setup([step({ id: 'work' })])
     const { runId } = await start()

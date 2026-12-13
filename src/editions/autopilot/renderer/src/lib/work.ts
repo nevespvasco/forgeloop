@@ -1,4 +1,5 @@
 import type { Run, StepRun } from '@shared/domain'
+import { describeResumePoint, resumePoint } from '@shared/resume-helpers'
 import type { EvaluationView, WorkBoard } from '@autopilot/shared/api'
 import type { TaskPhase, TaskRow } from '@autopilot/shared/types'
 import type { AgentInboxColumn, AgentInboxItem, AgentInboxLogEntry, AgentInboxStatus, CriticalPathAgent, CriticalPathEdge, CriticalPathSpan } from '@nevespvasco/dark-ui-kit'
@@ -35,6 +36,17 @@ export function taskActions(row: Pick<TaskRow, 'phase'>): { stop: boolean; resum
     stop: row.phase === 'working' || row.phase === 'waiting-checks' || row.phase === 'waiting-review',
     resume: row.phase === 'paused' || row.phase === 'blocked'
   }
+}
+
+/**
+ * What the Resume button says (ADR-0113): where the task goes on, or that it starts again. It mirrors what the lifecycle does: a task with a
+ * pull request has its checks looked at again; one without goes on with the run that stopped, if that run and its worktree are still there,
+ * and starts from the queue otherwise.
+ */
+export function resumeLabel(row: Pick<TaskRow, 'pullRequest' | 'worktreeRemoved'>, run: Pick<Run, 'status' | 'factory' | 'stepRuns'> | null | undefined): string {
+  if (row.pullRequest) return 'Check again'
+  if (!run || row.worktreeRemoved || (run.status !== 'failed' && run.status !== 'cancelled')) return 'Start again'
+  return describeResumePoint(resumePoint(run.factory.steps, run.stepRuns))
 }
 
 /** Tasks in the order a person scans them: needs attention first, then what runs, then what waits, then what is done. */
