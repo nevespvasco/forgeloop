@@ -54,7 +54,7 @@ flowchart LR
 
 | | |
 | --- | --- |
-| 🔁 **Orchestrate** | Multi-step workflows, loops, parallel steps, conditions, retries, resume from a failed step. |
+| 🔁 **Orchestrate** | Multi-step workflows, loops, parallel steps, conditions, retries, resume from the step or loop round that failed. |
 | 🧪 **Tests in the loop** | Command steps run your tests, so *generate → test → fix* works end to end, even in a browser. A Device step does the same on an Android emulator or iOS simulator. |
 | 🛂 **Stay in control** | Approve prompts or outputs, approve commands, confirm every file write. |
 | 💰 **Budgets** | Tokens and cost per step and run, per-run caps and daily limits, and for the Claude CLI its own 5-hour and weekly allowance with when each resets. |

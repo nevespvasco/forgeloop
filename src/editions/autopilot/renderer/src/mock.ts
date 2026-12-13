@@ -107,7 +107,13 @@ export function createMockApi(): AutopilotApi {
       board: async () => board(),
       evaluateNow: async () => evaluation,
       stopTask: async (p, t) => update(p, t, { phase: 'paused', reason: 'Stopped by you.' }),
-      resumeTask: async (p, t) => update(p, t, { phase: 'queued', reason: undefined }),
+      resumeTask: async (p, t) => {
+        // As the app does (ADR-0113): a task with a pull request has its checks looked at again; one without goes on with the run that stopped.
+        const row = tasks.find((x) => x.projectId === p && x.taskId === t)
+        const stopped = row?.runId ? runs.get(row.runId)?.status : undefined
+        const goesOn = !row?.pullRequest && !row?.worktreeRemoved && (stopped === 'failed' || stopped === 'cancelled')
+        update(p, t, { phase: row?.pullRequest ? 'waiting-checks' : goesOn ? 'working' : 'queued', reason: undefined })
+      },
       setProjectEnabled: async (id, enabled) => {
         const c = configs.get(id) ?? defaultProjectConfig()
         configs.set(id, { ...c, enabled })
