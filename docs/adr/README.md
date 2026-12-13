@@ -133,3 +133,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0122](0122-a-reviewer-that-gave-no-answer-is-not-a-finding.md) | A reviewer that gave no usable answer is not a finding about the code | Accepted |
 | [0123](0123-the-text-of-a-ticket-is-closed-between-marker-lines.md) | The text of a ticket is closed between marker lines | Accepted |
 | [0124](0124-the-edition-shows-failures-that-repeat.md) | The Autopilot edition shows failures that repeat | Accepted |
+| [0127](0127-a-small-evaluation-harness-for-the-verification-loop.md) | A small evaluation harness for the verification loop | Accepted |
