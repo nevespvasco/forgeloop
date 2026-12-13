@@ -346,10 +346,11 @@ export function orchestrationOf(
     stages.push(stage(plan.id, 'PLAN', plan.title, 'plan', ofStep(plan, byPath.get(plan.id)), helpers))
   }
   // 2. Implement.
-  const implement = spine.find((s) => s.kind === 'generate')
+  // A large task is built slice by slice (ADR-0117): the loop that builds them is the implementing, not the verifying.
+  const implement = spine.find((s) => s.kind === 'generate') ?? spine.find((s) => s.kind === 'loop' && s.id === 'build')
   if (implement) stages.push(stage(implement.id, 'IMPLEMENT', implement.title, 'implement', ofStep(implement, byPath.get(implement.id)), []))
   // 3. Verify: the loop, and under it the checks of its latest round.
-  const verify = spine.find((s) => s.kind === 'loop')
+  const verify = spine.find((s) => s.kind === 'loop' && (s.steps ?? []).some((c) => c.id === 'baseline')) ?? spine.find((s) => s.kind === 'loop' && s.id !== 'build')
   if (verify) {
     const round = latestRound(verify.id)
     const children = (verify.steps ?? []).map((c) => {

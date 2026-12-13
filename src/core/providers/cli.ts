@@ -23,6 +23,9 @@ const STREAM_JSON = 'stream-json'
 /** Told to a CLI that may not edit, so it proposes files the user applies instead of answering that its edits were refused. */
 export const READ_ONLY_RULE = `You cannot modify files in this run: do not try to edit or write them. Propose every change in your answer instead. ${FILE_PROPOSAL_RULE}`
 
+/** Told to a CLI that may not edit and only judges (a review): it reads what it needs, proposes no file and answers with its findings. */
+export const READ_ONLY_REVIEW_RULE = 'You cannot modify files in this run and a review does not propose any: read the files you need, change nothing, write no file in your answer, and give your findings.'
+
 /** Whether this run lets the provider edit the project: it must be allowed, have a folder to run in, and know how. */
 export function canEditProject(config: ProviderConfig, request: { allowEdits?: boolean; cwd?: string }): boolean {
   return config.kind === 'cli' && !!request.allowEdits && !!request.cwd && !!config.editArgs?.length
@@ -102,7 +105,7 @@ export class CliProvider implements ModelProvider {
     const model = request.model || this.config.defaultModel || undefined
     const edits = canEditProject(this.config, request)
     // Inside a project, a CLI that may not edit is told so: left alone it tries, is refused, and reports that instead of an answer.
-    const system = [request.system, request.cwd && !edits ? READ_ONLY_RULE : undefined].filter(Boolean).join('\n\n')
+    const system = [request.system, request.cwd && !edits ? (request.proposeFiles === false ? READ_ONLY_REVIEW_RULE : READ_ONLY_RULE) : undefined].filter(Boolean).join('\n\n')
     const fullPrompt = system ? `${system}\n\n---\n\n${request.prompt}` : request.prompt
     const access = activeCommandAccess(this.config, request)
 

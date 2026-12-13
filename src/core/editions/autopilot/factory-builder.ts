@@ -65,7 +65,7 @@ const ROLE_BY_STEP: Record<string, StepRole> = {
   classify: 'read',
   implement: 'implement',
   fixes: 'implement',
-  acceptance: 'read',
+  acceptance: 'coverage-review',
   review: 'implement',
   security: 'security-review',
   architecture: 'architecture-review',
@@ -75,6 +75,40 @@ const ROLE_BY_STEP: Record<string, StepRole> = {
   api: 'simple-review',
   performance: 'simple-review',
   dependencies: 'simple-review'
+}
+
+/** What a pass of the slice loop writes when every slice is built and the project's tests pass: the loop reads it and stops. */
+export const SLICES_COMPLETE = 'SLICES-COMPLETE'
+/** The most slices a task is cut into, and so the most passes of the slice loop (ADR-0117). */
+export const MAX_SLICES = 6
+/** The task sizes that are built slice by slice; smaller ones are done in one pass, as before. */
+const SLICED_SIZES: ReadonlySet<TaskSize> = new Set<TaskSize>(['L', 'XL'])
+
+const SLICES_PLAN_PROMPT = `Task:\n{{item}}\n\nChecks chosen:\n{{steps.classify.output}}\n\nCut this task into 2 to ${MAX_SLICES} slices that are built and checked one after the other. For each slice give a number, a short title, what it delivers, and how to tell it is done. A slice may use what earlier slices built and never what a later one builds. Each slice is small enough to be read whole in one sitting: a long document is written as one small file per slice plus an index file, never as one large file. Answer with the numbered list only.`
+
+const SLICE_RULE = `The task is built in slices, one slice per pass.\n\nSlices:\n{{steps.slices.output}}\n\nWhat the last pass did, and what was done so far (empty in the first pass):\n{{steps.slice.output}}\n\nOutput of the project's tests after the last pass (empty in the first pass):\n{{steps.slice-check.output}}\n\nFix any failing test above first. Then build the next slice that is not done, and only that one, with tests for new behaviour and nothing else. End your answer with "Done so far:" and one line for every slice finished, in order. When every slice is done and the tests pass, write ${SLICES_COMPLETE} alone on a line and propose no files.`
+
+/**
+ * A large task is cut into slices and built one per pass (ADR-0117): the plan step lists them, a loop builds the next one each pass and
+ * runs the project's tests, and only then does the verification loop look at the whole change. What the model reads in a pass is one
+ * slice and the notes of the last, not the whole task again.
+ */
+function sliceSteps(spine: Step[], commands: ProjectCommands): Step[] {
+  const at = spine.findIndex((s) => s.id === 'implement')
+  const impl = spine[at]
+  const sentence = 'Implement exactly what the task asks, with tests for new behaviour, and nothing else.'
+  if (at < 0 || !impl || !impl.prompt.includes(sentence)) return spine
+  const plan = { ...impl, id: 'slices', title: 'Cut the task into slices', kind: 'plan', reportFollowUps: false, tier: tierForRole('slice-plan'), prompt: SLICES_PLAN_PROMPT } as Step
+  const build = { ...impl, id: 'slice', title: 'Build the next slice', prompt: impl.prompt.replace(sentence, SLICE_RULE) } as Step
+  const check = ({
+    id: 'slice-check', title: 'Project checks for this slice', kind: 'command', command: baselineCommand(commands), allowFailure: true, timeoutSec: 900,
+    prompt: '', system: '', gate: 'none', remember: false, disabled: false
+  }) as unknown as Step
+  const loop = ({
+    id: 'build', title: 'Build slice by slice', kind: 'loop', prompt: '', system: '', gate: 'none', remember: false, disabled: false,
+    maxIterations: MAX_SLICES, stopWhen: SLICES_COMPLETE, steps: [build, check]
+  }) as unknown as Step
+  return [...spine.slice(0, at), plan, loop, ...spine.slice(at + 1)]
 }
 
 function retier(steps: Step[]): Step[] {
@@ -234,6 +268,8 @@ export function buildTaskFactory(input: BuildInput): Factory {
       spine[at + 1] = { ...impl, prompt: impl.prompt.replace('Checks chosen:', 'Notes from the readers:\n{{steps.explore.output}}\n\nChecks chosen:') }
     }
   }
+  // A large task is built slice by slice before the whole change is verified (ADR-0117).
+  const steps = SLICED_SIZES.has(input.size) ? sliceSteps(spine, input.commands) : spine
   // The lifecycle starts the fixes itself, so the limit of attempts is the project's and not the watcher's.
   const pr = spine.find((s) => s.kind === 'pull-request')
   if (pr?.pullRequest?.afterOpen) pr.pullRequest = { ...pr.pullRequest, afterOpen: { ...pr.pullRequest.afterOpen, follow: true, autoFix: false } }
@@ -249,7 +285,7 @@ export function buildTaskFactory(input: BuildInput): Factory {
     modelStrategy: 'by-kind',
     context: { include: contextInclude(input.task.title), exclude: [], maxBytes: 60_000, includeTree: true, projectPath: input.projectPath },
     inputHint: '',
-    steps: spine,
+    steps,
     budget: undefined,
     trustCommands: true,
     unattendedCommandAccess: true,
