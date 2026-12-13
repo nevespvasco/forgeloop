@@ -41,6 +41,7 @@ import { classifyCiFailure } from './integrations/ci-classify'
 import { createCiService, type CiService } from './integrations/ci-service'
 import { createIntegrationService, normalizeIntegrationSettings } from './integrations/service'
 import { buildVaultContext, NO_VAULT_TEXT } from './integrations/obsidian-context'
+import type { ProposalsResult } from './engine/engine'
 import { RunManager } from './engine/run-manager'
 import { nodeWorkspace } from './engine/node-workspace'
 import { AppRunManager } from './app-run/manager'
@@ -175,7 +176,7 @@ export interface ServiceOptions {
    */
   afterWorkspace?: (workspace: RunWorkspace, factory: Factory) => Promise<void>
   /** An edition's step after a generate or refine step succeeded: it may write the proposed files into the run's worktree (ADR-0093). */
-  applyProposals?: (run: Run, step: StepRun) => Promise<{ file: string; bytes: number }[]>
+  applyProposals?: (run: Run, step: StepRun) => Promise<ProposalsResult>
   /** An edition's own way to start the run that fixes failing checks (it works in the task's worktree). Returning nothing leaves it to the default. */
   startCiRun?: (options: StartRunOptions, trigger: RunTrigger) => Promise<{ runId: string } | undefined>
 }
@@ -888,6 +889,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
         // Trust only what the run recorded, never the content sent back from the UI.
         const trusted = (await proposedArtifacts(runId, artifact.path, run.stepRuns.find((s) => s.path === artifact.path), undefined)).find((a) => a.file === artifact.file)
         if (!trusted) throw new AppError('That file was not proposed by this step.', 'invalid')
+        if (trusted.incomplete) throw new AppError('That file looks cut short (its block never closed), so it is not applied. Run the step again to get the whole file.', 'invalid')
         const result = await writeArtifact(run.factory.context.projectPath, trusted)
         await runs.append(runId, { type: 'artifact.applied', file: result.file, bytes: result.bytes })
         return { file: result.file, created: result.created }

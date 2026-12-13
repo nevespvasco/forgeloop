@@ -1224,6 +1224,8 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   /** A device was released at the end of a step or run; `shutDown` is true when Forgeloop stopped it. */
   | { type: 'device.released'; id: string; label: string; shutDown: boolean }
   | { type: 'artifact.applied'; file: string; bytes: number }
+  /** A proposed file was not written because its block never closed (the answer was cut short): the step must propose it again whole. */
+  | { type: 'artifact.refused'; file: string; reason: 'unclosed' }
   | { type: 'git.committed'; sha: string; files: string[]; message: string }
   /** The checked-out pull request branch was pushed to its repository after the user confirmed. */
   | { type: 'git.pushed'; remote: string; branch: string; repo: string; sha: string }
@@ -1298,6 +1300,8 @@ export interface Artifact {
   content: string
   /** Whether it exists already in the project (UI shows "update" vs "create"). */
   exists?: boolean
+  /** The answer ended before the block's closing fence: the file is probably cut short, so it is shown but never applied (ADR-0114). */
+  incomplete?: 'unclosed'
 }
 
 /* -------------------------------------------------------------------------- */
