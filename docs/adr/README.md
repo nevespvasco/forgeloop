@@ -122,3 +122,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0112](0112-solo-projects-merge-without-an-approval.md) | Solo projects: merging without an approval, on the checks alone | Proposed |
 | [0113](0113-resume-continues-inside-loops-and-groups.md) | Resume continues inside loops and groups, with a fresh set of rounds | Accepted |
 | [0114](0114-reading-fenced-blocks-in-model-output.md) | One reader for fenced blocks in model output, and a cut-short file is never applied | Accepted |
+| [0118](0118-files-per-pass-failed-checks-and-ports-in-the-shared-engine.md) | Files read again every pass, a check that cannot run is a failing round, and a check that refuses a server it did not start | Accepted |

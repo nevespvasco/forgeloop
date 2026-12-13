@@ -54,6 +54,8 @@ export interface Fns {
   closeStepMcp: (path: string) => Promise<void>
   askHuman: (stepRun: StepRun, ctx: Ctx, question: string) => Promise<string | undefined>
   filesBlock: () => Promise<string>
+  /** Forget the cached project files so the next `{{files}}` reads the project again. */
+  resetFiles: () => void
   vaultBlock: () => Promise<string>
   memoryBlock: () => Promise<string>
   diffBlock: () => Promise<string>

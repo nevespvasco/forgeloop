@@ -506,7 +506,12 @@ export const WebRunConfigSchema = z.object({
   /** Save a screenshot of the page with the run. */
   screenshot: z.boolean().default(false),
   /** Seconds to wait before the screenshot, so the page can finish drawing. */
-  screenshotDelaySec: z.number().int().min(0).max(120).optional()
+  screenshotDelaySec: z.number().int().min(0).max(120).optional(),
+  /**
+   * Fail when something already answers at the address and this run did not start it, instead of using it (ADR-0118). A check that must
+   * see this run's own code sets it; a person's own server stays reused by default. Such a server is never stopped.
+   */
+  refuseReuse: z.boolean().optional()
 })
 export type WebRunConfig = z.infer<typeof WebRunConfigSchema>
 

@@ -7,7 +7,7 @@ import { Stop, formatBudgetPair } from './common'
 import type { Ctx } from './common'
 import type { Fns, RunContext } from './context'
 
-export function makeBase(c: RunContext): Pick<Fns, 'outputsOf' | 'closeStepMcp' | 'askHuman' | 'filesBlock' | 'vaultBlock' | 'memoryBlock' | 'diffBlock' | 'resetDiff' | 'itemBlock' | 'emit' | 'planVerification' | 'widenVerification' | 'sleep' | 'cancelStop' | 'checkAbort' | 'checkBudget' | 'upsert'> {
+export function makeBase(c: RunContext): Pick<Fns, 'outputsOf' | 'closeStepMcp' | 'askHuman' | 'filesBlock' | 'resetFiles' | 'vaultBlock' | 'memoryBlock' | 'diffBlock' | 'resetDiff' | 'itemBlock' | 'emit' | 'planVerification' | 'widenVerification' | 'sleep' | 'cancelStop' | 'checkAbort' | 'checkBudget' | 'upsert'> {
   const { options, run, host, factory, outputs, policy, attended, mcpServers } = c
   const awaitDecision: Fns['awaitDecision'] = (...args: Parameters<Fns['awaitDecision']>) => c.fns.awaitDecision(...args)
 
@@ -37,11 +37,16 @@ export function makeBase(c: RunContext): Pick<Fns, 'outputsOf' | 'closeStepMcp' 
     return () => (cached ??= load())
   }
 
-  const filesBlock = lazy(() =>
-    host.buildFiles(factory).catch((e) => {
+  // The files are read again at the start of every pass of a loop (like the diff): a step that applied files in the pass before must be
+  // seen by the next one, or a fix proposes whole files from the code as it was before the work and undoes it (ADR-0118).
+  let filesCached: Promise<string> | undefined
+  const filesBlock = (): Promise<string> =>
+    (filesCached ??= host.buildFiles(factory).catch((e) => {
       throw new Stop('failed', errorMessage(e))
-    })
-  )
+    }))
+  const resetFiles = (): void => {
+    filesCached = undefined
+  }
 
   const vaultBlock = lazy(() => (host.buildVault ? host.buildVault(factory) : Promise.resolve('(No Obsidian vault is linked to this project.)')).catch((e) => `(The Obsidian vault could not be read: ${errorMessage(e)})`))
 
@@ -119,5 +124,5 @@ export function makeBase(c: RunContext): Pick<Fns, 'outputsOf' | 'closeStepMcp' 
     else run.stepRuns[index] = step
   }
 
-  return { outputsOf, closeStepMcp, askHuman, filesBlock, vaultBlock, memoryBlock, diffBlock, resetDiff, itemBlock, emit, planVerification, widenVerification, sleep, cancelStop, checkAbort, checkBudget, upsert }
+  return { outputsOf, closeStepMcp, askHuman, filesBlock, resetFiles, vaultBlock, memoryBlock, diffBlock, resetDiff, itemBlock, emit, planVerification, widenVerification, sleep, cancelStop, checkAbort, checkBudget, upsert }
 }
