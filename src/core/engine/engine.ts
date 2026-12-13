@@ -154,6 +154,11 @@ export interface EngineHost {
   buildItem(origin: WorkOrigin): Promise<string>
   /** The paths the run has changed in its folder so far (empty when there is no repository). Used to widen verification (ADR-0085). */
   changedPaths?(factory: Factory): Promise<string[]>
+  /**
+   * Before a verification suite reads the project: puts back what the task was not allowed to change (ADR-0126) and says which files it
+   * put back and why. Nothing here may throw into the run; an error means nothing was put back.
+   */
+  guardChanges?(factory: Factory): Promise<{ file: string; reason: string }[]>
   buildMemory(factory: Factory): Promise<string>
   /**
    * The skills a model step asked for: budgeted text, content hash and trust state. Optional so hosts without

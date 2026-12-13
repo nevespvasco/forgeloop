@@ -9,11 +9,11 @@ import { AppError } from '../../errors'
 import { scrubSecrets } from '../../integrations/ci-logs'
 import { addEvidence, evidenceFrom, type Evidence } from '@autopilot/shared/evidence'
 import { scanDiffForSecrets, secretWarnings } from '@autopilot/shared/secret-scan'
-import { actionableReviews, asksForWork, heldReply, holdForPerson, pushedReply, renderReviewReport, scriptsChanged } from '@autopilot/shared/review-fix'
+import { actionableReviews, allowsProtectedChanges, asksForWork, heldReply, holdForPerson, protectedChangeReason, pushedReply, renderReviewReport, scriptsChanged } from '@autopilot/shared/review-fix'
 import { readFile } from 'node:fs/promises'
 import { proposedArtifacts, writeArtifact } from '../../artifacts'
 import { runCommand } from '../../exec'
-import { gitBranches, gitBranchCreate, gitCommit, gitDiff, gitDiffAgainstBase, gitMergeBase, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitWorktreeRemove } from '../../git'
+import { gitBranches, gitBranchCreate, gitCommit, gitDiff, gitDiffAgainstBase, gitMergeBase, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitRevertProtected, gitWorktreeRemove } from '../../git'
 import { GithubClient } from '../../integrations/github'
 import { GithubEditionApi } from '../../integrations/github-edition'
 import { LinearEditionClient } from '../../integrations/linear-edition'
@@ -66,6 +66,20 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
   const need = (): AppInternals => {
     if (!internals) throw new AppError('The services are still starting.', 'invalid')
     return internals
+  }
+
+  /**
+   * Tasks whose ticket carries the authorizing label: their factory ids (ADR-0126). Kept in memory on purpose: after a restart the
+   * protected files are put back again, which is the safe side.
+   */
+  const mayChangeProtected = new Set<string>()
+  const guardChanges: NonNullable<ServiceOptions['guardChanges']> = async (factory) => {
+    if (!factory.id || mayChangeProtected.has(factory.id)) return []
+    const folder = factory.context.projectPath
+    const base = factory.workspace?.baseBranch?.trim()
+    if (!folder || !base) return []
+    const done = await gitRevertProtected(folder, base, protectedChangeReason)
+    return done.map((d) => ({ file: d.path, reason: d.reason }))
   }
 
   /** The environment of a worktree, and its install, before the first step (ADR-0098). A problem here fails the run with its words. */
@@ -130,7 +144,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     return result
   }
 
-  return createAppServices(host, { ...options, afterWorkspace, startCiRun, applyProposals }, (i, base) => {
+  return createAppServices(host, { ...options, afterWorkspace, guardChanges, startCiRun, applyProposals }, (i, base) => {
     internals = i
     const settings = async () => (await i.settings.get()).integrations
     const changed = (): void => host.publishWorkChanged?.()
@@ -182,15 +196,15 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
           const { config } = await pick()
           if (config.source.kind === 'linear') {
             const found = await linear.listReady(config.readyStates, config.source.teamKey ? [config.source.teamKey] : [])
-            return found.map((t): SourceTask => ({ id: t.ref.id, ref: t.ref, title: t.title, url: t.url, text: t.description.slice(0, MAX_TEXT) }))
+            return found.map((t): SourceTask => ({ id: t.ref.id, ref: t.ref, title: t.title, url: t.url, text: t.description.slice(0, MAX_TEXT), labels: t.labels }))
           }
           if (config.source.kind === 'obsidian') {
             const tasks = await obsidian.listReady(config.source, config.readyStates)
-            return tasks.map((t): SourceTask => ({ id: t.id, ref: t.ref, title: t.title, url: '', text: t.text }))
+            return tasks.map((t): SourceTask => ({ id: t.id, ref: t.ref, title: t.title, url: '', text: t.text, labels: t.labels }))
           }
           const { assigneeProperty, assigneeUserId, statusProperty } = config.source
           const items = await notion.listAssigned({ assigneeProperty: assigneeProperty ?? '', assigneeUserId: assigneeUserId ?? '', statusProperty: statusProperty ?? '', readyValues: config.readyStates })
-          return items.flatMap((item): SourceTask[]  => (item.ref.source === 'notion' ? [{ id: `NOTION-${item.ref.pageId.replace(/-/g, '').toLowerCase()}`, ref: item.ref, title: item.title, url: item.url, text: '' }] : []))
+          return items.flatMap((item): SourceTask[]  => (item.ref.source === 'notion' ? [{ id: `NOTION-${item.ref.pageId.replace(/-/g, '').toLowerCase()}`, ref: item.ref, title: item.title, url: item.url, text: '', labels: item.labels }] : []))
         },
         async currentState(task) {
           const { config } = await pick()
@@ -276,6 +290,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const fixer = await i.factories.save(toStoredFactory(buildFixFactory(common)))
         const factory = buildTaskFactory({ ...common, size, budgetAllows: (scheduler.last()?.remaining ?? 0) >= 0.4, fixFactoryId: fixer.id })
         const saved = await i.factories.save(toStoredFactory(factory))
+        if (allowsProtectedChanges(task.labels)) mayChangeProtected.add(saved.id)
         const started = await i.manager.start({ factoryId: saved.id, input: `${task.id}: ${task.title}`, origin: task.ref, requestId: taskRequestId(projectId, task.id, attempt) }, 'autopilot')
         return { runId: started.runId }
       },
