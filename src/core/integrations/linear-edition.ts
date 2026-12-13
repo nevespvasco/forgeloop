@@ -18,10 +18,12 @@ export interface ReadyTask {
   priority: number
   description: string
   updatedAt: number
+  /** The names of the issue's labels, as Linear sent them (hostile text: only compared, never rendered into a prompt). */
+  labels: string[]
 }
 
 const READY_QUERY = `query Ready($filter: IssueFilter, $first: Int!) {
-  viewer { assignedIssues(filter: $filter, first: $first) { nodes { identifier title url description priority updatedAt state { name } } } }
+  viewer { assignedIssues(filter: $filter, first: $first) { nodes { identifier title url description priority updatedAt state { name } labels { nodes { name } } } } }
 }`
 const STATES_QUERY = `query States($id: String!) { issue(id: $id) { id state { name } team { id states { nodes { id name } } } } }`
 const MOVE_MUTATION = `mutation Move($id: String!, $stateId: String!) { issueUpdate(id: $id, input: { stateId: $stateId }) { success } }`
@@ -36,6 +38,7 @@ const ReadyNode = z.object({
   description: z.string().nullish(),
   priority: z.number().int().min(0).max(4).default(0),
   updatedAt: z.string(),
+  labels: z.object({ nodes: z.array(z.object({ name: z.string() })).default([]) }).nullish(),
   state: z.object({ name: z.string() }).nullish()
 })
 
@@ -71,7 +74,7 @@ export class LinearEditionClient extends LinearClient {
       const state = node.data.state?.name ?? ''
       // Checked again here: the filter is the request, this is the answer, and the answer steers an unattended run.
       if (!wanted.includes(state)) continue
-      out.push({ ref: { source: 'linear', id: node.data.identifier }, title: node.data.title.trim() || node.data.identifier, url, state, priority: node.data.priority, description: (node.data.description ?? '').slice(0, 60_000), updatedAt: Date.parse(node.data.updatedAt) || 0 })
+      out.push({ ref: { source: 'linear', id: node.data.identifier }, title: node.data.title.trim() || node.data.identifier, url, state, priority: node.data.priority, description: (node.data.description ?? '').slice(0, 60_000), updatedAt: Date.parse(node.data.updatedAt) || 0, labels: (node.data.labels?.nodes ?? []).map((l) => l.name.slice(0, 100)).slice(0, 50) })
     }
     return out.sort((a, b) => priorityRank(a.priority) - priorityRank(b.priority) || a.updatedAt - b.updatedAt)
   }

@@ -104,6 +104,30 @@ export function sensitiveReason(raw: string): string | undefined {
   return undefined
 }
 
+/** The label on a task that lets the agent change what is otherwise put back (ADR-0126). Compared without case. */
+export const ALLOW_PROTECTED_LABEL = 'autopilot:allow-protected-files'
+
+const INSTRUCTION_NAMES = ['claude.md', 'claude.local.md', 'agents.md', 'gemini.md', 'copilot-instructions.md', '.cursorrules', '.windsurfrules', '.clinerules']
+const INSTRUCTION_FOLDERS = ['.claude/', '.cursor/', '.agents/', '.codex/', '.gemini/', '.windsurf/']
+
+/**
+ * Why a changed path is put back to how the task found it, or undefined (ADR-0126): the instructions an agent or a reviewer reads,
+ * CI configuration and lockfiles. Environment files are not here (the app writes the worktree's own), and `package.json` is not (its
+ * scripts are judged by `scriptsChanged`).
+ */
+export function protectedChangeReason(raw: string): string | undefined {
+  const path = raw.toLowerCase().replace(/\\/g, '/')
+  const name = path.split('/').pop() ?? path
+  if (INSTRUCTION_NAMES.includes(name) || INSTRUCTION_FOLDERS.some((f) => path.startsWith(f) || path.includes(`/${f}`))) return 'an instruction file for agents'
+  const why = sensitiveReason(raw)
+  return why === 'an environment file' ? undefined : why
+}
+
+/** Whether a task's labels allow changes to the protected files. Anything but the exact label is a no. */
+export function allowsProtectedChanges(labels: readonly string[] | undefined): boolean {
+  return (labels ?? []).some((l) => l.trim().toLowerCase() === ALLOW_PROTECTED_LABEL)
+}
+
 /** True when the `scripts` of two `package.json` texts differ, or when either cannot be read (doubt counts as a change). */
 export function scriptsChanged(before: string | undefined, after: string | undefined): boolean {
   const scripts = (text: string | undefined): string | undefined => {
