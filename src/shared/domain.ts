@@ -1230,7 +1230,8 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   | { type: 'device.released'; id: string; label: string; shutDown: boolean }
   | { type: 'artifact.applied'; file: string; bytes: number }
   /** A proposed file was not written because its block never closed (the answer was cut short): the step must propose it again whole. */
-  | { type: 'artifact.refused'; file: string; reason: 'unclosed' }
+  /** A file not written (`unclosed`: its block never closed) or put back to how the task found it (`protected`, ADR-0126; `detail` says why, in the app's own words). */
+  | { type: 'artifact.refused'; file: string; reason: 'unclosed' | 'protected'; detail?: string }
   | { type: 'git.committed'; sha: string; files: string[]; message: string }
   /** The checked-out pull request branch was pushed to its repository after the user confirmed. */
   | { type: 'git.pushed'; remote: string; branch: string; repo: string; sha: string }

@@ -14,6 +14,8 @@ export interface SourceTask {
   title: string
   url: string
   text: string
+  /** The task's labels or tags in its tracker, as written there. Hostile text: only compared against fixed names, never put in a prompt. */
+  labels?: string[]
 }
 
 export interface TaskSourcePort {
