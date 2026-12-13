@@ -5,6 +5,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Autopilot: a project can merge **without an approval** (Branches and merge, "Merge on its own (solo)"). GitHub does not let the author of a pull request approve it, so a solo project could never merge. Off by default; only the approval is dropped: green checks, resolved threads, no pending comment and the integration-branch-only rule all still hold, and the record of the checks on the latest commit becomes required ([ADR-0112](docs/adr/0112-solo-projects-merge-without-an-approval.md)).
+
+### Changed
+- Autopilot: a project's setup is five tabs (Tasks, Task states, Branches and merge, Limits, Environment) instead of one long column. Fields sit side by side with a plain-words hint and an example, the tabs show how many things are missing, and the list of what is left stays beside them.
+
+### Fixed
+- Autopilot setup: the hint for the task states said any of them could be left empty, but "work started" is required; and clearing "Fix attempts" silently set it to 1 instead of keeping the value.
+
 ## [0.17.0] - 2026-12-12
 
 ### Added
