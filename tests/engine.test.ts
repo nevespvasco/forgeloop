@@ -245,6 +245,35 @@ describe('letting a CLI provider edit the project (ADR-0031)', () => {
     }
   })
 
+  it('never lets a review step edit, even on a run that allows edits (ADR-0115)', async () => {
+    const f = factory([step({ id: 'w', kind: 'generate', prompt: 'w' }), step({ id: 'r', kind: 'review', prompt: 'r' })], withProject)
+    const provider = scripted(() => 'x')
+    const { h } = host(provider, { resolveProvider: editor(provider) })
+    const r = createRun(f, 'task', { trigger: 'manual' })
+    await executeRun({ run: r, host: h, signal: new AbortController().signal })
+    expect(provider.requests[0]?.allowEdits).toBe(true)
+    expect(provider.requests[1]?.allowEdits).toBe(false)
+    expect(provider.requests[1]?.proposeFiles).toBe(false)
+    expect(provider.requests[0]?.proposeFiles).toBeUndefined()
+    expect(provider.requests[1]?.cwd).toBe('/proj')
+    expect(r.stepRuns[0]?.cliEdits).toBe(true)
+    expect(r.stepRuns[1]?.cliEdits).toBeUndefined()
+  })
+
+  it('gives the task coverage review a larger diff budget than the other steps', async () => {
+    const budgets: Array<number | undefined> = []
+    const provider = scripted(() => 'x')
+    const f = factory([
+      step({ id: 'a', kind: 'review', prompt: '{{diff}}', verifies: 'acceptance' }),
+      step({ id: 'b', kind: 'review', prompt: '{{diff}}', verifies: 'security' })
+    ])
+    const { h } = host(provider, { buildDiff: async (_f: unknown, budget?: number) => (budgets.push(budget), 'd') })
+    const r = createRun(f, 'task')
+    r.verification = { categories: ['acceptance', 'security'], sources: {} }
+    await executeRun({ run: r, host: h, signal: new AbortController().signal })
+    expect(budgets).toEqual([120 * 1024, undefined])
+  })
+
   it('never allows edits on scheduled or CI-started runs', async () => {
     for (const trigger of ['schedule', 'ci'] as const) {
       const { r, request } = await go({ trigger })

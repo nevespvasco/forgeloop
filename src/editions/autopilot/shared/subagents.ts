@@ -1,7 +1,7 @@
 import type { TaskSize } from './types'
 
 /** What a step does, as far as the cost of the model for it goes. */
-export type StepRole = 'explore' | 'read' | 'simple-review' | 'implement' | 'security-review' | 'architecture-review' | 'design-review' | 'verify-summary'
+export type StepRole = 'explore' | 'read' | 'simple-review' | 'implement' | 'security-review' | 'architecture-review' | 'design-review' | 'coverage-review' | 'slice-plan' | 'verify-summary'
 
 /** The existing model tiers: a provider's table maps them to its own models. */
 export type ModelTier = 'fast' | 'balanced' | 'strong'
@@ -22,6 +22,10 @@ export function tierForRole(role: StepRole): ModelTier {
     case 'architecture-review':
       return 'strong'
     case 'design-review':
+    // Whether the whole task is done is a hard judgement: a small model keeps failing it on what it cannot see (the middle tier at least).
+    case 'coverage-review':
+    // Cutting a large task into parts that stand alone is planning, not typing: the middle tier.
+    case 'slice-plan':
       return 'balanced'
   }
 }

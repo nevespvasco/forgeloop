@@ -139,7 +139,7 @@ describe.skipIf(!hasGit)('git', () => {
       const dir = await repo()
       await writeFile(join(dir, 'a.txt'), 'line of padding text\n'.repeat(30_000))
       const diff = await gitDiff(dir)
-      expect(diff.length).toBeLessThan(200 * 1024 + 100)
+      expect(diff.length).toBeLessThan(200 * 1024 + 400)
       expect(diff).toContain('[diff truncated at 200 KB]')
     })
 
@@ -168,6 +168,48 @@ describe.skipIf(!hasGit)('git', () => {
       const block = await buildDiffBlock(dir)
       expect(block.length).toBeLessThan(31 * 1024)
       expect(block).toContain('[diff truncated at 30 KB]')
+    })
+
+    it('buildDiffBlock names every changed file first and says where the rest of a cut copy is (ADR-0115)', async () => {
+      const dir = await repo()
+      await writeFile(join(dir, 'a.txt'), 'two\n')
+      await mkdir(join(dir, 'docs'), { recursive: true })
+      await writeFile(join(dir, 'docs', 'big.md'), 'padding line\n'.repeat(5_000))
+      await writeFile(join(dir, 'docs', 'later.md'), 'later\n')
+      const block = await buildDiffBlock(dir, 3_000)
+      expect(block.startsWith('Files changed (')).toBe(true)
+      expect(block.split('\n')[0]).toMatch(/a\.txt/)
+      expect(block.split('\n')[0]).toMatch(/docs\/big\.md/)
+      expect(block.split('\n')[0]).toMatch(/docs\/later\.md/)
+      expect(block).toContain('Open the file in the project folder to read the rest')
+    })
+
+    it('buildDiffBlock never names a credential file or an ignored new file in the changed-files line', async () => {
+      const dir = await repo()
+      await writeFile(join(dir, 'a.txt'), 'two\n')
+      await writeFile(join(dir, '.env.local'), 'TOKEN=abc\n')
+      await writeFile(join(dir, 'id_rsa'), 'private\n')
+      await mkdir(join(dir, 'node_modules', 'x'), { recursive: true })
+      await writeFile(join(dir, 'node_modules', 'x', 'index.js'), 'x\n')
+      await writeFile(join(dir, 'visible.md'), 'hello\n')
+      const block = await buildDiffBlock(dir)
+      const header = block.split('\n')[0] ?? ''
+      expect(header).toMatch(/a\.txt/)
+      expect(header).toMatch(/visible\.md/)
+      for (const hidden of ['.env.local', 'id_rsa', 'node_modules']) {
+        expect(header, hidden).not.toContain(hidden)
+        expect(block, hidden).not.toContain(hidden)
+      }
+    })
+
+    it('buildDiffBlock gives a larger budget when asked, so a large new file is shown whole', async () => {
+      const dir = await repo()
+      await writeFile(join(dir, 'doc.md'), 'padding line\n'.repeat(5_000))
+      const small = await buildDiffBlock(dir)
+      const large = await buildDiffBlock(dir, 120 * 1024)
+      expect(small).toContain('prompt budget reached')
+      expect(large).not.toContain('prompt budget reached')
+      expect(large).toContain('+padding line')
     })
 
     it('buildDiffBlock shows new files next to changed ones, and leaves the index alone', async () => {

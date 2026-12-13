@@ -43,6 +43,8 @@ export interface RunContext {
   pendingGates: number
   /** What this run verifies (ADR-0085); it only ever grows. */
   verification: RunVerification | undefined
+  /** What a verified loop remembers between its rounds (ADR-0116): the categories that passed and are not run again until the last round. */
+  verifyMemory: { skip: Set<VerificationCategory>; passedRound: Map<VerificationCategory, number>; confirming: boolean } | undefined
   overlay: StagingOverlay | undefined
   plannedSlots: PlanSlot[] | undefined
   /** The executors of the run, by name: how they call one another. */
@@ -56,7 +58,7 @@ export interface Fns {
   filesBlock: () => Promise<string>
   vaultBlock: () => Promise<string>
   memoryBlock: () => Promise<string>
-  diffBlock: () => Promise<string>
+  diffBlock: (budget?: number) => Promise<string>
   /** Forget the cached diff so the next `{{diff}}` reads the project again. */
   resetDiff: () => void
   itemBlock: () => Promise<string>
@@ -134,6 +136,7 @@ export function createRunContext(options: ExecuteOptions): RunContext {
     cacheHints: new Map(),
     stableChars: new Map(),
     pendingGates: 0,
+    verifyMemory: undefined,
     verification: run.verification,
     overlay: undefined,
     plannedSlots: undefined,
