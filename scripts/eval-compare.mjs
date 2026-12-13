@@ -10,7 +10,7 @@ if (!older || !newer) {
 const a = JSON.parse(readFileSync(older, 'utf8'))
 const b = JSON.parse(readFileSync(newer, 'utf8'))
 let changed = 0
-for (const id of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
+for (const id of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0))) {
   const x = a[id]
   const y = b[id]
   const lines = []

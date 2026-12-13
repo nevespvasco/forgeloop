@@ -73,7 +73,7 @@ export function matchTrajectory(actual: Trajectory, expected: Expectation): stri
 /** Which cases differ between two runs of the harness (an older and a newer build), with the facts that changed. */
 export function compareTrajectories(older: Record<string, Trajectory>, newer: Record<string, Trajectory>): { id: string; changes: string[] }[] {
   const out: { id: string; changes: string[] }[] = []
-  for (const id of [...new Set([...Object.keys(older), ...Object.keys(newer)])].sort()) {
+  for (const id of [...new Set([...Object.keys(older), ...Object.keys(newer)])].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0))) {
     const a = older[id]
     const b = newer[id]
     if (!a || !b) {
@@ -83,7 +83,7 @@ export function compareTrajectories(older: Record<string, Trajectory>, newer: Re
     const changes: string[] = []
     if (a.end !== b.end) changes.push(`end: ${a.end} → ${b.end}`)
     if (a.rounds !== b.rounds) changes.push(`rounds: ${a.rounds} → ${b.rounds}`)
-    for (const k of [...new Set([...Object.keys(a.calls), ...Object.keys(b.calls)])].sort()) {
+    for (const k of [...new Set([...Object.keys(a.calls), ...Object.keys(b.calls)])].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0))) {
       if ((a.calls[k] ?? 0) !== (b.calls[k] ?? 0)) changes.push(`calls to ${k}: ${a.calls[k] ?? 0} → ${b.calls[k] ?? 0}`)
     }
     if (JSON.stringify(a.failing) !== JSON.stringify(b.failing)) changes.push(`failing: ${JSON.stringify(a.failing)} → ${JSON.stringify(b.failing)}`)
