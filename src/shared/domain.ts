@@ -576,6 +576,8 @@ const BaseStepSchema = z.object({
   allowFailure: z.boolean().optional(),
   /** Command steps: seconds before the process group is killed (default 300). */
   timeoutSec: z.number().int().min(1).max(3600).optional(),
+  /** Model steps: seconds one model call may take on the wall clock, time spent waiting for a person not counted (ADR-0125). Unset = the default for the kind on an unattended run, none on an attended one. */
+  maxDurationSec: z.number().int().min(60).max(86_400).optional(),
   /** Command steps: the device (browser, Android emulator, iOS simulator) the command runs against. Unset = this machine, as before. */
   target: DeviceTargetSchema.optional(),
   /**
