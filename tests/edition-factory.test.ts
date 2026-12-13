@@ -117,7 +117,7 @@ describe('the UI check', () => {
     const verify = f.steps.find((s) => s.id === 'verify')
     const ui = verify?.steps?.find((s) => s.id === 'ui-run')
     expect(ui).toMatchObject({ kind: 'device', verifies: 'ui' })
-    expect(ui?.app?.web).toMatchObject({ keep: 'run', open: false, screenshot: true })
+    expect(ui?.app?.web).toMatchObject({ keep: 'run', open: false, screenshot: true, refuseReuse: true }) // never a server that was already there (ADR-0118)
   })
   it('never runs an app that is not on this computer', () => {
     const f = buildTaskFactory({ ...base, webApp: { command: 'npm run dev', url: 'https://example.com' } })

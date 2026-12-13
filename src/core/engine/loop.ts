@@ -17,6 +17,7 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
   const askAboutCondition: Fns['askAboutCondition'] = (...args: Parameters<Fns['askAboutCondition']>) => c.fns.askAboutCondition(...args)
   const judgedLimits: Fns['judgedLimits'] = (...args: Parameters<Fns['judgedLimits']>) => c.fns.judgedLimits(...args)
   const resetDiff: Fns['resetDiff'] = () => c.fns.resetDiff()
+  const resetFiles: Fns['resetFiles'] = () => c.fns.resetFiles()
   const itemBlock: Fns['itemBlock'] = () => c.fns.itemBlock()
   const runSteps: Fns['runSteps'] = (...args: Parameters<Fns['runSteps']>) => c.fns.runSteps(...args)
 
@@ -62,7 +63,7 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
       const failed = ran.flatMap(({ step: s, stepRun }) => {
         const sr = stepRun as StepRun
         if (sr.status !== 'succeeded') return [{ verdict: 'fail' as const, findings: [`${s.title} did not finish${sr.error ? `: ${sr.error}` : ''}.`] }]
-        // A device step that finished succeeded in every action it was asked to do (a failed one stops the step), so finishing is the pass.
+        // A device step that finished succeeded in every action it was asked to do; one that failed is a step that did not finish (above, ADR-0118).
         const v = s.kind === 'command' ? commandVerdict(sr.output, category) : s.kind === 'device' ? { verdict: 'pass' as const, findings: [] as string[] } : parseVerificationVerdict(sr.output, category)
         return [v]
       })
@@ -99,9 +100,13 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
       ran = finished
       for (let i = first; i < first + max; i++) {
         const prefix = `${path}#${i}/`
+        // What the passes before wrote is on disk now: `{{files}}` is read again for this one (ADR-0118).
+        resetFiles()
         if (verified) await prepareVerificationRound(suites)
         // Later passes mean the earlier ones did not settle it: from `escalateAfter + 1` on, ask for the strong tier.
-        const passCtx = step.escalateAfter !== undefined && i > step.escalateAfter ? { ...ctx, escalate: true } : ctx
+        const escalated = step.escalateAfter !== undefined && i > step.escalateAfter ? { ...ctx, escalate: true } : ctx
+        // Steps that verify a category fail the round, not the run, in a verified loop; a loop inside it starts over from its own setting.
+        const passCtx = verified ? { ...escalated, verified: true } : escalated.verified ? { ...escalated, verified: false } : escalated
         // Only the round a resume starts in has records to go on from; the steps of it that finished are copied, the rest run.
         const inRound = i === first && seeds ? seedsUnder(seeds, `${path}#${i}`) : []
         previous = await runSteps(body, prefix, passCtx, previous, i, inRound.length > 0 ? inRound : undefined)
