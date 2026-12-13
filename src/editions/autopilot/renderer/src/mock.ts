@@ -30,7 +30,7 @@ export function createMockApi(): AutopilotApi {
     ].map((p) => [p.id, p])
   )
   const secretIds = new Set<string>(['prov-api'])
-  let settings = { uiScale: 1, integrations: { github: { enabled: true, apiUrl: 'https://api.github.com', auth: 'token', owners: [], ci: { watch: true, autoFix: true } }, notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }, typesafe: { enabled: true, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false }, linear: { enabled: true, apiUrl: 'https://api.linear.app', teamKeys: [] }, slack: { enabled: false } } } as unknown as Settings
+  let settings = { uiScale: 1, integrations: { github: { enabled: true, apiUrl: 'https://api.github.com', auth: 'token', owners: [], ci: { watch: true, autoFix: true } }, notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }, typesafe: { enabled: true, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false }, linear: { enabled: true, apiUrl: 'https://api.linear.app', teamKeys: [] }, slack: { enabled: false }, obsidian: { enabled: true, vaults: [{ id: 'movies-project', name: 'movies-project', path: '/home/dev/Documents/obsidian/movies-project' }] } } } as unknown as Settings
   const listeners = new Set<() => void>()
   const changed = (): void => listeners.forEach((l) => l())
 

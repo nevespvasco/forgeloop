@@ -1,0 +1,80 @@
+import { useState } from 'react'
+import { Button, Disclosure, FieldInput, FieldSelect, FieldTextarea, FormField, Switch, TagInput } from '@nevespvasco/dark-ui-kit'
+import type { DetectedCommands, EnvView, PromotionChoice } from '@autopilot/shared/api'
+import type { EditionProjectConfig } from '@autopilot/shared/types'
+import { splitList } from '../../lib/setup'
+import { Group, TabHead, type TabProps } from './shared'
+
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+
+/** What happens after the merge, the environment files of a worktree, and the skills a project may use. */
+export function EnvironmentTab({ config, patch, promotions, env, commands, onSetOverride, onClearOverride }: TabProps & {
+  promotions: PromotionChoice[]
+  env: EnvView | undefined
+  commands: DetectedCommands | undefined
+  onSetOverride(key: string, value: string): Promise<void>
+  onClearOverride(key: string): void
+}) {
+  const [key, setKey] = useState('')
+  const [value, setValue] = useState('')
+  const options = [...promotions.map((p) => p.signal), config.promotion].filter((s, i, all) => all.findIndex((o) => same(o, s)) === i)
+  return (
+    <>
+      <TabHead title="Environment">What counts as reaching production, which environment values a task may use, and where skills may come from.</TabHead>
+      <Group title="After the merge">
+        <FormField label="What shows a change reached production" hint="Read only: Autopilot looks, it never acts on production.">
+          <FieldSelect value={JSON.stringify(config.promotion)} onChange={(e) => patch({ promotion: JSON.parse(e.target.value) as EditionProjectConfig['promotion'] })}>
+            {options.map((s) => {
+              const found = promotions.find((p) => same(p.signal, s))
+              return <option key={JSON.stringify(s)} value={JSON.stringify(s)}>{found?.label ?? (s.kind === 'none' ? 'Do not follow it' : s.kind)}{found?.suggested ? ' (suggested)' : ''}</option>
+            })}
+          </FieldSelect>
+        </FormField>
+      </Group>
+
+      <Group title="Environment files" hint="Autopilot reads the names of your variables, never their values, and copies the files into each worktree.">
+        <TagInput
+          label="Hosts that mean production"
+          optional
+          value={config.prodHosts}
+          onValueChange={(prodHosts) => patch({ prodHosts })}
+          max={30}
+          splitOnSpace
+          placeholder="prod.example.com"
+          hint="A value that points at one of these is never copied to a worktree."
+        />
+      </Group>
+      {env ? (
+        <div className="ap-env">
+          <p className="ap-muted">Files found: {env.files.join(', ') || 'none'}.</p>
+          {env.missing.length ? <p role="alert">Missing: {env.missing.join(', ')}</p> : null}
+          {env.suspectedProd.length ? <p>Look like production, so not copied: {env.suspectedProd.join(', ')}</p> : null}
+          {env.overrides.length ? <p>With their own value for the worktree: {env.overrides.join(', ')}</p> : null}
+          <Disclosure summary="Give a variable its own value for worktrees">
+            <div className="ap-grid ap-grid--inset">
+              <FormField label="Variable"><FieldInput value={key} onChange={(e) => setKey(e.target.value)} /></FormField>
+              <FormField label="Value used on the worktree" hint="Kept in your system keychain, never shown again."><FieldInput type="password" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} /></FormField>
+            </div>
+            <div className="ap-actions">
+              {env.overrides.map((k) => <Button key={k} size="sm" variant="danger" onClick={() => onClearOverride(k)}>Forget {k}</Button>)}
+              <Button size="sm" disabled={!key || !value} onClick={() => void onSetOverride(key, value).then(() => { setKey(''); setValue('') })}>Save value</Button>
+            </div>
+          </Disclosure>
+        </div>
+      ) : null}
+      {commands ? <p className="ap-code">Commands found in {commands.source}: {[commands.install, commands.lint, commands.typecheck, commands.test, commands.build].filter(Boolean).join(' · ') || 'none'}</p> : null}
+
+      <Disclosure summary="Skills (advanced)">
+        <div className="ap-grid ap-grid--inset">
+          <FormField label="Allowed skill sources" hint="One per line, as owner/repo@commit with the full commit hash.">
+            <FieldTextarea value={config.skillRepos.join('\n')} onChange={(e) => patch({ skillRepos: splitList(e.target.value) })} />
+          </FormField>
+          <div className="ap-row">
+            <Switch checked={config.learnSkills} aria-label="Learn skills from repeated failures" onCheckedChange={(on) => patch({ learnSkills: on })} />
+            <span>When the same check fails on three tasks, propose a skill for it as a pull request to the integration branch.</span>
+          </div>
+        </div>
+      </Disclosure>
+    </>
+  )
+}
