@@ -100,7 +100,8 @@ export interface Fns {
   ) => { workspace?: AgentWorkspace; finish: (succeeded: boolean) => Promise<void> }
   selectorOf: (step: Step, escalate: boolean | undefined) => ModelSelector
   planCache: (step: Step, stepRun: StepRun, resolved: ResolvedProvider, promptChars: number) => Promise<void>
-  produceText: (stepRun: StepRun, resolved: ResolvedProvider, system: string, ctx: Ctx) => Promise<void>
+  /** `maxDurationSec` is the step's own wall-clock limit for the call (ADR-0125). */
+  produceText: (stepRun: StepRun, resolved: ResolvedProvider, system: string, ctx: Ctx, maxDurationSec?: number) => Promise<void>
   producePullRequest: (
     step: Step, stepRun: StepRun, resolved: ResolvedProvider | undefined, system: string, previous: string, iteration: number | undefined, ctx: Ctx
   ) => Promise<void>
