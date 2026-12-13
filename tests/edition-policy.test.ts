@@ -179,6 +179,8 @@ describe('sub-agents and models', () => {
     expect(tierForRole('explore')).toBe('fast')
     expect(tierForRole('implement')).toBe('strong')
     expect(tierForRole('security-review')).toBe('strong')
+    // The task coverage judges the whole task: not the cheap model that kept failing it on what a cut copy hid (ADR-0115).
+    expect(tierForRole('coverage-review')).toBe('balanced')
     expect(reviewRoles({ auth: false, dependencies: false, ui: false, structure: false, data: false })).toEqual(['simple-review'])
     expect(reviewRoles({ auth: true, dependencies: false, ui: true, structure: true, data: false })).toEqual(['simple-review', 'security-review', 'architecture-review', 'design-review'])
   })

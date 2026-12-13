@@ -24,7 +24,7 @@ export class Stop extends Error {
   constructor(
     readonly status: 'failed' | 'cancelled',
     message: string,
-    /** A check that could not run or did not pass, not a fault of the run: inside a verified loop it is that round's failing verdict (ADR-0118). */
+    /** A check that could not run or did not pass, not a fault of the run: inside a verified loop it is that round's failing verdict (ADR-0120). */
     readonly asVerdict = false
   ) {
     super(message)
@@ -92,7 +92,7 @@ export interface Ctx {
   group?: { siblingStopped: boolean }
   /** Inside a loop pass past the loop's `escalateAfter`: model steps resolve as `strong` (ADR-0037). */
   escalate?: boolean
-  /** Inside a pass of a verified loop (`stopWhenVerified`): a failing step that verifies a category becomes a failing verdict (ADR-0118). */
+  /** Inside a pass of a verified loop (`stopWhenVerified`): a failing step that verifies a category becomes a failing verdict (ADR-0120). */
   verified?: boolean
   /** Inside one copy of a for-each step (ADR-0072): the item, as plain text for `{{each}}`. */
   each?: { text: string; index: number; total: number }

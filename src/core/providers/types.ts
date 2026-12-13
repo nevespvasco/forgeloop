@@ -33,6 +33,8 @@ export interface AgentWorkspace {
 export interface GenerateRequest {
   system?: string
   prompt: string
+  /** False for a step that only judges (a review): a CLI that may not edit is told to read and answer, not to propose files. */
+  proposeFiles?: boolean
   /** Resolved model; may be undefined for CLI providers that have their own default. */
   model?: string
   /** Output tokens the answer may use. Only the Anthropic API takes it (it needs a limit); others ignore it. Unset: the provider's default. */

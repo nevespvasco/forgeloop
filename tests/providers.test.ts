@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ProviderConfigSchema, type ProviderConfig } from '../src/shared/domain'
 import { AnthropicProvider } from '../src/core/providers/anthropic'
-import { buildCliArgs, canEditProject, CliProvider, READ_ONLY_RULE } from '../src/core/providers/cli'
+import { buildCliArgs, canEditProject, CliProvider, READ_ONLY_REVIEW_RULE, READ_ONLY_RULE } from '../src/core/providers/cli'
 import { OpenAICompatibleProvider } from '../src/core/providers/openai'
 import { parseSse } from '../src/core/providers/sse'
 import type { Chunk, ModelProvider } from '../src/core/providers/types'
@@ -30,7 +30,7 @@ async function serve(handler: (req: IncomingMessage, res: ServerResponse, body: 
 const config = (extra: Partial<ProviderConfig>): ProviderConfig =>
   ProviderConfigSchema.parse({ id: 'p', name: 'P', kind: 'openai-compatible', defaultModel: 'm', ...extra })
 
-async function collect(provider: ModelProvider, prompt = 'hi', extra: { signal?: AbortSignal; system?: string; cwd?: string; allowEdits?: boolean } = {}) {
+async function collect(provider: ModelProvider, prompt = 'hi', extra: { signal?: AbortSignal; system?: string; cwd?: string; allowEdits?: boolean; proposeFiles?: boolean } = {}) {
   let text = ''
   const usage: Chunk[] = []
   for await (const c of provider.generate({ prompt, signal: extra.signal ?? new AbortController().signal, ...extra })) {
@@ -312,6 +312,17 @@ describe('CliProvider', () => {
     const bare = (await collect(provider, 'do it', { allowEdits: true })).text
     expect(bare).toContain('args=-p\n')
     expect(bare).not.toContain(READ_ONLY_RULE)
+  })
+
+  it('tells a review to read and judge, not to propose files (ADR-0115)', async () => {
+    const cwd = await tempDir()
+    const command = await script('echo "args=$@"; cat')
+    const provider = new CliProvider(config({ kind: 'cli', command, args: ['-p'], editArgs: ['--allow-edits'] }))
+    const { text } = await collect(provider, 'judge it', { cwd, allowEdits: false, proposeFiles: false })
+    expect(text).toContain('args=-p\n')
+    expect(text).toContain(READ_ONLY_REVIEW_RULE)
+    expect(text).not.toContain(READ_ONLY_RULE)
+    expect(text).not.toContain('file=src/example.ts')
   })
 
   it('pipes the prompt on stdin and streams stdout, running in the given cwd', async () => {

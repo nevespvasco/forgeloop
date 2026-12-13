@@ -84,7 +84,7 @@ export function makeSteps(c: RunContext): Pick<Fns, 'restoreSeed' | 'reuseSeed' 
         } catch (error) {
           // A check that could not run (the app would not start, the emulator failed) is this round's failing verdict: its step run is
           // already `failed` with the reason, the loop reads it, and the next round gets its chance. Cancelling, and every other
-          // failure (a budget, a rejected gate, a denied policy), still ends the run (ADR-0118).
+          // failure (a budget, a rejected gate, a denied policy), still ends the run (ADR-0120).
           if (!(ctx.verified && step.verifies && error instanceof Stop && error.status === 'failed' && error.asVerdict) || ctx.signal.aborted) throw error
         }
       }

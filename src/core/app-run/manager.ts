@@ -114,7 +114,7 @@ export class AppRunManager implements AppRunProvider {
 
     const refuseReuse = config.refuseReuse === true
     const existing = this.webs.get(projectId)
-    // A check that must see this run's own code (`refuseReuse`, ADR-0118) takes a server only if this run started it, from this folder.
+    // A check that must see this run's own code (`refuseReuse`, ADR-0120) takes a server only if this run started it, from this folder.
     // Another run's server, or one the user kept, is neither used nor replaced: stopping it would break whoever is using it.
     const ours = owner.kind === 'run' && existing?.owner.kind === 'run' && existing.owner.runId === owner.runId && existing.cwd === cwd
     if (refuseReuse && existing?.process.running && !ours) throw this.addressInUse(existing.url, 'a server Forgeloop started for another run or for the user is still running there')

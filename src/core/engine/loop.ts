@@ -1,7 +1,7 @@
 import type { Step, StepRun } from '@shared/domain'
 import { VERIFICATION_ERROR_PREFIX } from '@shared/autopilot-helpers'
 import { finishedRounds, loopPasses, seedsUnder } from '@shared/resume-helpers'
-import { VERIFICATION_LABEL, classifyByRules, commandVerdict, generalChecks, parseVerificationVerdict, type VerificationCategory } from '@shared/verification'
+import { REMEMBERED_PASS_PREFIX, VERIFICATION_LABEL, classifyByRules, commandVerdict, generalChecks, parseVerificationVerdict, verificationStalled, STALL_ROUNDS, type VerificationCategory } from '@shared/verification'
 import { errorMessage } from '../errors'
 import { Stop } from './common'
 import type { Ctx } from './common'
@@ -58,12 +58,14 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
       if (ran.length === 0) {
         // A suite that was skipped says why (the code review waits for the task coverage): that is more useful than "nothing ran".
         const why = suites.filter((s) => s.step.verifies === category).map((s) => run.stepRuns.find((r) => r.path === `${prefix}${s.rel}`)?.skipReason).find((r): r is string => !!r)
+        // Skipped because it passed in an earlier round and nothing asked for it again (ADR-0116): that is a pass, not a missing check.
+        if (why?.startsWith(REMEMBERED_PASS_PREFIX)) return { category, verdict: 'pass' as const, findings: [] as string[] }
         return { category, verdict: 'fail' as const, findings: [why ?? `No check for ${VERIFICATION_LABEL[category]} ran in this round.`] }
       }
       const failed = ran.flatMap(({ step: s, stepRun }) => {
         const sr = stepRun as StepRun
         if (sr.status !== 'succeeded') return [{ verdict: 'fail' as const, findings: [`${s.title} did not finish${sr.error ? `: ${sr.error}` : ''}.`] }]
-        // A device step that finished succeeded in every action it was asked to do; one that failed is a step that did not finish (above, ADR-0118).
+        // A device step that finished succeeded in every action it was asked to do; one that failed is a step that did not finish (above, ADR-0120).
         const v = s.kind === 'command' ? commandVerdict(sr.output, category) : s.kind === 'device' ? { verdict: 'pass' as const, findings: [] as string[] } : parseVerificationVerdict(sr.output, category)
         return [v]
       })
@@ -89,6 +91,7 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
     let failing: VerificationCategory[] = []
     let ran = 0
     let stoppedOnText = false
+    let stalledOn: VerificationCategory[] | undefined
     let stoppedJudged = false
     try {
       // A resume (ADR-0113): the rounds the earlier run finished are copied, in order, so the next one sees what they left (the previous
@@ -98,9 +101,17 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
       for (let k = 1; seeds && k <= finished; k++) previous = await runSteps(body, `${path}#${k}/`, ctx, previous, k, seedsUnder(seeds, `${path}#${k}`))
       const first = finished + 1
       ran = finished
-      for (let i = first; i < first + max; i++) {
+      // Which categories failed in each round of this run, oldest first: a loop that goes nowhere stops early (ADR-0116). The rounds an
+      // earlier run did are not counted, so a person who presses Resume always gets a fresh start (ADR-0113).
+      const history: VerificationCategory[][] = []
+      // The rounds the loop may run. One more is allowed, once, for the last round that looks at everything again.
+      let end = first + max
+      let bonusUsed = false
+      const memory = verified ? { skip: new Set<VerificationCategory>(), passedRound: new Map<VerificationCategory, number>(), confirming: false } : undefined
+      c.verifyMemory = memory
+      for (let i = first; i < end; i++) {
         const prefix = `${path}#${i}/`
-        // What the passes before wrote is on disk now: `{{files}}` is read again for this one (ADR-0118).
+        // What the passes before wrote is on disk now: `{{files}}` is read again for this one (ADR-0120).
         resetFiles()
         if (verified) await prepareVerificationRound(suites)
         // Later passes mean the earlier ones did not settle it: from `escalateAfter + 1` on, ask for the strong tier.
@@ -119,10 +130,32 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
           const results = verificationResults(suites, prefix)
           await emit({ type: 'verification.round', path, round: i, results })
           failing = results.filter((r) => r.verdict === 'fail').map((r) => r.category)
+          history.push(failing)
+          const mem = memory as NonNullable<typeof memory>
           if (failing.length === 0) {
+            // Some categories were not run in this round, only remembered: one last round looks at all of them again before the loop ends.
+            if (mem.skip.size > 0 && !mem.confirming) {
+              mem.confirming = true
+              mem.skip = new Set()
+              if (!bonusUsed && i + 1 >= end) {
+                end = i + 2
+                bonusUsed = true
+              }
+              continue
+            }
             stoppedVerified = true
             break
           }
+          // What passed is not run again until the last round; what failed is.
+          const stalled = verificationStalled(history)
+          if (stalled) {
+            stalledOn = stalled
+            break
+          }
+          mem.confirming = false
+          mem.skip = new Set(results.filter((r) => r.verdict === 'pass' && r.category !== 'baseline').map((r) => r.category))
+          for (const category of [...mem.passedRound.keys()]) if (failing.includes(category)) mem.passedRound.delete(category)
+          for (const category of mem.skip) if (!mem.passedRound.has(category)) mem.passedRound.set(category, i)
           continue
         }
         if (stopText && produced.some((o) => o.toLowerCase().includes(stopText))) {
@@ -139,6 +172,11 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
           if (stoppedJudged) break
         }
       }
+      if (verified && !stoppedVerified && stalledOn)
+        throw new Stop(
+          'failed',
+          `${VERIFICATION_ERROR_PREFIX}: ${stalledOn.map((c) => VERIFICATION_LABEL[c]).join(', ')} failed in each of the last ${STALL_ROUNDS} rounds and the number of failing checks did not go down, so the loop stopped after ${ran} ${ran === 1 ? 'round' : 'rounds'}. Read the findings and decide what to change before resuming.`
+        )
       if (verified && !stoppedVerified)
         throw new Stop('failed', `${VERIFICATION_ERROR_PREFIX}: ${failing.map((c) => VERIFICATION_LABEL[c]).join(', ')} still failing after ${ran} ${ran === 1 ? 'round' : 'rounds'}.`)
       const judgedQuestion = judgedStop?.question.trim() || undefined
@@ -157,6 +195,7 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
       loopRun.error = errorMessage(error)
       throw error
     } finally {
+      if (verified) c.verifyMemory = undefined
       loopRun.finishedAt = Date.now()
       await emit({ type: 'step.finished', step: { ...loopRun } })
     }

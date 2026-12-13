@@ -149,7 +149,7 @@ export interface EngineHost {
   /** The `{{vault}}` block: notes of the project's Obsidian vault, read-only (ADR-0109). Says so in words when there is none. */
   buildVault?(factory: Factory): Promise<string>
   /** The `{{diff}}` block (capped working-tree diff; empty when there is no repository). Lazy, at most once per run. */
-  buildDiff(factory: Factory): Promise<string>
+  buildDiff(factory: Factory, budget?: number): Promise<string>
   /** The `{{item}}` block for the GitHub / Notion item the run was started from. Lazy, at most once per run. */
   buildItem(origin: WorkOrigin): Promise<string>
   /** The paths the run has changed in its folder so far (empty when there is no repository). Used to widen verification (ADR-0085). */
