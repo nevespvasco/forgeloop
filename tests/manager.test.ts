@@ -27,10 +27,10 @@ describe('parseDiagnosis', () => {
     for (const v of [null, 'x', [], {}, { diagnosis: '   ' }, { diagnosis: 5 }]) expect(parseDiagnosis(v, 1)).toBeUndefined()
   })
   it('makes hostile text inert and short', () => {
-    const d = parseDiagnosis({ diagnosis: `{{input}} ${'x'.repeat(5000)}\u0000‮`, cause: 'step-output', action: 'fix-and-retry', fixInstructions: 'Use {{files}}' }, 1)!
+    const d = parseDiagnosis({ diagnosis: `{{input}} ${'x'.repeat(5000)}\u0000\u202e`, cause: 'step-output', action: 'fix-and-retry', fixInstructions: 'Use {{files}}' }, 1)!
     expect(d.text.length).toBeLessThanOrEqual(MAX_DIAGNOSIS_CHARS)
     expect(d.text).not.toContain('{{')
-    expect(d.text).not.toMatch(/[\u0000‮]/)
+    expect(d.text).not.toMatch(/[\u0000\u202e]/)
     expect(d.fixInstructions).toBe('Use { {files} }')
     expect(inertText(42, 10)).toBe('')
   })
