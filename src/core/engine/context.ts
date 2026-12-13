@@ -106,9 +106,12 @@ export interface Fns {
   verificationSuites: (steps: readonly Step[], base: string) => { step: Step; rel: string }[]
   prepareVerificationRound: (suites: { step: Step }[]) => Promise<void>
   verificationResults: (suites: { step: Step; rel: string }[], prefix: string) => { category: VerificationCategory; verdict: 'pass' | 'fail'; findings: string[]; warnings?: string[] }[]
-  runLoop: (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previousIn: string) => Promise<string>
-  runParallel: (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previous: string) => Promise<string>
+  /** `seeds`: the records of an earlier run of this step, when a resume goes on inside it (ADR-0113). */
+  runLoop: (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previousIn: string, seeds?: StepRun[]) => Promise<string>
+  runParallel: (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previous: string, seeds?: StepRun[]) => Promise<string>
   runForEach: (step: Step, path: string, ctx: Ctx, previous: string) => Promise<string>
+  /** Copy one record of an earlier run into this run, with the output later steps read. `setOutput: false` leaves the outputs alone. */
+  restoreSeed: (original: StepRun, setOutput?: boolean) => Promise<StepRun>
   reuseSeed: (step: Step, path: string, previous: string, seeds: StepRun[]) => Promise<string | undefined>
   runSteps: (steps: Step[], prefix: string, ctx: Ctx, previousIn: string, iteration?: number, seeds?: StepRun[]) => Promise<string>
 }

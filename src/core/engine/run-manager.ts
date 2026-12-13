@@ -222,8 +222,8 @@ export class RunManager {
   /**
    * New run from a failed or cancelled one: same factory snapshot and input, the old run's
    * succeeded top-level steps reused as-is, execution continuing at the first unfinished step.
-   * (A loop or group that did not finish restarts from its beginning; a step that stopped after its questions were answered goes
-   * on from those answers. Model choices are read again, ADR-0074.)
+   * (A loop goes on at its first unfinished round with its full number of rounds again, a group runs only the children that did not
+   * finish, ADR-0113; a step that stopped after its questions were answered goes on from those answers. Model choices are read again, ADR-0074.)
    */
   async resume(runId: string): Promise<{ runId: string }> {
     const previous = await this.deps.runs.get(runId)
@@ -239,7 +239,10 @@ export class RunManager {
       if (!usable) throw new AppError(`This run worked in ${previous.workspace.path}, which no longer exists, so it cannot be resumed. Run it again instead.`, 'invalid')
     }
     return this.launch(factory, previous.input, {}, {
-      trigger: 'resume', resumedFrom: previous.id, seed: previous.stepRuns, origin: previous.origin, providerTierModels, autonomy: previous.autonomy,
+      // An autopilot run stays one: its gates answer by the policy, its edits are written, and the edition hears when it ends (ADR-0113).
+      trigger: previous.trigger === 'autopilot' ? 'autopilot' : 'resume', resumedFrom: previous.id, seed: previous.stepRuns, origin: previous.origin, providerTierModels, autonomy: previous.autonomy,
+      // What the task needed to be checked was chosen by a finished step, so the copied step cannot choose it again.
+      ...(previous.verification ? { verification: previous.verification } : {}),
       ...(previous.workspace ? { workspace: previous.workspace } : {})
     })
   }
