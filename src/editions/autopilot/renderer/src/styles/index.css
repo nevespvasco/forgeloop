@@ -33,6 +33,10 @@
 @import '@nevespvasco/dark-ui-kit/source/flow-builder.css';
 @import '@nevespvasco/dark-ui-kit/source/combobox.css';
 @import '@nevespvasco/dark-ui-kit/source/form-field.css';
+@import '@nevespvasco/dark-ui-kit/source/tabs.css';
+@import '@nevespvasco/dark-ui-kit/source/segmented-control.css';
+@import '@nevespvasco/dark-ui-kit/source/tag-input.css';
+@import '@nevespvasco/dark-ui-kit/source/disclosure.css';
 @import '@nevespvasco/dark-ui-kit/source/secret-field.css';
 @import '@nevespvasco/dark-ui-kit/source/suggest-input.css';
 @import '@nevespvasco/dark-ui-kit/source/stat-card.css';

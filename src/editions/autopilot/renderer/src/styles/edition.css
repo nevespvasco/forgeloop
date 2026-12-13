@@ -478,7 +478,7 @@ body {
   gap: var(--space-1);
   padding: var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius);
   background: var(--bg-elevated);
   color: var(--text);
   text-align: left;
@@ -593,4 +593,223 @@ body {
 }
 .ap-integration > .ap-row {
   padding: 0 var(--space-1);
+}
+
+/* ---------- A project's setup: tabs, fields side by side, what is left beside them (ADR-0019) ---------- */
+.ap-setup__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+.ap-setup__head > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.ap-setup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18rem;
+  gap: var(--space-6);
+  align-items: start;
+}
+.ap-setup__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.ap-setup__aside {
+  position: sticky;
+  top: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+}
+.ap-setup__aside h4,
+.ap-group h4 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+@media (max-width: 900px) {
+  .ap-setup {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ap-setup__aside {
+    position: static;
+  }
+}
+.ap-tabs {
+  gap: var(--space-5);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+  --tabs-rule: var(--accent);
+}
+.ap-tabs::-webkit-scrollbar {
+  display: none;
+}
+.ap-tabs > [role='tab'] {
+  flex: none;
+  gap: var(--space-2);
+  height: 2rem;
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.ap-tabs > [role='tab']::after {
+  bottom: 0;
+  height: 2px;
+}
+.ap-tabs > [role='tab']:focus-visible {
+  outline-offset: -2px;
+}
+.ap-tab {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding-top: var(--space-2);
+}
+/* A closed tab stays hidden: `display: flex` above would otherwise win over the `hidden` the tabs set on it. */
+.ap-tab[hidden] {
+  display: none;
+}
+.ap-tab__head h3 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-md);
+}
+.ap-tab__head p {
+  margin: 0;
+  max-width: 60ch;
+}
+.ap-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.ap-group > h4 {
+  margin: 0;
+}
+.ap-group > p {
+  margin: 0;
+}
+/* Fields side by side while there is room for a readable box, one under the other when there is not. */
+.ap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+.ap-grid--inset {
+  padding: var(--space-3) 0 0 var(--space-4);
+}
+.ap-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.ap-row--end {
+  align-items: flex-end;
+}
+.ap-actions--split {
+  justify-content: space-between;
+}
+.ap-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.ap-chip {
+  height: 1.5rem;
+  padding: 0 var(--space-2);
+  border: 1px dashed var(--border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.ap-chip:hover {
+  color: var(--text);
+  border-style: solid;
+}
+.ap-chip:focus-visible,
+.ap-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.ap-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+  text-decoration: underline;
+}
+.ap-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+}
+.ap-preview code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+/* The path of a task: one box after another, in the order of its life. */
+.ap-flow-states {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+.ap-flow-states > li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.ap-flow-states__ready {
+  background: var(--bg-sunken);
+}
+.ap-env {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.ap-solo p {
+  margin: 0 0 var(--space-2);
+}
+.ap-solo p:last-child {
+  margin-bottom: 0;
+}
+.ap-solo ul {
+  list-style: disc;
+  margin: 0 0 var(--space-2);
+  padding-left: var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
 }
