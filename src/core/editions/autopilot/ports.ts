@@ -59,6 +59,15 @@ export interface RunPort {
   status(runId: string): Promise<'running' | 'succeeded' | 'failed' | 'cancelled' | 'paused' | 'unknown'>
 }
 
+/**
+ * The manager for a task whose run failed (ADR-0120). `started` is a run that goes on with a fix; `why` is what a person needs to know
+ * when it did not start one. It never throws into the lifecycle and never starts more than one fix for a failure.
+ */
+export interface ManagerPort {
+  /** `cause` is one of the fixed cause labels, never the model's own words: it is posted to the task's tracker. */
+  onRunFailed(runId: string): Promise<{ started: { runId: string }; cause: string } | { why?: string }>
+}
+
 export interface PullRequestState {
   state: 'open' | 'merged' | 'closed'
   checks: 'success' | 'failure' | 'pending' | 'none'

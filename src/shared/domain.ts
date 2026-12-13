@@ -1321,6 +1321,58 @@ export const MemoryEntrySchema = z.object({
 export type MemoryEntry = z.infer<typeof MemoryEntrySchema>
 
 /* -------------------------------------------------------------------------- */
+/* Failure ledger (ADR-0118)                                                  */
+/* -------------------------------------------------------------------------- */
+
+export type FailureKind = 'step-failed' | 'budget' | 'verification-stalled' | 'verification-failed' | 'blocked' | 'cancelled' | 'interrupted'
+
+/** One failed run, as the ledger keeps it. Machine-local: never exported, never in a flow file. The message is the engine's error, scrubbed and capped. */
+export const FailureRecordSchema = z.object({
+  id: z.string(),
+  at: z.number(),
+  projectId: z.string().optional(),
+  factoryId: z.string(),
+  runId: z.string(),
+  stepPath: z.string().optional(),
+  stepId: z.string().optional(),
+  stepTitle: z.string().optional(),
+  kind: z.enum(['step-failed', 'budget', 'verification-stalled', 'verification-failed', 'blocked', 'cancelled', 'interrupted']),
+  /** Groups the same failure across runs (`failureSignature`). */
+  signature: z.string(),
+  message: z.string(),
+  /** What happened afterwards, written by a person or recorded from a fact. Absent = still open. */
+  resolution: z.object({ at: z.number(), by: z.enum(['person', 'later-run']), note: z.string().default('') }).optional(),
+  /** What the manager made of it (ADR-0119): a diagnosis from a fixed set of causes and actions, with cleaned, capped text. */
+  diagnosis: z
+    .object({
+      at: z.number(),
+      cause: z.enum(['transient', 'step-output', 'step-prompt', 'task-too-big', 'environment', 'limit', 'unknown']),
+      action: z.enum(['fix-and-retry', 'change-the-step', 'retry', 'needs-person']),
+      text: z.string(),
+      fixInstructions: z.string().optional(),
+      note: z.string().optional()
+    })
+    .optional(),
+  /** The run a person (or, in the edition, the manager) started with the fix. At most one per failure. */
+  fix: z.object({ at: z.number(), resumedRunId: z.string(), by: z.enum(['person', 'manager']).default('person') }).optional()
+})
+export type FailureRecord = z.infer<typeof FailureRecordSchema>
+export type ManagerDiagnosis = NonNullable<FailureRecord['diagnosis']>
+
+/** What a finished run offers the ledger, before it is scrubbed, signed and stored. */
+export interface FailureCandidate {
+  at: number
+  projectId?: string
+  factoryId: string
+  runId: string
+  stepPath?: string
+  stepId?: string
+  stepTitle?: string
+  kind: FailureKind
+  message: string
+}
+
+/* -------------------------------------------------------------------------- */
 /* Integrations (GitHub, Notion, Linear, Slack, TypeSafe)                      */
 /* -------------------------------------------------------------------------- */
 

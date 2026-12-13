@@ -32,6 +32,7 @@ import { SaveMemoryDialog } from './SaveMemoryDialog'
 import { PublishScopeProvider, SendToMenu } from './publish'
 import { StageStrip } from './StageStrip'
 import { WaterfallPanel } from './WaterfallPanel'
+import { FailuresPanel } from './FailuresPanel'
 import { FollowUpsPanel } from './FollowUpsPanel'
 import { RunSteps } from './RunSteps'
 import './runs.css'
@@ -312,6 +313,7 @@ Continues{' '}
         defaultModel={models.length === 1 ? models[0] : undefined}
       />
 
+      <FailuresPanel run={run} onOpenRun={openAt} />
       <FollowUpsPanel run={run} />
       <ArtifactsPanel run={run} onSummary={setProposed} />
       <PushFixPanel run={run} />
