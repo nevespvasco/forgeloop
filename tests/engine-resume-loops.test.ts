@@ -227,3 +227,48 @@ describe('RunManager.resume keeps what the run was (ADR-0113)', () => {
     expect((await runs.get(resumed.runId))?.trigger).toBe('autopilot')
   })
 })
+
+describe('a verified loop remembers what passed and stops when it goes nowhere (ADR-0116)', () => {
+  it('does not run a category again once it passed, until one last round that looks at everything', async () => {
+    let securityCalls = 0
+    const provider = scripted((q) => (q.prompt.includes('review ui') ? verdict('ui', 'pass') : verdict('security', ++securityCalls >= 2 ? 'pass' : 'fail')))
+    const f = factory([verifyLoop([suite('ui', 'ui'), suite('sec', 'security')], 2)])
+    const r = run(f, 'task')
+    r.verification = { categories: ['ui', 'security'], sources: {} }
+    const done = await go(r, host(provider).h)
+    expect(done.status).toBe('succeeded')
+    // Round 2 skips the interface review that passed in round 1; round 3 (one more than the limit of 2) runs everything again.
+    const ui = done.stepRuns.filter((s) => s.path.endsWith('/ui'))
+    expect(ui.map((s) => [s.path, s.status])).toEqual([['verify#1/ui', 'succeeded'], ['verify#2/ui', 'skipped'], ['verify#3/ui', 'succeeded']])
+    expect(ui[1]?.skipReason).toMatch(/^Passed in round 1/)
+    expect(done.stepRuns.filter((s) => s.path.endsWith('/sec')).map((s) => s.status)).toEqual(['succeeded', 'succeeded', 'succeeded'])
+    expect(provider.requests).toHaveLength(5)
+  })
+
+  it('runs a remembered category again in the last round, and it can fail there', async () => {
+    let uiCalls = 0
+    const provider = scripted((q) => (q.prompt.includes('review ui') ? verdict('ui', ++uiCalls === 1 ? 'pass' : 'fail') : verdict('security', provider.requests.filter((x) => x.prompt.includes('review sec')).length >= 2 ? 'pass' : 'fail')))
+    const f = factory([verifyLoop([suite('ui', 'ui'), suite('sec', 'security')], 3)])
+    const r = run(f, 'task')
+    r.verification = { categories: ['ui', 'security'], sources: {} }
+    const done = await go(r, host(provider).h)
+    // Round 1: ui passes, security fails. Round 2: ui is remembered, security passes. Round 3 confirms: ui fails now, so the loop goes on.
+    expect(stepRun(done, 'verify#2/ui')?.status).toBe('skipped')
+    expect(stepRun(done, 'verify#3/ui')?.status).toBe('succeeded')
+    expect(done.status).toBe('failed')
+    expect(done.error).toContain('UI review still failing')
+  })
+
+  it('stops when the same check fails three rounds in a row without the count going down', async () => {
+    const provider = scripted(() => verdict('security', 'fail'))
+    const f = factory([verifyLoop([suite('sec', 'security')], 6)])
+    const r = run(f, 'task')
+    r.verification = { categories: ['security'], sources: {} }
+    const done = await go(r, host(provider).h)
+    expect(done.status).toBe('failed')
+    expect(provider.requests).toHaveLength(3)
+    expect(done.error).toContain(VERIFICATION_ERROR_PREFIX)
+    expect(done.error).toContain('did not go down')
+    expect(done.error).toContain('stopped after 3 rounds')
+  })
+})

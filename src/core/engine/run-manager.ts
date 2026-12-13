@@ -304,7 +304,7 @@ export class RunManager {
       resolveProvider: (selector, f) => this.deps.resolveProvider(selector, f),
       buildFiles: (f) => this.deps.buildFiles(f),
       ...(this.deps.buildVault ? { buildVault: (f: Factory) => this.deps.buildVault!(f) } : {}),
-      buildDiff: (f) => this.deps.buildDiff(f),
+      buildDiff: (f, budget) => this.deps.buildDiff(f, budget),
       ...(this.deps.changedPaths ? { changedPaths: (f) => this.deps.changedPaths!(f) } : {}),
       buildItem: (o) => this.deps.buildItem(o),
       runCommand: (command, options) => this.deps.runCommand(command, options),

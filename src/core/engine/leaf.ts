@@ -2,6 +2,7 @@ import { estimateTokens } from '@shared/domain-helpers'
 import type { AppRunConfig, Step, StepRun } from '@shared/domain'
 import { appRunOf, describeAppRun } from '@shared/domain-helpers'
 import { promptBreakdown } from '@shared/prompt-breakdown'
+import { ACCEPTANCE_DIFF_BUDGET } from '@shared/verification'
 import { FILE_NOTES_ID } from '@shared/artifacts'
 import { renderTemplate } from '@shared/template'
 import { FOLLOW_UPS_RULE, acceptFollowUps, followUpsOf } from '@shared/follow-ups'
@@ -123,7 +124,7 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
           files: mentions('files') ? await filesBlock() : '',
           vault: mentions('vault') ? await vaultBlock() : '',
           memory: mentions('memory') ? await memoryBlock() : '',
-          diff: mentions('diff') ? await diffBlock() : '',
+          diff: mentions('diff') ? await diffBlock(step.verifies === 'acceptance' ? ACCEPTANCE_DIFF_BUDGET : undefined) : '',
           item: mentions('item') ? await itemBlock() : '',
           previous,
           iteration: String(iteration ?? 1),

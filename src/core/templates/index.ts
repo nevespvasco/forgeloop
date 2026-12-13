@@ -35,9 +35,23 @@ const REVIEW_SUBJECT =
   'Selected files (the project tree only, if no files were chosen):\n{{files}}\n\nUncommitted changes (git diff; empty when there is no repository or nothing changed):\n{{diff}}\n\nIf files are selected, review them. If none are selected, review the uncommitted changes above.'
 
 
+/**
+ * Said to every reviewer: the diff in the prompt has a size limit and may end early. A copy that ends early is not a part that is missing,
+ * so the reviewer opens the file in the project folder (it can read it, never change it) before it writes "not done" or "not shown" (ADR-0115).
+ */
+const READ_THE_FILES =
+  'The diff above may be cut short to fit; the "Files changed" line names every changed file. A cut copy never means a part is missing: open the file in the project folder and read it before you say something is not there or not shown. You may only read; change nothing. '
+
+/**
+ * What may fail a review: a finding blocks the change only when it makes the change wrong or breaks a rule the project records. A reviewer
+ * that is asked to find problems always finds something, and a loop that fixes every taste point never ends (ADR-0116).
+ */
+const BLOCKING_ONLY =
+  'A finding must be something that makes the change wrong, or that breaks a rule the project records (an ADR, a test, a documented convention). Leave out style, taste and optional improvements; put those in your text, not in the findings, and still answer "pass" when only those are left. Never repeat a finding from the previous round that is now fixed. '
+
 /** The last lines of a verification suite's answer: the only thing the loop reads (ADR-0085). */
 const verdictRule = (category: string): string =>
-  `Review only what this category covers. Finish with one fenced block named verification, holding JSON: {"category":"${category}","verdict":"pass" or "fail","findings":["one short line per problem"]}. Answer "pass" only when nothing is left to fix; a missing or unclear block counts as a failure.`
+  `Review only what this category covers. ${READ_THE_FILES}${BLOCKING_ONLY} Finish with one fenced block named verification, holding JSON: {"category":"${category}","verdict":"pass" or "fail","findings":["one short line per problem"]}. Answer "pass" only when nothing is left to fix; a missing or unclear block counts as a failure.`
 
 const suite = (category: string, title: string, focus: string): Step =>
   step({
@@ -60,7 +74,7 @@ const reviewerSuite = (category: 'acceptance' | 'review', title: string, focus: 
   })
 
 const ACCEPTANCE_RULE =
-  'Finish with one fenced block named verification, holding JSON: {"category":"acceptance","verdict":"pass" or "fail","findings":["one short line per part of the task the change does not do yet"],"extras":["one short line per thing the change adds that nobody asked for"]}. Answer "pass" only when every part of the task is done. Extras only warn a person and never fail the review. A missing or unclear block counts as a failure.'
+  `${READ_THE_FILES}${BLOCKING_ONLY}Finish with one fenced block named verification, holding JSON: {"category":"acceptance","verdict":"pass" or "fail","findings":["one short line per part of the task the change does not do yet"],"extras":["one short line per thing the change adds that nobody asked for"]}. Answer "pass" only when every part of the task is done. Extras only warn a person and never fail the review. A missing or unclear block counts as a failure.`
 
 export const TEMPLATES: FactoryTemplate[] = [
   {

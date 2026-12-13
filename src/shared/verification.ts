@@ -52,6 +52,26 @@ export interface RunVerification {
 
 export const MAX_VERIFICATION_ROUNDS = 10
 export const DEFAULT_VERIFICATION_ROUNDS = 3
+/** The `{{diff}}` the task coverage review gets, in characters: it has to see every part of a large change, the others see the default. */
+export const ACCEPTANCE_DIFF_BUDGET = 120 * 1024
+/** A suite skipped because its category already passed says so with these words; the round's result then counts it as a pass. */
+export const REMEMBERED_PASS_PREFIX = 'Passed in round'
+/** How many rounds in a row without the number of failing checks going down make a loop stop (ADR-0116). */
+export const STALL_ROUNDS = 3
+
+/**
+ * Whether a verified loop has stopped getting anywhere: over the last `STALL_ROUNDS` rounds no round had fewer failing categories than
+ * the first of them, and one category failed in every one. `rounds` holds the failing categories of each round, oldest first.
+ * A loop that is getting better (5, 4, 3) is never stalled, and neither is one with fewer than three rounds behind it.
+ */
+export function verificationStalled(rounds: readonly (readonly VerificationCategory[])[]): VerificationCategory[] | undefined {
+  const window = rounds.slice(-STALL_ROUNDS)
+  const first = window[0]
+  if (window.length < STALL_ROUNDS || !first || first.length === 0) return undefined
+  if (window.some((r) => r.length < first.length)) return undefined
+  const always = first.filter((category) => window.every((r) => r.includes(category)))
+  return always.length > 0 ? always : undefined
+}
 /** Never scan more of a task or a model's answer than this: the rules are linear, but the input is hostile. */
 const MAX_SCAN_CHARS = 20_000
 const MAX_PATHS = 2_000
