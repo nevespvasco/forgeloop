@@ -11,6 +11,7 @@ import { planSlots, readsAhead, stablePrefix } from './cache-plan'
 import type { ResolvedProvider } from './engine'
 import { toBase64, MAX_STEP_OUTPUT_CHARS, MAX_TOOL_CALLS, MAX_IMAGES, MAX_IMAGE_BYTES, MAX_EVENT_TEXT, OUTPUT_TRUNCATED_NOTE, Stop, outputTokensFor, ZERO, addUsage, formatBudgetPair } from './common'
 import type { Ctx } from './common'
+import { describeTimeLimit, stepTimeLimitSec } from '@shared/step-time-limits'
 import type { Fns, RunContext } from './context'
 
 export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> {
@@ -50,7 +51,7 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
   }
 
   /** One model call with transient-error retries; adds usage and cost to the step and the run. */
-  const produceText = async (stepRun: StepRun, resolved: ResolvedProvider, system: string, ctx: Ctx): Promise<void> => {
+  const produceText = async (stepRun: StepRun, resolved: ResolvedProvider, system: string, ctx: Ctx, maxDurationSec?: number): Promise<void> => {
     const maxRetries = options.maxRetries ?? 2
     const maxOutput = options.maxOutputChars ?? MAX_STEP_OUTPUT_CHARS
     let attempt = 0
@@ -164,6 +165,9 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
         throw error
       }
     }
+    // The wall-clock limit of one call (ADR-0125). The clock stops while a person is asked something and goes on when they answer.
+    const limitSec = stepTimeLimitSec(stepRun.kind, maxDurationSec, !attended)
+    const timeout = (): Stop => new Stop('failed', `Timed out: this ${stepRun.kind} step ran for more than ${describeTimeLimit(limitSec as number)} without finishing, so it was stopped.`)
     for (;;) {
       checkAbort(ctx)
       stepRun.output = ''
@@ -174,6 +178,40 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
       ctx.signal.addEventListener('abort', relay, { once: true })
       if (ctx.signal.aborted) call.abort()
       let stopped: Stop | undefined
+      let timedOut = false
+      let left = (limitSec ?? 0) * 1000
+      let armedAt = 0
+      let waiting = 0
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const arm = (): void => {
+        if (left <= 0 || timedOut || waiting > 0) return
+        armedAt = Date.now()
+        timer = setTimeout(() => {
+          timedOut = true
+          call.abort()
+        }, left)
+      }
+      const pause = (): void => {
+        waiting++
+        if (timer === undefined) return
+        clearTimeout(timer)
+        timer = undefined
+        left = Math.max(1, left - (Date.now() - armedAt))
+      }
+      const resume = (): void => {
+        waiting = Math.max(0, waiting - 1)
+        arm()
+      }
+      /** Asks a person something with the clock stopped. */
+      const whileAsking = async <T>(ask: () => Promise<T>): Promise<T> => {
+        pause()
+        try {
+          return await ask()
+        } finally {
+          resume()
+        }
+      }
+      arm()
       try {
         for await (const chunk of resolved.provider.generate({
           system: system || undefined,
@@ -188,10 +226,10 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
           ...(files.workspace ? { workspace: files.workspace } : {}),
           ...(mcpSpec ? { mcpServers: [mcpSpec] } : {}),
           ...(images.length ? { images } : {}),
-          ...(resolved.asksPermission ? { onElicit: async (q: { message: string; field: string }) => askHuman(stepRun, ctx, q.message) } : {}),
+          ...(resolved.asksPermission ? { onElicit: async (q: { message: string; field: string }) => whileAsking(() => askHuman(stepRun, ctx, q.message)) } : {}),
           ...(resolved.asksPermission ? { session: { ...(sharing ? { key: `${run.id}:${resolved.providerId}` } : {}), ...(resumeId ? { resume: resumeId } : {}), config: sessionConfig } } : {}),
           ...(commandAccess || resolved.asksPermission
-            ? { ...(commandAccess ? { commandAccess } : {}), onPermission: (ask: PermissionAsk) => commandGate(stepRun, ask, ctx, { commandAccess, allowEdits }) }
+            ? { ...(commandAccess ? { commandAccess } : {}), onPermission: (ask: PermissionAsk) => whileAsking(() => commandGate(stepRun, ask, ctx, { commandAccess, allowEdits })) }
             : {}),
           signal: call.signal
         })) {
@@ -238,8 +276,9 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
             await emit({ type: 'step.tool', path: stepRun.path, call: chunk.call })
           }
         }
-        await files.finish(!stopped)
+        await files.finish(!stopped && !timedOut)
         if (stopped) throw stopped
+        if (timedOut && !ctx.signal.aborted) throw timeout()
         if (!anyReported) {
           anyReported = true
           addLive({ inputTokens: estimateTokens(stepRun.prompt ?? ''), outputTokens: estimateTokens(stepRun.output) })
@@ -248,6 +287,7 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
       } catch (error) {
         await files.finish(false).catch(() => undefined)
         if (error instanceof Stop) throw error
+        if (timedOut && !ctx.signal.aborted) throw timeout()
         if (ctx.signal.aborted || isAbort(error)) throw cancelStop(ctx)
         const retryable = error instanceof AppError && error.retryable && stepRun.output === ''
         if (retryable && attempt < maxRetries) {
@@ -257,6 +297,7 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
         }
         throw new Stop('failed', errorMessage(error))
       } finally {
+        if (timer !== undefined) clearTimeout(timer)
         ctx.signal.removeEventListener('abort', relay)
       }
     }
