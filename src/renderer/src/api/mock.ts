@@ -1,4 +1,7 @@
 import { previewSibling } from '@shared/sibling-helpers'
+import { createFailureService, MemoryFailureStore } from '@core/failures'
+import { createManagerService } from '@core/manager'
+import type { ModelProvider } from '@core/providers/types'
 import { MAX_FACTORY_VERSIONS, restoreFromVersion, travelingFingerprint, versionOf } from '@shared/factory-versions'
 import { assistedPolicy } from '@shared/autonomy-helpers'
 import type { BulkRunResult, FactoryApi } from '@shared/api'
@@ -159,6 +162,12 @@ export function createMockApi(): FactoryApi {
     })
   }
   const providers = new Map<string, ProviderView>(seedProviders().map((p) => [p.id, p]))
+  const saveMockMemory = (entry: Omit<MemoryEntry, 'id' | 'createdAt'> & { id?: string }): MemoryEntry => {
+    const id = entry.id ?? newId('mem')
+    const saved: MemoryEntry = { ...entry, id, createdAt: memory.get(id)?.createdAt ?? Date.now() }
+    memory.set(id, saved)
+    return saved
+  }
   const memory = new Map<string, MemoryEntry>((fresh ? [] : seedMemory()).map((m) => [m.id, m]))
   const githubOff = sourceMode('github') === 'off'
   const notionOff = sourceMode('notion') === 'off'
@@ -208,7 +217,16 @@ export function createMockApi(): FactoryApi {
     contextIgnore({ exclude: scope.exclude ?? [], disabledDefaults: scope.disabledDefaults }, settings.contextIgnore)
 
   const mockSkills = createMockSkills(() => settings)
+  const failures = createFailureService({ store: new MemoryFailureStore(), saveMemory: async (entry) => saveMockMemory(entry) })
+  const failureManager = createManagerService({
+    failures,
+    runs: { get: (id) => engine.store.get(id) },
+    // The preview has no model to ask: a canned, plausible diagnosis, so the card and the fix can be tried.
+    resolve: async () => ({ provider: cannedManagerProvider() }),
+    resumeWithFeedback: (runId, fix) => engine.manager.resumeWithFeedback(runId, fix)
+  })
   const engine = new MockRuns({
+    onRunFinished: (run) => failures.record(run, run.factory.projectId),
     getFactory: (id) => {
       const f = factories.get(id)
       return f ? withPresetModels(effective(f), settings.savedPresets, settings.builtInPresetModels) : null
@@ -1250,6 +1268,15 @@ export function createMockApi(): FactoryApi {
       }
     },
 
+    failures: {
+      diagnose: (id) => failureManager.diagnose(id),
+      applyFix: (id, instructions) => failureManager.applyFix(id, instructions),
+      list: (filter) => failures.list(filter),
+      patterns: (filter) => failures.patterns(filter),
+      resolve: (id, note) => failures.resolve(id, note),
+      proposeNote: (signature, projectId) => failures.proposeNote(signature, projectId)
+    },
+
     memory: {
       list: (scope) => latency([...memory.values()].filter((m) => !scope || m.scope === scope).map(clone)),
       save: (entry) => {
@@ -1516,4 +1543,23 @@ export function createMockApi(): FactoryApi {
 function MOCK_SCREENSHOT(name: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="270" height="560" viewBox="0 0 270 560"><rect width="270" height="560" rx="28" fill="#1d1c1a"/><rect x="12" y="12" width="246" height="536" rx="20" fill="#2b2a28"/><rect x="40" y="70" width="190" height="22" rx="6" fill="#5cc08f"/><rect x="40" y="110" width="140" height="12" rx="6" fill="#6b6762"/><rect x="40" y="136" width="170" height="12" rx="6" fill="#6b6762"/><text x="135" y="520" font-family="sans-serif" font-size="11" text-anchor="middle" fill="#8c8780">${name.replace(/[<>&"]/g, '')}</text></svg>`
   return `data:image/svg+xml;base64,${btoa(svg)}`
+}
+
+/** What the preview's manager "thinks": fixed words, so the Manager card and the fix button can be tried without a model. */
+function cannedManagerProvider(): ModelProvider {
+  return {
+    id: 'mock-manager',
+    name: 'Mock manager',
+    async *generate() {
+      yield {
+        type: 'text',
+        text: JSON.stringify({
+          diagnosis: 'The step stopped before it produced a usable answer. Its instructions do not say what a finished answer looks like, so it ended early.',
+          cause: 'step-prompt',
+          action: 'fix-and-retry',
+          fixInstructions: 'Finish the whole answer and end with the final file. State plainly what you changed and why.'
+        })
+      }
+    }
+  }
 }
