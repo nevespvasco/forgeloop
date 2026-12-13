@@ -47,7 +47,12 @@ export async function detectCommands(root: string): Promise<ProjectCommands> {
     const targets = new Set([...make.matchAll(/^([A-Za-z][\w-]*)\s*:/gm)].map((m) => m[1] as string))
     const result: ProjectCommands = { source: 'Makefile' }
     for (const name of ['lint', 'test', 'build'] as const) if (targets.has(name)) result[name] = ['make', name]
-    if (targets.has('install')) result.install = ['make', 'install']
+    // `make install` means "copy the build into PREFIX" by convention, often /usr/local: never run it unattended. Only a target that is named for dependencies counts.
+    for (const name of ['deps', 'setup'] as const)
+      if (targets.has(name)) {
+        result.install = ['make', name]
+        break
+      }
     return result
   }
   if ((await text(root, 'Cargo.toml')) !== undefined) return { build: ['cargo', 'build'], test: ['cargo', 'test'], lint: ['cargo', 'clippy'], source: 'Cargo.toml' }

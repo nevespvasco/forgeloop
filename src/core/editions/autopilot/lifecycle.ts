@@ -15,6 +15,14 @@ import type { JudgePort, PullRequestPort, QuotaPort, ReviewFix, RunPort, SourceT
 
 export const AGENT_SIGNATURE = '— written by Forgeloop Autopilot'
 const DAY = 24 * 60 * 60 * 1000
+/** How long a task may say `working` with a run that has already ended before the end is read from the run (a lost event). */
+export const WORKING_RECOVER_AFTER_MS = 2 * 60 * 1000
+/** Checks that are still pending after this long never finish by themselves (cancelled, waiting for a runner that does not exist): a person is asked. */
+export const CHECKS_PENDING_LIMIT_MS = 6 * 60 * 60 * 1000
+/** Failures to bring the integration branch in, in a row, before the task is blocked (a network error is not a reason to block on the first). */
+export const UPDATE_BRANCH_ERROR_LIMIT = 10
+/** How long the app is given to push the files of a fix that has ended before the next tick looks at the head again. */
+export const FIX_PUSH_GRACE_MS = 5 * 60 * 1000
 
 /** Fixes that fail to start in a row before the task is blocked. */
 export const FIX_START_LIMIT = 3
@@ -127,7 +135,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     }
     const handled = review ? [...(row.handledReviews ?? []), review.id].slice(-MAX_HANDLED_REVIEWS) : row.handledReviews
     await save(row, {
-      phase: 'waiting-checks', fixRunId: runId, fixKind: kind, fixCounts: { checks: 0, review: 0, merge: 0, ...row.fixCounts, [kind]: (row.fixCounts?.[kind] ?? 0) + 1 }, fixStartErrors: 0, fixAttempts: attempts + 1, fixHeadSha: headSha,
+      phase: 'waiting-checks', fixRunId: runId, fixKind: kind, fixCounts: { checks: 0, review: 0, merge: 0, ...row.fixCounts, [kind]: (row.fixCounts?.[kind] ?? 0) + 1 }, fixStartErrors: 0, fixAttempts: attempts + 1, fixHeadSha: headSha, fixFinished: false,
       ...(handled ? { handledReviews: handled } : {}),
       fixReview: review ? { id: review.id, comments: review.comments, ...(review.replyTo ? { replyTo: review.replyTo } : {}) } : undefined,
       reason: kind === 'merge' ? `Checking the change again after merging ${config.integrationBranch} into it (attempt ${attempts + 1} of ${config.maxFixAttempts}).` : review ? `A fix run is working on a review (attempt ${attempts + 1} of ${config.maxFixAttempts}).` : `A fix run is working on the failing checks (attempt ${attempts + 1} of ${config.maxFixAttempts}).`
@@ -154,7 +162,13 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     if (state.state === 'merged') return merged(row, config, row.mergedSha)
     if (state.state === 'closed') return block(row, 'The pull request was closed without being merged.')
 
-    if (state.checks === 'pending') return void (row.phase !== 'waiting-checks' && (await save(row, { phase: 'waiting-checks' })))
+    if (state.checks === 'pending') {
+      const since = row.pendingSince ?? now()
+      if (now() - since >= CHECKS_PENDING_LIMIT_MS) return block(row, `The checks have been pending for ${Math.round(CHECKS_PENDING_LIMIT_MS / 3_600_000)} hours without finishing (a run that was cancelled, or one waiting for a runner that is not there). Look at them on GitHub, then resume.`)
+      if (row.pendingSince === undefined || row.phase !== 'waiting-checks') await save(row, { phase: 'waiting-checks', pendingSince: since })
+      return
+    }
+    if (row.pendingSince !== undefined) row = await save(row, { pendingSince: undefined })
     if (state.checks === 'failure') {
       const fixStatus = row.fixRunId ? await deps.runs.status(row.fixRunId) : undefined
       if (fixStatus === 'running') return
@@ -162,6 +176,12 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       // instead of failing to start a new one three times.
       if ((fixStatus === 'failed' || fixStatus === 'cancelled') && row.fixHeadSha && state.headSha === row.fixHeadSha)
         return block(row, `The fix run ${fixStatus === 'failed' ? 'failed' : 'was cancelled'} without changing the pull request, and its checks are still failing.`)
+      // The app commits and pushes a fix's files after the run ends: until it says it is done, the head has not moved yet and that is no reason to start another.
+      if (fixStatus === 'succeeded' && row.fixFinished === false && row.fixHeadSha && state.headSha === row.fixHeadSha && now() - row.updatedAt < FIX_PUSH_GRACE_MS) return
+      // A fix that ended well and left the head as it was changed nothing the checks can see: the same red commit would only get another run.
+      // The checks that fail are usually ones that only run on the server (an end-to-end suite, a rule the local commands do not have).
+      if (fixStatus === 'succeeded' && row.fixFinished && row.fixHeadSha && state.headSha === row.fixHeadSha)
+        return block(row, 'The fix run finished without changing the pull request, and its checks are still failing. They may be checks that only run on GitHub, which the local checks cannot reproduce: look at them and resume.')
       const attempts = row.fixAttempts ?? 0
       const verdict = blockReason({ fixAttempts: attempts, maxFixAttempts: config.maxFixAttempts, checksFailing: true, budgetExhausted: false, unansweredQuestion: false, missingEnvKeys: [], prodAccessNeeded: [] })
       if (verdict) return block(row, verdict.text)
@@ -187,7 +207,15 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       const updated = await deps.pr.updateBranch(current, config).catch((error: unknown) => ({ result: 'error' as const, why: error instanceof Error ? error.message : 'unknown error' }))
       if (updated.result === 'conflict') return block(current, `It conflicts with ${config.integrationBranch} in ${(updated.files ?? []).slice(0, 10).join(', ') || 'some files'}. Resolve it by hand, then resume.`)
       if (updated.result === 'merged') return startFix(current, state.headSha, attempts, config, () => deps.pr.startMergeCheck(current), undefined, 'merge')
-      await save(current, { phase: 'waiting-review', reason: updated.result === 'error' ? `Could not bring ${config.integrationBranch} in: ${updated.why}`.slice(0, 500) : 'The pull request conflicts with the integration branch.' })
+      // Nothing was brought in, and GitHub still says it conflicts (`current`), or the branch could not be fetched (`error`): without a count this
+      // asks the remote again every minute for ever. `current` is an attempt like any other; an error has a longer limit, as a network error passes.
+      if (updated.result === 'error') {
+        const errors = (row.fixStartErrors ?? 0) + 1
+        if (errors >= UPDATE_BRANCH_ERROR_LIMIT) return block(current, `Could not bring ${config.integrationBranch} in after ${errors} tries: ${updated.why}`.slice(0, 500))
+        await save(current, { phase: 'waiting-review', fixStartErrors: errors, reason: `Could not bring ${config.integrationBranch} in: ${updated.why}`.slice(0, 500) })
+        return
+      }
+      await save(current, { phase: 'waiting-review', fixAttempts: attempts + 1, reason: 'The pull request conflicts with the integration branch, and there was nothing to bring in. Resolve it by hand, then resume.' })
       return
     }
     // A submitted review that asks for work starts one fix run (ADR-0104). It counts as one attempt, like a fix for failing checks.
@@ -196,6 +224,12 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       const attempts = row.fixAttempts ?? 0
       if (attempts >= config.maxFixAttempts) return block(current, `Review comments still ask for changes after ${attempts} fix attempts.`)
       await startFix(current, state.headSha, attempts, config, () => deps.pr.startReviewFix(current, asked), asked)
+      return
+    }
+    // The checks and the review are read in two calls: if the head moved between them, the checks belong to another commit than the one
+    // that would be merged, and the gate would judge the new commit on the old one's results.
+    if (state.headSha && review.headSha && state.headSha !== review.headSha) {
+      await save(current, { phase: 'waiting-checks', reason: 'The pull request has a new commit: waiting for its checks.' })
       return
     }
     // Another open pull request of this project that was opened first and touches the same files goes first (ADR-0106).
@@ -230,7 +264,39 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     else if (config.mergeWithoutApproval) await save(current, { phase: 'waiting-review', reason: refused('') })
   }
 
-  return {
+  let reconciling: Promise<void> | undefined
+
+  /**
+   * A work run that ended while nobody was listening (the app was closed with it running, or an event was lost) leaves its task in
+   * `working` for ever, and that holds a slot. After a short grace, so a run that just ended is left to the event that is on its way,
+   * the end is read from the run itself and handled as if the event had arrived.
+   */
+  const recoverWorking = async (row: TaskRow): Promise<void> => {
+    if (!row.runId || now() - row.updatedAt < WORKING_RECOVER_AFTER_MS) return
+    const status = await deps.runs.status(row.runId).catch(() => undefined)
+    if (status === 'succeeded' || status === 'failed' || status === 'cancelled')
+      await api.onRunFinished(row.runId, status, status === 'failed' ? 'The run ended while the app was not watching it (it was probably closed).' : undefined)
+    else if (status === 'unknown') await block(row, 'The run of this task is gone, so the work cannot go on. Resume starts it again.')
+  }
+
+  const reconcileOnce = async (): Promise<void> => {
+    for (const listed of await deps.store.tasks()) {
+      // The row is read again: checking an earlier one can take a while, and an event or a person may have changed this one since.
+      const row = (await deps.store.tasks(listed.projectId)).find((t) => t.taskId === listed.taskId) ?? listed
+      if (row.phase === 'working') {
+        await recoverWorking(row).catch(() => undefined)
+        continue
+      }
+      if (row.phase !== 'waiting-checks' && row.phase !== 'waiting-review') continue
+      try {
+        await checkPullRequest(row, await deps.store.getConfig(row.projectId))
+      } catch (error) {
+        await save(row, { reason: `Could not check the pull request: ${error instanceof Error ? error.message : 'unknown error'}`.slice(0, 500) })
+      }
+    }
+  }
+
+  const api: Lifecycle = {
     block,
 
     async onPullRequestOpened(runId, pr) {
@@ -246,7 +312,8 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       const row = await byRun(runId)
       if (!row) return
       if (row.fixRunId === runId && row.runId !== runId) {
-        if (status !== 'succeeded') await save(row, { reason: `The fix run ${status === 'cancelled' ? 'was cancelled' : 'failed'}.` })
+        // This runs after the app has committed and pushed what the fix made (the services do it first), so "it changed nothing" can be said from now on.
+        await save(row, { fixFinished: true, ...(status !== 'succeeded' ? { reason: `The fix run ${status === 'cancelled' ? 'was cancelled' : 'failed'}.` } : {}) })
         return
       }
       if (row.phase === 'paused') return
@@ -269,15 +336,13 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       if (!current.pullRequest) await block(current, 'The run finished without opening a pull request.')
     },
 
-    async reconcile() {
-      for (const row of await deps.store.tasks()) {
-        if (row.phase !== 'waiting-checks' && row.phase !== 'waiting-review') continue
-        try {
-          await checkPullRequest(row, await deps.store.getConfig(row.projectId))
-        } catch (error) {
-          await save(row, { reason: `Could not check the pull request: ${error instanceof Error ? error.message : 'unknown error'}`.slice(0, 500) })
-        }
-      }
+    // Two passes never overlap (the timer and "evaluate now" both call it): a second call waits for the first and gets its answer.
+    // Two at once would each read the same row, and the one that saved last would put an older copy over the other's work.
+    reconcile() {
+      reconciling ??= reconcileOnce().finally(() => {
+        reconciling = undefined
+      })
+      return reconciling
     },
 
     async stop(projectId, taskId) {
@@ -292,7 +357,9 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       if (!row || (row.phase !== 'paused' && row.phase !== 'blocked')) return
       // A task with a pull request is checked again (its fixes are runs of their own, one per commit).
       if (row.pullRequest) {
-        await save(row, { phase: 'waiting-checks', reason: undefined, blockedAt: undefined, fixRunId: undefined, fixAttempts: 0 })
+        // Blocking made the pull request a draft, and the merge gate refuses a draft: it is made ready again, or the task would wait for ever.
+        if (row.phase === 'blocked') await deps.pr.markReady(row.pullRequest.repo, row.pullRequest.number).catch(() => undefined)
+        await save(row, { phase: 'waiting-checks', reason: undefined, blockedAt: undefined, fixRunId: undefined, fixAttempts: 0, fixStartErrors: 0, fixFinished: undefined, fixHeadSha: undefined, pendingSince: undefined })
         return void deps.afterTerminal?.()
       }
       // One without goes on where its run stopped (ADR-0113): the steps and rounds that finished are kept, the work stays in its worktree.
@@ -300,7 +367,17 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       const stopped = row.runId ? await deps.runs.status(row.runId).catch(() => 'unknown' as const) : 'unknown'
       if (!row.runId || row.worktreeRemoved || (stopped !== 'failed' && stopped !== 'cancelled')) {
         const why = row.runId && row.worktreeRemoved ? 'Its worktree was removed, so the task starts again from the beginning.' : undefined
-        await save(row, { phase: 'queued', reason: why, blockedAt: undefined, runId: undefined, fixRunId: undefined, fixAttempts: 0 })
+        // A new attempt gets a new request id, or the run manager would hand back the finished run of the last one (the task would then
+        // wait for ever for an end that has already been seen). The source goes back to a ready state too: intake only reads ready tasks.
+        const queued = await save(row, { phase: 'queued', reason: why, blockedAt: undefined, runId: undefined, fixRunId: undefined, fixAttempts: 0, attempt: (row.attempt ?? 0) + 1 })
+        const config = await deps.store.getConfig(row.projectId)
+        const source = deps.source(row.projectId)
+        const task = ref(queued)
+        const ready = config.readyStates[0]
+        if (source && task && ready) {
+          const current = await source.currentState(task).catch(() => undefined)
+          if (mayMove(current, [config.stateMap.taken, config.stateMap['pr-opened'], config.stateMap.blocked])) await source.moveTo(task, ready).catch(() => undefined)
+        }
         return void deps.afterTerminal?.()
       }
       // A refusal (the daily limits, a worktree that is gone) leaves the task as it is and tells the person why.
@@ -328,4 +405,5 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       }
     }
   }
+  return api
 }
