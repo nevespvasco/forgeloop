@@ -1,13 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
-import { AgentLanes, AgentOrchestration, Badge, Button, Combobox, CostWaterfall, CriticalPath, IconButton, type OrchNode, type TraceRow } from '@nevespvasco/dark-ui-kit'
-import { ArrowLeft, Bot, CheckCheck, ChevronDown, ChevronUp, ClipboardList, Code2, ExternalLink, GitMerge, GitPullRequest, Hammer, ListChecks, Monitor, ScanSearch, ShieldCheck, Terminal, UserCheck, Workflow, XCircle } from 'lucide-react'
+import { AgentOrchestration, Badge, Button, Combobox, IconButton, type OrchEvent, type OrchNode, type TraceRow } from '@nevespvasco/dark-ui-kit'
+import { AlertTriangle, ArrowLeft, Bot, CheckCheck, ChevronDown, ChevronUp, ClipboardList, Code2, ExternalLink, GitMerge, GitPullRequest, Hammer, Info, ListChecks, Monitor, RotateCcw, ScanSearch, ShieldCheck, Terminal, UserCheck, Workflow } from 'lucide-react'
 import type { TaskRow } from '@autopilot/shared/types'
 import { sourceLabel } from '@autopilot/shared/source-label'
 import { api } from '../api'
 import { errorText, useLoad } from '../hooks'
-import { costStepsOf } from '../lib/cost'
-import { criticalPathOf, lanesOf, neighbourTask, orchestrationOf, PHASE_LABEL, PHASE_TONE, switcherGroups, taskActions, type OrchestrationKind } from '../lib/work'
+import { neighbourTask, orchestrationOf, type OrchestrationEvent, PHASE_LABEL, PHASE_TONE, resumeLabel, switcherGroups, taskActions, type OrchestrationKind } from '../lib/work'
 
 const STATUS_LABELS = { done: 'Done', running: 'Running', failed: 'Failed', needs: 'Needs you', queued: 'Queued' } as const
 const KIT_TONE = { neutral: 'neutral', accent: 'neutral', success: 'success', warning: 'warning', error: 'danger', info: 'info' } as const
@@ -42,46 +40,25 @@ function useNow(running: boolean): number {
 
 type TaskKey = { projectId: string; taskId: string }
 
-type TraceView = 'steps' | 'lanes' | 'cost' | 'path'
+/** The kit's own run details: the waterfall of the steps, what each card used, and what happened when. */
+type TraceView = 'trace' | 'cost' | 'events'
+const TRACE_VIEWS: readonly TraceView[] = ['trace', 'cost', 'events']
 const ORCH_ID = 'ap-task-orch'
 
-/** Minutes as the lanes' axis shows them: "−5m", "−2h", "−1h 30m". */
-function agoLabel(minutes: number): string {
-  if (minutes < 60) return `−${Math.round(minutes)}m`
-  const h = Math.floor(minutes / 60)
-  const m = Math.round(minutes % 60)
-  return m ? `−${h}h ${m}m` : `−${h}h`
-}
-
-/**
- * The kit's trace panel has tabs but draws only its waterfall, so the lanes are rendered into a host placed in that panel (its
- * last child); the waterfall is hidden by CSS while the lanes tab is on (`data-trace-view`).
- */
-function useTraceHost(active: boolean, key: string): HTMLElement | null {
-  const [host, setHost] = useState<HTMLElement | null>(null)
-  useEffect(() => {
-    if (!active) return
-    const panel = document.getElementById(ORCH_ID)?.lastElementChild
-    if (!(panel instanceof HTMLElement)) return
-    const el = document.createElement('div')
-    el.className = 'ap-task__lanes'
-    panel.appendChild(el)
-    setHost(el)
-    return () => {
-      el.remove()
-      setHost(null)
-    }
-  }, [active, key])
-  return host
+const EVENT_ICON: Record<OrchestrationEvent['kind'], ReactNode> = {
+  info: <Info />,
+  retry: <RotateCcw />,
+  error: <AlertTriangle />
 }
 
 const TRACE_H_KEY = 'ap.task.traceHeight'
 const TRACE_MIN = 120
 
 /**
- * A grip on the top edge of the trace panel: drag it (or use the arrow keys) to make the panel taller or shorter. The height is
- * kept for every tab and every task, and double-click puts the tab's own height back. The kit draws the panel, so the grip is
- * appended into it and the height is an inline flex-basis, which wins over the per-tab sizes in the stylesheet.
+ * A grip on the top edge of the run details: drag it (or use the arrow keys) to make the panel taller or shorter. The height is
+ * kept for every tab and every task, and double-click puts the default height back. The kit draws the panel, so the grip is
+ * appended into it and the height is an inline flex-basis, which wins over the stylesheet. Off while the panel is collapsed, so
+ * the kit's collapsed bar keeps its own height.
  */
 function useTraceResize(active: boolean, key: string): void {
   useEffect(() => {
@@ -211,26 +188,21 @@ function TaskSwitcher({ tasks, current, onSwitch }: { tasks: readonly TaskRow[];
  */
 export function TaskPage({ row, wanted, tasks, onBack, onSwitch, onChanged }: { row: TaskRow | undefined; wanted: TaskKey | undefined; tasks: readonly TaskRow[]; onBack(): void; onSwitch(task: TaskKey): void; onChanged(): void }) {
   const run = useLoad(async () => (row?.runId ? api.runs.get(row.runId) : null), [row?.runId, row?.phase])
-  const fixRun = useLoad(async () => (row?.fixRunId ? api.runs.get(row.fixRunId) : null), [row?.fixRunId, row?.phase])
   const config = useLoad(async () => (row ? api.setup.get(row.projectId) : null), [row?.projectId])
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | undefined>()
-  const [view, setView] = useState<TraceView>('steps')
+  const [view, setView] = useState<TraceView>('trace')
+  const [traceOpen, setTraceOpen] = useState(true)
   const live = row?.phase === 'working' || row?.phase === 'waiting-checks'
   const now = useNow(live)
   const { reload } = run
-  const reloadFix = fixRun.reload
   const showing = !run.loading || !row?.runId
-  const host = useTraceHost(view !== 'steps' && showing && !!row, `${row?.projectId}/${row?.taskId}`)
-  useTraceResize(showing && !!row, `${row?.projectId}/${row?.taskId}`)
+  useTraceResize(showing && !!row && traceOpen, `${row?.projectId}/${row?.taskId}`)
   useEffect(() => {
     if (!live) return
-    const timer = setInterval(() => {
-      void reload()
-      void reloadFix()
-    }, 4000)
+    const timer = setInterval(() => void reload(), 4000)
     return () => clearInterval(timer)
-  }, [live, reload, reloadFix])
+  }, [live, reload])
 
   const act = async (what: () => Promise<unknown>): Promise<void> => {
     setBusy(true)
@@ -278,14 +250,13 @@ export function TaskPage({ row, wanted, tasks, onBack, onSwitch, onChanged }: { 
     ...(n.parent ? { parent: n.parent } : {}),
     ...(n.cost ? { cost: n.cost } : {}),
     ...(n.time ? { time: n.time } : {}),
-    ...(n.liveSeconds !== undefined ? { liveSeconds: n.liveSeconds } : {})
+    ...(n.liveSeconds !== undefined ? { liveSeconds: n.liveSeconds } : {}),
+    ...(n.usage ? { usage: n.usage } : {})
   }))
-  const rows: TraceRow[] = drawn.rows.map((r) => ({ ...r, icon: ICON[r.depth > 0 ? 'check' : 'implement'] }))
-  const total = Math.max(10, Math.ceil(drawn.runSeconds))
-  const usage = run.data?.usage
-  const lanes = lanesOf(run.data ?? undefined, now)
-  const path = criticalPathOf({ run: run.data ?? undefined, fixRun: fixRun.data ?? undefined, fixAttempt: row.fixAttempts }, now)
-  const costSteps = costStepsOf(run.data ?? undefined)
+  const kindOf = new Map(drawn.nodes.map((n) => [n.id, n.kind]))
+  const rows: TraceRow[] = drawn.rows.map((r) => ({ ...r, icon: ICON[kindOf.get(r.id) ?? (r.depth > 0 ? 'check' : 'implement')] }))
+  const events: OrchEvent[] = drawn.events.map((e) => ({ ...e, icon: EVENT_ICON[e.kind] }))
+  const errors = events.filter((e) => e.kind === 'error').length
 
   return (
     <div className="ap-task" aria-label={`Task ${row.taskId}`}>
@@ -308,7 +279,7 @@ export function TaskPage({ row, wanted, tasks, onBack, onSwitch, onChanged }: { 
           ) : null}
           {can.resume ? (
             <Button size="sm" variant="primary" loading={busy} onClick={() => void act(() => api.work.resumeTask(row.projectId, row.taskId))}>
-              Resume
+              {resumeLabel(row, run.data)}
             </Button>
           ) : null}
         </div>
@@ -321,7 +292,7 @@ export function TaskPage({ row, wanted, tasks, onBack, onSwitch, onChanged }: { 
         <AgentOrchestration
           key={`${row.projectId}/${row.taskId}`}
           id={ORCH_ID}
-          data-trace-view={view}
+          data-trace-open={traceOpen}
           className="ap-task__orch"
           canvasClassName="ap-task__canvas"
           workflow={run.data?.factory.name ?? `${row.taskId} ${row.title}`}
@@ -331,94 +302,33 @@ export function TaskPage({ row, wanted, tasks, onBack, onSwitch, onChanged }: { 
           rootId={drawn.rootId}
           statusLabels={STATUS_LABELS}
           defaultZoom={54}
-          labels={{ stop: 'Stop the task', noAgents: 'Nothing to draw yet.' }}
+          labels={{ stop: 'Stop the task', noAgents: 'Nothing to draw yet.', agent: 'Step', noEvents: 'Nothing has happened yet.', panel: 'Step details', subAgents: 'Steps', eventKinds: { tool: 'Tool call', retry: 'New round', error: 'Error', info: 'Info' } }}
           trace={{
             tabs: [
-              { id: 'steps', label: 'Steps', badge: rows.length },
-              { id: 'lanes', label: 'Agent lanes', badge: lanes.lanes.length },
-              { id: 'cost', label: 'Cost', badge: costSteps.length },
-              { id: 'path', label: 'Critical path', badge: path.spans.length }
+              { id: 'trace', label: 'Trace' },
+              { id: 'cost', label: 'Tokens & cost' },
+              { id: 'events', label: 'Events', ...(errors > 0 ? { badge: errors } : {}) }
             ],
-            header: 'Steps of this task',
-            axis: [0, 0.25, 0.5, 0.75, 1].map((f) => ({ s: Math.round(total * f), label: `${Math.round(total * f)}s` })),
+            header: 'Step',
             rows,
             stats: {
               progress: `${rows.filter((r) => !r.running).length} of ${rows.length}`,
-              tokens: usage ? usage.inputTokens + usage.outputTokens : 0,
+              tokens: drawn.totals.tokens,
               tokensPerSec: 0,
-              cost: usage?.costUsd ?? 0,
+              cost: drawn.totals.cost,
               costPerSec: 0
             },
-            runSeconds: drawn.runSeconds
+            runSeconds: drawn.runSeconds,
+            events
           }}
           tab={view}
-          onTabChange={(id) => setView(id === 'lanes' || id === 'cost' || id === 'path' ? id : 'steps')}
+          onTabChange={(id) => setView(TRACE_VIEWS.find((v) => v === id) ?? 'trace')}
+          traceOpen={traceOpen}
+          onTraceOpenChange={setTraceOpen}
+          formatTokens={(n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n)))}
           {...(can.stop ? { onStop: () => void act(() => api.work.stopTask(row.projectId, row.taskId)) } : {})}
         />
       )}
-      {host
-        ? createPortal(
-            view === 'path' ? (
-              path.spans.length > 0 ? (
-                <div className="ap-task__path">
-                  {path.failure ? (
-                    <p role="alert" className="ap-task__failure">
-                      <XCircle aria-hidden="true" />
-                      <span>
-                        <strong>{path.failure.spanId ? `Failed at ${path.failure.title.replace(/^Failed · /, '')}` : 'The run failed'}</strong>
-                        {path.failure.inFix ? ` in fix attempt ${row.fixAttempts ?? ''}`.trimEnd() : ''}
-                        {': '}
-                        {path.failure.error.replace(/\s+/g, ' ').slice(0, 300)}
-                      </span>
-                    </p>
-                  ) : null}
-                  <CriticalPath
-                    className="ap-task__path-card"
-                    title={run.data?.factory.name ?? row.taskId}
-                    agents={path.agents}
-                    spans={path.spans.map((s) => (path.failed.includes(s.id) ? { ...s, icon: <XCircle className="ap-task__path-fail" /> } : s))}
-                    edges={path.edges}
-                    tickEvery={path.tickEvery}
-                    autoPlay={false}
-                    agentColumnLabel="Stage"
-                    hint={`Solid connectors are the longest chain: speeding up any other step does not make the task finish sooner.${path.collapsed ? " The wait for checks before the fix run is shortened." : ""}`}
-                  />
-                </div>
-              ) : (
-                <p className="ap-muted ap-task__lanes-empty">No step has run yet.</p>
-              )
-            ) : view === 'cost' ? (
-              costSteps.length > 0 ? (
-                <CostWaterfall
-                  className="ap-task__cost-card"
-                  title="What the task cost"
-                  subtitle={run.data?.factory.name ?? row.taskId}
-                  steps={costSteps}
-                  autoPlay={false}
-                  live={live}
-                  emptyLabel="No step has run yet."
-                />
-              ) : (
-                <p className="ap-muted ap-task__lanes-empty">No step has run yet.</p>
-              )
-            ) : lanes.lanes.length > 0 ? (
-              <AgentLanes
-                className="ap-task__lanes-card"
-                title="Steps by stage"
-                lanes={lanes.lanes.map((l) => ({ ...l, icon: ICON.implement }))}
-                windowMinutes={lanes.windowMinutes}
-                tickMinutes={lanes.tickMinutes}
-                autoPlay={false}
-                rangeLabel={`Whole run · ${agoLabel(lanes.windowMinutes).slice(1)}`}
-                labels={{ now: live ? 'now' : 'end', tick: agoLabel }}
-                needsYouLabel="Needs you"
-              />
-            ) : (
-              <p className="ap-muted ap-task__lanes-empty">No step has run yet.</p>
-            ),
-            host
-          )
-        : null}
     </div>
   )
 }

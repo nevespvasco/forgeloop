@@ -290,9 +290,34 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     async resume(projectId, taskId) {
       const row = (await deps.store.tasks(projectId)).find((r) => r.taskId === taskId)
       if (!row || (row.phase !== 'paused' && row.phase !== 'blocked')) return
-      // A task with a pull request is checked again; one without goes back in the queue for the next evaluation.
-      await save(row, { phase: row.pullRequest ? 'waiting-checks' : 'queued', reason: undefined, blockedAt: undefined, runId: row.pullRequest ? row.runId : undefined, fixRunId: undefined, fixAttempts: 0 })
-      deps.afterTerminal?.()
+      // A task with a pull request is checked again (its fixes are runs of their own, one per commit).
+      if (row.pullRequest) {
+        await save(row, { phase: 'waiting-checks', reason: undefined, blockedAt: undefined, fixRunId: undefined, fixAttempts: 0 })
+        return void deps.afterTerminal?.()
+      }
+      // One without goes on where its run stopped (ADR-0113): the steps and rounds that finished are kept, the work stays in its worktree.
+      // That needs the run, and the worktree it worked in; without them the task goes back in the queue and starts again.
+      const stopped = row.runId ? await deps.runs.status(row.runId).catch(() => 'unknown' as const) : 'unknown'
+      if (!row.runId || row.worktreeRemoved || (stopped !== 'failed' && stopped !== 'cancelled')) {
+        const why = row.runId && row.worktreeRemoved ? 'Its worktree was removed, so the task starts again from the beginning.' : undefined
+        await save(row, { phase: 'queued', reason: why, blockedAt: undefined, runId: undefined, fixRunId: undefined, fixAttempts: 0 })
+        return void deps.afterTerminal?.()
+      }
+      // A refusal (the daily limits, a worktree that is gone) leaves the task as it is and tells the person why.
+      const resumed = await deps.runs.resume(row.runId)
+      const working = await save(row, { phase: 'working', reason: undefined, blockedAt: undefined, runId: resumed.runId, fixRunId: undefined, fixAttempts: 0 })
+      const config = await deps.store.getConfig(row.projectId)
+      const source = deps.source(row.projectId)
+      const task = ref(working)
+      const taken = stateFor('taken', config.stateMap)
+      if (source && task && taken) {
+        // Back to "taken" from where the agent put it when it blocked (or from ready, if a person sent it back); anywhere else a person has the last word.
+        const current = await source.currentState(task).catch(() => undefined)
+        if (mayMove(current, [stateFor('blocked', config.stateMap), ...config.readyStates])) {
+          await source.moveTo(task, taken).then(() => save(working, { agentState: taken }), () => undefined)
+        }
+      }
+      await say(working, `Resumed: the work goes on${resumed.from ? ` from ${resumed.from}` : ' where it stopped'}.`)
     },
 
     /** Worktrees of blocked tasks are kept for a week so the work can be looked at, then removed. */

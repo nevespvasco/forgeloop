@@ -34,6 +34,7 @@ import { createLifecycle } from './lifecycle'
 import { createPromotionCheck } from './promotion-check'
 import { createScheduler } from './scheduler'
 import { EditionStore } from './store'
+import { describeResumePlace, resumePoint } from '@shared/resume-helpers'
 import type { JudgePort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSourcePort } from './ports'
 
 /**
@@ -270,6 +271,12 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const saved = await i.factories.save(toStoredFactory(factory))
         const started = await i.manager.start({ factoryId: saved.id, input: `${task.id}: ${task.title}`, origin: task.ref, requestId: taskRequestId(projectId, task.id) }, 'autopilot')
         return { runId: started.runId }
+      },
+      async resume(runId) {
+        const earlier = await i.runs.get(runId)
+        const resumed = await i.manager.resume(runId)
+        const point = earlier ? resumePoint(earlier.factory.steps, earlier.stepRuns) : undefined
+        return { runId: resumed.runId, ...(point ? { from: describeResumePlace(point) } : {}) }
       },
       cancel: async (runId) => void i.manager.cancel(runId),
       async status(runId) {
@@ -548,7 +555,12 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         return result
       },
       stopTask: async (projectId, taskId) => (await lifecycle.stop(projectId, taskId), changed()),
-      resumeTask: async (projectId, taskId) => (await lifecycle.resume(projectId, taskId), changed()),
+      resumeTask: async (projectId, taskId) => {
+        // A resume starts work now, so it waits while autonomy is paused (a task put back in the queue would wait there anyway).
+        if (i.killSwitch.paused) throw new AppError('Autonomy is paused. Switch it back on to continue a task.', 'invalid')
+        await lifecycle.resume(projectId, taskId)
+        changed()
+      },
       async setProjectEnabled(projectId, enabled) {
         const config = await store.getConfig(projectId)
         if (enabled) {

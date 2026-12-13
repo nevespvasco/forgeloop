@@ -120,3 +120,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0110](0110-forgeloop-is-attended-only.md) | Forgeloop is attended only: no project autopilot, no automatic approval | Accepted |
 | [0111](0111-the-two-apps-open-each-other.md) | The two apps open each other (a switch in the sidebar, found and started without a shell) | Accepted |
 | [0112](0112-solo-projects-merge-without-an-approval.md) | Solo projects: merging without an approval, on the checks alone | Proposed |
+| [0113](0113-resume-continues-inside-loops-and-groups.md) | Resume continues inside loops and groups, with a fresh set of rounds | Accepted |
