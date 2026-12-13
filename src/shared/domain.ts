@@ -1329,7 +1329,7 @@ export type MemoryEntry = z.infer<typeof MemoryEntrySchema>
 /* Failure ledger (ADR-0118)                                                  */
 /* -------------------------------------------------------------------------- */
 
-export type FailureKind = 'step-failed' | 'budget' | 'verification-stalled' | 'verification-failed' | 'blocked' | 'cancelled' | 'interrupted'
+export type FailureKind = 'step-failed' | 'budget' | 'verification-stalled' | 'verification-failed' | 'verification-unjudged' | 'blocked' | 'cancelled' | 'interrupted'
 
 /** One failed run, as the ledger keeps it. Machine-local: never exported, never in a flow file. The message is the engine's error, scrubbed and capped. */
 export const FailureRecordSchema = z.object({
@@ -1341,7 +1341,7 @@ export const FailureRecordSchema = z.object({
   stepPath: z.string().optional(),
   stepId: z.string().optional(),
   stepTitle: z.string().optional(),
-  kind: z.enum(['step-failed', 'budget', 'verification-stalled', 'verification-failed', 'blocked', 'cancelled', 'interrupted']),
+  kind: z.enum(['step-failed', 'budget', 'verification-stalled', 'verification-failed', 'verification-unjudged', 'blocked', 'cancelled', 'interrupted']),
   /** Groups the same failure across runs (`failureSignature`). */
   signature: z.string(),
   message: z.string(),
