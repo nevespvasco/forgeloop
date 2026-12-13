@@ -303,7 +303,8 @@ export async function gitUntrackedDiff(projectPath: string, limit = DIFF_LIMIT, 
   const listed = await run(root, ['ls-files', '--others', '--exclude-standard', '-z', '--', '.'])
   if (listed.code !== 0) throw failure(listed, 'Could not list new files')
   // A nested repository is listed as a folder ("sub/"): it is not a file to show.
-  const files = listed.stdout.split('\0').filter((f) => f && !f.endsWith('/') && isSafeRelativePath(f) && !skipUntracked(f, ignore)).sort()
+  // Sorted by code unit, the same on every machine (not by the user's locale), so the same files are cut at the same place.
+  const files = listed.stdout.split('\0').filter((f) => f && !f.endsWith('/') && isSafeRelativePath(f) && !skipUntracked(f, ignore)).sort((x, y) => (x < y ? -1 : x > y ? 1 : 0))
   let text = ''
   const unshown: string[] = []
   for (const [index, file] of files.entries()) {
