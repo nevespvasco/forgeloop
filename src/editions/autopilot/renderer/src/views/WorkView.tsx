@@ -2,14 +2,16 @@ import { useState } from 'react'
 import { AgentInbox, Badge, Button, EmptyState } from '@nevespvasco/dark-ui-kit'
 import type { WorkBoard } from '@autopilot/shared/api'
 import { api } from '../api'
-import { errorText, type Loadable } from '../hooks'
-import { describeEvaluation, inboxOf, INBOX_COLUMNS, tasksByProject } from '../lib/work'
+import { errorText, useLoad, type Loadable } from '../hooks'
+import { describeEvaluation, describeFailurePattern, inboxOf, INBOX_COLUMNS, tasksByProject } from '../lib/work'
 import type { OpenTask } from '../App'
 
 /** The tasks of every project; a task opens on its own full page. */
 export function WorkView({ board, onOpen }: { board: Loadable<WorkBoard>; onOpen(task: OpenTask): void }) {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | undefined>()
+  // The same failure in several runs, read again when the board changes (ADR-0124). A ledger that cannot be read hides this card, nothing else.
+  const failures = useLoad(() => api.failures.patterns(), [board.data?.tasks])
 
   const act = async (run: () => Promise<unknown>): Promise<void> => {
     setBusy(true)
@@ -48,6 +50,21 @@ export function WorkView({ board, onOpen }: { board: Loadable<WorkBoard>; onOpen
         </div>
       </header>
       {problem ? <p role="alert" className="ap-card">{problem}</p> : null}
+      {failures.data && failures.data.length > 0 ? (
+        <section className="ap-card" aria-label="Failures that repeat">
+          <h2>The same failure keeps coming back</h2>
+          <ul className="ap-list">
+            {failures.data.slice(0, 5).map((pattern) => {
+              const { title, detail } = describeFailurePattern(pattern)
+              return (
+                <li key={pattern.signature}>
+                  <Badge variant="warning">{pattern.runs.length}×</Badge> <strong>{title}</strong> <span className="ap-muted">{detail}</span>
+                </li>
+              )
+            })}
+          </ul>
+        </section>
+      ) : null}
       {data.evaluation?.notes.length ? (
         <ul className="ap-list ap-faint">
           {data.evaluation.notes.map((n) => <li key={n}>{n}</li>)}
