@@ -135,3 +135,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0124](0124-the-edition-shows-failures-that-repeat.md) | The Autopilot edition shows failures that repeat | Accepted |
 | [0125](0125-a-wall-clock-limit-for-each-kind-of-model-step.md) | A wall-clock limit for each kind of model step | Accepted |
 | [0126](0126-files-an-agent-may-not-change-are-put-back-before-review.md) | Files an agent may not change are put back before review | Accepted |
+| [0127](0127-a-small-evaluation-harness-for-the-verification-loop.md) | A small evaluation harness for the verification loop | Accepted |

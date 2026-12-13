@@ -23,5 +23,5 @@
       "@/*": ["./src/renderer/src/*"]
     }
   },
-  "include": ["src", "tests", "electron.vite.config.ts", "vitest.config.ts"]
+  "include": ["src", "tests", "eval", "electron.vite.config.ts", "vitest.config.ts", "vitest.eval.config.ts"]
 }
