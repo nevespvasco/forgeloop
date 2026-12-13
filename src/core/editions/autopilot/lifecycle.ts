@@ -5,7 +5,7 @@ import { decideMerge } from '@autopilot/shared/merge-gate'
 import { recordSpend } from '@autopilot/shared/projection'
 import { expectedBefore, mayMove, stateFor } from '@autopilot/shared/state-map'
 import type { EditionProjectConfig, StateEvent, TaskRow } from '@autopilot/shared/types'
-import type { JudgePort, PullRequestPort, QuotaPort, ReviewFix, RunPort, SourceTask, TaskSourcePort, TaskStorePort, WorktreePort } from './ports'
+import type { JudgePort, ManagerPort, PullRequestPort, QuotaPort, ReviewFix, RunPort, SourceTask, TaskSourcePort, TaskStorePort, WorktreePort } from './ports'
 
 /**
  * What happens to a task after its run starts (ADR-0095 to ADR-0097): the pull request, the checks, the fixes, the review gate,
@@ -35,6 +35,8 @@ export interface LifecycleDeps {
   quota: QuotaPort
   runs: RunPort
   worktrees: WorktreePort
+  /** Only asked when the project switched `managerActs` on. */
+  manager?: ManagerPort
   /** Follow-ups the run noted, to become tasks in the source. */
   followUps(runId: string): Promise<{ title: string; detail: string; reason?: string }[]>
   /** Something ended: look again for what fits now. */
@@ -318,7 +320,16 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       }
       if (row.phase === 'paused') return
       if (status === 'cancelled') return void (await save(row, { phase: 'paused', reason: 'The run was cancelled.' }))
-      if (status === 'failed') return block(row, error ?? 'The run failed.')
+      if (status === 'failed') {
+        const text = error ?? 'The run failed.'
+        // The manager gets one go per task, and only where the person allowed it (ADR-0120). Anything it cannot do is the old behaviour: blocked.
+        const config = await deps.store.getConfig(row.projectId)
+        if (!config.managerActs || !deps.manager || (row.managerFixes ?? 0) >= 1 || row.runId !== runId) return block(row, text)
+        const answer = await deps.manager.onRunFailed(runId).catch(() => ({}) as { why?: string })
+        if (!('started' in answer)) return block(row, `${text}${answer.why ? ` ${answer.why}` : ''}`)
+        const working = await save(row, { phase: 'working', reason: undefined, runId: answer.started.runId, managerFixes: (row.managerFixes ?? 0) + 1 })
+        return void (await say(working, `The run failed: ${text}\n\nThe manager's reading: ${answer.cause}.\n\nThe work goes on from where it stopped, once, with a fix. The details are in the run's history.`))
+      }
       // The work run finished well: follow-ups become tasks, and a missing pull request is a problem.
       const found = await deps.followUps(runId).catch(() => [])
       const source = deps.source(row.projectId)

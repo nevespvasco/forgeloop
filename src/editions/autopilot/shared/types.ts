@@ -61,6 +61,11 @@ export interface EditionProjectConfig {
    * Everything else in the gate still holds, and the record of the checks on the latest commit is then always required. Off by default.
    */
   mergeWithoutApproval: boolean
+  /**
+   * When a task's run fails, the manager (ADR-0119) finds the cause and, for a failure a model step can take feedback on, resumes that
+   * run once with the fix, before the task is blocked. One fix per task; a second failure blocks as before. Off by default (ADR-0120).
+   */
+  managerActs: boolean
   /** Extra rules that only tighten the gate: when the change touches a path, that category must have passed on the latest commit. */
   gateRules: GateRule[]
   /** Host and domain fragments that mark an environment value as production (`prod.example.com`). */
@@ -91,6 +96,7 @@ export function defaultProjectConfig(): EditionProjectConfig {
     learnSkills: false,
     requireEvidence: true,
     mergeWithoutApproval: false,
+    managerActs: false,
     gateRules: [],
     prodHosts: [],
     envOverrides: [],
@@ -129,6 +135,8 @@ export interface TaskRow {
   pullRequestUrl?: string
   /** Fix runs started so far for failing checks. */
   fixAttempts?: number
+  /** Times the manager resumed this task's run with a fix (ADR-0120). Never more than one. */
+  managerFixes?: number
   /** What was checked on each commit of the pull request, newest last (ADR-0105). */
   evidence?: Evidence[]
   /** How many fix runs the task has had, by what they were for. Counts only (ADR-0108). */

@@ -125,5 +125,8 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0115](0115-reviewers-read-the-files-and-never-judge-a-cut-copy.md) | Reviewers read the files and never judge a cut copy | Accepted |
 | [0116](0116-verification-remembers-passes-and-stops-without-progress.md) | Verification remembers what passed and stops when it goes nowhere | Accepted |
 | [0117](0117-large-autopilot-tasks-are-built-in-slices.md) | Large Autopilot tasks are built in slices | Accepted |
+| [0118](0118-failures-are-kept-in-a-ledger-not-in-memory.md) | Failures are kept in a ledger, not in memory | Accepted |
+| [0119](0119-a-manager-finds-the-cause-and-fixes-once.md) | A manager finds the cause and a person lets it fix once | Accepted |
+| [0120](0120-the-edition-manager-retries-a-failed-task-once.md) | In Autopilot the manager may retry a failed task run once | Accepted |
 | [0119](0119-autopilot-tasks-always-have-a-way-out.md) | Autopilot tasks always have a way out | Accepted |
 | [0120](0120-files-per-pass-failed-checks-and-ports-in-the-shared-engine.md) | Files read again every pass, a check that cannot run is a failing round, and a check that refuses a server it did not start | Accepted |
