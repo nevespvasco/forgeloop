@@ -1,4 +1,5 @@
 import type { Run, StepRun } from '@shared/domain'
+import { FAILURE_KIND_LABEL, type FailurePattern } from '@shared/failures-helpers'
 import { describeResumePoint, resumePoint } from '@shared/resume-helpers'
 import type { EvaluationView, WorkBoard } from '@autopilot/shared/api'
 import type { TaskPhase, TaskRow } from '@autopilot/shared/types'
@@ -535,4 +536,10 @@ function eventsOf(run: NonNullable<OrchestrationInput['run']>, owner: (path: str
     else if (s.status === 'awaiting-approval') out.push({ id: `${s.path}:wait`, at: at(when), nodeId, kind: 'info', text: say('waits for you') })
   }
   return out.slice(-MAX_EVENTS)
+}
+
+/** One repeated failure in words: what happened, where, and how many runs it hit (ADR-0124). The message is the engine's own, already scrubbed and capped. */
+export function describeFailurePattern(pattern: FailurePattern): { title: string; detail: string } {
+  const where = pattern.stepTitle ? ` at "${pattern.stepTitle.slice(0, 80)}"` : ''
+  return { title: `${FAILURE_KIND_LABEL[pattern.kind]}${where}`, detail: `${pattern.runs.length} runs · ${pattern.message.slice(0, 200)}` }
 }
