@@ -26,6 +26,8 @@ spent 13 rounds and about six million tokens that way.
   the findings are in the round's event, and Resume (ADR-0113) goes on from this round once the reviewer is fixed.
 * **The message does not start like a verification failure**, so a tool that tells the two apart by prefix does. The round event
   carries `unjudged` on the result for the history and for the ledger.
+* **The failure ledger** (ADR-0118) has its own kind for it, `verification-unjudged`, so a repeat reads "a reviewer gave no usable answer"
+  and not "verification failed". A stored record keeps its old kind; the new one is an additive value.
 * **The reviewers' prompts** no longer say that a missing block "counts as a failure"; they say it is not a pass and stops the task
   until a person looks.
 
