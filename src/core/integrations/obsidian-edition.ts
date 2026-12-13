@@ -24,6 +24,8 @@ export interface ObsidianTask {
   title: string
   /** The note's text after its header, capped. Hostile: feeds `{{item}}` and a question, never a command. */
   text: string
+  /** The note's tags (hostile text: only compared). */
+  labels: string[]
 }
 
 const BODY_CAP = 6000
@@ -64,7 +66,7 @@ export class ObsidianEditionClient {
     for (const item of [...items].sort((a, b) => a.updatedAt - b.updatedAt)) {
       if (item.ref.source !== 'obsidian') continue
       const detail = await getObsidianItem(settings, item.ref).catch(() => undefined)
-      tasks.push({ id: obsidianTaskId(item.ref), ref: item.ref, title: item.title, text: (detail?.body ?? '').slice(0, BODY_CAP) })
+      tasks.push({ id: obsidianTaskId(item.ref), ref: item.ref, title: item.title, text: (detail?.body ?? '').slice(0, BODY_CAP), labels: item.labels.slice(0, 50) })
     }
     return tasks
   }

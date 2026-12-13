@@ -10,3 +10,6 @@ coverage/
 .vite/
 out-autopilot/
 release-autopilot/
+
+# Results of the evaluation harness (npm run eval, ADR-0127)
+eval/results/

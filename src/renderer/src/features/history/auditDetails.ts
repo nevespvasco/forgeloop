@@ -110,7 +110,7 @@ export function describeEvent(event: RunEvent): string {
     case 'artifact.applied':
       return `${event.file} · ${formatBytes(event.bytes)}`
     case 'artifact.refused':
-      return `${event.file} · its block never closed, so the answer looks cut short`
+      return event.reason === 'protected' ? `${event.file} · put back to how the task found it${event.detail ? `: ${event.detail}` : ''}` : `${event.file} · its block never closed, so the answer looks cut short`
     case 'git.committed':
       return `${event.sha} · ${event.files.length} ${event.files.length === 1 ? 'file' : 'files'} · ${event.message}`
     case 'git.pushed':
