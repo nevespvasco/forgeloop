@@ -82,7 +82,7 @@ export type UsageRun = Pick<RunSummary, 'id' | 'startedAt' | 'usage' | 'trigger'
 
 export interface UsageInput {
   runs: readonly UsageRun[]
-  rows: readonly (Pick<TaskRow, 'projectId' | 'taskId' | 'title' | 'runId' | 'fixRunId' | 'pullRequest'> & Partial<Pick<TaskRow, 'phase' | 'fixAttempts' | 'fixCounts' | 'evidence'>>)[]
+  rows: readonly (Pick<TaskRow, 'projectId' | 'taskId' | 'title' | 'runId' | 'fixRunId' | 'pullRequest'> & Partial<Pick<TaskRow, 'phase' | 'fixAttempts' | 'fixCounts' | 'evidence' | 'attempt'>>)[]
   projects: readonly { id: string; name: string }[]
   now: number
   days?: number
@@ -94,8 +94,15 @@ export function localMidnight(at: number): number {
   return day.getTime()
 }
 
-/** The request id a task run starts with (the services build it the same way). */
-export const taskRequestId = (projectId: string, taskId: string): string => `autopilot-${projectId}-${taskId}`.slice(0, 100)
+/**
+ * The request id a task run starts with (the services build it the same way). It is what stops a task from starting twice, so it must
+ * not change while the same attempt goes on. A task that goes back in the queue starts a new attempt: without the attempt it would be
+ * handed the finished run of the last one and wait for ever (attempt 0 keeps the id runs have always had).
+ */
+export const taskRequestId = (projectId: string, taskId: string, attempt = 0): string => {
+  const suffix = attempt > 0 ? `-a${attempt}` : ''
+  return `${`autopilot-${projectId}-${taskId}`.slice(0, 100 - suffix.length)}${suffix}`
+}
 
 const finite = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0)
 
@@ -126,7 +133,7 @@ export function usageHistory(input: UsageInput): UsageHistory {
   for (const row of input.rows) {
     if (row.runId) byRun.set(row.runId, row)
     if (row.fixRunId) byRun.set(row.fixRunId, row)
-    byRequest.set(taskRequestId(row.projectId, row.taskId), row)
+    for (let a = 0; a <= Math.min(row.attempt ?? 0, 20); a++) byRequest.set(taskRequestId(row.projectId, row.taskId, a), row)
     if (row.pullRequest) byPull.set(`${row.pullRequest.repo}#${row.pullRequest.number}`, row)
   }
   const projectName = new Map(input.projects.map((p) => [p.id, p.name]))

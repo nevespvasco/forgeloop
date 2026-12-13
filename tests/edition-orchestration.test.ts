@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createLifecycle } from '@core/editions/autopilot/lifecycle'
+import { CHECKS_PENDING_LIMIT_MS, createLifecycle } from '@core/editions/autopilot/lifecycle'
 import { createPromotionCheck } from '@core/editions/autopilot/promotion-check'
 import { createScheduler } from '@core/editions/autopilot/scheduler'
 import { EditionStore } from '@core/editions/autopilot/store'
@@ -60,13 +60,14 @@ const quota = (remaining: number | null, used = 0): QuotaPort & { set(n: number)
 
 function fakeRuns() {
   const started: string[] = []
+  const attempts: (number | undefined)[] = []
   const cancelled: string[] = []
   const resumed: string[] = []
   /** What `status` says about a run, `running` unless a test says otherwise. */
   const statuses: Record<string, Awaited<ReturnType<RunPort['status']>>> = {}
   const refuse: { resume?: string } = {}
   const port: RunPort = {
-    start: async (i) => (started.push(i.task.id), { runId: `run-${i.task.id}` }),
+    start: async (i) => (started.push(i.task.id), attempts.push(i.attempt), { runId: `run-${i.task.id}` }),
     resume: async (id) => {
       if (refuse.resume) throw new Error(refuse.resume)
       resumed.push(id)
@@ -75,7 +76,7 @@ function fakeRuns() {
     cancel: async (id) => void cancelled.push(id),
     status: async (id) => statuses[id] ?? 'running'
   }
-  return { port, started, cancelled, resumed, statuses, refuse }
+  return { port, started, attempts, cancelled, resumed, statuses, refuse }
 }
 
 describe('scheduler', () => {
@@ -116,6 +117,15 @@ describe('scheduler', () => {
     await scheduler.evaluate()
     expect(runs.started).toEqual(['A-1'])
   })
+  it('keeps going when a tracker gives a title longer than a row can hold', async () => {
+    await store.setConfig('p1', config())
+    const long = { ...task('A-1'), title: 'x'.repeat(300) }
+    const runs = fakeRuns()
+    const scheduler = createScheduler({ store, source: () => fakeSource([long, task('A-2')]).port, judge: judge({}), quota: quota(null), runs: runs.port, paused: () => false, onStartFailure: async () => undefined })
+    await scheduler.evaluate()
+    expect(runs.started).toEqual(['A-1', 'A-2'])
+    expect((await store.tasks('p1')).find((r) => r.taskId === 'A-1')?.title).toHaveLength(200)
+  })
   it('shares the window across projects, one after the other', async () => {
     await store.setConfig('p1', config())
     await store.setConfig('p2', config())
@@ -153,6 +163,7 @@ function lifecycleHarness(opts: { states?: Record<string, string>; pr?: Partial<
     requestReviewers: async () => void log.push('reviewers'),
     merge: async () => (log.push('merge'), { merged: true }),
     markDraft: async () => void log.push('draft'),
+    markReady: async () => void log.push('ready'),
     startFix: async () => (log.push('fix'), { runId: 'fix-1' }),
     updateBranch: async () => (log.push('update-branch'), { result: 'merged' as const }),
     startMergeCheck: async () => (log.push('merge-check'), { runId: 'fix-m1' }),
@@ -423,6 +434,96 @@ describe('lifecycle', () => {
   })
 })
 
+describe('lifecycle: runs that ended unseen, and passes that overlap', () => {
+  it('a task that says working while its run has ended (a lost event) is handled as if the event had come, after a short grace', async () => {
+    const h = lifecycleHarness()
+    await seedWorking({ updatedAt: 9_999_000 })
+    h.runs.statuses['run-A-1'] = 'failed'
+    // Just changed: the event that is on its way gets its chance first.
+    await h.lifecycle.reconcile()
+    expect((await store.tasks('p1'))[0]?.phase).toBe('working')
+    await seedWorking({ updatedAt: 1 })
+    await h.lifecycle.reconcile()
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'blocked', reason: expect.stringMatching(/not watching/) })
+  })
+
+  it('a task whose run is gone is blocked with a way out, and one whose run is still going is left alone', async () => {
+    const h = lifecycleHarness()
+    await seedWorking({ updatedAt: 1 })
+    await h.lifecycle.reconcile()
+    expect((await store.tasks('p1'))[0]?.phase).toBe('working')
+    h.runs.statuses['run-A-1'] = 'unknown'
+    await h.lifecycle.reconcile()
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'blocked', reason: expect.stringMatching(/Resume starts it again/) })
+  })
+
+  it('two passes at once are one pass: a pull request is merged once', async () => {
+    let merges = 0
+    const h = lifecycleHarness({ pr: { merge: async () => (merges++, await new Promise((r) => setTimeout(r, 30)), { merged: true }) } })
+    await seedWorking({ pullRequest: { repo: 'acme/api', number: 5 }, phase: 'waiting-checks' })
+    await Promise.all([h.lifecycle.reconcile(), h.lifecycle.reconcile()])
+    expect(merges).toBe(1)
+  })
+})
+
+describe('lifecycle: waits that must end, and fixes that change nothing', () => {
+  const head = (c: string) => c.repeat(40)
+  const pull = { repo: 'acme/api', number: 5 }
+  const reviewAt = async (sha: string, mergeable: 'clean' | 'conflicting' = 'clean') => ({ baseBranch: 'develop', headSha: sha, draft: false, mergeable, humanApproved: true, changesRequested: false, threads: [], texts: [] })
+
+  it('checks that stay pending for hours end the wait and ask a person, and a pending check that is new only starts the clock', async () => {
+    const h = lifecycleHarness({ pr: { state: async () => ({ state: 'open', checks: 'pending' }) } })
+    await seedWorking({ pullRequest: pull, phase: 'waiting-checks' })
+    await h.lifecycle.reconcile()
+    const first = (await store.tasks('p1'))[0] as TaskRow
+    expect(first).toMatchObject({ phase: 'waiting-checks', pendingSince: 10_000_000 })
+    await seedWorking({ pullRequest: pull, phase: 'waiting-checks', pendingSince: 10_000_000 - CHECKS_PENDING_LIMIT_MS - 1 })
+    await h.lifecycle.reconcile()
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'blocked', reason: expect.stringMatching(/pending for 6 hours/) })
+  })
+
+  it('a fix that ended well and left the head as it was is said to have changed nothing, once the app is done with it', async () => {
+    const h = lifecycleHarness({ pr: { state: async () => ({ state: 'open', checks: 'failure', headSha: head('a'), failing: ['e2e'] }) } })
+    h.runs.statuses['fix-1'] = 'succeeded'
+    // The app is still pushing: nothing new starts under it.
+    await seedWorking({ pullRequest: pull, phase: 'waiting-checks', fixRunId: 'fix-1', fixHeadSha: head('a'), fixFinished: false, fixAttempts: 1 })
+    await h.lifecycle.reconcile()
+    expect(h.log).not.toContain('fix')
+    expect((await store.tasks('p1'))[0]?.phase).toBe('waiting-checks')
+    await seedWorking({ pullRequest: pull, phase: 'waiting-checks', fixRunId: 'fix-1', fixHeadSha: head('a'), fixFinished: true, fixAttempts: 1 })
+    await h.lifecycle.reconcile()
+    expect(h.log).not.toContain('fix')
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'blocked', reason: expect.stringMatching(/without changing the pull request/) })
+  })
+
+  it('does not merge the new commit on the checks of the old one', async () => {
+    const h = lifecycleHarness({ pr: { state: async () => ({ state: 'open', checks: 'success', headSha: head('a') }), reviewState: () => reviewAt(head('b')) } })
+    await seedWorking({ pullRequest: pull, phase: 'waiting-checks' })
+    await h.lifecycle.reconcile()
+    expect(h.log).not.toContain('merge')
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'waiting-checks', reason: expect.stringMatching(/new commit/) })
+  })
+
+  it('a conflict that cannot be brought in counts as an attempt, so it ends in a block and not in a fetch every minute', async () => {
+    const h = lifecycleHarness({ pr: { reviewState: () => reviewAt(head('a'), 'conflicting'), updateBranch: async () => ({ result: 'current' as const }) } })
+    await store.setConfig('p1', config({ maxFixAttempts: 2 }))
+    await store.upsertTask({ projectId: 'p1', taskId: 'A-1', title: 't', ref: { source: 'linear', id: 'A-1' }, phase: 'waiting-checks', size: 'M', runId: 'run-A-1', agentState: 'In review', pullRequest: pull })
+    for (let n = 0; n < 3; n++) await h.lifecycle.reconcile()
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'blocked', reason: expect.stringMatching(/still conflicts/) })
+    expect(h.log).not.toContain('merge')
+  })
+
+  it('resuming a blocked task with a pull request makes the draft ready again and clears what counted against it', async () => {
+    const h = lifecycleHarness()
+    await seedWorking({ pullRequest: pull, phase: 'blocked', reason: 'x', blockedAt: 5, fixStartErrors: 2, fixAttempts: 3, fixHeadSha: head('a') })
+    await h.lifecycle.resume('p1', 'A-1')
+    expect(h.log).toContain('ready')
+    const row = (await store.tasks('p1'))[0] as TaskRow
+    expect(row).toMatchObject({ phase: 'waiting-checks', fixAttempts: 0, fixStartErrors: 0 })
+    expect(row.fixHeadSha).toBeUndefined()
+  })
+})
+
 describe('lifecycle: resume where the run stopped (ADR-0113)', () => {
   const blocked = (extra: Partial<TaskRow> = {}) => seedWorking({ phase: 'blocked', reason: 'Verification did not pass: Task coverage still failing after 4 rounds.', blockedAt: 5, agentState: 'Blocked', ...extra })
 
@@ -478,6 +579,21 @@ describe('lifecycle: resume where the run stopped (ADR-0113)', () => {
     await h.lifecycle.resume('p1', 'A-1')
     expect((await store.tasks('p1'))[0]?.phase).toBe('queued')
     expect(((await store.tasks('p1'))[0] as TaskRow).runId).toBeUndefined()
+  })
+
+  it('a task that goes back in the queue is a new attempt: it is ready in the source again and starts a new run, not the finished one', async () => {
+    const h = lifecycleHarness({ states: { 'A-1': 'Blocked' } })
+    await blocked({ worktreeRemoved: true })
+    h.runs.statuses['run-A-1'] = 'failed'
+    await h.lifecycle.resume('p1', 'A-1')
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'queued', attempt: 1 })
+    expect(h.src.states['A-1']).toBe('Ready')
+    // Intake reads the ready tasks and starts it with the attempt, which is part of the request id.
+    const scheduler = createScheduler({ store, source: () => fakeSource([task('A-1')], h.src.states).port, judge: judge({}), quota: quota(null), runs: h.runs.port, paused: () => false, onStartFailure: async () => undefined })
+    await scheduler.evaluate()
+    expect(h.runs.started).toEqual(['A-1'])
+    expect(h.runs.attempts).toEqual([1])
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'working', attempt: 1 })
   })
 
   it('refuses without changing the task when the run cannot go on (the daily limits, a worktree that is gone)', async () => {
