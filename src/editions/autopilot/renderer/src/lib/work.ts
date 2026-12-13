@@ -39,6 +39,16 @@ export function taskActions(row: Pick<TaskRow, 'phase'>): { stop: boolean; resum
 }
 
 /**
+ * Whether the task page should keep asking for the run. A task that is working or waiting for checks is live, but so is a run
+ * that has not reached its end: Stop moves the task to paused at once while the engine is still winding the run down, and a page
+ * that stopped asking then would keep showing the last "running" it read until the person left and came back.
+ */
+export function pageIsLive(row: Pick<TaskRow, 'phase'> | undefined, run: Pick<Run, 'status'> | null | undefined): boolean {
+  if (row?.phase === 'working' || row?.phase === 'waiting-checks') return true
+  return run?.status === 'running' || run?.status === 'awaiting-approval'
+}
+
+/**
  * What the Resume button says (ADR-0113): where the task goes on, or that it starts again. It mirrors what the lifecycle does: a task with a
  * pull request has its checks looked at again; one without goes on with the run that stopped, if that run and its worktree are still there,
  * and starts from the queue otherwise.

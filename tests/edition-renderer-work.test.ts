@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { describeEvaluation, DONE_SHOWN, formatDuration, inboxOf, MAX_HELPERS, neighbourTask, ORCH_CARD, ORCH_WIDTH, orchestrationOf, resumeLabel, sortTasks, switcherGroups, taskActions, tasksByProject, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
+import { describeEvaluation, DONE_SHOWN, formatDuration, inboxOf, MAX_HELPERS, neighbourTask, ORCH_CARD, pageIsLive, ORCH_WIDTH, orchestrationOf, resumeLabel, sortTasks, switcherGroups, taskActions, tasksByProject, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
 import type { Run, StepRun } from '@shared/domain'
 import type { TaskRow } from '@autopilot/shared/types'
 
 const row = (taskId: string, phase: TaskRow['phase'], updatedAt = 1): TaskRow => ({ projectId: 'p1', taskId, title: taskId, phase, updatedAt })
 
 describe('work view logic', () => {
+  it('keeps asking for the run while it is still winding down after a Stop', () => {
+    expect(pageIsLive({ phase: 'working' }, undefined)).toBe(true)
+    expect(pageIsLive({ phase: 'waiting-checks' }, { status: 'succeeded' })).toBe(true)
+    // Stop paused the task at once, but the engine has not finished the run yet.
+    expect(pageIsLive({ phase: 'paused' }, { status: 'running' })).toBe(true)
+    expect(pageIsLive({ phase: 'paused' }, { status: 'awaiting-approval' })).toBe(true)
+    expect(pageIsLive({ phase: 'paused' }, { status: 'cancelled' })).toBe(false)
+    expect(pageIsLive({ phase: 'blocked' }, null)).toBe(false)
+    expect(pageIsLive(undefined, undefined)).toBe(false)
+  })
   it('puts what needs a person first and what is done last', () => {
     expect(sortTasks([row('a', 'merged'), row('b', 'queued'), row('c', 'blocked'), row('d', 'waiting-review'), row('e', 'working')]).map((r) => r.taskId)).toEqual(['c', 'd', 'e', 'b', 'a'])
   })
