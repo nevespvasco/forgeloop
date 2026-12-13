@@ -237,7 +237,8 @@ describe.each(Object.keys(adapters))('runs: %s adapter', (adapter) => {
     const { api, start, finish } = await setup([step({ id: 'work' })])
     const { runId } = await start()
     await finish(runId)
-    expect((await api.runs.list({})).find((r) => r.id === runId)?.status).toBe('succeeded')
+    // The run reads as finished a moment before the stored list does.
+    await until(async () => ((await api.runs.list({})).find((r) => r.id === runId)?.status === 'succeeded' ? true : undefined), `run ${runId} to be listed as succeeded`)
     await api.runs.archive([runId], true)
     expect((await api.runs.list({})).some((r) => r.id === runId)).toBe(false)
     await api.runs.delete(runId)
