@@ -43,4 +43,5 @@
 @import '@nevespvasco/dark-ui-kit/source/app-directory.css';
 @import '@nevespvasco/dark-ui-kit/source/secret-field.css';
 
+@import '../../../../../renderer/src/styles/sibling.css';
 @import './edition.css';

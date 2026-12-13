@@ -73,7 +73,7 @@ export interface PromotionChoice {
 }
 
 export interface AutopilotApi {
-  app: Pick<FactoryApi['app'], 'info' | 'doctor' | 'resetAll'>
+  app: Pick<FactoryApi['app'], 'info' | 'doctor' | 'resetAll' | 'sibling' | 'openSibling' | 'openSiblingDownload'>
   providers: FactoryApi['providers']
   integrations: Pick<FactoryApi['integrations'], 'status' | 'setSecret' | 'clearSecret' | 'test'>
   settings: FactoryApi['settings']

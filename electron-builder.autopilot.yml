@@ -40,7 +40,11 @@ linux:
       StartupWMClass: forgeloop-autopilot
   maintainer: Forgeloop contributors
   synopsis: Works your assigned tasks to a merged pull request
-  icon: build/icons
+  # Its own teal icon, so the two apps tell apart in a dock (the Forgeloop icon is orange).
+  icon: build/autopilot/icons
+  extraResources:
+    - from: build/autopilot/icons/256x256.png
+      to: icon.png
 mac:
   target:
     - target: dmg
@@ -48,7 +52,7 @@ mac:
     - target: zip
       arch: [arm64, x64]
   category: public.app-category.developer-tools
-  icon: build/icon.png
+  icon: build/autopilot/icon.png
   hardenedRuntime: true
   gatekeeperAssess: false
 dmg:

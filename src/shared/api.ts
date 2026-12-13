@@ -43,6 +43,7 @@ import type {
   RunSearchHit,
   RunSummary,
   ScheduleInfo,
+  SiblingApp,
   Settings,
   Step,
   TreeNode,
@@ -223,6 +224,12 @@ export interface FactoryApi {
      * and restart the app on an empty data folder (ADR-0062). Refused while a run is active. Project folders are never touched.
      */
     resetAll(): Promise<void>
+    /** The other Forgeloop app (Autopilot from Forgeloop, Forgeloop from Autopilot) and whether it is installed here (ADR-0111). */
+    sibling(): Promise<SiblingApp>
+    /** Start the other app, or bring it to the front when it is already running. Takes no argument: the app decides what is launched. */
+    openSibling(): Promise<void>
+    /** Open the other app's fixed download page in the browser. */
+    openSiblingDownload(): Promise<void>
   }
 
   devices: {

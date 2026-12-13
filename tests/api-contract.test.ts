@@ -10,7 +10,7 @@ import { tempDir, testProject } from './helpers'
 vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), location: { search: '?fresh=1' } })
 const { createMockApi } = await import('../src/renderer/src/api/mock')
 
-type Api = Pick<FactoryApi, 'factories' | 'projects' | 'spend' | 'skills' | 'planner' | 'settings'>
+type Api = Pick<FactoryApi, 'factories' | 'projects' | 'spend' | 'skills' | 'planner' | 'settings' | 'app'>
 
 /**
  * The renderer's mock (`npm run dev:ui`) and the real services are two adapters of one `FactoryApi`. The compiler
@@ -173,6 +173,17 @@ describe.each(Object.keys(adapters))('FactoryApi contract: %s adapter', (adapter
     })
   })
 
+  describe('the other app (ADR-0111)', () => {
+    it('names it and says whether it is installed, and takes nothing from the window', async () => {
+      const api = await make()
+      const other = await api.app.sibling()
+      expect(other).toEqual({ name: expect.stringContaining('Forgeloop'), installed: expect.any(Boolean) })
+      expect(api.app.sibling.length).toBe(0)
+      expect(api.app.openSibling.length).toBe(0)
+      expect(api.app.openSiblingDownload.length).toBe(0)
+    })
+  })
+
   describe('allowance', () => {
     it('lists the providers in use with how each is billed, and its windows in order of tightness', async () => {
       const allowance = await (await make()).spend.allowance()
@@ -213,6 +224,59 @@ describe.each(Object.keys(adapters))('FactoryApi contract: %s adapter', (adapter
       await setVaults(api, [])
       expect((await api.projects.save({ ...(await api.projects.get(projectId))!, name: 'Renamed' })).obsidianVaultId).toBe('notes')
     })
+  })
+})
+
+describe('opening the other app from the services (ADR-0111)', () => {
+  const fake = (installed: boolean, openError?: Error) => {
+    const calls = { open: 0, download: 0 }
+    return {
+      calls,
+      launcher: {
+        name: 'Forgeloop Autopilot',
+        locate: async () => installed,
+        open: async () => {
+          calls.open++
+          if (openError) throw openError
+        },
+        openDownload: async () => void calls.download++
+      }
+    }
+  }
+
+  it('reports it as missing when the host knows no other app', async () => {
+    const h = await harness()
+    expect((await h.api.app.sibling()).installed).toBe(false)
+    await expect(h.api.app.openSibling()).rejects.toThrow(/not installed/)
+    await expect(h.api.app.openSiblingDownload()).rejects.toThrow()
+  })
+
+  it('opens it when it is installed, and never starts anything when it is not', async () => {
+    const h = await harness()
+    const present = fake(true)
+    h.host.sibling = present.launcher
+    expect(await h.api.app.sibling()).toEqual({ name: 'Forgeloop Autopilot', installed: true })
+    await h.api.app.openSibling()
+    expect(present.calls.open).toBe(1)
+    const absent = fake(false)
+    h.host.sibling = absent.launcher
+    expect((await h.api.app.sibling()).installed).toBe(false)
+    await expect(h.api.app.openSibling()).rejects.toThrow(/not installed/)
+    expect(absent.calls.open).toBe(0)
+    await h.api.app.openSiblingDownload()
+    expect(absent.calls.download).toBe(1)
+  })
+
+  it('turns a launcher failure into a retryable message that names the app', async () => {
+    const h = await harness()
+    h.host.sibling = fake(true, new Error('spawn EACCES')).launcher
+    await expect(h.api.app.openSibling()).rejects.toMatchObject({ message: expect.stringContaining('Forgeloop Autopilot could not be started'), retryable: true })
+  })
+
+  it('treats a lookup that throws as not installed', async () => {
+    const h = await harness()
+    h.host.sibling = { ...fake(true).launcher, locate: async () => Promise.reject(new Error('boom')) }
+    expect((await h.api.app.sibling()).installed).toBe(false)
   })
 })
 
