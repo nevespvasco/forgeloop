@@ -105,6 +105,17 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
         stepRun.answeredReview = structuredClone(resumeFrom.answeredReview)
       }
 
+      // A reviewer reads the project as the task found it plus the allowed changes: what the agent may not touch (its own instructions, CI,
+      // lockfiles) is put back first, so the rules it is judged by cannot be the ones it wrote (ADR-0126).
+      if (step.verifies && host.guardChanges) {
+        const putBack = await host.guardChanges(factory).catch(() => [] as { file: string; reason: string }[])
+        for (const item of putBack.slice(0, 50)) await emit({ type: 'artifact.refused', file: item.file, reason: 'protected', detail: item.reason })
+        if (putBack.length > 0) {
+          c.fns.resetDiff()
+          c.fns.resetFiles()
+        }
+      }
+
       // Half-filled steps and builds that lack what the step needs fail now, before any approval is asked and before anything boots.
       const problem = leafProblem(step, factory, { pullRequests: Boolean(host.pullRequests), devices: Boolean(host.devices), web: Boolean(host.web) })
       if (problem) throw new Stop('failed', problem)

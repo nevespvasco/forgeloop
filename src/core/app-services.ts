@@ -178,6 +178,8 @@ export interface ServiceOptions {
    * and its unpushed branch are removed again (the caller reports the failure).
    */
   afterWorkspace?: (workspace: RunWorkspace, factory: Factory) => Promise<void>
+  /** Puts back the files a task may not change, before a verification suite reads the project (ADR-0126). The Autopilot edition supplies it. */
+  guardChanges?: (factory: Factory) => Promise<{ file: string; reason: string }[]>
   /** An edition's step after a generate or refine step succeeded: it may write the proposed files into the run's worktree (ADR-0093). */
   applyProposals?: (run: Run, step: StepRun) => Promise<ProposalsResult>
   /** An edition's own way to start the run that fixes failing checks (it works in the task's worktree). Returning nothing leaves it to the default. */
@@ -353,6 +355,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
       if (!folder) return []
       return (await gitStatus(folder).catch(() => undefined))?.changes.map((c) => c.path) ?? []
     },
+    ...(options.guardChanges ? { guardChanges: options.guardChanges } : {}),
     buildItem: (origin) => integrations.itemText(origin),
     resolveOrigin: async (ref) => (await integrations.resolveOrigin(ref)).origin,
     assertDailyLimits: (factory, override, providerTierModels) => spend.assertCanStart(factory, override, providerTierModels),
