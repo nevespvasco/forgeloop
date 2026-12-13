@@ -2,7 +2,7 @@ import type { Run, StepRun } from '@shared/domain'
 import { describeResumePoint, resumePoint } from '@shared/resume-helpers'
 import type { EvaluationView, WorkBoard } from '@autopilot/shared/api'
 import type { TaskPhase, TaskRow } from '@autopilot/shared/types'
-import type { AgentInboxColumn, AgentInboxItem, AgentInboxLogEntry, AgentInboxStatus, CriticalPathAgent, CriticalPathEdge, CriticalPathSpan } from '@nevespvasco/dark-ui-kit'
+import type { AgentInboxColumn, AgentInboxItem, AgentInboxLogEntry, AgentInboxStatus } from '@nevespvasco/dark-ui-kit'
 
 /** Pure view logic of the Work screen: kept out of the components so it is tested without a DOM (ADR-0093). */
 
@@ -183,6 +183,31 @@ export interface OrchestrationNode {
   x: number
   y: number
   parent?: string
+  /** What the steps drawn by this card used, for the Tokens & cost tab and the card's panel. Cards with no model call have none. */
+  usage?: OrchestrationUsage
+}
+
+/** Tokens and dollars of one card: its own step, plus the earlier rounds and hidden steps it stands for. */
+export interface OrchestrationUsage {
+  /** All input tokens, the cached ones included. */
+  input: number
+  output: number
+  /** Of `input`, the tokens read from the provider's cache. */
+  cached: number
+  cost: number
+  /** Seconds the card's own step took, once it ended. */
+  seconds?: number
+}
+
+/** One line of the Events tab, built from the run's step records. */
+export interface OrchestrationEvent {
+  id: string
+  /** Seconds from the start of the run. */
+  at: number
+  /** The card the event belongs to. */
+  nodeId: string
+  kind: 'retry' | 'error' | 'info'
+  text: string
 }
 
 export interface OrchestrationTraceRow {
@@ -259,7 +284,7 @@ function secondsLabel(s: number): string {
 }
 
 export interface OrchestrationInput {
-  run?: Pick<Run, 'id' | 'stepRuns' | 'startedAt'> & { factory?: { steps?: readonly PlannedStep[] } }
+  run?: Pick<Run, 'id' | 'stepRuns' | 'startedAt'> & Partial<Pick<Run, 'status' | 'finishedAt'>> & { factory?: { steps?: readonly PlannedStep[] } }
   task: Pick<TaskRow, 'taskId' | 'title' | 'phase' | 'fixAttempts' | 'pullRequest' | 'agentState' | 'reason' | 'reviewersRequested'>
   integrationBranch?: string
   source?: string
@@ -270,13 +295,17 @@ export interface OrchestrationInput {
  * side (plan, implement, verify, pull request, merge), and under each stage what it is made of. Every step of the run's factory is
  * drawn from the start, queued until it runs; the stages after the run (checks, approval, merge, writing back) come from the task.
  */
-export function orchestrationOf(input: OrchestrationInput, now: number = Date.now()): { rootId: string; nodes: OrchestrationNode[]; rows: OrchestrationTraceRow[]; runSeconds: number } {
+export function orchestrationOf(
+  input: OrchestrationInput,
+  now: number = Date.now()
+): { rootId: string; nodes: OrchestrationNode[]; rows: OrchestrationTraceRow[]; events: OrchestrationEvent[]; runSeconds: number; totals: { tokens: number; cost: number } } {
   const { run, task } = input
   const spine = run?.factory?.steps?.length ? run.factory.steps : DEFAULT_SPINE
   const byPath = new Map<string, StepRun>()
   for (const step of run?.stepRuns ?? []) byPath.set(step.path, step)
   const startedAt = run?.startedAt ?? now
-  const runSeconds = run ? Math.max(0, (now - run.startedAt) / 1000) : 0
+  const end = run ? runEnd(run, now) : now
+  const runSeconds = run ? Math.max(0, (end - run.startedAt) / 1000) : 0
   const live = (s: StepRun | undefined): Partial<OrchestrationNode> => {
     if (!s?.startedAt) return {}
     if (s.status === 'running') return { liveSeconds: Math.max(0, (now - s.startedAt) / 1000) }
@@ -396,177 +425,103 @@ export function orchestrationOf(input: OrchestrationInput, now: number = Date.no
   const rows: OrchestrationTraceRow[] = (run?.stepRuns ?? []).map((s) => {
     const nested = s.path.includes('/')
     const start = s.startedAt ? Math.max(0, (s.startedAt - startedAt) / 1000) : 0
-    const end = s.finishedAt ?? now
-    return { id: s.path, name: `${s.title}${s.iteration ? ` · round ${s.iteration}` : ''}`.slice(0, 60), depth: nested ? 1 : 0, start, duration: s.startedAt ? Math.max(0.1, (end - s.startedAt) / 1000) : 0.1, ...(s.status === 'running' ? { running: true } : {}) }
+    const stepEnd = s.finishedAt ?? end
+    return { id: s.path, name: stepLabel(s).slice(0, 60), depth: nested ? 1 : 0, start, duration: s.startedAt ? Math.max(0.1, (stepEnd - s.startedAt) / 1000) : 0.1, ...(s.status === 'running' ? { running: true } : {}) }
   })
-  return { rootId: 'task', nodes, rows, runSeconds }
+
+  const owner = ownerOf(new Set(nodes.map((n) => n.id)), 'task')
+  const totals = { tokens: 0, cost: 0 }
+  const usage = new Map<string, OrchestrationUsage>()
+  for (const s of leavesWithUsage(run?.stepRuns ?? [])) {
+    const u = s.usage!
+    const id = owner(s.path)
+    const sum = usage.get(id) ?? { input: 0, output: 0, cached: 0, cost: 0 }
+    sum.input += u.inputTokens
+    sum.output += u.outputTokens
+    sum.cached += u.cacheReadTokens ?? 0
+    sum.cost += u.costUsd ?? 0
+    usage.set(id, sum)
+    totals.tokens += u.inputTokens + u.outputTokens
+    totals.cost += u.costUsd ?? 0
+  }
+  for (const n of nodes) {
+    const u = usage.get(n.id)
+    if (!u) continue
+    const own = byPath.get(n.id)
+    n.usage = own?.startedAt !== undefined && own.finishedAt !== undefined ? { ...u, seconds: Math.max(0, (own.finishedAt - own.startedAt) / 1000) } : u
+  }
+  const events = run ? eventsOf(run, owner, spine, end) : []
+  return { rootId: 'task', nodes, rows, events, runSeconds, totals }
 }
 
-export type LaneTaskStatus = 'done' | 'running' | 'failed' | 'waiting'
+const OPEN_RUN: readonly Run['status'][] = ['running', 'awaiting-approval']
 
-export interface OrchestrationLane {
-  id: string
-  name: string
-  model: string
-  status?: 'running' | 'needs-you'
-  tasks: { id: string; label: string; start: number; end?: number; status: LaneTaskStatus }[]
+/**
+ * When the run's clock stops: its end once it ended, else now. A run without a status (an older record) has ended once none of
+ * its steps is still open, so a task blocked yesterday does not show a clock of a whole day.
+ */
+function runEnd(run: NonNullable<OrchestrationInput['run']>, now: number): number {
+  if (run.finishedAt !== undefined) return run.finishedAt
+  const steps = run.stepRuns
+  const open = run.status !== undefined ? OPEN_RUN.includes(run.status) : steps.length === 0 || steps.some((s) => s.status === 'running' || s.status === 'awaiting-approval' || (s.startedAt !== undefined && s.finishedAt === undefined))
+  if (open) return now
+  const last = Math.max(run.startedAt, ...steps.map((s) => s.finishedAt ?? s.startedAt ?? run.startedAt))
+  return Math.min(now, last)
 }
 
-const LANE_STATUS: Record<StepRun['status'], LaneTaskStatus> = {
-  pending: 'waiting',
-  running: 'running',
-  'awaiting-approval': 'waiting',
-  succeeded: 'done',
-  failed: 'failed',
-  skipped: 'done',
-  cancelled: 'failed'
+const stepLabel = (s: Pick<StepRun, 'title' | 'iteration'>): string => `${s.title}${s.iteration ? ` · round ${s.iteration}` : ''}`
+
+/** The card a step record belongs to: its own card, else the card of its top-level step (an earlier round, a hidden step), else the task. */
+function ownerOf(ids: ReadonlySet<string>, fallback: string): (path: string) => string {
+  return (path) => {
+    if (ids.has(path)) return path
+    const top = path.split(/[/#]/)[0] ?? path
+    return ids.has(top) ? top : fallback
+  }
 }
 
 /**
- * The same run as lanes on a clock: one lane per top-level step of the run, named as the run's factory names it (a loop or a
- * parallel group keeps its children in its own lane), one bar per step run, in minutes before the edge. The edge is now while something runs, else when the last step
- * ended, so a finished run is not squeezed against the left. `windowMinutes` covers the whole run.
+ * The step records whose usage is their own. A parallel group or a for-each step adds its children's usage to its own record, so
+ * a record with children under it is left out; the rest add up to what the run spent.
  */
-export function lanesOf(run: (Pick<Run, 'stepRuns' | 'startedAt'> & { factory?: { steps?: readonly PlannedStep[] } }) | undefined, now: number = Date.now()): { lanes: OrchestrationLane[]; windowMinutes: number; tickMinutes: number } {
-  const planned = new Map((run?.factory?.steps ?? []).map((p) => [p.id, p.title]))
-  const steps = (run?.stepRuns ?? []).filter((s) => s.startedAt !== undefined)
-  const open = steps.some((s) => s.status === 'running' || s.status === 'awaiting-approval' || !s.finishedAt)
-  const edge = open || steps.length === 0 ? now : Math.max(...steps.map((s) => s.finishedAt ?? now))
-  const ago = (at: number): number => Math.max(0, (edge - at) / 60_000)
-  const lanes = new Map<string, OrchestrationLane>()
+function leavesWithUsage(steps: readonly StepRun[]): StepRun[] {
+  return steps.filter((s) => s.usage && !steps.some((o) => o !== s && (o.path.startsWith(`${s.path}/`) || o.path.startsWith(`${s.path}#`))))
+}
+
+const MAX_EVENTS = 200
+const ROUND_PATH = /^([^#/]+)#(\d+)\//
+
+/**
+ * The Events tab: when each step started, waited, ended, failed or was skipped, and when a loop began another round. Built from the
+ * step records the page already has (no polling of the event log). Error text is the engine's own, capped to one line.
+ */
+function eventsOf(run: NonNullable<OrchestrationInput['run']>, owner: (path: string) => string, spine: readonly PlannedStep[], end: number): OrchestrationEvent[] {
+  const last = Math.max(0, (end - run.startedAt) / 1000)
+  const at = (ms: number): number => Math.min(last, Math.max(0, (ms - run.startedAt) / 1000))
+  const steps = [...run.stepRuns].sort((a, b) => (a.startedAt ?? a.finishedAt ?? 0) - (b.startedAt ?? b.finishedAt ?? 0))
+  const rounds = new Set<string>()
+  const out: OrchestrationEvent[] = []
   for (const s of steps) {
-    const top = s.path.split(/[/#]/)[0] ?? s.path
-    let lane = lanes.get(top)
-    if (!lane) {
-      const own = steps.find((o) => o.path === top)
-      lane = { id: top, name: (planned.get(top) ?? own?.title ?? s.title).slice(0, 40), model: '', tasks: [] }
-      lanes.set(top, lane)
+    const nodeId = owner(s.path)
+    // The card's name is the line's first column: a step on its own card says only what happened (and its round), one shown on
+    // another card (an earlier round, a hidden step) names itself.
+    const who = nodeId === s.path ? (s.iteration ? `Round ${s.iteration}` : '') : stepLabel(s)
+    const say = (verb: string): string => (who ? `${who} ${verb}` : `${verb.charAt(0).toUpperCase()}${verb.slice(1)}`)
+    const round = ROUND_PATH.exec(s.path)
+    if (round && s.startedAt !== undefined && Number(round[2]) > 1 && !rounds.has(`${round[1]}#${round[2]}`)) {
+      rounds.add(`${round[1]}#${round[2]}`)
+      const loop = spine.find((p) => p.id === round[1])?.title ?? round[1]
+      out.push({ id: `${s.path}:round`, at: at(s.startedAt), nodeId, kind: 'retry', text: `${loop}: round ${round[2]} started` })
     }
-    if (s.model) lane.model = s.model
-    const status = LANE_STATUS[s.status]
-    if (s.status === 'awaiting-approval') lane.status = 'needs-you'
-    else if (s.status === 'running' && lane.status !== 'needs-you') lane.status = 'running'
-    // A loop's or group's own run spans its children: drawing it too would cover them.
-    if (s.path === top && steps.some((o) => o.path !== top && o.path.split(/[/#]/)[0] === top)) continue
-    lane.tasks.push({
-      id: s.path,
-      label: `${s.title}${s.iteration ? ` · round ${s.iteration}` : ''}`.slice(0, 60),
-      start: ago(s.startedAt ?? edge),
-      ...(status === 'done' || status === 'failed' ? { end: ago(s.finishedAt ?? edge) } : {}),
-      status
-    })
+    if (s.startedAt !== undefined) out.push({ id: `${s.path}:start`, at: at(s.startedAt), nodeId, kind: 'info', text: say(`started${s.model ? ` on ${s.model}` : ''}`) })
+    const when = s.finishedAt ?? s.startedAt
+    if (when === undefined) continue
+    const took = s.startedAt !== undefined && s.finishedAt !== undefined ? ` in ${secondsLabel((s.finishedAt - s.startedAt) / 1000)}` : ''
+    if (s.status === 'succeeded') out.push({ id: `${s.path}:end`, at: at(when), nodeId, kind: 'info', text: say(`finished${took}${s.usage?.costUsd ? ` · $${s.usage.costUsd.toFixed(2)}` : ''}`) })
+    else if (s.status === 'failed') out.push({ id: `${s.path}:end`, at: at(when), nodeId, kind: 'error', text: say(`failed${s.error ? `: ${line(s.error, 160)}` : ''}`) })
+    else if (s.status === 'cancelled') out.push({ id: `${s.path}:end`, at: at(when), nodeId, kind: 'error', text: say('was stopped') })
+    else if (s.status === 'skipped') out.push({ id: `${s.path}:end`, at: at(when), nodeId, kind: 'info', text: say(`skipped${s.skipReason ? `: ${line(s.skipReason, 120)}` : ''}`) })
+    else if (s.status === 'awaiting-approval') out.push({ id: `${s.path}:wait`, at: at(when), nodeId, kind: 'info', text: say('waits for you') })
   }
-  const earliest = run ? Math.min(run.startedAt, ...steps.map((s) => s.startedAt ?? edge)) : edge
-  const span = Math.max(1, ago(earliest))
-  const windowMinutes = Math.max(5, Math.ceil(span * 1.05))
-  const tickMinutes = [1, 2, 5, 10, 15, 30, 60, 120, 240, 360, 720].find((t) => windowMinutes / t <= 6) ?? 1440
-  return { lanes: [...lanes.values()], windowMinutes, tickMinutes }
-}
-
-// ---- Critical path ------------------------------------------------------------------------------------------------------------
-
-export interface CriticalPathFailure {
-  /** The span that ended the run, when a step did; absent when the run failed with no failed step. */
-  spanId?: string
-  title: string
-  error: string
-  /** True when it is the fix run that failed, not the task's own run. */
-  inFix: boolean
-}
-
-export interface CriticalPathView {
-  agents: CriticalPathAgent[]
-  spans: CriticalPathSpan[]
-  edges: CriticalPathEdge[]
-  /** Every span whose step failed, even one a later round recovered from. */
-  failed: string[]
-  failure?: CriticalPathFailure
-  /** True when the wait between the task's run and the fix run was shortened, so the axis does not stretch over hours of waiting for checks. */
-  collapsed: boolean
-  /** Seconds the time axis ticks at, so a run of hours does not draw hundreds of ticks. */
-  tickEvery: number
-}
-
-const ROW_COLORS = ['#8b87d8', '#4ea2f0', '#5cc59a', '#e0a458', '#d27fb0', '#7fc4c9']
-const ROW_PATTERNS = ['000111111', '111101111', '101010101', '010111010', '110110000', '011011011']
-const FIX_GAP_S = 30
-const TICKS = [10, 30, 60, 120, 300, 600, 1800, 3600, 7200, 21600, 43200]
-
-const inside = (path: string, parent: string): boolean => path.startsWith(`${parent}/`) || path.startsWith(`${parent}#`)
-
-/**
- * The run of a task as the kit's critical-path chart: one row per stage (and one for the fix run), one block per step that ran.
- * A block depends on the block that ended last before it started, so steps run side by side share a predecessor and the
- * chart's own critical path runs through the slowest chain. The step that ended the run is named in `failure`.
- */
-export function criticalPathOf(input: { run?: Run | undefined; fixRun?: Run | undefined; fixAttempt?: number | undefined }, now: number = Date.now()): CriticalPathView {
-  const { run, fixRun } = input
-  const agents: CriticalPathAgent[] = []
-  const spans: CriticalPathSpan[] = []
-  const edges: CriticalPathEdge[] = []
-  const failed: string[] = []
-  const empty: CriticalPathView = { agents, spans, edges, failed, collapsed: false, tickEvery: 30 }
-  if (!run) return empty
-  const origin = Math.min(run.startedAt, ...run.stepRuns.flatMap((s) => (s.startedAt === undefined ? [] : [s.startedAt])))
-  const planned = new Map(((run.factory?.steps ?? []) as readonly PlannedStep[]).map((p) => [p.id, p.title]))
-  const rowOf = new Map<string, string>()
-  const lastFailed: { main?: CriticalPathSpan; fix?: CriticalPathSpan } = {}
-  const errors = new Map<string, string>()
-
-  let shift = 0
-  const addRun = (source: Run, prefix: string, fixed: boolean): void => {
-    const steps = source.stepRuns.filter((s) => s.startedAt !== undefined)
-    if (fixed) {
-      // Earlier fix attempts are not drawn, so the wait for checks before this one is shortened to FIX_GAP_S.
-      const mainEnd = Math.max(0, ...spans.map((x) => x.end))
-      const fixStart = Math.min(source.startedAt, ...steps.map((x) => x.startedAt ?? source.startedAt))
-      shift = Math.max(0, (fixStart - origin) / 1000 - mainEnd - FIX_GAP_S)
-    }
-    for (const s of steps) {
-      if (steps.some((o) => o.path !== s.path && inside(o.path, s.path))) continue // a container's own bar would cover its children
-      const top = fixed ? 'fix' : (s.path.split(/[/#]/)[0] ?? s.path)
-      if (!rowOf.has(top)) {
-        const index = agents.length
-        rowOf.set(top, top)
-        const own = steps.find((o) => o.path === top)
-        agents.push({
-          id: top,
-          name: fixed ? `Fix attempt${input.fixAttempt ? ` ${input.fixAttempt}` : ''}` : (planned.get(top) ?? own?.title ?? s.title).slice(0, 28),
-          color: ROW_COLORS[index % ROW_COLORS.length] ?? '#8b87d8',
-          pattern: ROW_PATTERNS[index % ROW_PATTERNS.length] ?? '000111111'
-        })
-      }
-      const start = Math.max(0, ((s.startedAt ?? origin) - origin) / 1000 - (fixed ? shift : 0))
-      const end = Math.max(start + 1, ((s.finishedAt ?? now) - origin) / 1000 - (fixed ? shift : 0))
-      const kind: CriticalPathSpan['kind'] = s.status === 'awaiting-approval' ? 'wait' : s.kind === 'command' || s.kind === 'device' ? 'tool' : 'agent'
-      const span: CriticalPathSpan = { id: `${prefix}${s.path}`, agentId: top, start, end, kind, label: `${s.title}${s.iteration ? ` · round ${s.iteration}` : ''}`.slice(0, 60) }
-      spans.push(span)
-      if (s.status === 'failed') {
-        failed.push(span.id)
-        errors.set(span.id, s.error ?? '')
-        if (fixed) lastFailed.fix = span
-        else lastFailed.main = span
-      }
-    }
-  }
-  addRun(run, '', false)
-  if (fixRun) addRun(fixRun, 'fix:', true)
-
-  for (const s of spans) {
-    let before: CriticalPathSpan | undefined
-    for (const o of spans) if (o.id !== s.id && o.start < s.start + 0.001 && o.end <= s.start + 0.5 && (!before || o.end > before.end)) before = o
-    if (before) edges.push({ from: before.id, to: s.id })
-  }
-
-  let failure: CriticalPathFailure | undefined
-  const ended = fixRun?.status === 'failed' ? { source: fixRun, span: lastFailed.fix, inFix: true } : run.status === 'failed' ? { source: run, span: lastFailed.main, inFix: false } : undefined
-  if (ended) {
-    const span = ended.span
-    const text = (span ? errors.get(span.id) : '') || ended.source.error || 'No reason was recorded.'
-    failure = { ...(span ? { spanId: span.id } : {}), title: span?.label ?? 'The run', error: text, inFix: ended.inFix }
-    if (span) span.label = `Failed · ${span.label ?? ''}`.slice(0, 60)
-  }
-  const total = Math.max(1, ...spans.map((s) => s.end))
-  const tickEvery = TICKS.find((t) => total / t <= 8) ?? 86400
-  return { agents, spans, edges, failed, collapsed: shift > 0, ...(failure ? { failure } : {}), tickEvery }
+  return out.slice(-MAX_EVENTS)
 }

@@ -142,23 +142,9 @@ body {
   height: auto;
   min-height: 20rem;
 }
-.ap-task__orch > :last-child {
-  flex: 0 0 13rem;
-}
-/* The Agent lanes tab: the kit's waterfall (second child of the trace panel) gives way to the lanes rendered into the panel. */
-.ap-task__orch[data-trace-view='lanes'] > :last-child > :nth-child(2) {
-  display: none;
-}
-/* The Cost tab: the same trace panel, taller, with the waterfall drawn into it like the lanes. */
-.ap-task__orch[data-trace-view='cost'] > :last-child {
-  flex: 0 0 24rem;
-}
-.ap-task__orch[data-trace-view='path'] > :last-child {
-  flex: 0 0 30rem;
-}
-.ap-task__orch[data-trace-view='cost'] > :last-child > :nth-child(2),
-.ap-task__orch[data-trace-view='path'] > :last-child > :nth-child(2) {
-  display: none;
+/* The run details (the kit's last child) keep a fixed height while open; collapsed, the kit's bar keeps its own. */
+.ap-task__orch[data-trace-open='true'] > :last-child {
+  flex: 0 0 16rem;
 }
 /* The grip on the top edge of the trace panel: a hit area taller than the line it draws, so it is easy to catch. */
 .ap-task__grip {
@@ -191,13 +177,6 @@ body {
 .ap-task__grip:focus-visible {
   outline: none;
 }
-.ap-task__cost-card {
-  width: 100%;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
 .ap-context {
   max-width: 34rem;
   flex: none;
@@ -213,55 +192,6 @@ body {
   grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
   gap: var(--space-4);
   align-items: start;
-}
-.ap-task__lanes {
-  height: calc(100% - 2.25rem);
-  overflow: auto;
-  padding: 0 var(--space-3) var(--space-2);
-}
-.ap-task__lanes-card {
-  width: 100%;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.ap-task__lanes-card li svg {
-  width: 0.875rem;
-  height: 0.875rem;
-}
-.ap-task__path {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  height: 100%;
-  overflow: auto;
-  padding: var(--space-2) var(--space-3);
-}
-.ap-task__path-card {
-  width: 100%;
-  flex: none;
-}
-.ap-task__failure {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--error);
-  border-radius: var(--radius);
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-}
-.ap-task__failure svg,
-.ap-task__path-fail {
-  flex: none;
-  width: 0.875rem;
-  height: 0.875rem;
-  color: var(--error);
-}
-.ap-task__lanes-empty {
-  padding: var(--space-3);
 }
 .ap-head {
   display: flex;
