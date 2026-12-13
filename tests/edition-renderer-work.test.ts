@@ -93,6 +93,19 @@ describe('work view logic', () => {
       const checks = drawn.nodes.filter((n) => n.parent === 'verify')
       expect(checks.every((c) => c.x > (verify?.x ?? 0) && c.y > (verify?.y ?? 0))).toBe(true)
     })
+    it('draws the loop that builds a large task\'s slices as the implementing, and the other loop as the verifying (ADR-0117)', () => {
+      const sliced: PlannedStep[] = [
+        { id: 'classify', title: 'Choose the checks', kind: 'plan' },
+        { id: 'slices', title: 'Cut the task into slices', kind: 'plan' },
+        { id: 'build', title: 'Build slice by slice', kind: 'loop', steps: [{ id: 'slice', title: 'Build the next slice', kind: 'generate' }, { id: 'slice-check', title: 'Project checks for this slice', kind: 'command' }] },
+        { id: 'verify', title: 'Verify', kind: 'loop', steps: [{ id: 'baseline', title: 'Project checks', kind: 'command' }, { id: 'security', title: 'Security review', kind: 'review' }] },
+        { id: 'pr', title: 'Open the pull request', kind: 'pull-request' }
+      ]
+      const drawn = orchestrationOf({ run: { id: 'r', startedAt: 0, factory: { steps: sliced }, stepRuns: [] }, task: task('working') }, 0)
+      const stages = drawn.nodes.filter((n) => n.parent === 'task')
+      expect(stages.map((n) => [n.tag, n.id])).toEqual([['PLAN', 'classify'], ['IMPLEMENT', 'build'], ['VERIFY', 'verify'], ['PULL REQUEST', 'pr'], ['MERGE', 'merge']])
+      expect(drawn.nodes.filter((n) => n.parent === 'verify').map((n) => n.id)).toEqual(['verify#1/baseline', 'verify#1/security'])
+    })
     it('shows the latest round of the verify loop, and sums up what does not fit under a stage', () => {
       const many: PlannedStep[] = [{ id: 'verify', title: 'Verify', kind: 'loop', steps: Array.from({ length: 8 }, (_, i) => ({ id: `c${i}`, title: `Check ${i}`, kind: 'review' })) }]
       const drawn = orchestrationOf({ run: { id: 'r', startedAt: 0, factory: { steps: many }, stepRuns: [step('verify#1/c0', 'failed', { iteration: 1 }), step('verify#2/c0', 'running', { iteration: 2, finishedAt: undefined }), step('verify#2/c7', 'failed', { iteration: 2 })] }, task: task('working') }, 10_000)
