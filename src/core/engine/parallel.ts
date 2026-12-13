@@ -1,4 +1,5 @@
 import type { Step, StepRun } from '@shared/domain'
+import { isDone } from '@shared/resume-helpers'
 import { errorMessage } from '../errors'
 import { Stop, ZERO, addUsage } from './common'
 import type { Ctx } from './common'
@@ -12,13 +13,14 @@ export function makeParallel(c: RunContext): Pick<Fns, 'runParallel'> {
   const skip: Fns['skip'] = (...args: Parameters<Fns['skip']>) => c.fns.skip(...args)
   const skipIfNeeded: Fns['skipIfNeeded'] = (...args: Parameters<Fns['skipIfNeeded']>) => c.fns.skipIfNeeded(...args)
   const runLeaf: Fns['runLeaf'] = (...args: Parameters<Fns['runLeaf']>) => c.fns.runLeaf(...args)
+  const restoreSeed: Fns['restoreSeed'] = (...args: Parameters<Fns['restoreSeed']>) => c.fns.restoreSeed(...args)
 
   /**
    * Children run concurrently and all see `previous` as it was when the group started. The first
    * failure aborts the siblings through a shared controller. The group's output is the children's
    * outputs as `### <title>` sections in declaration order.
    */
-  const runParallel = async (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previous: string): Promise<string> => {
+  const runParallel = async (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previous: string, seeds?: StepRun[]): Promise<string> => {
     const groupRun: StepRun = { path, stepId: step.id, title: step.title, kind: 'parallel', iteration, status: 'running', output: '', startedAt: Date.now() }
     upsert(groupRun)
     await emit({ type: 'step.started', step: { ...groupRun } })
@@ -47,9 +49,16 @@ export function makeParallel(c: RunContext): Pick<Fns, 'runParallel'> {
             await skip(child, childPath, iteration, 'A pull request changes the repository, so it cannot run next to other steps in a parallel group.')
             return
           }
+          // A resume (ADR-0113): a child that finished is copied, one that failed or was stopped runs again from its answers.
+          const earlier = seeds?.find((s) => s.path === childPath && s.stepId === child.id)
+          if (earlier && isDone(earlier)) {
+            const copy = await restoreSeed(earlier)
+            if (copy.status === 'succeeded') ran[index] = copy.output
+            return
+          }
           checkAbort(childCtx)
           if (await skipIfNeeded(child, childPath, iteration, previous, childCtx)) return
-          ran[index] = await runLeaf(child, childPath, iteration, childCtx, previous)
+          ran[index] = await runLeaf(child, childPath, iteration, childCtx, previous, earlier)
         } catch (error) {
           if (!failed) {
             failed = true

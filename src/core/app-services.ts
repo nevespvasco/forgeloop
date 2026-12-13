@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { basename, isAbsolute, join } from 'node:path'
 import type { BulkRunResult, FactoryApi, RunListFilter, StartRunOptions } from '@shared/api'
 import { STANDARD_EXCLUDE } from '@shared/context-defaults'
+import { contextIgnore } from '@shared/context-ignore'
 import { runDailyLimits } from '@shared/spend'
 import { touchRecentProject } from '@shared/recent-projects-helpers'
 import { resolveFactory } from '@shared/project-helpers'
@@ -336,7 +337,8 @@ export function createAppServices<Extra extends object = Record<never, never>>(
       if (!vault) return NO_VAULT_TEXT
       return buildVaultContext(vault, project?.obsidianContext ?? { include: [], maxBytes: 60_000 }, all.contextIgnore)
     },
-    buildDiff: (factory) => buildDiffBlock(factory.context.projectPath),
+    // New files in `{{diff}}` follow the same ignore rules as `{{files}}`: the factory's exclusions and the app-wide list.
+    buildDiff: async (factory) => buildDiffBlock(factory.context.projectPath, undefined, contextIgnore(factory.context, (await settings.get()).contextIgnore)),
     changedPaths: async (factory) => {
       const folder = factory.context.projectPath
       if (!folder) return []

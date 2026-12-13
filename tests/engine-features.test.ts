@@ -659,7 +659,7 @@ describe('resume (seeded runs)', () => {
     expect(stepRun(r, 'c')?.output).toBe('saw old-a')
   })
 
-  it('reuses a finished loop whole, and restarts an unfinished loop from iteration 1', async () => {
+  it('reuses a finished loop whole, and goes on with an unfinished loop at its first unfinished round (ADR-0113)', async () => {
     const mk = () =>
       factory([
         step({ id: 'l', prompt: '', kind: 'loop', maxIterations: 3, stopWhen: 'never', steps: [step({ id: 'x', prompt: 'x{{iteration}}' })] }),
@@ -678,8 +678,9 @@ describe('resume (seeded runs)', () => {
     const p2 = scripted((q) => q.prompt)
     const restarted = run(mk())
     await go(restarted, host(p2).h, { seed: [done('l', { kind: 'loop', status: 'failed' }), done('l#1/x', { iteration: 1 })] })
-    expect(p2.requests.map((q) => q.prompt)).toEqual(['x1', 'x2', 'x3', 'z x3'])
-    expect(stepRun(restarted, 'l#1/x')?.output).toBe('x1') // iteration 1 ran again, not reused
+    // Round 1 is copied, and the loop has its three rounds again from round 2.
+    expect(p2.requests.map((q) => q.prompt)).toEqual(['x2', 'x3', 'x4', 'z x4'])
+    expect(stepRun(restarted, 'l#1/x')?.output).toBe('old-l#1/x')
   })
 
   it('reuses a finished parallel group with its children', async () => {

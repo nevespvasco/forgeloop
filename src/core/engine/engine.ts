@@ -227,8 +227,9 @@ export interface ExecuteOptions {
   /**
    * Resume: step runs of an earlier run. A top-level step recorded there as succeeded (or skipped)
    * is copied into this run as-is and not executed again; execution continues at the first step
-   * without a seed. Loops and parallel groups are reused whole (with their children) or not at all,
-   * so a loop that failed mid-way restarts from iteration 1.
+   * without a seed. A loop or parallel group that finished is reused whole; one that did not goes on from its
+   * records (ADR-0113): a loop at its first unfinished round, a group at the children that did not finish.
+   * For-each steps start again whole.
    */
   seed?: StepRun[]
 }
