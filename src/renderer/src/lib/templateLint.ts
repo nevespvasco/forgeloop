@@ -1,3 +1,5 @@
+import { FILE_NOTES_ID } from '@shared/artifacts'
+
 export interface TemplateVariable {
   name: string
   description: string
@@ -94,6 +96,8 @@ export function lintTemplate(text: string, ctx: LintContext): TemplateIssue[] {
       continue
     }
     const id = ref[1] ?? ''
+    // Not a step: the note a fix step reads about files that were proposed but not written (ADR-0114). Empty when there is none.
+    if (id === FILE_NOTES_ID) continue
     if (!ctx.allStepIds.has(id)) report(start, token, `No step with id "${id}".`)
     else if (ctx.earlierStepIds.has(id)) continue
     // Inside a loop, outputs persist across iterations: a body step reading itself or a later step of the same body gets
