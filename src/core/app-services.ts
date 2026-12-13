@@ -59,6 +59,9 @@ import { KillSwitch } from './policy/kill-switch'
 import { buildDiffBlock, gitDeleteUnpushedBranch, gitWorktreeRemove, gitBranches, gitCommit, gitPendingFiles, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
 import { prepareWorkspace } from './workspace'
 import { buildMemoryBlock } from './memory'
+import { createFailureService } from './failures'
+import { createManagerService } from './manager'
+import { FailureStore } from './store/failure-store'
 import { withPresetModels } from '@shared/model-presets'
 import { exportFactory } from './portability'
 import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flows'
@@ -199,6 +202,9 @@ export interface AppInternals {
   ci: CiService
   killSwitch: KillSwitch
   skills: SkillService
+  /** The failure ledger and the manager (ADR-0118, ADR-0119), for an edition that lets the manager act (ADR-0120). */
+  failures: ReturnType<typeof createFailureService>
+  failureManager: ReturnType<typeof createManagerService>
   getFactory(id: string): Promise<Factory | null>
   /** Run events as they are published, for everything that follows a run. Returns the way to stop listening. */
   onRunEvent(listener: (event: RunEvent) => void): () => void
@@ -249,6 +255,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
   const settings = new SettingsStore(data('settings.json'))
   const catalog = createFactoryCatalog({ factories, projects, providers, templates, settings, effective })
   const memory = new MemoryStore(data('memory.json'))
+  const failures = createFailureService({ store: new FailureStore(data('failures.json')), saveMemory: (entry) => memory.save(entry) })
   const runs = new RunStore(data('runs'))
   const secrets = new FileSecretStore(data('secrets.json'), host.cipher)
   const registry = new ProviderRegistry(providers, secrets, settings, undefined, host.approvalBridge)
@@ -308,6 +315,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
   const appRuns = new AppRunManager({ devices, publish: (status) => host.publishAppRunStatus?.(status) })
 
   const killSwitch = new KillSwitch()
+  // `manager` below is the run manager; the failure manager (ADR-0119) is declared once it exists.
   const manager = new RunManager({
     runs,
     appRuns,
@@ -391,7 +399,19 @@ export function createAppServices<Extra extends object = Record<never, never>>(
       return entry.id
     },
     maxRunsKept: async () => (await settings.get()).maxRunsKept,
+    onRunFinished: (run) => failures.record(run, run.factory.projectId),
     publish
+  })
+
+  const failureManager = createManagerService({
+    failures,
+    runs,
+    // The cheap tier of the factory's own provider: the diagnosis only reads and answers (ADR-0119).
+    resolve: async (factory) => {
+      const resolved = await registry.resolve({ tier: 'fast', kind: 'review' }, factory)
+      return { provider: resolved.provider, model: resolved.model }
+    },
+    resumeWithFeedback: (runId, fix) => manager.resumeWithFeedback(runId, fix)
   })
 
   ci = createCiService({
@@ -898,6 +918,15 @@ export function createAppServices<Extra extends object = Record<never, never>>(
 
     planner,
 
+    failures: {
+      diagnose: (id) => failureManager.diagnose(id),
+      applyFix: (id, instructions) => failureManager.applyFix(id, instructions),
+      list: (filter) => failures.list(filter),
+      patterns: (filter) => failures.patterns(filter),
+      resolve: (id, note) => failures.resolve(id, note),
+      proposeNote: (signature, projectId) => failures.proposeNote(signature, projectId)
+    },
+
     memory: {
       list: (scope) => memory.list(scope),
       save: (entry) => memory.save(entry),
@@ -993,7 +1022,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
   }
   if (!extend) return services as AppServices & Extra
   const internals: AppInternals = {
-    host, options, settings, secrets, projects, factories, runs, manager, quota, integrations, ci: ciService, killSwitch, skills, getFactory,
+    host, options, settings, secrets, projects, factories, runs, manager, quota, integrations, ci: ciService, killSwitch, skills, failures, failureManager, getFactory,
     onRunEvent: (listener) => (eventListeners.add(listener), () => void eventListeners.delete(listener))
   }
   return { ...services, ...extend(internals, services) } as AppServices & Extra

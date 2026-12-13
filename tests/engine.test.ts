@@ -3,8 +3,11 @@ import type { ApprovalDecision } from '../src/shared/api'
 import type { RunEvent } from '../src/shared/domain'
 import { createRun, executeRun, type EngineEvent } from '../src/core/engine/engine'
 import { AppError } from '../src/core/errors'
+import { AppRunConfigSchema, type Step } from '../src/shared/domain'
+import { WebStartError, type WebHandle } from '../src/core/app-run/types'
 import type { ModelProvider } from '../src/core/providers/types'
 import { factory, host, run, scripted, step } from './engine-helpers'
+import { tempDir } from './helpers'
 
 describe('executeRun', () => {
   it('runs steps in order and threads outputs through templates', async () => {
@@ -291,5 +294,114 @@ describe('letting a CLI provider edit the project (ADR-0031)', () => {
   it('records no edits for a provider that cannot edit', async () => {
     const { r } = await go({ trigger: 'manual' }, undefined, false)
     expect(r.stepRuns[0]?.cliEdits).toBeUndefined()
+  })
+})
+
+const verdictBlock = (category: string, verdict: 'pass' | 'fail') => `\`\`\`verification\n${JSON.stringify({ category, verdict, findings: verdict === 'fail' ? ['fix it'] : [] })}\n\`\`\``
+const loopOf = (body: Step[], extra: Partial<Step> = {}): Step => ({ ...step({ id: 'verify', prompt: '' }), kind: 'loop', maxIterations: 3, steps: body, ...extra })
+
+describe('{{files}} in a loop (ADR-0120)', () => {
+  it('reads the project again at the start of every pass, so a step sees what the one before it wrote', async () => {
+    let reads = 0
+    const seen: string[] = []
+    const provider = scripted((req) => (seen.push(req.prompt), 'x'))
+    const f = factory([loopOf([step({ id: 'fixes', prompt: 'files: {{files}}' })], { maxIterations: 3 })])
+    const { h } = host(provider, { buildFiles: async () => `v${++reads}` })
+    const r = run(f)
+    await executeRun({ run: r, host: h, signal: new AbortController().signal })
+    expect(r.status).toBe('succeeded')
+    expect(seen).toEqual(['files: v1', 'files: v2', 'files: v3'])
+  })
+
+  it('reads them once per pass and not at all when no prompt asks for them', async () => {
+    let reads = 0
+    const provider = scripted(() => 'x')
+    const asks = factory([loopOf([step({ id: 'a', prompt: '{{files}}' }), step({ id: 'b', prompt: '{{files}} again' })], { maxIterations: 2 })])
+    await executeRun({ run: run(asks), host: host(provider, { buildFiles: async () => (reads++, 'F') }).h, signal: new AbortController().signal })
+    expect(reads).toBe(2)
+    reads = 0
+    const never = factory([loopOf([step({ id: 'a', prompt: 'no variables' })], { maxIterations: 2 })])
+    await executeRun({ run: run(never), host: host(provider, { buildFiles: async () => (reads++, 'F') }).h, signal: new AbortController().signal })
+    expect(reads).toBe(0)
+  })
+
+  it('gives the autopilot template\'s fixes step the current diff next to the files', async () => {
+    const { TEMPLATES } = await import('../src/core/templates')
+    const verify = TEMPLATES.find((t) => t.id === 'autopilot')?.steps.find((s) => s.id === 'verify')
+    const fixes = verify?.steps?.find((s) => s.id === 'fixes')
+    expect(fixes?.prompt).toContain('{{files}}')
+    expect(fixes?.prompt).toContain('{{diff}}')
+  })
+})
+
+describe('a check that cannot run in a verified loop (ADR-0120)', () => {
+  const ui = (): Step => ({ ...step({ id: 'ui-run', prompt: '', kind: 'device' } as never), kind: 'device', verifies: 'ui', gate: 'none', app: AppRunConfigSchema.parse({ web: { command: 'npm run dev', url: 'http://localhost:5173' } }) } as Step)
+  const base = (): Step => ({ ...step({ id: 'base', prompt: 'review base' }), verifies: 'baseline' })
+  const handle = (): WebHandle => ({ url: 'http://localhost:5173/', reused: false, startMs: 1, readyMs: 1, keep: 'run', release: async () => undefined })
+  const project = async () => ({ context: { projectPath: await tempDir('aif-verdict-'), include: [], exclude: [], maxBytes: 60_000, includeTree: true }, trustCommands: true })
+
+  function setup(start: (n: number) => Promise<WebHandle>, extra: Partial<Parameters<typeof host>[1]> = {}) {
+    let starts = 0
+    return host(scripted(() => verdictBlock('baseline', 'pass')), {
+      web: { start: async () => start(++starts), capture: async () => undefined },
+      ...extra
+    })
+  }
+  const verified = (body: Step[], extra: Partial<Step> = {}): Step => loopOf(body, { stopWhenVerified: true, ...extra })
+  const input = 'Fix the layout of the settings page'
+
+  it('fails that round with the reason, and the next round gets its chance', async () => {
+    const { h, events } = setup(async (n) => {
+      if (n === 1) throw new WebStartError('Nothing answered at http://localhost:5173/ within 90 seconds.', 'wait-ready', 'timeout')
+      return handle()
+    })
+    const r = run(factory([verified([base(), ui()])], await project()), input)
+    await executeRun({ run: r, host: h, signal: new AbortController().signal })
+    expect(r.status).toBe('succeeded')
+    expect(r.stepRuns.find((s) => s.path === 'verify#1/ui-run')).toMatchObject({ status: 'failed', error: expect.stringContaining('Nothing answered') })
+    expect(r.stepRuns.find((s) => s.path === 'verify#2/ui-run')?.status).toBe('succeeded')
+    expect(r.stepRuns.find((s) => s.path === 'verify')?.loopEnd).toMatchObject({ reason: 'verified', iterations: 2 })
+    const rounds = events.filter((e) => e.type === 'verification.round') as Extract<EngineEvent, { type: 'verification.round' }>[]
+    expect(rounds[0]?.results.find((x) => x.category === 'ui')).toMatchObject({ verdict: 'fail', findings: [expect.stringContaining('did not finish: Web: Nothing answered')] })
+  })
+
+  it('ends the loop in the usual way when every round fails, and the steps after the failed one still ran', async () => {
+    const { h } = setup(async () => Promise.reject(new WebStartError('Port in use: something answers there.', 'start-server')))
+    const r = run(factory([verified([ui(), base()], { maxIterations: 2 })], await project()), input)
+    await executeRun({ run: r, host: h, signal: new AbortController().signal })
+    expect(r.status).toBe('failed')
+    expect(r.error).toMatch(/User interface.*still failing after 2 rounds|still failing after 2 rounds/)
+    expect(r.stepRuns.find((s) => s.path === 'verify#1/base')?.status).toBe('succeeded')
+    expect(r.stepRuns.find((s) => s.path === 'verify#2/ui-run')?.status).toBe('failed')
+  })
+
+  it('still ends the run when the failing step verifies nothing, or the loop is not a verified one', async () => {
+    const fail = async () => Promise.reject(new WebStartError('boom', 'start-server'))
+    const plain = { ...ui(), verifies: undefined } as Step
+    const a = run(factory([verified([base(), plain])], await project()), 'Rename a variable')
+    await executeRun({ run: a, host: setup(fail).h, signal: new AbortController().signal })
+    expect(a.status).toBe('failed')
+    expect(a.error).toContain('boom')
+    const b = run(factory([loopOf([ui()])], await project()), input)
+    await executeRun({ run: b, host: setup(fail).h, signal: new AbortController().signal })
+    expect(b.status).toBe('failed')
+    expect(b.error).toContain('boom')
+  })
+
+  it('never turns a cancel into a verdict', async () => {
+    const controller = new AbortController()
+    const { h } = setup(async () => (controller.abort(), Promise.reject(new Error('aborted'))))
+    const r = run(factory([verified([base(), ui()])], await project()), input)
+    await executeRun({ run: r, host: h, signal: controller.signal })
+    expect(r.status).toBe('cancelled')
+  })
+
+  it('does not hide a rejected gate or a stopped budget behind a verdict', async () => {
+    const { h } = setup(async () => handle(), { requestApproval: async () => ({ action: 'reject' }) })
+    const gated = { ...ui(), gate: 'before' } as Step
+    const r = run(factory([verified([base(), gated], { maxIterations: 2 })], { ...(await project()), trustCommands: false }), input)
+    await executeRun({ run: r, host: h, signal: new AbortController().signal })
+    expect(r.status).toBe('cancelled')
+    expect(r.stepRuns.filter((s) => s.path.endsWith('/ui-run'))).toHaveLength(1)
   })
 })

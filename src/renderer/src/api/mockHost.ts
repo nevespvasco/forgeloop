@@ -36,6 +36,8 @@ export interface MockRunsDeps {
   pickProvider(selector: ModelSelector, factory: Factory): Pick<ResolvedProvider, 'providerId' | 'providerName' | 'model' | 'source' | 'pricing'>
   skills(names: readonly string[], allowUser: boolean): ResolvedSkill[]
   memoryText(factoryId: string): string
+  /** The failure ledger's hook (ADR-0118): called when a run has finished. */
+  onRunFinished?(run: Run): Promise<void> | void
   itemText(origin: WorkOrigin | undefined): string
   resolveOrigin(ref: NonNullable<StartRunOptions['origin']>): Promise<WorkOrigin>
   providerTierModels(): ProviderTierModels | undefined
@@ -306,6 +308,7 @@ export class MockRuns {
         return { mode: config.mode, sourcePath, path: config.mode === 'worktree' ? `${trimTrailingSlashes(config.worktreeRoot ?? '')}/${branch.replace(/\//g, '-')}` : sourcePath, branch, base: 'main' }
       },
       maxRunsKept: async () => 0,
+      ...(d.onRunFinished ? { onRunFinished: d.onRunFinished } : {}),
       publish: (event) => {
         if (this.fast) this.answerForSeed(event)
         this.listeners.forEach((l) => l(structuredClone(event)))

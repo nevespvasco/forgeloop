@@ -941,3 +941,49 @@ button.device-run__shot--zoom {
   gap: var(--space-2);
   margin-top: var(--space-2);
 }
+
+/* What went wrong: the failure ledger's view of one run (ADR-0118) */
+.failures {
+  margin-top: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.failures__kind {
+  margin: 0;
+  font-weight: 600;
+}
+.failures__message {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+}
+.failures__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.failures__actions input {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.failures__note {
+  margin: 0;
+}
+.failures__diagnosis {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+.failures__diagnosis p {
+  margin: 0;
+}
+.failures__label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}

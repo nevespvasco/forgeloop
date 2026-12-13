@@ -64,6 +64,15 @@ export function EnvironmentTab({ config, patch, promotions, env, commands, onSet
       ) : null}
       {commands ? <p className="ap-code">Commands found in {commands.source}: {[commands.install, commands.lint, commands.typecheck, commands.test, commands.build].filter(Boolean).join(' · ') || 'none'}</p> : null}
 
+      <Disclosure summary="When a run fails (advanced)">
+        <div className="ap-grid ap-grid--inset">
+          <div className="ap-row">
+            <Switch checked={config.managerActs} aria-label="Let the manager retry a failed run once" onCheckedChange={(on) => patch({ managerActs: on })} />
+            <span>When a task's run fails, a cheap model reads what went wrong and, if a step can be told what to change, resumes the run once with that fix before the task is blocked. Off, the task is blocked as before. A second failure always blocks.</span>
+          </div>
+        </div>
+      </Disclosure>
+
       <Disclosure summary="Skills (advanced)">
         <div className="ap-grid ap-grid--inset">
           <FormField label="Allowed skill sources" hint="One per line, as owner/repo@commit with the full commit hash.">

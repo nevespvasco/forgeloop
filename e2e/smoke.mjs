@@ -64,7 +64,15 @@ const model = createServer((req, res) => {
       : asking
         ? `Settled: ${last.includes('Answer: SQLite') ? 'sqlite' : 'other'}`
         : undefined
-    const text = questions ?? rated ?? setup ?? edit ?? (last.includes('Write a pull request') ? 'PR: adds greeting' : '```ts file=src/greet.ts\nexport const greet = () => "hi"\n```')
+    // The manager (ADR-0119): a step the model refuses until the fix text is in its prompt, and the diagnosis it is asked for.
+    if (last.includes('e2e-stubborn') && !last.includes('Retry-After') && !system.includes('diagnose why one step')) {
+      res.writeHead(400)
+      return res.end(JSON.stringify({ error: { message: 'The model refused this request' } }))
+    }
+    const managed = system.includes('diagnose why one step')
+      ? JSON.stringify({ diagnosis: 'The step was refused because its answer format was not stated.', cause: 'step-prompt', action: 'fix-and-retry', fixInstructions: 'Answer in one line and mention Retry-After.' })
+      : undefined
+    const text = managed ?? questions ?? rated ?? setup ?? edit ?? (last.includes('Write a pull request') ? 'PR: adds greeting' : '```ts file=src/greet.ts\nexport const greet = () => "hi"\n```')
     res.writeHead(200)
     res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text.slice(0, 10) } }] })}\n\n`)
     setTimeout(() => {
@@ -264,6 +272,36 @@ try {
     return api('factories.save', { ...made, providerId: 'ollama', steps, ...extra })
   }
   const llm = (id, prompt) => ({ ...f2.steps[0], id, title: id, kind: 'generate', prompt })
+
+  // 6-ledger. A run that fails leaves one scrubbed record in the failure ledger over the bridge (ADR-0118), and a person can settle it.
+  const idle = await saveFactory('E2E idle', [{ ...llm('idle', 'x'), disabled: true }])
+  const failedStart = await api('runs.start', { factoryId: idle.id, input: 'will not run' })
+  const failedRun = await finish(failedStart.runId)
+  if (failedRun.status !== 'failed') throw new Error(`the idle run should fail, got ${failedRun.status}`)
+  const ledger = await api('failures.list', { factoryId: idle.id })
+  if (ledger.length !== 1 || ledger[0].runId !== failedRun.id || ledger[0].kind !== 'step-failed' || !/no enabled steps/.test(ledger[0].message)) throw new Error(`failure ledger: ${JSON.stringify(ledger)}`)
+  if ((await api('failures.patterns')).length !== 0) throw new Error('one failure must not be a pattern')
+  const settled = await api('failures.resolve', ledger[0].id, 'e2e: nothing to do')
+  if (settled.resolution?.by !== 'person') throw new Error('failures.resolve did not close the record')
+  await api('factories.delete', idle.id)
+  log('failure ledger: a failed run is kept with its reason and can be settled')
+
+  // 6-manager. The manager diagnoses a refused step without starting anything; a press resumes it with the fix as feedback, once.
+  const stubborn = await saveFactory('E2E stubborn', [llm('stubborn', 'Do {{input}}')])
+  const stubbornStart = await api('runs.start', { factoryId: stubborn.id, input: 'e2e-stubborn task' })
+  const stubbornRun = await finish(stubbornStart.runId)
+  if (stubbornRun.status !== 'failed') throw new Error(`the stubborn run should fail, got ${stubbornRun.status}`)
+  const [stubbornFailure] = await api('failures.list', { factoryId: stubborn.id })
+  if (!stubbornFailure || stubbornFailure.stepPath !== 'stubborn') throw new Error(`stubborn failure: ${JSON.stringify(stubbornFailure)}`)
+  const diagnosed = await api('failures.diagnose', stubbornFailure.id)
+  if (diagnosed.diagnosis?.action !== 'fix-and-retry' || !/Retry-After/.test(diagnosed.diagnosis.fixInstructions ?? '')) throw new Error(`diagnosis: ${JSON.stringify(diagnosed.diagnosis)}`)
+  if ((await api('runs.list')).filter((r) => r.factoryId === stubborn.id).length !== 1) throw new Error('a diagnosis must not start a run')
+  const fixed = await api('failures.applyFix', stubbornFailure.id)
+  const fixedRun = await finish(fixed.runId)
+  if (fixedRun.status !== 'succeeded' || fixedRun.resumedFrom !== stubbornRun.id) throw new Error(`the fix run: ${fixedRun.status}`)
+  if (!(await api('failures.applyFix', stubbornFailure.id).then(() => false, (e) => /already tried/.test(String(e.message ?? e))))) throw new Error('a second fix was accepted')
+  await api('factories.delete', stubborn.id)
+  log('manager: diagnosed without starting anything, one press resumed the step with the fix, a second fix was refused')
 
   // 6a. Git through the API: the applied file shows up as a change and can be committed.
   const git = (...a) => execFileSync('git', a, { cwd: project, stdio: 'pipe' }) // NOSONAR: the test machine's git, in a temp project
