@@ -174,7 +174,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     let current = row
     if (!row.reviewersRequested) {
       await deps.pr.requestReviewers(pr.repo, pr.number, config.reviewers).catch(() => undefined)
-      current = await save(row, { phase: 'waiting-review', reviewersRequested: true, reason: 'Waiting for a review.' })
+      current = await save(row, { phase: 'waiting-review', reviewersRequested: true, reason: config.mergeWithoutApproval ? 'Checking the pull request before it merges.' : 'Waiting for a review.' })
       current = await move(current, config, 'pr-opened')
     }
     // A fix is still being made (for a review or for checks that have since turned green): nothing is judged or merged under it.
@@ -215,9 +215,19 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       await save(current, { phase: 'waiting-review', reason: decision.reasons.join(' ').slice(0, 500) })
       return
     }
-    const result = await deps.pr.merge(pr.repo, pr.number, review.headSha, input, config)
+    // A solo project (ADR-0112) merges with no approval, so a refusal from GitHub (a rule on the branch that asks for a review) is said in words.
+    const refused = (why: string): string => `GitHub did not merge it${why ? `: ${why}` : ''}. If the branch "${config.integrationBranch}" asks for a review, switch that rule off for it on GitHub, or ask someone to approve.`.slice(0, 500)
+    let result: Awaited<ReturnType<typeof deps.pr.merge>>
+    try {
+      result = await deps.pr.merge(pr.repo, pr.number, review.headSha, input, config)
+    } catch (error) {
+      if (!config.mergeWithoutApproval) throw error
+      await save(current, { phase: 'waiting-review', reason: refused(error instanceof Error ? error.message : '') })
+      return
+    }
     // The merge commit is what the promotion check looks for later, not the head commit that was squashed.
     if (result.merged) await merged(current, config, result.sha ?? review.headSha)
+    else if (config.mergeWithoutApproval) await save(current, { phase: 'waiting-review', reason: refused('') })
   }
 
   return {

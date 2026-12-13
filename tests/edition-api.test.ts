@@ -112,5 +112,23 @@ describe.each(Object.entries(adapters))('AutopilotApi contract: %s', (_name, mak
     expect(config.prodBranches).toContain('main')
     expect(config.prodBranches).not.toContain(config.integrationBranch)
     expect(config.maxActiveTasks).toBe(1)
+    // Merging with no approval (ADR-0112) is off until a person asks for it.
+    expect(config.mergeWithoutApproval).toBe(false)
+  })
+
+  it('keeps the choice to merge without an approval across a save, and across a fresh read', async () => {
+    const api = await make()
+    const dir = _name === 'core' ? await mkdtemp(join(tmpdir(), 'edition-proj-')) : '/home/dev/solo'
+    if (_name === 'core') {
+      cleanup.push(dir)
+      execFileSync('git', ['init', '-q'], { cwd: dir })
+      await writeFile(join(dir, 'a.txt'), 'x')
+    }
+    const { id } = await api.setup.addProject(dir)
+    const config = await api.setup.get(id)
+    await api.setup.save(id, { ...config, mergeWithoutApproval: true })
+    expect((await api.setup.get(id)).mergeWithoutApproval).toBe(true)
+    await api.setup.save(id, { ...(await api.setup.get(id)), mergeWithoutApproval: false })
+    expect((await api.setup.get(id)).mergeWithoutApproval).toBe(false)
   })
 })
