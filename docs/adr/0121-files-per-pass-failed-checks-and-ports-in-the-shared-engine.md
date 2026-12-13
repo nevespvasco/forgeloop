@@ -1,4 +1,4 @@
-# ADR-0120: Files read again every pass, a check that cannot run is a failing round, and a check that refuses a server it did not start
+# ADR-0121: Files read again every pass, a check that cannot run is a failing round, and a check that refuses a server it did not start
 
 * Status: Accepted
 * Date: 2026-12-13
