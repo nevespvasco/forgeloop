@@ -5,13 +5,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-13
+
 ### Added
 - Autopilot: a project can merge **without an approval** (Branches and merge, "Merge on its own (solo)"). GitHub does not let the author of a pull request approve it, so a solo project could never merge. Off by default; only the approval is dropped: green checks, resolved threads, no pending comment and the integration-branch-only rule all still hold, and the record of the checks on the latest commit becomes required ([ADR-0112](docs/adr/0112-solo-projects-merge-without-an-approval.md)).
+- Resume goes on where the run stopped: a verification loop that used its rounds copies the rounds that finished and continues at the next one (or inside the one that stopped half way) with its full number of rounds again, and it can be resumed as often as you like. A parallel group runs only the children that did not finish. The resumed run keeps the checks the classifier chose, and the Resume button says where it continues ("Continue from Verify, round 5"). In Autopilot, a blocked task without a pull request continues its own run in the same worktree instead of starting again from the queue ([ADR-0113](docs/adr/0113-resume-continues-inside-loops-and-groups.md)).
 
 ### Changed
 - Autopilot: a project's setup is five tabs (Tasks, Task states, Branches and merge, Limits, Environment) instead of one long column. Fields sit side by side with a plain-words hint and an example, the tabs show how many things are missing, and the list of what is left stays beside them.
+- Autopilot: a task's run details are the kit's own Trace, Tokens & cost and Events views. The tokens and cost of every card add up to what the run spent, events list starts, ends, new rounds, skips and failures, the clock of a run that ended stops at its end, and the panel can be collapsed again. The Agent lanes and Critical path tabs are gone.
 
 ### Fixed
+- `{{diff}}` includes the files a run created (new files that are not git-ignored; credential files and what the factory's context ignores stay out). A change made only of new files, such as a design document, no longer looks empty to the task coverage and fails every round.
 - Autopilot setup: the hint for the task states said any of them could be left empty, but "work started" is required; and clearing "Fix attempts" silently set it to 1 instead of keeping the value.
 
 ## [0.17.0] - 2026-12-12
