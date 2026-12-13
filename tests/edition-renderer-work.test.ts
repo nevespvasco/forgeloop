@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeEvaluation, DONE_SHOWN, formatDuration, inboxOf, MAX_HELPERS, neighbourTask, ORCH_CARD, pageIsLive, ORCH_WIDTH, orchestrationOf, resumeLabel, sortTasks, switcherGroups, taskActions, tasksByProject, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
+import { describeEvaluation, describeFailurePattern, DONE_SHOWN, formatDuration, inboxOf, MAX_HELPERS, neighbourTask, ORCH_CARD, pageIsLive, ORCH_WIDTH, orchestrationOf, resumeLabel, sortTasks, switcherGroups, taskActions, tasksByProject, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
 import type { Run, StepRun } from '@shared/domain'
 import type { TaskRow } from '@autopilot/shared/types'
 
@@ -207,4 +207,18 @@ describe('work view logic', () => {
     expect(items.find((i) => i.id === 'c')?.approval).toBeUndefined()
   })
 
+})
+
+describe('repeated failures on the Work screen (ADR-0124)', () => {
+  it('says what failed, where and in how many runs', () => {
+    expect(describeFailurePattern({ signature: 's', kind: 'verification-failed', stepTitle: 'Code review', runs: ['a', 'b', 'c'], message: 'Verification did not pass: still failing.', lastAt: 1, resolved: false })).toEqual({
+      title: 'Verification did not pass at "Code review"',
+      detail: '3 runs · Verification did not pass: still failing.'
+    })
+  })
+  it('leaves the step out when there is none, and caps a long message', () => {
+    const { title, detail } = describeFailurePattern({ signature: 's', kind: 'step-failed', runs: ['a', 'b', 'c'], message: 'x'.repeat(500), lastAt: 1, resolved: false })
+    expect(title).toBe('A step failed')
+    expect(detail.length).toBeLessThanOrEqual('3 runs · '.length + 200)
+  })
 })
