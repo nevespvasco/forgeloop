@@ -65,7 +65,7 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
       const failed = ran.flatMap(({ step: s, stepRun }) => {
         const sr = stepRun as StepRun
         if (sr.status !== 'succeeded') return [{ verdict: 'fail' as const, findings: [`${s.title} did not finish${sr.error ? `: ${sr.error}` : ''}.`] }]
-        // A device step that finished succeeded in every action it was asked to do; one that failed is a step that did not finish (above, ADR-0120).
+        // A device step that finished succeeded in every action it was asked to do; one that failed is a step that did not finish (above, ADR-0121).
         const v = s.kind === 'command' ? commandVerdict(sr.output, category) : s.kind === 'device' ? { verdict: 'pass' as const, findings: [] as string[] } : parseVerificationVerdict(sr.output, category)
         return [v]
       })
@@ -111,7 +111,7 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
       c.verifyMemory = memory
       for (let i = first; i < end; i++) {
         const prefix = `${path}#${i}/`
-        // What the passes before wrote is on disk now: `{{files}}` is read again for this one (ADR-0120).
+        // What the passes before wrote is on disk now: `{{files}}` is read again for this one (ADR-0121).
         resetFiles()
         if (verified) await prepareVerificationRound(suites)
         // Later passes mean the earlier ones did not settle it: from `escalateAfter + 1` on, ask for the strong tier.
