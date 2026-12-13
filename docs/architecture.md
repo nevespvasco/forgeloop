@@ -111,8 +111,11 @@ IPC details:
 ### Template variables
 
 `{{input}}`, `{{files}}`, `{{memory}}`, `{{previous}}`, `{{iteration}}`, `{{steps.<id>.output}}`, plus
-`{{diff}}` (capped `git diff HEAD` of the project, empty when there is no repository, about 30 KB) and, after a
-reviewer rejects with feedback, `{{feedback}}` and `{{rejected}}`.
+`{{diff}}` (capped `git diff HEAD` of the project plus its new files, empty when there is no repository, about 30 KB) and,
+after a reviewer rejects with feedback, `{{feedback}}` and `{{rejected}}`. New files (untracked, not git-ignored) are rendered by
+`git diff --no-index` against `/dev/null` in what room is left (symlinks are never followed, binaries are one line, the index
+is never touched); credential files and what the factory's context ignores (its exclusions and the app-wide list) are left out,
+the names of what does not fit are listed, and a cut file says the copy on disk is complete.
 Rendering is single-pass: content injected through a variable (file contents, model output) is never
 re-interpreted as template syntax, which prevents prompt-injection through `{{…}}` in source files.
 `{{files}}`, `{{memory}}` and `{{diff}}` are computed lazily and only when a step mentions them.
@@ -454,7 +457,7 @@ relative paths that exist inside the project (real path check, no folders, no `.
 tracked file deleted from disk is allowed so deletions can be committed). `commit` runs
 `git add -- <files>` and `git commit -m <message> -- <files>`, so exactly those files are committed. The commit
 runs the repository's own hooks, as a normal `git commit` would. With a `runId` a `git.committed` event is
-appended to that run's audit trail. Untracked files are listed by `status` but are not part of `diff` / `{{diff}}`.
+appended to that run's audit trail. Untracked files are listed by `status` and are not part of `diff`; `{{diff}}` adds them (`gitUntrackedDiff`, see Template variables).
 For pull requests (ADR-0033) it also has `gitWorktreeAdd`, `gitPendingFiles` (the changed files plus a fingerprint of
 their content), `gitRepoOfFolder`, `gitCommitsAhead`, `gitBranchExists` and `gitBranchTip`, and `gitPush` can push a
 local branch that is not checked out (`requireCheckedOut: false`) with every other restriction unchanged.

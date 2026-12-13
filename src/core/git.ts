@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import { lstat, mkdir, realpath } from 'node:fs/promises'
 import { delimiter, isAbsolute, join, resolve, sep } from 'node:path'
 import type { GitBranches, GitPullResult, GitStatus } from '@shared/domain'
+import { BUILTIN_CONTEXT_IGNORE } from '@shared/context-defaults'
+import { compileIgnore, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { isSafeRelativePath } from '@shared/paths'
 import { AppError } from './errors'
 import { searchPath } from './providers/executable'
@@ -260,15 +262,71 @@ export async function gitCommit(input: CommitInput): Promise<{ sha: string }> {
   return { sha }
 }
 
-/** `{{diff}}` for prompts: capped working-tree diff, or '' when there is no project / repository / change. */
-export async function buildDiffBlock(projectPath: string | undefined, budget = 30 * 1024): Promise<string> {
+/** `{{diff}}` for prompts: capped working-tree diff, new files included, or '' when there is no project / repository / change. */
+export async function buildDiffBlock(projectPath: string | undefined, budget = 30 * 1024, ignore?: IgnoreMatcher): Promise<string> {
   if (!projectPath) return ''
   try {
-    const text = await gitDiff(projectPath, undefined, budget)
-    return text
+    const tracked = await gitDiff(projectPath, undefined, budget)
+    // A file the run created is part of what changed: without it a reviewer judges a change that writes only new files as empty.
+    const fresh = await gitUntrackedDiff(projectPath, Math.max(0, budget - tracked.length), ignore).catch(() => '')
+    return tracked + fresh
   } catch {
     return ''
   }
+}
+
+const MAX_UNTRACKED_FILES = 100
+const MAX_UNTRACKED_NAMES = 40
+/** Without a factory's matcher: the built-in context ignore list (dependency and build folders, lockfiles, credential files). */
+const builtinIgnore = compileIgnore(BUILTIN_CONTEXT_IGNORE)
+
+/**
+ * Whether a new file stays out of `{{diff}}`: a folder on its path or the file itself is ignored by the context's matcher, or it looks
+ * like credentials. The credential check applies even where a factory switched those defaults off for `{{files}}`.
+ */
+function skipUntracked(rel: string, ignore: IgnoreMatcher): boolean {
+  const parts = rel.split('/')
+  for (let i = 1; i < parts.length; i++) if (ignore(parts.slice(0, i).join('/'), parts[i - 1] as string, true)) return true
+  const name = parts[parts.length - 1] as string
+  return ignore(rel, name, false) !== undefined || isSecretFile(rel, name, false) !== undefined
+}
+
+/**
+ * New files (untracked and not git-ignored) as "new file" diffs, within `limit` characters. Reads nothing itself: git renders each file
+ * (`diff --no-index` against /dev/null, so a symlink shows its target text and is never followed, and a binary file is one line). The
+ * index is never touched. Credential files and what `ignore` (the factory's context matcher; default the built-in list) ignores are left
+ * out; what does not fit is named, not shown, and a cut file says that only the prompt's copy is short.
+ */
+export async function gitUntrackedDiff(projectPath: string, limit = DIFF_LIMIT, ignore: IgnoreMatcher = builtinIgnore): Promise<string> {
+  const root = await projectRoot(projectPath)
+  if (!(await isRepo(root))) throw new AppError('This folder is not a git repository.', 'invalid')
+  const listed = await run(root, ['ls-files', '--others', '--exclude-standard', '-z', '--', '.'])
+  if (listed.code !== 0) throw failure(listed, 'Could not list new files')
+  // A nested repository is listed as a folder ("sub/"): it is not a file to show.
+  const files = listed.stdout.split('\0').filter((f) => f && !f.endsWith('/') && isSafeRelativePath(f) && !skipUntracked(f, ignore)).sort()
+  let text = ''
+  const unshown: string[] = []
+  for (const [index, file] of files.entries()) {
+    const room = limit - text.length
+    if (room <= 0 || index >= MAX_UNTRACKED_FILES) {
+      unshown.push(file)
+      continue
+    }
+    const r = await run(root, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-index', '--', '/dev/null', file], room + 1024)
+    // `--no-index` exits 1 when the two sides differ, which a new file always does.
+    if (r.code !== 0 && r.code !== 1) continue
+    if (r.overflow || r.stdout.length > room) {
+      text += `${r.stdout.slice(0, Math.max(0, room))}\n… [prompt budget reached: only the start of ${file} is shown here; the file on disk is complete]\n`
+      continue
+    }
+    text += r.stdout
+  }
+  if (unshown.length > 0) {
+    const names = unshown.slice(0, MAX_UNTRACKED_NAMES).join(', ')
+    const more = unshown.length > MAX_UNTRACKED_NAMES ? ` and ${unshown.length - MAX_UNTRACKED_NAMES} more` : ''
+    text += `\n… [new files not shown, the diff is full: ${names}${more}]\n`
+  }
+  return text
 }
 
 /* -------------------------------------------------------------------------- */
