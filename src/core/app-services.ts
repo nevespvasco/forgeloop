@@ -13,6 +13,7 @@ import {
   type AutonomyPolicy,
   newId,
   type AppInfo,
+  type SiblingApp,
   type AppRunStatus,
   CustomTemplatePatchSchema,
   type Factory,
@@ -79,6 +80,15 @@ import type { AgentBackend } from './acp-agent/server'
 import { createUpdateService, type HostUpdater, type UpdateTiming } from './updates'
 
 /** Things only the host application (Electron) can do. Everything else lives in core. */
+/** What the host can do about the other Forgeloop app. No method takes a path or an address from the window. */
+export interface SiblingLauncher {
+  name: string
+  locate(): Promise<boolean>
+  /** Start it, or bring it to the front. Throws when it cannot. */
+  open(): Promise<void>
+  openDownload(): Promise<void>
+}
+
 export interface Host {
   dataDir: string
   cipher: Cipher
@@ -116,6 +126,11 @@ export interface Host {
   publishUpdateStatus?(status: UpdateStatus): void
   /** Push a change in what a project's app is doing (ADR-0065). */
   publishAppRunStatus?(status: AppRunStatus): void
+  /**
+   * The other Forgeloop app on this machine (ADR-0111). The host fixes everything: which app, where it is looked for, how it is
+   * started and which page offers it. Without it the app reports that the other one is not installed.
+   */
+  sibling?: SiblingLauncher
   /** Open an `http://localhost` address in the user's browser. The host checks the address again. Without it a web step reports that it cannot. */
   openExternal?(url: string): Promise<void>
   /** A PNG of the page at a local address, taken in a window with no access to anything else. Without it the screenshot action reports that it cannot. */
@@ -563,6 +578,24 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     app: {
       async info(): Promise<AppInfo> {
         return { version: host.appVersion, platform: host.platform, secretBackend: await secrets.backend(), dataDir: host.dataDir }
+      },
+      async sibling(): Promise<SiblingApp> {
+        const other = host.sibling
+        if (!other) return { name: 'the other Forgeloop app', installed: false }
+        return { name: other.name, installed: await other.locate().catch(() => false) }
+      },
+      async openSibling() {
+        const other = host.sibling
+        if (!other || !(await other.locate().catch(() => false))) throw new AppError('The other app is not installed on this computer.', 'not-found')
+        try {
+          await other.open()
+        } catch (error) {
+          throw new AppError(`${other.name} could not be started. ${error instanceof Error ? error.message : ''}`.trim(), 'unknown', { retryable: true, cause: error })
+        }
+      },
+      async openSiblingDownload() {
+        if (!host.sibling) throw new AppError('This build cannot open the browser.', 'config')
+        await host.sibling.openDownload()
       },
       async resetAll() {
         // Never under a run in flight: it would lose its history half way, and its command or model call keeps going.

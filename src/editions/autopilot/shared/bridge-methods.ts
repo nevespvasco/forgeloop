@@ -9,7 +9,7 @@ type RequestApi = Omit<AutopilotApi, PushChannel>
  * that is not in the API.
  */
 export const AUTOPILOT_BRIDGE_METHODS = {
-  app: ['info', 'doctor', 'resetAll'],
+  app: ['info', 'doctor', 'resetAll', 'sibling', 'openSibling', 'openSiblingDownload'],
   providers: ['list', 'save', 'delete', 'setSecret', 'clearSecret', 'test', 'listModels'],
   integrations: ['status', 'setSecret', 'clearSecret', 'test'],
   settings: ['get', 'set'],

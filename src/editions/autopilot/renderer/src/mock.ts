@@ -1,3 +1,4 @@
+import { previewSibling } from '@shared/sibling-helpers'
 import type { AutopilotApi, ChecklistItem, ProjectCard, WorkBoard } from '@autopilot/shared/api'
 import { defaultProjectConfig, type TaskRow } from '@autopilot/shared/types'
 import { sourceCheckLabel } from '@autopilot/shared/source-label'
@@ -11,6 +12,8 @@ import { mockWorld } from './mock-data'
  * It keeps the same rules the app does where a screen depends on them (a project cannot be switched on without its setup).
  */
 
+
+const siblingSearch = (): string => (typeof window === 'undefined' ? '' : (window.location?.search ?? ''))
 
 export function createMockApi(): AutopilotApi {
   const now = Date.now()
@@ -65,7 +68,9 @@ export function createMockApi(): AutopilotApi {
     app: {
       info: async () => ({ version: '0.1.0-mock', platform: 'linux', secretBackend: 'os-keychain', dataDir: '/home/dev/.config/Forgeloop Autopilot/data' }),
       doctor: async () => [{ id: 'git', label: 'git', status: 'ok', detail: 'git 2.45 found' }, { id: 'cli:prov-cli', label: 'Claude CLI (CLI)', status: 'warn', detail: 'Not on PATH', fix: 'Install it or add an API key.' }],
-      resetAll: async () => undefined
+      resetAll: async () => undefined,
+      // The browser preview has no second app (`?sibling=missing`, `?sibling=fails`).
+      ...previewSibling('Forgeloop', siblingSearch),
     },
     providers: {
       list: async () => [...providerStore.values()].map((p) => ({ ...p, hasSecret: secretIds.has(p.id) })) as never,

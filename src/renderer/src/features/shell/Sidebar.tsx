@@ -4,6 +4,7 @@ import { LogoMark } from '@/components/LogoMark'
 import { IconButton } from '@/components/Button'
 import { AllowanceDock } from './AllowanceDock'
 import { SetupRing } from './SetupRing'
+import { SiblingButton } from './SiblingButton'
 import { ProjectTree } from './ProjectTree'
 import { Kbd } from '@/components/Kbd'
 import { Tooltip } from '@/components/Tooltip'
@@ -56,6 +57,7 @@ export function Sidebar() {
           <LogoMark className="sidebar__logo" size={18} />
           <span className="sidebar__name">Forgeloop</span>
         </div>
+        <SiblingButton collapsed={collapsed} />
         <IconButton
           icon="sidebar"
           label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}

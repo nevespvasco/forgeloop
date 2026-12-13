@@ -225,6 +225,7 @@ The first time you press **Run** on a factory with no skills chosen, Forgeloop a
 | <kbd>g</kbd> then <kbd>d</kbd> / <kbd>w</kbd> / <kbd>f</kbd> / <kbd>h</kbd> / <kbd>p</kbd> / <kbd>u</kbd> / <kbd>s</kbd> | Go to Needs you · Work · Factories · History · Projects · Usage · Settings |
 | <kbd>Ctrl/⌘</kbd>+<kbd>,</kbd> | Settings |
 | <kbd>Ctrl/⌘</kbd>+<kbd>B</kbd> | Toggle sidebar |
+| <kbd>Ctrl/⌘</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> | Open Forgeloop Autopilot (a separate download; the button at the top of the sidebar does the same) |
 | <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Move the focused step up or down |
 | <kbd>/</kbd> | Search |
 | <kbd>?</kbd> | All shortcuts |

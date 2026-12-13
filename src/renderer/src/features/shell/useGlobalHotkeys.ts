@@ -2,6 +2,8 @@ import { useEffect } from 'react'
 import { isTypingTarget, matchShortcut, sequenceStep, shortcutMayStartRun } from '@/lib/hotkeys'
 import { navigate, type Route } from '@/lib/router'
 import { useUi } from '@/state/ui'
+import { useSibling } from '@/state/sibling'
+import { SIBLING_SHORTCUT } from './SiblingButton'
 import { PAGE_SHORTCUTS } from '@/features/palette/commands'
 
 /** A modal is open, or a menu is: either one owns the keyboard. */
@@ -36,6 +38,9 @@ export function useGlobalHotkeys(route: Route): void {
       } else if (matchShortcut(event, 'mod+,')) {
         event.preventDefault()
         navigate({ page: 'settings' })
+      } else if (matchShortcut(event, SIBLING_SHORTCUT)) {
+        event.preventDefault()
+        void useSibling.getState().press()
       } else if (matchShortcut(event, 'mod+b')) {
         event.preventDefault()
         ui.toggleSidebar()
