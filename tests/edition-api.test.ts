@@ -48,7 +48,7 @@ describe('the bridge table of the Autopilot edition', () => {
   })
 })
 
-type Subject = Pick<AutopilotApi, 'autonomy' | 'setup' | 'work' | 'app'>
+type Subject = Pick<AutopilotApi, 'autonomy' | 'setup' | 'work' | 'app' | 'failures'>
 const adapters: Record<string, () => Promise<Subject>> = {
   core: async () => (await realServices()) as unknown as Subject,
   mock: async () => createMockApi()
@@ -59,6 +59,13 @@ describe.each(Object.entries(adapters))('AutopilotApi contract: %s', (_name, mak
   it('names the other app and says whether it is installed (ADR-0111)', async () => {
     const other = await (await make()).app.sibling()
     expect(other).toEqual({ name: expect.stringContaining('Forgeloop'), installed: expect.any(Boolean) })
+  })
+
+  it('reads the failure ledger through the bridge (ADR-0124); a fresh install has no repeated failure', async () => {
+    const api = await make()
+    const patterns = await api.failures.patterns()
+    expect(Array.isArray(patterns)).toBe(true)
+    if (_name === 'core') expect(patterns).toEqual([])
   })
 
   it('pauses and resumes autonomy', async () => {
