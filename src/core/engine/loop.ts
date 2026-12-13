@@ -1,5 +1,5 @@
 import type { Step, StepRun } from '@shared/domain'
-import { VERIFICATION_ERROR_PREFIX } from '@shared/autopilot-helpers'
+import { UNJUDGED_ERROR_PREFIX, VERIFICATION_ERROR_PREFIX } from '@shared/autopilot-helpers'
 import { finishedRounds, loopPasses, seedsUnder } from '@shared/resume-helpers'
 import { REMEMBERED_PASS_PREFIX, VERIFICATION_LABEL, classifyByRules, commandVerdict, generalChecks, parseVerificationVerdict, verificationStalled, STALL_ROUNDS, type VerificationCategory } from '@shared/verification'
 import { errorMessage } from '../errors'
@@ -49,7 +49,7 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
   }
 
   /** What every selected category came to in one pass. A category with no suite that ran, or a verdict not clearly pass, is a failure. */
-  const verificationResults = (suites: { step: Step; rel: string }[], prefix: string): { category: VerificationCategory; verdict: 'pass' | 'fail'; findings: string[]; warnings?: string[] }[] =>
+  const verificationResults = (suites: { step: Step; rel: string }[], prefix: string): { category: VerificationCategory; verdict: 'pass' | 'fail'; unjudged?: true; findings: string[]; warnings?: string[] }[] =>
     (c.verification?.categories ?? []).map((category) => {
       const ran = suites
         .filter((s) => s.step.verifies === category)
@@ -64,14 +64,17 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
       }
       const failed = ran.flatMap(({ step: s, stepRun }) => {
         const sr = stepRun as StepRun
-        if (sr.status !== 'succeeded') return [{ verdict: 'fail' as const, findings: [`${s.title} did not finish${sr.error ? `: ${sr.error}` : ''}.`] }]
+        // A reviewer that did not finish (it timed out or crashed) said nothing about the code; a command that did not finish is a failed check.
+        if (sr.status !== 'succeeded') return [{ verdict: 'fail' as const, ...(s.kind === 'command' || s.kind === 'device' ? {} : { unjudged: true as const }), findings: [`${s.title} did not finish${sr.error ? `: ${sr.error}` : ''}.`] }]
         // A device step that finished succeeded in every action it was asked to do; one that failed is a step that did not finish (above, ADR-0121).
         const v = s.kind === 'command' ? commandVerdict(sr.output, category) : s.kind === 'device' ? { verdict: 'pass' as const, findings: [] as string[] } : parseVerificationVerdict(sr.output, category)
         return [v]
       })
       const failing = failed.filter((v) => v.verdict === 'fail')
+      // One suite that found something wrong is a real failure whatever the others did; only when every failure is a missing answer is the category unjudged.
+      const unjudged = failing.length > 0 && failing.every((v) => 'unjudged' in v && v.unjudged === true)
       const warnings = failed.flatMap((v) => ('warnings' in v ? (v.warnings ?? []) : [])).slice(0, 20)
-      return { category, verdict: failing.length > 0 ? ('fail' as const) : ('pass' as const), findings: failing.flatMap((v) => v.findings).slice(0, 20), ...(warnings.length > 0 ? { warnings } : {}) }
+      return { category, verdict: failing.length > 0 ? ('fail' as const) : ('pass' as const), ...(unjudged ? { unjudged: true as const } : {}), findings: failing.flatMap((v) => v.findings).slice(0, 20), ...(warnings.length > 0 ? { warnings } : {}) }
     })
 
   /** A loop: its body, in order, up to `maxIterations` times or until `stopWhen` appears. */
@@ -129,6 +132,11 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
         if (verified) {
           const results = verificationResults(suites, prefix)
           await emit({ type: 'verification.round', path, round: i, results })
+          // A reviewer that gave no usable answer has not said the code is wrong (ADR-0122). Another round would send the agent to change
+          // code it was never told about, so the loop stops here: no fix, no stall count, and the run fails with a line that says so.
+          const unjudged = results.filter((r) => r.unjudged).map((r) => r.category)
+          if (unjudged.length > 0)
+            throw new Stop('failed', `${UNJUDGED_ERROR_PREFIX}: the review of ${unjudged.map((c) => VERIFICATION_LABEL[c]).join(', ')} gave no usable answer in round ${i}, so nothing was sent to fix and nothing can be merged. Check the reviewer, then resume.`)
           failing = results.filter((r) => r.verdict === 'fail').map((r) => r.category)
           history.push(failing)
           const mem = memory as NonNullable<typeof memory>

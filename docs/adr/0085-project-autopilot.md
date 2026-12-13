@@ -108,7 +108,7 @@ before the pull request and says which suite is missing. A required check is nev
 * Each round runs **every** selected suite, not only the ones that failed last time, because a fix for one category can
   break another. Suites that do not depend on each other may run in parallel.
 * Each review suite ends with a fenced `verification` block: `{ category, verdict: 'pass' | 'fail', findings: [...] }`.
-  Only an explicit `pass` counts. A missing or malformed block is a `fail`. A command suite passes only on exit code 0.
+  Only an explicit `pass` counts. A missing or malformed block is a `fail` (marked `unjudged` since [ADR-0122](0122-a-reviewer-that-gave-no-answer-is-not-a-finding.md): it stops the loop instead of sending a fix). A command suite passes only on exit code 0.
 * When anything fails, a *refine* step gets all the findings of that round, grouped by category, and changes the code.
   The next round starts.
 * The loop ends when **all selected categories pass in the same round** and the project's checks are green.

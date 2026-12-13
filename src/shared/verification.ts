@@ -1,7 +1,7 @@
 /**
  * Verification categories for unattended work (ADR-0085). Zod-free and browser-safe: the engine, the renderer and the mock
  * apply the same rules. Everything that arrives as text here (a task, a path, a model's answer) is hostile: it can only
- * *add* checks, never remove one, and a missing or malformed answer counts as a failure.
+ * *add* checks, never remove one, and a missing or malformed answer is never a pass (it is `unjudged`, ADR-0122).
  */
 import { scanFences } from './fences'
 
@@ -221,6 +221,8 @@ export function parseVerificationPlan(output: string): VerificationCategory[] {
 
 export interface VerificationVerdict {
   verdict: 'pass' | 'fail'
+  /** The reviewer gave no usable answer (ADR-0122): still a `fail` for every gate, but not a finding about the code, so nothing is sent to fix. */
+  unjudged?: true
   findings: string[]
   /** Things worth a person's eye that do not fail the round (the task coverage lists what the diff added that nobody asked for). */
   warnings?: string[]
@@ -229,21 +231,21 @@ export interface VerificationVerdict {
 const clip = (text: string): string => text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, MAX_FINDING_CHARS)
 
 /**
- * A reviewer's verdict for one category. Only an explicit `"verdict": "pass"` for the right category passes: a missing,
- * malformed or mismatched block is a failure, because nobody is there to read the answer.
+ * A reviewer's verdict for one category. Only an explicit `"verdict": "pass"` for the right category passes. A missing, malformed or
+ * mismatched block is still not a pass, but it is `unjudged` (ADR-0122): the reviewer did not say the code is wrong, so no fix is asked for.
  */
 export function parseVerificationVerdict(output: string, category: VerificationCategory): VerificationVerdict {
   const block = lastFencedBlock(output, 'verification')
-  const fail = (finding: string): VerificationVerdict => ({ verdict: 'fail', findings: [finding] })
-  if (block === undefined) return fail('The review did not end with a verification block, so it counts as failed.')
+  const fail = (finding: string): VerificationVerdict => ({ verdict: 'fail', unjudged: true, findings: [finding] })
+  if (block === undefined) return fail('The review did not end with a verification block, so it could not judge.')
   let parsed: unknown
   try {
     parsed = JSON.parse(block)
   } catch {
-    return fail('The verification block is not valid JSON, so the review counts as failed.')
+    return fail('The verification block is not valid JSON, so the review could not judge.')
   }
   const body = parsed as { category?: unknown; verdict?: unknown; findings?: unknown; extras?: unknown } | null
-  if (!body || typeof body !== 'object') return fail('The verification block is not an object, so the review counts as failed.')
+  if (!body || typeof body !== 'object') return fail('The verification block is not an object, so the review could not judge.')
   const findings = (Array.isArray(body.findings) ? body.findings : [])
     .slice(0, MAX_FINDINGS)
     .map((f) => (typeof f === 'string' ? f : typeof f === 'object' && f ? [(f as { title?: unknown }).title, (f as { detail?: unknown }).detail].filter((x): x is string => typeof x === 'string').join(': ') : ''))
@@ -256,6 +258,7 @@ export function parseVerificationVerdict(output: string, category: VerificationC
       : []
   if (body.category !== category) return fail(`The verification block is for "${String(body.category).slice(0, 30)}", not "${category}".`)
   if (body.verdict === 'pass') return { verdict: 'pass', findings, ...(warnings.length > 0 ? { warnings } : {}) }
+  if (body.verdict !== 'fail') return fail(`The verification block's verdict is not "pass" or "fail", so the review could not judge.`)
   return { verdict: 'fail', findings: findings.length > 0 ? findings : ['The review did not approve.'], ...(warnings.length > 0 ? { warnings } : {}) }
 }
 
