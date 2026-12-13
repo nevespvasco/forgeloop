@@ -70,6 +70,8 @@ export interface RunManagerDeps {
   remember: EngineHost['remember']
   applyProposals?: EngineHost['applyProposals']
   maxRunsKept(): Promise<number>
+  /** Called once a run has finished and its last event is persisted (the failure ledger, ADR-0118). Failures are ignored. */
+  onRunFinished?(run: Run): Promise<void> | void
   /** Called for every event after it has been persisted (UI push channel). */
   publish(event: RunEvent): void
 }
@@ -225,7 +227,15 @@ export class RunManager {
    * (A loop goes on at its first unfinished round with its full number of rounds again, a group runs only the children that did not
    * finish, ADR-0113; a step that stopped after its questions were answered goes on from those answers. Model choices are read again, ADR-0074.)
    */
-  async resume(runId: string): Promise<{ runId: string }> {
+  /**
+   * Resume where the failing step is told what to change (ADR-0119). The step goes on through the path a reviewer's rejection takes:
+   * the text arrives as `{{feedback}}` (or the standard feedback block), single-pass, so it is data and never a template.
+   */
+  async resumeWithFeedback(runId: string, fix: { stepPath: string; feedback: string }): Promise<{ runId: string }> {
+    return this.resume(runId, fix)
+  }
+
+  async resume(runId: string, fix?: { stepPath: string; feedback: string }): Promise<{ runId: string }> {
     const previous = await this.deps.runs.get(runId)
     if (!previous) throw new AppError('Run not found.', 'not-found')
     if (this.active.has(runId) || (previous.status !== 'failed' && previous.status !== 'cancelled'))
@@ -240,7 +250,7 @@ export class RunManager {
     }
     return this.launch(factory, previous.input, {}, {
       // An autopilot run stays one: its gates answer by the policy, its edits are written, and the edition hears when it ends (ADR-0113).
-      trigger: previous.trigger === 'autopilot' ? 'autopilot' : 'resume', resumedFrom: previous.id, seed: previous.stepRuns, origin: previous.origin, providerTierModels, autonomy: previous.autonomy,
+      trigger: previous.trigger === 'autopilot' ? 'autopilot' : 'resume', resumedFrom: previous.id, seed: fix ? seedWithFeedback(previous.stepRuns, fix) : previous.stepRuns, origin: previous.origin, providerTierModels, autonomy: previous.autonomy,
       // What the task needed to be checked was chosen by a finished step, so the copied step cannot choose it again.
       ...(previous.verification ? { verification: previous.verification } : {}),
       ...(previous.workspace ? { workspace: previous.workspace } : {})
@@ -356,6 +366,8 @@ export class RunManager {
       await this.releaseDevices(active)
       // `record` saves the final snapshot and leaves the active set *before* publishing `run.finished`, so
       // anyone reacting to that event (the UI, tests) reads the final run and no longer sees it as active.
+      // The ledger is written before `run.finished` goes out, so whoever reacts to that event finds the failure already kept (ADR-0118).
+      await Promise.resolve(this.deps.onRunFinished?.(finished)).catch(() => undefined)
       await this.record(active, { type: 'run.finished', status: finished.status, error: finished.error, usage: finished.usage })
       const keep = await this.deps.maxRunsKept()
       await this.deps.runs.prune(keep).catch(() => undefined)
@@ -441,3 +453,12 @@ export class RunManager {
 }
 
 export type { ResolvedProvider }
+
+/** The failed step, marked as if it had stopped after its feedback was given, so it goes on from that text (the path of ADR-0074). */
+function seedWithFeedback(stepRuns: StepRun[], fix: { stepPath: string; feedback: string }): StepRun[] {
+  return stepRuns.map((s) =>
+    s.path === fix.stepPath && s.status === 'failed'
+      ? { ...s, questionRounds: Math.max(1, s.questionRounds ?? 0), answeredReview: { feedback: fix.feedback, rejected: s.output.slice(-4_000) } }
+      : s
+  )
+}

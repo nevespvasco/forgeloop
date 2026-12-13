@@ -99,6 +99,10 @@ IPC details:
 * **Run** — an execution of a frozen copy of a factory against an input. Contains `StepRun`s (rendered prompt,
   output, usage, timings, error). `path` identifies a step run uniquely (`loop#2/review`).
 * **RunEvent** — the append-only audit trail (`run.started`, `step.started`, `approval.requested`, …).
+* **FailureRecord** — one failed or cancelled run in the machine-local failure ledger: the step, a kind from a fixed set, the scrubbed
+  message and a signature that groups repeats. No model is called; a repeat becomes a project note only on a press
+  ([ADR-0118](adr/0118-failures-are-kept-in-a-ledger-not-in-memory.md)). A failure may carry the manager's diagnosis (fixed cause and
+  action, inert text) and the one fix tried for it ([ADR-0119](adr/0119-a-manager-finds-the-cause-and-fixes-once.md)).
 * **MemoryEntry** — short notes scoped to `global` or one factory, for what the project's docs do not say; the planner never
   saves a step's output as one ([ADR-0080](adr/0080-memory-is-for-what-the-project-docs-do-not-say.md)).
 * **ProviderConfig** — a backend; secrets are stored elsewhere.
