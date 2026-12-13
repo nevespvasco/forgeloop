@@ -83,6 +83,8 @@ export interface AutopilotApi {
   autonomy: FactoryApi['autonomy']
   project: Pick<FactoryApi['project'], 'pickDirectory'>
   runs: Pick<FactoryApi['runs'], 'get' | 'events'>
+  /** The failure ledger (ADR-0118), read only: the same failure in several tasks' runs (ADR-0124). */
+  failures: Pick<FactoryApi['failures'], 'patterns'>
 
   work: {
     board(): Promise<WorkBoard>

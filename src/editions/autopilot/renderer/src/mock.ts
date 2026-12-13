@@ -103,6 +103,11 @@ export function createMockApi(): AutopilotApi {
     autonomy: { paused: async () => paused, setPaused: async (p) => ((paused = p), changed()) },
     project: { pickDirectory: async () => '/home/dev/new-project' },
     runs: { get: async (id) => runs.get(id) ?? null, events: async () => [] },
+    failures: {
+      patterns: async () => [
+        { signature: 'verification-failed|review|x', kind: 'verification-failed', stepTitle: 'Code review', runs: ['run_a', 'run_b', 'run_c', 'run_d'], message: 'Verification did not pass: Code review still failing after 4 rounds.', lastAt: Date.now() - 3_600_000, resolved: false }
+      ]
+    },
     work: {
       board: async () => board(),
       evaluateNow: async () => evaluation,
