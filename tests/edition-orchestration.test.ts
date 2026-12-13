@@ -61,12 +61,21 @@ const quota = (remaining: number | null, used = 0): QuotaPort & { set(n: number)
 function fakeRuns() {
   const started: string[] = []
   const cancelled: string[] = []
+  const resumed: string[] = []
+  /** What `status` says about a run, `running` unless a test says otherwise. */
+  const statuses: Record<string, Awaited<ReturnType<RunPort['status']>>> = {}
+  const refuse: { resume?: string } = {}
   const port: RunPort = {
     start: async (i) => (started.push(i.task.id), { runId: `run-${i.task.id}` }),
+    resume: async (id) => {
+      if (refuse.resume) throw new Error(refuse.resume)
+      resumed.push(id)
+      return { runId: `${id}-again`, from: 'verify, round 5' }
+    },
     cancel: async (id) => void cancelled.push(id),
-    status: async () => 'running'
+    status: async (id) => statuses[id] ?? 'running'
   }
-  return { port, started, cancelled }
+  return { port, started, cancelled, resumed, statuses, refuse }
 }
 
 describe('scheduler', () => {
@@ -118,7 +127,7 @@ describe('scheduler', () => {
   it('hands a start failure to the lifecycle with the reason', async () => {
     await store.setConfig('p1', config())
     const failures: string[] = []
-    const scheduler = createScheduler({ store, source: () => fakeSource([task('A-1')]).port, judge: judge({}), quota: quota(null), runs: { start: async () => { throw new Error('Missing environment keys: A.') }, cancel: async () => undefined, status: async () => 'unknown' }, paused: () => false, onStartFailure: async (_r, why) => void failures.push(why) })
+    const scheduler = createScheduler({ store, source: () => fakeSource([task('A-1')]).port, judge: judge({}), quota: quota(null), runs: { start: async () => { throw new Error('Missing environment keys: A.') }, resume: async () => { throw new Error('not used') }, cancel: async () => undefined, status: async () => 'unknown' }, paused: () => false, onStartFailure: async (_r, why) => void failures.push(why) })
     await scheduler.evaluate()
     expect(failures).toEqual(['Missing environment keys: A.'])
   })
@@ -405,12 +414,89 @@ describe('lifecycle', () => {
     await h.lifecycle.stop('p1', 'A-1')
     expect(h.runs.cancelled).toContain('run-A-1')
     expect(((await store.tasks('p1'))[0] as TaskRow).phase).toBe('paused')
-    await h.lifecycle.resume('p1', 'A-1')
+    await h.lifecycle.resume('p1', 'A-1') // the run is still winding down, so there is nothing to go on from yet
     expect(((await store.tasks('p1'))[0] as TaskRow).phase).toBe('queued')
     await store.upsertTask({ projectId: 'p1', taskId: 'A-1', title: 't', phase: 'blocked', blockedAt: 10_000_000 - 8 * 86_400_000 })
     await h.lifecycle.sweep()
     expect(h.log).toContain('rm A-1')
     expect(((await store.tasks('p1'))[0] as TaskRow).worktreeRemoved).toBe(true)
+  })
+})
+
+describe('lifecycle: resume where the run stopped (ADR-0113)', () => {
+  const blocked = (extra: Partial<TaskRow> = {}) => seedWorking({ phase: 'blocked', reason: 'Verification did not pass: Task coverage still failing after 4 rounds.', blockedAt: 5, agentState: 'Blocked', ...extra })
+
+  it('goes on with the run that failed: the same worktree, a new run, the task back in the state the agent works in', async () => {
+    const h = lifecycleHarness({ states: { 'A-1': 'Blocked' } })
+    await blocked()
+    h.runs.statuses['run-A-1'] = 'failed'
+    await h.lifecycle.resume('p1', 'A-1')
+    expect(h.runs.resumed).toEqual(['run-A-1'])
+    expect(h.runs.started).toEqual([])
+    const row = (await store.tasks('p1'))[0] as TaskRow
+    expect(row).toMatchObject({ phase: 'working', runId: 'run-A-1-again', agentState: 'In progress' })
+    expect(row.reason).toBeUndefined()
+    expect(row.blockedAt).toBeUndefined()
+    expect(h.src.states['A-1']).toBe('In progress')
+    expect(h.src.calls.some((c) => c.includes('goes on from verify, round 5'))).toBe(true)
+  })
+
+  it('goes on after a run that was cancelled by a stop, too, and as many times as a person asks', async () => {
+    const h = lifecycleHarness({ states: { 'A-1': 'In progress' } })
+    await seedWorking({ phase: 'paused', reason: 'Stopped by you.' })
+    h.runs.statuses['run-A-1'] = 'cancelled'
+    await h.lifecycle.resume('p1', 'A-1')
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'working', runId: 'run-A-1-again' })
+    // It fails again, and the person presses Resume again.
+    await store.upsertTask({ projectId: 'p1', taskId: 'A-1', title: 't', phase: 'blocked', reason: 'again' })
+    h.runs.statuses['run-A-1-again'] = 'failed'
+    await h.lifecycle.resume('p1', 'A-1')
+    expect(h.runs.resumed).toEqual(['run-A-1', 'run-A-1-again'])
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'working', runId: 'run-A-1-again-again' })
+  })
+
+  it('leaves a task a person moved by hand where they put it', async () => {
+    const h = lifecycleHarness({ states: { 'A-1': 'Backlog' } })
+    await blocked()
+    h.runs.statuses['run-A-1'] = 'failed'
+    await h.lifecycle.resume('p1', 'A-1')
+    expect(h.src.states['A-1']).toBe('Backlog')
+    expect((await store.tasks('p1'))[0]?.phase).toBe('working')
+  })
+
+  it('starts again from the queue when its worktree was swept away, or the run is gone, and says why', async () => {
+    const h = lifecycleHarness({ states: { 'A-1': 'Blocked' } })
+    await blocked({ worktreeRemoved: true })
+    h.runs.statuses['run-A-1'] = 'failed'
+    await h.lifecycle.resume('p1', 'A-1')
+    expect(h.runs.resumed).toEqual([])
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'queued', reason: expect.stringMatching(/worktree was removed/) })
+    expect(((await store.tasks('p1'))[0] as TaskRow).runId).toBeUndefined()
+
+    await blocked({ worktreeRemoved: false, runId: 'run-gone', reason: 'x' })
+    h.runs.statuses['run-gone'] = 'unknown'
+    await h.lifecycle.resume('p1', 'A-1')
+    expect((await store.tasks('p1'))[0]?.phase).toBe('queued')
+    expect(((await store.tasks('p1'))[0] as TaskRow).runId).toBeUndefined()
+  })
+
+  it('refuses without changing the task when the run cannot go on (the daily limits, a worktree that is gone)', async () => {
+    const h = lifecycleHarness({ states: { 'A-1': 'Blocked' } })
+    await blocked()
+    h.runs.statuses['run-A-1'] = 'failed'
+    h.runs.refuse.resume = 'The daily limit is reached.'
+    await expect(h.lifecycle.resume('p1', 'A-1')).rejects.toThrow(/daily limit/)
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'blocked', runId: 'run-A-1' })
+    expect(h.src.states['A-1']).toBe('Blocked')
+  })
+
+  it('keeps what it did for a task with a pull request: the checks are looked at again, the fixes are runs of their own', async () => {
+    const h = lifecycleHarness()
+    await blocked({ pullRequest: { repo: 'acme/api', number: 5 }, fixAttempts: 3, fixRunId: 'fix-1' })
+    h.runs.statuses['run-A-1'] = 'failed'
+    await h.lifecycle.resume('p1', 'A-1')
+    expect(h.runs.resumed).toEqual([])
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'waiting-checks', fixAttempts: 0, runId: 'run-A-1', pullRequest: { repo: 'acme/api', number: 5 } })
   })
 })
 

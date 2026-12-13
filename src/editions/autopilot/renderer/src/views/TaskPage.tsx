@@ -7,7 +7,7 @@ import { sourceLabel } from '@autopilot/shared/source-label'
 import { api } from '../api'
 import { errorText, useLoad } from '../hooks'
 import { costStepsOf } from '../lib/cost'
-import { criticalPathOf, lanesOf, neighbourTask, orchestrationOf, PHASE_LABEL, PHASE_TONE, switcherGroups, taskActions, type OrchestrationKind } from '../lib/work'
+import { criticalPathOf, lanesOf, neighbourTask, orchestrationOf, PHASE_LABEL, PHASE_TONE, resumeLabel, switcherGroups, taskActions, type OrchestrationKind } from '../lib/work'
 
 const STATUS_LABELS = { done: 'Done', running: 'Running', failed: 'Failed', needs: 'Needs you', queued: 'Queued' } as const
 const KIT_TONE = { neutral: 'neutral', accent: 'neutral', success: 'success', warning: 'warning', error: 'danger', info: 'info' } as const
@@ -308,7 +308,7 @@ export function TaskPage({ row, wanted, tasks, onBack, onSwitch, onChanged }: { 
           ) : null}
           {can.resume ? (
             <Button size="sm" variant="primary" loading={busy} onClick={() => void act(() => api.work.resumeTask(row.projectId, row.taskId))}>
-              Resume
+              {resumeLabel(row, run.data)}
             </Button>
           ) : null}
         </div>

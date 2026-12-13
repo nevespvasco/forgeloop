@@ -14,7 +14,8 @@ old run, so the change was ignored.
 
 * The answers a person gave are kept on the step run (`StepRun.answeredReview`, with `questionRounds`). A resumed run that
   stops at such a step goes on from them: its first model request already carries the answers, and no gate asks again.
-  `MAX_QUESTION_ROUNDS` still bounds later rounds. Loops, groups and for-each steps still restart whole.
+  `MAX_QUESTION_ROUNDS` still bounds later rounds. Loops and groups also go on from where they stopped
+  ([ADR-0113](0113-resume-continues-inside-loops-and-groups.md)); for-each steps still restart whole.
 * Resume takes how models are picked from the factory as it is now (`withCurrentModelChoice`: provider, model, strategy,
   preset, tier table, and each step's provider, model and tier) and the provider tier tables from Settings. Steps, prompts
   and everything else stay as the run had them, so finished steps still match their seeds. A deleted factory keeps the snapshot.

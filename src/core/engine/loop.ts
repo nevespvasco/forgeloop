@@ -1,5 +1,6 @@
 import type { Step, StepRun } from '@shared/domain'
 import { VERIFICATION_ERROR_PREFIX } from '@shared/autopilot-helpers'
+import { finishedRounds, loopPasses, seedsUnder } from '@shared/resume-helpers'
 import { VERIFICATION_LABEL, classifyByRules, commandVerdict, generalChecks, parseVerificationVerdict, type VerificationCategory } from '@shared/verification'
 import { errorMessage } from '../errors'
 import { Stop } from './common'
@@ -71,12 +72,12 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
     })
 
   /** A loop: its body, in order, up to `maxIterations` times or until `stopWhen` appears. */
-  const runLoop = async (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previousIn: string): Promise<string> => {
+  const runLoop = async (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previousIn: string, seeds?: StepRun[]): Promise<string> => {
     let previous = previousIn
     const loopRun: StepRun = { path, stepId: step.id, title: step.title, kind: 'loop', iteration, status: 'running', output: '', startedAt: Date.now() }
     upsert(loopRun)
     await emit({ type: 'step.started', step: { ...loopRun } })
-    const max = step.maxIterations ?? 3
+    const max = loopPasses(step)
     const body = step.steps ?? []
     const stopLabel = step.stopWhen?.trim()
     const stopText = stopLabel?.toLowerCase()
@@ -89,12 +90,21 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
     let stoppedOnText = false
     let stoppedJudged = false
     try {
-      for (let i = 1; i <= max; i++) {
+      // A resume (ADR-0113): the rounds the earlier run finished are copied, in order, so the next one sees what they left (the previous
+      // output, each step's output, the findings). The loop goes on at the round after them, or inside the one that stopped half way, and
+      // gets its full number of rounds again from there: a person pressed Resume, so the limit counts from that press.
+      const finished = seeds ? finishedRounds(body, path, seeds) : 0
+      for (let k = 1; seeds && k <= finished; k++) previous = await runSteps(body, `${path}#${k}/`, ctx, previous, k, seedsUnder(seeds, `${path}#${k}`))
+      const first = finished + 1
+      ran = finished
+      for (let i = first; i < first + max; i++) {
         const prefix = `${path}#${i}/`
         if (verified) await prepareVerificationRound(suites)
         // Later passes mean the earlier ones did not settle it: from `escalateAfter + 1` on, ask for the strong tier.
         const passCtx = step.escalateAfter !== undefined && i > step.escalateAfter ? { ...ctx, escalate: true } : ctx
-        previous = await runSteps(body, prefix, passCtx, previous, i)
+        // Only the round a resume starts in has records to go on from; the steps of it that finished are copied, the rest run.
+        const inRound = i === first && seeds ? seedsUnder(seeds, `${path}#${i}`) : []
+        previous = await runSteps(body, prefix, passCtx, previous, i, inRound.length > 0 ? inRound : undefined)
         ran = i
         const produced = body
           .map((s) => run.stepRuns.find((r) => r.path === `${prefix}${s.id}` && r.status === 'succeeded')?.output)

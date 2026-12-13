@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { criticalPathOf, describeEvaluation, DONE_SHOWN, formatDuration, inboxOf, lanesOf, MAX_HELPERS, neighbourTask, ORCH_CARD, ORCH_WIDTH, orchestrationOf, sortTasks, switcherGroups, taskActions, tasksByProject, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
+import { criticalPathOf, describeEvaluation, DONE_SHOWN, formatDuration, inboxOf, lanesOf, MAX_HELPERS, neighbourTask, ORCH_CARD, ORCH_WIDTH, orchestrationOf, resumeLabel, sortTasks, switcherGroups, taskActions, tasksByProject, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
 import type { Run, StepRun } from '@shared/domain'
 import type { TaskRow } from '@autopilot/shared/types'
 
@@ -14,6 +14,20 @@ describe('work view logic', () => {
     expect(taskActions({ phase: 'blocked' })).toEqual({ stop: false, resume: true })
     expect(taskActions({ phase: 'merged' })).toEqual({ stop: false, resume: false })
     expect(taskActions({ phase: 'queued' })).toEqual({ stop: false, resume: false })
+  })
+  it('says on the Resume button where the task goes on, or that it starts again (ADR-0113)', () => {
+    const done = (path: string, status: 'succeeded' | 'failed' = 'succeeded') => ({ path, stepId: path.split('/').pop() as string, title: path, kind: 'custom' as const, status, output: '' })
+    const loop = { id: 'verify', title: 'Verify', kind: 'loop', maxIterations: 4, steps: [{ id: 'base', title: 'base', kind: 'custom' }] }
+    const run = (status: 'failed' | 'cancelled' | 'succeeded', stepRuns: ReturnType<typeof done>[]) => ({ status, factory: { steps: [{ id: 'implement', title: 'Implement', kind: 'generate' }, loop] }, stepRuns }) as never
+    const rounds = [1, 2, 3, 4].map((n) => done(`verify#${n}/base`))
+    expect(resumeLabel({}, run('failed', [done('implement'), done('verify', 'failed'), ...rounds]))).toBe('Continue from Verify, round 5')
+    expect(resumeLabel({}, run('cancelled', []))).toBe('Continue from Implement')
+    expect(resumeLabel({}, run('failed', [done('implement')]))).toBe('Continue from Verify')
+    // Without a run to go on with, or without its worktree, the task starts from the queue; with a pull request its checks are read again.
+    expect(resumeLabel({}, null)).toBe('Start again')
+    expect(resumeLabel({ worktreeRemoved: true }, run('failed', []))).toBe('Start again')
+    expect(resumeLabel({}, run('succeeded', []))).toBe('Start again')
+    expect(resumeLabel({ pullRequest: { repo: 'a/b', number: 1 } }, run('failed', []))).toBe('Check again')
   })
   it('groups tasks by project, in the order of the projects', () => {
     const groups = tasksByProject({
