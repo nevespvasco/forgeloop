@@ -158,7 +158,7 @@ export async function gitDiff(projectPath: string, file?: string, limit = DIFF_L
     text = staged.stdout + unstaged.stdout
     overflow = staged.overflow || unstaged.overflow
   }
-  if (text.length > limit || overflow) return `${text.slice(0, limit)}\n… [diff truncated at ${Math.round(limit / 1024)} KB]\n`
+  if (text.length > limit || overflow) return `${text.slice(0, limit)}\n… [diff truncated at ${Math.round(limit / 1024)} KB]\n${CUT_HINT}\n`
   return text
 }
 
@@ -262,6 +262,21 @@ export async function gitCommit(input: CommitInput): Promise<{ sha: string }> {
   return { sha }
 }
 
+/** One line naming every changed file (new ones too), so a reviewer knows what exists even where the text below is cut. */
+async function changedFilesHeader(projectPath: string, ignore: IgnoreMatcher): Promise<string> {
+  try {
+    // The same files `{{diff}}` may show: a new file that the context ignores, or that looks like credentials, is not named here either,
+    // because the reviewers are told to open what this line names (ADR-0115).
+    const listed = (await gitStatus(projectPath)).changes.filter((c) => isSafeRelativePath(c.path) && !(c.code === '??' && skipUntracked(c.path, ignore)) && isSecretFile(c.path, c.path.split('/').pop() as string, false) === undefined)
+    if (listed.length === 0) return ''
+    const names = listed.slice(0, MAX_LISTED_FILES).map((c) => c.path).join(', ')
+    const more = listed.length > MAX_LISTED_FILES ? ` and ${listed.length - MAX_LISTED_FILES} more` : ''
+    return `Files changed (${listed.length}): ${names}${more}\n\n`
+  } catch {
+    return ''
+  }
+}
+
 /** `{{diff}}` for prompts: capped working-tree diff, new files included, or '' when there is no project / repository / change. */
 export async function buildDiffBlock(projectPath: string | undefined, budget = 30 * 1024, ignore?: IgnoreMatcher): Promise<string> {
   if (!projectPath) return ''
@@ -269,12 +284,16 @@ export async function buildDiffBlock(projectPath: string | undefined, budget = 3
     const tracked = await gitDiff(projectPath, undefined, budget)
     // A file the run created is part of what changed: without it a reviewer judges a change that writes only new files as empty.
     const fresh = await gitUntrackedDiff(projectPath, Math.max(0, budget - tracked.length), ignore).catch(() => '')
-    return tracked + fresh
+    return (await changedFilesHeader(projectPath, ignore ?? builtinIgnore)) + tracked + fresh
   } catch {
     return ''
   }
 }
 
+/** Said after every cut: a copy that ends early proves nothing is missing, so the reader is told where the rest is. */
+const CUT_HINT = '(A cut here is only the prompt’s copy. Open the file in the project folder to read the rest before saying anything is missing.)'
+/** How many changed file names `{{diff}}` lists before it shows any text. */
+const MAX_LISTED_FILES = 80
 const MAX_UNTRACKED_FILES = 100
 const MAX_UNTRACKED_NAMES = 40
 /** Without a factory's matcher: the built-in context ignore list (dependency and build folders, lockfiles, credential files). */
@@ -317,7 +336,7 @@ export async function gitUntrackedDiff(projectPath: string, limit = DIFF_LIMIT, 
     // `--no-index` exits 1 when the two sides differ, which a new file always does.
     if (r.code !== 0 && r.code !== 1) continue
     if (r.overflow || r.stdout.length > room) {
-      text += `${r.stdout.slice(0, Math.max(0, room))}\n… [prompt budget reached: only the start of ${file} is shown here; the file on disk is complete]\n`
+      text += `${r.stdout.slice(0, Math.max(0, room))}\n… [prompt budget reached: only the start of ${file} is shown here; the file on disk is complete]\n${CUT_HINT}\n`
       continue
     }
     text += r.stdout

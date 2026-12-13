@@ -48,10 +48,18 @@ export function makeBase(c: RunContext): Pick<Fns, 'outputsOf' | 'closeStepMcp' 
   const memoryBlock = lazy(() => host.buildMemory(factory))
 
   // The diff is read again at the start of every verification round: reviewers must see what the last fix changed, not the first diff.
-  let diffCached: Promise<string> | undefined
-  const diffBlock = (): Promise<string> => (diffCached ??= host.buildDiff(factory).catch(() => ''))
+  // One copy per budget: the task coverage review gets a larger one than the other reviewers (see ACCEPTANCE_DIFF_BUDGET).
+  const diffCached = new Map<number | undefined, Promise<string>>()
+  const diffBlock = (budget?: number): Promise<string> => {
+    let cached = diffCached.get(budget)
+    if (!cached) {
+      cached = host.buildDiff(factory, budget).catch(() => '')
+      diffCached.set(budget, cached)
+    }
+    return cached
+  }
   const resetDiff = (): void => {
-    diffCached = undefined
+    diffCached.clear()
   }
 
   const itemBlock = lazy(() => {

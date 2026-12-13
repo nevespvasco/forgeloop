@@ -1,5 +1,5 @@
 import type { Condition, Run, Step, StepRun } from '@shared/domain'
-import { VERIFICATION_LABEL, parseVerificationVerdict } from '@shared/verification'
+import { REMEMBERED_PASS_PREFIX, VERIFICATION_LABEL, parseVerificationVerdict } from '@shared/verification'
 import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, formatProbability, judgeOutcome, judgedConditionProblem } from '@shared/condition-helpers'
 import { errorMessage } from '../errors'
 import { decide } from '../policy/decide'
@@ -105,13 +105,23 @@ export function makeConditions(c: RunContext): Pick<Fns, 'judge' | 'doubtText' |
       await skip(step, path, iteration, 'Step is disabled.')
       return true
     }
+    const memory = c.verifyMemory
+    if (memory && step.verifies && step.verifies !== 'baseline' && memory.skip.has(step.verifies)) {
+      await skip(step, path, iteration, `${REMEMBERED_PASS_PREFIX} ${memory.passedRound.get(step.verifies) ?? '?'}; it runs again in the last round, before the loop ends.`)
+      return true
+    }
+    // The last round only confirms: nothing is fixed in it, every category is looked at once more.
+    if (memory?.confirming && step.kind === 'refine') {
+      await skip(step, path, iteration, 'Nothing to fix: this round only checks that everything still passes.')
+      return true
+    }
     if (step.verifies && !(await planVerification()).categories.includes(step.verifies)) {
       await skip(step, path, iteration, `Not needed for this task: ${VERIFICATION_LABEL[step.verifies]} was not chosen.`)
       return true
     }
     // The code review is only worth a model's time once the diff does everything the task asked: if the task coverage failed in this
     // pass, the next fix changes the diff anyway.
-    if (step.verifies === 'review' && (await planVerification()).categories.includes('acceptance')) {
+    if (step.verifies === 'review' && !memory?.skip.has('acceptance') && (await planVerification()).categories.includes('acceptance')) {
       const acceptance = run.stepRuns.find((r) => r.path === `${path.slice(0, path.lastIndexOf('/') + 1)}acceptance`)
       if (!acceptance || acceptance.status !== 'succeeded' || parseVerificationVerdict(acceptance.output, 'acceptance').verdict !== 'pass') {
         await skip(step, path, iteration, 'Waits for the task coverage: part of the task is still missing, so the diff will change and a review of it now would be wasted.')

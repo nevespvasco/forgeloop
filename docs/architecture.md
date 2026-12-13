@@ -632,6 +632,13 @@ machinery the edition builds on stays here: the `autopilot` run trigger, `shared
 parsers), `stopWhenVerified` loops, the *Autopilot* template and `CiService.pushAutopilotFix`. See
 [ADR-0093](adr/0093-a-second-edition-in-the-same-repository.md).
 
+**How a task is verified (ADR-0115 to ADR-0117).** Review steps never edit: they read in the project folder, the `{{diff}}` they get starts
+with the names of every changed file and says where a cut copy continues, and the task coverage review has a larger diff budget and the
+middle model tier. A verified loop does not run a category again once it passed, until one last round that runs all of them (it may
+come one round past the limit), and it ends early when no round had fewer failing categories than the first of the last three. A task
+of size L or XL is cut into slices by a plan step and built one per pass of a loop that runs the project's tests after each, before the
+whole change is verified.
+
 ### 8f. The two apps open each other (ADR-0111)
 
 `app.sibling()`, `app.openSibling()` and `app.openSiblingDownload()` (no arguments) tell a window whether the other app is
