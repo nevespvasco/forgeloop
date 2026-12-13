@@ -3,6 +3,7 @@
  * apply the same rules. Everything that arrives as text here (a task, a path, a model's answer) is hostile: it can only
  * *add* checks, never remove one, and a missing or malformed answer counts as a failure.
  */
+import { scanFences } from './fences'
 
 /** A fixed list. A model cannot invent a category, and an unknown name is dropped. */
 export const VERIFICATION_CATEGORIES = ['baseline', 'acceptance', 'review', 'security', 'ui', 'data', 'api', 'performance', 'dependencies', 'architecture', 'design'] as const
@@ -175,18 +176,8 @@ export function generalChecks(text: string, paths: readonly string[] = []): Rule
 
 /** The text of the last fenced block whose info string is `info`, or undefined. One pass over the lines. */
 export function lastFencedBlock(output: string, info: string): string | undefined {
-  let found: string | undefined
-  let open: string[] | undefined
-  for (const line of output.slice(0, 200_000).split('\n')) {
-    const trimmed = line.trim()
-    if (open === undefined) {
-      if (trimmed.startsWith('```') && trimmed.slice(3).trim().toLowerCase() === info) open = []
-    } else if (trimmed.startsWith('```')) {
-      found = open.join('\n')
-      open = undefined
-    } else open.push(line)
-  }
-  return found
+  const blocks = scanFences(output, { maxChars: 200_000 }).filter((block) => block.closed && block.info.toLowerCase() === info)
+  return blocks[blocks.length - 1]?.body
 }
 
 /** What the model's `verification-plan` block asks for: category names (or `{ category }` objects). Unknown names are dropped. */

@@ -58,6 +58,19 @@ describe('extractArtifacts', () => {
     expect(found[0]?.content).toBe('2\n')
   })
 
+  it('keeps a whole file whose three-fence block holds fenced blocks of its own', () => {
+    const md = ['```md file=docs/d.md', '# Design', '```ts', 'type A = 1', '```', '## 7. Tray', 'more', '```', '', '```verification', '{}', '```'].join('\n')
+    const found = extractArtifacts(md)
+    expect(found).toHaveLength(1)
+    expect(found[0]?.content).toBe('# Design\n```ts\ntype A = 1\n```\n## 7. Tray\nmore\n')
+    expect(found[0]?.incomplete).toBeUndefined()
+  })
+
+  it('marks a file whose block the answer never closed', () => {
+    const [file] = extractArtifacts(['Done.', '```ts file=a.ts', 'export const a ='].join('\n'))
+    expect(file).toMatchObject({ file: 'a.ts', incomplete: 'unclosed' })
+  })
+
   it('handles longer outer fences containing inner fences', () => {
     const md = ['````md file=README.md', '```', 'inner', '```', '````'].join('\n')
     expect(extractArtifacts(md)[0]?.content).toBe('```\ninner\n```\n')

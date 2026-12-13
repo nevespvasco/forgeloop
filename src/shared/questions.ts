@@ -6,6 +6,7 @@
  * Everything in it is model output, so it is hostile: shapes are checked by hand, sizes are capped and control characters
  * removed. Browser-safe and free of Zod, so the engine and the renderer read a block the same way.
  */
+import { scanFences } from './fences'
 
 export const MAX_QUESTIONS = 10
 export const MAX_QUESTION_CHARS = 1_000
@@ -64,17 +65,6 @@ export interface AnsweredQuestion {
 }
 
 
-/** A line that opens a fenced block: three or more backticks or tildes, then the info string. Read by hand: a pattern
- *  for it has a repeated fence next to a catch-all info string, which backtracks. */
-function openFence(line: string): { fence: string; info: string } | undefined {
-  const text = line.trimStart()
-  const mark = text[0]
-  if (mark !== '`' && mark !== '~') return undefined
-  let n = 0
-  while (text[n] === mark) n++
-  if (n < 3) return undefined
-  return { fence: text.slice(0, n), info: text.slice(n).trim().toLowerCase() }
-}
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/g
 
@@ -95,30 +85,9 @@ function questionBlocks(output: string): Block[] {
 
 /** The fenced blocks whose info string is `kind` (lower case), with the line range each one covers (closing fence included). */
 export function fencedBlocks(output: string, kind: string): FencedBlock[] {
-  const lines = output.split('\n')
-  const blocks: Block[] = []
-  let i = 0
-  while (i < lines.length) {
-    const open = openFence(lines[i] as string)
-    if (!open) {
-      i++
-      continue
-    }
-    const { fence, info } = open
-    const start = i
-    const body: string[] = []
-    i++
-    while (i < lines.length) {
-      const trimmed = (lines[i] as string).trim()
-      if (trimmed.startsWith(fence[0] as string) && /^(`+|~+)$/.test(trimmed) && trimmed.length >= fence.length) break
-      body.push(lines[i] as string)
-      i++
-    }
-    const end = Math.min(i, lines.length - 1)
-    i++
-    if (info === kind) blocks.push({ start, end, body: body.join('\n') })
-  }
-  return blocks
+  return scanFences(output)
+    .filter((block) => block.info.toLowerCase() === kind)
+    .map((block) => ({ start: block.start, end: block.end, body: block.body }))
 }
 
 /** Where each option the model wrote ended up (`undefined`: dropped), so an index the model used can still be found. */

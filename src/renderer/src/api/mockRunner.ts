@@ -1,6 +1,7 @@
 import type { Artifact, Step, StepRun } from '@shared/domain'
 import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, judgeOutcome } from '@shared/condition-helpers'
 import type { StepQuestion } from '@shared/questions'
+import { extractArtifacts as extractProposed } from '@shared/artifacts'
 import { mockProposedIndex } from './mockData'
 
 /**
@@ -122,12 +123,7 @@ export function extractArtifacts(
   step: StepRun,
   exists: (file: string) => boolean
 ): Artifact[] {
-  const found: Artifact[] = []
-  for (const match of step.output.matchAll(/```([\w+-]*)[^\n]*?\bfile=(\S+)[^\n]*\n([\s\S]*?)```/g)) {
-    const file = match[2] ?? ''
-    found.push({ runId, path: step.path, file, language: match[1] || 'text', content: match[3] ?? '', exists: exists(file) })
-  }
-  return found
+  return extractProposed(step.output).map((a) => ({ runId, path: step.path, ...a, exists: exists(a.file) }))
 }
 
 /**
