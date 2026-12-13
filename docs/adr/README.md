@@ -125,3 +125,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0115](0115-reviewers-read-the-files-and-never-judge-a-cut-copy.md) | Reviewers read the files and never judge a cut copy | Accepted |
 | [0116](0116-verification-remembers-passes-and-stops-without-progress.md) | Verification remembers what passed and stops when it goes nowhere | Accepted |
 | [0117](0117-large-autopilot-tasks-are-built-in-slices.md) | Large Autopilot tasks are built in slices | Accepted |
+| [0119](0119-autopilot-tasks-always-have-a-way-out.md) | Autopilot tasks always have a way out | Accepted |

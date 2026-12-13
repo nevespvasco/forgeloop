@@ -294,17 +294,31 @@ export class GithubEditionApi {
     return cmp.success ? { status: cmp.data.status, commits: cmp.data.commits.slice(0, 250).map((c) => ({ sha: c.sha, message: c.commit.message.slice(0, 600) })) } : { status: 'unknown', commits: [] }
   }
 
-  /** Turns the agent's own pull request back into a draft (a blocked task). It never touches anyone else's pull request: the caller passes the one it opened. */
-  async markDraft(repo: string, number: number): Promise<void> {
+  /** The pull request's node id and whether it is a draft, or nothing when it cannot be read. */
+  private async draftState(repo: string, number: number): Promise<{ id: string; isDraft: boolean } | undefined> {
     repoPath(repo)
     const http = await this.github.apiHttp()
     const [owner, name] = repo.split('/') as [string, string]
     const found = z
       .object({ data: z.object({ repository: z.object({ pullRequest: z.object({ id: z.string(), isDraft: z.boolean() }) }).nullable() }) })
       .safeParse(await http.json({ method: 'POST', path: '/graphql', json: { query: 'query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { id isDraft } } }', variables: { owner, name, number } } }))
-    const pr = found.success ? found.data.data.repository?.pullRequest : undefined
+    return found.success ? (found.data.data.repository?.pullRequest ?? undefined) : undefined
+  }
+
+  /** Turns the agent's own pull request back into a draft (a blocked task). It never touches anyone else's pull request: the caller passes the one it opened. */
+  async markDraft(repo: string, number: number): Promise<void> {
+    const pr = await this.draftState(repo, number)
     if (!pr || pr.isDraft) return
+    const http = await this.github.apiHttp()
     await http.json({ method: 'POST', path: '/graphql', json: { query: 'mutation($id: ID!) { convertPullRequestToDraft(input: { pullRequestId: $id }) { pullRequest { isDraft } } }', variables: { id: pr.id } } })
+  }
+
+  /** The other way: the draft that blocking made is made ready again when a person resumes the task, or the merge gate would refuse it for ever. */
+  async markReady(repo: string, number: number): Promise<void> {
+    const pr = await this.draftState(repo, number)
+    if (!pr || !pr.isDraft) return
+    const http = await this.github.apiHttp()
+    await http.json({ method: 'POST', path: '/graphql', json: { query: 'mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { isDraft } } }', variables: { id: pr.id } } })
   }
 }
 

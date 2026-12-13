@@ -47,6 +47,8 @@ export interface StartTaskInput {
   config: EditionProjectConfig
   task: SourceTask
   size: TaskSize
+  /** Which start of this task it is (0 the first). It is part of the request id, so a task that went back in the queue gets a new run. */
+  attempt?: number
 }
 
 export interface RunPort {
@@ -90,6 +92,8 @@ export interface PullRequestPort {
   requestReviewers(repo: string, number: number, reviewers: EditionProjectConfig['reviewers']): Promise<void>
   merge(repo: string, number: number, headSha: string, input: import('@autopilot/shared/merge-gate').MergeInput, config: EditionProjectConfig): Promise<{ merged: boolean; /** The commit the merge made on the base branch. */ sha?: string }>
   markDraft(repo: string, number: number): Promise<void>
+  /** Undoes `markDraft` when a blocked task is resumed (without it the merge gate refuses a draft for ever). */
+  markReady(repo: string, number: number): Promise<void>
   /** Starts a fix run for failing checks, in the worktree of the task. */
   startFix(row: TaskRow): Promise<{ runId: string }>
   /**

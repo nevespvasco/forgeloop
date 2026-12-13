@@ -22,11 +22,14 @@ const TaskRowSchema = z.object({
   size: z.enum(['S', 'M', 'L', 'XL']).optional(),
   agentState: z.string().max(120).optional(),
   runId: z.string().max(100).optional(),
+  attempt: z.number().int().min(0).max(100).optional(),
   fixRunId: z.string().max(100).optional(),
   pullRequest: z.object({ repo: z.string().max(200), number: z.number().int().positive() }).optional(),
   fixAttempts: z.number().int().min(0).max(100).optional(),
   fixStartErrors: z.number().int().min(0).max(100).optional(),
   fixHeadSha: z.string().max(64).optional(),
+  fixFinished: z.boolean().optional(),
+  pendingSince: z.number().optional(),
   evidence: z.array(z.object({
     sha: z.string().max(64), at: z.number(), source: z.enum(['work', 'fix']),
     passed: z.array(z.enum(VERIFICATION_CATEGORIES)).max(20), failed: z.array(z.enum(VERIFICATION_CATEGORIES)).max(20),
@@ -131,7 +134,14 @@ export class EditionStore {
   /** Adds or updates a row. The project and the task id identify it. */
   upsertTask(row: Omit<TaskRow, 'updatedAt'> & { updatedAt?: number }): Promise<TaskRow> {
     return this.change((file) => {
-      const next = TaskRowSchema.parse({ ...row, updatedAt: row.updatedAt ?? this.now() }) as TaskRow
+      // Text from a tracker or an error is not under our control: a title longer than the schema allows must not make every later
+      // scheduler pass throw, so the two free-text fields are cut here, for every caller.
+      const next = TaskRowSchema.parse({
+        ...row,
+        title: typeof row.title === 'string' ? row.title.slice(0, 200) : row.title,
+        ...(typeof row.reason === 'string' ? { reason: row.reason.slice(0, 500) } : {}),
+        updatedAt: row.updatedAt ?? this.now()
+      }) as TaskRow
       const i = file.tasks.findIndex((t) => t.projectId === next.projectId && t.taskId === next.taskId)
       if (i === -1) file.tasks.push(next)
       else file.tasks[i] = { ...(file.tasks[i] as TaskRow), ...next }

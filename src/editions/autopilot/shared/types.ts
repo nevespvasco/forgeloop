@@ -121,6 +121,8 @@ export interface TaskRow {
   /** The source's state name the agent last put the task in. */
   agentState?: string
   runId?: string
+  /** How many times the task went back in the queue to start again: part of the request id its run starts with, so the new run is a new run. */
+  attempt?: number
   /** The fix run for failing checks, while there is one. */
   fixRunId?: string
   pullRequest?: { repo: string; number: number }
@@ -137,6 +139,10 @@ export interface TaskRow {
   handledReviews?: string[]
   /** The review the current fix run answers: what to say in its thread when the fix is pushed. */
   fixReview?: { id: string; comments: number; replyTo?: number }
+  /** Set once the app has finished with the current fix run (committed and pushed what it could): only then can "it changed nothing" be said. */
+  fixFinished?: boolean
+  /** Since when the checks have been pending, so checks that never finish end the wait. */
+  pendingSince?: number
   /** The pull request's head commit when the current fix run started: a fix that ends with the same head changed nothing. */
   fixHeadSha?: string
   /** Fixes that could not even start in a row; at three the task is blocked. */
