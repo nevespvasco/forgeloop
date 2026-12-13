@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { lstat, mkdir, realpath } from 'node:fs/promises'
+import { lstat, mkdir, realpath, unlink } from 'node:fs/promises'
 import { delimiter, isAbsolute, join, resolve, sep } from 'node:path'
 import type { GitBranches, GitPullResult, GitStatus } from '@shared/domain'
 import { BUILTIN_CONTEXT_IGNORE } from '@shared/context-defaults'
@@ -770,4 +770,68 @@ export async function gitPull(input: PullInput): Promise<GitPullResult> {
   const commits = Number(firstLine((await run(root, ['rev-list', '--count', `${beforeFull}..${afterFull}`])).stdout)) || 0
   const changed = (await run(root, ['diff', '--name-only', '-z', beforeFull, afterFull])).stdout.split('\0').filter(Boolean).length
   return { remote, branch, before, after: await short('HEAD'), commits, files: changed }
+}
+
+/** A file put back to what the task found, and why. */
+export interface RevertedFile {
+  path: string
+  reason: string
+}
+
+const MAX_REVERTED = 200
+
+/**
+ * Puts back, to how they are at the point this branch left `rawBase`, the changed files that `reasonOf` names (ADR-0126): committed,
+ * staged, unstaged and untracked changes alike. A file the task added is removed; every other one gets the base's content again. Paths
+ * come from git, are checked as relative, and are passed after `--` (and git reads them literally). Anything git cannot tell, a branch
+ * that is not there or a folder that is no repository, puts nothing back.
+ */
+export async function gitRevertProtected(projectPath: string, rawBase: string, reasonOf: (path: string) => string | undefined): Promise<RevertedFile[]> {
+  const root = await projectRoot(projectPath)
+  if (!(await isRepo(root)) || !(await hasHead(root))) return []
+  const branch = await validBranchName(root, rawBase)
+  let base: string | undefined
+  for (const ref of [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`]) {
+    const found = await run(root, ['merge-base', 'HEAD', ref])
+    if (found.code === 0 && /^[0-9a-f]{7,64}$/.test(firstLine(found.stdout))) {
+      base = firstLine(found.stdout)
+      break
+    }
+  }
+  if (!base) return []
+  const changed = await run(root, ['diff', '--name-status', '-z', '--no-renames', '--no-ext-diff', base, '--'])
+  if (changed.code !== 0) return []
+  const parts = changed.stdout.split('\0')
+  const files = new Map<string, 'added' | 'changed'>()
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const status = parts[i] ?? ''
+    const path = parts[i + 1] ?? ''
+    if (path) files.set(path, status.startsWith('A') ? 'added' : 'changed')
+  }
+  const untracked = await run(root, ['ls-files', '--others', '--exclude-standard', '-z'])
+  if (untracked.code === 0) for (const path of untracked.stdout.split('\0')) if (path && !files.has(path)) files.set(path, 'added')
+
+  const reverted: RevertedFile[] = []
+  for (const [path, how] of files) {
+    if (reverted.length >= MAX_REVERTED) break
+    if (!isSafeRelativePath(path)) continue
+    const reason = reasonOf(path)
+    if (!reason) continue
+    if (how === 'added') {
+      await run(root, ['rm', '--cached', '--force', '--ignore-unmatch', '--quiet', '--', path])
+      try {
+        // The folder it sits in must really be inside the project, so a link in the way cannot point the removal elsewhere.
+        const folder = await realpath(join(root, path, '..'))
+        if (folder !== root && !folder.startsWith(root + sep)) continue
+        await unlink(join(root, path))
+      } catch {
+        /* already gone */
+      }
+    } else {
+      const done = await run(root, ['checkout', base, '--', path])
+      if (done.code !== 0) continue
+    }
+    reverted.push({ path, reason })
+  }
+  return reverted
 }
