@@ -2,6 +2,7 @@ import type { Step, StepRun } from '@shared/domain'
 import { isDone, seedsUnder } from '@shared/resume-helpers'
 import { parseVerificationPlan } from '@shared/verification'
 import { commandOutputForPrompt } from '../prompt-output'
+import { Stop } from './common'
 import type { Ctx } from './common'
 import type { Fns, RunContext } from './context'
 
@@ -76,7 +77,17 @@ export function makeSteps(c: RunContext): Pick<Fns, 'restoreSeed' | 'reuseSeed' 
       ownSeeds = undefined
       if (await skipIfNeeded(step, path, iteration, previous, ctx)) continue
       const container = containers[step.kind]
-      previous = container ? await container(step, path, iteration, ctx, previous, inside) : await runLeaf(step, path, iteration, ctx, previous, from)
+      if (container) previous = await container(step, path, iteration, ctx, previous, inside)
+      else {
+        try {
+          previous = await runLeaf(step, path, iteration, ctx, previous, from)
+        } catch (error) {
+          // A check that could not run (the app would not start, the emulator failed) is this round's failing verdict: its step run is
+          // already `failed` with the reason, the loop reads it, and the next round gets its chance. Cancelling, and every other
+          // failure (a budget, a rejected gate, a denied policy), still ends the run (ADR-0121).
+          if (!(ctx.verified && step.verifies && error instanceof Stop && error.status === 'failed' && error.asVerdict) || ctx.signal.aborted) throw error
+        }
+      }
       if (step.classifies) await widenVerification(parseVerificationPlan(previous), 'model')
     }
     return previous

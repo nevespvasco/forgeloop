@@ -6,7 +6,7 @@ import { CHECKS_PENDING_LIMIT_MS, createLifecycle } from '@core/editions/autopil
 import { createPromotionCheck } from '@core/editions/autopilot/promotion-check'
 import { createScheduler } from '@core/editions/autopilot/scheduler'
 import { EditionStore } from '@core/editions/autopilot/store'
-import type { JudgePort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSourcePort } from '@core/editions/autopilot/ports'
+import type { JudgePort, ManagerPort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSourcePort } from '@core/editions/autopilot/ports'
 import type { Evidence } from '@autopilot/shared/evidence'
 import { defaultProjectConfig, type EditionProjectConfig, type TaskRow } from '@autopilot/shared/types'
 
@@ -152,7 +152,7 @@ describe('scheduler', () => {
   })
 })
 
-function lifecycleHarness(opts: { states?: Record<string, string>; pr?: Partial<PullRequestPort>; q?: ReturnType<typeof quota>; topics?: Record<string, 'clear' | 'pending' | 'unsure'> } = {}) {
+function lifecycleHarness(opts: { manager?: ManagerPort; states?: Record<string, string>; pr?: Partial<PullRequestPort>; q?: ReturnType<typeof quota>; topics?: Record<string, 'clear' | 'pending' | 'unsure'> } = {}) {
   const src = fakeSource([], opts.states ?? { 'A-1': 'In progress' })
   const runs = fakeRuns()
   const q = opts.q ?? quota(1)
@@ -175,6 +175,7 @@ function lifecycleHarness(opts: { states?: Record<string, string>; pr?: Partial<
   const lifecycle = createLifecycle({
     store, source: () => src.port, pr, judge: judge({}, opts.topics), quota: q, runs: runs.port,
     worktrees: { remove: async (r) => void log.push(`rm ${r.taskId}`) },
+    ...(opts.manager ? { manager: opts.manager } : {}),
     followUps: async () => [{ title: 'Add a test', detail: 'for x', reason: 'out of scope' }],
     afterTerminal: () => void terminal++,
     now: () => 10_000_000
@@ -657,5 +658,63 @@ describe('promotion check', () => {
     const firstCalls = h.calls.length
     await h.check.check('p1')
     expect(h.calls.length).toBe(firstCalls + 1) // only the deployment lookup; no compare again
+  })
+})
+
+describe('the manager of a failed task run (ADR-0120)', () => {
+  const asked: string[] = []
+  const manager = (answer: Awaited<ReturnType<ManagerPort['onRunFailed']>> | Error): ManagerPort => ({
+    onRunFailed: async (runId) => {
+      asked.push(runId)
+      if (answer instanceof Error) throw answer
+      return answer
+    }
+  })
+  beforeEach(() => void (asked.length = 0))
+  const fail = (h: ReturnType<typeof lifecycleHarness>) => h.lifecycle.onRunFinished('run-A-1', 'failed', 'The tests failed.')
+
+  it('does nothing unless the project switched it on: the task is blocked as before', async () => {
+    const h = lifecycleHarness({ manager: manager({ started: { runId: 'run-2' }, cause: 'x' }) })
+    await seedWorking()
+    await fail(h)
+    expect(asked).toEqual([])
+    expect(await store.tasks('p1')).toMatchObject([{ phase: 'blocked', reason: 'The tests failed.' }])
+  })
+
+  it('goes on with the run the manager started, once, and tells the tracker only the fixed reading', async () => {
+    const h = lifecycleHarness({ manager: manager({ started: { runId: 'run-2' }, cause: 'The step’s own instructions lead it astray' }) })
+    await store.setConfig('p1', config({ managerActs: true }))
+    await store.upsertTask({ projectId: 'p1', taskId: 'A-1', title: 'Task A-1', ref: { source: 'linear', id: 'A-1' }, phase: 'working', size: 'M', runId: 'run-A-1', agentState: 'In progress', usedAtStart: 0.1 })
+    await fail(h)
+    expect(asked).toEqual(['run-A-1'])
+    expect(await store.tasks('p1')).toMatchObject([{ phase: 'working', runId: 'run-2', managerFixes: 1 }])
+    expect(h.src.calls.some((c) => c.startsWith('comment A-1: The run failed'))).toBe(true)
+    expect(h.src.calls.join('\n')).not.toMatch(/blocked/i)
+    // The new run's own failure is the second one: the task is blocked and the manager is not asked again.
+    await h.lifecycle.onRunFinished('run-2', 'failed', 'Still failing.')
+    expect(asked).toEqual(['run-A-1'])
+    expect(await store.tasks('p1')).toMatchObject([{ phase: 'blocked', reason: 'Still failing.' }])
+  })
+
+  it('blocks with what the manager says when it starts nothing, and when it throws', async () => {
+    const needs = lifecycleHarness({ manager: manager({ why: 'The manager’s reading: The cause is not clear. It needs a person.' }) })
+    await store.setConfig('p1', config({ managerActs: true }))
+    await store.upsertTask({ projectId: 'p1', taskId: 'A-1', title: 'Task A-1', ref: { source: 'linear', id: 'A-1' }, phase: 'working', size: 'M', runId: 'run-A-1', agentState: 'In progress' })
+    await fail(needs)
+    expect((await store.tasks('p1'))[0]?.reason).toBe('The tests failed. The manager’s reading: The cause is not clear. It needs a person.')
+
+    const broken = lifecycleHarness({ manager: manager(new Error('model down')) })
+    await store.upsertTask({ projectId: 'p1', taskId: 'A-1', title: 'Task A-1', ref: { source: 'linear', id: 'A-1' }, phase: 'working', size: 'M', runId: 'run-A-1', agentState: 'In progress', reason: undefined, blockedAt: undefined })
+    await fail(broken)
+    expect(await store.tasks('p1')).toMatchObject([{ phase: 'blocked', reason: 'The tests failed.' }])
+  })
+
+  it('leaves a cancelled run and a fix run for checks alone', async () => {
+    const h = lifecycleHarness({ manager: manager({ started: { runId: 'run-2' }, cause: 'x' }) })
+    await store.setConfig('p1', config({ managerActs: true }))
+    await seedWorking({ pullRequest: { repo: 'acme/api', number: 5 }, fixRunId: 'fix-1', phase: 'waiting-checks' })
+    await h.lifecycle.onRunFinished('fix-1', 'failed', 'The fix failed.')
+    await h.lifecycle.onRunFinished('run-A-1', 'cancelled')
+    expect(asked).toEqual([])
   })
 })

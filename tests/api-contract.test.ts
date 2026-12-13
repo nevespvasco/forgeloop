@@ -294,7 +294,7 @@ const FOLLOW_UP_ANSWER = `Done.\n\`\`\`followups\n${JSON.stringify([
   { title: 'Rename the helper', detail: '' }
 ])}\n\`\`\``
 
-type FollowUpApi = Pick<FactoryApi, 'runs' | 'integrations' | 'factories' | 'projects'>
+type FollowUpApi = Pick<FactoryApi, 'runs' | 'integrations' | 'factories' | 'projects' | 'failures' | 'memory'>
 
 interface FollowUpSide {
   api: FollowUpApi
@@ -397,5 +397,50 @@ describe.each(Object.keys(followUpAdapters))('follow-ups: %s adapter', (adapter)
     await expect(api.integrations.previewPublish({ runId, target: { ...target, followUpId: 'fu9' } })).rejects.toThrow(/follow-up/i)
     await api.runs.dismissFollowUp(runId, 'fu2')
     await expect(api.integrations.previewPublish({ runId, target: { ...target, followUpId: 'fu2' } })).rejects.toThrow(/dismissed/i)
+  })
+})
+
+describe.each(Object.keys(followUpAdapters))('failure ledger: %s adapter', (adapter) => {
+  async function failedRuns(times: number) {
+    const { api, finish } = await (followUpAdapters[adapter] as () => Promise<FollowUpSide>)()
+    const projectId = await testProject(api)
+    const factory = await api.factories.save(
+      FactorySchema.parse({
+        id: newId('fac'), name: 'Idle', projectId, providerId: 'ollama', createdAt: 1, updatedAt: 1,
+        steps: [{ id: 'work', title: 'Work', kind: 'custom', prompt: 'do {{input}}', system: '', gate: 'none', remember: false, disabled: true }]
+      })
+    )
+    for (let i = 0; i < times; i++) {
+      const { runId } = await api.runs.start({ factoryId: factory.id, input: `try ${i}` })
+      await finish(runId)
+    }
+    return { api, factory, projectId }
+  }
+
+  it('keeps a failed run with the engine’s own message, scrubbed, and nothing for a person to approve', async () => {
+    const { api, factory } = await failedRuns(1)
+    const rows = await api.failures.list({ factoryId: factory.id })
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ kind: 'step-failed', factoryId: factory.id, message: expect.stringContaining('no enabled steps') })
+    expect(await api.failures.patterns()).toEqual([])
+  })
+
+  it('proposes a note only after the same failure repeated, and saves one project note on a press', async () => {
+    const { api, projectId } = await failedRuns(3)
+    const [pattern] = await api.failures.patterns({ projectId })
+    expect(pattern?.runs).toHaveLength(3)
+    expect(await api.memory.list(`project:${projectId}`)).toHaveLength(0)
+    const entry = await api.failures.proposeNote(pattern!.signature, projectId)
+    expect(entry.scope).toBe(`project:${projectId}`)
+    expect(await api.memory.list(`project:${projectId}`)).toHaveLength(1)
+    expect(await api.failures.patterns({ projectId })).toEqual([])
+  })
+
+  it('lets a person close a failure', async () => {
+    const { api } = await failedRuns(1)
+    const [row] = await api.failures.list()
+    const closed = await api.failures.resolve(row!.id, 'Enabled a step')
+    expect(closed.resolution).toMatchObject({ by: 'person', note: 'Enabled a step' })
+    await expect(api.failures.resolve('fail_missing', '')).rejects.toThrow()
   })
 })

@@ -32,11 +32,12 @@ import { buildFixFactory, buildTaskFactory, verificationForFix } from './factory
 import { draftSkill, learnFrom } from './learned-skills'
 import { adoptExternalSkills, type AdoptionResult } from './skill-adoption'
 import { createLifecycle } from './lifecycle'
+import { MANAGER_ACTION_LABEL, MANAGER_CAUSE_LABEL } from '@shared/manager'
 import { createPromotionCheck } from './promotion-check'
 import { createScheduler } from './scheduler'
 import { EditionStore } from './store'
 import { describeResumePlace, resumePoint } from '@shared/resume-helpers'
-import type { JudgePort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSourcePort } from './ports'
+import type { JudgePort, ManagerPort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSourcePort } from './ports'
 
 /**
  * The Autopilot edition's service layer (ADR-0093): the shared services, plus the scheduler, the task lifecycle and the setup.
@@ -376,9 +377,25 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       if (!drafted || !repo) return
       await githubEdition.proposeNewFile({ repo, base: config.integrationBranch, prodBranches: config.prodBranches, branch: `autopilot/learned-${drafted.name}`, path: drafted.path, content: drafted.content, title: `Add the skill ${drafted.name}`, body: `The same thing came up on ${step.propose.tasks.length} tasks. This adds a short skill so later tasks look for it first. Review it like any change.` })
     }
+    // The manager for a failed task run (ADR-0120). It diagnoses, and starts a fix only for what the shared rules allow (`mayFix`: a model
+    // step, one fix per failure); the lifecycle allows one go per task and only when the project switched `managerActs` on.
+    const managerPort: ManagerPort = {
+      async onRunFailed(runId) {
+        const records = await i.failures.list()
+        const record = records.find((r) => r.runId === runId && r.kind !== 'cancelled' && r.stepPath) ?? records.find((r) => r.runId === runId && r.kind !== 'cancelled')
+        if (!record) return { why: 'The manager found nothing recorded about this failure.' }
+        const diagnosed = await i.failureManager.diagnose(record.id)
+        const found = diagnosed.diagnosis
+        if (!found) return { why: 'The manager could not tell what went wrong.' }
+        const label = MANAGER_CAUSE_LABEL[found.cause]
+        if (found.action !== 'fix-and-retry') return { why: `The manager's reading: ${label}. It needs a person: ${MANAGER_ACTION_LABEL[found.action].toLowerCase()}.` }
+        const started = await i.failureManager.applyFix(record.id, undefined, 'manager')
+        return { started, cause: label }
+      }
+    }
     let scheduler: ReturnType<typeof createScheduler>
     const lifecycle = createLifecycle({
-      store, source: sourceFor, pr: prPort, judge, quota, runs, worktrees, followUps,
+      store, source: sourceFor, pr: prPort, judge, quota, runs, worktrees, followUps, manager: managerPort,
       onFailurePattern: (row, config, pattern) => learn(row, config, pattern),
       afterTerminal: () => {
         changed()
