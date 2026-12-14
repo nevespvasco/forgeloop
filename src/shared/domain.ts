@@ -1348,6 +1348,8 @@ export const FailureRecordSchema = z.object({
   /** Groups the same failure across runs (`failureSignature`). */
   signature: z.string(),
   message: z.string(),
+  /** Why a verification loop went nowhere, in plain words, built from what the run recorded (`explainVerificationFailure`); no model. */
+  explanation: z.string().optional(),
   /** What happened afterwards, written by a person or recorded from a fact. Absent = still open. */
   resolution: z.object({ at: z.number(), by: z.enum(['person', 'later-run']), note: z.string().default('') }).optional(),
   /** What the manager made of it (ADR-0119): a diagnosis from a fixed set of causes and actions, with cleaned, capped text. */
@@ -1378,6 +1380,7 @@ export interface FailureCandidate {
   stepTitle?: string
   kind: FailureKind
   message: string
+  explanation?: string
 }
 
 /* -------------------------------------------------------------------------- */
