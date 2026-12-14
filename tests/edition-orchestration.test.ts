@@ -130,6 +130,25 @@ describe('scheduler', () => {
     expect(result.notes.join(' ')).toMatch(/2 ready tasks wait for a free slot/)
     expect(result.notes.join(' ')).toMatch(/allowance window is unknown/)
   })
+  it('blocks a task that asks only for a concept before any run starts, and goes ahead after the answer', async () => {
+    await store.setConfig('p1', config())
+    const concept = { ...task('A-1'), text: '### Objetivo\nDefinir uma interface.\n### Escopo (apenas conceptual)\n- pesquisa' }
+    const src = fakeSource([concept, task('A-2')])
+    const runs = fakeRuns()
+    const asked: string[] = []
+    const scheduler = createScheduler({ store, source: () => src.port, judge: judge({}), quota: quota(null), runs: runs.port, paused: () => false, onStartFailure: async () => undefined, onNeedsAnswer: async (r, why) => void asked.push(`${r.taskId}: ${why}`) })
+    const first = await scheduler.evaluate()
+    expect(runs.started).toEqual(['A-2'])
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toMatch(/^A-1: Needs your answer: the task says "apenas conceptual"/)
+    expect(first.notes.join(' ')).toMatch(/A-1/)
+    expect((await store.tasks('p1')).find((r) => r.taskId === 'A-1')?.scopeAsked).toBe(true)
+    // The person pressed Resume (the lifecycle puts the task back in the queue): it is not asked again.
+    await store.upsertTask({ projectId: 'p1', taskId: 'A-1', title: concept.title, phase: 'queued' })
+    await scheduler.evaluate()
+    expect(runs.started).toEqual(['A-2', 'A-1'])
+    expect(asked).toHaveLength(1)
+  })
   it('does nothing when paused, and never starts a task the window cannot hold', async () => {
     await store.setConfig('p1', config())
     const src = fakeSource([task('A-1')])

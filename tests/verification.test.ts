@@ -303,3 +303,17 @@ describe('a loop that goes nowhere (ADR-0116)', () => {
     expect(verificationStalled([['review', 'ui'], ['review', 'ui'], ['review', 'ui'], ['review'], []])).toBeUndefined()
   })
 })
+
+describe('verificationDrifting', () => {
+  const fail = [['ui'], ['performance'], ['ui', 'design'], ['performance']] as const
+  it('stops when documentation-only rounds keep finding new things', async () => {
+    const { verificationDrifting } = await import('@shared/verification')
+    expect(verificationDrifting(fail, [true, true, true, true])?.sort()).toEqual(['design', 'performance', 'ui'])
+  })
+  it('does not stop when code changed in the window, a round passed, or there are too few rounds', async () => {
+    const { verificationDrifting } = await import('@shared/verification')
+    expect(verificationDrifting(fail, [true, true, false, true])).toBeUndefined()
+    expect(verificationDrifting([['ui'], [], ['ui'], ['ui']], [true, true, true, true])).toBeUndefined()
+    expect(verificationDrifting(fail.slice(0, 3), [true, true, true])).toBeUndefined()
+  })
+})

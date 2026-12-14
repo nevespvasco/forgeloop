@@ -1,7 +1,8 @@
 import type { Step, StepRun } from '@shared/domain'
 import { UNJUDGED_ERROR_PREFIX, VERIFICATION_ERROR_PREFIX } from '@shared/autopilot-helpers'
+import { extractArtifacts } from '@shared/artifacts'
 import { finishedRounds, loopPasses, seedsUnder } from '@shared/resume-helpers'
-import { REMEMBERED_PASS_PREFIX, VERIFICATION_LABEL, classifyByRules, commandVerdict, generalChecks, parseVerificationVerdict, verificationStalled, STALL_ROUNDS, type VerificationCategory } from '@shared/verification'
+import { REMEMBERED_PASS_PREFIX, VERIFICATION_LABEL, classifyByRules, commandVerdict, generalChecks, parseVerificationVerdict, verificationStalled, verificationDrifting, isDocsPath, DRIFT_ROUNDS, STALL_ROUNDS, type VerificationCategory } from '@shared/verification'
 import { errorMessage } from '../errors'
 import { Stop } from './common'
 import type { Ctx } from './common'
@@ -95,6 +96,7 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
     let ran = 0
     let stoppedOnText = false
     let stalledOn: VerificationCategory[] | undefined
+    let driftedOn: VerificationCategory[] | undefined
     let stoppedJudged = false
     try {
       // A resume (ADR-0113): the rounds the earlier run finished are copied, in order, so the next one sees what they left (the previous
@@ -107,6 +109,8 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
       // Which categories failed in each round of this run, oldest first: a loop that goes nowhere stops early (ADR-0116). The rounds an
       // earlier run did are not counted, so a person who presses Resume always gets a fresh start (ADR-0113).
       const history: VerificationCategory[][] = []
+      // Whether each round's fixes were only documentation: reviewers never run out of nits in prose.
+      const docsOnly: boolean[] = []
       // The rounds the loop may run. One more is allowed, once, for the last round that looks at everything again.
       let end = first + max
       let bonusUsed = false
@@ -125,6 +129,9 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
         const inRound = i === first && seeds ? seedsUnder(seeds, `${path}#${i}`) : []
         previous = await runSteps(body, prefix, passCtx, previous, i, inRound.length > 0 ? inRound : undefined)
         ran = i
+        // What this round's fix step proposed: only documentation, however much code the run changed before (unrelated edits stay in the diff).
+        const proposed = extractArtifacts(run.stepRuns.find((r) => r.path === `${prefix}fixes`)?.output ?? '')
+        docsOnly.push(proposed.length > 0 && proposed.every((a) => isDocsPath(a.file)))
         const produced = body
           .map((s) => run.stepRuns.find((r) => r.path === `${prefix}${s.id}` && r.status === 'succeeded')?.output)
           .filter((o): o is string => o !== undefined)
@@ -160,6 +167,11 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
             stalledOn = stalled
             break
           }
+          const drifted = verificationDrifting(history, docsOnly)
+          if (drifted) {
+            driftedOn = drifted
+            break
+          }
           mem.confirming = false
           mem.skip = new Set(results.filter((r) => r.verdict === 'pass' && r.category !== 'baseline').map((r) => r.category))
           for (const category of [...mem.passedRound.keys()]) if (failing.includes(category)) mem.passedRound.delete(category)
@@ -180,6 +192,11 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
           if (stoppedJudged) break
         }
       }
+      if (verified && !stoppedVerified && driftedOn)
+        throw new Stop(
+          'failed',
+          `${VERIFICATION_ERROR_PREFIX}: only documentation was changed in the last ${DRIFT_ROUNDS} rounds and ${driftedOn.map((c) => VERIFICATION_LABEL[c]).join(', ')} kept finding something new, so the loop stopped after ${ran} ${ran === 1 ? 'round' : 'rounds'}. A task that asks for a concept or a design is being checked like code: decide whether it should be built, or run it without these reviews, before resuming.`
+        )
       if (verified && !stoppedVerified && stalledOn)
         throw new Stop(
           'failed',

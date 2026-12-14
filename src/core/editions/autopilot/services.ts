@@ -420,7 +420,8 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     })
     scheduler = createScheduler({
       store, source: sourceFor, judge, quota, runs, paused: () => i.killSwitch.paused,
-      onStartFailure: (row, reason) => lifecycle.block(row, reason)
+      onStartFailure: (row, reason) => lifecycle.block(row, reason),
+      onNeedsAnswer: (row, reason) => lifecycle.block(row, reason)
     })
     const promotion = createPromotionCheck({
       store, source: sourceFor, repoOf,
