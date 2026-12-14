@@ -138,3 +138,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0127](0127-a-small-evaluation-harness-for-the-verification-loop.md) | A small evaluation harness for the verification loop | Accepted |
 | [0128](0128-verification-stops-polishing-documents-and-conceptual-tasks-are-asked-about.md) | Verification stops polishing documents, and conceptual tasks are asked about before they start | Accepted |
 | [0129](0129-a-task-tells-what-it-used-and-can-be-written-to.md) | A task tells what it used, never stops for it, and can be written to | Accepted |
+| [0130](0130-the-claude-cli-starts-no-mcp-servers-of-its-own.md) | The Claude CLI starts no MCP servers of its own | Accepted |
