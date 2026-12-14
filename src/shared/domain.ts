@@ -910,6 +910,8 @@ export interface Usage {
   cacheReadTokens?: number
   /** Of `inputTokens`, how many were written to the provider's prompt cache. Unset when the provider reported none. */
   cacheWriteTokens?: number
+  /** How many turns a CLI agent took inside one call (its own tool rounds). Unset when the provider does not say; it explains a call that costs much more than its prompt. */
+  turns?: number
   /** Estimated USD. Undefined when no step had pricing; steps without pricing are left out of the sum. */
   costUsd?: number
 }
