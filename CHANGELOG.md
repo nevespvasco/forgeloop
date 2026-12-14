@@ -5,6 +5,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-14
+
+### Added
+- A failure ledger and a manager: failed steps are kept in a machine-local ledger (`failures.json`, never exported) and a manager reads a failure, names the cause and proposes one fix, which is always a person's press and runs once per failure ([ADR-0118](docs/adr/0118-failures-are-kept-in-a-ledger-not-in-memory.md), [ADR-0119](docs/adr/0119-a-manager-finds-the-cause-and-fixes-once.md)). In Autopilot the manager can retry a failed task once, behind a project switch that is off by default ([ADR-0120](docs/adr/0120-the-edition-manager-retries-a-failed-task-once.md)), and the Work screen shows failures that repeat ([ADR-0124](docs/adr/0124-the-edition-shows-failures-that-repeat.md)).
+- A wall-clock limit for each kind of model step, so a step that never answers ends instead of waiting forever ([ADR-0125](docs/adr/0125-a-wall-clock-limit-for-each-kind-of-model-step.md)).
+- A small evaluation harness for the verification loop (`eval/`, `scripts/eval-compare.mjs`) to compare changes to it ([ADR-0127](docs/adr/0127-a-small-evaluation-harness-for-the-verification-loop.md)).
+
+### Changed
+- Autopilot: reviewers read the files themselves and never judge a cut copy, verification remembers the checks that passed and stops when a round makes no progress, and large tasks are built in slices ([ADR-0115](docs/adr/0115-reviewers-read-the-files-and-never-judge-a-cut-copy.md), [ADR-0116](docs/adr/0116-verification-remembers-passes-and-stops-without-progress.md), [ADR-0117](docs/adr/0117-large-autopilot-tasks-are-built-in-slices.md)).
+- Files are read on every pass, a round fails when a check cannot run, and a server the run did not start is refused ([ADR-0121](docs/adr/0121-files-per-pass-failed-checks-and-ports-in-the-shared-engine.md)).
+- Autopilot: files an agent may not change are put back before a reviewer reads ([ADR-0126](docs/adr/0126-files-an-agent-may-not-change-are-put-back-before-review.md)).
+
+### Fixed
+- Autopilot: every task has a way out of a wait that never ends ([ADR-0119](docs/adr/0119-autopilot-tasks-always-have-a-way-out.md)), and the task page keeps asking for the run until it has ended.
+- A reviewer that gave no usable answer stops the loop instead of sending a fix, and the ledger tells it apart from code that failed review ([ADR-0122](docs/adr/0122-a-reviewer-that-gave-no-answer-is-not-a-finding.md)).
+- The text of a ticket is closed between marker lines the ticket cannot imitate ([ADR-0123](docs/adr/0123-the-text-of-a-ticket-is-closed-between-marker-lines.md)).
+
 ## [0.18.1] - 2026-12-13
 
 ### Fixed
