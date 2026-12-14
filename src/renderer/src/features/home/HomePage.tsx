@@ -164,6 +164,8 @@ function DraftChat({ below }: { below: ReactNode }) {
   }
 
   const current = latestProposal(turns)
+  // The kit names the text field by `labels.message`; keep the name the visible hint has always given it.
+  const composerHint = turns.length === 0 ? 'Describe what the factory should do…' : 'Ask for a change: add a step, drop one, use a cheaper model…'
   const composer = (
     <ChatComposer
       className="home-composer"
@@ -173,7 +175,8 @@ function DraftChat({ below }: { below: ReactNode }) {
       sending={busy}
       disabled={creating}
       size={turns.length === 0 ? 'default' : 'compact'}
-      placeholder={turns.length === 0 ? 'Describe what the factory should do…' : 'Ask for a change: add a step, drop one, use a cheaper model…'}
+      placeholder={composerHint}
+      labels={{ message: composerHint }}
       modes={openProjects.map((p) => ({ value: p.id, label: p.name, description: p.path }))}
       mode={project.id}
       onModeChange={setProjectId}
