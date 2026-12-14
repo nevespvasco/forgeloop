@@ -15,6 +15,14 @@ const run = (input: string, options = { reportCost: true }, size = input.length)
 }
 
 describe('ClaudeStreamParser', () => {
+  it('keeps how many turns the agent took inside one call, and leaves it out when the CLI does not say', () => {
+    const line = JSON.stringify({ type: 'result', result: 'ok', num_turns: 7, usage: { input_tokens: 1, output_tokens: 2 } })
+    const usage = run(`${line}\n`).chunks.find((c) => c.type === 'usage')
+    expect(usage).toEqual({ type: 'usage', usage: { inputTokens: 1, outputTokens: 2, turns: 7 } })
+    const bare = run(`${JSON.stringify({ type: 'result', result: 'ok', usage: { input_tokens: 1, output_tokens: 2 } })}\n`).chunks.find((c) => c.type === 'usage')
+    expect(bare).toEqual({ type: 'usage', usage: { inputTokens: 1, outputTokens: 2 } })
+  })
+
   it('reads the answer, the real usage and the subscription windows from a real transcript', () => {
     const { chunks, parser } = run(FIXTURE)
     expect(chunks.find((c) => c.type === 'text')).toEqual({ type: 'text', text: 'ok' })

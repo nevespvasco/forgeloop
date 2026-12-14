@@ -5,6 +5,7 @@ import type { TaskRow } from '@autopilot/shared/types'
 import { sourceLabel } from '@autopilot/shared/source-label'
 import { api } from '../api'
 import { errorText, useLoad } from '../hooks'
+import { TaskInsight } from './TaskInsight'
 import { neighbourTask, orchestrationOf, pageIsLive, type OrchestrationEvent, PHASE_LABEL, PHASE_TONE, resumeLabel, switcherGroups, taskActions, type OrchestrationKind } from '../lib/work'
 
 const STATUS_LABELS = { done: 'Done', running: 'Running', failed: 'Failed', needs: 'Needs you', queued: 'Queued' } as const
@@ -286,6 +287,7 @@ export function TaskPage({ row, wanted, tasks, onBack, onSwitch, onChanged }: { 
       </header>
       {problem ? <p role="alert" className="ap-card">{problem}</p> : null}
       {run.error ? <p role="alert" className="ap-card">Could not read the run: {run.error}</p> : null}
+      <TaskInsight row={row} run={run.data} onChanged={onChanged} />
       {run.loading && row.runId ? (
         <p className="ap-muted ap-task__wait" role="status">Loading the run…</p>
       ) : (
