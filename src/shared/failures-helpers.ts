@@ -190,3 +190,28 @@ export function explainVerificationFailure(run: Pick<Run, 'stepRuns'> & Partial<
   else parts.push(`${names(everyRound)} failed in every round, which points to one real problem the fixes did not remove.`)
   return parts.join(' ')
 }
+
+/** The same verification failure resumed this many times (counting the one about to start) is worth a warning. */
+export const RESUME_WARN_AT = 3
+
+/**
+ * A warning for a person about to resume a run whose chain of earlier runs failed the same way again and again. Every Resume starts with
+ * a fresh round budget and a fresh stall history (ADR-0113), so a loop that goes nowhere never reaches a limit by itself. `chain` is the
+ * run being resumed first, then the run it was resumed from, and so on; cancelled runs are skipped (a person stopping a run says nothing
+ * about how it failed). It only warns, and never stops anything. Undefined below the threshold or when the failure was not a verification one.
+ */
+export function repeatedResumeWarning(chain: readonly Pick<Run, 'status' | 'error'>[]): string | undefined {
+  const failed = chain.filter((r) => r.status === 'failed')
+  const kindOf = (r: Pick<Run, 'status' | 'error'>): FailureKind => classifyRunError(r.status, r.error)
+  const [latest] = failed
+  if (!latest || (kindOf(latest) !== 'verification-failed' && kindOf(latest) !== 'verification-stalled')) return undefined
+  const mine = failureSignature(kindOf(latest), 'verify', latest.error ?? '')
+  let same = 0
+  for (const r of failed) {
+    if (failureSignature(kindOf(r), 'verify', r.error ?? '') !== mine) break
+    same++
+  }
+  // The resume about to start is one more attempt.
+  if (same + 1 < RESUME_WARN_AT) return undefined
+  return `This is attempt ${same + 1} on the same verification failure (${(latest.error ?? '').replace(/^Verification did not pass:\s*/, '').slice(0, 160)}). Every Resume starts with a fresh round budget, so a loop that goes nowhere never reaches a limit by itself. Read the findings, or change the task, before resuming again.`
+}
