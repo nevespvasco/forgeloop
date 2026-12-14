@@ -18,7 +18,7 @@ export interface Evaluation {
   fits: number
   of: number
   started: { projectId: string; taskId: string }[]
-  deferred: { projectId: string; taskId: string; reason: 'does-not-fit' | 'no-slot' }[]
+  deferred: { projectId: string; taskId: string; reason: 'does-not-fit' | 'no-slot' | 'too-big' }[]
   /** Why nothing was looked at, or what went wrong for one project. */
   notes: string[]
 }
@@ -41,6 +41,18 @@ export interface Scheduler {
 }
 
 const WAITING = 'Waiting for room in the allowance window.'
+const MAX_TITLE = 200
+
+/**
+ * A title from a tracker is hostile text (AGENTS.md): control characters, bidi overrides and zero-width characters are dropped, and it is
+ * cut to what the store accepts, so one odd task can neither reach a commit subject nor stop the others from being looked at.
+ */
+export function cleanTitle(title: string): string {
+  // eslint-disable-next-line no-control-regex
+  const text = title.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+/g, ' ').replace(/\s+/g, ' ').trim()
+  const cut = text.length > MAX_TITLE ? `${text.slice(0, MAX_TITLE - 1)}…` : text
+  return cut || 'Untitled task'
+}
 
 export function createScheduler(deps: SchedulerDeps): Scheduler {
   const now = deps.now ?? Date.now
@@ -72,7 +84,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
       if (!source) continue
       let ready: SourceTask[]
       try {
-        ready = await source.listReady()
+        ready = (await source.listReady()).map((t) => ({ ...t, title: cleanTitle(t.title) }))
       } catch (error) {
         evaluation.notes.push(`${projectId}: ${error instanceof Error ? error.message : 'the source could not be read'}`.slice(0, 300))
         continue
@@ -100,9 +112,18 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     evaluation.of = plan.of
     const chosen = new Set(plan.selected)
 
+    const tooBig = new Set(plan.deferred.filter((d) => d.reason === 'too-big').map((d) => d.id))
     for (const c of ordered) {
+      if (tooBig.has(key(c))) {
+        // Never fits, however long it waits: say so and ask for it to be split, instead of waiting for ever.
+        await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, phase: 'blocked', size: c.size, blockedAt: now(), reason: 'This task is estimated to use more than a whole allowance window, so waiting will not help. Split it into smaller tasks, then resume it.' }).catch(() => undefined)
+        evaluation.deferred.push({ projectId: c.projectId, taskId: c.task.id, reason: 'too-big' })
+        continue
+      }
       if (!chosen.has(key(c))) {
-        await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, phase: 'queued', size: c.size, reason: WAITING })
+        await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, phase: 'queued', size: c.size, reason: WAITING }).catch((error: unknown) => {
+          evaluation.notes.push(`${c.task.id}: ${error instanceof Error ? error.message : 'the task could not be saved'}`.slice(0, 300))
+        })
         evaluation.deferred.push({ projectId: c.projectId, taskId: c.task.id, reason: 'does-not-fit' })
         continue
       }

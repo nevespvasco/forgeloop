@@ -16,7 +16,7 @@ export interface EvaluationView {
   fits: number
   of: number
   started: { projectId: string; taskId: string }[]
-  deferred: { projectId: string; taskId: string; reason: 'does-not-fit' | 'no-slot' }[]
+  deferred: { projectId: string; taskId: string; reason: 'does-not-fit' | 'no-slot' | 'too-big' }[]
   notes: string[]
 }
 

@@ -1,3 +1,4 @@
+import { isProdBranch } from '@autopilot/shared/branch-guard'
 import type { EditionProjectConfig, StateEvent } from '@autopilot/shared/types'
 
 /** Pure helpers of the setup form: how text boxes turn into the config and back (ADR-0093). */
@@ -76,7 +77,7 @@ export function formIssues(config: EditionProjectConfig, branches: readonly stri
   if (config.readyStates.length === 0) add('tasks', 'Say which state of your tasks means "ready".')
   if (!config.stateMap.taken) add('states', 'Choose the state a task moves to when work starts.')
   if (!branches.includes(config.integrationBranch)) add('merge', `The branch "${config.integrationBranch}" does not exist yet.`)
-  if (config.prodBranches.includes(config.integrationBranch)) add('merge', 'The integration branch cannot be a production branch.')
+  if (isProdBranch(config.integrationBranch, config.prodBranches)) add('merge', 'The integration branch cannot be a production branch.')
   return issues
 }
 
