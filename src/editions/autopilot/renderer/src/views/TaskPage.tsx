@@ -160,8 +160,7 @@ function TaskSwitcher({ tasks, current, onSwitch }: { tasks: readonly TaskRow[];
       <IconButton aria-label="Previous task (Alt+Up)" aria-keyshortcuts="Alt+ArrowUp" size="sm" variant="ghost" onClick={() => go(-1)}>
         <ChevronUp />
       </IconButton>
-      {/* A searchable list (type an id or a word of the title). Not the kit's Select: that one inserts <style> elements, which the
-          window's content security policy refuses. */}
+      {/* A searchable list: type an id or a word of the title. */}
       <Combobox
         className="ap-task__select"
         aria-label="Switch to another task of this project"
