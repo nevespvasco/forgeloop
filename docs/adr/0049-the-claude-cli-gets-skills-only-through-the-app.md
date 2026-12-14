@@ -2,6 +2,7 @@
 
 * Status: Accepted
 * Date: 2026-12-06
+* Amended by: [ADR-0130](0130-the-claude-cli-starts-no-mcp-servers-of-its-own.md) (the CLI also starts no MCP servers of its own)
 * Amends: [ADR-0020](0020-skills-untrusted-instructions.md), [ADR-0045](0045-editable-templates-and-the-two-creation-flows.md)
 
 ## Context

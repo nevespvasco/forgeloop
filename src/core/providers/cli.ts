@@ -17,6 +17,13 @@ const STDERR_LIMIT = 8_000
 /** Claude CLI flag that stops it loading its own skills and slash commands. */
 const DISABLE_OWN_SKILLS = '--disable-slash-commands'
 
+/**
+ * Claude CLI flag that loads only the MCP servers named by `--mcp-config` (the approval bridge) and none from the user's own settings, a
+ * connector account or the project's `.mcp.json`. Those would be started around the app's trust gate, and their tool lists are written to the
+ * cache on every call: on one trivial call, 22,965 tokens without the flag against 6,412 with it.
+ */
+const STRICT_MCP = '--strict-mcp-config'
+
 /** Claude CLI output format that carries real usage and the subscription limits (ADR-0069). It needs `--verbose` in print mode. */
 const STREAM_JSON = 'stream-json'
 
@@ -49,6 +56,7 @@ export function buildCliArgs(config: ProviderConfig, model: string | undefined, 
   // (ADR-0020). Skills reach it only as text in the prompt, so its own loading is switched off. Done here, not in the preset,
   // because a saved provider keeps the arguments it was saved with.
   if (isClaudeCli(config) && !args.includes(DISABLE_OWN_SKILLS)) args.splice(args.at(-1) === '-' ? args.length - 1 : args.length, 0, DISABLE_OWN_SKILLS)
+  if (isClaudeCli(config) && !args.includes(STRICT_MCP)) args.splice(args.at(-1) === '-' ? args.length - 1 : args.length, 0, STRICT_MCP)
   // The same for the output format: the app reads real usage and limits from stream-json, whatever format the saved provider names.
   if (isClaudeCli(config)) {
     const flag = args.indexOf('--output-format')
