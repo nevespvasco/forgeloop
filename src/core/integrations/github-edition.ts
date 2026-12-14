@@ -2,7 +2,7 @@ import { REPO_PATTERN } from '@shared/ci-helpers'
 import { assertMergeAllowed, type MergeConfig, type MergeInput, type TopicVerdict } from '@autopilot/shared/merge-gate'
 import type { EditionProjectConfig } from '@autopilot/shared/types'
 import { z } from 'zod'
-import { assertNotProd } from '@autopilot/shared/branch-guard'
+import { assertNotProd, isProdBranch } from '@autopilot/shared/branch-guard'
 import { isPng, MAX_SHOT_BYTES, MAX_SHOTS, SCREENSHOT_BRANCH, shotFileName, shotFolder, shotLink, withScreenshots, type ShotLink } from '@autopilot/shared/screenshots'
 import { withEvidence, type Evidence } from '@autopilot/shared/evidence'
 import { hasWritePermission, type SubmittedReview } from '@autopilot/shared/review-fix'
@@ -210,7 +210,7 @@ export class GithubEditionApi {
    * reaches the project only by a pull request a person reads). Refuses a production base, an existing path and an unsafe path.
    */
   async proposeNewFile(input: { repo: string; base: string; prodBranches: readonly string[]; branch: string; path: string; content: string; title: string; body: string }): Promise<{ number: number; url: string }> {
-    if (input.prodBranches.includes(input.base)) throw new AppError('Nothing is proposed against a production branch.', 'invalid')
+    if (isProdBranch(input.base, input.prodBranches)) throw new AppError('Nothing is proposed against a production branch.', 'invalid')
     if (!/^[A-Za-z0-9._/-]{1,120}$/.test(input.branch) || input.branch.includes('..')) throw new AppError('Invalid branch name.', 'invalid')
     if (!/^\.claude\/skills\/[a-z0-9][a-z0-9-]{0,60}\/SKILL\.md$/.test(input.path)) throw new AppError('A learned skill goes only to .claude/skills/<name>/SKILL.md.', 'invalid')
     const http = await this.github.apiHttp()

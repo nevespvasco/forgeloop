@@ -2,8 +2,9 @@ import type { EditionProjectConfig } from './types'
 
 /** A branch pattern: an exact name, or a name with one `*` that matches any run of characters (`release/*`). */
 export function branchMatches(pattern: string, branch: string): boolean {
-  const p = pattern.trim()
-  const b = branch.trim().replace(/^refs\/heads\//, '').replace(/^origin\//, '')
+  // Case-insensitive: `Main` and `main` are the same branch on a case-insensitive file system (macOS, Windows).
+  const p = pattern.trim().toLowerCase()
+  const b = branch.trim().toLowerCase().replace(/^refs\/(heads|remotes)\//, '').replace(/^origin\//, '')
   if (!p || !b) return false
   const star = p.indexOf('*')
   if (star === -1) return p === b

@@ -12,6 +12,8 @@ import { verifyCommands, type ProjectCommands } from './commands'
 
 /** The project's own instructions come first, so a size cap cuts source files and not them (ADR-0108). */
 const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md', 'CONTEXT.md']
+/** What the model may read of the project for one task: the instruction files alone can take a good part of 60 KB. */
+const TASK_CONTEXT_BYTES = 120_000
 const DECISION_THEMES = new Set(['architecture', 'api', 'data'])
 
 /**
@@ -21,7 +23,8 @@ const DECISION_THEMES = new Set(['architecture', 'api', 'data'])
 export function contextInclude(taskText: string, categories: readonly string[] = []): string[] {
   const themed = new Set([...categories, ...classifyByRules(taskText).map((h) => h.category)])
   const decisions = [...themed].some((c) => DECISION_THEMES.has(c))
-  return [...INSTRUCTION_FILES, ...(decisions ? ['docs/adr'] : []), 'src']
+  // The source comes before the decision records: when the budget runs out it is the records that are cut, never the code the task changes.
+  return [...INSTRUCTION_FILES, 'src', ...(decisions ? ['docs/adr'] : [])]
 }
 
 /**
@@ -227,7 +230,7 @@ export function buildFixFactory(input: Omit<BuildInput, 'size' | 'budgetAllows' 
     templateId: 'autopilot',
     ...(input.providerId ? { providerId: input.providerId } : {}),
     modelStrategy: 'by-kind',
-    context: { include: contextInclude(input.task.title), exclude: [], maxBytes: 60_000, includeTree: true, projectPath: input.projectPath },
+    context: { include: contextInclude(input.task.title), exclude: [], maxBytes: TASK_CONTEXT_BYTES, includeTree: true, projectPath: input.projectPath },
     inputHint: '',
     steps,
     trustCommands: true,
@@ -283,7 +286,7 @@ export function buildTaskFactory(input: BuildInput): Factory {
     templateId: 'autopilot',
     ...(input.providerId ? { providerId: input.providerId } : {}),
     modelStrategy: 'by-kind',
-    context: { include: contextInclude(input.task.title), exclude: [], maxBytes: 60_000, includeTree: true, projectPath: input.projectPath },
+    context: { include: contextInclude(input.task.title), exclude: [], maxBytes: TASK_CONTEXT_BYTES, includeTree: true, projectPath: input.projectPath },
     inputHint: '',
     steps,
     budget: undefined,

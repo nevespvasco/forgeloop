@@ -97,6 +97,30 @@ describe('scheduler', () => {
     expect(src.states['A-1']).toBe('In progress')
     expect(failures).toEqual([])
   })
+  it('cleans a hostile title and cuts a long one, so one odd task never stops the others', async () => {
+    await store.setConfig('p1', config())
+    const odd = { ...task('A-1'), title: `${'T'.repeat(250)}\u0007\u202e` }
+    const nul = { ...task('A-2'), title: 'Add\u0000 greeting\u200b' }
+    const src = fakeSource([odd, nul, task('A-3')])
+    const runs = fakeRuns()
+    const scheduler = createScheduler({ store, source: () => src.port, judge: judge({}), quota: quota(1), runs: runs.port, paused: () => false, onStartFailure: async () => undefined })
+    await scheduler.evaluate()
+    expect(runs.started).toEqual(['A-1', 'A-2', 'A-3'])
+    const rows = await store.tasks('p1')
+    expect(rows.find((r) => r.taskId === 'A-1')?.title.length).toBeLessThanOrEqual(200)
+    expect(rows.find((r) => r.taskId === 'A-2')?.title).toBe('Add greeting')
+  })
+  it('blocks a task that can never fit a whole window, saying to split it', async () => {
+    await store.setConfig('p1', config())
+    await store.setHistory({ XL: [0.9, 0.9, 0.9] })
+    const src = fakeSource([task('A-1'), task('A-2')])
+    const runs = fakeRuns()
+    const scheduler = createScheduler({ store, source: () => src.port, judge: judge({ 'A-1': 'XL', 'A-2': 'S' }), quota: quota(1), runs: runs.port, paused: () => false, onStartFailure: async () => undefined })
+    const result = await scheduler.evaluate()
+    expect(runs.started).toEqual(['A-2'])
+    expect(result.deferred).toEqual([{ projectId: 'p1', taskId: 'A-1', reason: 'too-big' }])
+    expect(((await store.tasks('p1')).find((r) => r.taskId === 'A-1') as TaskRow)).toMatchObject({ phase: 'blocked' })
+  })
   it('does nothing when paused, and never starts a task the window cannot hold', async () => {
     await store.setConfig('p1', config())
     const src = fakeSource([task('A-1')])

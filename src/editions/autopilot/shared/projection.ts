@@ -13,6 +13,8 @@ export const MIN_SAMPLES = 3
 export const MAX_SAMPLES = 12
 /** A margin on every estimate: the projection must not be the thing that runs the window dry. */
 export const SAFETY_FACTOR = 1.15
+/** History never lowers an estimate below this share of the cautious start. */
+export const MIN_FRACTION_OF_START = 0.25
 
 export type SizeHistory = Partial<Record<TaskSize, number[]>>
 
@@ -31,7 +33,8 @@ export function estimateFraction(size: TaskSize, history: SizeHistory): number {
   const sorted = [...samples].sort((a, b) => a - b)
   const mid = Math.floor(sorted.length / 2)
   const median = sorted.length % 2 ? (sorted[mid] as number) : ((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2
-  return median
+  // A floor, so a few tiny samples (a failed measurement) cannot make a big task look free.
+  return Math.max(median, start * MIN_FRACTION_OF_START)
 }
 
 export interface QueuedTask {
@@ -53,7 +56,7 @@ export interface BatchInput {
 
 export interface BatchPlan {
   selected: string[]
-  deferred: { id: string; reason: 'does-not-fit' | 'no-slot' }[]
+  deferred: { id: string; reason: 'does-not-fit' | 'no-slot' | 'too-big' }[]
   /** How much of the window the selected tasks are expected to use. */
   projectedUse: number
   /** "3 of 5 fit": the numbers the Work page shows. */
@@ -81,6 +84,9 @@ export function planBatch(input: BatchInput): BatchPlan {
       selected.push(task.id)
       budget -= cost
       used += cost
+    } else if (input.remaining !== null && cost > Math.max(0, 1 - input.reserveFraction)) {
+      // Larger than a whole window after the reserve: waiting for a reset will never help.
+      deferred.push({ id: task.id, reason: 'too-big' })
     } else deferred.push({ id: task.id, reason: 'does-not-fit' })
   }
   return { selected, deferred, projectedUse: used, fits: selected.length, of: input.tasks.length }
