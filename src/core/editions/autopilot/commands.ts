@@ -2,7 +2,7 @@
  * The commands a task may run, found from the project's own files (ADR-0098). Each is an argument vector: it is spawned directly,
  * never through a shell, and nothing the task text says can add one.
  */
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 export type Argv = readonly string[]
@@ -57,7 +57,27 @@ export async function detectCommands(root: string): Promise<ProjectCommands> {
   }
   if ((await text(root, 'Cargo.toml')) !== undefined) return { build: ['cargo', 'build'], test: ['cargo', 'test'], lint: ['cargo', 'clippy'], source: 'Cargo.toml' }
   if ((await text(root, 'go.mod')) !== undefined) return { build: ['go', 'build', './...'], test: ['go', 'test', './...'], lint: ['go', 'vet', './...'], source: 'go.mod' }
-  return { source: 'none found' }
+  const composerText = await text(root, 'composer.json')
+  if (composerText !== undefined) {
+    let scripts: Record<string, unknown> = {}
+    try {
+      const parsed = JSON.parse(composerText) as { scripts?: Record<string, unknown> }
+      if (parsed && typeof parsed.scripts === 'object' && parsed.scripts) scripts = parsed.scripts
+    } catch {
+      /* unreadable composer.json: no commands from it */
+    }
+    const result: ProjectCommands = { install: ['composer', 'install', '--no-interaction'], source: 'composer.json' }
+    for (const name of ['lint', 'test'] as const) if (name in scripts) result[name] = ['composer', name === 'test' ? 'test' : 'run-script', ...(name === 'test' ? [] : [name])]
+    return result
+  }
+  // A monorepo keeps its project files one folder down: say so, so "nothing found" is not read as "nothing to check".
+  const nested = await readdir(root, { withFileTypes: true }).catch(() => [])
+  const folders: string[] = []
+  for (const entry of nested) {
+    if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === 'node_modules') continue
+    if ((await text(join(root, entry.name), 'package.json')) !== undefined || (await text(join(root, entry.name), 'composer.json')) !== undefined) folders.push(entry.name)
+  }
+  return { source: folders.length ? `none found at the top; project files are in ${folders.slice(0, 4).join(', ')}` : 'none found' }
 }
 
 /** The commands the verification may run, in order, as a flat list. */

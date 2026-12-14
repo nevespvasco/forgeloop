@@ -360,7 +360,8 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       const row = (await deps.store.tasks(projectId)).find((r) => r.taskId === taskId)
       if (!row) return
       for (const id of [row.runId, row.fixRunId]) if (id) await deps.runs.cancel(id).catch(() => undefined)
-      await save(row, { phase: 'paused', reason: 'Stopped by you.' })
+      const stopped = await save(row, { phase: 'paused', reason: 'Stopped by you.' })
+      await say(stopped, 'Autopilot was stopped by a person on this task. It stays where it is until it is resumed.')
     },
 
     async resume(projectId, taskId) {

@@ -33,7 +33,8 @@ export function parseEnv(text: string): EnvEntry[] {
   return entries
 }
 
-const LIVE_PREFIXES = /^(?:sk|pk|rk)_live_|^live_[A-Za-z0-9]{8,}|^AKIA[0-9A-Z]{16}$/
+// Anywhere in the value, not only at its start: `Bearer sk_live_…` and a key inside a longer string are as live as a bare one.
+const LIVE_PREFIXES = /(?:^|[^A-Za-z0-9])(?:sk|pk|rk)_live_[A-Za-z0-9]|\bwhsec_[A-Za-z0-9]{8,}|^live_[A-Za-z0-9]{8,}|\bAKIA[0-9A-Z]{16}\b/
 /** A name word that means production. Whole words only: `PRODUCT_ID` is not production. */
 const PROD_KEY_WORDS = /(?:^|[_.-])(?:PROD|PRODUCTION|LIVE)(?:$|[_.-])/i
 
