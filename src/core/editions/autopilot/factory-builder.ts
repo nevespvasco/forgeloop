@@ -67,7 +67,7 @@ const ROLE_BY_STEP: Record<string, StepRole> = {
   explore: 'explore',
   classify: 'read',
   implement: 'implement',
-  fixes: 'implement',
+  fixes: 'fix',
   acceptance: 'coverage-review',
   review: 'implement',
   security: 'security-review',

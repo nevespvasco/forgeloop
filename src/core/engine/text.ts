@@ -167,7 +167,8 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
       }
     }
     // The wall-clock limit of one call (ADR-0125). The clock stops while a person is asked something and goes on when they answer.
-    const limitSec = stepTimeLimitSec(stepRun.kind, maxDurationSec, !attended)
+    // A policy that only warns about cost and time (the Autopilot edition) sets no default limit: its run notices say how long it has been, and a step's own `maxDurationSec` still wins.
+    const limitSec = stepTimeLimitSec(stepRun.kind, maxDurationSec, !attended && policy?.budget.onExceed !== 'warn')
     const timeout = (): Stop => new Stop('failed', `Timed out: this ${stepRun.kind} step ran for more than ${describeTimeLimit(limitSec as number)} without finishing, so it was stopped.`)
     for (;;) {
       checkAbort(ctx)
