@@ -78,7 +78,8 @@ export function createFailureService(deps: FailureServiceDeps): FailureService {
       ...(candidate.stepTitle ? { stepTitle: cleanFailureMessage(candidate.stepTitle).slice(0, 120) } : {}),
       kind: candidate.kind,
       signature: failureSignature(candidate.kind, candidate.stepId, message),
-      message
+      message,
+      ...(candidate.explanation ? { explanation: cleanFailureMessage(candidate.explanation).slice(0, 700) } : {})
     })
     await deps.store.update((all) => {
       // One record per run and signature: a resume that fails the same way again is the same record, not a second one.

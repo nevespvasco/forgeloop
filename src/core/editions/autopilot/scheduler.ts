@@ -1,3 +1,4 @@
+import { conceptualScope, scopeQuestion } from '@autopilot/shared/scope'
 import { planBatch } from '@autopilot/shared/projection'
 import { expectedBefore, mayMove, stateFor } from '@autopilot/shared/state-map'
 import type { TaskRow, TaskSize } from '@autopilot/shared/types'
@@ -33,6 +34,8 @@ export interface SchedulerDeps {
   now?(): number
   /** The run could not start (a missing key, no integration branch…): the task is blocked with this reason. */
   onStartFailure(row: TaskRow, reason: string): Promise<void>
+  /** A task that may only ask for a concept: it is blocked with a question before any run starts, and a Resume answers it. */
+  onNeedsAnswer?(row: TaskRow, reason: string): Promise<void>
 }
 
 export interface Scheduler {
@@ -69,7 +72,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     evaluation.remaining = remaining
     if (resetAt !== undefined) evaluation.resetAt = resetAt
 
-    interface Candidate { projectId: string; task: SourceTask; size: TaskSize; attempt?: number }
+    interface Candidate { projectId: string; task: SourceTask; size: TaskSize; attempt?: number; scopeAsked?: boolean }
     const perProject: Candidate[][] = []
     let reserve = 0
     for (const projectId of await deps.store.projectIds()) {
@@ -98,7 +101,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
       for (const task of fresh.slice(0, Number.isFinite(slots) ? slots : fresh.length)) {
         const size = known.get(task.id)?.size ?? (await deps.judge.sizeOf(task).catch(() => 'L' as const))
         const attempt = known.get(task.id)?.attempt
-        chosen.push({ projectId, task, size, ...(attempt ? { attempt } : {}) })
+        chosen.push({ projectId, task, size, ...(attempt ? { attempt } : {}), ...(known.get(task.id)?.scopeAsked ? { scopeAsked: true } : {}) })
       }
       if (chosen.length) perProject.push(chosen)
       // The ones past the limit of active tasks are not looked at this time: say how many wait and why, so a short list is not a mystery.
@@ -134,6 +137,14 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
         continue
       }
       const config = await deps.store.getConfig(c.projectId)
+      // Asked once: after the person pressed Resume the task goes ahead as written. Nothing is started and no allowance is used.
+      const concept = c.scopeAsked ? undefined : conceptualScope(`${c.task.title}\n${c.task.text}`, c.task.labels)
+      if (concept) {
+        const asked = await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, phase: 'working', size: c.size, scopeAsked: true, reason: undefined })
+        await (deps.onNeedsAnswer ?? deps.onStartFailure)(asked, scopeQuestion(concept))
+        evaluation.notes.push(`${c.task.id}: waiting for your answer on what to build.`)
+        continue
+      }
       const used = (await deps.quota.used().catch(() => null)) ?? undefined
       const row = await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, phase: 'working', size: c.size, reason: undefined, ...(used !== undefined ? { usedAtStart: used } : {}) })
       try {

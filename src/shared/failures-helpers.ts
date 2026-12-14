@@ -1,4 +1,6 @@
 import { UNJUDGED_ERROR_PREFIX } from './autopilot-helpers'
+import { extractArtifacts } from './artifacts'
+import { VERIFICATION_LABEL, isDocsPath, parseVerificationVerdict, type VerificationCategory } from './verification'
 import type { FailureCandidate, FailureKind, FailureRecord, Run, StepRun } from './domain'
 
 /**
@@ -55,7 +57,7 @@ export function classifyRunError(status: Run['status'], error: string | undefine
   if (/^Interrupted:/.test(text)) return 'interrupted'
   if (/budget exceeded|daily .*limit|limit .*reached/i.test(text)) return 'budget'
   // The stall message starts like any verification failure, so it is told apart first.
-  if (/did not go down, so the loop stopped/i.test(text)) return 'verification-stalled'
+  if (/so the loop stopped after/i.test(text)) return 'verification-stalled'
   // A reviewer that said nothing is told apart from code that failed review (ADR-0122): the fix for one is the reviewer, for the other the code.
   if (text.startsWith(UNJUDGED_ERROR_PREFIX)) return 'verification-unjudged'
   if (text.startsWith(VERIFICATION_PREFIX)) return 'verification-failed'
@@ -71,11 +73,12 @@ function failingStep(stepRuns: readonly StepRun[]): StepRun | undefined {
  * What a finished run tells the ledger, or nothing when it succeeded. A run the person cancelled is kept too (it is the only trace of
  * why a task was dropped) but is never counted toward a pattern.
  */
-export function failureFromRun(run: Pick<Run, 'id' | 'factoryId' | 'status' | 'error' | 'stepRuns' | 'finishedAt' | 'startedAt'>, projectId: string | undefined): FailureCandidate | undefined {
+export function failureFromRun(run: Pick<Run, 'id' | 'factoryId' | 'status' | 'error' | 'stepRuns' | 'finishedAt' | 'startedAt'> & Partial<Pick<Run, 'factory'>>, projectId: string | undefined): FailureCandidate | undefined {
   if (run.status !== 'failed' && run.status !== 'cancelled') return undefined
   const kind = classifyRunError(run.status, run.error)
   const step = failingStep(run.stepRuns)
   const message = (run.error ?? step?.error ?? (kind === 'cancelled' ? 'Cancelled by the user.' : 'The run failed.')).trim()
+  const explanation = kind === 'verification-failed' || kind === 'verification-stalled' || kind === 'cancelled' ? explainVerificationFailure(run) : undefined
   return {
     at: run.finishedAt ?? run.startedAt,
     ...(projectId ? { projectId } : {}),
@@ -83,7 +86,8 @@ export function failureFromRun(run: Pick<Run, 'id' | 'factoryId' | 'status' | 'e
     runId: run.id,
     ...(step ? { stepPath: step.path, stepId: step.stepId, stepTitle: step.title } : {}),
     kind,
-    message
+    message,
+    ...(explanation ? { explanation } : {})
   }
 }
 
@@ -134,4 +138,55 @@ export function trimFailures<T extends Pick<FailureRecord, 'at' | 'resolution'>>
   if (records.length <= max) return [...records]
   const keep = [...records].sort((a, b) => Number(Boolean(a.resolution)) - Number(Boolean(b.resolution)) || b.at - a.at)
   return keep.slice(0, max).sort((a, b) => b.at - a.at)
+}
+
+const ROUND_STEP = /^[^#/]+#(\d+)\/(.+)$/
+
+/**
+ * Why a verification loop went nowhere, in plain words, from what the run recorded: no model, no guessing about the code. It names the
+ * files the fix steps wrote (a task that asks for a concept ends up as a long document that reviewers keep finding things in), how
+ * the failing checks changed from round to round, and how many rounds there were. Undefined when the run has too little to say.
+ */
+export function explainVerificationFailure(run: Pick<Run, 'stepRuns'> & Partial<Pick<Run, 'factory'>>): string | undefined {
+  const categoryOf = new Map<string, VerificationCategory>()
+  const walk = (steps: readonly { id: string; verifies?: VerificationCategory; steps?: readonly unknown[] }[] | undefined): void => {
+    for (const step of steps ?? []) {
+      if (step.verifies) categoryOf.set(step.id, step.verifies)
+      walk(step.steps as typeof steps)
+    }
+  }
+  walk(run.factory?.steps as Parameters<typeof walk>[0])
+  const failingByRound = new Map<number, Set<VerificationCategory>>()
+  const written = new Map<string, number>()
+  for (const step of run.stepRuns) {
+    const m = ROUND_STEP.exec(step.path)
+    if (!m) continue
+    const round = Number(m[1])
+    const id = step.stepId
+    if (id === 'fixes' && step.status === 'succeeded') {
+      for (const a of extractArtifacts(step.output)) written.set(a.file, Math.max(written.get(a.file) ?? 0, a.content.length))
+      continue
+    }
+    const category = categoryOf.get(id)
+    if (!category || step.kind !== 'review' || step.status !== 'succeeded') continue
+    const verdict = parseVerificationVerdict(step.output, category)
+    if (verdict.verdict !== 'fail') continue
+    failingByRound.set(round, (failingByRound.get(round) ?? new Set()).add(category))
+  }
+  const rounds = [...failingByRound.keys()].sort((a, b) => a - b)
+  if (rounds.length < 2) return undefined
+  const files = [...written.entries()]
+  const docsOnly = files.length > 0 && files.every(([file]) => isDocsPath(file))
+  const everyRound = [...(failingByRound.get(rounds[0] as number) ?? [])].filter((c) => rounds.every((r) => failingByRound.get(r)?.has(c)))
+  const names = (set: Iterable<VerificationCategory>): string => [...set].map((c) => VERIFICATION_LABEL[c]).join(', ')
+  const all = new Set<VerificationCategory>(rounds.flatMap((r) => [...(failingByRound.get(r) ?? [])]))
+  const parts: string[] = [`${rounds.length} rounds had something failing (${names(all)}).`]
+  if (docsOnly) {
+    const [largest] = [...files].sort((a, b) => b[1] - a[1])
+    const kb = largest ? Math.max(1, Math.round(largest[1] / 1024)) : 0
+    parts.push(`The fix steps only wrote documentation (${files.length === 1 ? files[0]?.[0] : `${files.length} files`}${kb > 0 ? `, about ${kb} KB` : ''}), so this looks like a task that asks for a concept or a design being checked like code. Reviewers find a new point in a long document every round.`)
+  }
+  if (everyRound.length === 0) parts.push('No single check failed in every round: each round the reviewers raised something different, which usually means there is no real defect left to fix.')
+  else parts.push(`${names(everyRound)} failed in every round, which points to one real problem the fixes did not remove.`)
+  return parts.join(' ')
 }

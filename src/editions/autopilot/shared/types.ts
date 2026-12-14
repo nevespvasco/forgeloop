@@ -168,6 +168,8 @@ export interface TaskRow {
   blockedAt?: number
   /** The worktree has been removed. */
   worktreeRemoved?: boolean
+  /** The person was asked what a conceptual task should produce (`conceptualScope`); asked once, so a Resume goes ahead. */
+  scopeAsked?: boolean
   /** Why it is blocked or paused, in words for the person. */
   reason?: string
   updatedAt: number
