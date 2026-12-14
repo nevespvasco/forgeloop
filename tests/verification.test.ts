@@ -276,6 +276,15 @@ describe('the Autopilot template', () => {
       expect(s.system).toMatch(/did not write/)
     }
   })
+  it('fails the task coverage only on the core of the task, not on optional parts or ones it has no tool to check (ADR-0131)', async () => {
+    const { TEMPLATES } = await import('../src/core/templates')
+    const t = TEMPLATES.find((x) => x.id === 'autopilot')
+    const acceptance = (t?.steps.find((s) => s.kind === 'loop')?.steps ?? []).find((s) => s.id === 'acceptance')
+    expect(acceptance?.prompt).toContain('every part of the core of the task is done')
+    expect(acceptance?.prompt).toContain('never fails the review')
+    expect(acceptance?.prompt).toContain('"extras"')
+    expect(acceptance?.prompt).not.toContain('only when every part of the task is done')
+  })
   it('has one suite for every category, inside a verified loop, and a pull-request step that follows its checks', async () => {
     const { TEMPLATES } = await import('../src/core/templates')
     const { VERIFICATION_CATEGORIES } = await import('../src/shared/verification')
