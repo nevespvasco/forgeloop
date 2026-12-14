@@ -38,7 +38,7 @@ import { createPromotionCheck } from './promotion-check'
 import { createScheduler } from './scheduler'
 import { EditionStore } from './store'
 import { describeResumePlace, resumePoint } from '@shared/resume-helpers'
-import { repeatedResumeWarning } from '@shared/failures-helpers'
+import { explainVerificationFailure, repeatedResumeWarning } from '@shared/failures-helpers'
 import type { JudgePort, ManagerPort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSourcePort } from './ports'
 
 /**
@@ -420,6 +420,10 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     let scheduler: ReturnType<typeof createScheduler>
     const lifecycle = createLifecycle({
       store, source: sourceFor, pr: prPort, judge, quota, runs, worktrees, followUps, manager: managerPort,
+      explain: async (runId) => {
+        const run = await i.runs.get(runId)
+        return run ? explainVerificationFailure(run) : undefined
+      },
       onFailurePattern: (row, config, pattern) => learn(row, config, pattern),
       afterTerminal: () => {
         changed()
