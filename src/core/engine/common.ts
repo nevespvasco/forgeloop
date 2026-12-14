@@ -48,11 +48,13 @@ export const addUsage = (a: Usage, b: Partial<Usage>): Usage => {
   const sum = (x: number | undefined, y: number | undefined): number | undefined => (x === undefined && y === undefined ? undefined : (x ?? 0) + (y ?? 0))
   const cacheRead = sum(a.cacheReadTokens, b.cacheReadTokens)
   const cacheWrite = sum(a.cacheWriteTokens, b.cacheWriteTokens)
+  const turns = sum(a.turns, b.turns)
   return {
     inputTokens: a.inputTokens + (b.inputTokens ?? 0),
     outputTokens: a.outputTokens + (b.outputTokens ?? 0),
     ...(cacheRead !== undefined ? { cacheReadTokens: cacheRead } : {}),
     ...(cacheWrite !== undefined ? { cacheWriteTokens: cacheWrite } : {}),
+    ...(turns !== undefined ? { turns } : {}),
     ...(cost !== undefined ? { costUsd: cost } : {})
   }
 }
