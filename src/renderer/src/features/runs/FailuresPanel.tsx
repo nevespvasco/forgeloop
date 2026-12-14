@@ -72,6 +72,12 @@ export function FailuresPanel({ run, onOpenRun }: { run: Run; onOpenRun?: (runId
         {mine.stepTitle ? <span className="faint"> · {mine.stepTitle}</span> : null}
       </p>
       <p className="failures__message">{mine.message}</p>
+      {mine.explanation ? (
+        <p className="failures__why">
+          <strong>Why this happened: </strong>
+          {mine.explanation}
+        </p>
+      ) : null}
       <p className="faint">
         {before === 0 ? 'First time this factory fails this way.' : `The same failure happened in ${plural(before, 'earlier run', 'earlier runs')} of this factory.`}
       </p>
