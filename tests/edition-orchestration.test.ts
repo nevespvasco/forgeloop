@@ -35,6 +35,7 @@ const task = (id: string): SourceTask => ({ id, ref: { source: 'linear', id }, t
 
 function fakeSource(ready: SourceTask[], states: Record<string, string> = {}) {
   const calls: string[] = []
+  const bodies: string[] = []
   const port: TaskSourcePort = {
     listReady: async () => ready,
     currentState: async (t) => states[t.id] ?? 'Ready',
@@ -42,10 +43,10 @@ function fakeSource(ready: SourceTask[], states: Record<string, string> = {}) {
       calls.push(`move ${t.id} -> ${s}`)
       states[t.id] = s
     },
-    comment: async (t, b) => void calls.push(`comment ${t.id}: ${b.split('\n')[0]}`),
+    comment: async (t, b) => (bodies.push(b), void calls.push(`comment ${t.id}: ${b.split('\n')[0]}`)),
     createFollowUp: async (t, title) => (calls.push(`followup ${t.id}: ${title}`), `https://linear.app/new/${title.length}`)
   }
-  return { port, calls, states }
+  return { port, calls, states, bodies }
 }
 
 const judge = (sizes: Record<string, 'S' | 'M' | 'L' | 'XL'>, topics: Record<string, 'clear' | 'pending' | 'unsure'> = {}): JudgePort => ({
@@ -66,17 +67,18 @@ function fakeRuns() {
   /** What `status` says about a run, `running` unless a test says otherwise. */
   const statuses: Record<string, Awaited<ReturnType<RunPort['status']>>> = {}
   const refuse: { resume?: string } = {}
+  const warn: { text?: string } = {}
   const port: RunPort = {
     start: async (i) => (started.push(i.task.id), attempts.push(i.attempt), { runId: `run-${i.task.id}` }),
     resume: async (id) => {
       if (refuse.resume) throw new Error(refuse.resume)
       resumed.push(id)
-      return { runId: `${id}-again`, from: 'verify, round 5' }
+      return { runId: `${id}-again`, from: 'verify, round 5', ...(warn.text ? { warning: warn.text } : {}) }
     },
     cancel: async (id) => void cancelled.push(id),
     status: async (id) => statuses[id] ?? 'running'
   }
-  return { port, started, attempts, cancelled, resumed, statuses, refuse }
+  return { port, started, attempts, cancelled, resumed, statuses, refuse, warn }
 }
 
 describe('scheduler', () => {
@@ -581,6 +583,16 @@ describe('lifecycle: waits that must end, and fixes that change nothing', () => 
 describe('lifecycle: resume where the run stopped (ADR-0113)', () => {
   const blocked = (extra: Partial<TaskRow> = {}) => seedWorking({ phase: 'blocked', reason: 'Verification did not pass: Task coverage still failing after 4 rounds.', blockedAt: 5, agentState: 'Blocked', ...extra })
 
+  it('says so in the comment when the same failure has been resumed again and again, and still resumes', async () => {
+    const h = lifecycleHarness({ states: { 'A-1': 'Blocked' } })
+    await blocked()
+    h.runs.statuses['run-A-1'] = 'failed'
+    h.runs.warn.text = 'This is attempt 3 on the same verification failure.'
+    await h.lifecycle.resume('p1', 'A-1')
+    expect(h.runs.resumed).toEqual(['run-A-1'])
+    expect(((await store.tasks('p1'))[0] as TaskRow).phase).toBe('working')
+    expect(h.src.bodies.some((b) => b.startsWith('Resumed:') && b.includes('attempt 3 on the same verification failure'))).toBe(true)
+  })
   it('goes on with the run that failed: the same worktree, a new run, the task back in the state the agent works in', async () => {
     const h = lifecycleHarness({ states: { 'A-1': 'Blocked' } })
     await blocked()

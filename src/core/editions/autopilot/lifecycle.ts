@@ -406,7 +406,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
           await source.moveTo(task, taken).then(() => save(working, { agentState: taken }), () => undefined)
         }
       }
-      await say(working, `Resumed: the work goes on${resumed.from ? ` from ${resumed.from}` : ' where it stopped'}.`)
+      await say(working, `Resumed: the work goes on${resumed.from ? ` from ${resumed.from}` : ' where it stopped'}.${resumed.warning ? `\n\n${resumed.warning}` : ''}`)
     },
 
     /** Worktrees of blocked tasks are kept for a week so the work can be looked at, then removed. */
