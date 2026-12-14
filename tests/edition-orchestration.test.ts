@@ -206,7 +206,7 @@ describe('scheduler', () => {
   })
 })
 
-function lifecycleHarness(opts: { manager?: ManagerPort; states?: Record<string, string>; pr?: Partial<PullRequestPort>; q?: ReturnType<typeof quota>; topics?: Record<string, 'clear' | 'pending' | 'unsure'> } = {}) {
+function lifecycleHarness(opts: { manager?: ManagerPort; explain?: (runId: string) => Promise<string | undefined>; states?: Record<string, string>; pr?: Partial<PullRequestPort>; q?: ReturnType<typeof quota>; topics?: Record<string, 'clear' | 'pending' | 'unsure'> } = {}) {
   const src = fakeSource([], opts.states ?? { 'A-1': 'In progress' })
   const runs = fakeRuns()
   const q = opts.q ?? quota(1)
@@ -230,6 +230,7 @@ function lifecycleHarness(opts: { manager?: ManagerPort; states?: Record<string,
     store, source: () => src.port, pr, judge: judge({}, opts.topics), quota: q, runs: runs.port,
     worktrees: { remove: async (r) => void log.push(`rm ${r.taskId}`) },
     ...(opts.manager ? { manager: opts.manager } : {}),
+    ...(opts.explain ? { explain: opts.explain } : {}),
     followUps: async () => [{ title: 'Add a test', detail: 'for x', reason: 'out of scope' }],
     afterTerminal: () => void terminal++,
     now: () => 10_000_000
@@ -456,6 +457,16 @@ describe('lifecycle', () => {
     await h.lifecycle.reconcile()
     expect(((await store.tasks('p1'))[0] as TaskRow)).toMatchObject({ phase: 'merged', mergedSha: 'd'.repeat(40) })
   })
+  it('puts the why next to the engine line in the reason of a task whose run failed', async () => {
+    const h = lifecycleHarness({ explain: async () => '4 rounds had something failing (UI review). The fix steps only wrote documentation (docs/a.md, about 78 KB), so this looks like a concept task checked like code.' })
+    await seedWorking()
+    await h.lifecycle.onRunFinished('run-A-1', 'failed', 'Verification did not pass: UI review, Design still failing after 19 rounds.')
+    const row = (await store.tasks('p1'))[0] as TaskRow
+    expect(row.phase).toBe('blocked')
+    expect(row.reason).toMatch(/^Verification did not pass: UI review, Design still failing after 19 rounds\. Why: 4 rounds had something failing/)
+    expect(row.reason).toMatch(/concept task checked like code/)
+    expect((row.reason ?? '').length).toBeLessThanOrEqual(500)
+  })
   it('blocks a run that fails, creates follow-ups for one that succeeds, and blocks one without a pull request', async () => {
     const h = lifecycleHarness()
     await seedWorking()
@@ -583,6 +594,14 @@ describe('lifecycle: waits that must end, and fixes that change nothing', () => 
 describe('lifecycle: resume where the run stopped (ADR-0113)', () => {
   const blocked = (extra: Partial<TaskRow> = {}) => seedWorking({ phase: 'blocked', reason: 'Verification did not pass: Task coverage still failing after 4 rounds.', blockedAt: 5, agentState: 'Blocked', ...extra })
 
+  it('keeps the warning on the task while it works again, so a task note shows it too', async () => {
+    const h = lifecycleHarness({ states: { 'A-1': 'Blocked' } })
+    await blocked()
+    h.runs.statuses['run-A-1'] = 'failed'
+    h.runs.warn.text = 'This is attempt 3 on the same verification failure.'
+    await h.lifecycle.resume('p1', 'A-1')
+    expect(((await store.tasks('p1'))[0] as TaskRow)).toMatchObject({ phase: 'working', reason: 'This is attempt 3 on the same verification failure.' })
+  })
   it('says so in the comment when the same failure has been resumed again and again, and still resumes', async () => {
     const h = lifecycleHarness({ states: { 'A-1': 'Blocked' } })
     await blocked()
