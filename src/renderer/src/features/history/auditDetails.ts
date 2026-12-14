@@ -27,6 +27,8 @@ const ACTION_NAMES: Record<DeviceActionName | WebActionName, string> = {
 const EVENT_LABELS: Record<RunEvent['type'], string> = {
   'run.started': 'Run started',
   'run.finished': 'Run finished',
+  'run.notice': 'Heads-up',
+  'run.steer': 'Message to the task',
   'step.started': 'Step started',
   'step.delta': 'Output received',
   'step.finished': 'Step finished',
@@ -73,6 +75,10 @@ export function describeEvent(event: RunEvent): string {
       return `${event.step.title} (${event.step.path})${stepModel(event.step)}`
     case 'step.delta':
       return `${event.path} · +${event.text.length} chars`
+    case 'run.notice':
+      return event.message
+    case 'run.steer':
+      return `${event.state === 'queued' ? 'Sent' : `Read by ${event.path ?? 'a step'}`}: ${event.text.slice(0, 200)}`
     case 'step.finished':
       return `${event.step.title} → ${event.step.status}${event.step.exitCode !== undefined ? ` · ${event.step.exitCode === null ? 'killed' : `exit ${event.step.exitCode}`}` : ''}${event.step.usage ? ` · ${formatUsage(event.step.usage)}${costSuffix(event.step.usage)}` : ''}${event.step.error ? ` · ${event.step.error}` : ''}`
     case 'step.thought':
@@ -149,6 +155,10 @@ function costSuffix(usage: { costUsd?: number }): string {
 export function eventTone(event: RunEvent): 'neutral' | 'info' | 'success' | 'warning' | 'error' | 'accent' {
   switch (event.type) {
     case 'run.started':
+      return 'accent'
+    case 'run.notice':
+      return 'warning'
+    case 'run.steer':
       return 'accent'
     case 'step.started':
     case 'step.delta':

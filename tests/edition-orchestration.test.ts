@@ -64,21 +64,24 @@ function fakeRuns() {
   const attempts: (number | undefined)[] = []
   const cancelled: string[] = []
   const resumed: string[] = []
+  const steered: [string, string][] = []
   /** What `status` says about a run, `running` unless a test says otherwise. */
   const statuses: Record<string, Awaited<ReturnType<RunPort['status']>>> = {}
   const refuse: { resume?: string } = {}
   const warn: { text?: string } = {}
   const port: RunPort = {
     start: async (i) => (started.push(i.task.id), attempts.push(i.attempt), { runId: `run-${i.task.id}` }),
-    resume: async (id) => {
+    resume: async (id, message) => {
       if (refuse.resume) throw new Error(refuse.resume)
       resumed.push(id)
+      if (message) steered.push([id, message])
       return { runId: `${id}-again`, from: 'verify, round 5', ...(warn.text ? { warning: warn.text } : {}) }
     },
+    steer: async (id, message) => void steered.push([id, message]),
     cancel: async (id) => void cancelled.push(id),
     status: async (id) => statuses[id] ?? 'running'
   }
-  return { port, started, attempts, cancelled, resumed, statuses, refuse, warn }
+  return { port, started, attempts, cancelled, resumed, statuses, refuse, warn, steered }
 }
 
 describe('scheduler', () => {
@@ -191,7 +194,7 @@ describe('scheduler', () => {
   it('hands a start failure to the lifecycle with the reason', async () => {
     await store.setConfig('p1', config())
     const failures: string[] = []
-    const scheduler = createScheduler({ store, source: () => fakeSource([task('A-1')]).port, judge: judge({}), quota: quota(null), runs: { start: async () => { throw new Error('Missing environment keys: A.') }, resume: async () => { throw new Error('not used') }, cancel: async () => undefined, status: async () => 'unknown' }, paused: () => false, onStartFailure: async (_r, why) => void failures.push(why) })
+    const scheduler = createScheduler({ store, source: () => fakeSource([task('A-1')]).port, judge: judge({}), quota: quota(null), runs: { start: async () => { throw new Error('Missing environment keys: A.') }, steer: async () => undefined, resume: async () => { throw new Error('not used') }, cancel: async () => undefined, status: async () => 'unknown' }, paused: () => false, onStartFailure: async (_r, why) => void failures.push(why) })
     await scheduler.evaluate()
     expect(failures).toEqual(['Missing environment keys: A.'])
   })
@@ -800,5 +803,30 @@ describe('the manager of a failed task run (ADR-0120)', () => {
     await h.lifecycle.onRunFinished('fix-1', 'failed', 'The fix failed.')
     await h.lifecycle.onRunFinished('run-A-1', 'cancelled')
     expect(asked).toEqual([])
+  })
+})
+
+describe('lifecycle: writing to a task', () => {
+  it('hands the message to the run while the task works', async () => {
+    const h = lifecycleHarness({ states: { 'A-1': 'In progress' } })
+    await seedWorking()
+    await h.lifecycle.steer('p1', 'A-1', 'Use the existing http client.')
+    expect(h.runs.steered).toEqual([['run-A-1', 'Use the existing http client.']])
+    expect(h.runs.resumed).toEqual([])
+  })
+  it('goes on with the message when the task was stopped', async () => {
+    const h = lifecycleHarness({ states: { 'A-1': 'In progress' } })
+    await seedWorking({ phase: 'paused', reason: 'Stopped by you.' })
+    h.runs.statuses['run-A-1'] = 'cancelled'
+    await h.lifecycle.steer('p1', 'A-1', 'Skip the carousel for now.')
+    expect(h.runs.resumed).toEqual(['run-A-1'])
+    expect(h.runs.steered).toEqual([['run-A-1', 'Skip the carousel for now.']])
+    expect(((await store.tasks('p1'))[0] as TaskRow).phase).toBe('working')
+  })
+  it('says so when there is nothing to write to', async () => {
+    const h = lifecycleHarness({ states: { 'A-1': 'In review' } })
+    await seedWorking({ phase: 'waiting-checks' })
+    await expect(h.lifecycle.steer('p1', 'A-1', 'hello')).rejects.toThrow(/not running/)
+    expect(h.runs.steered).toEqual([])
   })
 })

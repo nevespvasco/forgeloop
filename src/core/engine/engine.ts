@@ -243,6 +243,8 @@ export interface ExecuteOptions {
    * For-each steps start again whole.
    */
   seed?: StepRun[]
+  /** Messages a person sent while the run goes on: handed out (and forgotten) when a model step starts, so each is read once. */
+  takeSteer?: () => string[]
 }
 
 import { makeBase } from './base'
@@ -260,6 +262,7 @@ import { makeForEach } from './for-each'
 import { makeSteps } from './steps'
 import { createRunContext } from './context'
 import { Stop } from './common'
+import { startNoticeWatch } from './notice'
 export { MAX_REJECT_RETRIES, MAX_STEP_OUTPUT_CHARS } from './common'
 
 /**
@@ -267,6 +270,7 @@ export { MAX_REJECT_RETRIES, MAX_STEP_OUTPUT_CHARS } from './common'
  * Never throws for workflow-level failures: the outcome is in `run.status` / `run.error`.
  */
 export async function executeRun(options: ExecuteOptions): Promise<Run> {
+  // (the notice watcher is started below, once the context exists)
   const c = createRunContext(options)
   const { run, factory, usedProviders, mcpServers } = c
   c.fns = {
@@ -286,6 +290,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
   }
   const { runSteps } = c.fns
 
+  const watch = startNoticeWatch(c)
   try {
     if (factory.steps.every((s) => s.disabled)) throw new Stop('failed', 'This factory has no enabled steps.')
     await runSteps(factory.steps, '', { signal: options.signal }, '', undefined, options.seed)
@@ -299,6 +304,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
       run.error = errorMessage(error)
     }
   }
+  watch.stop()
   await Promise.allSettled([...usedProviders].map((p) => p.closeSessions?.(`${run.id}:`)))
   await Promise.allSettled([...mcpServers.values()].map((e) => e.mcp.close()))
   // Anything still pending after a stop was never reached.

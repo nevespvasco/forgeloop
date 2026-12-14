@@ -88,7 +88,12 @@ export function makeSteps(c: RunContext): Pick<Fns, 'restoreSeed' | 'reuseSeed' 
           if (!(ctx.verified && step.verifies && error instanceof Stop && error.status === 'failed' && error.asVerdict) || ctx.signal.aborted) throw error
         }
       }
-      if (step.classifies) await widenVerification(parseVerificationPlan(previous), 'model')
+      if (step.classifies) {
+        // A model's opinion on what to review is the least reliable source: a project may keep only what rules and the diff ask for.
+        const keeps = step.classifyKeeps
+        const chosen = parseVerificationPlan(previous).filter((category) => !keeps || keeps.includes(category))
+        await widenVerification(chosen, 'model')
+      }
     }
     return previous
   }

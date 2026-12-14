@@ -56,7 +56,9 @@ export interface StartTaskInput {
 export interface RunPort {
   start(input: StartTaskInput): Promise<{ runId: string }>
   /** A new run from a failed or cancelled one, going on where it stopped (ADR-0113). `from` says where it goes on ("verify, round 5"), in words for the person. */
-  resume(runId: string): Promise<{ runId: string; from?: string; warning?: string }>
+  resume(runId: string, message?: string): Promise<{ runId: string; from?: string; warning?: string }>
+  /** Writes to a run that is going on: the next model step reads it once, as data. Refuses a run that is not going on. */
+  steer(runId: string, message: string): Promise<void>
   cancel(runId: string): Promise<void>
   status(runId: string): Promise<'running' | 'succeeded' | 'failed' | 'cancelled' | 'paused' | 'unknown'>
 }

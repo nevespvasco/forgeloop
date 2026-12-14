@@ -187,6 +187,8 @@ export function reduceRunEvent(live: LiveRun | undefined, event: RunEvent): Live
     case 'pr.opened':
     case 'ci.watch.added':
     case 'integration.published':
+    case 'run.notice':
+    case 'run.steer':
       return live
 
     default:
