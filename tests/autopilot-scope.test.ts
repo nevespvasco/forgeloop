@@ -22,3 +22,19 @@ describe('conceptualScope', () => {
     expect(scopeQuestion('a"b\nc')).toContain('"a b c"')
   })
 })
+
+describe('reasonWithContext', () => {
+  it('adds the why after the engine line, and fits what a task row can hold', async () => {
+    const { reasonWithContext } = await import('@autopilot/shared/failure')
+    expect(reasonWithContext('Verification did not pass: X.', 'It only wrote documentation.')).toBe('Verification did not pass: X. Why: It only wrote documentation.')
+    const long = reasonWithContext('E'.repeat(400), 'W'.repeat(900))
+    expect(long.length).toBeLessThanOrEqual(500)
+    expect(long).toContain(' Why: ')
+  })
+  it('leaves the line alone when there is no why, it is already in the line, or there is no room for it', async () => {
+    const { reasonWithContext } = await import('@autopilot/shared/failure')
+    expect(reasonWithContext('The run failed.', undefined)).toBe('The run failed.')
+    expect(reasonWithContext('Only docs were changed.', 'Only docs were changed.')).toBe('Only docs were changed.')
+    expect(reasonWithContext('a'.repeat(100), 'a why that is long enough to count as text', 120)).toBe('a'.repeat(100))
+  })
+})
