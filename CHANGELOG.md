@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- The Claude CLI no longer starts the MCP servers of the user's settings, connectors or project (`--strict-mcp-config`), only the app's own approval bridge. On a trivial call this cut what is written to the cache from about 23,000 to 6,400 tokens. ADR-0130.
+
+### Added
+- `scripts/run-cost.mjs` shows where a run's tokens went, step by step, in weighted units, and leaves out the steps a resumed run copied from an earlier attempt.
+
 ## [0.21.0] - 2026-12-14
 
 ### Added
