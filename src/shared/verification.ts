@@ -72,6 +72,21 @@ export function verificationStalled(rounds: readonly (readonly VerificationCateg
   const always = first.filter((category) => window.every((r) => r.includes(category)))
   return always.length > 0 ? always : undefined
 }
+/** How many rounds in a row, all on documentation only, make a loop stop even when the failing checks keep changing. */
+export const DRIFT_ROUNDS = 4
+
+/**
+ * Whether a verified loop is polishing prose: over the last `DRIFT_ROUNDS` rounds something failed every time and the change was only
+ * documentation. Reviewers find a new nit in a long document every round, so the failing checks change and `verificationStalled` never
+ * fires. `rounds` holds the failing categories of each round, `docsOnly` whether that round's change was only documentation.
+ * Returns every category that failed in the window, or undefined.
+ */
+export function verificationDrifting(rounds: readonly (readonly VerificationCategory[])[], docsOnly: readonly boolean[]): VerificationCategory[] | undefined {
+  if (rounds.length < DRIFT_ROUNDS || docsOnly.length < DRIFT_ROUNDS) return undefined
+  const window = rounds.slice(-DRIFT_ROUNDS)
+  if (window.some((r) => r.length === 0) || !docsOnly.slice(-DRIFT_ROUNDS).every(Boolean)) return undefined
+  return [...new Set(window.flat())]
+}
 /** Never scan more of a task or a model's answer than this: the rules are linear, but the input is hostile. */
 const MAX_SCAN_CHARS = 20_000
 const MAX_PATHS = 2_000
