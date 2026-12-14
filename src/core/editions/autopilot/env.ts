@@ -4,7 +4,7 @@
  */
 import { execFile } from 'node:child_process'
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 
 const run = promisify(execFile)
@@ -169,7 +169,8 @@ export async function ensureIgnored(worktree: string, file = '.env'): Promise<vo
   const ignored = await run('git', ['check-ignore', '-q', '--', file], { cwd: worktree }).then(() => true, () => false)
   if (ignored) return
   const { stdout } = await run('git', ['rev-parse', '--git-path', 'info/exclude'], { cwd: worktree })
-  const target = join(worktree, stdout.trim())
+  // In a linked worktree git answers with an ABSOLUTE path; `resolve` keeps it, and still joins a relative one to the worktree.
+  const target = resolve(worktree, stdout.trim())
   await mkdir(dirname(target), { recursive: true })
   await appendFile(target, `\n${file}\n`)
 }
