@@ -73,6 +73,25 @@ export function EnvironmentTab({ config, patch, promotions, env, commands, onSet
         </div>
       </Disclosure>
 
+      <Disclosure summary="Heads-ups and checks (advanced)">
+        <div className="ap-grid ap-grid--inset">
+          <div className="ap-row">
+            <Switch checked={config.notify.enabled} aria-label="Tell me how much a task has used" onCheckedChange={(on) => patch({ notify: { ...config.notify, enabled: on } })} />
+            <span>Tell me how much a task has used. It is only a heads-up: nothing is ever stopped or failed for tokens or time. You can mute it for one task on its page.</span>
+          </div>
+          {config.notify.enabled ? (
+            <div className="ap-grid">
+              <FormField label="Every (million tokens)" hint="0 switches this part off."><FieldInput type="number" min={0} step={0.5} value={config.notify.everyTokens / 1_000_000} onChange={(e) => patch({ notify: { ...config.notify, everyTokens: Math.max(0, Math.round(Number(e.target.value || 0) * 1_000_000)) } })} /></FormField>
+              <FormField label="Every (minutes)" hint="0 switches this part off."><FieldInput type="number" min={0} step={5} value={config.notify.everyMinutes} onChange={(e) => patch({ notify: { ...config.notify, everyMinutes: Math.max(0, Math.round(Number(e.target.value || 0))) } })} /></FormField>
+            </div>
+          ) : null}
+          <div className="ap-row">
+            <Switch checked={config.modelChecks} aria-label="Let the model choose extra review categories" onCheckedChange={(on) => patch({ modelChecks: on })} />
+            <span>Let the model choose extra review categories (security, UI, data, design…). Off, each round checks the project's own commands, the task coverage and the code review, plus what the task's words and the changed files call for. Fewer reviewers means fewer rounds that never settle.</span>
+          </div>
+        </div>
+      </Disclosure>
+
       <Disclosure summary="Skills (advanced)">
         <div className="ap-grid ap-grid--inset">
           <FormField label="Allowed skill sources" hint="One per line, as owner/repo@commit with the full commit hash.">

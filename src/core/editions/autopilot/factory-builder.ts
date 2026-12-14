@@ -67,7 +67,7 @@ const ROLE_BY_STEP: Record<string, StepRole> = {
   explore: 'explore',
   classify: 'read',
   implement: 'implement',
-  fixes: 'implement',
+  fixes: 'fix',
   acceptance: 'coverage-review',
   review: 'implement',
   security: 'security-review',
@@ -172,8 +172,10 @@ export function gateChecks(commands: ProjectCommands): string[] {
   return (lines.length ? lines : ['true']).slice(0, 20)
 }
 
-function editionPolicy(commands: ProjectCommands) {
+/** Notices only, never a stop: the edition tells a person how much a task has used and leaves the decision to them. */
+function editionPolicy(commands: ProjectCommands, notify?: { enabled: boolean; everyTokens: number; everyMinutes: number }) {
   const policy = autonomousPolicy()
+  policy.budget = { ...policy.budget, onExceed: 'warn', ...(notify?.enabled ? { notifyEveryTokens: notify.everyTokens, notifyEveryMinutes: notify.everyMinutes } : {}) }
   policy.gates.push = 'auto'
   policy.gates.pullRequest = 'auto-when-checks-pass'
   policy.gates.checks = gateChecks(commands)
@@ -235,7 +237,7 @@ export function buildFixFactory(input: Omit<BuildInput, 'size' | 'budgetAllows' 
     steps,
     trustCommands: true,
     unattendedCommandAccess: true,
-    autonomy: editionPolicy(input.commands),
+    autonomy: editionPolicy(input.commands, input.config.notify),
     ...(input.skills?.length ? { skills: input.skills.slice(0, 8) } : {}),
     projectId: input.projectId,
     task: `Fix the checks of ${input.task.id}`,
@@ -250,6 +252,7 @@ export function buildTaskFactory(input: BuildInput): Factory {
   if (!template) throw new Error('The autopilot template is missing.')
   const now = input.now ?? Date.now()
   const spine = retier(structuredClone(template.steps)).map((s) => {
+    if (s.id === 'classify' && !input.config.modelChecks) return { ...s, classifyKeeps: [] }
     if (s.id !== 'verify' || !s.steps) return s
     return {
       ...s,
@@ -277,7 +280,7 @@ export function buildTaskFactory(input: BuildInput): Factory {
   const pr = spine.find((s) => s.kind === 'pull-request')
   if (pr?.pullRequest?.afterOpen) pr.pullRequest = { ...pr.pullRequest, afterOpen: { ...pr.pullRequest.afterOpen, follow: true, autoFix: false } }
   if (pr?.pullRequest?.afterOpen && input.fixFactoryId) pr.pullRequest = { ...pr.pullRequest, afterOpen: { ...pr.pullRequest.afterOpen, fixFactoryId: input.fixFactoryId } }
-  const policy = editionPolicy(input.commands)
+  const policy = editionPolicy(input.commands, input.config.notify)
   const branch = `${branchNameFor(input.task.id, input.task.title)}-{run}`.slice(0, 120)
   return FactorySchema.parse({
     id: newId('fac'),

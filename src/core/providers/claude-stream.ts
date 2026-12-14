@@ -22,6 +22,7 @@ const ResultLine = z.object({
   is_error: z.boolean().optional().catch(undefined),
   result: z.string().optional().catch(undefined),
   total_cost_usd: count,
+  num_turns: count,
   usage: z
     .object({ input_tokens: count, output_tokens: count, cache_creation_input_tokens: count, cache_read_input_tokens: count })
     .optional()
@@ -152,7 +153,7 @@ export class ClaudeStreamParser {
         const input = (r.usage.input_tokens ?? 0) + write + read
         out.push({
           type: 'usage',
-          usage: { inputTokens: input, outputTokens: r.usage.output_tokens ?? 0, ...(read > 0 ? { cacheReadTokens: read } : {}), ...(write > 0 ? { cacheWriteTokens: write } : {}), ...(this.options.reportCost && r.total_cost_usd !== undefined ? { costUsd: r.total_cost_usd } : {}) }
+          usage: { inputTokens: input, outputTokens: r.usage.output_tokens ?? 0, ...(read > 0 ? { cacheReadTokens: read } : {}), ...(write > 0 ? { cacheWriteTokens: write } : {}), ...(r.num_turns ? { turns: Math.round(r.num_turns) } : {}), ...(this.options.reportCost && r.total_cost_usd !== undefined ? { costUsd: r.total_cost_usd } : {}) }
         })
       }
     } else if (kind.data.type === 'rate_limit_event') {

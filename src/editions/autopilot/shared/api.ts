@@ -1,6 +1,6 @@
 import type { FactoryApi } from '@shared/api'
 import type { RunEvent, UpdateStatus } from '@shared/domain'
-import type { EditionProjectConfig, TaskRow } from './types'
+import type { EditionProjectConfig, TaskRow, TaskSize } from './types'
 import type { UsageHistory } from './usage'
 
 /**
@@ -91,6 +91,13 @@ export interface AutopilotApi {
     /** Looks at every project's ready tasks now and starts what fits. */
     evaluateNow(): Promise<EvaluationView>
     stopTask(projectId: string, taskId: string): Promise<void>
+    /**
+     * Writes to a task. While it works, the next model step reads the message once, as data; on a stopped task the message goes with the resume.
+     * Never changes what the task is and never skips a check.
+     */
+    steerTask(projectId: string, taskId: string, message: string): Promise<void>
+    /** Sets the size the work is planned for (S to XL). It is read when the task starts from the beginning: a run already under way keeps the plan it was made with. */
+    setTaskSize(projectId: string, taskId: string, size: TaskSize): Promise<void>
     resumeTask(projectId: string, taskId: string): Promise<void>
     /** Pause or resume one project's autonomy. */
     setProjectEnabled(projectId: string, enabled: boolean): Promise<void>

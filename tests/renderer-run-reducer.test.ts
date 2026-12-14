@@ -309,6 +309,8 @@ describe('reduceRunEvent covers every event type', () => {
    */
   const samples: Record<RunEvent['type'], EventBody> = {
     'run.started': { type: 'run.started', run },
+    'run.steer': { type: 'run.steer', state: 'queued', text: 'x' },
+    'run.notice': { type: 'run.notice', kind: 'tokens', message: 'm', tokens: 1, elapsedMs: 1 },
     'step.started': { type: 'step.started', step: step({ path: 'a' }) },
     'step.delta': { type: 'step.delta', path: 'a', text: 'x' },
     'step.finished': { type: 'step.finished', step: finishedStep },

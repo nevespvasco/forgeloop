@@ -5,6 +5,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-14
+
+### Added
+- Autopilot: a task says how many tokens and minutes it has used, every so many of each (heads-up only: no run is stopped or failed for tokens or time, and no default wall-clock limit applies). The thresholds, an off switch and a per-task mute are in the setup and on the task page.
+- Autopilot: write to a task while it works (the next step reads it once, as a note from you) or resume a stopped one with a message.
+- Autopilot: the task page shows why a stopped task is where it is, round by round (what failed, tokens, time), and the size the work is planned for, which can be set.
+- Autopilot: a setting to let the model choose extra review categories (off by default: the checks come from the project, the task coverage, the code review, and what the task's words and files call for).
+- Runs keep how many turns a CLI agent took inside one call.
+
+### Changed
+- Autopilot: the step that fixes what a round found runs on the middle tier. A size that could not be judged is said in the scheduler's notes.
+- ADR-0129 records these decisions.
+
 ## [0.20.0] - 2026-12-14
 
 ### Added

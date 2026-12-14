@@ -37,7 +37,7 @@ describe('task factory', () => {
   it('puts the strong model on implementing and risky reviews and the cheap one on reading and simple reviews', () => {
     const f = buildTaskFactory(input())
     const tiers = Object.fromEntries([...f.steps, ...(f.steps.find((s) => s.id === 'verify')?.steps ?? [])].map((s) => [s.id, s.tier]))
-    expect(tiers).toMatchObject({ classify: 'fast', implement: 'strong', fixes: 'strong', security: 'strong', architecture: 'strong', design: 'balanced', ui: 'fast', performance: 'fast' })
+    expect(tiers).toMatchObject({ classify: 'fast', implement: 'strong', fixes: 'balanced', security: 'strong', architecture: 'strong', design: 'balanced', ui: 'fast', performance: 'fast' })
   })
   it('never lets an odd token into a command, and a project without checks runs nothing', () => {
     expect(baselineCommand({ test: ['npm', 'run', 'x; rm -rf ~'], source: 'x' })).toBe('true')

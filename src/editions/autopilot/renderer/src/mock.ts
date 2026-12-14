@@ -32,6 +32,8 @@ export function createMockApi(): AutopilotApi {
   const secretIds = new Set<string>(['prov-api'])
   let settings = { uiScale: 1, integrations: { github: { enabled: true, apiUrl: 'https://api.github.com', auth: 'token', owners: [], ci: { watch: true, autoFix: true } }, notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }, typesafe: { enabled: true, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false }, linear: { enabled: true, apiUrl: 'https://api.linear.app', teamKeys: [] }, slack: { enabled: false }, obsidian: { enabled: true, vaults: [{ id: 'movies-project', name: 'movies-project', path: '/home/dev/Documents/obsidian/movies-project' }] } } } as unknown as Settings
   const listeners = new Set<() => void>()
+  /** What a person wrote to each run's task in this preview. */
+  const sentMessages = new Map<string, unknown[]>()
   const changed = (): void => listeners.forEach((l) => l())
 
   const card = (p: { id: string; name: string; path: string }): ProjectCard => {
@@ -102,7 +104,16 @@ export function createMockApi(): AutopilotApi {
     },
     autonomy: { paused: async () => paused, setPaused: async (p) => ((paused = p), changed()) },
     project: { pickDirectory: async () => '/home/dev/new-project' },
-    runs: { get: async (id) => runs.get(id) ?? null, events: async () => [] },
+    runs: {
+      get: async (id) => runs.get(id) ?? null,
+      events: async (id) => {
+        // What a person wrote stays; a working task also shows the heads-up the app would have sent by now.
+        const own = sentMessages.get(id) ?? []
+        const working = tasks.find((x) => x.runId === id)?.phase === 'working'
+        const notice = working ? [{ seq: 1, ts: Date.now(), runId: id, type: 'run.notice', kind: 'tokens', message: 'This task has used 1.3M tokens in 16 min. Nothing was stopped: write to it, pause it, or let it go on.', tokens: 1_300_000, elapsedMs: 960_000 }] : []
+        return [...notice, ...own] as never
+      }
+    },
     failures: {
       patterns: async () => [
         { signature: 'verification-failed|review|x', kind: 'verification-failed', stepTitle: 'Code review', runs: ['run_a', 'run_b', 'run_c', 'run_d'], message: 'Verification did not pass: Code review still failing after 4 rounds.', lastAt: Date.now() - 3_600_000, resolved: false }
@@ -112,6 +123,16 @@ export function createMockApi(): AutopilotApi {
       board: async () => board(),
       evaluateNow: async () => evaluation,
       stopTask: async (p, t) => update(p, t, { phase: 'paused', reason: 'Stopped by you.' }),
+      setTaskSize: async (p, t, size) => void update(p, t, { size }),
+      steerTask: async (p, t, message) => {
+        const runId = tasks.find((x) => x.projectId === p && x.taskId === t)?.runId
+        if (runId && message.trim()) sentMessages.set(runId, [...(sentMessages.get(runId) ?? []), { seq: 100, ts: Date.now(), runId, type: 'run.steer', state: 'queued', text: message.trim().slice(0, 2000) }])
+        // As the app does: a working task reads it at its next step; a stopped one goes on with it.
+        const row = tasks.find((x) => x.projectId === p && x.taskId === t)
+        if (!message.trim()) throw new Error('The message is empty.')
+        if (row?.phase === 'paused' || row?.phase === 'blocked') update(p, t, { phase: 'working', reason: undefined })
+        else if (row?.phase !== 'working') throw new Error('This task is not running, so there is nothing to write to.')
+      },
       resumeTask: async (p, t) => {
         // As the app does (ADR-0113): a task with a pull request has its checks looked at again; one without goes on with the run that stopped.
         const row = tasks.find((x) => x.projectId === p && x.taskId === t)
