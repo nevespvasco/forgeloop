@@ -27,6 +27,9 @@ The cause was nowhere in the app.
   title and text against fixed wording in Portuguese and English ("apenas conceptual", "design only", "no implementation"…). On a match,
   and before a run starts or any allowance is used, the task is blocked through the lifecycle's own `block`, and the source is told, with
   a fixed question: edit the task to say what to build, or that a document is the whole deliverable, then press Resume.
+* **A warning on a repeated Resume** (`repeatedResumeWarning`, `RESUME_WARN_AT = 3` in `shared/failures-helpers.ts`): when a task is resumed and
+  the runs it came from (`resumedFrom`, at most ten, cancelled ones skipped) failed the same verification failure each time, the comment
+  the edition posts on the task says which attempt this is. It only says it: the Resume still goes ahead, and the fresh budget of ADR-0113 stays.
 * **Asked once**: the row keeps `scopeAsked` (optional), so a Resume puts the task back in the queue and it goes ahead as written. The
   label `autopilot:scope-confirmed` skips the question up front. The match is only compared and shown quoted, capped and cleaned; the task
   text is never put in a prompt or a command (ADR-0123 still holds).
@@ -45,4 +48,4 @@ The cause was nowhere in the app.
 
 * **Asking a model whether the task is conceptual**: costs a call per task, and its answer could be steered by the task text. Fixed wording is predictable, and a miss is caught by the drift rule.
 * **Skipping the interface and design reviewers for documentation changes**: hides real problems in a document that is meant to be a design, and does not tell the person why the task went wrong.
-* **Making Resume keep the earlier stall history**: sensible, but a person pressing Resume expects a fresh start (ADR-0113). Left for a later decision.
+* **Making Resume keep the earlier stall history**: a person pressing Resume expects a fresh start (ADR-0113), so the repeat is warned about and not enforced.

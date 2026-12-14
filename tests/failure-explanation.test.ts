@@ -34,3 +34,21 @@ describe('explainVerificationFailure', () => {
     expect(c?.explanation).toBeUndefined()
   })
 })
+
+describe('repeatedResumeWarning', () => {
+  const stalled = (n: number) => ({ status: 'failed' as const, error: `Verification did not pass: UI review, Design still failing after ${n} rounds.` })
+  const cancelled = { status: 'cancelled' as const, error: 'Cancelled by user' }
+  it('warns on the third attempt at the same verification failure, whatever the round numbers say', async () => {
+    const { repeatedResumeWarning } = await import('@shared/failures-helpers')
+    expect(repeatedResumeWarning([stalled(4), stalled(8)])).toMatch(/attempt 3 on the same verification failure/)
+    expect(repeatedResumeWarning([stalled(4), cancelled, stalled(8), stalled(12)])).toMatch(/attempt 4/)
+  })
+  it('stays quiet for the first and second attempt, another failure, or a failure that is not about verification', async () => {
+    const { repeatedResumeWarning } = await import('@shared/failures-helpers')
+    expect(repeatedResumeWarning([stalled(4)])).toBeUndefined()
+    expect(repeatedResumeWarning([stalled(4), { status: 'failed', error: 'A step failed: boom' }])).toBeUndefined()
+    expect(repeatedResumeWarning([{ status: 'failed', error: 'The command exited with 1' }, { status: 'failed', error: 'The command exited with 1' }, { status: 'failed', error: 'The command exited with 1' }])).toBeUndefined()
+    expect(repeatedResumeWarning([cancelled, stalled(4)])).toBeUndefined()
+    expect(repeatedResumeWarning([])).toBeUndefined()
+  })
+})
