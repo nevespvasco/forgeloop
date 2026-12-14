@@ -94,11 +94,14 @@ export interface GateRule {
  * change touched but nobody checked is a "no", and the person decides.
  */
 export function evidenceGaps(evidence: Evidence | undefined, headSha: string, rules: readonly GateRule[] = []): string[] {
-  if (!evidence || evidence.sha !== headSha) return ['There is no record of the checks for the latest commit.']
+  // A commit id is 40 hex characters: an empty or odd one on both sides must not read as "the same commit".
+  if (!/^[0-9a-f]{40}$/i.test(headSha) || !evidence || evidence.sha.toLowerCase() !== headSha.toLowerCase()) return ['There is no record of the checks for the latest commit.']
   const gaps: string[] = []
   if (evidence.failed.length > 0) gaps.push(`${evidence.failed.map((c) => VERIFICATION_LABEL[c]).join(', ')} did not pass on the latest commit.`)
   for (const rule of rules) {
-    if (!evidence.paths.some((p) => p.startsWith(rule.pathPrefix))) continue
+    // Case-insensitive: `Backend/src/payments/` is the same folder on macOS and Windows.
+    const prefix = rule.pathPrefix.toLowerCase()
+    if (!evidence.paths.some((p) => p.toLowerCase().startsWith(prefix))) continue
     if (!evidence.passed.includes(rule.category)) gaps.push(`The change touches ${rule.pathPrefix} and ${VERIFICATION_LABEL[rule.category]} has not passed on the latest commit.`)
   }
   return gaps
