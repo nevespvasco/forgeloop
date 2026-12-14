@@ -82,11 +82,11 @@ export class EditionStore {
     return next
   }
 
-  private change<T>(work: (file: EditionFile) => T): Promise<T> {
+  private change<T>(work: (file: EditionFile) => T, shouldWrite: () => boolean = () => true): Promise<T> {
     return this.exclusive(async () => {
       const file = await this.read()
       const result = work(file)
-      await writeJson(this.file, file)
+      if (shouldWrite()) await writeJson(this.file, file)
       return result
     })
   }
@@ -134,6 +134,7 @@ export class EditionStore {
 
   /** Adds or updates a row. The project and the task id identify it. */
   upsertTask(row: Omit<TaskRow, 'updatedAt'> & { updatedAt?: number }): Promise<TaskRow> {
+    let unchanged = false
     return this.change((file) => {
       // Text from a tracker or an error is not under our control: a title longer than the schema allows must not make every later
       // scheduler pass throw, so the two free-text fields are cut here, for every caller.
@@ -144,6 +145,12 @@ export class EditionStore {
         updatedAt: row.updatedAt ?? this.now()
       }) as TaskRow
       const i = file.tasks.findIndex((t) => t.projectId === next.projectId && t.taskId === next.taskId)
+      // The scheduler saves every waiting task at every evaluation: a row that would not change is not written again (one file holds them all).
+      const before = i === -1 ? undefined : (file.tasks[i] as TaskRow)
+      if (before && row.updatedAt === undefined && JSON.stringify({ ...before, updatedAt: 0 }) === JSON.stringify({ ...before, ...next, updatedAt: 0 })) {
+        unchanged = true
+        return before
+      }
       if (i === -1) file.tasks.push(next)
       else file.tasks[i] = { ...(file.tasks[i] as TaskRow), ...next }
       if (file.tasks.length > MAX_TASK_ROWS) {
@@ -152,7 +159,7 @@ export class EditionStore {
         file.tasks = file.tasks.filter((t) => !drop.has(t as never))
       }
       return next
-    })
+    }, () => !unchanged)
   }
 
   cursor(projectId: string): Promise<string | undefined> {
