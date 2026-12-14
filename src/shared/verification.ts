@@ -113,10 +113,10 @@ export type ThemeCategory = Exclude<VerificationCategory, 'baseline' | 'acceptan
 
 /** Word beginnings (so `authentication` matches `auth`). Fixed lists, one alternation each: nothing nested, nothing to backtrack. */
 const WORDS: Record<ThemeCategory, RegExp> = {
-  security: /\b(?:auth|login|log in|password|passwd|secret|token|credential|permission|session|cookie|csrf|xss|inject|sanitiz|escap|encrypt|decrypt|crypto|hash|upload|vulnerab|security|oauth|jwt|ssrf|privilege|cors|sandbox|shell|exploit|sensitive|private key|api key)/i,
+  security: /\b(?:auth|login|log in|password|passwd|secret|token|credential|permission|session|cookie|csrf|xss|inject|sanitiz|escap|encrypt|decrypt|crypto|hash|upload|vulnerab|security|oauth|jwt|ssrf|privilege|cors|sandbox|shell|exploit|sensitive|private key|api key|payment|stripe|billing|checkout|deposit|refund|invoice|credit card|signature|signed|identity|id verification|kyc|passport|personal data|pii|gdpr|bucket|s3\b|ledger|pagament|caução|caucao|assinatura)/i,
   ui: /\b(?:ui|ux|button|screen|layout|style|styling|css|theme|dark mode|responsive|modal|dialog|form|component|icon|animation|accessib|a11y|colou?r|font|menu|sidebar|tooltip|toast|tab|dropdown|card|badge|page)\b/i,
-  data: /\b(?:schema|migrat|database|sql|persist|backward|serializ|data model|stored|storage|column|table)/i,
-  api: /\b(?:api|endpoint|route|contract|public interface|ipc|bridge|cli flag|protocol|breaking change|openapi|graphql|webhook|rest)\b/i,
+  data: /\b(?:schema|migrat|database|sql|persist|backward|serializ|data model|stored|storage|column|table|postgres)/i,
+  api: /\b(?:api|endpoint|route|contract|public interface|ipc|bridge|cli flag|protocol|breaking change|openapi|graphql|webhooks?|rest)\b/i,
   performance: /\b(?:performance|slow|speed|latency|optimi[sz]|memory leak|cache|benchmark|start-?up|throughput|n\+1|scal)/i,
   dependencies: /\b(?:dependenc|package|upgrade|bump|library|npm|yarn|pnpm|pip|cargo|gem)/i,
   architecture: /\b(?:architect|refactor|restructur|decoupl|module boundar|layering|monorepo|adr\b)/i,
@@ -126,7 +126,7 @@ const WORDS: Record<ThemeCategory, RegExp> = {
 /** Path rules: a part of the path, or an extension. Lower-case; the path is lower-cased before it is looked at. */
 const PATHS: Record<ThemeCategory, { parts: readonly string[]; endings: readonly string[] }> = {
   security: {
-    parts: ['src/main/', 'src/preload/', 'auth', 'login', 'secret', 'crypto', 'permission', 'credential', '.github/workflows/', 'dockerfile', '.env', 'policy/'],
+    parts: ['src/main/', 'src/preload/', 'auth', 'login', 'secret', 'crypto', 'permission', 'credential', 'payment', 'stripe', 'billing', 'deposit', 'checkout', 'invoice', 'signature', 'kyc', 'identity', 's3', 'bucket', 'ledger', '.github/workflows/', 'dockerfile', '.env', 'policy/'],
     endings: ['.pem', '.key', '.p12']
   },
   ui: { parts: ['components/', 'renderer/', 'styles/', 'pages/', 'views/'], endings: ['.tsx', '.jsx', '.css', '.scss', '.less', '.vue', '.svelte', '.html'] },

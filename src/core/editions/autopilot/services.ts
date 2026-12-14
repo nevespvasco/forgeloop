@@ -7,8 +7,9 @@ import { createAppServices, type AppInternals, type Host, type ServiceOptions } 
 import type { ProposalsResult } from '../../engine/engine'
 import { AppError } from '../../errors'
 import { scrubSecrets } from '../../integrations/ci-logs'
+import { isProdBranch } from '@autopilot/shared/branch-guard'
 import { addEvidence, evidenceFrom, type Evidence } from '@autopilot/shared/evidence'
-import { scanDiffForSecrets, secretWarnings } from '@autopilot/shared/secret-scan'
+import { scanDiff, secretWarnings } from '@autopilot/shared/secret-scan'
 import { actionableReviews, allowsProtectedChanges, asksForWork, heldReply, holdForPerson, protectedChangeReason, pushedReply, renderReviewReport, scriptsChanged } from '@autopilot/shared/review-fix'
 import { readFile } from 'node:fs/promises'
 import { proposedArtifacts, writeArtifact } from '../../artifacts'
@@ -465,8 +466,10 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       const wt = run.workspace?.path
       const integration = (await store.getConfig(row.projectId)).integrationBranch
       const remote = wt ? (await gitRepoOfFolder(wt, options.allowLocalRemote).catch(() => undefined))?.remote : undefined
-      const diff = wt && remote ? await gitDiffAgainstBase(wt, remote, integration).catch(() => '') : ''
-      const secrets = secretWarnings(scanDiffForSecrets(diff))
+      // A diff that cannot be read is a doubt, not a clean answer: it becomes a warning like a finding (the gate treats doubt as a no).
+      const diff = wt && remote ? await gitDiffAgainstBase(wt, remote, integration).catch(() => null) : ''
+      const scan = diff === null ? { hits: [], incomplete: 'the diff could not be read' } : scanDiff(diff)
+      const secrets = [...secretWarnings(scan.hits), ...(scan.incomplete ? [`Secret scan incomplete: ${scan.incomplete}`] : [])]
       const pr = row.pullRequest
       if (!pr || !/^[0-9a-f]{40}$/.test(sha)) return
       const events = await i.runs.events(run.id).catch(() => [])
@@ -689,7 +692,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       async createIntegrationBranch(projectId, name) {
         const project = await projectOf(projectId)
         const config = await store.getConfig(projectId)
-        if (config.prodBranches.includes(name)) throw new AppError('That is a production branch. Choose another name.', 'invalid')
+        if (isProdBranch(name, config.prodBranches)) throw new AppError('That is a production branch. Choose another name.', 'invalid')
         const from = (await gitBranches(project.path, options.allowLocalRemote)).current
         if (!from) throw new AppError('The project is on no branch, so there is nothing to cut the new one from.', 'invalid')
         // Cut at the current commit without switching: the project's checkout is left as it is. When the folder has a GitHub remote the
