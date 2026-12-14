@@ -23,3 +23,21 @@ export function blockReason(input: FailureInput): { reason: BlockReason; text: s
 
 /** Worktrees of a blocked task are kept this long so the work can be looked at, then removed. */
 export const BLOCKED_WORKTREE_DAYS = 7
+
+/** What a task's reason may hold (the store cuts it there). */
+export const REASON_CHARS = 500
+
+/**
+ * A block reason with its context: the engine's own line first (cut short when there is more to say), then why it happened, as much as
+ * fits. The person reads it on the Work list and the task page, in every source, so it has to carry the "why" itself.
+ */
+export function reasonWithContext(text: string, why: string | undefined, max = REASON_CHARS): string {
+  const line = text.replace(/\s+/g, ' ').trim()
+  const context = why?.replace(/\s+/g, ' ').trim()
+  if (!context || line.includes(context)) return line.slice(0, max)
+  const head = line.length > 150 ? `${line.slice(0, 149)}…` : line
+  const room = max - head.length - 6
+  if (room < 40) return line.slice(0, max)
+  const body = context.length > room ? `${context.slice(0, room - 1)}…` : context
+  return `${head} Why: ${body}`
+}
