@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-14
+
 ### Added
 - Autopilot: a task says how many tokens and minutes it has used, every so many of each (heads-up only: no run is stopped or failed for tokens or time, and no default wall-clock limit applies). The thresholds, an off switch and a per-task mute are in the setup and on the task page.
 - Autopilot: write to a task while it works (the next step reads it once, as a note from you) or resume a stopped one with a message.
