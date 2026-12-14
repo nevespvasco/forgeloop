@@ -101,7 +101,13 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
         chosen.push({ projectId, task, size, ...(attempt ? { attempt } : {}) })
       }
       if (chosen.length) perProject.push(chosen)
+      // The ones past the limit of active tasks are not looked at this time: say how many wait and why, so a short list is not a mystery.
+      if (Number.isFinite(slots) && fresh.length > chosen.length) {
+        const waiting = fresh.length - chosen.length
+        evaluation.notes.push(`${projectId}: ${waiting} ready ${waiting === 1 ? 'task waits' : 'tasks wait'} for a free slot (the limit is ${config.maxActiveTasks} at a time).`)
+      }
     }
+    if (remaining === null && perProject.length > 0) evaluation.notes.push('The allowance window is unknown, so only the limit of active tasks holds the work back.')
 
     // Round robin across projects, so one busy project does not take the whole window.
     const ordered: Candidate[] = []
