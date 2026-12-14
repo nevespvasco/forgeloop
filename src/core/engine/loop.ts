@@ -186,7 +186,7 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
           `${VERIFICATION_ERROR_PREFIX}: ${stalledOn.map((c) => VERIFICATION_LABEL[c]).join(', ')} failed in each of the last ${STALL_ROUNDS} rounds and the number of failing checks did not go down, so the loop stopped after ${ran} ${ran === 1 ? 'round' : 'rounds'}. Read the findings and decide what to change before resuming.`
         )
       if (verified && !stoppedVerified)
-        throw new Stop('failed', `${VERIFICATION_ERROR_PREFIX}: ${failing.map((c) => VERIFICATION_LABEL[c]).join(', ')} still failing after ${ran} ${ran === 1 ? 'round' : 'rounds'}.`)
+        throw new Stop('failed', `${VERIFICATION_ERROR_PREFIX}: ${failing.map((c) => (c === 'review' && failing.includes('acceptance') ? `${VERIFICATION_LABEL[c]} (not reached: it waits for the task coverage)` : VERIFICATION_LABEL[c])).join(', ')} still failing after ${ran} ${ran === 1 ? 'round' : 'rounds'}.`)
       const judgedQuestion = judgedStop?.question.trim() || undefined
       loopRun.loopEnd = stoppedVerified
         ? { reason: 'verified', iterations: ran }
