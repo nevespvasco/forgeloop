@@ -442,6 +442,8 @@ Most OpenAI-style services need no code at all: add a custom *OpenAI-compatible*
   folder, never get them (unless the factory opted in, below): the CLI is told to propose fenced files instead.
 * **The CLI's own skills** ([ADR-0049](adr/0049-the-claude-cli-gets-skills-only-through-the-app.md)): `buildCliArgs` adds
   `--disable-slash-commands` for the Claude CLI on every run, so skills reach it only as prompt text, after the trust gate.
+* **The CLI's own MCP servers** ([ADR-0130](adr/0130-the-claude-cli-starts-no-mcp-servers-of-its-own.md)): `buildCliArgs` also adds
+  `--strict-mcp-config`, so the CLI starts only the approval bridge's MCP config, not the servers of the user's settings, connectors or the project.
 * **Command access** ([ADR-0034](adr/0034-cli-command-access.md)): the Claude CLI may also run shell commands, at a level
   (`edits`, `allowed`, `all`) set on the provider and overridden per factory, minus an ask-first list. `engine/run-access.ts`
   decides what a step gets; `providers/command-access.ts` turns it into `--settings` permission rules. What the rules do not
