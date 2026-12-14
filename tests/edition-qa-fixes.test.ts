@@ -1,13 +1,15 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { ensureIgnored } from '@core/editions/autopilot/env'
+import { classifyEntry, ensureIgnored } from '@core/editions/autopilot/env'
+import { detectCommands } from '@core/editions/autopilot/commands'
+import { EditionStore } from '@core/editions/autopilot/store'
 import { branchMatches, isProdBranch } from '@autopilot/shared/branch-guard'
-import { riskBand } from '@autopilot/shared/evidence'
+import { evidenceGaps, riskBand, type Evidence } from '@autopilot/shared/evidence'
 import { estimateFraction, planBatch } from '@autopilot/shared/projection'
-import { scanDiff } from '@autopilot/shared/secret-scan'
+import { diffPath, scanDiff } from '@autopilot/shared/secret-scan'
 import { classifyByRules } from '@shared/verification'
 
 let dir: string
@@ -89,5 +91,44 @@ describe('projection', () => {
     expect(plan.selected).toEqual(['small'])
     expect(plan.deferred).toEqual([{ id: 'big', reason: 'too-big' }])
     expect(estimateFraction('XL', { XL: [1e-9, 1e-9, 1e-9] })).toBeGreaterThanOrEqual(0.1)
+  })
+})
+
+describe('minor findings', () => {
+  it('knows a live key inside a longer value', () => {
+    expect(classifyEntry({ key: 'AUTH', value: 'Bearer sk_live_ABCDEFGHIJKL' }, [])).toBe('prod')
+    expect(classifyEntry({ key: 'HOOK', value: 'whsec_ABCDEFGHIJKL' }, [])).toBe('prod')
+    expect(classifyEntry({ key: 'DEBUG_URL', value: 'http://localhost:3000' }, [])).toBe('dev')
+  })
+  it('the merge gate needs a real commit id and reads path rules without regard to case', () => {
+    const sha = 'a'.repeat(40)
+    const ev: Evidence = { sha, at: 1, source: 'run', paths: ['Backend/src/payments/x.ts'], passed: ['baseline'], failed: [], warnings: [], risk: 'low', riskReasons: [] } as unknown as Evidence
+    expect(evidenceGaps({ ...ev, sha: '' }, '')).toHaveLength(1)
+    expect(evidenceGaps(ev, sha, [{ pathPrefix: 'backend/src/payments/', category: 'security' }]).join(' ')).toMatch(/Security/i)
+    expect(evidenceGaps(ev, sha.toUpperCase())).toEqual([])
+  })
+  it('finds composer commands and says where a monorepo keeps its files', async () => {
+    await writeFile(join(dir, 'composer.json'), JSON.stringify({ scripts: { test: 'phpunit' } }))
+    expect(await detectCommands(dir)).toMatchObject({ source: 'composer.json', test: ['composer', 'test'] })
+    const mono = join(dir, 'mono')
+    await mkdir(join(mono, 'backend'), { recursive: true })
+    await writeFile(join(mono, 'backend', 'package.json'), '{}')
+    expect((await detectCommands(mono)).source).toMatch(/backend/)
+  })
+  it('reads a path git quoted', () => {
+    expect(diffPath('"b/src/cau\\303\\247\\303\\243o/\\303\\251.ts"')).toBe('src/caução/é.ts')
+    expect(diffPath('b/src/a.ts')).toBe('src/a.ts')
+  })
+  it('does not rewrite a task row that would not change', async () => {
+    const file = join(dir, 'edition.json')
+    const store = new EditionStore(file)
+    const row = { projectId: 'p1', taskId: 'A-1', title: 'T', phase: 'queued' as const, reason: 'Waiting.' }
+    await store.upsertTask(row)
+    const first = (await stat(file)).mtimeMs
+    await new Promise((r) => setTimeout(r, 25))
+    await store.upsertTask(row)
+    expect((await stat(file)).mtimeMs).toBe(first)
+    await store.upsertTask({ ...row, phase: 'working' })
+    expect((await stat(file)).mtimeMs).toBeGreaterThan(first)
   })
 })

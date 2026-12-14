@@ -121,6 +121,15 @@ describe('scheduler', () => {
     expect(result.deferred).toEqual([{ projectId: 'p1', taskId: 'A-1', reason: 'too-big' }])
     expect(((await store.tasks('p1')).find((r) => r.taskId === 'A-1') as TaskRow)).toMatchObject({ phase: 'blocked' })
   })
+  it('says how many ready tasks wait for a slot, and that an unknown window holds nothing back', async () => {
+    await store.setConfig('p1', config({ maxActiveTasks: 1 }))
+    const src = fakeSource([task('A-1'), task('A-2'), task('A-3')])
+    const runs = fakeRuns()
+    const scheduler = createScheduler({ store, source: () => src.port, judge: judge({}), quota: quota(null), runs: runs.port, paused: () => false, onStartFailure: async () => undefined })
+    const result = await scheduler.evaluate()
+    expect(result.notes.join(' ')).toMatch(/2 ready tasks wait for a free slot/)
+    expect(result.notes.join(' ')).toMatch(/allowance window is unknown/)
+  })
   it('does nothing when paused, and never starts a task the window cannot hold', async () => {
     await store.setConfig('p1', config())
     const src = fakeSource([task('A-1')])
@@ -450,6 +459,7 @@ describe('lifecycle', () => {
     await h.lifecycle.stop('p1', 'A-1')
     expect(h.runs.cancelled).toContain('run-A-1')
     expect(((await store.tasks('p1'))[0] as TaskRow).phase).toBe('paused')
+    expect(h.src.calls.some((c) => c.startsWith('comment A-1: Autopilot was stopped'))).toBe(true)
     await h.lifecycle.resume('p1', 'A-1') // the run is still winding down, so there is nothing to go on from yet
     expect(((await store.tasks('p1'))[0] as TaskRow).phase).toBe('queued')
     await store.upsertTask({ projectId: 'p1', taskId: 'A-1', title: 't', phase: 'blocked', blockedAt: 10_000_000 - 8 * 86_400_000 })

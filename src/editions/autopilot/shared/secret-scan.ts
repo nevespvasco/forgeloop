@@ -56,7 +56,7 @@ export function scanDiff(diff: string): SecretScan {
     }
     if (hits.length >= MAX_HITS) break
     if (raw.startsWith('+++ ')) {
-      file = raw.slice(4).replace(/^b\//, '').trim()
+      file = diffPath(raw.slice(4))
       continue
     }
     const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(raw)
@@ -88,6 +88,27 @@ export function scanDiff(diff: string): SecretScan {
 
 export function scanDiffForSecrets(diff: string): SecretHit[] {
   return scanDiff(diff).hits
+}
+
+/** A path from a `+++` header: git quotes one with unusual characters and writes bytes as octal escapes, so it is unquoted and decoded. */
+export function diffPath(header: string): string {
+  let path = header.trim()
+  if (path.length >= 2 && path.startsWith('"') && path.endsWith('"')) {
+    const bytes: number[] = []
+    const inner = path.slice(1, -1)
+    for (let i = 0; i < inner.length; i++) {
+      const octal = /^\\([0-7]{3})/.exec(inner.slice(i, i + 4))
+      if (octal) {
+        bytes.push(parseInt(octal[1] as string, 8))
+        i += 3
+      } else if (inner[i] === '\\' && i + 1 < inner.length) {
+        bytes.push(...Buffer.from(({ n: '\n', t: '\t' } as Record<string, string>)[inner[i + 1] as string] ?? (inner[i + 1] as string)))
+        i++
+      } else bytes.push(...Buffer.from(inner[i] as string))
+    }
+    path = Buffer.from(bytes).toString('utf8')
+  }
+  return path.replace(/^[ab]\//, '')
 }
 
 /** One line per finding, for a warning: where and what kind, never the text. */

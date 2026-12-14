@@ -62,7 +62,8 @@ export function createPullRequestService(deps: PullRequestDeps) {
     const projectPath = projectOf(run)
     const config = step.pullRequest ?? { writer: 'template' as const, draft: true }
 
-    const title = rawTitle.replace(/\s+/g, ' ').trim().slice(0, PR_TITLE_LIMIT)
+    // A title can come from a tracker: an at sign before a name would notify that person, so it is split from the name.
+    const title = rawTitle.replace(/\s+/g, ' ').replace(/@(?=[\w-])/g, '@\u200b').trim().slice(0, PR_TITLE_LIMIT)
     if (!title) throw new AppError('The pull request has no title. Give the step a title, or have the model start its answer with one.', 'invalid')
     const text = rawBody.trim()
     // What the steps before this one left for later (ADR-0084): built from the stored run, titles as code spans so they cannot mention or link.
