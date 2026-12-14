@@ -30,6 +30,9 @@ The cause was nowhere in the app.
 * **A warning on a repeated Resume** (`repeatedResumeWarning`, `RESUME_WARN_AT = 3` in `shared/failures-helpers.ts`): when a task is resumed and
   the runs it came from (`resumedFrom`, at most ten, cancelled ones skipped) failed the same verification failure each time, the comment
   the edition posts on the task says which attempt this is. It only says it: the Resume still goes ahead, and the fresh budget of ADR-0113 stays.
+* **The task carries the why** (`reasonWithContext` in the edition's `shared/failure.ts`): the Work list and the task page show only a task's
+  `reason`, in every source (a task note is never commented on). When a run fails, the reason is the engine's line, cut short, then "Why:"
+  and the explanation, fitted to the 500 characters a row holds. The repeated-Resume warning is also kept as the reason while the task works again.
 * **Asked once**: the row keeps `scopeAsked` (optional), so a Resume puts the task back in the queue and it goes ahead as written. The
   label `autopilot:scope-confirmed` skips the question up front. The match is only compared and shown quoted, capped and cleaned; the task
   text is never put in a prompt or a command (ADR-0123 still holds).
