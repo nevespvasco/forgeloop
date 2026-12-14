@@ -5,6 +5,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-12-14
+
+### Fixed
+- Autopilot: the `.env` copied into a task's worktree is ignored by git in a real linked worktree, so `git add -A` can no longer stage it.
+- Autopilot: the production-branch guard ignores case and the `refs/heads/` and `origin/` spellings, and the setup form, the integration-branch button and the pull-request proposal all use it.
+- Autopilot: the secret scan finds Stripe live keys, webhook secrets, AWS secrets, connection-URL passwords, JWTs and unquoted `.env` values, a word like `latest` no longer hides a key, a path git quoted is shown readably, and a diff it could not read in full is a warning, not a clean answer.
+- Autopilot: payments, deposits, signatures, identity and storage buckets raise the risk band and the checks chosen for a task.
+- Autopilot: a tracker title is cleaned and cut at intake, so one odd task no longer stops the others; an at sign in a title cannot notify anyone from the pull request.
+- Autopilot: a task estimated larger than a whole allowance window is blocked with a request to split it instead of waiting for ever, and the cost estimate has a floor.
+- Autopilot: the merge gate needs a real 40-character commit id and reads path rules without regard to case; a live key is recognised anywhere in an environment value.
+- Autopilot: the task context reads the source before the decision records, with a larger budget; `composer.json` scripts are detected and a monorepo says where its project files are.
+- Autopilot: stopping a task leaves a comment on the tracker, the evaluation says how many tasks wait for a slot and when the allowance window is unknown, and the loop no longer says the code review failed when it never ran.
+
 ## [0.19.0] - 2026-12-14
 
 ### Added
