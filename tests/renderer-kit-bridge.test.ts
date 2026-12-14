@@ -17,7 +17,8 @@ describe('kit bridge (ADR-0086)', () => {
 
   it('reads only variables that tokens.css defines, or that the bridge defines itself', () => {
     const own = new Set(declared(bridge))
-    const used = [...stripComments(bridge).matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1] as string)
+    // A read with a fallback (`var(--in-y, 4px)`, the kit's per-element tuning properties) cannot be undefined.
+    const used = [...stripComments(bridge).matchAll(/var\((--[a-z0-9-]+)\s*\)/g)].map((m) => m[1] as string)
     const missing = used.filter((name) => !defined.has(name) && !own.has(name))
     expect(missing).toEqual([])
   })
