@@ -1,4 +1,4 @@
-import { blockReason, BLOCKED_WORKTREE_DAYS } from '@autopilot/shared/failure'
+import { blockReason, reasonWithContext, BLOCKED_WORKTREE_DAYS } from '@autopilot/shared/failure'
 import { overlappingPaths } from '@autopilot/shared/evidence'
 import { MAX_HANDLED_REVIEWS } from '@autopilot/shared/review-fix'
 import { decideMerge } from '@autopilot/shared/merge-gate'
@@ -39,6 +39,8 @@ export interface LifecycleDeps {
   manager?: ManagerPort
   /** Follow-ups the run noted, to become tasks in the source. */
   followUps(runId: string): Promise<{ title: string; detail: string; reason?: string }[]>
+  /** Why a finished run went nowhere, in plain words, from what the run recorded (no model). Never throws into the lifecycle. */
+  explain?(runId: string): Promise<string | undefined>
   /** Something ended: look again for what fits now. */
   afterTerminal?(): void
   /** A check failed on a task's pull request: something that may repeat across tasks (ADR-0101). Never throws into the lifecycle. */
@@ -321,7 +323,8 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       if (row.phase === 'paused') return
       if (status === 'cancelled') return void (await save(row, { phase: 'paused', reason: 'The run was cancelled.' }))
       if (status === 'failed') {
-        const text = error ?? 'The run failed.'
+        // The reason the person reads carries the "why" as well as the engine's line (the task page shows nothing else).
+        const text = reasonWithContext(error ?? 'The run failed.', await deps.explain?.(runId).catch(() => undefined))
         // The manager gets one go per task, and only where the person allowed it (ADR-0120). Anything it cannot do is the old behaviour: blocked.
         const config = await deps.store.getConfig(row.projectId)
         if (!config.managerActs || !deps.manager || (row.managerFixes ?? 0) >= 1 || row.runId !== runId) return block(row, text)
@@ -394,7 +397,8 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       }
       // A refusal (the daily limits, a worktree that is gone) leaves the task as it is and tells the person why.
       const resumed = await deps.runs.resume(row.runId)
-      const working = await save(row, { phase: 'working', reason: undefined, blockedAt: undefined, runId: resumed.runId, fixRunId: undefined, fixAttempts: 0 })
+      // A warning about a failure resumed again and again stays on the task while it works: it is the only place a task note shows it.
+      const working = await save(row, { phase: 'working', reason: resumed.warning?.slice(0, 500), blockedAt: undefined, runId: resumed.runId, fixRunId: undefined, fixAttempts: 0 })
       const config = await deps.store.getConfig(row.projectId)
       const source = deps.source(row.projectId)
       const task = ref(working)
@@ -406,7 +410,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
           await source.moveTo(task, taken).then(() => save(working, { agentState: taken }), () => undefined)
         }
       }
-      await say(working, `Resumed: the work goes on${resumed.from ? ` from ${resumed.from}` : ' where it stopped'}.`)
+      await say(working, `Resumed: the work goes on${resumed.from ? ` from ${resumed.from}` : ' where it stopped'}.${resumed.warning ? `\n\n${resumed.warning}` : ''}`)
     },
 
     /** Worktrees of blocked tasks are kept for a week so the work can be looked at, then removed. */

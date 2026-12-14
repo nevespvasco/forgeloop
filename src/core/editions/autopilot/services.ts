@@ -38,6 +38,7 @@ import { createPromotionCheck } from './promotion-check'
 import { createScheduler } from './scheduler'
 import { EditionStore } from './store'
 import { describeResumePlace, resumePoint } from '@shared/resume-helpers'
+import { explainVerificationFailure, repeatedResumeWarning } from '@shared/failures-helpers'
 import type { JudgePort, ManagerPort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSourcePort } from './ports'
 
 /**
@@ -299,7 +300,14 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const earlier = await i.runs.get(runId)
         const resumed = await i.manager.resume(runId)
         const point = earlier ? resumePoint(earlier.factory.steps, earlier.stepRuns) : undefined
-        return { runId: resumed.runId, ...(point ? { from: describeResumePlace(point) } : {}) }
+        // The runs this one was resumed from, newest first (at most ten): the same failure again and again is said, not stopped.
+        const chain: Run[] = []
+        for (let run: Run | null | undefined = earlier, n = 0; run && n < 10; n++) {
+          chain.push(run)
+          run = run.resumedFrom ? await i.runs.get(run.resumedFrom) : undefined
+        }
+        const warning = repeatedResumeWarning(chain)
+        return { runId: resumed.runId, ...(point ? { from: describeResumePlace(point) } : {}), ...(warning ? { warning } : {}) }
       },
       cancel: async (runId) => void i.manager.cancel(runId),
       async status(runId) {
@@ -412,6 +420,10 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     let scheduler: ReturnType<typeof createScheduler>
     const lifecycle = createLifecycle({
       store, source: sourceFor, pr: prPort, judge, quota, runs, worktrees, followUps, manager: managerPort,
+      explain: async (runId) => {
+        const run = await i.runs.get(runId)
+        return run ? explainVerificationFailure(run) : undefined
+      },
       onFailurePattern: (row, config, pattern) => learn(row, config, pattern),
       afterTerminal: () => {
         changed()
