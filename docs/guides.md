@@ -421,6 +421,9 @@ in the step's settings.
 from your own folder or the project on its own. The skills of a factory or step reach it as text in the prompt, after the
 trust check above.
 
+**The Claude CLI and MCP servers.** The app also starts it with `--strict-mcp-config`: the MCP servers from your own settings, your connected
+accounts and the project's `.mcp.json` are not started, so a task's agent does not see their tools. This keeps every call much cheaper.
+
 ---
 
 ## Costs and budgets

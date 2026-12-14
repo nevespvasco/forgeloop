@@ -52,6 +52,21 @@ describe('a run summarised by step', () => {
   })
 })
 
+describe('what is not a call', () => {
+  it('counts a step that failed before reaching a model as neither a call nor a skipped round', () => {
+    const summary = summarizeRunCost([
+      { path: 'verify#1/design', status: 'failed' },
+      { path: 'verify#2/design', status: 'skipped' },
+      { path: 'verify#3/design', status: 'succeeded', usage: { inputTokens: 100, outputTokens: 0 } }
+    ])
+    expect(summary.rows[0]).toMatchObject({ label: 'design', calls: 1, skipped: 1 })
+  })
+  it('merges the rounds of a loop that is itself a step', () => {
+    expect(stepLabel('verify#3')).toBe('verify')
+    expect(stepLabel('verify#3/fixes')).toBe('fixes')
+  })
+})
+
 describe('a resumed run', () => {
   const call = (path: string, startedAt: number, inputTokens: number) => ({ path, startedAt, status: 'succeeded', usage: { inputTokens, outputTokens: 0 } })
   const steps = [call('verify#1/fixes', 100, 5000), call('verify#2/fixes', 900, 1000), call('verify#3/fixes', 950, 2000)]

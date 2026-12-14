@@ -1,11 +1,16 @@
 // Where a run's tokens went, step by step, in weighted units (see src/shared/run-cost.ts).
 // Usage: node scripts/run-cost.mjs <run id | path to a run folder> [more runs...]
 // Run ids are looked up in the Autopilot data folder, then the assisted app's; set FORGELOOP_DATA to look somewhere else.
-// Needs a Node that strips TypeScript types (23.6 or newer): src/shared/run-cost.ts imports nothing.
+// Needs a Node that strips TypeScript types: src/shared/run-cost.ts imports nothing.
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { summarizeRunCost } from '../src/shared/run-cost.ts'
+
+// The report is TypeScript that imports nothing, so a Node that strips types can load it; the repo allows Node 22, which may not.
+const { summarizeRunCost } = await import('../src/shared/run-cost.ts').catch(() => {
+  console.error(`This script needs a Node that runs TypeScript files (22.18 or newer, or 23.6 or newer). This is ${process.version}.`)
+  process.exit(1)
+})
 
 const args = process.argv.slice(2)
 if (args.length === 0) {
@@ -28,7 +33,7 @@ function folderOf(arg) {
   return undefined
 }
 
-const fmt = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}k` : String(Math.round(n)))
+const fmt = (n) => (Math.round(n / 1e3) >= 1000 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(Math.round(n)))
 const pad = (s, n) => String(s).padEnd(n)
 const num = (s, n) => String(s).padStart(n)
 

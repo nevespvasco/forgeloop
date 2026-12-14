@@ -67,7 +67,7 @@ export function weightedUnits(usage: UsageLike): number {
 
 /** The step a record belongs to, without the round of the loop it ran in: `verify#3/fixes` and `verify#4/fixes` are both `fixes`. */
 export function stepLabel(path: string): string {
-  const last = path.split('/').at(-1) ?? path
+  const last = (path.split('/').at(-1) ?? path).replace(/#\d+$/, '')
   return last || path
 }
 
@@ -86,7 +86,8 @@ export function summarizeRunCost(steps: readonly StepUsageRecord[], options: Sum
     byLabel.set(label, row)
     const usage = step.usage
     if (!usage || usage.inputTokens <= 0) {
-      row.skipped += 1
+      // Only a round that was skipped says so; a step that failed or was cancelled before a model answered is not one.
+      if (step.status === 'skipped') row.skipped += 1
       continue
     }
     row.calls += 1
