@@ -296,9 +296,10 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const started = await i.manager.start({ factoryId: saved.id, input: `${task.id}: ${task.title}`, origin: task.ref, requestId: taskRequestId(projectId, task.id, attempt) }, 'autopilot')
         return { runId: started.runId }
       },
-      async resume(runId) {
+      steer: (runId, message) => i.manager.steer(runId, message),
+      async resume(runId, message) {
         const earlier = await i.runs.get(runId)
-        const resumed = await i.manager.resume(runId)
+        const resumed = await i.manager.resume(runId, undefined, { steer: message ? [message] : [] })
         const point = earlier ? resumePoint(earlier.factory.steps, earlier.stepRuns) : undefined
         // The runs this one was resumed from, newest first (at most ten): the same failure again and again is said, not stopped.
         const chain: Run[] = []
@@ -611,6 +612,14 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         return result
       },
       stopTask: async (projectId, taskId) => (await lifecycle.stop(projectId, taskId), changed()),
+      async steerTask(projectId, taskId, message) {
+        if (message.length > 20_000) throw new AppError('The message is too long.', 'invalid')
+        // A stopped task goes on with the message, and that starts work now: it waits while autonomy is paused, like any resume.
+        const row = (await store.tasks(projectId)).find((r) => r.taskId === taskId)
+        if (row && row.phase !== 'working' && i.killSwitch.paused) throw new AppError('Autonomy is paused. Switch it back on to continue a task.', 'invalid')
+        await lifecycle.steer(projectId, taskId, message)
+        changed()
+      },
       resumeTask: async (projectId, taskId) => {
         // A resume starts work now, so it waits while autonomy is paused (a task put back in the queue would wait there anyway).
         if (i.killSwitch.paused) throw new AppError('Autonomy is paused. Switch it back on to continue a task.', 'invalid')

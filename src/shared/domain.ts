@@ -137,8 +137,12 @@ export const AutonomyPolicySchema = z.object({
       perStepUsd: z.number().positive().optional(),
       /** Check the budget while an answer streams, not only between steps. */
       midStream: z.boolean().default(false),
-      /** What an exceeded budget does: fail the run or pause it for a person. */
-      onExceed: z.enum(['fail', 'pause']).default('fail')
+      /** What an exceeded budget does: fail the run, pause it for a person, or only say so (`warn`: nothing stops). */
+      onExceed: z.enum(['fail', 'pause', 'warn']).default('fail'),
+      /** A `run.notice` (never a stop) every so many tokens the run has used. Unset or 0: none. */
+      notifyEveryTokens: z.number().int().min(0).max(1_000_000_000).optional(),
+      /** A `run.notice` (never a stop) every so many minutes the run has taken. Unset or 0: none. */
+      notifyEveryMinutes: z.number().int().min(0).max(10_080).optional()
     })
     .default({ midStream: false, onExceed: 'fail' }),
   unattended: z
@@ -544,6 +548,8 @@ export interface ScreenshotRef {
 }
 
 const BaseStepSchema = z.object({
+  /** A classifying step only: of the categories the model chose, keep just these. Empty keeps none, so only rules and the diff widen the checks. */
+  classifyKeeps: z.array(z.enum(VERIFICATION_CATEGORIES)).max(VERIFICATION_CATEGORIES.length).optional(),
   /** A verification suite (ADR-0085): the step runs only when its category is part of the run's verification, and its verdict counts toward a loop's `stopWhenVerified`. */
   verifies: z.enum(VERIFICATION_CATEGORIES).optional(),
   /** The answer of this step may hold a `verification-plan` block that adds categories to the run's verification (ADR-0085). */
@@ -1264,6 +1270,10 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   /** One round of a verification loop: every selected suite's verdict (ADR-0085). */
   | { type: 'verification.round'; path: string; round: number; results: { category: VerificationCategory; verdict: 'pass' | 'fail'; /** The reviewer gave no usable answer (ADR-0122). */ unjudged?: true; findings: string[]; warnings?: string[] }[] }
   | { type: 'policy.decision'; path: string; request: string; verdict: 'allow' | 'deny' | 'ask'; ruleId: string }
+  /** A heads-up that a run has used another slice of tokens or time. Never a stop: it is for the person, who can steer or stop the run. */
+  /** A person's message to the task: `queued` when it arrives, `applied` when a step started with it in its prompt (`path` says which). */
+  | { type: 'run.steer'; state: 'queued' | 'applied'; text: string; path?: string }
+  | { type: 'run.notice'; kind: 'tokens' | 'time'; message: string; tokens: number; elapsedMs: number; turns?: number }
   | { type: 'run.finished'; status: RunStatus; error?: string; usage: Usage }
 )
 

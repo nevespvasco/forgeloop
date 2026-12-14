@@ -66,6 +66,10 @@ export interface EditionProjectConfig {
    * run once with the fix, before the task is blocked. One fix per task; a second failure blocks as before. Off by default (ADR-0120).
    */
   managerActs: boolean
+  /** Let the model choose extra review categories. Off by default: the checks come from the project, the task coverage, the code review, rules and the diff. */
+  modelChecks: boolean
+  /** A notice, never a stop, every so many tokens and minutes a task has used (0 switches that part off). */
+  notify: { enabled: boolean; everyTokens: number; everyMinutes: number }
   /** Extra rules that only tighten the gate: when the change touches a path, that category must have passed on the latest commit. */
   gateRules: GateRule[]
   /** Host and domain fragments that mark an environment value as production (`prod.example.com`). */
@@ -97,6 +101,8 @@ export function defaultProjectConfig(): EditionProjectConfig {
     requireEvidence: true,
     mergeWithoutApproval: false,
     managerActs: false,
+    modelChecks: false,
+    notify: { enabled: true, everyTokens: 1_000_000, everyMinutes: 15 },
     gateRules: [],
     prodHosts: [],
     envOverrides: [],

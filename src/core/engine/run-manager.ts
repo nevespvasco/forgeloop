@@ -10,6 +10,7 @@ import type { RunVerification } from '@shared/verification'
 import { withCurrentModelChoice } from '@shared/project-helpers'
 import type { DistributiveOmit, RunStorePort } from '../store/run-store-port'
 import { summarizeRun } from '@shared/run-summary'
+import { cleanSteer, STEER_MAX_QUEUED } from '@shared/steer'
 import { createRun, executeRun, type EngineEvent, type EngineHost, type ResolvedProvider } from './engine'
 
 export interface RunManagerDeps {
@@ -84,6 +85,8 @@ interface ActiveRun {
   pending: Map<string, { gate: ApprovalGateKind; resolve: (d: ApprovalDecision) => void }>
   chain: Promise<unknown>
   done: Promise<Run>
+  /** What a person said to the task and no step has read yet. */
+  steer: string[]
 }
 
 /** Owns in-flight runs: lifecycle, human approvals, cancellation, persistence and the audit trail. */
@@ -237,7 +240,7 @@ export class RunManager {
     return this.resume(runId, fix)
   }
 
-  async resume(runId: string, fix?: { stepPath: string; feedback: string }): Promise<{ runId: string }> {
+  async resume(runId: string, fix?: { stepPath: string; feedback: string }, options: { steer?: string[] } = {}): Promise<{ runId: string }> {
     const previous = await this.deps.runs.get(runId)
     if (!previous) throw new AppError('Run not found.', 'not-found')
     if (this.active.has(runId) || (previous.status !== 'failed' && previous.status !== 'cancelled'))
@@ -252,7 +255,7 @@ export class RunManager {
     }
     return this.launch(factory, previous.input, {}, {
       // An autopilot run stays one: its gates answer by the policy, its edits are written, and the edition hears when it ends (ADR-0113).
-      trigger: previous.trigger === 'autopilot' ? 'autopilot' : 'resume', resumedFrom: previous.id, seed: fix ? seedWithFeedback(previous.stepRuns, fix) : previous.stepRuns, origin: previous.origin, providerTierModels, autonomy: previous.autonomy,
+      trigger: previous.trigger === 'autopilot' ? 'autopilot' : 'resume', resumedFrom: previous.id, steer: (options.steer ?? []).map(cleanSteer).filter((m): m is string => m !== undefined), seed: fix ? seedWithFeedback(previous.stepRuns, fix) : previous.stepRuns, origin: previous.origin, providerTierModels, autonomy: previous.autonomy,
       // What the task needed to be checked was chosen by a finished step, so the copied step cannot choose it again.
       ...(previous.verification ? { verification: previous.verification } : {}),
       ...(previous.workspace ? { workspace: previous.workspace } : {})
@@ -270,7 +273,7 @@ export class RunManager {
     factory: Factory,
     input: string,
     override: { providerId?: string; model?: string },
-    extra: { trigger: RunTrigger; resumedFrom?: string; seed?: StepRun[]; origin?: WorkOrigin; requestId?: string; providerTierModels?: ProviderTierModels; autonomy?: AutonomyPolicy; workspace?: RunWorkspace; verification?: RunVerification; followUpOf?: Run['followUpOf'] }
+    extra: { trigger: RunTrigger; resumedFrom?: string; steer?: string[]; seed?: StepRun[]; origin?: WorkOrigin; requestId?: string; providerTierModels?: ProviderTierModels; autonomy?: AutonomyPolicy; workspace?: RunWorkspace; verification?: RunVerification; followUpOf?: Run['followUpOf'] }
   ): Promise<{ runId: string }> {
     const run = createRun(factory, input, {
       trigger: extra.trigger,
@@ -301,7 +304,8 @@ export class RunManager {
       controller: new AbortController(),
       pending: new Map(),
       chain: Promise.resolve(),
-      done: undefined as unknown as Promise<Run>
+      done: undefined as unknown as Promise<Run>,
+      steer: [...(extra.steer ?? [])]
     }
     this.active.set(run.id, active)
     await this.deps.runs.save(run)
@@ -364,7 +368,7 @@ export class RunManager {
       emit: (event) => this.record(active, event)
     }
 
-    active.done = executeRun({ run, host, signal: active.controller.signal, override, seed: extra.seed }).then(async (finished) => {
+    active.done = executeRun({ run, host, signal: active.controller.signal, override, seed: extra.seed, takeSteer: () => active.steer.splice(0) }).then(async (finished) => {
       // Devices the run kept (an emulator reused by a test → fix loop) go back before the final event, whatever the outcome.
       await this.releaseDevices(active)
       // `record` saves the final snapshot and leaves the active set *before* publishing `run.finished`, so
@@ -396,6 +400,20 @@ export class RunManager {
   /** Resolves when the run has finished. Test helper and used by shutdown. */
   async wait(runId: string): Promise<Run | undefined> {
     return this.active.get(runId)?.done
+  }
+
+  /**
+   * Tell a running task something (steering): the text waits until the next model step starts and is read there, once, as data. The
+   * engine is sequential, so it never reaches a call that is already under way. Refuses a run that is not going on.
+   */
+  async steer(runId: string, raw: string): Promise<void> {
+    const active = this.active.get(runId)
+    if (!active) throw new AppError('This run is not going on, so there is nothing to write to. Resume it with a message instead.', 'invalid')
+    const text = cleanSteer(raw)
+    if (!text) throw new AppError('The message is empty.', 'invalid')
+    active.steer.push(text)
+    if (active.steer.length > STEER_MAX_QUEUED) active.steer.splice(0, active.steer.length - STEER_MAX_QUEUED)
+    await this.record(active, { type: 'run.steer', state: 'queued', text })
   }
 
   cancel(runId: string): void {

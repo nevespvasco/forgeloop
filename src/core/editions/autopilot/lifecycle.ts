@@ -54,7 +54,9 @@ export interface Lifecycle {
   reconcile(): Promise<void>
   block(row: TaskRow, reason: string): Promise<void>
   stop(projectId: string, taskId: string): Promise<void>
-  resume(projectId: string, taskId: string): Promise<void>
+  resume(projectId: string, taskId: string, message?: string): Promise<void>
+  /** Writes to the task: to its run when it is going on; otherwise, to a stopped one, the message goes with the resume. */
+  steer(projectId: string, taskId: string, message: string): Promise<void>
   sweep(): Promise<void>
 }
 
@@ -367,7 +369,15 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       await say(stopped, 'Autopilot was stopped by a person on this task. It stays where it is until it is resumed.')
     },
 
-    async resume(projectId, taskId) {
+    async steer(projectId, taskId, message) {
+      const row = (await deps.store.tasks(projectId)).find((r) => r.taskId === taskId)
+      if (!row) throw new Error('This task is not known.')
+      if (row.phase === 'working' && row.runId) return deps.runs.steer(row.runId, message)
+      if (row.phase === 'paused' || row.phase === 'blocked') return api.resume(projectId, taskId, message)
+      throw new Error('This task is not running, so there is nothing to write to. It can be written to while it works, or when it is stopped.')
+    },
+
+    async resume(projectId, taskId, message) {
       const row = (await deps.store.tasks(projectId)).find((r) => r.taskId === taskId)
       if (!row || (row.phase !== 'paused' && row.phase !== 'blocked')) return
       // A task with a pull request is checked again (its fixes are runs of their own, one per commit).
@@ -396,7 +406,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
         return void deps.afterTerminal?.()
       }
       // A refusal (the daily limits, a worktree that is gone) leaves the task as it is and tells the person why.
-      const resumed = await deps.runs.resume(row.runId)
+      const resumed = await deps.runs.resume(row.runId, message)
       // A warning about a failure resumed again and again stays on the task while it works: it is the only place a task note shows it.
       const working = await save(row, { phase: 'working', reason: resumed.warning?.slice(0, 500), blockedAt: undefined, runId: resumed.runId, fixRunId: undefined, fixAttempts: 0 })
       const config = await deps.store.getConfig(row.projectId)

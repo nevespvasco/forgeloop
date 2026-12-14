@@ -112,6 +112,13 @@ export function createMockApi(): AutopilotApi {
       board: async () => board(),
       evaluateNow: async () => evaluation,
       stopTask: async (p, t) => update(p, t, { phase: 'paused', reason: 'Stopped by you.' }),
+      steerTask: async (p, t, message) => {
+        // As the app does: a working task reads it at its next step; a stopped one goes on with it.
+        const row = tasks.find((x) => x.projectId === p && x.taskId === t)
+        if (!message.trim()) throw new Error('The message is empty.')
+        if (row?.phase === 'paused' || row?.phase === 'blocked') update(p, t, { phase: 'working', reason: undefined })
+        else if (row?.phase !== 'working') throw new Error('This task is not running, so there is nothing to write to.')
+      },
       resumeTask: async (p, t) => {
         // As the app does (ADR-0113): a task with a pull request has its checks looked at again; one without goes on with the run that stopped.
         const row = tasks.find((x) => x.projectId === p && x.taskId === t)
