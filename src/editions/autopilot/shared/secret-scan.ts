@@ -99,7 +99,7 @@ export function diffPath(header: string): string {
     for (let i = 0; i < inner.length; i++) {
       const octal = /^\\([0-7]{3})/.exec(inner.slice(i, i + 4))
       if (octal) {
-        bytes.push(parseInt(octal[1] as string, 8))
+        bytes.push(Number.parseInt(octal[1] as string, 8))
         i += 3
       } else if (inner[i] === '\\' && i + 1 < inner.length) {
         bytes.push(...Buffer.from(({ n: '\n', t: '\t' } as Record<string, string>)[inner[i + 1] as string] ?? (inner[i + 1] as string)))
