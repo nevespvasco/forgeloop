@@ -90,6 +90,9 @@ Moving one of these to the kit means first making the kit's component do what th
 * Anything added to the kit for this app is covered by the kit's own stories and its style-signature check; the
   renderer relies on the kit's component behaviour (focus, keyboard, ARIA) and keeps its own tests for its own
   logic.
+* Kit 0.7 renders its shared keyframes as `<style>` elements inside many components (the flow builder, tooltips,
+  dialogs, menus). The Autopilot window therefore allows inline styles (`style-src 'self' 'unsafe-inline'`), as the
+  assisted app already did. Scripts stay `'self'` only. The kit is used as it is rather than changed to avoid them.
 
 ## Alternatives considered
 

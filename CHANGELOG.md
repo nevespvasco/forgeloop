@@ -11,6 +11,13 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - `scripts/run-cost.mjs` shows where a run's tokens went, step by step, in weighted units, and leaves out the steps a resumed run copied from an earlier attempt.
 
+## [0.22.0] - 2026-12-14
+
+### Changed
+- Both apps use dark-ui-kit 0.7.0: cards and insets are drawn with a hairline instead of a border, dialogs, menus, tooltips and the toast stack follow the kit's new look and motion, and the kit's new fills and keyframes are mapped to the app's own colours.
+- The Home composer's text field keeps its visible hint as its accessible name.
+- Autopilot: the window's content security policy allows inline styles, as the assisted app's already did, because the kit's components carry their own keyframes. Scripts stay limited to the app's own files. ADR-0086 notes it.
+
 ## [0.21.0] - 2026-12-14
 
 ### Added
