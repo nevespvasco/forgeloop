@@ -5,6 +5,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-14
+
+### Added
+- Autopilot: a task that asks only for a concept or a design ("apenas conceptual", "design only", "no implementation"…) is blocked with a question before any run starts, and a Resume answers it. The label `autopilot:scope-confirmed` skips the question.
+- Verification: a loop stops after four rounds in which something failed and the fix steps only wrote documentation, even when the failing checks keep changing.
+- Failures: a plain-words reason for a verification failure (what was written, which checks failed, whether the same one failed every round), shown in the failures panel and, in Autopilot, in the task's reason after "Why:".
+- Autopilot: resuming a task whose earlier runs failed the same verification failure again and again says which attempt it is, on the task and in the tracker comment. It only warns.
+
+### Changed
+- ADR-0128 records these decisions.
+
 ## [0.19.1] - 2026-12-14
 
 ### Fixed
