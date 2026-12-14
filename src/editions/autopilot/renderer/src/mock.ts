@@ -112,6 +112,7 @@ export function createMockApi(): AutopilotApi {
       board: async () => board(),
       evaluateNow: async () => evaluation,
       stopTask: async (p, t) => update(p, t, { phase: 'paused', reason: 'Stopped by you.' }),
+      setTaskSize: async (p, t, size) => void update(p, t, { size }),
       steerTask: async (p, t, message) => {
         // As the app does: a working task reads it at its next step; a stopped one goes on with it.
         const row = tasks.find((x) => x.projectId === p && x.taskId === t)

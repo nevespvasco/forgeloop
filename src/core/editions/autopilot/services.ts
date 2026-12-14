@@ -25,7 +25,7 @@ import { TypesafeClient } from '../../integrations/typesafe'
 import { taskRequestId, usageHistory } from '@autopilot/shared/usage'
 import { sourceCheckLabel } from '@autopilot/shared/source-label'
 import type { AutopilotApi, ChecklistItem, DetectedCommands, EnvView, EvaluationView, PromotionChoice, ProjectCard, WorkBoard } from '@autopilot/shared/api'
-import type { EditionProjectConfig, TaskRow, TaskSize } from '@autopilot/shared/types'
+import { TASK_SIZES, type EditionProjectConfig, type TaskRow, type TaskSize } from '@autopilot/shared/types'
 import { configIssues, EditionProjectConfigSchema } from './config'
 import { detectCommands, type Argv } from './commands'
 import { inspectEnv, writeWorktreeEnv, type FilterOptions } from './env'
@@ -241,13 +241,12 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     const judge: JudgePort = {
       async sizeOf(task) {
         if (!(await typesafeOn())) return 'L'
-        const score = await typesafe
-          .score({
-            state: { title: task.title, description: task.text.slice(0, 3000) },
-            question: 'How large is the work this task asks for?',
-            criteria: ['a small change in one place', 'a change in a few places', 'a feature across several modules', 'a large change across the whole project']
-          })
-          .catch(() => undefined)
+        // A failure is not hidden behind a default size: it goes up, and the scheduler says so in its notes.
+        const score = await typesafe.score({
+          state: { title: task.title, description: task.text.slice(0, 3000) },
+          question: 'How large is the work this task asks for?',
+          criteria: ['a small change in one place', 'a change in a few places', 'a feature across several modules', 'a large change across the whole project']
+        })
         return sizeFromScore(score)
       },
       async topics(texts) {
@@ -612,6 +611,13 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         return result
       },
       stopTask: async (projectId, taskId) => (await lifecycle.stop(projectId, taskId), changed()),
+      async setTaskSize(projectId, taskId, size) {
+        if (!TASK_SIZES.includes(size)) throw new AppError('The size must be S, M, L or XL.', 'invalid')
+        const row = (await store.tasks(projectId)).find((r) => r.taskId === taskId)
+        if (!row) throw new AppError('This task is not on the board.', 'not-found')
+        await store.upsertTask({ ...row, size })
+        changed()
+      },
       async steerTask(projectId, taskId, message) {
         if (message.length > 20_000) throw new AppError('The message is too long.', 'invalid')
         // A stopped task goes on with the message, and that starts work now: it waits while autonomy is paused, like any resume.

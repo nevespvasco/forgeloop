@@ -104,4 +104,20 @@ describe('the wall-clock limit of a model call (ADR-0125)', () => {
     expect(r.status).toBe('failed')
     expect(r.error).toContain('more than 15 min')
   })
+  it('sets no default limit under a policy that only warns about cost and time, and still obeys the step\'s own', async () => {
+    vi.useFakeTimers()
+    const { autonomousPolicy } = await import('../src/shared/autonomy-helpers')
+    const policy = { ...autonomousPolicy(), budget: { ...autonomousPolicy().budget, onExceed: 'warn' as const } }
+    const abort = new AbortController()
+    const f = factory([step({ id: 'build', kind: 'review', prompt: 'review it' })])
+    const waiting = executeRun({ run: createRun(f, 'task', { trigger: 'autopilot', autonomy: policy }), host: host(hanging()).h, signal: abort.signal })
+    await vi.advanceTimersByTimeAsync(3 * 3_600_000)
+    abort.abort()
+    expect((await waiting).status).toBe('cancelled')
+    // A limit the step itself sets still holds.
+    const own = factory([step({ id: 'build', kind: 'review', prompt: 'review it', maxDurationSec: 60 })])
+    const limited = executeRun({ run: createRun(own, 'task', { trigger: 'autopilot', autonomy: policy }), host: host(hanging()).h, signal: new AbortController().signal })
+    await vi.advanceTimersByTimeAsync(61_000)
+    expect((await limited).status).toBe('failed')
+  })
 })

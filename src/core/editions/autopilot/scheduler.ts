@@ -99,7 +99,12 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
       })
       const chosen: Candidate[] = []
       for (const task of fresh.slice(0, Number.isFinite(slots) ? slots : fresh.length)) {
-        const size = known.get(task.id)?.size ?? (await deps.judge.sizeOf(task).catch(() => 'L' as const))
+        const size =
+          known.get(task.id)?.size ??
+          (await deps.judge.sizeOf(task).catch((error: unknown) => {
+            evaluation.notes.push(`${task.id}: the size could not be judged (${error instanceof Error ? error.message.slice(0, 160) : 'an error'}), so it is planned as L. Set the size on the task page if that is wrong.`)
+            return 'L' as const
+          }))
         const attempt = known.get(task.id)?.attempt
         chosen.push({ projectId, task, size, ...(attempt ? { attempt } : {}), ...(known.get(task.id)?.scopeAsked ? { scopeAsked: true } : {}) })
       }
