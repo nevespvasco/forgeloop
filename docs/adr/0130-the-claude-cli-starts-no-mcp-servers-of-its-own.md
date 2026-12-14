@@ -36,6 +36,7 @@ folder the user may only have cloned.
   a person with many connectors, and grows with the number of model steps in a task.
 * An agent no longer sees the user's own MCP tools in this app. A task that needs one has no way to ask for it yet; if that is wanted, it
   should be a project setting that names the servers, not a return to loading everything.
+* A saved provider that names its own `--mcp-config` in its arguments keeps that file, as the bridge's does; what it loses is every MCP source it did not name.
 * The CLI still reads the user's own settings and the project's `CLAUDE.md`; `--setting-sources` stays a separate decision (ADR-0049).
 * Tested in `tests/cli-strict-mcp.test.ts`; the exact argument lists in `tests/providers.test.ts` and `tests/command-access.test.ts` now
   include the flag.
