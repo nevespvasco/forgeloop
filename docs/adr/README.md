@@ -136,3 +136,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0125](0125-a-wall-clock-limit-for-each-kind-of-model-step.md) | A wall-clock limit for each kind of model step | Accepted |
 | [0126](0126-files-an-agent-may-not-change-are-put-back-before-review.md) | Files an agent may not change are put back before review | Accepted |
 | [0127](0127-a-small-evaluation-harness-for-the-verification-loop.md) | A small evaluation harness for the verification loop | Accepted |
+| [0128](0128-verification-stops-polishing-documents-and-conceptual-tasks-are-asked-about.md) | Verification stops polishing documents, and conceptual tasks are asked about before they start | Accepted |
