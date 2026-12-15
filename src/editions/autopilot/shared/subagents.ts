@@ -1,3 +1,4 @@
+import type { EffortLevel } from '@shared/domain'
 import type { TaskSize } from './types'
 
 /** What a step does, as far as the cost of the model for it goes. */
@@ -31,6 +32,36 @@ export function tierForRole(role: StepRole): ModelTier {
       return 'balanced'
   }
 }
+
+/**
+ * How hard each role thinks on the Claude CLI (ADR-0135). Without it every call took the person's own Claude Code default (often `high`),
+ * so reading, classifying and checklist reviews thought as hard as building. Output costs about five times input.
+ *
+ * * `low`: reading, classifying, checklist reviews and summaries: work with a clear answer.
+ * * `medium`: building, cutting into slices, fixing and judging whether the task is covered: real work, but most of it is typing.
+ * * `high`: security and architecture: few calls, and a miss is expensive.
+ */
+export function effortForRole(role: StepRole): EffortLevel {
+  switch (role) {
+    case 'explore':
+    case 'read':
+    case 'simple-review':
+    case 'verify-summary':
+      return 'low'
+    case 'implement':
+    case 'slice-plan':
+    case 'fix':
+    case 'coverage-review':
+    case 'design-review':
+      return 'medium'
+    case 'security-review':
+    case 'architecture-review':
+      return 'high'
+  }
+}
+
+/** The tier and the effort of a role, together, so a step never gets one without the other. */
+export const modelForRole = (role: StepRole): { tier: ModelTier; effort: EffortLevel } => ({ tier: tierForRole(role), effort: effortForRole(role) })
 
 export interface SubagentInput {
   size: TaskSize

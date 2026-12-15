@@ -1,4 +1,4 @@
-import type { AgentPlanEntry, AgentToolCall, CommandAccess, Usage } from '@shared/domain'
+import type { AgentPlanEntry, AgentToolCall, CommandAccess, EffortLevel, Usage } from '@shared/domain'
 import type { QuotaWindow } from '@shared/spend'
 import type { McpServerSpec } from '../mcp/host'
 import type { ToolKind } from '../policy/decide'
@@ -37,6 +37,8 @@ export interface GenerateRequest {
   proposeFiles?: boolean
   /** Resolved model; may be undefined for CLI providers that have their own default. */
   model?: string
+  /** How hard the Claude CLI thinks (`--effort`, ADR-0135). Every other provider ignores it. Unset: the CLI's own default. */
+  effort?: EffortLevel
   /** Output tokens the answer may use. Only the Anthropic API takes it (it needs a limit); others ignore it. Unset: the provider's default. */
   maxOutputTokens?: number
   /**

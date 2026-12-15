@@ -52,6 +52,8 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
       producePullRequest(step, stepRun, LEAF_TRAITS['pull-request'].usesModel(step) ? resolved : undefined, system, previous, iteration, ctx),
     model: async ({ step, stepRun, resolved, system, skills, previous, ctx }) => {
       stepScope.set(stepRun.path, { skills, previous })
+      // Only the Claude CLI takes an effort (ADR-0135); recorded on the step so the run says what it asked for.
+      if (step.effort && (resolved as ResolvedProvider | undefined)?.continuesSessions) stepRun.effort = step.effort
       try {
         await produceText(stepRun, resolved as ResolvedProvider, system, ctx, step.maxDurationSec)
       } finally {
