@@ -52,7 +52,7 @@ function clean(text: string, max: number): string {
 
 /** A title from the first line of a slice: list markers, emphasis and a trailing colon taken off. */
 function titleOf(firstLine: string): string {
-  return clean(firstLine.replace(/^\s*(?:\d+[.)]|[-*+])\s+/, '').replace(/\*\*|__|`/g, '').replace(/[:\s]+$/, ''), MAX_SLICE_TITLE_CHARS)
+  return clean(trimEndChars(firstLine.replace(/^\s*(?:\d+[.)]|[-*+])\s+/, '').replace(/\*\*|__|`/g, ''), ': \t'), MAX_SLICE_TITLE_CHARS)
 }
 
 /** The first top-level JSON array in `text`, or undefined. Brackets inside strings are ignored; never throws. */
@@ -185,9 +185,16 @@ export function checksPassed(output: string): boolean {
   return /^exit code: 0$/i.test(output.trimEnd().split('\n').pop()?.trim() ?? '')
 }
 
+/** The text without any of `chars` at its end: a loop, since a `[...]+$` pattern backtracks quadratically on a long run. */
+function trimEndChars(text: string, chars: string): string {
+  let end = text.length
+  while (end > 0 && chars.includes(text.charAt(end - 1))) end--
+  return text.slice(0, end)
+}
+
 /** Whether a line is this heading: emphasis, a Markdown heading mark and the colon are allowed around it. */
 function isHeading(line: string, heading: string): boolean {
-  return line.trim().replace(/^[#*_\s]+|[*_\s]+$/g, '').replace(/:$/, '').toLowerCase() === heading.replace(/:$/, '').toLowerCase()
+  return trimEndChars(line.trim().replace(/^[#*_\s]+/, ''), '*_ \t').replace(/:$/, '').toLowerCase() === heading.replace(/:$/, '').toLowerCase()
 }
 
 /** The lines under a heading, up to the next of the known headings, a Markdown heading or the end. */
