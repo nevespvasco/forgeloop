@@ -2,6 +2,7 @@
 
 * Status: Accepted
 * Date: 2026-12-15
+* Amended by: [ADR-0133](0133-the-engine-keeps-the-slice-ledger.md) (each pass of a slice loop has its own conversation; the handoff follows the window the CLI compacts at)
 
 ## Context
 

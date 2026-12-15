@@ -7,7 +7,7 @@
  *   first line comment:  // file: src/a.ts   # file: a.py   <!-- file: a.html -->   /* file: a.css *\/
  * Blocks without a target are ordinary code samples and are ignored.
  */
-import { scanFences } from './fences'
+import { scanFences, type FenceBlock } from './fences'
 import { isSafeRelativePath, languageFromPath, normalizeRelativePath } from './paths'
 
 /** What to tell a model so its proposed files are picked up as artifacts (and what a read-only CLI is told instead of editing). */
@@ -46,26 +46,33 @@ function pathFromInfo(info: string): { file?: string; language: string } {
   return { file, language }
 }
 
+/** The file a fenced block proposes, its language and its content lines, or undefined for an ordinary code sample. */
+function blockTarget(block: FenceBlock): { file: string; language: string; body: string[] } | undefined {
+  const body = block.body === '' ? [] : block.body.split('\n')
+  const parsed = pathFromInfo(block.info)
+  let file = parsed.file
+  if (!file && body.length > 0) {
+    const marker = MARKER_LINE.exec(body[0] as string)
+    if (marker) {
+      file = marker[1]
+      body.shift()
+    }
+  }
+  if (!file) return undefined
+  const normalized = normalizeRelativePath(file)
+  if (!isSafeRelativePath(normalized)) return undefined
+  return { file: normalized, language: parsed.language || languageFromPath(normalized), body }
+}
+
 export function extractArtifacts(markdown: string): ExtractedArtifact[] {
   const result: ExtractedArtifact[] = []
   for (const block of scanFences(markdown)) {
-    const body = block.body === '' ? [] : block.body.split('\n')
-    const parsed = pathFromInfo(block.info)
-    let file = parsed.file
-    if (!file && body.length > 0) {
-      const marker = MARKER_LINE.exec(body[0] as string)
-      if (marker) {
-        file = marker[1]
-        body.shift()
-      }
-    }
-    if (!file) continue
-    const normalized = normalizeRelativePath(file)
-    if (!isSafeRelativePath(normalized)) continue
+    const target = blockTarget(block)
+    if (!target) continue
     result.push({
-      file: normalized,
-      language: parsed.language || languageFromPath(normalized),
-      content: body.join('\n') + '\n',
+      file: target.file,
+      language: target.language,
+      content: target.body.join('\n') + '\n',
       ...(block.closed ? {} : { incomplete: 'unclosed' as const })
     })
   }
@@ -73,4 +80,23 @@ export function extractArtifacts(markdown: string): ExtractedArtifact[] {
   const byFile = new Map<string, ExtractedArtifact>()
   for (const artifact of result) byFile.set(artifact.file, artifact)
   return [...byFile.values()]
+}
+
+/**
+ * The text with every proposed file taken out: each such block becomes one line naming the file. Ordinary code samples stay.
+ * Uses the same reading of fences as `extractArtifacts`, so what counts as a file here is exactly what is applied.
+ */
+export function stripArtifacts(markdown: string): string {
+  const blocks = scanFences(markdown).filter((block) => blockTarget(block) !== undefined)
+  if (blocks.length === 0) return markdown
+  const lines = markdown.split('\n')
+  const out: string[] = []
+  let next = 0
+  for (const block of blocks) {
+    out.push(...lines.slice(next, block.start))
+    out.push(`[proposed file: ${(blockTarget(block) as { file: string }).file}]`)
+    next = block.end + 1
+  }
+  out.push(...lines.slice(next))
+  return out.join('\n')
 }

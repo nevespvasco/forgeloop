@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Autopilot: the engine keeps the ledger of a large task's slices. Each pass builds one slice, read from the plan, and gets the titles of the others and short notes from the last pass instead of that pass's whole answer with every file it proposed. A slice is done when the project checks pass after it; one that still fails after a retry is marked and the loop moves on, so a project that was already failing never holds the task. Each slice starts its own conversation with the Claude CLI. ADR-0133.
+- The Claude CLI's conversations are handed to a fresh one at 40% of the window the CLI compacts at for that model (160k for current models, as before; 80k for models compacted at 200k). The app sets no compaction window of its own: the CLI's own setting applies, as in Claude Code. ADR-0133.
+
+### Added
+- The run view lists a slice loop's slices with what became of each, the edition's task page shows one card per slice, and a step's context is shown against what the CLI fills before it compacts. A step says when the CLI compacted its conversation.
+
 ## [0.23.0] - 2026-12-15
 
 ### Changed

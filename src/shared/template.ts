@@ -1,7 +1,7 @@
 /**
  * Prompt template rendering.
  *
- * Syntax: `{{name}}` or `{{steps.<stepId>.output}}`. Rendering is a single pass, so text that is
+ * Syntax: `{{name}}`, `{{steps.<stepId>.output}}` or `{{steps.<stepId>.notes}}` (ADR-0133). Rendering is a single pass, so text that is
  * injected into a variable (file contents, model output) is never re-interpreted as a template.
  */
 
@@ -51,5 +51,5 @@ export function listVariables(template: string): string[] {
   return [...seen]
 }
 
-/** The built-in, always-available variables. `steps.<id>.output` is dynamic. */
-export const BUILTIN_VARIABLES = ['input', 'memory', 'files', 'vault', 'previous', 'iteration', 'diff', 'item', 'feedback', 'rejected', 'each', 'each.index', 'each.total'] as const
+/** The built-in, always-available variables. `steps.<id>.output` and `steps.<id>.notes` are dynamic. */
+export const BUILTIN_VARIABLES = ['input', 'memory', 'files', 'vault', 'previous', 'iteration', 'diff', 'item', 'feedback', 'rejected', 'each', 'each.index', 'each.total', 'each.done', 'each.todo'] as const

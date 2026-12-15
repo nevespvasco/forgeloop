@@ -248,7 +248,7 @@ export class CliProvider implements ModelProvider {
     let produced = 0
     // Claude CLI output is stream-json lines; every other CLI's stdout is the answer as it comes.
     const stream = isClaudeCli(this.config)
-      ? new ClaudeStreamParser({ reportCost: this.config.billing !== 'subscription', ...(session.resume ? { resumed: { ...(memory?.cost !== undefined ? { costBefore: memory.cost } : {}) } } : {}) })
+      ? new ClaudeStreamParser({ reportCost: this.config.billing !== 'subscription', providerArgs: this.config.args, ...(session.resume ? { resumed: { ...(memory?.cost !== undefined ? { costBefore: memory.cost } : {}) } } : {}) })
       : undefined
     try {
       child.stdout.setEncoding('utf8')

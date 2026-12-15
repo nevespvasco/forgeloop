@@ -314,6 +314,7 @@ describe('reduceRunEvent covers every event type', () => {
     'step.started': { type: 'step.started', step: step({ path: 'a' }) },
     'step.delta': { type: 'step.delta', path: 'a', text: 'x' },
     'step.finished': { type: 'step.finished', step: finishedStep },
+    'step.ledger': { type: 'step.ledger', path: 'a', ledger: { items: [{ title: 'One', text: 'One' }, { title: 'Two', text: 'Two' }], done: [0], failedChecks: [], attempts: [1, 0] } },
     'approval.requested': { type: 'approval.requested', path: 'a', gate: 'before', step: step({ path: 'a' }) },
     'condition.judged': { type: 'condition.judged', path: 'a', question: 'q', outcome: 'unsure' },
     'approval.resolved': { type: 'approval.resolved', path: 'a', action: 'approve', edited: false },

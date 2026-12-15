@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MAX_SLICES, SLICES_COMPLETE, baselineCommand, buildFixFactory, buildTaskFactory, verificationForFix } from '@core/editions/autopilot/factory-builder'
+import { FactorySchema } from '@shared/domain'
+import { DONE_HEADING, NOTES_HEADING } from '@shared/slices'
 import { gitBranchCreate, gitDeleteUnpushedBranch, gitLocalBranches, gitWorktreeAdd, gitWorktreeRemove } from '@core/git'
 import { prepareWorkspace } from '@core/workspace'
 import { defaultProjectConfig } from '@autopilot/shared/types'
@@ -65,6 +67,19 @@ describe('task factory', () => {
       // The slice text is the model's to write; nothing of the task reaches a command.
       expect(JSON.stringify(f.steps.filter((s) => s.kind === 'command'))).not.toContain('Fix the login bug')
     }
+  })
+  it('keeps the ledger in the engine and hands each pass its slice and short notes, never the last pass’s files (ADR-0133)', () => {
+    const f = buildTaskFactory(input({ size: 'XL' }))
+    const build = f.steps.find((s) => s.id === 'build')
+    expect(build).toMatchObject({ itemsFrom: 'slices', maxIterations: MAX_SLICES, stopWhen: SLICES_COMPLETE })
+    const slice = build?.steps?.[0]?.prompt ?? ''
+    for (const v of ['{{each}}', '{{each.index}}', '{{each.total}}', '{{each.done}}', '{{each.todo}}', '{{steps.slice.notes}}', '{{steps.slice-check.output}}']) expect(slice).toContain(v)
+    expect(slice).not.toContain('{{steps.slice.output}}')
+    expect(slice).toContain(NOTES_HEADING)
+    expect(slice).toContain(DONE_HEADING)
+    expect(f.steps.find((s) => s.id === 'slices')?.prompt).toContain('JSON array')
+    // The factory still validates as a whole.
+    expect(() => FactorySchema.parse(f)).not.toThrow()
   })
   it('does a small or medium task in one pass, as before', () => {
     for (const size of ['S', 'M'] as const) expect(buildTaskFactory(input({ size })).steps.map((s) => s.id)).toEqual(['classify', 'implement', 'verify', 'pr'])

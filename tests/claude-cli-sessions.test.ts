@@ -6,7 +6,7 @@ import { ClaudeStreamParser } from '../src/core/providers/claude-stream'
 import { CliProvider, sessionArgs } from '../src/core/providers/cli'
 import type { Chunk, GenerateRequest } from '../src/core/providers/types'
 import { createRun, executeRun } from '../src/core/engine/engine'
-import { HANDOFF_TOKENS, phaseOf, previousSession, sharesSession, tooFullToContinue } from '../src/core/engine/sessions'
+import { HANDOFF_SHARE, HANDOFF_TOKENS, phaseOf, previousSession, sessionScope, sharesSession, tooFullToContinue } from '../src/core/engine/sessions'
 import { factory, host, step } from './engine-helpers'
 import { tempDir } from './helpers'
 
@@ -35,7 +35,36 @@ describe('the stream parser for sessions', () => {
         { type: 'result', result: 'ok', usage: { input_tokens: 7, output_tokens: 3 }, modelUsage: { 'claude-x': { contextWindow: 200_000 } } }
       )
     )
-    expect(chunks.find((c) => c.type === 'context')).toEqual({ type: 'context', used: 41_005, size: 200_000 })
+    // An unknown model: the CLI compacts no later than its window (ADR-0133).
+    expect(chunks.find((c) => c.type === 'context')).toEqual({ type: 'context', used: 41_005, size: 200_000, compactWindow: 200_000 })
+  })
+
+  it('says when the CLI compacts, from the model of the last turn and the provider’s own arguments (ADR-0133)', () => {
+    const turn = (model: string) => ({ type: 'assistant', message: { model, usage: { input_tokens: 1, cache_read_input_tokens: 90_000, cache_creation_input_tokens: 0 } } })
+    const result = { type: 'result', result: 'ok', usage: { input_tokens: 1, output_tokens: 1 }, modelUsage: { 'claude-opus-5-5': { contextWindow: 1_000_000 } } }
+    const window = (input: string, options: ConstructorParameters<typeof ClaudeStreamParser>[0] = { reportCost: false }) => {
+      const c = parse(input, options).chunks.find((x) => x.type === 'context')
+      return c?.type === 'context' ? c.compactWindow : undefined
+    }
+    expect(window(lines(turn('claude-opus-5-5'), result))).toBe(400_000)
+    expect(window(lines(turn('claude-sonnet-4-6'), { ...result, modelUsage: { 'claude-sonnet-4-6': { contextWindow: 200_000 } } }))).toBe(200_000)
+    expect(window(lines(turn('claude-sonnet-4-6'), { ...result, modelUsage: { 'claude-sonnet-4-6': { contextWindow: 1_000_000 } } }))).toBe(400_000)
+    expect(window(lines(turn('claude-opus-5-5'), result), { reportCost: false, providerArgs: ['-p', '--autocompact', '250k'] })).toBe(250_000)
+    // A model name is only matched, never trusted: anything else gets the default, capped at the window.
+    expect(window(lines(turn('--autocompact 1'), result))).toBe(400_000)
+    expect(window(lines(turn('x'.repeat(500)), result))).toBe(400_000)
+  })
+
+  it('reports each compaction, and reads only a token count and how it was triggered', () => {
+    const { chunks } = parse(
+      lines(
+        { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: 367_123.4, extra: 'x' } },
+        { type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'whenever', pre_tokens: -5 } },
+        { type: 'system', subtype: 'compact_boundary', compact_metadata: 'nonsense' },
+        { type: 'result', result: 'ok' }
+      )
+    )
+    expect(chunks.filter((c) => c.type === 'compacted')).toEqual([{ type: 'compacted', trigger: 'auto', preTokens: 367_123 }, { type: 'compacted' }, { type: 'compacted' }])
   })
 
   it('reports only what a resumed session cost in this call, and nothing when the earlier total is unknown', () => {
@@ -95,7 +124,7 @@ describe('the Claude CLI provider continues a session', () => {
     expect(started).toMatchObject({ type: 'session', how: 'new' })
     const id = started?.type === 'session' ? started.sessionId : ''
     expect(id).toMatch(/^[0-9a-f-]{36}$/)
-    expect(first.find((c) => c.type === 'context')).toEqual({ type: 'context', used: 1001, size: 200_000 })
+    expect(first.find((c) => c.type === 'context')).toEqual({ type: 'context', used: 1001, size: 200_000, compactWindow: 200_000 })
 
     const second = await call(provider, { session: { key: 'run:cli', resume: id }, stablePromptChars: 12 })
     expect(second.find((c) => c.type === 'session')).toMatchObject({ how: 'resume', sessionId: id })
@@ -159,6 +188,26 @@ describe('which conversation a step continues', () => {
     expect(previousSession(runs, { path: 'build/slice', providerId: 'other' }, 'by-phase', steps)).toBeUndefined()
   })
 
+  it('gives each pass of a slice loop its own conversation, and keeps the other loops in one (ADR-0133)', () => {
+    const withLedger = [...steps.filter((s) => s.id !== 'build'), step({ id: 'build', prompt: '', kind: 'loop' as Step['kind'], itemsFrom: 'slices' })]
+    expect(sessionScope('by-phase', 'build#3/slice', withLedger)).toBe('phase:build#3')
+    expect(sessionScope('by-phase', 'build#4/slice', withLedger)).not.toBe(sessionScope('by-phase', 'build#3/slice', withLedger))
+    expect(sessionScope('by-phase', 'verify#2/fixes', withLedger)).toBe('phase:verify')
+    expect(sessionScope('by-phase', 'build#3/slice', steps)).toBe('phase:build')
+    expect(sessionScope('by-kind', 'build#3/slice', withLedger)).toBe('run')
+    const runs = [ran('build#1/slice', 'generate', 'A')]
+    expect(previousSession(runs, { path: 'build#2/slice', providerId: 'cli' }, 'by-phase', withLedger)).toBeUndefined()
+    expect(previousSession(runs, { path: 'build#2/slice', providerId: 'cli' }, 'by-phase', steps)?.agentSessionId).toBe('A')
+  })
+
+  it('hands off at a share of what the CLI fills before it compacts, for each model (ADR-0133)', () => {
+    expect(HANDOFF_SHARE * 400_000).toBe(HANDOFF_TOKENS)
+    expect(tooFullToContinue({ used: 159_999, size: 1_000_000, compactWindow: 400_000 })).toBeUndefined()
+    expect(tooFullToContinue({ used: 160_000, size: 1_000_000, compactWindow: 400_000 })).toMatch(/fresh conversation/)
+    expect(tooFullToContinue({ used: 79_999, size: 200_000, compactWindow: 200_000 })).toBeUndefined()
+    expect(tooFullToContinue({ used: 80_000, size: 200_000, compactWindow: 200_000 })).toMatch(/80k tokens/)
+  })
+
   it('hands a conversation past the threshold to a fresh one, whatever the size of the window', () => {
     expect(tooFullToContinue({ used: HANDOFF_TOKENS - 1, size: 1_000_000 })).toBeUndefined()
     expect(tooFullToContinue({ used: HANDOFF_TOKENS, size: 1_000_000 })).toMatch(/fresh conversation/)
@@ -216,6 +265,40 @@ describe('the engine with a provider that continues its own sessions', () => {
     expect(requests[3]?.session?.key).not.toEqual(requests[2]?.session?.key)
     const fresh = finished.stepRuns.filter((s) => s.stepId === 'slice')[2]
     expect(fresh?.agentNotes?.some((n) => /fresh conversation/.test(n))).toBe(true)
+  })
+
+  it('starts each slice of a slice loop in a fresh conversation, and notes when the CLI compacted (ADR-0133)', async () => {
+    const requests: GenerateRequest[] = []
+    const provider = {
+      id: 'cli', name: 'CLI',
+      async *generate(req: GenerateRequest): AsyncGenerator<Chunk> {
+        requests.push(req)
+        const id = req.session?.resume ?? (req.session?.key ? `s${requests.length}` : undefined)
+        if (id) yield { type: 'session', sessionId: id, how: req.session?.resume ? 'resume' : 'new', notes: [] }
+        if (requests.length === 2) yield { type: 'compacted', trigger: 'auto', preTokens: 367_000 }
+        yield { type: 'context', used: 10_000, size: 1_000_000, compactWindow: 400_000 }
+        yield { type: 'text', text: req.prompt === 'p' ? '[{"title":"One"},{"title":"Two"}]' : 'ok' }
+      }
+    }
+    const { h } = host(provider, { resolveProvider: async () => ({ provider, providerId: 'cli', providerName: 'CLI', continuesSessions: true }) })
+    const f = factory(
+      [
+        step({ id: 'slices', prompt: 'p', kind: 'plan' }),
+        step({ id: 'build', prompt: '', kind: 'loop', maxIterations: 3, itemsFrom: 'slices', steps: [step({ id: 'slice', prompt: 'build {{each}}', kind: 'generate' })] })
+      ],
+      { sessions: 'by-phase' }
+    )
+    const finished = await executeRun({ run: createRun(f, 'task', { trigger: 'manual' }), host: h, signal: new AbortController().signal })
+    const slices = requests.slice(1)
+    expect(slices.map((r) => r.prompt)).toEqual(['build One', 'build Two'])
+    // No pass continues another: each has its own key and none resumes.
+    expect(slices.every((r) => r.session?.resume === undefined)).toBe(true)
+    expect(new Set(slices.map((r) => r.session?.key)).size).toBe(2)
+    const first = finished.stepRuns.find((s) => s.path === 'build#1/slice')
+    expect(first?.compactions).toBe(1)
+    expect(first?.agentNotes?.some((n) => /compacted the conversation at 367k tokens/.test(n))).toBe(true)
+    expect(first?.context).toEqual({ used: 10_000, size: 1_000_000, compactWindow: 400_000 })
+    expect(finished.stepRuns.find((s) => s.path === 'build')?.loopEnd?.reason).toBe('items')
   })
 
   it('leaves sessions alone when the factory does not ask for them', async () => {

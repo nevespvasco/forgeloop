@@ -7,6 +7,7 @@ import type { EditionProjectConfig, TaskSize } from '@autopilot/shared/types'
 import { TEMPLATES } from '../../templates'
 import { ENGINEER } from '../../prompts'
 import { FILE_PROPOSAL_RULE } from '@shared/artifacts'
+import { DONE_HEADING, MAX_SLICES, NOTES_HEADING } from '@shared/slices'
 import { classifyByRules, type RunVerification } from '@shared/verification'
 import { verifyCommands, type ProjectCommands } from './commands'
 
@@ -82,19 +83,39 @@ const ROLE_BY_STEP: Record<string, StepRole> = {
 
 /** What a pass of the slice loop writes when every slice is built and the project's tests pass: the loop reads it and stops. */
 export const SLICES_COMPLETE = 'SLICES-COMPLETE'
-/** The most slices a task is cut into, and so the most passes of the slice loop (ADR-0117). */
-export const MAX_SLICES = 6
+/** The most slices a task is cut into (ADR-0117). The ledger lives in `shared/slices.ts` (ADR-0133). */
+export { MAX_SLICES }
 /** The task sizes that are built slice by slice; smaller ones are done in one pass, as before. */
 const SLICED_SIZES: ReadonlySet<TaskSize> = new Set<TaskSize>(['L', 'XL'])
 
-const SLICES_PLAN_PROMPT = `Task:\n{{item}}\n\nChecks chosen:\n{{steps.classify.output}}\n\nCut this task into 2 to ${MAX_SLICES} slices that are built and checked one after the other. For each slice give a number, a short title, what it delivers, and how to tell it is done. A slice may use what earlier slices built and never what a later one builds. Each slice is small enough to be read whole in one sitting: a long document is written as one small file per slice plus an index file, never as one large file. Answer with the numbered list only.`
+const SLICES_PLAN_PROMPT = `Task:\n{{item}}\n\nChecks chosen:\n{{steps.classify.output}}\n\nCut this task into 2 to ${MAX_SLICES} slices that are built and checked one after the other. For each slice give a number, a short title, what it delivers, and how to tell it is done. A slice may use what earlier slices built and never what a later one builds. Each slice is small enough to be read whole in one sitting: a long document is written as one small file per slice plus an index file, never as one large file. Answer with a JSON array only, one object per slice in build order: [{"title": "short title", "delivers": "what it delivers", "doneWhen": "how to tell it is done"}].`
 
-const SLICE_RULE = `The task is built in slices, one slice per pass.\n\nSlices:\n{{steps.slices.output}}\n\nWhat the last pass did, and what was done so far (empty in the first pass):\n{{steps.slice.output}}\n\nOutput of the project's tests after the last pass (empty in the first pass):\n{{steps.slice-check.output}}\n\nFix any failing test above first. Then build the next slice that is not done, and only that one, with tests for new behaviour and nothing else. End your answer with "Done so far:" and one line for every slice finished, in order. When every slice is done and the tests pass, write ${SLICES_COMPLETE} alone on a line and propose no files.`
+const SLICE_RULE = `The task is built in slices, one slice per pass.
+
+Slices:
+{{steps.slices.output}}
+
+The slice to build in this pass, slice {{each.index}} of {{each.total}} (empty when the list could not be read: then build the next slice that is not done):
+{{each}}
+
+Slices already built (their files are in the project folder: open what you need, nothing is pasted here):
+{{each.done}}
+
+Still to come, not in this pass:
+{{each.todo}}
+
+Notes from the last pass (empty in the first pass):
+{{steps.slice.notes}}
+
+Output of the project's tests after the last pass (empty in the first pass):
+{{steps.slice-check.output}}
+
+Fix any failing test above first. Then build this slice, and only this one, with tests for new behaviour and nothing else. End your answer with "${NOTES_HEADING}" and at most 10 lines for the next pass (what you changed, decisions it must know, anything left open), then "${DONE_HEADING}" and one line for every slice finished, in order. When every slice is done and the tests pass, write ${SLICES_COMPLETE} alone on a line and propose no files.`
 
 /**
  * A large task is cut into slices and built one per pass (ADR-0117): the plan step lists them, a loop builds the next one each pass and
- * runs the project's tests, and only then does the verification loop look at the whole change. What the model reads in a pass is one
- * slice and the notes of the last, not the whole task again.
+ * runs the project's tests, and only then does the verification loop look at the whole change. The engine keeps the ledger of which
+ * slice is built (ADR-0133): a pass reads its slice, the titles of the others and the notes of the last, never the last pass's files.
  */
 function sliceSteps(spine: Step[], commands: ProjectCommands): Step[] {
   const at = spine.findIndex((s) => s.id === 'implement')
@@ -109,7 +130,8 @@ function sliceSteps(spine: Step[], commands: ProjectCommands): Step[] {
   }) as unknown as Step
   const loop = ({
     id: 'build', title: 'Build slice by slice', kind: 'loop', prompt: '', system: '', gate: 'none', remember: false, disabled: false,
-    maxIterations: MAX_SLICES, stopWhen: SLICES_COMPLETE, steps: [build, check]
+    // The engine keeps the ledger of slices read from the plan (ADR-0133); the stop text is the way out when the list cannot be read.
+    maxIterations: MAX_SLICES, stopWhen: SLICES_COMPLETE, itemsFrom: 'slices', steps: [build, check]
   }) as unknown as Step
   return [...spine.slice(0, at), plan, loop, ...spine.slice(at + 1)]
 }
