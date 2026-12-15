@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="t">
+  <title id="t">Forgeloop Autopilot</title>
+  <!--
+    The Autopilot mark, a sibling of the Forgeloop mark (build/icon.svg): the same tile and the same loop, in teal instead of
+    orange so the two apps tell apart at a glance in a dock. The loop closes on itself because nobody has to stop it, so there is
+    no human gate; the heading needle at its centre is the autopilot holding course.
+  -->
+  <defs>
+    <linearGradient id="ap-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1c2928"/>
+      <stop offset="1" stop-color="#091110"/>
+    </linearGradient>
+    <linearGradient id="ap-ring" x1="56" y1="40" x2="200" y2="216" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#a6f7e2"/>
+      <stop offset="0.45" stop-color="#2fd0b0"/>
+      <stop offset="1" stop-color="#0f7566"/>
+    </linearGradient>
+    <radialGradient id="ap-glow" cx="128" cy="128" r="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5eead4" stop-opacity="0.5"/>
+      <stop offset="0.55" stop-color="#2fd0b0" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#2fd0b0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ap-needle" x1="128" y1="84" x2="128" y2="164" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#f2fffb"/>
+      <stop offset="1" stop-color="#76ecd2"/>
+    </linearGradient>
+  </defs>
+
+  <!-- tile -->
+  <rect x="0" y="0" width="256" height="256" rx="58" fill="url(#ap-bg)"/>
+  <rect x="1.5" y="1.5" width="253" height="253" rx="56.5" fill="none" stroke="#ffffff" stroke-opacity="0.07" stroke-width="3"/>
+
+  <!-- glow -->
+  <circle cx="128" cy="128" r="64" fill="url(#ap-glow)"/>
+
+  <!-- the loop: clockwise, almost closed, its arrowhead running into its own tail -->
+  <path d="M142.97 57.57 A72 72 0 1 1 94.2 64.43" fill="none" stroke="url(#ap-ring)" stroke-width="18"/>
+  <path d="M83.6 50.8 L115.39 53.16 L99.5 80.9 Z" fill="url(#ap-ring)"/>
+
+  <!-- stations on the loop -->
+  <g fill="#0c1413">
+    <circle cx="195.66" cy="152.62" r="5.5"/>
+    <circle cx="103.38" cy="195.66" r="5.5"/>
+    <circle cx="60.34" cy="103.38" r="5.5"/>
+  </g>
+
+  <!-- the heading needle -->
+  <path d="M128 86 L156 160 L128 144 L100 160 Z" fill="url(#ap-needle)" stroke="url(#ap-needle)" stroke-width="5" stroke-linejoin="round"/>
+</svg>
