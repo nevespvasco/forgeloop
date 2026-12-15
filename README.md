@@ -1,36 +1,94 @@
 <p align="center">
-  <img src="docs/assets/forgeloop-banner.svg" alt="Forgeloop: plan it, delegate it, review it, loop until it's right" width="100%">
+  <a href="#forgeloop"><img src="docs/assets/forgeloop-mark.svg" alt="Forgeloop" width="112"></a>
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="#forgeloop-autopilot"><img src="docs/assets/autopilot-mark.svg" alt="Forgeloop Autopilot" width="112"></a>
 </p>
+
+<h1 align="center">Forgeloop &nbsp;·&nbsp; Forgeloop Autopilot</h1>
+
+<h3 align="center">Two desktop apps for developers who work with AI.<br/>One you drive. One that drives itself, and never into production.</h3>
 
 <p align="center">
   <a href="https://github.com/nevespvasco/forgeloop/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/nevespvasco/forgeloop/ci.yml?branch=main&style=flat-square&label=ci&labelColor=141312"></a>
-  <a href="https://github.com/nevespvasco/forgeloop/releases"><img alt="Release" src="https://img.shields.io/github/v/release/nevespvasco/forgeloop?style=flat-square&color=f08a46&labelColor=141312&include_prereleases"></a>
+  <a href="https://github.com/nevespvasco/forgeloop/releases"><img alt="Forgeloop release" src="https://img.shields.io/github/v/release/nevespvasco/forgeloop?filter=v*&style=flat-square&label=forgeloop&color=f08a46&labelColor=141312&include_prereleases"></a>
+  <a href="https://github.com/nevespvasco/forgeloop/releases"><img alt="Forgeloop Autopilot release" src="https://img.shields.io/github/v/release/nevespvasco/forgeloop?filter=autopilot-v*&style=flat-square&label=autopilot&color=2fd0b0&labelColor=141312&include_prereleases"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platform-linux%20%C2%B7%20macos-edebe7?style=flat-square&labelColor=141312">
   <img alt="Local-first" src="https://img.shields.io/badge/local--first-no%20account%20%C2%B7%20no%20telemetry-5cc08f?style=flat-square&labelColor=141312">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-a9a49d?style=flat-square&labelColor=141312"></a>
 </p>
 
 <p align="center">
+  <a href="#forgeloop"><b>🟠 Forgeloop</b></a> ·
+  <a href="#forgeloop-autopilot"><b>🟢 Forgeloop Autopilot</b></a> ·
   <a href="#-install"><b>Install</b></a> ·
-  <a href="#-quick-start"><b>Quick start</b></a> ·
-  <a href="#-concepts"><b>Concepts</b></a> ·
   <a href="docs/guides.md"><b>Guides</b></a> ·
-  <a href="#-keyboard"><b>Keyboard</b></a> ·
+  <a href="#-privacy"><b>Privacy</b></a> ·
   <a href="#-develop"><b>Develop</b></a>
 </p>
 
 ---
 
+## ✦ Which one?
+
+| | <img src="docs/assets/forgeloop-mark.svg" alt="" width="20"> **Forgeloop** | <img src="docs/assets/autopilot-mark.svg" alt="" width="20"> **Forgeloop Autopilot** |
+| --- | --- | --- |
+| **For** | Work you do *with* the models, and watch | Work you *hand off*: the tasks assigned to you |
+| **You build** | Reusable **factories**: multi-step AI workflows you point at a project folder | A **setup** per project: where tasks come from, branches, limits, environment |
+| **Who approves** | You, on every step that matters: gates, commands, file writes, anything that leaves the machine | The rules you set: it works on its own, but never touches a production branch and merges only with green checks and your approval |
+| **Ends with** | Files applied, a commit, a pull request or a result sent back, each after a preview | A pull request merged into your integration branch, and the task moved on your tracker |
+| **Task sources** | You type it, or a GitHub issue or PR, a Linear issue, a Notion page or an Obsidian note | Linear, Notion or an Obsidian vault, only tasks assigned to you in a ready state you named |
+
+Both are built from this repository on the same engine, run each step on the model you want (Claude API, Claude CLI, Codex,
+Gemini, OpenAI-compatible or a local model) and are local-first: no server, no account, no telemetry. They are separate
+installs, with their own data folder, keys, settings, icon and updates, and they can run side by side. Each one opens the
+other from the button at the top of its sidebar (or <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>); if the
+other is not installed, the button offers its download page.
+
+## ⬇ Install
+
+Get both apps from [**Releases**](https://github.com/nevespvasco/forgeloop/releases): Forgeloop releases are tagged `vX.Y.Z`,
+Forgeloop Autopilot releases `autopilot-vX.Y.Z` (its files are named `Forgeloop Autopilot-…`). Install one or both.
+
+| OS | File | How |
+| --- | --- | --- |
+| 🐧 Linux | `.AppImage` | `chmod +x`, then run |
+| 🐧 Linux | `.deb` | Install with your package manager |
+| 🍎 macOS | `.dmg` (arm64 or x64) | If unsigned: right-click → **Open** the first time |
+
+**Updates install themselves**, and each app only ever offers its own. Forgeloop checks for a new release at launch and once a day, downloads it in the
+background and offers **Restart to update** (the AppImage and a signed macOS app also update the next time you quit; the
+`.deb` asks for your password). It never restarts in the middle of a run. Turn the check off, or check now, in
+*Settings → About*. An unsigned macOS build replaces itself when you press the button, as long as it can write the folder
+it is in (keep it in *Applications*, not on the disk image); otherwise it links you to the download.
+
+<details>
+<summary>AppImage says <code>error loading libfuse.so.2</code>?</summary>
+
+The AppImage needs FUSE 2, which recent Ubuntu releases do not ship. Pick one:
+
+* install `libfuse2` (`libfuse2t64` on Ubuntu 24.04);
+* use the `.deb` instead;
+* start it with `APPIMAGE_EXTRACT_AND_RUN=1` (works without FUSE, about one second slower to open).
+
+</details>
+
+<br/>
+
+<a id="forgeloop"></a>
+
+<p align="center">
+  <img src="docs/assets/forgeloop-banner.svg" alt="Forgeloop: plan it, delegate it, review it, loop until it's right" width="100%">
+</p>
+
 <h3 align="center">Plan the work. Let models do the steps. Review what comes back.</h3>
 
-**Forgeloop** is a keyboard-first desktop app (Linux + macOS) for developers who work with AI.
+**Forgeloop** is the keyboard-first app you drive.
 
 * 🏭 Build reusable **factories**: multi-step AI workflows you point at a project folder.
 * 🧠 Run each step on the model you want: Claude API, Claude CLI, OpenAI-compatible or a local model.
 * 🛂 **You stay in charge**: approval gates and review loops stop for you on every step that matters, and a step can ask you questions, one at a time, with a suggested answer to accept.
-* 🔐 **Local-first**: no server, no account, no telemetry.
 
-## ✦ How it works
+### How it works
 
 ```mermaid
 flowchart LR
@@ -50,17 +108,17 @@ flowchart LR
     class A forge
 ```
 
-## ✦ Features
+### Features
 
 | | |
 | --- | --- |
-| 🔁 **Orchestrate** | Multi-step workflows, loops, parallel steps, conditions, retries, resume from the step or loop round that failed. |
+| 🔁 **Orchestrate** | Multi-step workflows, loops, parallel steps, conditions, retries, resume from the step or loop round that failed. On a run nobody watches, a model step that never finishes is stopped (an hour to write, a quarter of an hour to review or plan; a step can set its own `maxDurationSec`). |
 | 🧪 **Tests in the loop** | Command steps run your tests, so *generate → test → fix* works end to end, even in a browser. A Device step does the same on an Android emulator or iOS simulator. |
 | 🛂 **Stay in control** | Approve prompts or outputs, approve commands, confirm every file write. |
 | 💰 **Budgets** | Tokens and cost per step and run, per-run caps and daily limits, and for the Claude CLI its own 5-hour and weekly allowance with when each resets. |
 | 🌿 **Git-aware** | Branch status, real diffs, commit applied files, pull from a remote, open a pull request from a run. |
 | 📬 **GitHub, Notion, Linear & Slack** *(opt-in)* | Work inbox, start runs from issues or PRs, follow CI, send results back to an item or a Slack channel after a preview. |
-| 🗒️ **Obsidian** *(opt-in, a folder on your computer)* | Add one or more vaults. Start a run from a note, save a result as a new note (or add it to the note it came from) after a preview, give a run read-only notes with `{{vault}}`, and let autopilot work the notes assigned to you. Nothing leaves your machine. |
+| 🗒️ **Obsidian** *(opt-in, a folder on your computer)* | Add one or more vaults. Start a run from a note, save a result as a new note (or add it to the note it came from) after a preview, give a run read-only notes with `{{vault}}`. Nothing leaves your machine. |
 | ✋ **Needs you** | Everything waiting on an approval or an answer in one list, answered in place with the keyboard. |
 | 📈 **Usage** | Tokens, cost and time per day, factory, model and project, from your local history. |
 | 🔀 **For each item** *(opt-in)* | One step reads a list and runs the same steps per item, a few at a time, with caps, a gate and a budget per item. |
@@ -70,34 +128,7 @@ flowchart LR
 | 🧩 **Templates** | Feature, refactor, debug, review, tests, docs, PR description… or save your own. Remember where a run works, the model, a budget and more as the start of every new factory (Settings → New factories). |
 | 🔐 **Private** | Keys in the OS keychain, never in the UI. Exports have no secrets or local paths. |
 
-## ⬇ Install
-
-Get the latest build from [**Releases**](https://github.com/nevespvasco/forgeloop/releases).
-
-| OS | File | How |
-| --- | --- | --- |
-| 🐧 Linux | `.AppImage` | `chmod +x`, then run |
-| 🐧 Linux | `.deb` | Install with your package manager |
-| 🍎 macOS | `.dmg` (arm64 or x64) | If unsigned: right-click → **Open** the first time |
-
-**Updates install themselves.** Forgeloop checks for a new release at launch and once a day, downloads it in the
-background and offers **Restart to update** (the AppImage and a signed macOS app also update the next time you quit; the
-`.deb` asks for your password). It never restarts in the middle of a run. Turn the check off, or check now, in
-*Settings → About*. An unsigned macOS build replaces itself when you press the button, as long as it can write the folder
-it is in (keep it in *Applications*, not on the disk image); otherwise it links you to the download.
-
-<details>
-<summary>AppImage says <code>error loading libfuse.so.2</code>?</summary>
-
-The AppImage needs FUSE 2, which recent Ubuntu releases do not ship. Pick one:
-
-* install `libfuse2` (`libfuse2t64` on Ubuntu 24.04);
-* use the `.deb` instead;
-* start it with `APPIMAGE_EXTRACT_AND_RUN=1` (works without FUSE, about one second slower to open).
-
-</details>
-
-## 🚀 Quick start
+### Quick start
 
 **1. Add a provider:** *Settings → Providers*
 
@@ -109,7 +140,7 @@ The AppImage needs FUSE 2, which recent Ubuntu releases do not ship. Pick one:
 
 More (Codex CLI, Gemini CLI, Claude and Codex over ACP, custom API, CLI or ACP agent) are under **Add provider**.
 
-### Use Forgeloop from your editor (ACP)
+**Use Forgeloop from your editor (ACP).**
 
 Turn on **Settings → General → Use Forgeloop from editors (ACP)**. An ACP client (an editor, or any program that speaks the Agent Client Protocol) then
 starts the relay `forgeloop-acp` and opens a session on a folder that is a saved project. The project's factories appear as a configuration option and as
@@ -148,7 +179,7 @@ The first time you press **Run** on a factory with no skills chosen, Forgeloop a
 
 👉 Next: read the [**Guides**](docs/guides.md) for models per step, commands, budgets, skills, GitHub and more.
 
-## 📖 Concepts
+### Concepts
 
 | Concept | What it is |
 | --- | --- |
@@ -156,7 +187,7 @@ The first time you press **Run** on a factory with no skills chosen, Forgeloop a
 | **Factory** | A saved workflow: the task, settings, project context and ordered steps. |
 | **Step** | One model call (prompt, optional model override, optional gate). |
 | **Gate** | A pause for you: **before** a step (approve the prompt) or **after** (approve or edit the output). |
-| **Loop** | Steps repeated until a stop phrase appears or a max count is hit (e.g. review ↔ refine). |
+| **Loop** | Steps repeated until a stop phrase appears or a max count is hit (e.g. review ↔ refine). A verification loop also stops after four failing rounds in which the fixes only touched documentation. |
 | **Parallel group** | Steps that run at the same time; outputs are merged. |
 | **Command step** | Runs a shell command in the project instead of calling a model. |
 | **Device target** | The browser, Android emulator or iOS simulator a command step runs against. Prepared after you approve. |
@@ -168,7 +199,7 @@ The first time you press **Run** on a factory with no skills chosen, Forgeloop a
 | **Tier** (level) | How hard a step is: most capable, balanced, or fast and cheap, which you can rename, and add levels of your own, in Settings → Models. The planner suggests one of the three built-in levels per step; a preset, or each provider's rows in Settings → Models, turn levels into models. |
 | **Escalation** | A loop can switch its later passes to the most capable tier when the first passes did not settle it. |
 | **Run** | One execution, saved with prompts, outputs, cost and audit log. |
-| **Failures** | On a failed run, *What went wrong* shows the step, the reason and how often the same failure happened before in that factory. You can mark it settled, and when it repeated in three runs, save a project note. Kept on this machine, costs no tokens. *Find the cause* asks a cheap model once why it failed; *Fix and retry* then resumes the run with the failing step told what to change, once per failure, and only when you press. In Forgeloop Autopilot the project switch *When a run fails* (off by default) lets the manager do that once for a task whose run failed, before the task is blocked. |
+| **Failures** | On a failed run, *What went wrong* shows the step, the reason (for a failed verification, in plain words: what was written, which checks failed, whether the same one failed every round) and how often the same failure happened before in that factory. You can mark it settled, and when it repeated in three runs, save a project note. Kept on this machine, costs no tokens. *Find the cause* asks a cheap model once why it failed; *Fix and retry* then resumes the run with the failing step told what to change, once per failure, and only when you press. |
 | **Memory** | Short notes for what your project's docs don't say, read by steps whose prompt has `{{memory}}`. Global notes reach every factory; the rest only their own factory. |
 | **Work item** | A GitHub issue or PR, a Linear issue, a Notion page or an Obsidian note, that a run starts from. |
 | **Vault** | A folder of Markdown notes on this computer that you added in *Settings → Integrations → Obsidian*. A project picks one. Forgeloop only opens the vaults you add, never follows a link out of one and skips hidden folders such as `.obsidian`. |
@@ -192,7 +223,7 @@ The first time you press **Run** on a factory with no skills chosen, Forgeloop a
 
 </details>
 
-## 📚 Guides
+### Guides
 
 | Guide | Learn how to |
 | --- | --- |
@@ -212,10 +243,11 @@ The first time you press **Run** on a factory with no skills chosen, Forgeloop a
 | [Costs and budgets](docs/guides.md#costs-and-budgets) | Track spend and set limits |
 | [Schedules](docs/guides.md#schedules) | Run a factory on a timer |
 | [Workflows in the project](docs/guides.md#workflows-in-the-project) | Keep factories in git with your code |
+| [Obsidian](docs/guides.md#obsidian) | Start runs from notes and save results as notes |
 | [GitHub and Notion](docs/guides.md#github-and-notion) | Work from issues, PRs and pages |
 | [PR checks and fixes](docs/guides.md#pull-request-checks-fixes-and-descriptions) | Follow CI, propose fixes, refresh PR descriptions |
 
-## ⌨ Keyboard
+### Keyboard
 
 | Keys | Action |
 | --- | --- |
@@ -226,20 +258,121 @@ The first time you press **Run** on a factory with no skills chosen, Forgeloop a
 | <kbd>g</kbd> then <kbd>d</kbd> / <kbd>w</kbd> / <kbd>f</kbd> / <kbd>h</kbd> / <kbd>p</kbd> / <kbd>u</kbd> / <kbd>s</kbd> | Go to Needs you · Work · Factories · History · Projects · Usage · Settings |
 | <kbd>Ctrl/⌘</kbd>+<kbd>,</kbd> | Settings |
 | <kbd>Ctrl/⌘</kbd>+<kbd>B</kbd> | Toggle sidebar |
-| <kbd>Ctrl/⌘</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> | Open Forgeloop Autopilot (a separate download; the button at the top of the sidebar does the same) |
+| <kbd>Ctrl/⌘</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> | Open Forgeloop Autopilot (the button at the top of the sidebar does the same) |
 | <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Move the focused step up or down |
 | <kbd>/</kbd> | Search |
 | <kbd>?</kbd> | All shortcuts |
 | <kbd>Esc</kbd> | Close dialog |
 
+<br/>
+
+<a id="forgeloop-autopilot"></a>
+
+<p align="center">
+  <img src="docs/assets/autopilot-banner.svg" alt="Forgeloop Autopilot: hand it the task, get back a merged pull request" width="100%">
+</p>
+
+<h3 align="center">Hand it the task. Get back a merged pull request.</h3>
+
+**Forgeloop Autopilot** is the app that works on its own. It picks up the tasks assigned to you, works each one in its own git
+worktree, verifies it round by round and opens a pull request against your integration branch. It merges only when the checks
+are green and you approved, and it never touches a production branch.
+
+### How it works
+
+```mermaid
+flowchart LR
+    S([Task assigned to you<br/><sub>Linear · Notion · Obsidian</sub>]) --> W[Own worktree<br/><sub>from the integration branch</sub>]
+    W --> P[Plan]
+    P --> I[Implement<br/><sub>in slices if large</sub>]
+    I --> V{Verify<br/><sub>tests · coverage · review</sub>}
+    V -- fails --> F[Fix]
+    F --> V
+    V -- clean --> PR[Pull request]
+    PR --> C{Checks · reviews}
+    C -- red or changes asked --> F
+    C -- green + your approval --> M[Merge into<br/>integration branch]
+    M --> T[Task moved on the tracker]
+
+    classDef human fill:#f4f1ec,stroke:#f4f1ec,color:#141312
+    classDef auto fill:#5cc08f,stroke:#5cc08f,color:#0b1a12
+    class C human
+    class M auto
+```
+
+### Features
+
+| | |
+| --- | --- |
+| 📥 **Picks up your tasks** | From Linear, Notion or Obsidian notes: only those assigned to you, in a ready state you named, in the source's order. Moves each one through the states you mapped (started, pull request open, merged, in production, blocked). |
+| 🚫 **Nothing in production** | You mark the production branches; every worktree, push, pull request and merge is refused there. Work starts from and lands on the integration branch (the setup can create `develop` for you). |
+| 🔁 **Verifies until clean** | Your project's own install, lint, typecheck, test and build commands, detected from its files, plus a task-coverage check and a code review that read the files themselves. Large tasks are built in slices. A loop that makes no progress, or only polishes documents, stops. |
+| 🔒 **Merge gate** | Checks green on the latest commit, your Approve on that commit, threads resolved, a clean secret scan of the diff, a risk band recorded. Any doubt is a no. A solo project can drop only the approval. |
+| 🛠️ **Fixes itself, within limits** | Failing checks, review comments that ask for changes and merge conflicts each start a fix run, up to the attempts you allow, then the task is **blocked** with the reason. Files it may not change (instructions, CI, lockfiles) are put back before a reviewer reads. |
+| 🧭 **Tells you why** | The task page shows each round: what failed, tokens and time used, the size the work is planned for. Write to a task while it works, or resume a blocked one with a message. A task that asks only for a design is held with a question first. |
+| ⏳ **Plans around your allowance** | Each task gets a size; tasks start only when they fit what is left of the model's usage window, with a reserve kept for fixes to open pull requests. Heads-ups when a task has used a given amount of tokens or minutes. |
+| 🔑 **Environment files** | The app reads your `.env` files, never the model. A worktree gets a `0600`, git-ignored copy with production hosts and live keys filtered out. |
+| 📈 **Work and usage** | One board of every task and its phase, failures that repeat, and counts: merged, merged with no fix, blocked, fix runs, high-risk. |
+| ⏸️ **Pause** | One switch stops new work across every project. |
+
+### Quick start
+
+**1. Providers and integrations:** *Settings*. Add a model provider as in Forgeloop (keys are not shared between the apps).
+Connect GitHub and switch on **following and fixing checks**: a project cannot run without them. Connect Linear or Notion, or
+add an Obsidian vault, for the tasks.
+
+**2. Add a project:** *Projects → Add a project*, a git folder with a GitHub remote.
+
+**3. Set it up:** the project's setup has five tabs, with a list beside them of what is still missing and what the app found on
+this computer.
+
+| Tab | What you choose |
+| --- | --- |
+| **Tasks** | Where tasks come from, whose they are (your name or id in the assignee field), which states mean *ready*, how many run at once |
+| **Task states** | Which state each moment of a task moves to (started, pull request open, merged, in production, blocked) |
+| **Branches and merge** | The integration branch, the production branches, reviewers, how changes get merged, what shows a change reached production |
+| **Limits** | Fix attempts before blocking, the share kept for fixes, sub-agents, heads-ups for tokens and minutes, whether the manager may retry a failed run once |
+| **Environment** | Which environment variables a worktree gets, hosts that mean production, a value of its own for a key |
+
+**4. Switch on autonomy** for the project once nothing is missing. The **Work** screen shows every task as it moves; open
+one to see its rounds, write to it, or resume it when it is blocked. Approve its pull request on GitHub when you are happy
+with it, and Autopilot merges it.
+
+### Words
+
+| Word | What it is |
+| --- | --- |
+| **Task** | One item from your tracker that Autopilot works, from intake to merge. |
+| **Integration branch** | Where tasks start and where their pull requests merge (often `develop`). Required. |
+| **Production branch** | A branch you marked as production. Nothing is ever pushed, based on or merged into it. |
+| **Spine** | The fixed path of a task: worktree, plan, implement, verify until clean, pull request, follow checks, merge, write back. Only the middle (which reviews, skills and models) is chosen per task. |
+| **Round** | One pass of verification: the project's checks, task coverage, code review and whatever the task's files call for. |
+| **Evidence** | What passed and failed on a given commit, the warnings and a **risk band** (low, medium, high), shown in the pull request. The merge gate reads it. |
+| **Blocked** | A task that stopped and waits for you: too many failed fixes, a conflict, a missing key, a question. The reason is on the task and on the tracker. |
+| **Size** | S, M, L or XL: how much of the usage window a task is expected to take. L and XL are built in slices. |
+| **Manager** | With the project switch *If something goes wrong → Let the manager retry a failed run once* (off by default), a cheap model reads a failed run, names the cause and retries it once before the task is blocked. |
+
+### Keyboard
+
+| Keys | Action |
+| --- | --- |
+| <kbd>Ctrl/⌘</kbd>+<kbd>K</kbd> | Search tasks, projects and screens |
+| <kbd>Ctrl/⌘</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> | Open Forgeloop |
+
+<br/>
+
 ## 🔒 Privacy
 
-* Everything is stored **on your machine** (*Settings → About* shows where). *Settings → About → Start over* erases all of it
+* Everything is stored **on your machine** (*Settings → About* shows where). *Settings → About → Start over* erases all of that app's data
   (factories, runs, projects, memory, providers and their keys, skills, settings) and restarts the app as new; your project folders are not touched.
 * **No telemetry, no account.**
 * The app only talks to the model endpoints you set up, GitHub, Notion, Linear, Slack and TypeSafe if you switch them on (TypeSafe only receives the question and the one output a *judged* condition looks at, plus the task and step prompts if you also switch on “Also help the planner”, and scrubbed failing-check logs if you switch on “Also read failing checks”), and GitHub's release
   page for this project to look for updates (switch that off in *Settings → About*).
-* It writes to GitHub, Linear, Notion, an Obsidian vault or Slack **only after you confirm a preview**. (The Autopilot edition also rewrites the status line of a task note, and nothing else in it.)
+* **Forgeloop** writes to GitHub, Linear, Notion, an Obsidian vault or Slack **only after you confirm a preview**.
+* **Forgeloop Autopilot** writes on its own, within its rules: it moves and comments on your tasks (in an Obsidian note it
+  rewrites only the status line), pushes task branches, opens pull requests and merges them into the integration branch once the
+  merge gate allows it. It never writes to a production branch. Its data is kept apart from Forgeloop's, and *Start over* in one
+  app never touches the other.
 
 ## 🧪 Develop
 
@@ -251,6 +384,16 @@ npm run dev        # app with hot reload
 npm run dev:ui     # UI only, in a browser, with a mock API
 npm run check      # typecheck + tests (run before every commit)
 npm run e2e        # drive the real app (needs a display or xvfb-run)
+npm run eval       # recorded reviewer behaviours on the verification loop
+```
+
+Forgeloop Autopilot has the same commands with an `:autopilot` suffix:
+
+```bash
+npm run dev:autopilot        # app with hot reload
+npm run dev:autopilot:mock   # app against the in-memory mock
+npm run dev:ui:autopilot     # UI only, in a browser
+npm run e2e:autopilot        # drive the real app
 ```
 
 <details>
@@ -261,9 +404,15 @@ npm run build        # production bundles → out/
 npm run dist:linux   # AppImage + deb → release/ (on Linux)
 npm run dist:mac     # dmg + zip → release/ (on macOS)
 npm run pack         # unpacked app, quick smoke test
+
+npm run build:autopilot          # → out-autopilot/
+npm run dist:autopilot:linux     # → release-autopilot/
+npm run dist:autopilot:mac
+npm run pack:autopilot
 ```
 
-Pushing a `vX.Y.Z` tag builds both platforms and attaches them to the release.
+Pushing a `vX.Y.Z` tag builds Forgeloop for both platforms and attaches it to the release; an `autopilot-vX.Y.Z` tag does the
+same for Forgeloop Autopilot.
 macOS signing is optional: see [docs/releasing.md](docs/releasing.md).
 
 </details>
@@ -285,6 +434,6 @@ macOS signing is optional: see [docs/releasing.md](docs/releasing.md).
 MIT, see [LICENSE](LICENSE).
 
 <p align="center">
-  <img src="docs/assets/forgeloop-mark.svg" alt="" width="56"><br/>
+  <img src="docs/assets/forgeloop-mark.svg" alt="" width="48">&nbsp;&nbsp;<img src="docs/assets/autopilot-mark.svg" alt="" width="48"><br/>
   <sub>Forged locally. Reviewed by you.</sub>
 </p>
