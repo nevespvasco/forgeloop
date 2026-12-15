@@ -1,5 +1,5 @@
 import { createServer, type Server } from 'node:http'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -162,7 +162,8 @@ describe("a task's app on the real app-run manager", () => {
 
     const up = await apps.start('p1', 'A-1')
     expect(up.state).toBe('ready')
-    expect(await (await fetch(`http://127.0.0.1:${port}`)).text()).toBe(dir)
+    // The server answers with its working folder; on macOS the temp folder is a link (/var → /private/var), so compare real paths.
+    expect(await (await fetch(`http://127.0.0.1:${port}`)).text()).toBe(await realpath(dir))
     expect((await apps.stop('p1', 'A-1')).state).toBe('stopped')
 
     // The person's own server now holds the address: the task's app must say so, not pretend it started.
