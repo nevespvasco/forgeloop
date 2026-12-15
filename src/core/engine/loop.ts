@@ -2,6 +2,7 @@ import type { Step, StepRun } from '@shared/domain'
 import { UNJUDGED_ERROR_PREFIX, VERIFICATION_ERROR_PREFIX } from '@shared/autopilot-helpers'
 import { extractArtifacts } from '@shared/artifacts'
 import { finishedRounds, loopPasses, seedsUnder } from '@shared/resume-helpers'
+import { SLICE_SPARE_PASSES, advanceLedger, checksPassed, currentSlice, ledgerComplete, newLedger, parseSliceList, sliceView, type SliceLedger } from '@shared/slices'
 import { REMEMBERED_PASS_PREFIX, VERIFICATION_LABEL, classifyByRules, commandVerdict, generalChecks, parseVerificationVerdict, verificationStalled, verificationDrifting, isDocsPath, DRIFT_ROUNDS, STALL_ROUNDS, type VerificationCategory } from '@shared/verification'
 import { errorMessage } from '../errors'
 import { Stop } from './common'
@@ -98,12 +99,43 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
     let stalledOn: VerificationCategory[] | undefined
     let driftedOn: VerificationCategory[] | undefined
     let stoppedJudged = false
+    let stoppedItems = false
+    // A slice loop (ADR-0133): the engine keeps the ledger of which slice is built. A list it cannot read leaves the loop as it was.
+    let ledger: SliceLedger | undefined
+    const checkId = [...body].reverse().find((s) => s.kind === 'command' && !s.disabled)?.id
+    /** Whether the pass with this prefix left the project's checks passing (no command step in the body: the pass counts). */
+    const passChecksPassed = (prefix: string): boolean => {
+      if (!checkId) return true
+      const check = run.stepRuns.find((r) => r.path === `${prefix}${checkId}`)
+      return check?.status === 'succeeded' && checksPassed(check.output)
+    }
+    const eachOf = (l: SliceLedger): Ctx['each'] => {
+      const view = sliceView(l)
+      return view ? { text: view.text, index: view.index, total: view.total, done: view.done, todo: view.todo } : undefined
+    }
+    const recordLedger = async (l: SliceLedger): Promise<void> => {
+      ledger = l
+      loopRun.ledger = l
+      await emit({ type: 'step.ledger', path, ledger: l })
+    }
     try {
+      if (step.itemsFrom) {
+        const source = run.stepRuns.find((r) => r.path === step.itemsFrom && r.status === 'succeeded')?.output ?? ''
+        const parsed = parseSliceList(source)
+        if (parsed) await recordLedger(newLedger(parsed.items))
+      }
       // A resume (ADR-0113): the rounds the earlier run finished are copied, in order, so the next one sees what they left (the previous
       // output, each step's output, the findings). The loop goes on at the round after them, or inside the one that stopped half way, and
       // gets its full number of rounds again from there: a person pressed Resume, so the limit counts from that press.
       const finished = seeds ? finishedRounds(body, path, seeds) : 0
-      for (let k = 1; seeds && k <= finished; k++) previous = await runSteps(body, `${path}#${k}/`, ctx, previous, k, seedsUnder(seeds, `${path}#${k}`))
+      for (let k = 1; seeds && k <= finished; k++) {
+        const each = ledger ? eachOf(ledger) : undefined
+        previous = await runSteps(body, `${path}#${k}/`, each ? { ...ctx, each } : ctx, previous, k, seedsUnder(seeds, `${path}#${k}`))
+        // The ledger is rebuilt from the rounds copied: the same rule as when they ran.
+        const index = ledger ? currentSlice(ledger) : undefined
+        if (ledger && index !== undefined) ledger = advanceLedger(ledger, index, passChecksPassed(`${path}#${k}/`))
+      }
+      if (ledger && finished > 0) await recordLedger(ledger)
       const first = finished + 1
       ran = finished
       // Which categories failed in each round of this run, oldest first: a loop that goes nowhere stops early (ADR-0116). The rounds an
@@ -112,19 +144,27 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
       // Whether each round's fixes were only documentation: reviewers never run out of nits in prose.
       const docsOnly: boolean[] = []
       // The rounds the loop may run. One more is allowed, once, for the last round that looks at everything again.
-      let end = first + max
+      // A slice loop runs one pass per slice still to build and a few spare for retries, never more than its limit allows plus those.
+      let end = first + (ledger ? Math.max(1, Math.min(max + SLICE_SPARE_PASSES, ledger.items.length - ledger.done.length + SLICE_SPARE_PASSES)) : max)
       let bonusUsed = false
       const memory = verified ? { skip: new Set<VerificationCategory>(), passedRound: new Map<VerificationCategory, number>(), confirming: false } : undefined
       c.verifyMemory = memory
       for (let i = first; i < end; i++) {
         const prefix = `${path}#${i}/`
+        if (ledger && ledgerComplete(ledger)) {
+          stoppedItems = true
+          break
+        }
+        const sliceIndex = ledger ? currentSlice(ledger) : undefined
         // What the passes before wrote is on disk now: `{{files}}` is read again for this one (ADR-0121).
         resetFiles()
         if (verified) await prepareVerificationRound(suites)
         // Later passes mean the earlier ones did not settle it: from `escalateAfter + 1` on, ask for the strong tier.
         const escalated = step.escalateAfter !== undefined && i > step.escalateAfter ? { ...ctx, escalate: true } : ctx
         // Steps that verify a category fail the round, not the run, in a verified loop; a loop inside it starts over from its own setting.
-        const passCtx = verified ? { ...escalated, verified: true } : escalated.verified ? { ...escalated, verified: false } : escalated
+        const verifiedCtx = verified ? { ...escalated, verified: true } : escalated.verified ? { ...escalated, verified: false } : escalated
+        const each = ledger ? eachOf(ledger) : undefined
+        const passCtx = each ? { ...verifiedCtx, each } : verifiedCtx
         // Only the round a resume starts in has records to go on from; the steps of it that finished are copied, the rest run.
         const inRound = i === first && seeds ? seedsUnder(seeds, `${path}#${i}`) : []
         previous = await runSteps(body, prefix, passCtx, previous, i, inRound.length > 0 ? inRound : undefined)
@@ -178,6 +218,15 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
           for (const category of mem.skip) if (!mem.passedRound.has(category)) mem.passedRound.set(category, i)
           continue
         }
+        if (ledger && sliceIndex !== undefined) {
+          await recordLedger(advanceLedger(ledger, sliceIndex, passChecksPassed(prefix)))
+          if (ledgerComplete(ledger)) {
+            stoppedItems = true
+            break
+          }
+          // With a ledger the engine decides when the slices are done: a stop text the model wrote does not end the loop.
+          continue
+        }
         if (stopText && produced.some((o) => o.toLowerCase().includes(stopText))) {
           stoppedOnText = true
           break
@@ -207,6 +256,8 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
       const judgedQuestion = judgedStop?.question.trim() || undefined
       loopRun.loopEnd = stoppedVerified
         ? { reason: 'verified', iterations: ran }
+        : stoppedItems
+        ? { reason: 'items', iterations: ran }
         : stoppedOnText
         ? { reason: 'stop-text', iterations: ran, stopText: stopLabel }
         : stoppedJudged

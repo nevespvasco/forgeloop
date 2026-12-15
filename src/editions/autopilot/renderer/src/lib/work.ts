@@ -359,7 +359,24 @@ export function orchestrationOf(
   // 2. Implement.
   // A large task is built slice by slice (ADR-0117): the loop that builds them is the implementing, not the verifying.
   const implement = spine.find((s) => s.kind === 'generate') ?? spine.find((s) => s.kind === 'loop' && s.id === 'build')
-  if (implement) stages.push(stage(implement.id, 'IMPLEMENT', implement.title, 'implement', ofStep(implement, byPath.get(implement.id)), []))
+  if (implement) {
+    const loopRun = byPath.get(implement.id)
+    const ledger = loopRun?.ledger
+    // A slice loop with a ledger (ADR-0133): one card per slice under the stage. Titles are model text, shown as plain text.
+    const current = ledger ? ledger.items.findIndex((_, i) => !ledger.done.includes(i)) : -1
+    const helpers = (ledger?.items ?? []).map((item, i) => ({
+      id: `${implement.id}/slice-${i + 1}`,
+      tag: 'SLICE',
+      name: `${i + 1}. ${item.title}`,
+      kind: 'implement' as const,
+      status: (ledger?.failedChecks.includes(i) ? 'failed' : ledger?.done.includes(i) ? 'done' : i === current && loopRun?.status === 'running' ? 'running' : 'queued') as OrchestrationStatus,
+      task: ledger?.failedChecks.includes(i) ? 'Built, but the project checks still failed' : ledger?.done.includes(i) ? 'Built, checks pass' : i === current ? `Pass ${(ledger?.attempts[i] ?? 0) + 1}` : 'Not started yet',
+      model: ''
+    }))
+    const own = ofStep(implement, loopRun)
+    const name = ledger && current >= 0 ? `${implement.title} · slice ${current + 1} of ${ledger.items.length}` : implement.title
+    stages.push(stage(implement.id, 'IMPLEMENT', name, 'implement', ledger ? { ...own, task: `${ledger.done.length} of ${ledger.items.length} slices built` } : own, helpers))
+  }
   // 3. Verify: the loop, and under it the checks of its latest round.
   const verify = spine.find((s) => s.kind === 'loop' && (s.steps ?? []).some((c) => c.id === 'baseline')) ?? spine.find((s) => s.kind === 'loop' && s.id !== 'build')
   if (verify) {

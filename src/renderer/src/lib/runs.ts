@@ -112,6 +112,7 @@ export function describeLoopEnd(end: LoopEnd): { tone: 'success' | 'warning' | '
   const passes = (n: number): string => `${n} ${n === 1 ? 'pass' : 'passes'}`
   if (end.reason === 'stop-text') return { tone: 'success', text: `Stopped after pass ${end.iterations}: "${end.stopText}" appeared in the output.` }
   if (end.reason === 'verified') return { tone: 'success', text: `Every selected check passed in pass ${end.iterations}.` }
+  if (end.reason === 'items') return { tone: 'success', text: `Every slice was built, in ${passes(end.iterations)}.` }
   if (end.reason === 'judged') return { tone: 'success', text: `Stopped after pass ${end.iterations}: the AI said yes to “${end.stopQuestion ?? ''}”.` }
   if (end.reason === 'limit') {
     const waitedFor = [end.stopText ? `"${end.stopText}" appearing` : '', end.stopQuestion ? `the AI saying yes to “${end.stopQuestion}”` : ''].filter(Boolean).join(' or ')
@@ -123,6 +124,30 @@ export function describeLoopEnd(end: LoopEnd): { tone: 'success' | 'warning' | '
 /** The short form for a loop's header, where the full sentence does not fit. Nothing for a loop that simply ran every pass. */
 export function loopEndBadge(end: LoopEnd): { tone: 'success' | 'warning'; text: string } | undefined {
   if (end.reason === 'stop-text' || end.reason === 'judged' || end.reason === 'verified') return { tone: 'success', text: `Stopped at pass ${end.iterations}` }
+  if (end.reason === 'items') return { tone: 'success', text: 'All slices built' }
   if (end.reason === 'limit') return { tone: 'warning', text: 'Limit reached' }
   return undefined
+}
+
+/** What a slice loop's ledger says, for the step's header and its list (ADR-0133). Titles are model text: show them as plain text. */
+export function describeLedger(ledger: NonNullable<StepRun['ledger']>): { built: number; total: number; caption: string; rows: { title: string; state: 'built' | 'failing' | 'current' | 'waiting' }[] } {
+  const current = ledger.items.findIndex((_, i) => !ledger.done.includes(i))
+  const rows = ledger.items.map((item, i) => ({
+    title: `${i + 1}. ${item.title}`,
+    state: ledger.failedChecks.includes(i) ? ('failing' as const) : ledger.done.includes(i) ? ('built' as const) : i === current ? ('current' as const) : ('waiting' as const)
+  }))
+  const failing = ledger.failedChecks.length
+  const caption = `${ledger.done.length} of ${ledger.items.length} slices built${failing > 0 ? `, ${failing} with the project checks still failing` : ''}`
+  return { built: ledger.done.length, total: ledger.items.length, caption, rows }
+}
+
+/** How full an agent's context is: against what the Claude CLI fills before it compacts when known, else against the whole window. */
+export function describeContext(context: NonNullable<StepRun['context']>): { value: number; max: number; text: string } {
+  const k = (n: number): string => `${Math.round(n / 1000)}k`
+  if (context.compactWindow) {
+    const max = context.compactWindow
+    return { value: Math.min(context.used, max), max, text: `${k(context.used)} of the ${k(max)} the CLI fills before it compacts` }
+  }
+  const pct = context.size > 0 ? Math.round((context.used / context.size) * 100) : 0
+  return { value: Math.min(context.used, context.size), max: Math.max(1, context.size), text: `${pct}% used` }
 }

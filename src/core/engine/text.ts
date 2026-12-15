@@ -78,7 +78,7 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
     // The Claude CLI continues its own conversation too (ADR-0132); a conversation that grew too large is handed off to a fresh one.
     const keepsSessions = resolved.asksPermission === true || resolved.continuesSessions === true
     const sharing = keepsSessions && sharesSession(factory.sessions, stepRun.kind, stepRun.path, factory.steps)
-    const scope = `${resolved.providerId}:${sessionScope(factory.sessions, stepRun.path)}`
+    const scope = `${resolved.providerId}:${sessionScope(factory.sessions, stepRun.path, factory.steps)}`
     const earlier = sharing ? previousSession(run.stepRuns, { path: stepRun.path, providerId: resolved.providerId }, factory.sessions, factory.steps) : undefined
     const handoff = earlier ? tooFullToContinue(earlier.context) : undefined
     if (handoff) sessionKeys.set(scope, `${run.id}:${resolved.providerId}:${globalThis.crypto.randomUUID()}`)
@@ -271,7 +271,7 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
             stepRun.plan = chunk.entries
             await emit({ type: 'step.plan', path: stepRun.path, entries: chunk.entries })
           } else if (chunk.type === 'context') {
-            stepRun.context = { used: chunk.used, size: chunk.size }
+            stepRun.context = { used: chunk.used, size: chunk.size, ...(chunk.compactWindow ? { compactWindow: chunk.compactWindow } : {}) }
             if (chunk.size > 0 && chunk.used / chunk.size >= CONTEXT_WARNING && !contextWarned) {
               contextWarned = true
               stepRun.agentNotes = [...(stepRun.agentNotes ?? []), `The agent's context is ${Math.round((chunk.used / chunk.size) * 100)}% full: it may start forgetting earlier work.`]
@@ -280,6 +280,11 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
             await emit({ type: 'step.thought', path: stepRun.path, text: chunk.text.slice(0, MAX_EVENT_TEXT) })
           } else if (chunk.type === 'quota') {
             host.quota?.observe(resolved.providerId, chunk.windows)
+          } else if (chunk.type === 'compacted') {
+            // The CLI summarised the conversation to keep going (ADR-0133): the step says so, since earlier detail may be gone.
+            stepRun.compactions = (stepRun.compactions ?? 0) + 1
+            const at = chunk.preTokens ? ` at ${Math.round(chunk.preTokens / 1000)}k tokens` : ''
+            stepRun.agentNotes = [...(stepRun.agentNotes ?? []), `The CLI compacted the conversation${at}${chunk.trigger === 'manual' ? ' on request' : ''}: details from earlier turns may be summarised.`].slice(-20)
           } else {
             const calls = (stepRun.toolCalls ??= [])
             const at = calls.findIndex((c) => c.id === chunk.call.id)

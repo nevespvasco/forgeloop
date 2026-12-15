@@ -5,6 +5,7 @@ import { promptBreakdown } from '@shared/prompt-breakdown'
 import { ACCEPTANCE_DIFF_BUDGET } from '@shared/verification'
 import { FILE_NOTES_ID } from '@shared/artifacts'
 import { renderTemplate } from '@shared/template'
+import { stepOutputVariables } from '@shared/slices'
 import { FOLLOW_UPS_RULE, acceptFollowUps, followUpsOf } from '@shared/follow-ups'
 import { steerBlock } from '@shared/steer'
 import { MAX_QUESTION_ROUNDS, QUESTIONS_RULE, formatAnswers, parseQuestions, recommendedAnswers, resolveAnswers, stripQuestions, type AnsweredQuestion } from '@shared/questions'
@@ -145,9 +146,12 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
           // The item of a for-each copy: model output from an earlier step, used as a value only (rendering is single-pass).
           each: ctx.each?.text ?? '',
           'each.index': ctx.each ? String(ctx.each.index) : '',
-          'each.total': ctx.each ? String(ctx.each.total) : ''
+          'each.total': ctx.each ? String(ctx.each.total) : '',
+          // A slice loop's ledger (ADR-0133): the titles of the slices done and to come, plain text from the plan.
+          'each.done': ctx.each?.done ?? '',
+          'each.todo': ctx.each?.todo ?? ''
         }
-        for (const [id, text] of outputsOf(ctx)) vars[`steps.${id}.output`] = text
+        Object.assign(vars, stepOutputVariables(outputsOf(ctx), mentions))
         const template = review && !mentionsFeedback ? step.prompt + FEEDBACK_SUFFIX : step.prompt
         stepRun.prompt = renderTemplate(template, vars).text
         stepRun.promptParts = promptBreakdown(template, vars, step.system)

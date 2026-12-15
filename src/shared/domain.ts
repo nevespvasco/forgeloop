@@ -622,6 +622,12 @@ export interface Step extends z.infer<typeof BaseStepSchema> {
   stopWhenJudged?: JudgedStop
   /** Loop steps only: from pass `escalateAfter + 1` on, the body's model steps use the `strong` tier (ADR-0037). */
   escalateAfter?: number
+  /**
+   * Loop steps only: the id of an earlier step whose output lists the slices to build, one per pass (ADR-0133). The engine keeps the
+   * ledger: each pass gets the next slice as `{{each}}`, a slice is done when the loop's command step passes, and the loop stops when
+   * every slice is done. A list it cannot read leaves the loop as it was.
+   */
+  itemsFrom?: string
   /** Loop steps: the body, run in order every iteration. Parallel steps: the children, run concurrently. For-each: the body, run per item. None nests. */
   steps?: Step[]
   /** For-each steps only: where the list comes from and how many copies may run (ADR-0072). */
@@ -647,6 +653,7 @@ export const StepSchema: z.ZodType<Step, z.input<typeof BaseStepSchema> & Record
     stopWhenVerified: z.boolean().optional(),
     stopWhenJudged: JudgedStopSchema.optional(),
     escalateAfter: z.number().int().min(1).max(MAX_ESCALATE_AFTER).optional(),
+    itemsFrom: z.string().trim().min(1).max(120).optional(),
     steps: z.lazy(() => z.array(StepSchema)).optional(),
     forEach: ForEachConfigSchema.optional()
   }) as never
@@ -942,7 +949,8 @@ export interface ApprovalCommand {
 export type ApprovalGateKind = 'before' | 'after' | 'command' | 'condition'
 
 export interface LoopEnd {
-  reason: 'stop-text' | 'judged' | 'verified' | 'limit' | 'completed'
+  /** `items`: every slice of the ledger was built (ADR-0133). */
+  reason: 'stop-text' | 'judged' | 'verified' | 'limit' | 'completed' | 'items'
   /** Passes that ran. */
   iterations: number
   /** The stop text the loop was set to wait for, when there was one. */
@@ -980,8 +988,13 @@ export interface StepRun {
   agentSessionId?: string
   /** Things the app could not set on the agent's session, or how the session started. Shown on the step. */
   agentNotes?: string[]
-  /** How full the agent's context window was at its last report. */
-  context?: { used: number; size: number }
+  /**
+   * How full the agent's context window was at its last report. `compactWindow`: the context the Claude CLI may fill before it compacts
+   * the conversation, for this model (ADR-0133); unset when the provider does not compact.
+   */
+  context?: { used: number; size: number; compactWindow?: number }
+  /** Times the Claude CLI compacted this step's conversation (ADR-0133). */
+  compactions?: number
   /** An ACP agent's tool calls in this step, last known state of each (ADR-0054). */
   toolCalls?: AgentToolCall[]
   /** Files an ACP agent wrote through the app, kept as proposals: applied through the same path as answer files (ADR-0009). */
@@ -1004,6 +1017,11 @@ export interface StepRun {
   skipReason?: string
   /** Loops: why it stopped repeating. `limit` means the stop text never appeared, so the loop may not have converged. */
   loopEnd?: LoopEnd
+  /**
+   * Slice loops (`itemsFrom`, ADR-0133): the slices read from the plan and which are built. Model text, capped: shown as plain text only.
+   * `failedChecks`: slices that ran out of passes with the project's checks still failing.
+   */
+  ledger?: { items: { title: string; text: string }[]; done: number[]; failedChecks: number[]; attempts: number[] }
   /** For-each steps: how many items the list had, how many finished, failed, and were left out by the cap. */
   forEach?: { total: number; done: number; failed: number; dropped: number }
   /** Command steps: the command that ran (audit trail). */
@@ -1225,6 +1243,8 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   | { type: 'step.started'; step: StepRun }
   | { type: 'step.delta'; path: string; text: string }
   | { type: 'step.finished'; step: StepRun }
+  /** A slice loop's ledger changed (ADR-0133): read from the plan, or a slice was built. Model text, capped; shown as plain text. */
+  | { type: 'step.ledger'; path: string; ledger: NonNullable<StepRun['ledger']> }
   | { type: 'approval.requested'; path: string; gate: ApprovalGateKind; step: StepRun }
   /** TypeSafe's answer to a judged condition (ADR-0066). `unavailable` means no answer: switched off, no key, or the call failed. */
   | { type: 'condition.judged'; path: string; question: string; probability?: number; outcome: 'yes' | 'no' | 'unsure' | 'unavailable'; reason?: string }

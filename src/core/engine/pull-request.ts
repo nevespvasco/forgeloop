@@ -1,5 +1,6 @@
 import type { PullRequestOutcome, PullRequestPlan, Step, StepRun } from '@shared/domain'
 import { renderTemplate } from '@shared/template'
+import { stepOutputVariables } from '@shared/slices'
 import { splitTitleAndBody } from '@shared/workspace-helpers'
 import { errorMessage, isAbort } from '../errors'
 import type { EngineHost, ResolvedProvider } from './engine'
@@ -46,7 +47,7 @@ export function makePullRequest(c: RunContext): Pick<Fns, 'producePullRequest' |
         feedback: '',
         rejected: ''
       }
-      for (const [id, text] of outputs) vars[`steps.${id}.output`] = text
+      Object.assign(vars, stepOutputVariables(outputs, (name) => mentionsText(scan, name)))
       title = titleTemplate ? renderTemplate(titleTemplate, vars).text : (run.origin?.title ?? factory.name)
       body = renderTemplate(bodyTemplate, vars).text
       stepRun.prompt = `${title}\n\n${body}`
