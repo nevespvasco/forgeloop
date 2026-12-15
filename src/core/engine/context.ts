@@ -39,6 +39,8 @@ export interface RunContext {
   judged: Map<string, number>
   cacheHints: Map<string, NonNullable<GenerateRequest['cache']>>
   stableChars: Map<string, number>
+  /** The pool key of the conversation each scope continues (ADR-0132): a scope whose conversation grew too large moves to a new key. */
+  sessionKeys: Map<string, string>
   /** Gates open at the same time (parallel steps): the run is "awaiting" until the last one closes. */
   pendingGates: number
   /** What this run verifies (ADR-0085); it only ever grows. */
@@ -138,6 +140,7 @@ export function createRunContext(options: ExecuteOptions): RunContext {
     judged: new Map(),
     cacheHints: new Map(),
     stableChars: new Map(),
+    sessionKeys: new Map(),
     pendingGates: 0,
     verifyMemory: undefined,
     verification: run.verification,

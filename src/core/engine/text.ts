@@ -5,6 +5,7 @@ import { AppError, errorMessage, isAbort } from '../errors'
 import type { PermissionAsk } from '../providers/types'
 import { CONTEXT_WARNING } from '../providers/acp/limits'
 import { resolveRunAccess } from './run-access'
+import { previousSession, sessionScope, sharesSession, tooFullToContinue } from './sessions'
 import type { ForgeloopMcp } from '../mcp/host'
 import { createToolHandler } from '../mcp/tools'
 import { planSlots, readsAhead, stablePrefix } from './cache-plan'
@@ -15,7 +16,7 @@ import { describeTimeLimit, stepTimeLimitSec } from '@shared/step-time-limits'
 import type { Fns, RunContext } from './context'
 
 export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> {
-  const { options, run, host, factory, policy, attended, usedProviders, stepScope, mcpServers, cacheHints, stableChars } = c
+  const { options, run, host, factory, policy, attended, usedProviders, stepScope, mcpServers, cacheHints, stableChars, sessionKeys } = c
   const askHuman: Fns['askHuman'] = (...args: Parameters<Fns['askHuman']>) => c.fns.askHuman(...args)
   const emit: Fns['emit'] = (...args: Parameters<Fns['emit']>) => c.fns.emit(...args)
   const sleep: Fns['sleep'] = (...args: Parameters<Fns['sleep']>) => c.fns.sleep(...args)
@@ -74,8 +75,15 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
     // Whether the budget is also checked then is the policy's call: without one it stays a step-boundary check (ADR-0011).
     // ACP agents may keep one session across steps (ADR-0055): shared for the run, or shared except for steps that should look fresh.
     usedProviders.add(resolved.provider)
-    const sharing = resolved.asksPermission && (factory.sessions === 'shared' || (factory.sessions === 'by-kind' && stepRun.kind !== 'review' && stepRun.kind !== 'test'))
-    const resumeId = sharing ? [...run.stepRuns].reverse().find((s) => s.agentSessionId && s.providerId === resolved.providerId)?.agentSessionId : undefined
+    // The Claude CLI continues its own conversation too (ADR-0132); a conversation that grew too large is handed off to a fresh one.
+    const keepsSessions = resolved.asksPermission === true || resolved.continuesSessions === true
+    const sharing = keepsSessions && sharesSession(factory.sessions, stepRun.kind, stepRun.path, factory.steps)
+    const scope = `${resolved.providerId}:${sessionScope(factory.sessions, stepRun.path)}`
+    const earlier = sharing ? previousSession(run.stepRuns, { path: stepRun.path, providerId: resolved.providerId }, factory.sessions, factory.steps) : undefined
+    const handoff = earlier ? tooFullToContinue(earlier.context) : undefined
+    if (handoff) sessionKeys.set(scope, `${run.id}:${resolved.providerId}:${globalThis.crypto.randomUUID()}`)
+    const sessionKey = sessionKeys.get(scope) ?? (factory.sessions === 'by-phase' ? `${run.id}:${scope}` : `${run.id}:${resolved.providerId}`)
+    const resumeId = handoff ? undefined : earlier?.agentSessionId
     // Agents know the three built-in levels only; a level the user made says nothing to them.
     const tier = stepRun.modelSource?.tier
     const thoughtLevel = isBuiltInTier(tier) ? tier : undefined
@@ -229,7 +237,8 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
           ...(mcpSpec ? { mcpServers: [mcpSpec] } : {}),
           ...(images.length ? { images } : {}),
           ...(resolved.asksPermission ? { onElicit: async (q: { message: string; field: string }) => whileAsking(() => askHuman(stepRun, ctx, q.message)) } : {}),
-          ...(resolved.asksPermission ? { session: { ...(sharing ? { key: `${run.id}:${resolved.providerId}` } : {}), ...(resumeId ? { resume: resumeId } : {}), config: sessionConfig } } : {}),
+          ...(resolved.asksPermission ? { session: { ...(sharing ? { key: sessionKey } : {}), ...(resumeId ? { resume: resumeId } : {}), config: sessionConfig } } : {}),
+          ...(!resolved.asksPermission && resolved.continuesSessions && sharing ? { session: { key: sessionKey, ...(resumeId ? { resume: resumeId } : {}) } } : {}),
           ...(commandAccess || resolved.asksPermission
             ? { ...(commandAccess ? { commandAccess } : {}), onPermission: (ask: PermissionAsk) => whileAsking(() => commandGate(stepRun, ask, ctx, { commandAccess, allowEdits })) }
             : {}),
@@ -256,6 +265,7 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
             stepRun.agentSessionId = chunk.sessionId
             const notes = [...chunk.notes]
             if (chunk.how !== 'new') notes.unshift(chunk.how === 'resume' ? 'Continued the agent\'s earlier session.' : 'Loaded the agent\'s earlier session.')
+            if (handoff) notes.push(handoff)
             if (notes.length) stepRun.agentNotes = notes
           } else if (chunk.type === 'plan') {
             stepRun.plan = chunk.entries
