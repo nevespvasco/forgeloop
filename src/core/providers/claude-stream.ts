@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { QuotaWindow } from '@shared/spend'
+import { autoCompactWindow } from '@shared/claude-cli-windows'
 import type { Chunk } from './types'
 
 /**
@@ -39,10 +40,24 @@ export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 
 const InitLine = z.object({ type: z.literal('system'), subtype: z.literal('init'), session_id: z.string().max(64).optional().catch(undefined) })
 
-/** One model turn: its usage says how full the context was when it answered. */
+/**
+ * The CLI compacted the conversation (ADR-0133). Its fields are not documented: only a token count and how it was triggered are read,
+ * each dropped when it does not fit.
+ */
+const CompactLine = z.object({
+  type: z.literal('system'),
+  subtype: z.literal('compact_boundary'),
+  compact_metadata: z
+    .object({ trigger: z.enum(['auto', 'manual']).optional().catch(undefined), pre_tokens: count })
+    .optional()
+    .catch(undefined)
+})
+
+/** One model turn: its usage says how full the context was when it answered, and its model which window applies. */
 const AssistantLine = z.object({
   type: z.literal('assistant'),
   message: z.object({
+    model: z.string().max(200).optional().catch(undefined),
     usage: z.object({ input_tokens: count, cache_creation_input_tokens: count, cache_read_input_tokens: count }).optional().catch(undefined)
   })
 })
@@ -112,6 +127,8 @@ export interface ClaudeStreamOptions {
    * the tokens itself. Token counts in `usage` are already per call.
    */
   resumed?: { costBefore?: number }
+  /** The provider's own arguments: a `--autocompact` there sets the window the CLI compacts at (ADR-0133). */
+  providerArgs?: readonly string[]
 }
 
 /** Turns the CLI's stdout, in the pieces it arrives in, into chunks. */
@@ -128,6 +145,7 @@ export class ClaudeStreamParser {
   /** The session's total cost as the CLI last reported it: what the next resumed call subtracts. */
   sessionCost: number | undefined
   private contextUsed = 0
+  private model: string | undefined
 
   constructor(private readonly options: ClaudeStreamOptions) {}
 
@@ -178,6 +196,12 @@ export class ClaudeStreamParser {
     const kind = TypeOnly.safeParse(json)
     if (!kind.success) return
     if (kind.data.type === 'system') {
+      const compact = CompactLine.safeParse(json)
+      if (compact.success) {
+        const m = compact.data.compact_metadata
+        out.push({ type: 'compacted', ...(m?.trigger ? { trigger: m.trigger } : {}), ...(m?.pre_tokens ? { preTokens: Math.round(m.pre_tokens) } : {}) })
+        return
+      }
       const init = InitLine.safeParse(json)
       const id = init.success ? init.data.session_id?.toLowerCase() : undefined
       if (id && SESSION_ID.test(id)) this.sessionId = id
@@ -187,6 +211,7 @@ export class ClaudeStreamParser {
       const turn = AssistantLine.safeParse(json)
       const u = turn.success ? turn.data.message.usage : undefined
       if (u) this.contextUsed = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
+      if (turn.success && turn.data.message.model) this.model = turn.data.message.model
       return
     }
     if (kind.data.type === 'result') {
@@ -208,7 +233,10 @@ export class ClaudeStreamParser {
       }
       if (r.total_cost_usd !== undefined) this.sessionCost = r.total_cost_usd
       const windows = Object.values(r.modelUsage ?? {}).flatMap((m) => (m.contextWindow ? [m.contextWindow] : []))
-      if (this.contextUsed > 0 && windows.length) out.push({ type: 'context', used: this.contextUsed, size: Math.max(...windows) })
+      if (this.contextUsed > 0 && windows.length) {
+        const size = Math.max(...windows)
+        out.push({ type: 'context', used: this.contextUsed, size, compactWindow: autoCompactWindow(this.model, size, this.options.providerArgs) })
+      }
     } else if (kind.data.type === 'rate_limit_event') {
       const limit = RateLimitLine.safeParse(json)
       const windows = limit.success ? quotaWindows(limit.data) : []

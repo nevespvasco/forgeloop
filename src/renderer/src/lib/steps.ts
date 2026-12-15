@@ -334,7 +334,8 @@ export function lintContextFor(steps: readonly Step[], stepId: string): LintCont
     earlierStepIds: new Set(precedingSteps(flat, index).map((f) => f.step.id)),
     allStepIds: new Set(flat.map((f) => f.step.id)),
     inLoop: loopId !== undefined,
-    inEach: flat[index]?.eachId !== undefined,
+    // A loop with a slice ledger (ADR-0133) sets `{{each}}` for each pass, like a for-each copy.
+    inEach: flat[index]?.eachId !== undefined || (loopId !== undefined && flat.some((f) => f.step.id === loopId && f.step.itemsFrom !== undefined)),
     loopBodyIds: loopId === undefined ? undefined : new Set(flat.filter((f) => f.loopId === loopId).map((f) => f.step.id)),
     retryable: current?.gate === 'after'
   }

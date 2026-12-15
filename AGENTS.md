@@ -220,7 +220,7 @@ the edition (`autonomousPolicy`, `createAppServices(..., extend)`); `core/policy
   `BaseStepSchema` and keeping it optional or defaulted.
 * `{{files}}`, `{{memory}}`, `{{diff}}`, `{{item}}` are computed lazily, at most once per run. Variable rendering is single-pass,
   so injected content is never re-expanded.
-* Resume reuses only a *prefix* of finished top-level steps; a loop that failed goes on at its first unfinished round with its full number of rounds again, a group reruns only its unfinished children, a for-each starts whole ([ADR-0113](docs/adr/0113-resume-continues-inside-loops-and-groups.md)).
+* Resume reuses only a *prefix* of finished top-level steps; a loop that failed goes on at its first unfinished round with its full number of rounds again, a group reruns only its unfinished children, a for-each starts whole ([ADR-0113](docs/adr/0113-resume-continues-inside-loops-and-groups.md)); a slice loop rebuilds its ledger from the passes it copies ([ADR-0133](docs/adr/0133-the-engine-keeps-the-slice-ledger.md)).
 * Scheduled runs only fire while the app is open; missed slots are skipped.
 * On Linux without a keyring `safeStorage` falls back to a weak key; the UI must keep showing the warning.
 * Packaged-app e2e: `E2E_EXECUTABLE=release/linux-unpacked/forgeloop node e2e/smoke.mjs` (needs `--no-sandbox`,

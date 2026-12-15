@@ -20,6 +20,8 @@ export const BASE_VARIABLES: readonly TemplateVariable[] = [
   { name: 'each', description: 'The item this copy works on, inside a “For each item” step', eachOnly: true },
   { name: 'each.index', description: 'The number of the item, starting at 1', eachOnly: true },
   { name: 'each.total', description: 'How many items the list had', eachOnly: true },
+  { name: 'each.done', description: 'In a slice loop: the slices already built, one title per line', eachOnly: true },
+  { name: 'each.todo', description: 'In a slice loop: the slices still to come, one title per line', eachOnly: true },
   { name: 'item', description: 'The GitHub or Linear issue, pull request, Notion page or Obsidian note this run was started from: title, description, comments and, for pull requests, the diff. Empty when the run did not start from one' },
   { name: 'diff', description: 'git diff of the project working tree (empty outside a git repository)' },
   { name: 'feedback', description: 'The reviewer\'s reason when this step is re-run with "Reject & retry"; empty on the first attempt', retryOnly: true },
@@ -35,7 +37,7 @@ export interface LintContext {
   earlierStepIds: ReadonlySet<string>
   allStepIds: ReadonlySet<string>
   inLoop: boolean
-  /** Inside the body of a for-each step, where `{{each}}` is set. */
+  /** Inside the body of a for-each step or of a loop with a slice ledger (`itemsFrom`), where `{{each}}` is set. */
   inEach?: boolean
   /** Ids of the steps in the same loop body as this one (when `inLoop`). Their outputs are the previous round's. */
   loopBodyIds?: ReadonlySet<string>
@@ -56,7 +58,7 @@ export interface TemplateIssue {
 
 const VARIABLE = /\{\{\s*([^{}]*?)\s*\}\}/g
 const UNCLOSED = /\{\{(?![^{}]*\}\})/g
-const STEP_OUTPUT = /^steps\.([^.\s]+)\.output$/
+const STEP_OUTPUT = /^steps\.([^.\s]+)\.(?:output|notes)$/
 
 function lineOf(text: string, index: number): number {
   let line = 1
@@ -82,8 +84,8 @@ export function lintTemplate(text: string, ctx: LintContext): TemplateIssue[] {
       }
       continue
     }
-    if (name === 'each' || name === 'each.index' || name === 'each.total') {
-      if (!ctx.inEach) report(start, token, `${token} is only set inside a “For each item” step and renders empty here.`)
+    if (name === 'each' || name === 'each.index' || name === 'each.total' || name === 'each.done' || name === 'each.todo') {
+      if (!ctx.inEach) report(start, token, `${token} is only set inside a “For each item” step or a slice loop and renders empty here.`)
       continue
     }
     if (name === 'iteration') {

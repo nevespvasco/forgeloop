@@ -227,17 +227,27 @@ function summaryOf(run: Run, projectId: string): UsageRun {
 
 type PlannedStep = { id: string; title: string; kind: string; steps?: PlannedStep[] }
 
+/** The slices a large task of the mock is cut into (ADR-0133). */
+const MOCK_SLICES = ['Data model and migration', 'Core logic with its tests', 'API surface and validation', 'Docs and the last edge cases']
+
 /** The run of a task: its factory, then every step on a clock that starts `ago` minutes back; cut at now while it runs or where it was stopped. */
 function taskRun(project: ProjectSeed, seed: TaskSeed, now: number): Run {
   const rnd = random(`${project.id}/${seed.id}`)
   const vary = (n: number): number => n * (0.8 + rnd() * 0.4)
   const start = now - (seed.ago as number) * 60_000
   const readers = READERS[seed.size]
+  const sliced = seed.size === 'L' || seed.size === 'XL'
   const checks = seed.checks.map((c) => (c === 'ui' ? { id: 'ui-run', title: CHECK_TITLE.ui, kind: 'command' } : { id: c, title: CHECK_TITLE[c], kind: 'review' }))
   const spine: PlannedStep[] = [
     { id: 'classify', title: 'Choose the checks', kind: 'plan' },
     ...(readers > 0 ? [{ id: 'explore', title: 'Read the project in parallel', kind: 'parallel', steps: Array.from({ length: readers }, (_, i) => ({ id: `explore_${i + 1}`, title: `Reader ${i + 1}`, kind: 'plan' })) }] : []),
-    { id: 'implement', title: 'Implement the task', kind: 'generate' },
+    // A large task is built slice by slice, with the engine keeping the ledger (ADR-0117, ADR-0133).
+    ...(sliced
+      ? [
+          { id: 'slices', title: 'Cut the task into slices', kind: 'plan' },
+          { id: 'build', title: 'Build slice by slice', kind: 'loop', steps: [{ id: 'slice', title: 'Build the next slice', kind: 'generate' }, { id: 'slice-check', title: 'Project checks for this slice', kind: 'command' }] }
+        ]
+      : [{ id: 'implement', title: 'Implement the task', kind: 'generate' }]),
     { id: 'verify', title: 'Verify until everything passes', kind: 'loop', steps: [{ id: 'fixes', title: 'Fix what the last round found', kind: 'refine' }, { id: 'baseline', title: 'Project checks', kind: 'command' }, ...checks] },
     { id: 'pr', title: 'Open the pull request', kind: 'pull-request' }
   ]
@@ -269,8 +279,28 @@ function taskRun(project: ProjectSeed, seed: TaskSeed, now: number): Run {
     t += longest * 1000 + 2000
   }
   const implementSeconds = vary(IMPLEMENT_SECONDS[seed.size])
-  add('implement', 'Implement the task', 'generate', 'opus', implementSeconds, vary(IMPLEMENT_COST[seed.size]), seed.did || 'Changing the files…')
-  t += implementSeconds * 1000 + 2000
+  if (sliced) {
+    const titles = MOCK_SLICES.slice(0, seed.size === 'XL' ? 4 : 3)
+    add('slices', 'Cut the task into slices', 'plan', 'sonnet', vary(20), vary(0.02), JSON.stringify(titles.map((title) => ({ title, delivers: title, doneWhen: 'Its tests pass' }))))
+    t += 22_000
+    const loop = add('build', 'Build slice by slice', 'loop', '', 0, 0, '')
+    const ledger = { items: titles.map((title) => ({ title, text: title })), done: [] as number[], failedChecks: [] as number[], attempts: titles.map(() => 0) }
+    const loopStart = t
+    titles.forEach((title, i) => {
+      const seconds = vary(implementSeconds / titles.length)
+      add(`build#${i + 1}/slice`, 'Build the next slice', 'generate', 'opus', seconds, vary(IMPLEMENT_COST[seed.size] / titles.length), `Slice ${i + 1} (${title}) is ready.\n\nNotes for the next slice:\n- ${title} is in place.`, { iteration: i + 1, context: { used: 60_000 + i * 9_000, size: 1_000_000, compactWindow: 400_000 } } as Partial<StepRun>)
+      t += seconds * 1000
+      add(`build#${i + 1}/slice-check`, 'Project checks for this slice', 'command', '', vary(60), 0, 'lint, typecheck, tests\nexit code: 0', { iteration: i + 1 } as Partial<StepRun>)
+      t += 61_000
+      ledger.done.push(i)
+      ledger.attempts[i] = 1
+    })
+    Object.assign(loop, { startedAt: loopStart, finishedAt: t, ledger, loopEnd: { reason: 'items', iterations: titles.length } })
+    t += 2000
+  } else {
+    add('implement', 'Implement the task', 'generate', 'opus', implementSeconds, vary(IMPLEMENT_COST[seed.size]), seed.did || 'Changing the files…')
+    t += implementSeconds * 1000 + 2000
+  }
   const rounds = seed.found ? 2 : 1
   for (let round = 1; round <= rounds; round++) {
     const p = (id: string): string => `verify#${round}/${id}`

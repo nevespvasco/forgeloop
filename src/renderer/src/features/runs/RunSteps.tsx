@@ -9,7 +9,7 @@ import { KindGlyph } from '@/components/KindGlyph'
 import { formatDuration, formatUsage } from '@/lib/format'
 import { currentLevels } from '@/lib/levels'
 import { inferGate, type ApprovalGate } from '@/lib/runReducer'
-import { describeLoopEnd, exitLabel, loopEndBadge, retryLabel, STEP_STATUS_LABEL, stepDurationMs } from '@/lib/runs'
+import { describeContext, describeLedger, describeLoopEnd, exitLabel, loopEndBadge, retryLabel, STEP_STATUS_LABEL, stepDurationMs } from '@/lib/runs'
 import { KIND_META, KIND_TONE } from '@/lib/steps'
 import { summarizeGroup, type TimelineNode } from '@/lib/timeline'
 import { ContextMap } from './ContextMap'
@@ -67,14 +67,10 @@ function StepBody({ node, ctx }: { node: TimelineNode; ctx: Ctx }) {
               {step.agentNotes.join(' ')}
             </Callout>
           ) : null}
-          {step.context ? (
-            <Meter
-              value={Math.min(step.context.used, step.context.size)}
-              max={step.context.size}
-              label={`Agent context: ${Math.round((step.context.used / step.context.size) * 100)}% used`}
-              valueText={`${Math.round((step.context.used / step.context.size) * 100)}% used`}
-            />
-          ) : null}
+          {step.context ? (() => {
+            const c = describeContext(step.context)
+            return <Meter value={c.value} max={c.max} label={`Agent context: ${c.text}`} valueText={c.text} />
+          })() : null}
           <ContextMap step={step} />
           <PlanPanel entries={step.plan} />
           <ToolTimeline calls={step.toolCalls} />
@@ -112,6 +108,7 @@ function toStep(node: TimelineNode, ctx: Ctx, branch: boolean, group?: string): 
   )
 
   const summary = isGroup ? summarizeGroup(node.children.map((c) => c.stepRun)) : undefined
+  const ledger = step.ledger ? describeLedger(step.ledger) : undefined
   const loopEnd = step.loopEnd ? describeLoopEnd(step.loopEnd) : undefined
   const children: TimelineStep[] = isGroup
     ? node.children.map((child) => toStep(child, ctx, true))
@@ -147,6 +144,7 @@ function toStep(node: TimelineNode, ctx: Ctx, branch: boolean, group?: string): 
           branches: true
         }
       : {}),
+    ...(ledger ? { summary: <SliceLedger ledger={ledger} /> } : {}),
     ...(children.length > 0 ? { children } : {}),
     ...(loopEnd
       ? {
@@ -159,6 +157,31 @@ function toStep(node: TimelineNode, ctx: Ctx, branch: boolean, group?: string): 
       : {}),
     ...(group ? { group } : {})
   }
+}
+
+const SLICE_STATE: Record<ReturnType<typeof describeLedger>['rows'][number]['state'], { icon: 'check' | 'alert' | 'loop' | 'circle'; label: string }> = {
+  built: { icon: 'check', label: 'built' },
+  failing: { icon: 'alert', label: 'built, checks still failing' },
+  current: { icon: 'loop', label: 'being built' },
+  waiting: { icon: 'circle', label: 'not started' }
+}
+
+/** A slice loop's ledger (ADR-0133): how many slices are built, and each one. Titles are model text, rendered as plain text. */
+function SliceLedger({ ledger }: { ledger: ReturnType<typeof describeLedger> }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Meter value={ledger.built} max={Math.max(1, ledger.total)} label="Slices built" caption={ledger.caption} />
+      <ol className="flex flex-col gap-1 text-sm" aria-label="Slices">
+        {ledger.rows.map((row) => (
+          <li key={row.title} className="flex items-center gap-2" data-state={row.state}>
+            <Icon name={SLICE_STATE[row.state].icon} size={12} aria-hidden />
+            <span className="truncate">{row.title}</span>
+            <span className="sr-only">: {SLICE_STATE[row.state].label}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  )
 }
 
 interface Props extends Omit<Ctx, 'now'> {

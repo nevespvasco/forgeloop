@@ -32,6 +32,7 @@ const EVENT_LABELS: Record<RunEvent['type'], string> = {
   'step.started': 'Step started',
   'step.delta': 'Output received',
   'step.finished': 'Step finished',
+  'step.ledger': 'Slices',
   'approval.requested': 'Waiting for you',
   'approval.resolved': 'You decided',
   'questions.answered': 'Questions answered',
@@ -85,6 +86,8 @@ export function describeEvent(event: RunEvent): string {
       return `${event.path} · reasoning · ${event.text.length} chars`
     case 'step.plan':
       return `${event.path} · plan · ${event.entries.length} ${event.entries.length === 1 ? 'entry' : 'entries'}`
+    case 'step.ledger':
+      return `${event.path} · slices · ${event.ledger.done.length} of ${event.ledger.items.length} built${event.ledger.failedChecks.length > 0 ? ` · ${event.ledger.failedChecks.length} with failing checks` : ''}`
     case 'step.tool':
       return `${event.path} · ${event.call.kind} · ${event.call.title} · ${event.call.status}`
     case 'condition.judged':
@@ -165,6 +168,7 @@ export function eventTone(event: RunEvent): 'neutral' | 'info' | 'success' | 'wa
     case 'step.thought':
       return 'info'
     case 'step.plan':
+    case 'step.ledger':
     case 'follow-up.dismissed':
       return 'neutral'
     case 'step.follow-ups':

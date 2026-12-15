@@ -93,8 +93,10 @@ export type Chunk =
   | { type: 'session'; sessionId: string; how: 'new' | 'resume' | 'load'; notes: string[] }
   /** The agent's plan, whole, each time it changes (ACP). */
   | { type: 'plan'; entries: AgentPlanEntry[] }
-  /** How full the agent's context window is (ACP). */
-  | { type: 'context'; used: number; size: number }
+  /** How full the agent's context window is (ACP, Claude CLI). `compactWindow`: what the Claude CLI may fill before it compacts (ADR-0133). */
+  | { type: 'context'; used: number; size: number; compactWindow?: number }
+  /** The Claude CLI compacted the conversation (ADR-0133): how full it was, and whether it was the automatic limit. */
+  | { type: 'compacted'; preTokens?: number; trigger?: 'auto' | 'manual' }
   /** An agent's tool call or an update to one (ACP). */
   | { type: 'tool'; call: AgentToolCall }
   /** What the provider says about its own limits right now (Claude CLI: the 5-hour and weekly windows). Whole, replaces the last report. */

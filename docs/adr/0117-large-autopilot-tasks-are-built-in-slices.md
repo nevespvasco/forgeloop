@@ -2,6 +2,7 @@
 
 * Status: Accepted
 * Date: 2026-12-13
+* Amended by: [ADR-0133](0133-the-engine-keeps-the-slice-ledger.md) (the engine keeps the ledger of slices; a pass gets its slice and short notes, not the last answer)
 
 ## Context
 

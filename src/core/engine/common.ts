@@ -96,8 +96,8 @@ export interface Ctx {
   escalate?: boolean
   /** Inside a pass of a verified loop (`stopWhenVerified`): a failing step that verifies a category becomes a failing verdict (ADR-0121). */
   verified?: boolean
-  /** Inside one copy of a for-each step (ADR-0072): the item, as plain text for `{{each}}`. */
-  each?: { text: string; index: number; total: number }
+  /** Inside one copy of a for-each step (ADR-0072), or one pass of a slice loop with a ledger (ADR-0133): the item, as plain text for `{{each}}`. */
+  each?: { text: string; index: number; total: number; done?: string; todo?: string }
   /** Inside one copy of a for-each step: the outputs of this copy's steps, read before the run's, so copies never see each other's. */
   scope?: Map<string, string>
 }
