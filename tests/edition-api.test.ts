@@ -48,7 +48,7 @@ describe('the bridge table of the Autopilot edition', () => {
   })
 })
 
-type Subject = Pick<AutopilotApi, 'autonomy' | 'setup' | 'work' | 'app' | 'failures'>
+type Subject = Pick<AutopilotApi, 'autonomy' | 'setup' | 'work' | 'app' | 'failures' | 'taskApp'>
 const adapters: Record<string, () => Promise<Subject>> = {
   core: async () => (await realServices()) as unknown as Subject,
   mock: async () => createMockApi()
@@ -137,5 +137,28 @@ describe.each(Object.entries(adapters))('AutopilotApi contract: %s', (_name, mak
     expect((await api.setup.get(id)).mergeWithoutApproval).toBe(true)
     await api.setup.save(id, { ...(await api.setup.get(id)), mergeWithoutApproval: false })
     expect((await api.setup.get(id)).mergeWithoutApproval).toBe(false)
+  })
+
+  it("keeps the command that runs a task's app, refuses an address off this computer, and stores a blank one as not set (ADR-0134)", async () => {
+    const api = await make()
+    const dir = _name === 'core' ? await mkdtemp(join(tmpdir(), 'edition-proj-')) : '/home/dev/app'
+    if (_name === 'core') {
+      cleanup.push(dir)
+      execFileSync('git', ['init', '-q'], { cwd: dir })
+      await writeFile(join(dir, 'a.txt'), 'x')
+    }
+    const { id } = await api.setup.addProject(dir)
+    const config = await api.setup.get(id)
+    expect(config.app).toBeUndefined()
+    // A project without the command cannot run a task's app, and says where to set it.
+    expect(await api.taskApp.status(id, 'ANY-1')).toMatchObject({ state: 'unavailable', detail: expect.stringContaining('Environment') })
+    await expect(api.setup.save(id, { ...config, app: { command: 'npm run dev', url: 'http://example.com:5173' } })).rejects.toThrow(/this computer/)
+    await api.setup.save(id, { ...config, app: { command: ' npm run dev ', url: 'http://localhost:5173' } })
+    expect((await api.setup.get(id)).app).toEqual({ command: 'npm run dev', url: 'http://localhost:5173' })
+    // A task that is not on the board has nothing to run.
+    expect((await api.taskApp.status(id, 'ANY-1')).state).toBe('unavailable')
+    await expect(api.taskApp.start(id, 'ANY-1')).rejects.toThrow()
+    await api.setup.save(id, { ...(await api.setup.get(id)), app: { command: '  ', url: 'http://localhost:5173' } })
+    expect((await api.setup.get(id)).app).toBeUndefined()
   })
 })

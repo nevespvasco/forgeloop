@@ -22,6 +22,7 @@ export function ProjectSetup({ project, onSaved, onRemoved }: { project: Project
   const [promotions, setPromotions] = useState<PromotionChoice[]>([])
   const [states, setStates] = useState<string[]>([])
   const [vaults, setVaults] = useState<{ id: string; name: string }[]>([])
+  const [appSuggestion, setAppSuggestion] = useState<{ command: string; url: string } | null>(null)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | undefined>()
   const [tab, setTab] = useState<SetupTab>('tasks')
 
@@ -34,6 +35,7 @@ export function ProjectSetup({ project, onSaved, onRemoved }: { project: Project
     setCommands(cmd)
     setPromotions(await api.setup.promotionChoices(project.id).catch(() => []))
     setStates(await api.setup.sourceStates(project.id).catch(() => []))
+    setAppSuggestion(await api.setup.suggestApp(project.id).catch(() => null))
     setVaults((await api.settings.get().catch(() => undefined))?.integrations.obsidian.vaults.map((v) => ({ id: v.id, name: v.name })) ?? [])
   }
   useEffect(() => {
@@ -98,6 +100,7 @@ export function ProjectSetup({ project, onSaved, onRemoved }: { project: Project
               promotions={promotions}
               env={env}
               commands={commands}
+              appSuggestion={appSuggestion}
               onSetOverride={(key, value) => run(() => api.setup.setEnvOverride(project.id, key, value))}
               onClearOverride={(key) => void run(() => api.setup.clearEnvOverride(project.id, key))}
             />

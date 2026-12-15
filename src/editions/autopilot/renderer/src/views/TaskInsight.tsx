@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Badge, Button } from '@nevespvasco/dark-ui-kit'
-import { MessageSquare, TriangleAlert } from 'lucide-react'
+import { TriangleAlert } from 'lucide-react'
 import type { Run, RunEvent } from '@shared/domain'
 import { VERIFICATION_LABEL } from '@shared/verification'
 import { buildTaskReport, formatMs, formatTokens } from '@autopilot/shared/report'
@@ -37,8 +37,8 @@ const live = (row: TaskRow): boolean => row.phase === 'working'
 const stopped = (row: TaskRow): boolean => row.phase === 'paused' || row.phase === 'blocked'
 
 /**
- * What a person needs to follow a task and step in: how much it has used (notices, never stops), why a task stopped (round by round),
- * and a box to write to it. A message to a working task is read by its next step; to a stopped one it goes with the resume.
+ * What a person needs to follow a task: its size, how much it has used (notices, never stops) and why it stopped (round by round).
+ * The box to write to it is `TaskChat`, a panel beside the canvas.
  */
 export function TaskInsight({ row, run, onChanged }: { row: TaskRow; run: Run | null | undefined; onChanged(): void }) {
   const events = useLoad<RunEvent[]>(async () => (row.runId ? api.runs.events(row.runId) : []), [row.runId, row.phase, run?.status])
@@ -49,35 +49,16 @@ export function TaskInsight({ row, run, onChanged }: { row: TaskRow; run: Run | 
     return () => clearInterval(timer)
   }, [row, reload])
   const [muted, setMuted] = useMuted(`${row.projectId}/${row.taskId}`)
-  const [text, setText] = useState('')
-  const [sending, setSending] = useState(false)
   const [problem, setProblem] = useState<string | undefined>()
 
   const list = events.data ?? []
   const notice = [...list].reverse().find((e): e is Extract<RunEvent, { type: 'run.notice' }> => e.type === 'run.notice')
-  const messages = list.filter((e): e is Extract<RunEvent, { type: 'run.steer' }> => e.type === 'run.steer')
   const report = useMemo(() => (run ? buildTaskReport(run, list) : undefined), [run, list])
   const showReport = report && stopped(row) && (report.loops.length > 0 || report.notes.length > 0)
 
-  const send = async (): Promise<void> => {
-    if (!text.trim()) return
-    setSending(true)
-    try {
-      await api.work.steerTask(row.projectId, row.taskId, text)
-      setText('')
-      setProblem(undefined)
-      await reload()
-      onChanged()
-    } catch (error) {
-      setProblem(errorText(error))
-    } finally {
-      setSending(false)
-    }
-  }
-
   if (!live(row) && !stopped(row) && row.phase !== 'queued') return null
   return (
-    <section className="ap-card ap-insight" aria-label="Follow and steer this task">
+    <section className="ap-card ap-insight" aria-label="Follow this task">
       <div className="ap-row" role="group" aria-label="Size of the work">
         <span>
           Planned as <strong>{row.size ?? 'not sized yet'}</strong>. A bigger size means more rounds and slices, so it costs more.
@@ -143,45 +124,7 @@ export function TaskInsight({ row, run, onChanged }: { row: TaskRow; run: Run | 
         </div>
       ) : null}
 
-      {live(row) || stopped(row) ? (
-      <div className="ap-insight__chat">
-        <h2>
-          <MessageSquare aria-hidden="true" /> Write to this task
-        </h2>
-        <p className="ap-muted">
-          {live(row) ? 'The next step reads it once, as a note from you. It does not change the task and cannot skip a check.' : 'The task goes on from where it stopped, with your message.'}
-        </p>
-        {messages.length > 0 ? (
-          <ul className="ap-insight__messages" aria-label="Messages sent to this task">
-            {messages.map((m, i) => (
-              <li key={`${i}-${m.state}`}>
-                <Badge variant={m.state === 'applied' ? 'success' : 'neutral'}>{m.state === 'applied' ? `read by ${m.path ?? 'a step'}` : 'sent'}</Badge> {m.text}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        <textarea
-          className="ap-insight__box"
-          aria-label="Message to the task"
-          rows={3}
-          value={text}
-          maxLength={2000}
-          placeholder={live(row) ? 'e.g. Skip the carousel for now and use the existing http client.' : 'e.g. Leave the animations out; they are not what is failing.'}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') void send()
-          }}
-        />
-        <div className="ap-actions">
-          <Button size="sm" variant="primary" loading={sending} disabled={!text.trim()} onClick={() => void send()}>
-            {live(row) ? 'Send' : 'Send and resume'}
-          </Button>
-          <span className="ap-muted">Ctrl or Cmd + Enter</span>
-        </div>
-        {problem ? <p role="alert">{problem}</p> : null}
-      </div>
-      ) : null}
-      {problem && !(live(row) || stopped(row)) ? <p role="alert">{problem}</p> : null}
+      {problem ? <p role="alert">{problem}</p> : null}
     </section>
   )
 }

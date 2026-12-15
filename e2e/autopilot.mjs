@@ -64,6 +64,16 @@ try {
   if (!env.present.includes('DATABASE_URL') || text.includes('postgres://')) fail(`environment view is wrong or leaks a value: ${text}`)
   log('commands detected; environment shows key names only')
 
+  // 4b. A task's app (ADR-0134): the setup refuses an address off this computer, and a task without a worktree says why it cannot run.
+  const offMachine = await page.evaluate(async (id) => {
+    const c = await window.autopilot.setup.get(id)
+    return window.autopilot.setup.save(id, { ...c, app: { command: 'npm run dev', url: 'http://example.com:5173' } }).then(() => 'saved', (e) => String(e.message ?? e))
+  }, card.id)
+  if (offMachine === 'saved') fail('an app address off this computer was saved')
+  const appView = await page.evaluate((id) => window.autopilot.taskApp.status(id, 'NOPE-1'), card.id)
+  if (appView.state !== 'unavailable' || !appView.detail) fail(`task app without a command or worktree: ${JSON.stringify(appView)}`)
+  log("a task's app: off-machine address refused, a task without a worktree says why")
+
   // 5. The integration branch can be created in one step, and then exists.
   const before = await page.evaluate((id) => window.autopilot.setup.branches(id), card.id)
   if (before.includes('develop')) fail('develop should not exist yet')

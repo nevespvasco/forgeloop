@@ -207,6 +207,8 @@ export interface AppInternals {
   /** The failure ledger and the manager (ADR-0118, ADR-0119), for an edition that lets the manager act (ADR-0120). */
   failures: ReturnType<typeof createFailureService>
   failureManager: ReturnType<typeof createManagerService>
+  /** The dev servers and devices started on demand (ADR-0065), for an edition that runs a task's app (ADR-0134). */
+  appRuns: AppRunManager
   getFactory(id: string): Promise<Factory | null>
   /** Run events as they are published, for everything that follows a run. Returns the way to stop listening. */
   onRunEvent(listener: (event: RunEvent) => void): () => void
@@ -1025,7 +1027,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
   }
   if (!extend) return services as AppServices & Extra
   const internals: AppInternals = {
-    host, options, settings, secrets, projects, factories, runs, manager, quota, integrations, ci: ciService, killSwitch, skills, failures, failureManager, getFactory,
+    host, options, settings, secrets, projects, factories, runs, manager, quota, integrations, ci: ciService, killSwitch, skills, failures, failureManager, appRuns, getFactory,
     onRunEvent: (listener) => (eventListeners.add(listener), () => void eventListeners.delete(listener))
   }
   return { ...services, ...extend(internals, services) } as AppServices & Extra

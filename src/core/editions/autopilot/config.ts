@@ -48,7 +48,9 @@ export const EditionProjectConfigSchema = z.object({
   gateRules: z.array(z.object({ pathPrefix: z.string().trim().min(1).max(120).regex(/^[\w./-]+$/), category: z.enum(VERIFICATION_CATEGORIES) })).max(20).default([]),
   prodHosts: z.array(z.string().trim().max(200)).max(30).default([]),
   envOverrides: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,100}$/)).max(100).default([]),
-  prodKeyExceptions: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,100}$/)).max(100).default([])
+  prodKeyExceptions: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,100}$/)).max(100).default([]),
+  /** How to start the web app for a task's worktree (ADR-0134); its rules are `appIssues`. */
+  app: z.object({ command: z.string().max(500), url: z.string().max(2000) }).optional()
 })
 
 /** A config from disk or the UI, with every missing part defaulted. A damaged one becomes the default, switched off. */

@@ -11,7 +11,7 @@ import { isProdBranch } from '@autopilot/shared/branch-guard'
 import { addEvidence, evidenceFrom, type Evidence } from '@autopilot/shared/evidence'
 import { scanDiff, secretWarnings } from '@autopilot/shared/secret-scan'
 import { actionableReviews, allowsProtectedChanges, asksForWork, heldReply, holdForPerson, protectedChangeReason, pushedReply, renderReviewReport, scriptsChanged } from '@autopilot/shared/review-fix'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import { proposedArtifacts, writeArtifact } from '../../artifacts'
 import { runCommand } from '../../exec'
 import { gitBranches, gitBranchCreate, gitCommit, gitDiff, gitDiffAgainstBase, gitMergeBase, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitRevertProtected, gitWorktreeRemove } from '../../git'
@@ -24,6 +24,7 @@ import { describeVault } from '../../integrations/obsidian-work'
 import { TypesafeClient } from '../../integrations/typesafe'
 import { taskRequestId, usageHistory } from '@autopilot/shared/usage'
 import { sourceCheckLabel } from '@autopilot/shared/source-label'
+import { appIssues, normalizeApp } from '@autopilot/shared/task-app'
 import type { AutopilotApi, ChecklistItem, DetectedCommands, EnvView, EvaluationView, PromotionChoice, ProjectCard, WorkBoard } from '@autopilot/shared/api'
 import { TASK_SIZES, type EditionProjectConfig, type TaskRow, type TaskSize } from '@autopilot/shared/types'
 import { configIssues, EditionProjectConfigSchema } from './config'
@@ -33,6 +34,8 @@ import { buildFixFactory, buildTaskFactory, verificationForFix } from './factory
 import { draftSkill, learnFrom } from './learned-skills'
 import { adoptExternalSkills, type AdoptionResult } from './skill-adoption'
 import { createLifecycle } from './lifecycle'
+import { createTaskApps, type TaskApps } from './task-app'
+import { suggestAppRun } from '../../app-run/detect'
 import { MANAGER_ACTION_LABEL, MANAGER_CAUSE_LABEL } from '@shared/manager'
 import { createPromotionCheck } from './promotion-check'
 import { createScheduler } from './scheduler'
@@ -75,6 +78,14 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
    * protected files are put back again, which is the safe side.
    */
   const mayChangeProtected = new Set<string>()
+  /** A task's app run on a press (ADR-0134); set once the services exist. */
+  let taskApps: TaskApps | undefined
+  /** A run of the project is about to start: its own app check must find the address free. */
+  const giveWayToRun = async (projectId: string): Promise<void> => {
+    if (!taskApps) return
+    const project = await need().projects.get(projectId)
+    await taskApps.beforeRun(projectId, project?.runApp?.web?.url)
+  }
   const guardChanges: NonNullable<ServiceOptions['guardChanges']> = async (factory) => {
     if (!factory.id || mayChangeProtected.has(factory.id)) return []
     const folder = factory.context.projectPath
@@ -121,6 +132,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     const i = need()
     const work = row.runId ? await i.runs.get(row.runId) : null
     if (!work?.workspace) throw new AppError('The run that opened this pull request has no worktree to continue in.', 'invalid')
+    await giveWayToRun(row.projectId)
     // It starts from the categories the task chose, so a review that applied then applies again.
     const verification = verificationForFix(work.verification)
     return i.manager.start(startOptions, 'autopilot', { workspace: work.workspace, ...(verification ? { verification } : {}) })
@@ -275,10 +287,22 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       }
     }
 
+    // ---- a task's app, on a press (ADR-0134) ----
+    taskApps = createTaskApps({
+      appRuns: i.appRuns,
+      task: async (projectId, taskId) => (await store.tasks(projectId)).find((r) => r.taskId === taskId),
+      config: (projectId) => store.getConfig(projectId),
+      run: (runId) => i.runs.get(runId),
+      isDir: async (path) => (await stat(path).catch(() => null))?.isDirectory() === true,
+      ...(host.openExternal ? { openExternal: (url: string) => (host.openExternal as (u: string) => Promise<void>)(url) } : {})
+    })
+    const apps = taskApps
+
     // ---- runs ----
     const runs: RunPort = {
       async start({ projectId, config, task, size, attempt }) {
         const project = await projectOf(projectId)
+        await giveWayToRun(projectId)
         if (!project.workspace) throw new AppError('This project has no worktree folder yet. Save its setup again.', 'config')
         const commands = await detectCommands(project.path)
         const common = {
@@ -298,6 +322,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       steer: (runId, message) => i.manager.steer(runId, message),
       async resume(runId, message) {
         const earlier = await i.runs.get(runId)
+        if (earlier?.factory.projectId) await giveWayToRun(earlier.factory.projectId)
         const resumed = await i.manager.resume(runId, undefined, { steer: message ? [message] : [] })
         const point = earlier ? resumePoint(earlier.factory.steps, earlier.stepRuns) : undefined
         // The runs this one was resumed from, newest first (at most ten): the same failure again and again is said, not stopped.
@@ -381,7 +406,9 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     const worktrees = {
       async remove(row: TaskRow): Promise<void> {
         const run = row.runId ? await i.runs.get(row.runId) : null
-        if (run?.workspace?.mode === 'worktree') await gitWorktreeRemove(run.workspace.sourcePath, run.workspace.path)
+        if (run?.workspace?.mode !== 'worktree') return
+        await apps.beforeRemove(row.projectId, run.workspace.path)
+        await gitWorktreeRemove(run.workspace.sourcePath, run.workspace.path)
       }
     }
 
@@ -664,7 +691,9 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       get: (projectId) => store.getConfig(projectId),
       async save(projectId, raw) {
         const project = await projectOf(projectId)
-        const config = EditionProjectConfigSchema.parse(raw) as EditionProjectConfig
+        const config = normalizeApp(EditionProjectConfigSchema.parse(raw) as EditionProjectConfig)
+        const appProblems = appIssues(config.app)
+        if (appProblems.length) throw new AppError(appProblems.join(' '), 'invalid')
         if (config.enabled) {
           const issues = await enableIssues(projectId, config)
           if (issues.length) throw new AppError(issues.join(' '), 'config')
@@ -716,6 +745,10 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         return envView(projectId)
       },
       commands: commandsView,
+      async suggestApp(projectId) {
+        const web = (await suggestAppRun((await projectOf(projectId)).path).catch(() => ({}) as Awaited<ReturnType<typeof suggestAppRun>>)).web
+        return web?.command ? { command: web.command, url: web.url } : null
+      },
       branches: branchNames,
       async createIntegrationBranch(projectId, name) {
         const project = await projectOf(projectId)
@@ -758,8 +791,16 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       }
     }
 
+    const taskApp: AutopilotApi['taskApp'] = {
+      status: (projectId, taskId) => apps.status(projectId, taskId),
+      start: async (projectId, taskId) => apps.start(projectId, taskId),
+      stop: (projectId, taskId) => apps.stop(projectId, taskId),
+      open: (projectId, taskId) => apps.open(projectId, taskId)
+    }
+
     return {
       work,
+      taskApp,
       setup,
       async init() {
         await base.init()
