@@ -195,6 +195,7 @@ the edition (`autonomousPolicy`, `createAppServices(..., extend)`); `core/policy
 * **Screenshots** go to the pictures-only branch `autopilot/screenshots` (orphan, never a base, never merged) and into the description as links pinned to a commit, built from checked parts only (`shared/screenshots.ts`).
 * **Proposed files** are written into the task's worktree only through `applyProposals` (autopilot runs in a worktree); fixes run the per-task fix factory, never the task's own spine.
 * **Obsidian tasks** ([ADR-0109](docs/adr/0109-obsidian-vault-integration.md)): a task note moves only by rewriting its status line (hash-checked, never the body), a note is never commented on, and a follow-up note carries no status and no assignee. The source needs a listed vault, a folder and the assignee.
+* **A task's app** ([ADR-0134](docs/adr/0134-a-task-s-app-runs-from-its-worktree-on-a-press.md)): only on a press, in the worktree of the task's stored run, with the project's saved `app` (checked by `appIssues`: an argument vector, loopback only) through `AppRunManager` under its own key with `refuseReuse`; the window names the task, never a path, command or address. Stopped before the worktree is removed and when a run needs the same address.
 * **Edition state** (`edition.json`, overrides in the secret store) is machine-local and never exported. The edition bridge table is `src/editions/autopilot/shared/bridge-methods.ts`; `tests/edition-api.test.ts` checks it against the services and the mock.
 
 ## Conventions

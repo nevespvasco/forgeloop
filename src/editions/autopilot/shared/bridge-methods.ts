@@ -20,7 +20,8 @@ export const AUTOPILOT_BRIDGE_METHODS = {
   runs: ['get', 'events'],
   failures: ['patterns'],
   work: ['board', 'evaluateNow', 'stopTask', 'steerTask', 'setTaskSize', 'resumeTask', 'setProjectEnabled', 'usage'],
-  setup: ['addProject', 'removeProject', 'get', 'save', 'checklist', 'env', 'setEnvOverride', 'clearEnvOverride', 'commands', 'branches', 'createIntegrationBranch', 'promotionChoices', 'sourceStates']
+  taskApp: ['status', 'start', 'stop', 'open'],
+  setup: ['addProject', 'removeProject', 'get', 'save', 'checklist', 'env', 'setEnvOverride', 'clearEnvOverride', 'commands', 'suggestApp', 'branches', 'createIntegrationBranch', 'promotionChoices', 'sourceStates']
 } as const satisfies { [K in keyof RequestApi]: readonly (keyof RequestApi[K])[] }
 
 type Missing = { [K in keyof RequestApi]: Exclude<keyof RequestApi[K], (typeof AUTOPILOT_BRIDGE_METHODS)[K][number]> }[keyof RequestApi]

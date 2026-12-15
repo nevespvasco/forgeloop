@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { ProcessGuard } from './process'
 import { FILE_PROPOSAL_RULE } from '@shared/artifacts'
-import { estimateTokens, type CommandAccess, type ProviderConfig } from '@shared/domain'
+import { EFFORT_LEVELS, estimateTokens, type CommandAccess, type EffortLevel, type ProviderConfig } from '@shared/domain'
 import { AppError } from '../errors'
 import { startApprovalBridge, type ApprovalBridge, type BridgeLauncher } from './approval-bridge/server'
 import { ClaudeStreamParser, SESSION_ID } from './claude-stream'
@@ -56,6 +56,17 @@ export function sessionArgs(args: string[], session: { newId?: string; resume?: 
   if (!flags.length) return args
   const out = [...args]
   out.splice(out.at(-1) === '-' ? out.length - 1 : out.length, 0, ...flags)
+  return out
+}
+
+/**
+ * The effort flag for one call (ADR-0135): only for the Claude CLI, only when the step asks for one, and never over an `--effort` the
+ * person put in the provider's own arguments. Before a trailing `-` like every other flag. The CLI keeps it for that call only.
+ */
+export function effortArgs(config: ProviderConfig, args: string[], effort: EffortLevel | undefined): string[] {
+  if (!effort || !isClaudeCli(config) || !EFFORT_LEVELS.includes(effort) || args.some((a) => a === '--effort' || a.startsWith('--effort='))) return args
+  const out = [...args]
+  out.splice(out.at(-1) === '-' ? out.length - 1 : out.length, 0, '--effort', effort)
   return out
 }
 
@@ -207,7 +218,7 @@ export class CliProvider implements ModelProvider {
           })
         : undefined
 
-    const args = sessionArgs(buildCliArgs(this.config, model, fullPrompt, edits, access ? commandAccessArgs(access, bridge) : []), session)
+    const args = effortArgs(this.config, sessionArgs(buildCliArgs(this.config, model, fullPrompt, edits, access ? commandAccessArgs(access, bridge) : []), session), request.effort)
     if (sessionId) yield { type: 'session', sessionId, how: session.resume ? 'resume' : 'new', notes: session.notes ?? [] }
     const child = (() => {
       try {

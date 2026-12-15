@@ -1,11 +1,13 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AgentOrchestration, Badge, Button, Combobox, IconButton, type OrchEvent, type OrchNode, type TraceRow } from '@nevespvasco/dark-ui-kit'
-import { AlertTriangle, ArrowLeft, Bot, CheckCheck, ChevronDown, ChevronUp, ClipboardList, Code2, ExternalLink, GitMerge, GitPullRequest, Hammer, Info, ListChecks, Monitor, RotateCcw, ScanSearch, ShieldCheck, Terminal, UserCheck, Workflow } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Bot, CheckCheck, ChevronDown, ChevronUp, ClipboardList, Code2, ExternalLink, GitMerge, GitPullRequest, Hammer, Info, ListChecks, MessageSquare, Monitor, RotateCcw, ScanSearch, ShieldCheck, Terminal, UserCheck, Workflow } from 'lucide-react'
 import type { TaskRow } from '@autopilot/shared/types'
 import { sourceLabel } from '@autopilot/shared/source-label'
 import { api } from '../api'
 import { errorText, useLoad } from '../hooks'
 import { TaskInsight } from './TaskInsight'
+import { TASK_CHAT_ID, TaskChat, canWriteTo } from './TaskChat'
+import { TaskAppControl } from './TaskAppControl'
 import { neighbourTask, orchestrationOf, pageIsLive, type OrchestrationEvent, PHASE_LABEL, PHASE_TONE, resumeLabel, switcherGroups, taskActions, type OrchestrationKind } from '../lib/work'
 
 const STATUS_LABELS = { done: 'Done', running: 'Running', failed: 'Failed', needs: 'Needs you', queued: 'Queued' } as const
@@ -193,6 +195,13 @@ export function TaskPage({ row, wanted, tasks, onBack, onSwitch, onChanged }: { 
   const [problem, setProblem] = useState<string | undefined>()
   const [view, setView] = useState<TraceView>('trace')
   const [traceOpen, setTraceOpen] = useState(true)
+  const [chatOpen, setChatOpen] = useState(false)
+  const [appProblem, setAppProblem] = useState<string | undefined>()
+  const chatButton = useRef<HTMLButtonElement>(null)
+  const closeChat = (): void => {
+    setChatOpen(false)
+    chatButton.current?.focus()
+  }
   const live = pageIsLive(row, run.data)
   const now = useNow(live)
   const { reload } = run
@@ -277,6 +286,12 @@ export function TaskPage({ row, wanted, tasks, onBack, onSwitch, onChanged }: { 
               <GitPullRequest aria-hidden="true" /> #{row.pullRequest?.number} <ExternalLink aria-hidden="true" />
             </a>
           ) : null}
+          <TaskAppControl row={row} onProblem={setAppProblem} />
+          {canWriteTo(row) ? (
+            <Button ref={chatButton} size="sm" variant={chatOpen ? 'secondary' : 'ghost'} leadingIcon={<MessageSquare />} aria-expanded={chatOpen} aria-controls={TASK_CHAT_ID} onClick={() => (chatOpen ? closeChat() : setChatOpen(true))}>
+              Write to task
+            </Button>
+          ) : null}
           {can.resume ? (
             <Button size="sm" variant="primary" loading={busy} onClick={() => void act(() => api.work.resumeTask(row.projectId, row.taskId))}>
               {resumeLabel(row, run.data)}
@@ -284,7 +299,10 @@ export function TaskPage({ row, wanted, tasks, onBack, onSwitch, onChanged }: { 
           ) : null}
         </div>
       </header>
+      <div className="ap-task__split">
+      <div className="ap-task__scroll">
       {problem ? <p role="alert" className="ap-card">{problem}</p> : null}
+      {appProblem ? <p role="alert" className="ap-card ap-task__app-problem">{appProblem}</p> : null}
       {run.error ? <p role="alert" className="ap-card">Could not read the run: {run.error}</p> : null}
       <TaskInsight row={row} run={run.data} onChanged={onChanged} />
       {run.loading && row.runId ? (
@@ -330,6 +348,9 @@ export function TaskPage({ row, wanted, tasks, onBack, onSwitch, onChanged }: { 
           {...(can.stop ? { onStop: () => void act(() => api.work.stopTask(row.projectId, row.taskId)) } : {})}
         />
       )}
+      </div>
+      {chatOpen && canWriteTo(row) ? <TaskChat key={`${row.projectId}/${row.taskId}`} row={row} onClose={closeChat} onChanged={onChanged} /> : null}
+      </div>
     </div>
   )
 }

@@ -78,6 +78,11 @@ export interface EditionProjectConfig {
   envOverrides: string[]
   /** Keys the person allowed to carry a production value into a worktree. */
   prodKeyExceptions: string[]
+  /**
+   * How to start the project's web app, to run a task's worktree on a press (ADR-0134): a command line run as a program with arguments,
+   * never a shell, and an address on this computer. Not used by runs. Unset until the person saves one.
+   */
+  app?: { command: string; url: string }
 }
 
 export const DEFAULT_PROD_BRANCHES = ['main', 'master', 'production', 'prod'] as const

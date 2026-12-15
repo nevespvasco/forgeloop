@@ -73,18 +73,20 @@ body {
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden;
 }
 .ap-task__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--border);
 }
 .ap-task__title {
-  flex: 1;
-  min-width: 0;
+  /* Keeps room for the title: when the actions do not fit beside it, they go to a second line. */
+  flex: 1 1 14rem;
+  min-width: 14rem;
 }
 .ap-task__switch {
   display: flex;
@@ -131,6 +133,20 @@ body {
 }
 .ap-task__wait {
   padding: var(--space-4);
+}
+/* The page's content and, when it is open, the panel to write to the task beside it, from the header to the bottom of the window:
+   the panel takes width, never the canvas's height, and only the content scrolls. */
+.ap-task__split {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.ap-task__scroll {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-y: auto;
 }
 .ap-task__orch {
   /* Fills the page, but never shrinks below its content: the context card below it makes the page scroll instead of overlap. */
@@ -795,22 +811,66 @@ body {
   padding: 0.25rem 0.5rem;
   border-bottom: 1px solid var(--border);
 }
-.ap-insight__messages {
+.ap-task__app {
+  gap: var(--space-1);
+}
+.ap-task__app-problem {
+  margin: var(--space-2) var(--space-4) 0;
+  white-space: pre-wrap;
+  font-size: var(--text-sm);
+}
+.ap-chat {
+  flex: 0 0 20rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-left: 1px solid var(--border);
+  background: var(--surface-1, transparent);
+}
+.ap-chat__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ap-chat__head h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: var(--text-md);
+}
+.ap-chat__head h2 svg {
+  width: 1rem;
+  height: 1rem;
+}
+.ap-chat p {
+  margin: 0;
+}
+.ap-chat__messages {
+  flex: 1 1 auto;
+  min-height: 4rem;
+  overflow-y: auto;
   margin: 0;
   padding: 0;
   list-style: none;
-  display: grid;
-  gap: 0.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
   font-size: var(--text-sm);
 }
-.ap-insight__box {
+.ap-chat__box {
   width: 100%;
   resize: vertical;
-  min-height: 4rem;
+  min-height: 5rem;
   padding: var(--space-2);
   color: var(--text);
   background: var(--surface-2, transparent);
   border: 1px solid var(--border);
   border-radius: var(--radius-md, 0.5rem);
   font: inherit;
+}
+.ap-chat .ap-actions {
+  justify-content: space-between;
 }
