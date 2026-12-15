@@ -237,7 +237,7 @@ function FactorySettingsBody({ draft, factory, part }: { draft: FactoryDraft; fa
       ) : null}
 
       {part === 'agents' ? (
-        <Group icon="sparkles" title="Agent sessions" description={<>For providers that speak the Agent Client Protocol: whether the steps share one conversation with the agent. <InfoTip topic="agent sessions" text="One session per step is how it always worked. Sharing lets a later step build on what the agent already read and did, and a resumed run can continue the agent's own session when it supports that. Other providers ignore this." /></>}>
+        <Group icon="sparkles" title="Agent sessions" description={<>For agents (the Agent Client Protocol and the Claude CLI): whether the steps share one conversation with the agent. <InfoTip topic="agent sessions" text="One session per step is how it always worked. Sharing lets a later step build on what the agent already read and did instead of reading the project again, and a resumed run can continue the agent's own session when it supports that. A conversation that grows past about 160k tokens is handed to a fresh one. Other providers ignore this." /></>}>
           <Field label="Sessions">
             {(id) => (
               <Select
@@ -246,13 +246,14 @@ function FactorySettingsBody({ draft, factory, part }: { draft: FactoryDraft; fa
                 onChange={(e) =>
                   update((f) => {
                     const { sessions: _old, ...rest } = f
-                    return e.target.value === 'per-step' ? rest : { ...rest, sessions: e.target.value as 'shared' | 'by-kind' }
+                    return e.target.value === 'per-step' ? rest : { ...rest, sessions: e.target.value as 'shared' | 'by-kind' | 'by-phase' }
                   })
                 }
               >
                 <option value="per-step">One per step</option>
                 <option value="shared">One for the whole run</option>
                 <option value="by-kind">Shared, but review and test steps start fresh</option>
+                <option value="by-phase">Shared within each top-level step, review and test steps fresh</option>
               </Select>
             )}
           </Field>

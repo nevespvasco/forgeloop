@@ -109,6 +109,7 @@ export class ProviderRegistry {
       source: resolution.source,
       ...(config.pricing ? { pricing: config.pricing } : {}),
       ...(canEditProject ? { canEditProject: true } : {}),
+      ...(isClaudeCli(config) ? { continuesSessions: true } : {}),
       ...(config.kind === 'acp' ? { asksPermission: true, ...(config.commandAccess ? { commandAccess: config.commandAccess } : {}), supportsCommandAccess: true } : {}),
       ...(supportsCommandAccess ? { supportsCommandAccess: true, ...(config.commandAccess ? { commandAccess: config.commandAccess } : {}) } : {})
     }

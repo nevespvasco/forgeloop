@@ -5,7 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-15
+
 ### Changed
+- The Claude CLI keeps one conversation per phase instead of starting from nothing at every step (`--session-id`, then `--resume`): the passes of a loop build on what the agent already read, review and test steps still start fresh, parallel steps never share, and a conversation past 160k tokens is handed to a fresh one. A new sessions mode, "Shared within each top-level step" (`by-phase`), which Autopilot task and fix factories use. A resumed call reports only the cost it added. ADR-0132.
+- Autopilot: when the readers mapped the project, the steps after them get that map instead of the pasted project files; the agent opens what it needs.
+- Autopilot: the task coverage review fails a task only on the core of what it asks, not on optional parts or ones it has no tool to check. ADR-0131.
 - The Claude CLI no longer starts the MCP servers of the user's settings, connectors or project (`--strict-mcp-config`), only the app's own approval bridge. On a trivial call this cut what is written to the cache from about 23,000 to 6,400 tokens. ADR-0130.
 
 ### Added

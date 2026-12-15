@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
 import { ProcessGuard } from './process'
 import { FILE_PROPOSAL_RULE } from '@shared/artifacts'
 import { estimateTokens, type CommandAccess, type ProviderConfig } from '@shared/domain'
 import { AppError } from '../errors'
 import { startApprovalBridge, type ApprovalBridge, type BridgeLauncher } from './approval-bridge/server'
-import { ClaudeStreamParser } from './claude-stream'
+import { ClaudeStreamParser, SESSION_ID } from './claude-stream'
 import { commandAccessArgs, describeToolCall, isClaudeCli } from './command-access'
 import { childEnv, findExecutable } from './executable'
 import type { Chunk, GenerateRequest, ModelProvider } from './types'
@@ -26,6 +27,37 @@ const STRICT_MCP = '--strict-mcp-config'
 
 /** Claude CLI output format that carries real usage and the subscription limits (ADR-0069). It needs `--verbose` in print mode. */
 const STREAM_JSON = 'stream-json'
+
+/**
+ * What the app remembers of the Claude CLI sessions it continues across steps (ADR-0132), for this process's life: the session's
+ * total cost so far (the CLI reports a running total on resume) and the digests of the stable text already in the conversation, so
+ * it is not sent again. Lost on restart: the next call then sends everything and reports no cost, which is the safe side.
+ */
+interface SessionMemory {
+  cost?: number
+  sent: Set<string>
+}
+const SESSIONS = new Map<string, SessionMemory>()
+const MAX_REMEMBERED_SESSIONS = 200
+
+function remember(id: string): SessionMemory {
+  let entry = SESSIONS.get(id)
+  if (!entry) {
+    if (SESSIONS.size >= MAX_REMEMBERED_SESSIONS) SESSIONS.delete(SESSIONS.keys().next().value as string)
+    entry = { sent: new Set() }
+    SESSIONS.set(id, entry)
+  }
+  return entry
+}
+
+/** The session flags for one call: a new session the app names, or one it continues. Before a trailing `-` like every other flag. */
+export function sessionArgs(args: string[], session: { newId?: string; resume?: string }): string[] {
+  const flags = session.resume ? ['--resume', session.resume] : session.newId ? ['--session-id', session.newId] : []
+  if (!flags.length) return args
+  const out = [...args]
+  out.splice(out.at(-1) === '-' ? out.length - 1 : out.length, 0, ...flags)
+  return out
+}
 
 /** Told to a CLI that may not edit, so it proposes files the user applies instead of answering that its edits were refused. */
 export const READ_ONLY_RULE = `You cannot modify files in this run: do not try to edit or write them. Propose every change in your answer instead. ${FILE_PROPOSAL_RULE}`
@@ -100,7 +132,36 @@ export class CliProvider implements ModelProvider {
     this.name = config.name
   }
 
+  /**
+   * The Claude CLI keeps a conversation across steps when the engine asks for one (ADR-0132): `session.key` starts a new session under
+   * an id the app chooses, `session.resume` continues one. A resume that fails before any answer starts a new session once, with the
+   * whole prompt. Every other CLI ignores sessions.
+   */
   async *generate(request: GenerateRequest): AsyncGenerator<Chunk> {
+    const keeps = isClaudeCli(this.config) && (request.session?.key !== undefined || request.session?.resume !== undefined)
+    if (!keeps) {
+      yield* this.call(request, {})
+      return
+    }
+    const resume = request.session?.resume?.toLowerCase()
+    if (resume && SESSION_ID.test(resume)) {
+      let answered = false
+      try {
+        for await (const chunk of this.call(request, { resume })) {
+          if (chunk.type === 'text') answered = true
+          yield chunk
+        }
+        return
+      } catch (error) {
+        if (answered || request.signal.aborted || !(error instanceof AppError) || error.code !== 'unknown') throw error
+      }
+      yield* this.call(request, { newId: randomUUID(), notes: ['The earlier session could not be continued, so this step started a new one.'] })
+      return
+    }
+    yield* this.call(request, { newId: randomUUID() })
+  }
+
+  private async *call(request: GenerateRequest, session: { newId?: string; resume?: string; notes?: string[] }): AsyncGenerator<Chunk> {
     const command = this.config.command?.trim()
     if (!command) throw new AppError(`${this.name} has no command configured.`, 'config')
     const executable = findExecutable(command)
@@ -114,7 +175,19 @@ export class CliProvider implements ModelProvider {
     const edits = canEditProject(this.config, request)
     // Inside a project, a CLI that may not edit is told so: left alone it tries, is refused, and reports that instead of an answer.
     const system = [request.system, request.cwd && !edits ? (request.proposeFiles === false ? READ_ONLY_REVIEW_RULE : READ_ONLY_RULE) : undefined].filter(Boolean).join('\n\n')
-    const fullPrompt = system ? `${system}\n\n---\n\n${request.prompt}` : request.prompt
+    // In a continued session, the instructions and the stable start of the prompt (task, project map) are already in the conversation
+    // when the same text was sent before: they are not sent again (the same rule as the ACP client).
+    const sessionId = session.resume ?? session.newId
+    const memory = sessionId ? remember(sessionId) : undefined
+    const stable = Math.min(request.stablePromptChars ?? 0, request.prompt.length)
+    const digest = memory && stable > 0 ? createHash('sha256').update(system).update('\u0000').update(request.prompt.slice(0, stable)).digest('hex') : undefined
+    const unchanged = !!session.resume && digest !== undefined && !!memory?.sent.has(digest)
+    const body = unchanged
+      ? `[The instructions and project context are unchanged since earlier in this conversation (${system.length + stable} characters, sha256 ${(digest as string).slice(0, 12)}). Use what you already have.]\n\n---\n\n${request.prompt.slice(stable)}`
+      : system
+        ? `${system}\n\n---\n\n${request.prompt}`
+        : request.prompt
+    const fullPrompt = body
     const access = activeCommandAccess(this.config, request)
 
     // Questions the CLI cannot settle with its rules go to the user through a private socket (ADR-0034).
@@ -134,7 +207,8 @@ export class CliProvider implements ModelProvider {
           })
         : undefined
 
-    const args = buildCliArgs(this.config, model, fullPrompt, edits, access ? commandAccessArgs(access, bridge) : [])
+    const args = sessionArgs(buildCliArgs(this.config, model, fullPrompt, edits, access ? commandAccessArgs(access, bridge) : []), session)
+    if (sessionId) yield { type: 'session', sessionId, how: session.resume ? 'resume' : 'new', notes: session.notes ?? [] }
     const child = (() => {
       try {
         return spawn(executable, args, {
@@ -173,7 +247,9 @@ export class CliProvider implements ModelProvider {
 
     let produced = 0
     // Claude CLI output is stream-json lines; every other CLI's stdout is the answer as it comes.
-    const stream = isClaudeCli(this.config) ? new ClaudeStreamParser({ reportCost: this.config.billing !== 'subscription' }) : undefined
+    const stream = isClaudeCli(this.config)
+      ? new ClaudeStreamParser({ reportCost: this.config.billing !== 'subscription', ...(session.resume ? { resumed: { ...(memory?.cost !== undefined ? { costBefore: memory.cost } : {}) } } : {}) })
+      : undefined
     try {
       child.stdout.setEncoding('utf8')
       for await (const text of child.stdout as AsyncIterable<string>) {
@@ -195,6 +271,10 @@ export class CliProvider implements ModelProvider {
         for (const chunk of rest) if (chunk.type === 'text') produced = chunk.text.length
         yield* rest
         if (stream.error) throw new AppError(`${this.name} reported an error: ${stream.error}`, 'unknown')
+        if (memory) {
+          if (stream.sessionCost !== undefined) memory.cost = stream.sessionCost
+          if (digest !== undefined) memory.sent.add(digest)
+        }
         if (stream.sawResult) return // its usage came with the answer
       }
       yield { type: 'usage', usage: { inputTokens: estimateTokens(fullPrompt), outputTokens: Math.ceil(produced / 4) } }

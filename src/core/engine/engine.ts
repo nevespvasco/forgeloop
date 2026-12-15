@@ -105,6 +105,8 @@ export interface ResolvedProvider {
   /** The provider can run commands as well (the Claude CLI that may edit): the factory's command access applies to it (ADR-0034). */
   supportsCommandAccess?: boolean
   /** The provider asks about each tool call itself (an ACP agent), so a question can come even without command access. */
+  /** The provider can continue its own conversation from step to step without being an ACP agent (the Claude CLI, ADR-0132). */
+  continuesSessions?: boolean
   asksPermission?: boolean
   /** That provider's own default command access, used by factories that do not set theirs. */
   commandAccess?: CommandAccess

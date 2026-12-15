@@ -140,3 +140,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0129](0129-a-task-tells-what-it-used-and-can-be-written-to.md) | A task tells what it used, never stops for it, and can be written to | Accepted |
 | [0130](0130-the-claude-cli-starts-no-mcp-servers-of-its-own.md) | The Claude CLI starts no MCP servers of its own | Accepted |
 | [0131](0131-the-task-coverage-review-fails-only-on-the-core-of-the-task.md) | The task coverage review fails only on the core of the task | Accepted |
+| [0132](0132-the-claude-cli-continues-one-conversation-per-phase.md) | The Claude CLI continues one conversation per phase | Accepted |

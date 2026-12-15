@@ -26,7 +26,25 @@ const ResultLine = z.object({
   usage: z
     .object({ input_tokens: count, output_tokens: count, cache_creation_input_tokens: count, cache_read_input_tokens: count })
     .optional()
+    .catch(undefined),
+  /** Per model, for the whole session (cumulative across resumes): only the size of the context window is read from it. */
+  modelUsage: z
+    .record(z.string().max(200), z.object({ contextWindow: count }).catch({ contextWindow: undefined }))
+    .optional()
     .catch(undefined)
+})
+
+/** The CLI's session id: it goes back on the command line (`--resume`), so nothing but a UUID is ever taken. */
+export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+const InitLine = z.object({ type: z.literal('system'), subtype: z.literal('init'), session_id: z.string().max(64).optional().catch(undefined) })
+
+/** One model turn: its usage says how full the context was when it answered. */
+const AssistantLine = z.object({
+  type: z.literal('assistant'),
+  message: z.object({
+    usage: z.object({ input_tokens: count, cache_creation_input_tokens: count, cache_read_input_tokens: count }).optional().catch(undefined)
+  })
 })
 
 const WindowInfo = z.object({ utilization: count, resetsAt: count, status: text })
@@ -88,6 +106,12 @@ export function quotaWindows(line: z.infer<typeof RateLimitLine>): QuotaWindow[]
 export interface ClaudeStreamOptions {
   /** Whether the cost the CLI reports goes into the usage. Not on a subscription: it is what the tokens would cost on the API, not what was paid. */
   reportCost: boolean
+  /**
+   * The call continues a session. The CLI's `total_cost_usd` is then the whole session's, so only what it grew by is this call's:
+   * `costBefore` is the session's total after the last call. Unknown (the app restarted), no cost is reported and the engine prices
+   * the tokens itself. Token counts in `usage` are already per call.
+   */
+  resumed?: { costBefore?: number }
 }
 
 /** Turns the CLI's stdout, in the pieces it arrives in, into chunks. */
@@ -99,6 +123,11 @@ export class ClaudeStreamParser {
   sawResult = false
   /** The CLI said the run failed; set only when that came as a result line. */
   error: string | undefined
+  /** The session's id as the CLI announced it (checked to be a UUID). */
+  sessionId: string | undefined
+  /** The session's total cost as the CLI last reported it: what the next resumed call subtracts. */
+  sessionCost: number | undefined
+  private contextUsed = 0
 
   constructor(private readonly options: ClaudeStreamOptions) {}
 
@@ -128,6 +157,14 @@ export class ClaudeStreamParser {
     return out
   }
 
+  /** This call's cost: the session's total on a new session, what the total grew by on a resumed one, nothing when that is unknown. */
+  private callCost(total: number | undefined): number | undefined {
+    if (!this.options.reportCost || total === undefined) return undefined
+    const resumed = this.options.resumed
+    if (!resumed) return total
+    return resumed.costBefore === undefined ? undefined : Math.max(0, total - resumed.costBefore)
+  }
+
   private line(line: string, out: Chunk[]): void {
     const trimmed = line.trim()
     if (!trimmed) return
@@ -140,6 +177,18 @@ export class ClaudeStreamParser {
     }
     const kind = TypeOnly.safeParse(json)
     if (!kind.success) return
+    if (kind.data.type === 'system') {
+      const init = InitLine.safeParse(json)
+      const id = init.success ? init.data.session_id?.toLowerCase() : undefined
+      if (id && SESSION_ID.test(id)) this.sessionId = id
+      return
+    }
+    if (kind.data.type === 'assistant') {
+      const turn = AssistantLine.safeParse(json)
+      const u = turn.success ? turn.data.message.usage : undefined
+      if (u) this.contextUsed = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
+      return
+    }
     if (kind.data.type === 'result') {
       const result = ResultLine.safeParse(json)
       if (!result.success) return
@@ -151,11 +200,15 @@ export class ClaudeStreamParser {
         const read = r.usage.cache_read_input_tokens ?? 0
         const write = r.usage.cache_creation_input_tokens ?? 0
         const input = (r.usage.input_tokens ?? 0) + write + read
+        const cost = this.callCost(r.total_cost_usd)
         out.push({
           type: 'usage',
-          usage: { inputTokens: input, outputTokens: r.usage.output_tokens ?? 0, ...(read > 0 ? { cacheReadTokens: read } : {}), ...(write > 0 ? { cacheWriteTokens: write } : {}), ...(r.num_turns ? { turns: Math.round(r.num_turns) } : {}), ...(this.options.reportCost && r.total_cost_usd !== undefined ? { costUsd: r.total_cost_usd } : {}) }
+          usage: { inputTokens: input, outputTokens: r.usage.output_tokens ?? 0, ...(read > 0 ? { cacheReadTokens: read } : {}), ...(write > 0 ? { cacheWriteTokens: write } : {}), ...(r.num_turns ? { turns: Math.round(r.num_turns) } : {}), ...(cost !== undefined ? { costUsd: cost } : {}) }
         })
       }
+      if (r.total_cost_usd !== undefined) this.sessionCost = r.total_cost_usd
+      const windows = Object.values(r.modelUsage ?? {}).flatMap((m) => (m.contextWindow ? [m.contextWindow] : []))
+      if (this.contextUsed > 0 && windows.length) out.push({ type: 'context', used: this.contextUsed, size: Math.max(...windows) })
     } else if (kind.data.type === 'rate_limit_event') {
       const limit = RateLimitLine.safeParse(json)
       const windows = limit.success ? quotaWindows(limit.data) : []
