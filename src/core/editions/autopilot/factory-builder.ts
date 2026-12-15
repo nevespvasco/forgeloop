@@ -114,6 +114,16 @@ function sliceSteps(spine: Step[], commands: ProjectCommands): Step[] {
   return [...spine.slice(0, at), plan, loop, ...spine.slice(at + 1)]
 }
 
+const PROJECT_MAP = 'Map of the project, from the readers (open any file you need in the project folder; it is not pasted here):\n{{steps.explore.output}}'
+/** Where a prompt pastes the project's files, in the template's implement and fixes steps. */
+const PASTED_FILES = /Project context(?: \(read again at the start of every round\))?:\n\{\{files\}\}/
+
+/** A model step, and the model steps inside a loop, read the readers' map instead of the pasted project files. */
+function withProjectMap(step: Step): Step {
+  const prompt = PASTED_FILES.test(step.prompt) ? step.prompt.replace(PASTED_FILES, PROJECT_MAP) : step.prompt
+  return { ...step, prompt, ...(step.steps ? { steps: step.steps.map(withProjectMap) } : {}) }
+}
+
 function retier(steps: Step[]): Step[] {
   return steps.map((s) => {
     const role = ROLE_BY_STEP[s.id]
@@ -235,6 +245,8 @@ export function buildFixFactory(input: Omit<BuildInput, 'size' | 'budgetAllows' 
     context: { include: contextInclude(input.task.title), exclude: [], maxBytes: TASK_CONTEXT_BYTES, includeTree: true, projectPath: input.projectPath },
     inputHint: '',
     steps,
+    // One conversation per phase, reviews fresh: a fix round builds on what the last one read (ADR-0132).
+    sessions: 'by-phase',
     trustCommands: true,
     unattendedCommandAccess: true,
     autonomy: editionPolicy(input.commands, input.config.notify),
@@ -270,8 +282,9 @@ export function buildTaskFactory(input: BuildInput): Factory {
     const at = spine.findIndex((st) => st.id === 'implement')
     if (at > 0) {
       spine.splice(at, 0, readers)
-      const impl = spine[at + 1] as Step
-      spine[at + 1] = { ...impl, prompt: impl.prompt.replace('Checks chosen:', 'Notes from the readers:\n{{steps.explore.output}}\n\nChecks chosen:') }
+      // The readers' notes are the project map every later step starts from (ADR-0132): the agent opens the files it needs itself,
+      // instead of every prompt carrying the whole project again.
+      for (let n = at + 1; n < spine.length; n++) spine[n] = withProjectMap(spine[n] as Step)
     }
   }
   // A large task is built slice by slice before the whole change is verified (ADR-0117).
@@ -292,6 +305,8 @@ export function buildTaskFactory(input: BuildInput): Factory {
     context: { include: contextInclude(input.task.title), exclude: [], maxBytes: TASK_CONTEXT_BYTES, includeTree: true, projectPath: input.projectPath },
     inputHint: '',
     steps,
+    // One conversation per phase (the slice loop, the verification loop), reviews and the parallel readers fresh (ADR-0132).
+    sessions: 'by-phase',
     budget: undefined,
     trustCommands: true,
     unattendedCommandAccess: true,

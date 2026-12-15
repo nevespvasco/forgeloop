@@ -755,8 +755,11 @@ export const FactorySchema = z.object({
   modelPreset: ModelPresetIdSchema.optional(),
   /** This factory's provider / model per difficulty tier; wins over the provider's tier table in Settings (ADR-0037). */
   tierModels: TierModelsSchema.optional(),
-  /** ACP agents: one session per step (default), one for the whole run, or shared except for review and test steps (ADR-0055). */
-  sessions: z.enum(['per-step', 'shared', 'by-kind']).optional(),
+  /**
+   * Agent conversations across steps (ADR-0055), for ACP agents and the Claude CLI (ADR-0132): one per step (default), one for the whole
+   * run, shared except for review and test steps, or `by-phase`: shared like `by-kind` but only inside one top-level step.
+   */
+  sessions: z.enum(['per-step', 'shared', 'by-kind', 'by-phase']).optional(),
   /** ACP agents that take images get the screenshots of the previous device step with their prompt (ADR-0056). */
   attachScreenshots: z.boolean().optional(),
   context: ContextConfigSchema.default({
