@@ -26,7 +26,10 @@ const READY_QUERY = `query Ready($filter: IssueFilter, $first: Int!) {
   viewer { assignedIssues(filter: $filter, first: $first) { nodes { identifier title url description priority updatedAt state { name } labels { nodes { name } } } } }
 }`
 const STATES_QUERY = `query States($id: String!) { issue(id: $id) { id state { name } team { id states { nodes { id name } } } } }`
+const BLOCKERS_QUERY = `query Blockers($id: String!) { issue(id: $id) { inverseRelations(first: 25) { nodes { type issue { identifier } } } } }`
+const LOOKUP_QUERY = `query Lookup($id: String!) { issue(id: $id) { title state { name } } }`
 const MOVE_MUTATION = `mutation Move($id: String!, $stateId: String!) { issueUpdate(id: $id, input: { stateId: $stateId }) { success } }`
+const TEAM_QUERY = `query Team($key: String!) { teams(filter: { key: { eq: $key } }, first: 1) { nodes { id } } }`
 const CREATE_MUTATION = `mutation Create($teamId: String!, $title: String!, $description: String!, $parentId: String) {
   issueCreate(input: { teamId: $teamId, title: $title, description: $description, parentId: $parentId }) { success issue { identifier url } }
 }`
@@ -90,6 +93,34 @@ export class LinearEditionClient extends LinearClient {
     return { id: issue.id, current: issue.state?.name ?? '', teamId: issue.team.id, states: new Map(issue.team.states.nodes.map((s) => [s.name.trim().toLowerCase(), s.id])) }
   }
 
+  /**
+   * The issues that block this one: the issues that have a "blocks" relation pointing at it. Reads only. Anything Linear answers in
+   * another shape is an error for the caller to treat as "no relations known".
+   */
+  async blockersOf(identifier: string): Promise<string[]> {
+    if (!LINEAR_IDENTIFIER.test(identifier)) throw new AppError('That is not a valid Linear issue.', 'invalid')
+    const { http, tokenRef } = await this.http()
+    const data = z
+      .object({ issue: z.object({ inverseRelations: z.object({ nodes: z.array(z.object({ type: z.string(), issue: z.object({ identifier: z.string() }).nullish() })).default([]) }) }).nullable() })
+      .safeParse(await this.query(http, tokenRef, BLOCKERS_QUERY, { id: identifier }))
+    if (!data.success) throw new AppError('Linear answered in a shape Forgeloop does not understand.', 'bad-request')
+    return (data.data.issue?.inverseRelations.nodes ?? []).filter((n) => n.type === 'blocks' && n.issue && LINEAR_IDENTIFIER.test(n.issue.identifier)).map((n) => (n.issue as { identifier: string }).identifier)
+  }
+
+  /** An issue named by a key in a task: its title and state, or `found: false` when Linear has no such issue. Reads only. */
+  async lookup(identifier: string): Promise<{ found: false } | { found: true; title: string; state: string }> {
+    if (!LINEAR_IDENTIFIER.test(identifier)) return { found: false }
+    const { http, tokenRef } = await this.http()
+    try {
+      const data = z.object({ issue: z.object({ title: z.string(), state: z.object({ name: z.string() }).nullish() }).nullable() }).safeParse(await this.query(http, tokenRef, LOOKUP_QUERY, { id: identifier }))
+      if (!data.success) throw new AppError('Linear answered in a shape Forgeloop does not understand.', 'bad-request')
+      return data.data.issue ? { found: true, title: data.data.issue.title.slice(0, 120), state: data.data.issue.state?.name ?? '' } : { found: false }
+    } catch (error) {
+      if (error instanceof AppError && error.code === 'not-found') return { found: false }
+      throw error
+    }
+  }
+
   /** The state the issue is in now. */
   async currentState(identifier: string): Promise<string> {
     return (await this.statesOf(identifier)).current
@@ -108,10 +139,31 @@ export class LinearEditionClient extends LinearClient {
   /** A new issue in the same team, linked to `parent` as a sub-issue. The text carries a footer saying who made it. */
   async createFollowUp(parent: string, title: string, description: string): Promise<{ identifier: string; url?: string }> {
     const found = await this.statesOf(parent)
+    return this.create({ teamId: found.teamId, title, description, parentId: found.id })
+  }
+
+  /**
+   * A new issue in the team with that key, for a task that came from another tool (ADR-0136): there is no Linear parent to link it to.
+   * It gets the team's default state, never one of the ready states, and no assignee.
+   */
+  async createInTeam(teamKey: string, title: string, description: string): Promise<{ identifier: string; url?: string }> {
+    const key = teamKey.trim().toUpperCase()
+    if (!/^[A-Z0-9_-]{1,20}$/.test(key)) throw new AppError('That is not a valid Linear team key.', 'invalid')
+    const { http, tokenRef, settings } = await this.http()
+    // The teams listed in Settings are the ones Forgeloop works with: a new task never lands in another one.
+    const allowed = settings.teamKeys.map((k) => k.trim().toUpperCase()).filter(Boolean)
+    if (allowed.length > 0 && !allowed.includes(key)) throw new AppError(`${key} is not one of the Linear teams in Settings → Integrations → Linear.`, 'config')
+    const team = z.object({ teams: z.object({ nodes: z.array(z.object({ id: z.string() })) }) }).safeParse(await this.query(http, tokenRef, TEAM_QUERY, { key }))
+    const teamId = team.success ? team.data.teams.nodes[0]?.id : undefined
+    if (!teamId) throw new AppError(`Linear has no team with the key ${key}.`, 'not-found')
+    return this.create({ teamId, title, description })
+  }
+
+  private async create(input: { teamId: string; title: string; description: string; parentId?: string }): Promise<{ identifier: string; url?: string }> {
     const { http, tokenRef } = await this.http()
     const done = z
       .object({ issueCreate: z.object({ success: z.boolean(), issue: z.object({ identifier: z.string().regex(LINEAR_IDENTIFIER), url: z.string().optional() }).nullish() }) })
-      .safeParse(await this.query(http, tokenRef, CREATE_MUTATION, { teamId: found.teamId, title: title.slice(0, 250), description: description.slice(0, 60_000), parentId: found.id }))
+      .safeParse(await this.query(http, tokenRef, CREATE_MUTATION, { teamId: input.teamId, title: input.title.slice(0, 250), description: input.description.slice(0, 60_000), ...(input.parentId ? { parentId: input.parentId } : {}) }))
     if (!done.success || !done.data.issueCreate.success || !done.data.issueCreate.issue) throw new AppError('Linear did not create the issue.', 'bad-request')
     return { identifier: done.data.issueCreate.issue.identifier, ...(done.data.issueCreate.issue.url ? { url: done.data.issueCreate.issue.url } : {}) }
   }

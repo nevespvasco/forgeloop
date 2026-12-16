@@ -427,7 +427,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       const links: string[] = []
       if (source && task) {
         for (const f of found.slice(0, 5)) {
-          const body = `${f.detail}${f.reason ? `\n\nWhy it is separate: ${f.reason}` : ''}\n\nFound while working on ${row.taskId}. ${AGENT_SIGNATURE}`
+          const body = `${f.detail}${f.reason ? `\n\nWhy it is separate: ${f.reason}` : ''}\n\nFound while working on ${row.taskId} "${row.title}"${row.url ? ` (${row.url})` : ''}. ${AGENT_SIGNATURE}`
           const link = await source.createFollowUp(task, f.title, body).catch(() => undefined)
           if (link) links.push(link)
         }

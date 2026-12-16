@@ -53,6 +53,8 @@ export function fakeWorld(options: { bare: string; linearStates?: string[]; defa
     checksFor: (_sha: string, _pr: FakePull): Check[] => [green()],
     logs: {} as Record<number, string>,
     issues: new Map<string, LinearIssue>(),
+    /** Linear issues created with no parent (a follow-up of a task from another tool, ADR-0136). */
+    created: [] as { teamId: string; title: string; description: string }[],
     linearStates: options.linearStates ?? ['Ready', 'In Progress', 'In Review', 'Testing', 'Blocked', 'Done'],
     /** TypeSafe: the size score of a task (0..3) and the probability that a review text still asks for something. */
     size: 1,
@@ -235,6 +237,11 @@ export function fakeWorld(options: { bare: string; linearStates?: string[]; defa
     if (q.includes('commentCreate')) {
       issue?.comments.push(String(v.body ?? ''))
       return reply(200, { data: { commentCreate: { success: !!issue } } })
+    }
+    if (q.includes('query Team')) return reply(200, { data: { teams: { nodes: v.key === 'ENG' || v.key === 'OPS' ? [{ id: `team-${String(v.key)}` }] : [] } } })
+    if (q.includes('issueCreate') && !v.parentId) {
+      state.created.push({ teamId: String(v.teamId), title: String(v.title), description: String(v.description) })
+      return reply(200, { data: { issueCreate: { success: true, issue: { identifier: `ENG-${800 + state.created.length}`, url: `https://linear.app/acme/issue/ENG-${800 + state.created.length}` } } } })
     }
     if (q.includes('issueCreate')) {
       const parent = [...state.issues.values()].find((i) => `id-${i.identifier}` === v.parentId)

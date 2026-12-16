@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-16
+
+### Added
+- Autopilot: a task is checked against what it depends on before it starts. A `Depende de` / `Depends on` link, an issue key, or a relation the tracker records (Linear "blocks", a Notion relation property) is looked up in the task's own source: a dependency that is ready runs first and the task waits, any other state goes ahead with a note, and one that is missing, blocked or circular is asked about once. The pull request opens with "What this stood on". ADR-0139.
+
+### Changed
+- Autopilot: the slice plan reads the readers' map and plans three slices for an L task and no slice that only documents or tests; the task coverage review checks where the change was made; the code review runs on the middle tier except for an XL task.
+
 ## [0.27.0] - 2026-12-16
 
 ### Added

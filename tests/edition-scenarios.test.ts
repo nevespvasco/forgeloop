@@ -557,6 +557,47 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     expect((await readdir(join(vaultDir, 'Tasks'))).sort()).toEqual(Object.keys(files).map((p) => p.slice('Tasks/'.length)).sort())
   })
 
+  it('Q. reads tasks from Linear and writes the follow-ups it finds as notes in an Obsidian vault (ADR-0136)', async () => {
+    const followups = '```followups\n[{"title":"Cover the empty name","detail":"The greeting has no case for an empty name.","reason":"Not asked by this task"}]\n```'
+    const s = await scenario({ model: (p) => (p.includes('Implement exactly what the task asks') ? `${defaultModel(p)}\n\n${followups}` : defaultModel(p)) })
+    const vaultDir = await tempDir('aif-vault-')
+    await mkdir(join(vaultDir, 'Inbox'))
+    const settings = await s.api.settings.get()
+    await s.api.settings.set({ integrations: { ...settings.integrations, obsidian: { enabled: true, vaults: [{ id: 'notes', name: 'Notes', path: vaultDir }] } } })
+    await s.save({ source: { kind: 'linear', teamKey: 'ENG' }, followUpTarget: { kind: 'obsidian', vaultId: 'notes', folder: 'Inbox' } })
+    expect((await s.api.setup.checklist(s.projectId)).find((c) => c.id === 'follow-ups')).toMatchObject({ ok: true })
+    s.world.issue('ENG-1', 'Add a greeting file')
+    await s.tick()
+    const row = await s.workThrough('ENG-1')
+    expect(row.phase, row.reason).toBe('waiting-checks')
+    const notes = await readdir(join(vaultDir, 'Inbox'))
+    expect(notes).toHaveLength(1)
+    const text = await readFile(join(vaultDir, 'Inbox', notes[0] as string), 'utf8')
+    expect(text).toContain('# Cover the empty name')
+    expect(text).toContain('follow-up-of: ENG-1')
+    expect(text).not.toMatch(/^status:/m)
+    expect(text).not.toMatch(/^assignee:/m)
+    // Nothing was created in Linear: the task itself is still read and moved there.
+    expect(s.world.state.issues.get('ENG-1')?.children).toEqual([])
+    // The note points back to the original, which lives in another tool.
+    expect(text).toContain('https://linear.app/acme/issue/ENG-1')
+  })
+
+  it('R. reads tasks from Notion and writes the follow-ups as Linear issues in the chosen team (ADR-0136)', async () => {
+    const followups = '```followups\n[{"title":"Cover the empty name","detail":"No case for an empty name."}]\n```'
+    const s = await scenario({ model: (p) => (p.includes('Implement exactly what the task asks') ? `${defaultModel(p)}\n\n${followups}` : defaultModel(p)) })
+    await s.save({ source: { kind: 'notion', assigneeProperty: 'Owner', assigneeUserId: NOTION_ME, statusProperty: 'Status' }, followUpTarget: { kind: 'linear', teamKey: 'OPS' } })
+    const page = s.world.page('aaaabbbbccccddddeeeeffff00001111', 'Add a greeting file')
+    await s.tick()
+    const row = await s.workThrough('NOTION-aaaabbbbccccddddeeeeffff00001111')
+    expect(row.phase, row.reason).toBe('waiting-checks')
+    expect(s.world.state.created).toEqual([expect.objectContaining({ teamId: 'team-OPS', title: 'Cover the empty name' })])
+    expect(s.world.state.created[0]?.description).toContain('Add a greeting file')
+    expect((await s.task(row.taskId)).followUps).toEqual(['https://linear.app/acme/issue/ENG-801'])
+    // The task itself stays in Notion: its status moved there.
+    expect(page.status).toBe('In Review')
+  })
+
   it('K. task text never becomes a command or a template', async () => {
     const s = await scenario()
     await s.save()

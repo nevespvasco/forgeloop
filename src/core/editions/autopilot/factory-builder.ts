@@ -2,11 +2,12 @@ import { FactorySchema, newId, type AppRunConfig, type Factory, type Step } from
 import { autonomousPolicy } from '@shared/autonomy-helpers'
 import { isLoopbackHttpUrl } from '@shared/domain-helpers'
 import { branchNameFor } from '@autopilot/shared/promotion'
-import { modelForRole, subagentCount, type StepRole } from '@autopilot/shared/subagents'
+import { modelForRole, reviewRoleFor, subagentCount, type StepRole } from '@autopilot/shared/subagents'
 import type { EditionProjectConfig, TaskSize } from '@autopilot/shared/types'
 import { TEMPLATES } from '../../templates'
 import { ENGINEER } from '../../prompts'
 import { FILE_PROPOSAL_RULE } from '@shared/artifacts'
+import { BEFORE_START_MARKER, PREMISES_BLOCK } from '@shared/premises'
 import { DONE_HEADING, MAX_SLICES, NOTES_HEADING } from '@shared/slices'
 import { classifyByRules, type RunVerification } from '@shared/verification'
 import { verifyCommands, type ProjectCommands } from './commands'
@@ -45,6 +46,8 @@ export interface BuildInput {
   commands: ProjectCommands
   task: { id: string; title: string }
   size: TaskSize
+  /** Facts the app checked before the start, in fixed wording (what the task depends on). Kept in the factory's description for the pull request. */
+  notes?: string[]
   /** Skills the factory may use (project skills first, then allow-listed ones that passed the scan). Names only. */
   skills?: string[]
   /** The project's own "run the app" web setup (machine-local). When it has a command, a UI task also runs the app and keeps a screenshot (ADR-0094). */
@@ -90,7 +93,16 @@ export { MAX_SLICES }
 /** The task sizes that are built slice by slice; smaller ones are done in one pass, as before. */
 const SLICED_SIZES: ReadonlySet<TaskSize> = new Set<TaskSize>(['L', 'XL'])
 
-const SLICES_PLAN_PROMPT = `Task:\n{{item}}\n\nChecks chosen:\n{{steps.classify.output}}\n\nCut this task into 2 to ${MAX_SLICES} slices that are built and checked one after the other. For each slice give a number, a short title, what it delivers, and how to tell it is done. A slice may use what earlier slices built and never what a later one builds. Each slice is small enough to be read whole in one sitting: a long document is written as one small file per slice plus an index file, never as one large file. Answer with a JSON array only, one object per slice in build order: [{"title": "short title", "delivers": "what it delivers", "doneWhen": "how to tell it is done"}].`
+/**
+ * The plan step reads the readers' map when they ran (ADR-0139: it used to plan without seeing the project) and cuts a large task into
+ * few slices (three for L, up to six for XL). It plans what the task text asks for and nothing else, and when the map shows that
+ * something the task stands on is missing, it plans the smallest thing that works on what exists and says so in the first slice.
+ */
+function slicesPlanPrompt(size: TaskSize, withMap: boolean): string {
+  const count = size === 'XL' ? MAX_SLICES : 3
+  const map = withMap ? `Map of the project, from the readers (it says what exists and what does not):\n{{steps.explore.output}}\n\n` : ''
+  return `Task:\n{{item}}\n\nChecks chosen:\n{{steps.classify.output}}\n\n${map}Cut this task into 2 to ${count} slices that are built and checked one after the other. For each slice give a number, a short title, what it delivers, and how to tell it is done. A slice may use what earlier slices built and never what a later one builds. Each slice is small enough to be read whole in one sitting: a long document is written as one small file per slice plus an index file, never as one large file. Plan only what the task text asks for: no slice that only adds documentation, polish, accessibility sweeps or end-to-end tests unless the task asks for them (the checks that follow cover that), and no new fixed lists or mappings the task does not name. If the map shows that something the task stands on does not exist, plan the smallest thing that works on what does exist and say so in the first slice's "delivers". Answer with a JSON array only, one object per slice in build order: [{"title": "short title", "delivers": "what it delivers", "doneWhen": "how to tell it is done"}].`
+}
 
 const SLICE_RULE = `The task is built in slices, one slice per pass.
 
@@ -119,12 +131,12 @@ Fix any failing test above first. Then build this slice, and only this one, with
  * runs the project's tests, and only then does the verification loop look at the whole change. The engine keeps the ledger of which
  * slice is built (ADR-0133): a pass reads its slice, the titles of the others and the notes of the last, never the last pass's files.
  */
-function sliceSteps(spine: Step[], commands: ProjectCommands): Step[] {
+function sliceSteps(spine: Step[], commands: ProjectCommands, size: TaskSize): Step[] {
   const at = spine.findIndex((s) => s.id === 'implement')
   const impl = spine[at]
   const sentence = 'Implement exactly what the task asks, with tests for new behaviour, and nothing else.'
   if (at < 0 || !impl || !impl.prompt.includes(sentence)) return spine
-  const plan = { ...impl, id: 'slices', title: 'Cut the task into slices', kind: 'plan', reportFollowUps: false, reportsBase: false, ...modelForRole('slice-plan'), prompt: SLICES_PLAN_PROMPT } as Step
+  const plan = { ...impl, id: 'slices', title: 'Cut the task into slices', kind: 'plan', reportFollowUps: false, reportsBase: false, ...modelForRole('slice-plan'), prompt: slicesPlanPrompt(size, spine.some((st) => st.id === 'explore')) } as Step
   const build = { ...impl, id: 'slice', title: 'Build the next slice', prompt: impl.prompt.replace(sentence, SLICE_RULE) } as Step
   const check = ({
     id: 'slice-check', title: 'Project checks for this slice', kind: 'command', command: baselineCommand(commands), allowFailure: true, timeoutSec: 900,
@@ -148,13 +160,13 @@ function withProjectMap(step: Step): Step {
   return { ...step, prompt, ...(step.steps ? { steps: step.steps.map(withProjectMap) } : {}) }
 }
 
-function retier(steps: Step[]): Step[] {
+function retier(steps: Step[], size?: TaskSize): Step[] {
   return steps.map((s) => {
-    const role = ROLE_BY_STEP[s.id]
+    const role = s.id === 'review' && size ? reviewRoleFor(size) : ROLE_BY_STEP[s.id]
     return {
       ...s,
       ...(role && s.kind !== 'command' && s.kind !== 'pull-request' && s.kind !== 'loop' ? modelForRole(role) : {}),
-      ...(s.steps ? { steps: retier(s.steps) } : {})
+      ...(s.steps ? { steps: retier(s.steps, size) } : {})
     }
   })
 }
@@ -180,6 +192,9 @@ function webCheck(input: BuildInput): Step | undefined {
   }) as unknown as Step
 }
 
+/** The first reader also says what the task takes for granted and the project does not show (ADR-0139): it reaches the pull request. */
+const PREMISES_ASK = `\n\nThen end with one fenced block named ${PREMISES_BLOCK} holding JSON: {"missing":["one short line for each thing the task assumes exists (a page, a feature, a task it depends on) and you could not find in the project"],"ambiguous":["one short line for each place or meaning in the task that could be read in more than one way in this project"]}. Use [] when there is nothing.`
+
 const EXPLORE_FOCUS = [
   'Map the code this task touches: the files, the functions, how they are called.',
   'Find the tests and the conventions this change must follow, with an example of each.',
@@ -194,7 +209,7 @@ function exploreGroup(count: number): Step | undefined {
     id: 'explore', title: 'Read the project in parallel', kind: 'parallel', prompt: '', system: '', gate: 'none', remember: false, disabled: false,
     steps: EXPLORE_FOCUS.slice(0, count).map((focus, n) => ({
       id: `explore_${n + 1}`, title: `Reader ${n + 1}`, kind: 'plan', ...modelForRole('explore'), gate: 'none', remember: false, disabled: false, system: 'You read code and report. You change nothing.',
-      prompt: `Task:\n{{item}}\n\nProject context:\n{{files}}\n\n${focus}\nAnswer in at most 20 short lines. Only what is in the project; do not guess.`
+      prompt: `Task:\n{{item}}\n\nProject context:\n{{files}}\n\n${focus}\nAnswer in at most 20 short lines. Only what is in the project; do not guess.${n === 0 ? PREMISES_ASK : ''}`
     }))
   }) as unknown as Step
 }
@@ -287,7 +302,7 @@ export function buildTaskFactory(input: BuildInput): Factory {
   const template = TEMPLATES.find((t) => t.id === 'autopilot')
   if (!template) throw new Error('The autopilot template is missing.')
   const now = input.now ?? Date.now()
-  const spine = retier(structuredClone(template.steps)).map((s) => {
+  const spine = retier(structuredClone(template.steps), input.size).map((s) => {
     if (s.id === 'classify' && !input.config.modelChecks) return { ...s, classifyKeeps: [] }
     // The implement step checks the base first: code that only exists on another branch stops the run here (ADR-0138).
     if (s.id === 'implement') return { ...s, reportsBase: true }
@@ -314,7 +329,7 @@ export function buildTaskFactory(input: BuildInput): Factory {
     }
   }
   // A large task is built slice by slice before the whole change is verified (ADR-0117).
-  const steps = SLICED_SIZES.has(input.size) ? sliceSteps(spine, input.commands) : spine
+  const steps = SLICED_SIZES.has(input.size) ? sliceSteps(spine, input.commands, input.size) : spine
   // The lifecycle starts the fixes itself, so the limit of attempts is the project's and not the watcher's.
   const pr = spine.find((s) => s.kind === 'pull-request')
   if (pr?.pullRequest?.afterOpen) pr.pullRequest = { ...pr.pullRequest, afterOpen: { ...pr.pullRequest.afterOpen, follow: true, autoFix: false } }
@@ -324,7 +339,7 @@ export function buildTaskFactory(input: BuildInput): Factory {
   return FactorySchema.parse({
     id: newId('fac'),
     name: `${input.task.id} ${input.task.title}`.slice(0, 120),
-    description: 'Made by Forgeloop Autopilot for one task.',
+    description: ['Made by Forgeloop Autopilot for one task.', ...(input.notes ?? []).slice(0, 5).map((n) => `${BEFORE_START_MARKER}${n.replace(/[\r\n]+/g, ' ').slice(0, 300)}`)].join('\n'),
     templateId: 'autopilot',
     ...(input.providerId ? { providerId: input.providerId } : {}),
     modelStrategy: 'by-kind',
