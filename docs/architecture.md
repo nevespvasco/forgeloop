@@ -648,6 +648,15 @@ whole change is verified. The engine keeps the ledger of those slices (`Step.ite
 `{{each.todo}}`, and the last pass's notes without its files as `{{steps.slice.notes}}`; a slice is done when the checks pass, gets one retry,
 and each pass starts its own conversation.
 
+**A task on the wrong base (ADR-0138).** The edition sets `Step.reportsBase` on the implement step. In an `autopilot` run, and only in
+the first pass of a loop, the step reads `BASE_CHECK_RULE` and may answer with a `base-check` block naming the branch the code is on and
+the paths missing here. `shared/base-check.ts` checks the block's shape, the engine keeps it as `StepRun.baseReport` and stops the run
+(`WRONG_BASE_ERROR`) before anything is applied. The lifecycle asks `BasePort`: the branch guard, then `gitCheckTaskBase` with what is
+on this machine (no fetch). A branch that holds up starts the task again, once (`TaskRow.baseBranch`, `baseMoves`), from a new worktree
+cut from it, and the pull request targets it. Everything that means the task's base reads `taskBase(row, config)`. When the branch
+below has landed, the lifecycle moves the pull request onto the integration branch (`PullRequestPort.baseLanded`, `retarget`); merging
+stays integration-only.
+
 ### 8f. The two apps open each other (ADR-0111)
 
 `app.sibling()`, `app.openSibling()` and `app.openSiblingDownload()` (no arguments) tell a window whether the other app is

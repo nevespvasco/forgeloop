@@ -57,6 +57,8 @@ export interface BuildInput {
   fixFactoryId?: string
   /** The provider the steps run on. */
   providerId?: string
+  /** The branch the task starts from when it is not the integration branch: set only after the git checks accepted it (ADR-0138). */
+  baseBranch?: string
   now?: number
 }
 
@@ -122,7 +124,7 @@ function sliceSteps(spine: Step[], commands: ProjectCommands): Step[] {
   const impl = spine[at]
   const sentence = 'Implement exactly what the task asks, with tests for new behaviour, and nothing else.'
   if (at < 0 || !impl || !impl.prompt.includes(sentence)) return spine
-  const plan = { ...impl, id: 'slices', title: 'Cut the task into slices', kind: 'plan', reportFollowUps: false, ...modelForRole('slice-plan'), prompt: SLICES_PLAN_PROMPT } as Step
+  const plan = { ...impl, id: 'slices', title: 'Cut the task into slices', kind: 'plan', reportFollowUps: false, reportsBase: false, ...modelForRole('slice-plan'), prompt: SLICES_PLAN_PROMPT } as Step
   const build = { ...impl, id: 'slice', title: 'Build the next slice', prompt: impl.prompt.replace(sentence, SLICE_RULE) } as Step
   const check = ({
     id: 'slice-check', title: 'Project checks for this slice', kind: 'command', command: baselineCommand(commands), allowFailure: true, timeoutSec: 900,
@@ -287,6 +289,8 @@ export function buildTaskFactory(input: BuildInput): Factory {
   const now = input.now ?? Date.now()
   const spine = retier(structuredClone(template.steps)).map((s) => {
     if (s.id === 'classify' && !input.config.modelChecks) return { ...s, classifyKeeps: [] }
+    // The implement step checks the base first: code that only exists on another branch stops the run here (ADR-0138).
+    if (s.id === 'implement') return { ...s, reportsBase: true }
     if (s.id !== 'verify' || !s.steps) return s
     return {
       ...s,
@@ -334,7 +338,8 @@ export function buildTaskFactory(input: BuildInput): Factory {
     unattendedCommandAccess: true,
     autonomy: policy,
     ...(input.skills?.length ? { skills: input.skills.slice(0, 8) } : {}),
-    workspace: { mode: 'worktree', branchPattern: branch, worktreeRoot: input.worktreeRoot, baseBranch: input.config.integrationBranch },
+    // A task that was started again from the branch its work is on (ADR-0138) cuts its worktree, and aims its pull request, there.
+    workspace: { mode: 'worktree', branchPattern: branch, worktreeRoot: input.worktreeRoot, baseBranch: input.baseBranch ?? input.config.integrationBranch },
     projectId: input.projectId,
     task: input.task.title,
     createdAt: now,

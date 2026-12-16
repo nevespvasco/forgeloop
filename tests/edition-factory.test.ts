@@ -36,6 +36,15 @@ describe('task factory', () => {
     expect(f.autonomy?.files.workspace).toBe('worktree')
     expect(f.projectId).toBe('p1')
   })
+  it('asks the implement step to check the base, and starts from the base a task was moved to (ADR-0138)', () => {
+    const f = buildTaskFactory(input())
+    expect(f.steps.find((s) => s.id === 'implement')?.reportsBase).toBe(true)
+    expect(f.steps.filter((s) => s.reportsBase).map((s) => s.id)).toEqual(['implement'])
+    expect(buildTaskFactory(input({ baseBranch: 'feature/navbar' })).workspace).toMatchObject({ baseBranch: 'feature/navbar' })
+    const sliced = buildTaskFactory(input({ size: 'L' }))
+    expect(sliced.steps.find((s) => s.id === 'slices')?.reportsBase).toBe(false)
+    expect(sliced.steps.find((s) => s.id === 'build')?.steps?.find((s) => s.id === 'slice')?.reportsBase).toBe(true)
+  })
   it('puts the strong model on implementing and risky reviews and the cheap one on reading and simple reviews', () => {
     const f = buildTaskFactory(input())
     const tiers = Object.fromEntries([...f.steps, ...(f.steps.find((s) => s.id === 'verify')?.steps ?? [])].map((s) => [s.id, s.tier]))

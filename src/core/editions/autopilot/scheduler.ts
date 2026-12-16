@@ -72,7 +72,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     evaluation.remaining = remaining
     if (resetAt !== undefined) evaluation.resetAt = resetAt
 
-    interface Candidate { projectId: string; task: SourceTask; size: TaskSize; attempt?: number; scopeAsked?: boolean }
+    interface Candidate { projectId: string; task: SourceTask; size: TaskSize; attempt?: number; scopeAsked?: boolean; baseBranch?: string }
     const perProject: Candidate[][] = []
     let reserve = 0
     for (const projectId of await deps.store.projectIds()) {
@@ -106,7 +106,8 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
             return 'L' as const
           }))
         const attempt = known.get(task.id)?.attempt
-        chosen.push({ projectId, task, size, ...(attempt ? { attempt } : {}), ...(known.get(task.id)?.scopeAsked ? { scopeAsked: true } : {}) })
+        const baseBranch = known.get(task.id)?.baseBranch
+        chosen.push({ projectId, task, size, ...(attempt ? { attempt } : {}), ...(known.get(task.id)?.scopeAsked ? { scopeAsked: true } : {}), ...(baseBranch ? { baseBranch } : {}) })
       }
       if (chosen.length) perProject.push(chosen)
       // The ones past the limit of active tasks are not looked at this time: say how many wait and why, so a short list is not a mystery.
@@ -162,7 +163,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
             await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, phase: 'working', agentState: taken })
           }
         }
-        const { runId } = await deps.runs.start({ projectId: c.projectId, config, task: c.task, size: c.size, ...(c.attempt ? { attempt: c.attempt } : {}) })
+        const { runId } = await deps.runs.start({ projectId: c.projectId, config, task: c.task, size: c.size, ...(c.attempt ? { attempt: c.attempt } : {}), ...(c.baseBranch ? { baseBranch: c.baseBranch } : {}) })
         await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, phase: 'working', runId })
         evaluation.started.push({ projectId: c.projectId, taskId: c.task.id })
       } catch (error) {
