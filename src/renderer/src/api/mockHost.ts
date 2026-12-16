@@ -138,7 +138,11 @@ export class MockRuns {
         const asking = step.askQuestions === true && step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'quality' && step.kind !== 'pull-request'
         const reporting = step.reportFollowUps === true && step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'quality' && step.kind !== 'pull-request'
         const topicInput = input
-        const usual = reportingOutput(generateOutput(step, topicInput, iteration, feedback), step, topicInput, reporting)
+        // A task that says "wrong base" shows the Autopilot stop (ADR-0138): the implement step reports where the code is, once.
+        const wrongBase = step.reportsBase === true && iteration === 1 && /wrong base/i.test(topicInput)
+        const usual = wrongBase
+          ? 'The navbar this task changes is not on this branch: it only exists on `feature/new-navbar`.\n\n```base-check\n{"branch": "feature/new-navbar", "missing": ["src/components/Navbar.tsx"]}\n```'
+          : reportingOutput(generateOutput(step, topicInput, iteration, feedback), step, topicInput, reporting)
         const rounds = asking ? Math.max(0, (self.calls.get(`${key}:ask`) ?? 0)) : 0
         const text = asking && rounds < 3 ? askingOutput(step, topicInput, rounds, self.settledAnswers.get(key) ?? [], usual) : usual
         if (asking && rounds < 3 && parseQuestions(text).length > 0) self.calls.set(`${key}:ask`, rounds + 1)

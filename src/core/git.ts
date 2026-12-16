@@ -400,6 +400,38 @@ async function worktreeStart(repo: string, base: string): Promise<string> {
   throw new AppError(`The branch "${base}" does not exist here or on origin. Create it, or fetch it, before starting.`, 'invalid')
 }
 
+/** Why a branch a step named as a task's real base was not accepted (ADR-0138). Fixed words: the lifecycle may show them. */
+export type BaseRefusal = 'not-found' | 'is-integration' | 'already-merged' | 'nothing-missing'
+
+/**
+ * Checks a branch a model named as the place a task's code is on (ADR-0138), with what is already on this machine: no fetch.
+ * Accepted only when the branch exists (locally or as `origin/<branch>`), is not the integration branch, is not already merged
+ * into it, and holds at least one of `missing` that the integration branch lacks. `branch` and `integration` are validated by git,
+ * every path by `isSafeRelativePath`; the paths are only looked up, never read. The production check is the caller's (branch guard).
+ */
+export async function gitCheckTaskBase(projectPath: string, input: { branch: string; integration: string; missing: readonly string[] }): Promise<{ ok: true } | { ok: false; why: BaseRefusal }> {
+  const root = await projectRoot(projectPath)
+  const branch = await validBranchName(root, input.branch)
+  const integration = await validBranchName(root, input.integration)
+  if (branch === integration) return { ok: false, why: 'is-integration' }
+  const refOf = async (name: string): Promise<string | undefined> => {
+    for (const ref of [`refs/heads/${name}`, `refs/remotes/origin/${name}`]) {
+      if ((await run(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])).code === 0) return ref
+    }
+    return undefined
+  }
+  const target = await refOf(branch)
+  const base = await refOf(integration)
+  if (!target || !base) return { ok: false, why: 'not-found' }
+  if ((await run(root, ['merge-base', '--is-ancestor', target, base])).code === 0) return { ok: false, why: 'already-merged' }
+  const has = async (ref: string, file: string): Promise<boolean> => (await run(root, ['cat-file', '-e', `${ref}:${file}`])).code === 0
+  for (const file of input.missing.slice(0, 20)) {
+    if (!isSafeRelativePath(file)) continue
+    if (!(await has(base, file)) && (await has(target, file))) return { ok: true }
+  }
+  return { ok: false, why: 'nothing-missing' }
+}
+
 /**
  * Removes a worktree made by `gitWorktreeAdd`. Only the folder goes; the branch stays, because a pull request may still point at it.
  * `dir` must be a registered worktree of this repository and never the repository itself.

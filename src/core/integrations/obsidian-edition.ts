@@ -71,6 +71,27 @@ export class ObsidianEditionClient {
     return tasks
   }
 
+  /**
+   * The note a link in a task names, found by its file name anywhere under the tasks folder (the way Obsidian finds `[[name]]`), and its
+   * state as it is now. Reads only: nothing is written. `found: false` when no note has that name; a name is a title, never a path.
+   */
+  async resolveLink(source: ObsidianSourceConfig, name: string): Promise<{ found: false } | { found: true; id: string; ref: NoteRef; state: string }> {
+    const { vaultId, folder } = source
+    if (!vaultId || !folder?.trim()) throw new AppError('Choose the vault and the folder of the tasks in the project setup.', 'config')
+    const { vault } = await this.open(vaultId)
+    const want = name.normalize('NFC').toLowerCase()
+    const { notes } = await vault.listNotes(folder, { recursive: true })
+    // The way Obsidian finds `[[name]]`, then a key a note carries (`id: MR-002`, or a title that starts with it: "MR-002 - ..."), so a task
+    // that only says `Depende de: MR-002` finds the note too.
+    const key = /^[A-Z][A-Z0-9]{1,9}-\d{1,7}$/i.test(name)
+    const hit =
+      notes.find((n) => n.name.normalize('NFC').toLowerCase() === want) ??
+      (key ? notes.find((n) => statusOf(n.fields, 'id') === want) ?? notes.find((n) => n.name.normalize('NFC').toLowerCase().startsWith(`${want} `) || n.name.normalize('NFC').toLowerCase().startsWith(`${want}-`)) : undefined)
+    if (!hit) return { found: false }
+    const ref: NoteRef = { source: 'obsidian', vaultId, path: hit.path }
+    return { found: true, id: obsidianTaskId(ref), ref, state: cleanFrontmatterValue(statusOf(hit.fields, source.statusField?.trim() || 'status'), 60) }
+  }
+
   /** The note's status as it is now, read fresh (a hand edit in Obsidian counts). Empty when the note is gone. */
   async currentState(ref: NoteRef, statusField: string): Promise<string> {
     const { vault } = await this.open(ref.vaultId)
@@ -88,10 +109,22 @@ export class ObsidianEditionClient {
 
   /** A new note next to the tasks, linked to the original. No status and no assignee: it is for a person to triage. Returns its path. */
   async createFollowUp(ref: NoteRef, folder: string, title: string, body: string): Promise<string> {
-    const { vault } = await this.open(ref.vaultId)
     const original = ref.path.replace(/\.md$/i, '').split('/').pop() ?? ''
+    return this.writeFollowUp(ref.vaultId, folder, title, body, `[[${cleanFrontmatterValue(original, 120).replace(/[[\]|#^]/g, ' ')}]]`)
+  }
+
+  /**
+   * A follow-up of a task that lives in another tool (ADR-0136), in a vault and folder the project chose. Same rules as above: no status,
+   * no assignee, inert text. The original is named in the header as plain text (its id), never as a link into the vault.
+   */
+  async createFollowUpIn(vaultId: string, folder: string, title: string, body: string, originId: string): Promise<string> {
+    return this.writeFollowUp(vaultId, folder, title, body, cleanFrontmatterValue(originId, 120).replace(/[[\]|#^]/g, ' ').trim())
+  }
+
+  private async writeFollowUp(vaultId: string, folder: string, title: string, body: string, origin: string): Promise<string> {
+    const { vault } = await this.open(vaultId)
     const subject = cleanFrontmatterValue(title, 120) || 'Follow-up'
-    const header = renderFrontmatter({ 'created-by': 'forgeloop', 'follow-up-of': `[[${cleanFrontmatterValue(original, 120).replace(/[[\]|#^]/g, ' ')}]]` })
+    const header = renderFrontmatter({ 'created-by': 'forgeloop', ...(origin ? { 'follow-up-of': origin } : {}) })
     const created = await vault.createNote(folder, safeNoteName(`Follow-up - ${subject}`), `${header}\n# ${subject}\n\n${inertForObsidian(body.slice(0, 20_000))}\n`)
     return created.path
   }

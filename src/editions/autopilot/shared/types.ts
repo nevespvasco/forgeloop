@@ -17,6 +17,19 @@ export type TaskSource =
   /** A folder of notes in a local Obsidian vault (ADR-0109). Only the status line of a note is ever rewritten. */
   | { kind: 'obsidian'; vaultId?: string; folder?: string; statusField: string; assigneeField?: string; assigneeValue?: string }
 
+/**
+ * Where the follow-ups a run notes become new tasks (ADR-0136). `same` (or no value) is the tool the task came from, as before. Another
+ * tool only receives new tasks: reading, moving and commenting stay with the source. A new task is never ready and never assigned.
+ */
+export type FollowUpTarget =
+  | { kind: 'same' }
+  /** A new page in the board database chosen in Settings → Integrations → Notion. */
+  | { kind: 'notion' }
+  /** A new issue in this Linear team, not linked to the original (it lives in another tool). */
+  | { kind: 'linear'; teamKey?: string }
+  /** A new note in this folder of a vault listed in Settings: no status, no assignee (ADR-0109). */
+  | { kind: 'obsidian'; vaultId?: string; folder?: string }
+
 /** What happened to a task that can move it to another state of the source. */
 export type StateEvent = 'taken' | 'pr-opened' | 'merged-integration' | 'promoted' | 'blocked'
 export const STATE_EVENTS: readonly StateEvent[] = ['taken', 'pr-opened', 'merged-integration', 'promoted', 'blocked']
@@ -34,6 +47,8 @@ export type PromotionSignal =
 export interface EditionProjectConfig {
   enabled: boolean
   source: TaskSource
+  /** Where new tasks (the follow-ups a run notes) are written. Unset means the source itself. */
+  followUpTarget?: FollowUpTarget
   /** Ready tasks: the source's own state names that mean "take this one". */
   readyStates: string[]
   stateMap: StateMap
@@ -133,6 +148,8 @@ export interface TaskRow {
   title: string
   /** Where to find the task in its source, to move it or comment on it. */
   ref?: WorkItemRef
+  /** The task's https link in its source, when it has one: a follow-up written to another tool points back to it. */
+  url?: string
   phase: TaskPhase
   size?: TaskSize
   /** The source's state name the agent last put the task in. */
@@ -179,6 +196,13 @@ export interface TaskRow {
   blockedAt?: number
   /** The worktree has been removed. */
   worktreeRemoved?: boolean
+  /**
+   * The branch this task's work starts from and its pull request targets, when it is not the integration branch: set only after the
+   * git checks accepted a wrong base the implement step reported, and cleared once that branch has landed (ADR-0138).
+   */
+  baseBranch?: string
+  /** Times the task was started again from another base. Never more than one. */
+  baseMoves?: number
   /** The person was asked what a conceptual task should produce (`conceptualScope`); asked once, so a Resume goes ahead. */
   scopeAsked?: boolean
   /** Why it is blocked or paused, in words for the person. */

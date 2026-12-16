@@ -8,6 +8,7 @@ import { renderTemplate } from '@shared/template'
 import { stepOutputVariables } from '@shared/slices'
 import { FOLLOW_UPS_RULE, acceptFollowUps, followUpsOf } from '@shared/follow-ups'
 import { steerBlock } from '@shared/steer'
+import { BASE_CHECK_RULE, WRONG_BASE_ERROR, parseBaseCheck, readsBase } from '@shared/base-check'
 import { MAX_QUESTION_ROUNDS, QUESTIONS_RULE, formatAnswers, parseQuestions, recommendedAnswers, resolveAnswers, stripQuestions, type AnsweredQuestion } from '@shared/questions'
 import type { ResolvedSkill } from '@shared/skills'
 import { errorMessage, isAbort } from '../errors'
@@ -186,10 +187,12 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
       const asking = step.askQuestions === true && usesModel && leaf !== 'pull-request'
       /** Work the model noticed but left out: it is asked to write it down, and the run keeps it for a person (ADR-0084). */
       const reporting = step.reportFollowUps === true && usesModel && leaf !== 'pull-request'
+      /** An Autopilot implement step checks the run's base first, and says so in a fixed block when the code is elsewhere (ADR-0138). */
+      const checkingBase = usesModel && leaf !== 'pull-request' && readsBase(step, run.trigger, iteration)
       // What a person said to the task since the last step: read once, by the first model step that starts after it.
       const steered = usesModel && leaf !== 'pull-request' ? (c.options.takeSteer?.() ?? []) : []
       const withSkills = (rendered: string): string => {
-        const section = [buildSkillSection(skills), asking ? QUESTIONS_RULE : '', reporting ? FOLLOW_UPS_RULE : '', steerBlock(steered)].filter(Boolean).join('\n\n')
+        const section = [buildSkillSection(skills), checkingBase ? BASE_CHECK_RULE : '', asking ? QUESTIONS_RULE : '', reporting ? FOLLOW_UPS_RULE : '', steerBlock(steered)].filter(Boolean).join('\n\n')
         if (section && stepRun.promptParts) stepRun.promptParts = [...stepRun.promptParts.filter((p) => p.source !== 'skills'), { source: 'skills', tokens: estimateTokens(section) }]
         return section ? (rendered ? `${rendered}\n\n${section}` : section) : rendered
       }
@@ -285,6 +288,13 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
       }
       // Only the answer the step finished with counts: attempts a reviewer rejected, and rounds of questions, leave nothing behind.
       if (reporting) await recordFollowUps(stepRun)
+      // A wrong base ends the run here, before any file is applied: nothing on this base can close the gap (ADR-0138). The report is
+      // kept on the step for the edition, which checks it with git; the error says only that it happened.
+      const baseReport = checkingBase ? parseBaseCheck(stepRun.output) : undefined
+      if (baseReport) {
+        stepRun.baseReport = baseReport
+        throw new Stop('failed', WRONG_BASE_ERROR)
+      }
       if (leaf === 'pull-request') await openPullRequest(step, stepRun, ctx)
 
       stepRun.status = 'succeeded'

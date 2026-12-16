@@ -22,6 +22,17 @@ export interface TaskSourcePort {
   /** Ready tasks assigned to the person, most important first. */
   listReady(): Promise<SourceTask[]>
   currentState(task: Pick<SourceTask, 'id' | 'ref'>): Promise<string>
+  /**
+   * The task a link in `task` names (ADR-0139), found in the same source, and its state now. `undefined` when this source cannot look
+   * a link up (then nothing is checked); `{ found: false }` when it can and there is no such task. Reads only.
+   */
+  resolveDependency?(task: Pick<SourceTask, 'id' | 'ref'>, name: string): Promise<{ found: false } | { found: true; id: string; state: string; /** What to call it to the person, when the name is only a key. */ title?: string } | undefined>
+  /**
+   * What the tracker itself records as blocking this task (a Linear "blocked by" relation, a Notion relation property), as names
+   * `resolveDependency` understands. They are added to the ones written in the text. A source that has none, or fails to answer,
+   * says `[]`: a relation that cannot be read must not hold back every task of the project.
+   */
+  declaredDependencies?(task: Pick<SourceTask, 'id' | 'ref'>): Promise<string[]>
   moveTo(task: Pick<SourceTask, 'id' | 'ref'>, state: string): Promise<void>
   comment(task: Pick<SourceTask, 'id' | 'ref'>, body: string): Promise<void>
   /** A new task linked to this one. Returns its link. */
@@ -49,8 +60,12 @@ export interface StartTaskInput {
   config: EditionProjectConfig
   task: SourceTask
   size: TaskSize
+  /** Facts the app checked before the start, in fixed wording (what the task depends on and its state). They go into the run, never from the task's text. */
+  notes?: string[]
   /** Which start of this task it is (0 the first). It is part of the request id, so a task that went back in the queue gets a new run. */
   attempt?: number
+  /** The branch to start from when it is not the integration branch (ADR-0139). Already checked with git and the branch guard. */
+  baseBranch?: string
 }
 
 export interface RunPort {
@@ -107,6 +122,13 @@ export interface PullRequestPort {
   markDraft(repo: string, number: number): Promise<void>
   /** Undoes `markDraft` when a blocked task is resumed (without it the merge gate refuses a draft for ever). */
   markReady(repo: string, number: number): Promise<void>
+  /**
+   * Whether every commit of `base` is on the integration branch, as the host sees it (ADR-0139). `false` on any doubt: a branch that
+   * was squash-merged and kept never answers yes, and its pull request waits until that branch is deleted and the host moves it.
+   */
+  baseLanded(repo: string, base: string, integration: string): Promise<boolean>
+  /** Sets a stacked pull request's base to the integration branch (ADR-0139). Never another branch. */
+  retarget(repo: string, number: number, config: EditionProjectConfig): Promise<void>
   /** Starts a fix run for failing checks, in the worktree of the task. */
   startFix(row: TaskRow): Promise<{ runId: string }>
   /**
@@ -123,6 +145,17 @@ export interface PullRequestPort {
   startMergeCheck(row: TaskRow): Promise<{ runId: string }>
   /** Starts the fix run for that review, in the worktree of the task. */
   startReviewFix(row: TaskRow, review: ReviewFix): Promise<{ runId: string }>
+}
+
+/** Why a reported base was not used (ADR-0139). Fixed words, so the lifecycle can say them on a tracker. */
+export type BaseRefusalReason = 'not-found' | 'is-integration' | 'already-merged' | 'nothing-missing' | 'production' | 'error'
+
+/** A wrong base a task's run reported, and the git checks of it (ADR-0139). Never throws into the lifecycle. */
+export interface BasePort {
+  /** The report the run's implement step left, checked for shape only. */
+  report(runId: string): Promise<import('@shared/base-check').BaseReport | undefined>
+  /** Whether the reported branch may be the task's base: the branch guard, then git with what is on this machine (no fetch). */
+  check(projectId: string, report: import('@shared/base-check').BaseReport, config: EditionProjectConfig): Promise<{ ok: true; branch: string } | { ok: false; why: BaseRefusalReason }>
 }
 
 export interface WorktreePort {

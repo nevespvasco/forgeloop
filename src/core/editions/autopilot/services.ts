@@ -7,14 +7,15 @@ import { createAppServices, type AppInternals, type Host, type ServiceOptions } 
 import type { ProposalsResult } from '../../engine/engine'
 import { AppError } from '../../errors'
 import { scrubSecrets } from '../../integrations/ci-logs'
-import { isProdBranch } from '@autopilot/shared/branch-guard'
+import { assertNotProd, branchMatches, isProdBranch, taskBase } from '@autopilot/shared/branch-guard'
+import { SCREENSHOT_BRANCH } from '@autopilot/shared/screenshots'
 import { addEvidence, evidenceFrom, type Evidence } from '@autopilot/shared/evidence'
 import { scanDiff, secretWarnings } from '@autopilot/shared/secret-scan'
 import { actionableReviews, allowsProtectedChanges, asksForWork, heldReply, holdForPerson, protectedChangeReason, pushedReply, renderReviewReport, scriptsChanged } from '@autopilot/shared/review-fix'
 import { readFile, stat } from 'node:fs/promises'
 import { proposedArtifacts, writeArtifact } from '../../artifacts'
 import { runCommand } from '../../exec'
-import { gitBranches, gitBranchCreate, gitCommit, gitDiff, gitDiffAgainstBase, gitMergeBase, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitRevertProtected, gitWorktreeRemove } from '../../git'
+import { gitBranches, gitBranchCreate, gitCheckTaskBase, gitCommit, gitDiff, gitDiffAgainstBase, gitMergeBase, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitRevertProtected, gitWorktreeRemove } from '../../git'
 import { GithubClient } from '../../integrations/github'
 import { GithubEditionApi } from '../../integrations/github-edition'
 import { LinearEditionClient } from '../../integrations/linear-edition'
@@ -23,7 +24,8 @@ import { ObsidianEditionClient } from '../../integrations/obsidian-edition'
 import { describeVault } from '../../integrations/obsidian-work'
 import { TypesafeClient } from '../../integrations/typesafe'
 import { taskRequestId, usageHistory } from '@autopilot/shared/usage'
-import { sourceCheckLabel } from '@autopilot/shared/source-label'
+import { followUpCheckLabel, sourceCheckLabel } from '@autopilot/shared/source-label'
+import { followUpTool, resolveFollowUpTarget } from '@autopilot/shared/follow-up-target'
 import { appIssues, normalizeApp } from '@autopilot/shared/task-app'
 import type { AutopilotApi, ChecklistItem, DetectedCommands, EnvView, EvaluationView, PromotionChoice, ProjectCard, WorkBoard } from '@autopilot/shared/api'
 import { TASK_SIZES, type EditionProjectConfig, type TaskRow, type TaskSize } from '@autopilot/shared/types'
@@ -42,7 +44,7 @@ import { createScheduler } from './scheduler'
 import { EditionStore } from './store'
 import { describeResumePlace, resumePoint } from '@shared/resume-helpers'
 import { explainVerificationFailure, repeatedResumeWarning } from '@shared/failures-helpers'
-import type { JudgePort, ManagerPort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSourcePort } from './ports'
+import type { BasePort, JudgePort, ManagerPort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSourcePort } from './ports'
 
 /**
  * The Autopilot edition's service layer (ADR-0093): the shared services, plus the scheduler, the task lifecycle and the setup.
@@ -234,6 +236,34 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
           if (task.ref.source === 'obsidian') return obsidian.currentState(task.ref, obsidianStatusField(config))
           return task.ref.source === 'linear' ? linear.currentState(task.ref.id) : task.ref.source === 'notion' ? notion.currentStatus(task.ref.pageId, notionStatusProperty(config)) : ''
         },
+        async resolveDependency(task, name) {
+          const { config } = await pick()
+          if (task.ref.source === 'obsidian' && config.source.kind === 'obsidian') {
+            const found = await obsidian.resolveLink(config.source, name)
+            return found.found ? { found: true, id: found.id, state: found.state } : { found: false }
+          }
+          if (task.ref.source === 'linear') {
+            const found = await linear.lookup(name)
+            return found.found ? { found: true, id: name, state: found.state, title: found.title } : { found: false }
+          }
+          if (task.ref.source === 'notion' && config.source.kind === 'notion') {
+            const hex = name.toLowerCase()
+            if (!/^[0-9a-f]{32}$/.test(hex)) return undefined
+            const found = await notion.lookupPage(hex, notionStatusProperty(config))
+            return found.found ? { found: true, id: `NOTION-${hex}`, state: found.state, title: found.title } : { found: false }
+          }
+          return undefined
+        },
+        async declaredDependencies(task) {
+          // What the tracker itself says blocks the task. A relation that cannot be read is "none known", never a reason to hold every task.
+          try {
+            if (task.ref.source === 'linear') return await linear.blockersOf(task.ref.id)
+            if (task.ref.source === 'notion') return await notion.dependencyPages(task.ref.pageId)
+          } catch {
+            return []
+          }
+          return []
+        },
         async moveTo(task, state) {
           const { config } = await pick()
           if (task.ref.source === 'obsidian') await obsidian.moveTo(task.ref, obsidianStatusField(config), state)
@@ -247,8 +277,21 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
           else if (task.ref.source === 'notion') await notion.appendToPage(task.ref.pageId, body)
         },
         async createFollowUp(task, title, body) {
+          const { config } = await pick()
+          // The project may write new tasks to another tool than the one it reads (ADR-0136). There is no link across tools: the
+          // original is named in the text instead.
+          const target = resolveFollowUpTarget(config)
+          if (target.kind === 'notion') return notion.createFollowUp(title, body)
+          if (target.kind === 'linear') {
+            if (!target.teamKey) throw new AppError('Say which Linear team the new tasks go to.', 'config')
+            return (await linear.createInTeam(target.teamKey, title, body)).url
+          }
+          if (target.kind === 'obsidian') {
+            if (!target.vaultId || !target.folder?.trim()) throw new AppError('Choose the vault and the folder the new tasks go to.', 'config')
+            await obsidian.createFollowUpIn(target.vaultId, target.folder, title, body, task.id)
+            return undefined
+          }
           if (task.ref.source === 'obsidian') {
-            const { config } = await pick()
             await obsidian.createFollowUp(task.ref, config.source.kind === 'obsidian' ? (config.source.folder ?? '') : '', title, body)
             return undefined
           }
@@ -309,7 +352,9 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
 
     // ---- runs ----
     const runs: RunPort = {
-      async start({ projectId, config, task, size, attempt }) {
+      async start({ projectId, config, task, size, attempt, notes, baseBranch }) {
+        // A moved base was checked when it was accepted; the guard runs again here, so a setup changed since cannot start on production.
+        if (baseBranch) assertNotProd(baseBranch, config, 'worktree')
         const project = await projectOf(projectId)
         await giveWayToRun(projectId)
         if (!project.workspace) throw new AppError('This project has no worktree folder yet. Save its setup again.', 'config')
@@ -322,7 +367,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         }
         // The fix factory first, so the task's pull request knows which factory fixes its checks.
         const fixer = await i.factories.save(toStoredFactory(buildFixFactory(common)))
-        const factory = buildTaskFactory({ ...common, size, budgetAllows: (scheduler.last()?.remaining ?? 0) >= 0.4, fixFactoryId: fixer.id })
+        const factory = buildTaskFactory({ ...common, size, ...(notes?.length ? { notes } : {}), budgetAllows: (scheduler.last()?.remaining ?? 0) >= 0.4, fixFactoryId: fixer.id, ...(baseBranch ? { baseBranch } : {}) })
         const saved = await i.factories.save(toStoredFactory(factory))
         if (allowsProtectedChanges(task.labels)) mayChangeProtected.add(saved.id)
         const started = await i.manager.start({ factoryId: saved.id, input: `${task.id}: ${task.title}`, origin: task.ref, requestId: taskRequestId(projectId, task.id, attempt) }, 'autopilot')
@@ -365,6 +410,11 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       },
       markDraft: (repo, number) => githubEdition.markDraft(repo, number),
       markReady: (repo, number) => githubEdition.markReady(repo, number),
+      baseLanded: async (repo, base, integration) => {
+        const cmp = await githubEdition.compare(repo, integration, base).catch(() => ({ status: 'unknown' as const }))
+        return cmp.status === 'behind' || cmp.status === 'identical'
+      },
+      retarget: (repo, number, config) => githubEdition.retarget(repo, number, config),
       async nextReviewFix(repo, number, handled, reviewers) {
         const reviews = await githubEdition.submittedReviews(repo, number)
         // The permission is asked of the API, once per person, and only for a review that could start something.
@@ -383,7 +433,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         if (!path) throw new AppError('The run that opened this pull request has no worktree to continue in.', 'invalid')
         const remote = (await gitRepoOfFolder(path, options.allowLocalRemote))?.remote
         if (!remote) throw new AppError('The worktree has no remote to bring the integration branch from.', 'config')
-        const merged = await gitMergeBase({ projectPath: path, remote, branch: config.integrationBranch, ...(options.allowLocalRemote ? { allowLocalRemote: true } : {}) })
+        const merged = await gitMergeBase({ projectPath: path, remote, branch: taskBase(row, config), ...(options.allowLocalRemote ? { allowLocalRemote: true } : {}) })
         return merged.result === 'conflict' ? { result: 'conflict', files: merged.files } : { result: merged.result }
       },
       async startMergeCheck(row) {
@@ -410,6 +460,25 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         if (run?.workspace?.mode !== 'worktree') return
         await apps.beforeRemove(row.projectId, run.workspace.path)
         await gitWorktreeRemove(run.workspace.sourcePath, run.workspace.path)
+      }
+    }
+
+    // A wrong base a run reported (ADR-0138): the report is model output, so the branch is used only once the guard and git accept it.
+    const basePort: BasePort = {
+      async report(runId) {
+        const run = await i.runs.get(runId)
+        return run?.trigger === 'autopilot' ? run.stepRuns.find((s) => s.baseReport)?.baseReport : undefined
+      },
+      async check(projectId, report, config) {
+        if (branchMatches(SCREENSHOT_BRANCH, report.branch)) return { ok: false, why: 'not-found' }
+        try {
+          assertNotProd(report.branch, config, 'worktree')
+        } catch {
+          return { ok: false, why: 'production' }
+        }
+        const project = await projectOf(projectId)
+        const checked = await gitCheckTaskBase(project.path, { branch: report.branch, integration: config.integrationBranch, missing: report.missing })
+        return checked.ok ? { ok: true, branch: report.branch } : checked
       }
     }
 
@@ -447,7 +516,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     }
     let scheduler: ReturnType<typeof createScheduler>
     const lifecycle = createLifecycle({
-      store, source: sourceFor, pr: prPort, judge, quota, runs, worktrees, followUps, manager: managerPort,
+      store, source: sourceFor, pr: prPort, judge, quota, runs, worktrees, followUps, manager: managerPort, base: basePort,
       explain: async (runId) => {
         const run = await i.runs.get(runId)
         return run ? explainVerificationFailure(run) : undefined
@@ -505,7 +574,8 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
      */
     const recordEvidence = async (row: TaskRow, run: Run, sha: string, source: Evidence['source'], paths: readonly string[]): Promise<void> => {
       const wt = run.workspace?.path
-      const integration = (await store.getConfig(row.projectId)).integrationBranch
+      // The task's own change, against the branch it lands on: a task stacked on another branch is not shown that branch's work (ADR-0138).
+      const integration = taskBase(row, await store.getConfig(row.projectId))
       const remote = wt ? (await gitRepoOfFolder(wt, options.allowLocalRemote).catch(() => undefined))?.remote : undefined
       // A diff that cannot be read is a doubt, not a clean answer: it becomes a warning like a finding (the gate treats doubt as a no).
       const diff = wt && remote ? await gitDiffAgainstBase(wt, remote, integration).catch(() => null) : ''
@@ -702,6 +772,8 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         // A vault must be one of the vaults in Settings: the folder and the name in the setup are only ever read inside it (ADR-0109).
         const vaultId = config.source.kind === 'obsidian' ? config.source.vaultId : undefined
         if (vaultId && !(await settings()).obsidian.vaults.some((v) => v.id === vaultId)) throw new AppError('That vault is not in Settings → Integrations → Obsidian.', 'config')
+        const target = resolveFollowUpTarget(config)
+        if (target.kind === 'obsidian' && target.vaultId && !(await settings()).obsidian.vaults.some((v) => v.id === target.vaultId)) throw new AppError('The vault for new tasks is not in Settings → Integrations → Obsidian.', 'config')
         await store.setConfig(projectId, config)
         // Every task works in a worktree cut from the integration branch; the project owns that, as it owns the folder.
         await i.projects.save({ ...project, ...(vaultId ? { obsidianVaultId: vaultId } : {}), workspace: { mode: 'worktree', branchPattern: BRANCH_PATTERN, worktreeRoot: join(host.dataDir, 'worktrees', projectId), baseBranch: config.integrationBranch }, updatedAt: Date.now() })
@@ -722,6 +794,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
           { id: 'github', label: 'GitHub is connected', ok: has('github'), hint: 'Settings → Integrations → GitHub.' },
           { id: 'checks', label: 'Following and fixing pull request checks is on', ok: watching, hint: 'Settings → Integrations → GitHub: follow and fix the checks of the pull requests it opens.' },
           { id: 'source', label: sourceCheckLabel(config.source.kind), ok: has(config.source.kind), hint: 'Settings → Integrations.' },
+          ...(followUpTool(config) !== config.source.kind ? [{ id: 'follow-ups', label: followUpCheckLabel(followUpTool(config)), ok: has(followUpTool(config)), hint: 'Settings → Integrations.' }] : []),
           { id: 'typesafe', label: 'TypeSafe is connected (sizes, review topics)', ok: has('typesafe'), hint: 'Without it every task counts as large and a review comment blocks the merge.' },
           { id: 'remote', label: 'The folder is a git repository with a GitHub remote', ok: !!repo, hint: 'The pull request needs a repository on GitHub.' },
           { id: 'integration', label: `The branch "${config.integrationBranch}" exists`, ok: names.includes(config.integrationBranch), hint: 'Create it from the setup: nothing starts without an integration branch.' },

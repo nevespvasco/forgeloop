@@ -60,6 +60,33 @@ describe('the edition’s side of a vault (ADR-0109)', () => {
     await expect(client.moveTo(ref('../escape.md'), 'status', 'doing')).rejects.toThrow()
   })
 
+  it('writes a follow-up of a task from another tool into the chosen folder, naming the original as plain text (ADR-0136)', async () => {
+    await mkdir(join(dir, 'Inbox'))
+    const path = await client.createFollowUpIn('notes', 'Inbox', 'Also fix', 'See https://linear.app/x/ENG-1 and ![[secret]]', 'ENG-1 [[evil]]')
+    expect(path.startsWith('Inbox/')).toBe(true)
+    const text = await readFile(join(dir, path), 'utf8')
+    const header = parseFrontmatter(text)
+    expect(header.ok && [...header.frontmatter.fields.keys()].sort()).toEqual(['created-by', 'follow-up-of'])
+    expect(header.ok && header.frontmatter.fields.get('follow-up-of')).not.toContain('[[')
+    expect(text).not.toContain('![[secret]]')
+    await expect(client.createFollowUpIn('gone', 'Inbox', 't', 'b', 'ENG-1')).rejects.toThrow(/not in Settings/)
+    await expect(client.createFollowUpIn('notes', '../out', 't', 'b', 'ENG-1')).rejects.toThrow()
+  })
+
+  it('checks a follow-up target in another tool: a Linear team, or an Obsidian vault and folder (ADR-0136)', () => {
+    const base: EditionProjectConfig = { ...defaultProjectConfig(), source: { kind: 'notion' }, readyStates: ['Ready'], stateMap: { taken: 'Doing' } }
+    const issues = (c: Partial<EditionProjectConfig>) => configIssues({ ...base, ...c }, ['develop'])
+    expect(issues({})).toEqual([])
+    expect(issues({ followUpTarget: { kind: 'same' } })).toEqual([])
+    expect(issues({ followUpTarget: { kind: 'notion' } })).toEqual([])
+    expect(issues({ followUpTarget: { kind: 'linear' } }).join(' ')).toMatch(/Linear team/)
+    expect(issues({ followUpTarget: { kind: 'obsidian', vaultId: 'notes' } }).join(' ')).toMatch(/folder/)
+    expect(issues({ followUpTarget: { kind: 'obsidian', vaultId: 'notes', folder: 'Inbox' } })).toEqual([])
+    // A stored config without the field still reads, and a target of the wrong shape is refused rather than guessed.
+    expect(EditionProjectConfigSchema.parse({}).followUpTarget).toBeUndefined()
+    expect(EditionProjectConfigSchema.safeParse({ followUpTarget: { kind: 'linear', teamKey: 'a b' } }).success).toBe(false)
+  })
+
   it('writes a follow-up as a new note that nothing can take: no status, no assignee, inert text', async () => {
     await writeFile(join(dir, 'Tasks/t.md'), note('ready', 'Ada Lovelace'))
     const path = await client.createFollowUp(ref('Tasks/t.md'), 'Tasks', 'Also fix\nstatus: ready', 'Do this:\n```dataviewjs\ndv.pages()\n```\nand ![[secret]]')

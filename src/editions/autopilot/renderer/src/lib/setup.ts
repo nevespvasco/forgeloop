@@ -1,5 +1,6 @@
 import { isProdBranch } from '@autopilot/shared/branch-guard'
 import { appIssues } from '@autopilot/shared/task-app'
+import { followUpTargetIssues } from '@autopilot/shared/follow-up-target'
 import type { EditionProjectConfig, StateEvent } from '@autopilot/shared/types'
 
 /** Pure helpers of the setup form: how text boxes turn into the config and back (ADR-0093). */
@@ -75,6 +76,7 @@ export function formIssues(config: EditionProjectConfig, branches: readonly stri
     if (!config.source.folder?.trim()) add('tasks', 'Choose the folder of the task notes.')
     if (!config.source.assigneeField?.trim() || !config.source.assigneeValue?.trim()) add('tasks', 'Say whose notes to take: the assignee field and your name in it are required.')
   }
+  for (const text of followUpTargetIssues(config)) add('tasks', text)
   if (config.readyStates.length === 0) add('tasks', 'Say which state of your tasks means "ready".')
   if (!config.stateMap.taken) add('states', 'Choose the state a task moves to when work starts.')
   if (!branches.includes(config.integrationBranch)) add('merge', `The branch "${config.integrationBranch}" does not exist yet.`)

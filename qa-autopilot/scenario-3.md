@@ -1,0 +1,9 @@
+# Cenário 3 — MÉDIO: Camera & Gear Rental Shop (máquina de estados, calendário de disponibilidade, check-in/out físico)
+Contexto: "Lente Aberta" aluga câmaras, lentes, luzes, drones; ~300 artigos, alguns com várias unidades (4× Sony A7 IV). Hoje: Google Calendar + folha de cálculo; há double-bookings.
+Utilizadores: Cliente (navega, vê disponibilidade, pede aluguer), Staff (aprova, prepara kits, check-out/in), Manager (preços, relatórios, danos).
+Máquina de estados: requested → approved → prepared → checked_out → returned → inspected → closed; ramos: rejected, cancelled, damaged → claim_open → claim_resolved, overdue.
+Regras: 1) cliente escolhe artigos e datas; disponibilidade por unidade. 2) preço: diária, fim de semana (sex–seg = 1 dia), desconto semanal. 3) caução: valor fixo ou 20 % do valor do artigo, o maior. 4) staff aprova; clientes novos precisam de verificação de ID. 5) levantamento: scan do QR de cada unidade, fotos, assinatura digital. 6) devolução: scan, inspeção, cada unidade OK/suja/danificada. 7) dano → claim, comparação de fotos, custo deduzido da caução. 8) 1 h de atraso → overdue, email automático, +1 dia cobrado.
+Must: catálogo com unidades, calendário, fluxo de aluguer, QR check-in/out, cauções, deteção de overdue. Should: kits (ex. "Interview Kit"), blocos de manutenção. Nice: score de fiabilidade, link Stripe.
+Dados: Product, Unit{productId,serial,qrCode,status,condition}, Rental{customerId,startAt,endAt,state,depositAmount,total}, RentalLine{priceSnapshot}, Inspection{type:out|in,photos[],notes,result}, Claim{amount,status}.
+Tech: Vue 3 + Pinia, Laravel ou NestJS, Postgres com exclusion constraint em intervalos de datas por unidade, S3 para fotos, scheduler para overdue.
+Aceitação: a mesma unidade nunca pode ser reservada em datas sobrepostas; cada transição de estado fica registada (quem e quando).

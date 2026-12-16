@@ -144,4 +144,7 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0133](0133-the-engine-keeps-the-slice-ledger.md) | The engine keeps the slice ledger, and the compaction window follows the model | Accepted |
 | [0134](0134-a-task-s-app-runs-from-its-worktree-on-a-press.md) | A task's app runs from its worktree on a press | Accepted |
 | [0135](0135-each-step-asks-the-claude-cli-for-an-effort.md) | Each step asks the Claude CLI for an effort | Accepted |
+| [0136](0136-new-tasks-may-go-to-another-tool-than-the-source.md) | New tasks may go to another tool than the source | Accepted |
 | [0137](0137-a-local-code-quality-server-set-up-from-the-app.md) | A local code quality server, set up from the app | Accepted |
+| [0138](0138-a-task-starts-again-from-the-branch-its-work-is-on.md) | A task starts again, once, from the branch its work is on | Accepted |
+| [0139](0139-a-task-is-checked-against-what-it-depends-on-before-it-starts.md) | A task is checked against what it depends on before it starts | Accepted |
