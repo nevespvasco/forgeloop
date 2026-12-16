@@ -25,6 +25,14 @@ export function assertNotProd(branch: string, config: Pick<EditionProjectConfig,
   if (isProdBranch(branch, config.prodBranches)) throw new Error(`Autopilot never does a ${action} on "${branch}": it is a production branch.`)
 }
 
+/**
+ * The branch a task's work is compared with, starts from and lands on (ADR-0138): the branch it was moved to when its code was
+ * there and not on the integration branch yet, otherwise the integration branch. Everything that means "the task's base" reads it.
+ */
+export function taskBase(row: { baseBranch?: string }, config: Pick<EditionProjectConfig, 'integrationBranch'>): string {
+  return row.baseBranch?.trim() || config.integrationBranch
+}
+
 /** Whether a project can have autonomy switched on, and what is missing, in words for the person. */
 export function branchIssues(config: Pick<EditionProjectConfig, 'prodBranches' | 'integrationBranch'>, existingBranches?: readonly string[]): string[] {
   const issues: string[] = []

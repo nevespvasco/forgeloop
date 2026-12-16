@@ -67,7 +67,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
   let running: Promise<Evaluation> | undefined
 
   /**
-   * ADR-0138. For each fresh task that names what it depends on: look each one up in the task's source, then
+   * ADR-0139. For each fresh task that names what it depends on: look each one up in the task's source, then
    * - let it go, with a fixed-wording note for the pull request, when every dependency is somewhere the app cannot improve on;
    * - hold it back (queued, with the reason) while a dependency is going on or is ready and will be run first;
    * - ask the person when a dependency cannot be found, is blocked, or waits for a task that waits for this one.
@@ -166,7 +166,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     evaluation.remaining = remaining
     if (resetAt !== undefined) evaluation.resetAt = resetAt
 
-    interface Candidate { projectId: string; task: SourceTask; size: TaskSize; attempt?: number; scopeAsked?: boolean; notes?: string[] }
+    interface Candidate { projectId: string; task: SourceTask; size: TaskSize; attempt?: number; scopeAsked?: boolean; notes?: string[]; baseBranch?: string }
     const perProject: Candidate[][] = []
     let reserve = 0
     for (const projectId of await deps.store.projectIds()) {
@@ -191,7 +191,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
         const row = known.get(t.id)
         return !row || row.phase === 'queued'
       })
-      // What a task depends on is looked up before anything is spent on it (ADR-0138): the app runs the dependency first, asks only when
+      // What a task depends on is looked up before anything is spent on it (ADR-0139): the app runs the dependency first, asks only when
       // it cannot go ahead by itself, and writes down what it found so the pull request says on what the work stood.
       const gated = await gateDependencies({ projectId, config, source, fresh, ready, rows, evaluation })
       const chosen: Candidate[] = []
@@ -204,7 +204,8 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
           }))
         const attempt = known.get(task.id)?.attempt
         const notes = gated.notes.get(task.id)
-        chosen.push({ projectId, task, size, ...(attempt ? { attempt } : {}), ...(known.get(task.id)?.scopeAsked ? { scopeAsked: true } : {}), ...(notes?.length ? { notes } : {}) })
+        const baseBranch = known.get(task.id)?.baseBranch
+        chosen.push({ projectId, task, size, ...(attempt ? { attempt } : {}), ...(known.get(task.id)?.scopeAsked ? { scopeAsked: true } : {}), ...(notes?.length ? { notes } : {}), ...(baseBranch ? { baseBranch } : {}) })
       }
       if (chosen.length) perProject.push(chosen)
       // The ones past the limit of active tasks are not looked at this time: say how many wait and why, so a short list is not a mystery.
@@ -260,7 +261,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
             await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, ...taskUrl(c.task), phase: 'working', agentState: taken })
           }
         }
-        const { runId } = await deps.runs.start({ projectId: c.projectId, config, task: c.task, size: c.size, ...(c.attempt ? { attempt: c.attempt } : {}), ...(c.notes?.length ? { notes: c.notes } : {}) })
+        const { runId } = await deps.runs.start({ projectId: c.projectId, config, task: c.task, size: c.size, ...(c.attempt ? { attempt: c.attempt } : {}), ...(c.notes?.length ? { notes: c.notes } : {}), ...(c.baseBranch ? { baseBranch: c.baseBranch } : {}) })
         await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, ...taskUrl(c.task), phase: 'working', runId })
         evaluation.started.push({ projectId: c.projectId, taskId: c.task.id })
       } catch (error) {

@@ -1,8 +1,8 @@
-# ADR-0138: A task is checked against what it depends on before it starts
+# ADR-0139: A task is checked against what it depends on before it starts
 
 * Status: Accepted
 * Date: 2026-12-16
-* Builds on: [ADR-0128](0128-verification-stops-polishing-documents-and-conceptual-tasks-are-asked-about.md) (a question before a run), [ADR-0117](0117-large-autopilot-tasks-are-built-in-slices.md) (slices), [ADR-0131](0131-the-task-coverage-review-fails-only-on-the-core-of-the-task.md) (coverage review)
+* Builds on: [ADR-0138](0138-a-task-starts-again-from-the-branch-its-work-is-on.md) (a task whose code is on another branch starts again from it: a dependency that is only in review is the case it was made for), [ADR-0128](0128-verification-stops-polishing-documents-and-conceptual-tasks-are-asked-about.md) (a question before a run), [ADR-0117](0117-large-autopilot-tasks-are-built-in-slices.md) (slices), [ADR-0131](0131-the-task-coverage-review-fails-only-on-the-core-of-the-task.md) (coverage review)
 
 ## Context
 
@@ -54,14 +54,15 @@ code review on the strongest tier in every round.
   is asked about when not found.
 * The first reader's premises are a hint for the person reading the pull request. They do not stop a run: the dependency check is what stops one.
 * Cost: a medium task no longer gets four extra slices of padding, and every round's code review is cheaper. Not done here and left for a
-  measured change (`npm run eval`): the size default when the judge is off (`L`), skipping the first round's no-op fix step, and starting
-  UI and API reviewers only when the diff touches them.
+  measured change (`npm run eval`): the size default when the judge is off (`L`) and starting UI and API reviewers only when the diff
+  touches them. Skipping the first round's no-op fix step was done meanwhile on `main` (#236).
 * Tested in `tests/autopilot-dependencies.test.ts` (parser, decision, scheduler scenarios, the vault lookup on a real folder, premises, the factory).
 
 ## Alternatives considered
 
-* **Stacking the task on the dependency's branch** so it need not wait for a merge: faster, but the pull request then targets another task's
-  branch, which the merge gate and the branch guard were not written for. Left for a later decision.
+* **Stacking the task on the dependency's branch** in this step: ADR-0138 already does it, when the implement step reports that the code it
+  needs is on another branch. A dependency that is only in review therefore needs nothing more here than the note: the agent sees what is
+  missing and the app moves the task onto that branch.
 * **Asking a model whether the task has unmet dependencies**: a call per task, and the task text could steer it. A fixed line format and a
   state read from the note cannot be talked round.
 * **Always asking the person**: the case in the incident was one the app could settle by looking.

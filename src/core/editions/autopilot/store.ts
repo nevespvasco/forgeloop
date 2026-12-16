@@ -49,6 +49,8 @@ const TaskRowSchema = z.object({
   mergedAt: z.number().optional(),
   blockedAt: z.number().optional(),
   worktreeRemoved: z.boolean().optional(),
+  baseBranch: z.string().max(200).regex(/^[A-Za-z0-9._/-]+$/).optional(),
+  baseMoves: z.number().int().min(0).max(5).optional(),
   pullRequestUrl: z.string().max(500).optional(),
   url: z.string().max(2000).optional(),
   scopeAsked: z.boolean().optional(),

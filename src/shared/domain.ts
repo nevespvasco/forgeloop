@@ -10,6 +10,7 @@ import { MAX_SKILLS_PER_STEP, SkillNameSchema, DEFAULT_SKILL_BUDGET_CHARS, MAX_S
 import { CiSettingsSchema, type CheckRun } from './ci'
 import { MAX_OTHER_CHARS, MAX_QUESTIONS, MAX_OPTIONS, type AnsweredQuestion, type StepQuestion } from './questions'
 import type { FollowUp } from './follow-ups'
+import type { BaseReport } from './base-check'
 
 export * from './ci'
 export * from './domain-helpers'
@@ -612,6 +613,12 @@ const BaseStepSchema = z.object({
    * keeps for a person to act on later (ADR-0084). Never applies to command, device, pull-request, loop or parallel steps.
    */
   reportFollowUps: z.boolean().optional(),
+  /**
+   * Model steps of an Autopilot run: the model is asked to check that the code the task is about is on the run's base, and a valid
+   * `base-check` block stops the run before anything else happens (ADR-0138). Only the edition's factory builder sets it; it does
+   * nothing in an attended run.
+   */
+  reportsBase: z.boolean().optional(),
   /** With `askQuestions`, when nobody can answer (a scheduled or CI run): `recommended` answers with the model's suggestions, `wait` keeps the run paused. */
   whenNobodyAnswers: z.enum(['wait', 'recommended']).optional(),
   /** Pull-request steps only: how the pull request is written and what it is made from. */
@@ -993,6 +1000,8 @@ export interface StepRun {
   answeredReview?: { feedback: string; rejected: string }
   /** Work the model left out of this step and wrote down (ADR-0084), with what a person did with each. Only from the accepted answer. */
   followUps?: FollowUp[]
+  /** The wrong base this step reported (ADR-0138): checked for shape only. The app checks it with git before anything uses it. */
+  baseReport?: BaseReport
   /** The plan an ACP agent last reported for this step. */
   plan?: AgentPlanEntry[]
   /** An ACP agent's own id of the session this step used, so a resumed run can continue it (ADR-0055). */

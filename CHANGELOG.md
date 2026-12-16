@@ -5,6 +5,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Autopilot: a task is checked against what it depends on before it starts. A `Depende de` / `Depends on` link, an issue key, or a relation the tracker records (Linear "blocks", a Notion relation property) is looked up in the task's own source: a dependency that is ready runs first and the task waits, any other state goes ahead with a note, and one that is missing, blocked or circular is asked about once. The pull request opens with "What this stood on". ADR-0139.
+
+### Changed
+- Autopilot: the slice plan reads the readers' map and plans three slices for an L task and no slice that only documents or tests; the task coverage review checks where the change was made; the code review runs on the middle tier except for an XL task.
+
+## [0.27.0] - 2026-12-16
+
+### Added
+- Autopilot: a task whose code is on a branch that has not landed yet starts again from that branch, once, without asking anyone. The implement step can report that the code it needs is on another branch; the app checks the claim with git on this computer (the branch exists, is not the integration branch, is not merged yet and holds files missing here) and the branch guard, then queues the task again from a new worktree cut from it. A claim that does not hold blocks the task with fixed words. The pull request targets that branch and moves onto the integration branch once the branch below has landed; merging stays integration-only. ADR-0138.
+
+### Changed
+- Autopilot: the first round of a verified loop no longer pays a model to say "Nothing to fix yet": its fix step is skipped while no check has run, unless an earlier answer left a file unwritten.
+- A run notice counts new tokens, not what was read again from the prompt cache. Before, a long agent step looked many times bigger than it was.
+
+## [0.26.0] - 2026-12-16
+
+### Added
+- A local code quality server, set up from the app. *Settings → Integrations → Code quality* (and the same card in Autopilot) starts a SonarQube Community container on this computer with one press: the ~1 GB image is downloaded only after the window says so, and the administrator password and the token are generated and kept in the secret store, never shown. Nothing starts until a press, unattended runs never start it, and the container uses only its own name, volumes and port (127.0.0.1:9002). ADR-0137.
+- A *Code quality* step: it scans the project folder with that server and keeps the gate and the findings (file, line, rule), asks first unless the factory is trusted, and ends a loop with `QUALITY_CLEAN` once the code is clean. A committed factory, `sonarqube-local-loop`, scans, fixes and re-checks.
+- `tools/quality`: SonarJS rules and a duplicate check on the files a change touches (`npm run quality:changed`), a local scan script (`npm run sonar:scan`) and coverage (`npm run test:coverage`).
+
+### Changed
+- Titles, slugs and paths are trimmed with linear helpers instead of backtracking patterns. Both apps start Electron through one shared `Shell.start`.
+
 ## [0.25.0] - 2026-12-15
 
 ### Changed

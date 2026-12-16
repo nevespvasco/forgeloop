@@ -196,6 +196,13 @@ export interface TaskRow {
   blockedAt?: number
   /** The worktree has been removed. */
   worktreeRemoved?: boolean
+  /**
+   * The branch this task's work starts from and its pull request targets, when it is not the integration branch: set only after the
+   * git checks accepted a wrong base the implement step reported, and cleared once that branch has landed (ADR-0138).
+   */
+  baseBranch?: string
+  /** Times the task was started again from another base. Never more than one. */
+  baseMoves?: number
   /** The person was asked what a conceptual task should produce (`conceptualScope`); asked once, so a Resume goes ahead. */
   scopeAsked?: boolean
   /** Why it is blocked or paused, in words for the person. */

@@ -60,6 +60,8 @@ export interface BuildInput {
   fixFactoryId?: string
   /** The provider the steps run on. */
   providerId?: string
+  /** The branch the task starts from when it is not the integration branch: set only after the git checks accepted it (ADR-0138). */
+  baseBranch?: string
   now?: number
 }
 
@@ -92,7 +94,7 @@ export { MAX_SLICES }
 const SLICED_SIZES: ReadonlySet<TaskSize> = new Set<TaskSize>(['L', 'XL'])
 
 /**
- * The plan step reads the readers' map when they ran (ADR-0138: it used to plan without seeing the project) and cuts a large task into
+ * The plan step reads the readers' map when they ran (ADR-0139: it used to plan without seeing the project) and cuts a large task into
  * few slices (three for L, up to six for XL). It plans what the task text asks for and nothing else, and when the map shows that
  * something the task stands on is missing, it plans the smallest thing that works on what exists and says so in the first slice.
  */
@@ -134,7 +136,7 @@ function sliceSteps(spine: Step[], commands: ProjectCommands, size: TaskSize): S
   const impl = spine[at]
   const sentence = 'Implement exactly what the task asks, with tests for new behaviour, and nothing else.'
   if (at < 0 || !impl || !impl.prompt.includes(sentence)) return spine
-  const plan = { ...impl, id: 'slices', title: 'Cut the task into slices', kind: 'plan', reportFollowUps: false, ...modelForRole('slice-plan'), prompt: slicesPlanPrompt(size, spine.some((st) => st.id === 'explore')) } as Step
+  const plan = { ...impl, id: 'slices', title: 'Cut the task into slices', kind: 'plan', reportFollowUps: false, reportsBase: false, ...modelForRole('slice-plan'), prompt: slicesPlanPrompt(size, spine.some((st) => st.id === 'explore')) } as Step
   const build = { ...impl, id: 'slice', title: 'Build the next slice', prompt: impl.prompt.replace(sentence, SLICE_RULE) } as Step
   const check = ({
     id: 'slice-check', title: 'Project checks for this slice', kind: 'command', command: baselineCommand(commands), allowFailure: true, timeoutSec: 900,
@@ -190,7 +192,7 @@ function webCheck(input: BuildInput): Step | undefined {
   }) as unknown as Step
 }
 
-/** The first reader also says what the task takes for granted and the project does not show (ADR-0138): it reaches the pull request. */
+/** The first reader also says what the task takes for granted and the project does not show (ADR-0139): it reaches the pull request. */
 const PREMISES_ASK = `\n\nThen end with one fenced block named ${PREMISES_BLOCK} holding JSON: {"missing":["one short line for each thing the task assumes exists (a page, a feature, a task it depends on) and you could not find in the project"],"ambiguous":["one short line for each place or meaning in the task that could be read in more than one way in this project"]}. Use [] when there is nothing.`
 
 const EXPLORE_FOCUS = [
@@ -302,6 +304,8 @@ export function buildTaskFactory(input: BuildInput): Factory {
   const now = input.now ?? Date.now()
   const spine = retier(structuredClone(template.steps), input.size).map((s) => {
     if (s.id === 'classify' && !input.config.modelChecks) return { ...s, classifyKeeps: [] }
+    // The implement step checks the base first: code that only exists on another branch stops the run here (ADR-0138).
+    if (s.id === 'implement') return { ...s, reportsBase: true }
     if (s.id !== 'verify' || !s.steps) return s
     return {
       ...s,
@@ -349,7 +353,8 @@ export function buildTaskFactory(input: BuildInput): Factory {
     unattendedCommandAccess: true,
     autonomy: policy,
     ...(input.skills?.length ? { skills: input.skills.slice(0, 8) } : {}),
-    workspace: { mode: 'worktree', branchPattern: branch, worktreeRoot: input.worktreeRoot, baseBranch: input.config.integrationBranch },
+    // A task that was started again from the branch its work is on (ADR-0138) cuts its worktree, and aims its pull request, there.
+    workspace: { mode: 'worktree', branchPattern: branch, worktreeRoot: input.worktreeRoot, baseBranch: input.baseBranch ?? input.config.integrationBranch },
     projectId: input.projectId,
     task: input.task.title,
     createdAt: now,

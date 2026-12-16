@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assertNotProd, branchIssues, branchMatches, isProdBranch } from '@autopilot/shared/branch-guard'
+import { assertNotProd, branchIssues, branchMatches, isProdBranch, taskBase } from '@autopilot/shared/branch-guard'
 import { assertMergeAllowed, decideMerge, type MergeInput } from '@autopilot/shared/merge-gate'
 import { expectedBefore, mayMove, stateFor } from '@autopilot/shared/state-map'
 import { branchNameFor, extractTaskIds, suggestSignal, tasksReached } from '@autopilot/shared/promotion'
@@ -230,5 +230,13 @@ describe('failure policy', () => {
     expect(c.enabled).toBe(false)
     expect(c.prodBranches).toContain('main')
     expect(c.maxActiveTasks).toBe(1)
+  })
+})
+
+describe('the base of a task (ADR-0138)', () => {
+  it('is the branch it was moved to, otherwise the integration branch', () => {
+    expect(taskBase({}, { integrationBranch: 'develop' })).toBe('develop')
+    expect(taskBase({ baseBranch: ' ' }, { integrationBranch: 'develop' })).toBe('develop')
+    expect(taskBase({ baseBranch: 'feature/nav' }, { integrationBranch: 'develop' })).toBe('feature/nav')
   })
 })

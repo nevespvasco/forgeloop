@@ -6,9 +6,10 @@ import { CHECKS_PENDING_LIMIT_MS, createLifecycle } from '@core/editions/autopil
 import { createPromotionCheck } from '@core/editions/autopilot/promotion-check'
 import { createScheduler } from '@core/editions/autopilot/scheduler'
 import { EditionStore } from '@core/editions/autopilot/store'
-import type { JudgePort, ManagerPort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSourcePort } from '@core/editions/autopilot/ports'
+import type { BasePort, JudgePort, ManagerPort, PullRequestPort, QuotaPort, RunPort, SourceTask, StartTaskInput, TaskSourcePort } from '@core/editions/autopilot/ports'
 import type { Evidence } from '@autopilot/shared/evidence'
 import { defaultProjectConfig, type EditionProjectConfig, type TaskRow } from '@autopilot/shared/types'
+import { WRONG_BASE_ERROR } from '@shared/base-check'
 
 let dir: string
 let store: EditionStore
@@ -209,7 +210,7 @@ describe('scheduler', () => {
   })
 })
 
-function lifecycleHarness(opts: { manager?: ManagerPort; explain?: (runId: string) => Promise<string | undefined>; states?: Record<string, string>; pr?: Partial<PullRequestPort>; q?: ReturnType<typeof quota>; topics?: Record<string, 'clear' | 'pending' | 'unsure'> } = {}) {
+function lifecycleHarness(opts: { base?: BasePort; manager?: ManagerPort; explain?: (runId: string) => Promise<string | undefined>; states?: Record<string, string>; pr?: Partial<PullRequestPort>; q?: ReturnType<typeof quota>; topics?: Record<string, 'clear' | 'pending' | 'unsure'> } = {}) {
   const src = fakeSource([], opts.states ?? { 'A-1': 'In progress' })
   const runs = fakeRuns()
   const q = opts.q ?? quota(1)
@@ -221,6 +222,8 @@ function lifecycleHarness(opts: { manager?: ManagerPort; explain?: (runId: strin
     merge: async () => (log.push('merge'), { merged: true }),
     markDraft: async () => void log.push('draft'),
     markReady: async () => void log.push('ready'),
+    baseLanded: async () => false,
+    retarget: async () => void log.push('retarget'),
     startFix: async () => (log.push('fix'), { runId: 'fix-1' }),
     updateBranch: async () => (log.push('update-branch'), { result: 'merged' as const }),
     startMergeCheck: async () => (log.push('merge-check'), { runId: 'fix-m1' }),
@@ -233,6 +236,7 @@ function lifecycleHarness(opts: { manager?: ManagerPort; explain?: (runId: strin
     store, source: () => src.port, pr, judge: judge({}, opts.topics), quota: q, runs: runs.port,
     worktrees: { remove: async (r) => void log.push(`rm ${r.taskId}`) },
     ...(opts.manager ? { manager: opts.manager } : {}),
+    ...(opts.base ? { base: opts.base } : {}),
     ...(opts.explain ? { explain: opts.explain } : {}),
     followUps: async () => [{ title: 'Add a test', detail: 'for x', reason: 'out of scope' }],
     afterTerminal: () => void terminal++,
@@ -828,5 +832,149 @@ describe('lifecycle: writing to a task', () => {
     await seedWorking({ phase: 'waiting-checks' })
     await expect(h.lifecycle.steer('p1', 'A-1', 'hello')).rejects.toThrow(/not running/)
     expect(h.runs.steered).toEqual([])
+  })
+})
+
+describe('a task on the wrong base (ADR-0138)', () => {
+  const report = { branch: 'feature/nav', missing: ['web/Home.tsx'] }
+  const checks: string[] = []
+  const base = (answer: Awaited<ReturnType<BasePort['check']>>, found: typeof report | undefined = report): BasePort => ({
+    report: async () => found,
+    check: async (_p, r) => (checks.push(r.branch), answer)
+  })
+  beforeEach(() => void (checks.length = 0))
+  const wrongBase = (h: ReturnType<typeof lifecycleHarness>, runId = 'run-A-1') => h.lifecycle.onRunFinished(runId, 'failed', WRONG_BASE_ERROR)
+
+  it('starts the task again, once, from the branch the checks accepted, and never asks the manager', async () => {
+    const asked: string[] = []
+    const h = lifecycleHarness({ base: base({ ok: true, branch: 'feature/nav' }), manager: { onRunFailed: async (id) => (asked.push(id), { why: 'x' }) } })
+    await store.setConfig('p1', config({ managerActs: true }))
+    await store.upsertTask({ projectId: 'p1', taskId: 'A-1', title: 'Task A-1', ref: { source: 'linear', id: 'A-1' }, phase: 'working', size: 'M', runId: 'run-A-1', agentState: 'In progress' })
+    await wrongBase(h)
+    expect(checks).toEqual(['feature/nav'])
+    expect(asked).toEqual([])
+    expect(h.log).toContain('rm A-1')
+    const row = (await store.tasks('p1'))[0] as TaskRow
+    expect(row).toMatchObject({ phase: 'queued', baseBranch: 'feature/nav', baseMoves: 1, attempt: 1 })
+    expect(row.runId).toBeUndefined()
+    expect(h.src.states['A-1']).toBe('Ready')
+    expect(h.src.bodies.some((b) => b.startsWith('Started again from `feature/nav`: the code this task changes is not on `develop` yet.'))).toBe(true)
+    expect(h.terminal()).toBeGreaterThan(0)
+  })
+
+  it('the scheduler starts it from that branch', async () => {
+    await store.setConfig('p1', config())
+    await store.upsertTask({ projectId: 'p1', taskId: 'A-1', title: 'Task A-1', ref: { source: 'linear', id: 'A-1' }, phase: 'queued', size: 'M', attempt: 1, baseBranch: 'feature/nav', baseMoves: 1 })
+    const starts: StartTaskInput[] = []
+    const runs = fakeRuns()
+    const scheduler = createScheduler({
+      store, source: () => fakeSource([task('A-1')]).port, judge: judge({}), quota: quota(1), runs: { ...runs.port, start: async (i) => (starts.push(i), { runId: 'run-2' }) },
+      paused: () => false, onStartFailure: async () => undefined
+    })
+    await scheduler.evaluate()
+    expect(starts).toMatchObject([{ baseBranch: 'feature/nav', attempt: 1 }])
+  })
+
+  it('blocks with fixed words when the checks refuse the branch, and leaves the worktree', async () => {
+    const h = lifecycleHarness({ base: base({ ok: false, why: 'already-merged' }) })
+    await seedWorking()
+    await wrongBase(h)
+    const row = (await store.tasks('p1'))[0] as TaskRow
+    expect(row.phase).toBe('blocked')
+    expect(row.reason).toContain('the branch it names is already merged into the integration branch.')
+    expect(row.baseBranch).toBeUndefined()
+    expect(h.log).not.toContain('rm A-1')
+  })
+
+  it('blocks a second report after one move, without checking it', async () => {
+    const h = lifecycleHarness({ base: base({ ok: true, branch: 'feature/other' }) })
+    await seedWorking({ baseBranch: 'feature/nav', baseMoves: 1 })
+    await wrongBase(h)
+    expect(checks).toEqual([])
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'blocked', baseBranch: 'feature/nav' })
+    expect((await store.tasks('p1'))[0]?.reason).toContain('already started again from another branch once')
+  })
+
+  it('blocks when the report cannot be read, or the check throws', async () => {
+    const unread = lifecycleHarness({ base: { report: async () => undefined, check: async () => ({ ok: true, branch: 'feature/nav' }) } })
+    await seedWorking()
+    await wrongBase(unread)
+    expect((await store.tasks('p1'))[0]?.reason).toContain('its report could not be read.')
+    const broken = lifecycleHarness({ base: { report: async () => report, check: async () => { throw new Error('git broke') } } })
+    await seedWorking({ phase: 'working', reason: undefined, blockedAt: undefined })
+    await wrongBase(broken)
+    expect((await store.tasks('p1'))[0]?.reason).toContain('the branch could not be checked.')
+  })
+
+  it('treats any other failure as before', async () => {
+    const h = lifecycleHarness({ base: base({ ok: true, branch: 'feature/nav' }) })
+    await seedWorking()
+    await h.lifecycle.onRunFinished('run-A-1', 'failed', 'The tests failed.')
+    expect(checks).toEqual([])
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'blocked', reason: 'The tests failed.' })
+  })
+
+  it('a Resume after a wrong-base stop starts again instead of resuming the run, and gives the move back', async () => {
+    const h = lifecycleHarness({ base: base({ ok: true, branch: 'feature/nav' }), states: { 'A-1': 'Blocked' } })
+    await seedWorking({ phase: 'blocked', baseMoves: 1, blockedAt: 5 })
+    h.runs.statuses['run-A-1'] = 'failed'
+    await h.lifecycle.resume('p1', 'A-1')
+    expect(h.runs.resumed).toEqual([])
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'queued', baseMoves: 0, attempt: 1 })
+    expect(h.src.states['A-1']).toBe('Ready')
+  })
+})
+
+describe('a stacked pull request (ADR-0138)', () => {
+  const stacked = (extra: Partial<TaskRow> = {}) => seedWorking({ phase: 'waiting-review', baseBranch: 'feature/nav', baseMoves: 1, pullRequest: { repo: 'acme/api', number: 5 }, reviewersRequested: true, ...extra })
+  const review = (baseBranch: string) => async () => ({ baseBranch, headSha: 'a'.repeat(40), draft: false, mergeable: 'clean' as const, humanApproved: true, changesRequested: false, threads: [], texts: [] })
+
+  it('waits, and never merges, while the branch below has not landed', async () => {
+    const h = lifecycleHarness({ pr: { reviewState: review('feature/nav') } })
+    await stacked()
+    await h.lifecycle.reconcile()
+    expect(h.log).not.toContain('merge')
+    expect(h.log).not.toContain('retarget')
+    const row = (await store.tasks('p1'))[0] as TaskRow
+    expect(row).toMatchObject({ phase: 'waiting-review', baseBranch: 'feature/nav' })
+    expect(row.reason).toMatch(/^Waiting for feature\/nav to land on develop/)
+  })
+
+  it('moves the pull request onto the integration branch once the branch below has landed, then follows the usual gate', async () => {
+    let base = 'feature/nav'
+    const landed: string[] = []
+    const h = lifecycleHarness({
+      pr: {
+        reviewState: async () => (await review(base)()),
+        baseLanded: async (_repo, below, integration) => (landed.push(`${below}->${integration}`), true),
+        retarget: async () => void (base = 'develop')
+      }
+    })
+    await stacked()
+    await h.lifecycle.reconcile()
+    expect(landed).toEqual(['feature/nav->develop'])
+    expect(h.src.bodies.some((b) => b.startsWith('`feature/nav` has landed on `develop`'))).toBe(true)
+    const row = (await store.tasks('p1'))[0] as TaskRow
+    expect(row.baseBranch).toBeUndefined()
+    // The gate saw the pull request on the integration branch, so it merged as any other.
+    expect(row.phase).toBe('merged')
+  })
+
+  it('only clears the base when the host has already moved the pull request', async () => {
+    const asked: string[] = []
+    const h = lifecycleHarness({ pr: { reviewState: review('develop'), baseLanded: async () => (asked.push('x'), true) } })
+    await stacked()
+    await h.lifecycle.reconcile()
+    expect(asked).toEqual([])
+    expect(h.log).not.toContain('retarget')
+    expect((await store.tasks('p1'))[0]?.baseBranch).toBeUndefined()
+  })
+
+  it('keeps waiting, and says why, when the host refuses to move it', async () => {
+    const h = lifecycleHarness({ pr: { reviewState: review('feature/nav'), baseLanded: async () => true, retarget: async () => { throw new Error('no') } } })
+    await stacked()
+    await h.lifecycle.reconcile()
+    expect(h.log).not.toContain('merge')
+    expect((await store.tasks('p1'))[0]).toMatchObject({ baseBranch: 'feature/nav' })
   })
 })

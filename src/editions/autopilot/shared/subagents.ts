@@ -29,7 +29,7 @@ export function tierForRole(role: StepRole): ModelTier {
     case 'slice-plan':
     // Putting right what a round found is the step that runs most (most of a stuck task's time and tokens): the middle tier, not the strongest.
     case 'fix':
-    // The code review ran on the strongest tier in every round of every task (ADR-0138). It reads a diff the builder already checked with
+    // The code review ran on the strongest tier in every round of every task (ADR-0139). It reads a diff the builder already checked with
     // the project's tests: the middle tier for ordinary tasks, the strongest only for the largest (`reviewRoleFor`).
     case 'code-review':
       return 'balanced'

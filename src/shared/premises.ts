@@ -1,5 +1,5 @@
 /**
- * The premises a task rests on, as the readers found them (ADR-0138). A reader ends its answer with a fenced block named
+ * The premises a task rests on, as the readers found them (ADR-0139). A reader ends its answer with a fenced block named
  * `premises` listing what the task takes for granted that it could not find in the project (a page, a feature, a task it depends
  * on). The text is model output and therefore hostile: it is read with the fence reader, capped, cleaned of control characters
  * and never put in a command or a template. It only ever reaches a person, in the pull request.

@@ -77,7 +77,7 @@ describe('judgeDependencies', () => {
   })
 })
 
-describe('the scheduler and a task that depends on another (ADR-0138)', () => {
+describe('the scheduler and a task that depends on another (ADR-0139)', () => {
   let dir: string
   let store: EditionStore
   beforeEach(async () => {
@@ -241,7 +241,7 @@ describe('premises and what a pull request says it stood on', () => {
   })
 })
 
-describe('the factory after ADR-0138', () => {
+describe('the factory after ADR-0139', () => {
   const input = (over = {}) => ({
     projectId: 'p1', worktreeRoot: join(tmpdir(), 'wt'), projectPath: tmpdir(), config: { ...defaultProjectConfig(), integrationBranch: 'develop' },
     commands: { install: [], lint: [], test: ['npm', 'test'], source: 'package.json' }, task: { id: 'T-1', title: 'T' }, size: 'L' as const, budgetAllows: true, ...over
@@ -274,7 +274,7 @@ describe('the factory after ADR-0138', () => {
   })
 })
 
-describe('other trackers (ADR-0138)', () => {
+describe('other trackers (ADR-0139)', () => {
   const fake = (answer: (call: { url: string; body?: any }) => unknown, status = 200) => {
     const calls: { url: string; body?: any }[] = []
     const fetch: typeof globalThis.fetch = async (input, init) => {

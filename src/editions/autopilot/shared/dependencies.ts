@@ -1,5 +1,5 @@
 /**
- * What a task says it depends on, and what the scheduler does about it (ADR-0138).
+ * What a task says it depends on, and what the scheduler does about it (ADR-0139).
  *
  * A ticket may say "Depende de: [[MR-002 …]]". Before this, nothing read that line: a task whose dependency was not done was built
  * on a base that lacked it, and the agent guessed where the work belonged. Now the scheduler finds each named note in the same

@@ -10,7 +10,7 @@ const fmtMinutes = (ms: number): string => {
 }
 
 /**
- * Notices, never stops: every `notifyEveryTokens` tokens and every `notifyEveryMinutes` minutes a run has used, one `run.notice` event
+ * Notices, never stops: every `notifyEveryTokens` new tokens (cache reads left out) and every `notifyEveryMinutes` minutes a run has used, one `run.notice` event
  * says so, once per step of the threshold (a run that jumps two steps in one tick says it once). It is the wall clock that looks, so a
  * step that waits quietly on a model still gets its notice; nothing here can fail, cancel or pause the run.
  */
@@ -18,7 +18,9 @@ export function noticeCheck(c: RunContext, now: number, state: { tokens: number;
   const budget = c.policy?.budget
   const everyTokens = budget?.notifyEveryTokens ?? 0
   const everyMinutes = budget?.notifyEveryMinutes ?? 0
-  const used = c.run.usage.inputTokens + c.run.usage.outputTokens
+  // New tokens only: a prompt read again from the cache costs a tenth of a new one, and counting it made a long agent step look
+  // many times more expensive than it was (a CLI step re-reads its whole conversation on every turn).
+  const used = Math.max(0, c.run.usage.inputTokens - (c.run.usage.cacheReadTokens ?? 0)) + c.run.usage.outputTokens
   const elapsed = Math.max(0, now - c.run.startedAt)
   const turns = c.run.usage.turns
   const send = async (kind: 'tokens' | 'time', message: string): Promise<void> => {
@@ -33,14 +35,14 @@ export function noticeCheck(c: RunContext, now: number, state: { tokens: number;
     const step = Math.floor(used / everyTokens)
     if (step > state.tokens) {
       state.tokens = step
-      jobs.push(send('tokens', `This task has used ${fmtTokens(used)} tokens in ${fmtMinutes(elapsed)}. Nothing was stopped: write to it, pause it, or let it go on.`))
+      jobs.push(send('tokens', `This task has used ${fmtTokens(used)} new tokens in ${fmtMinutes(elapsed)}. Nothing was stopped: write to it, pause it, or let it go on.`))
     }
   }
   if (everyMinutes > 0) {
     const step = Math.floor(elapsed / (everyMinutes * 60_000))
     if (step > state.time) {
       state.time = step
-      jobs.push(send('time', `This task has been running for ${fmtMinutes(elapsed)} and used ${fmtTokens(used)} tokens. Nothing was stopped: write to it, pause it, or let it go on.`))
+      jobs.push(send('time', `This task has been running for ${fmtMinutes(elapsed)} and used ${fmtTokens(used)} new tokens. Nothing was stopped: write to it, pause it, or let it go on.`))
     }
   }
   return Promise.all(jobs).then(() => undefined)

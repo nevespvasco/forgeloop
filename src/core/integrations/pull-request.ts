@@ -56,7 +56,7 @@ export function addedBeyondTheTask(run: Run): string[] {
 }
 
 /**
- * What the work stood on, from the stored run (ADR-0138): the notes the app wrote before the start (what the task depends on and the state
+ * What the work stood on, from the stored run (ADR-0139): the notes the app wrote before the start (what the task depends on and the state
  * of it) and what the readers could not confirm in the project. Only ever shown as inert code spans, and never a failure: it tells the
  * person who reads the pull request what was assumed.
  */
