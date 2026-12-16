@@ -4,7 +4,7 @@ import { TreeScopeSchema, type ContextConfig, type ContextPreview, type TreeNode
 import { effectiveIgnore } from '@shared/context-defaults'
 import { compileIgnore, contextIgnore, globToRegExp, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
 import { compareCodeUnits } from '@shared/compare'
-import { languageFromPath } from '@shared/paths'
+import { languageFromPath, trimTrailingSlashes } from '@shared/paths'
 import { AppError } from '../errors'
 
 const BINARY_EXT = new Set([
@@ -122,7 +122,7 @@ export async function buildProjectContext(
     }
   }
   for (const raw of config.include) {
-    const pattern = raw.trim().replace(/^\.\//, '').replace(/\/+$/, '')
+    const pattern = trimTrailingSlashes(raw.trim().replace(/^\.\//, ''))
     if (!pattern) continue
     if (hasGlob(pattern)) {
       const re = globToRegExp(pattern)

@@ -3,7 +3,7 @@ import { appRunOf, deviceStepNeedsProject } from '@shared/domain-helpers'
 import { flattenSteps, isContainer } from './steps'
 
 /** Why a step is worse off, or fails, without a project folder. */
-export type FolderNeed = 'files' | 'diff' | 'artifacts' | 'command' | 'device' | 'pull-request'
+export type FolderNeed = 'files' | 'diff' | 'artifacts' | 'command' | 'device' | 'quality' | 'pull-request'
 
 export interface FolderUse {
   stepId: string
@@ -20,6 +20,7 @@ const ARTIFACT_BLOCK = /```[^\n`]*\b(?:file|path|filename)=/
 export function stepFolderNeeds(step: Step): FolderNeed[] {
   if (step.disabled || isContainer(step)) return []
   if (step.kind === 'command') return ['command']
+  if (step.kind === 'quality') return ['quality']
   if (step.kind === 'pull-request') return ['pull-request']
   // A device step only needs the folder for the actions that use project files (install, tests).
   if (step.kind === 'device') {
@@ -57,6 +58,7 @@ const CONSEQUENCE: Record<FolderNeed, string> = {
   diff: '{{diff}} is empty',
   artifacts: 'proposed files cannot be applied',
   command: 'command steps fail',
+  quality: 'code quality steps fail',
   device: 'device steps that install an app or run tests fail',
   'pull-request': 'pull request steps fail'
 }

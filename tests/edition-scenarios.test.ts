@@ -244,6 +244,34 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     expect((await s.task('ENG-1')).phase).toBe('merged')
   })
 
+  it('B3. brings the integration branch into a conflicting pull request and checks the change again with the fix factory', async () => {
+    const s = await scenario()
+    await s.save()
+    s.world.issue('ENG-1', 'Add a greeting file')
+    s.world.state.checksFor = () => [green('test')]
+    await s.tick()
+    await s.workThrough('ENG-1')
+    const pr = s.world.pull()
+    // The integration branch moved on with a file the pull request does not touch.
+    git(s.work, 'checkout', '-q', 'develop')
+    await writeFile(join(s.work, 'other.txt'), 'new\n')
+    git(s.work, 'add', '.')
+    git(s.work, 'commit', '-q', '-m', 'other')
+    git(s.work, 'push', '-q', 'origin', 'develop')
+    pr.mergeable = 'CONFLICTING'
+
+    await s.tick()
+    const checking = await s.task('ENG-1')
+    expect(checking.fixAttempts).toBe(1)
+    expect(checking.fixRunId).toBeTruthy()
+    await s.runFinished(checking.fixRunId as string)
+    const fixRun = await s.api.runs.get(checking.fixRunId as string)
+    expect(fixRun?.factory.name).toBe('ENG-1 fix')
+    expect(s.model.prompts.some((p) => p.includes('The integration branch was merged into this pull request branch'))).toBe(true)
+    // The merge is made in the task's own worktree, which the fix run goes on in.
+    expect(await readFile(join(fixRun?.workspace?.path as string, 'other.txt'), 'utf8')).toBe('new\n')
+  })
+
   it('B2. never writes a file whose block the answer left open, and tells the next step what was not applied', async () => {
     const cut = (prompt: string) => (prompt.includes('Implement exactly what the task asks') ? 'Done.\n\n```txt file=feature.txt\nhel' : defaultModel(prompt))
     const s = await scenario({ model: cut })

@@ -1,3 +1,5 @@
+import { trimChars } from '../../../shared/paths'
+
 /**
  * Screenshots in a pull request's description (ADR-0094). GitHub has no token API for the uploads a person makes by dragging a picture
  * into the description, so the app commits the PNGs to a branch that holds only pictures (`autopilot/screenshots`, never merged) and
@@ -20,7 +22,7 @@ export const isPng = (data: Uint8Array): boolean => data.length > 8 && PNG_SIGNA
 
 /** A stored screenshot name (`verify#1-ui-run-1.png`) as a plain file name for the branch. */
 export function shotFileName(name: string): string | undefined {
-  const base = name.replace(/\.png$/i, '').replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/^[-.]+|-+$/g, '').slice(0, 80)
+  const base = trimChars(trimChars(name.replace(/\.png$/i, '').replace(/[^A-Za-z0-9_.-]+/g, '-'), '-.', 'start'), '-', 'end').slice(0, 80)
   return base && SEGMENT.test(`${base}.png`) ? `${base}.png` : undefined
 }
 

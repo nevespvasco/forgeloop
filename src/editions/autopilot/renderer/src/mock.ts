@@ -1,3 +1,4 @@
+import { createPreviewQuality } from '@shared/quality-preview'
 import { previewSibling } from '@shared/sibling-helpers'
 import type { AutopilotApi, ChecklistItem, ProjectCard, TaskAppView, WorkBoard } from '@autopilot/shared/api'
 import { appIssues, normalizeApp } from '@autopilot/shared/task-app'
@@ -83,7 +84,9 @@ export function createMockApi(): AutopilotApi {
     ]
   }
 
+  const quality = createPreviewQuality()
   const api: AutopilotApi = {
+    quality: { status: quality.status, setup: quality.setup, stop: quality.stop },
     app: {
       info: async () => ({ version: '0.1.0-mock', platform: 'linux', secretBackend: 'os-keychain', dataDir: '/home/dev/.config/Forgeloop Autopilot/data' }),
       doctor: async () => [{ id: 'git', label: 'git', status: 'ok', detail: 'git 2.45 found' }, { id: 'cli:prov-cli', label: 'Claude CLI (CLI)', status: 'warn', detail: 'Not on PATH', fix: 'Install it or add an API key.' }],

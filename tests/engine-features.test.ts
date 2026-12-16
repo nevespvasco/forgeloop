@@ -742,3 +742,60 @@ describe('long command output', () => {
     expect(provider.requests[0]?.prompt).toBe('all good\nexit code: 0')
   })
 })
+
+describe('code quality steps (ADR-0137)', () => {
+  const quality = (extra: Partial<ReturnType<typeof step>> = {}) => step({ id: 'q', prompt: '', kind: 'quality', ...extra })
+  const withProject = { context: { projectPath: '/proj', include: [], exclude: [], maxBytes: 60_000, includeTree: true } }
+
+  it('asks first, scans the project folder and keeps the report as plain text, with the marker only when nothing is left', async () => {
+    const inputs: string[] = []
+    const asked: EngineEvent[] = []
+    const answers = [{ text: 'Code quality: gate ERROR, 1 open issue(s).\nsrc/a.ts:3 MAJOR ts:S1: Do not {{input}}', clean: false }, { text: 'Code quality: gate OK, 0 open issue(s).', clean: true }]
+    const { h } = host(scripted(() => 'x'), {
+      quality: { analyse: async ({ projectPath }) => (inputs.push(projectPath), answers.shift() as { text: string; clean: boolean }) },
+      emit: (e) => void asked.push(e),
+      requestApproval: async () => ({ action: 'approve' })
+    })
+    const dirty = run(factory([quality()], withProject))
+    await go(dirty, h)
+    expect(asked.some((e) => e.type === 'approval.requested' && e.gate === 'before' && e.path === 'q')).toBe(true)
+    expect(dirty.stepRuns[0]?.output).toContain('src/a.ts:3 MAJOR')
+    expect(dirty.stepRuns[0]?.output).not.toContain('QUALITY_CLEAN')
+    expect(inputs).toEqual(['/proj'])
+
+    const clean = run(factory([quality()], { ...withProject, trustCommands: true }))
+    await go(clean, h)
+    expect(clean.stepRuns[0]?.output).toMatch(/gate OK[\s\S]*\nQUALITY_CLEAN$/)
+  })
+
+  it('fails with the reason when the server is not ready, and never starts anything itself', async () => {
+    const { h } = host(scripted(() => 'x'), {
+      quality: { analyse: async () => { throw new Error('The code quality server is not ready: Docker is not installed.') } }
+    })
+    const r = run(factory([quality()], { ...withProject, trustCommands: true }))
+    await go(r, h)
+    expect(r.status).toBe('failed')
+    expect(r.stepRuns[0]?.error).toMatch(/not ready/)
+  })
+
+  it('fails before asking anything when the build has no server or the factory has no folder', async () => {
+    const approvals: EngineEvent[] = []
+    const none = host(scripted(() => 'x'), { emit: (e) => void approvals.push(e) })
+    const r = run(factory([quality()], withProject))
+    await go(r, none.h)
+    expect(r.stepRuns[0]?.error).toBe('This build has no code quality server.')
+    expect(approvals.some((e) => e.type === 'approval.requested')).toBe(false)
+  })
+
+  it('lets a loop stop on the marker: the scan runs again after the fix until it is clean', async () => {
+    let scans = 0
+    const { h } = host(scripted(() => 'fixed'), {
+      quality: { analyse: async () => (++scans < 2 ? { text: 'Code quality: gate ERROR, 2 open issue(s).', clean: false } : { text: 'Code quality: gate OK, 0 open issue(s).', clean: true }) }
+    })
+    const loop = step({ id: 'loop', kind: 'loop', prompt: '', maxIterations: 4, stopWhen: 'QUALITY_CLEAN', steps: [quality(), step({ id: 'fix', prompt: 'Fix this:\n{{previous}}' })] })
+    const r = run(factory([loop], { ...withProject, trustCommands: true }))
+    await go(r, h)
+    expect(r.status).toBe('succeeded')
+    expect(scans).toBe(2)
+  })
+})

@@ -18,6 +18,7 @@ export const KIND_TONE: Record<StepKind, KindTone> = {
   parallel: 'structure',
   command: 'machine',
   device: 'machine',
+  quality: 'machine',
   'pull-request': 'pr',
   'for-each': 'structure'
 }
@@ -95,6 +96,11 @@ export const KIND_META: Record<StepKind, KindMeta> = {
     description: 'Read a list from an earlier step and run the same steps once per item, a few at a time',
     prompt: ''
   },
+  quality: {
+    label: 'Code quality',
+    description: 'Scan the project with the local code quality server and hand what it found to the next step (asks first)',
+    prompt: ''
+  },
   device: {
     label: 'Run the app',
     description: 'Run your app on the web, an Android emulator or an iOS simulator, then open it, test it or take a screenshot (asks first)',
@@ -107,7 +113,7 @@ export const CONTAINER_KINDS: readonly StepKind[] = ['loop', 'parallel', 'for-ea
 export const isContainer = (step: Pick<Step, 'kind'>): boolean => step.kind === 'loop' || step.kind === 'parallel'
 
 /** Kinds a leaf step can be switched between in the editor (containers keep their kind). */
-export const LEAF_KINDS: readonly StepKind[] = ['plan', 'generate', 'review', 'refine', 'test', 'document', 'custom', 'command', 'device', 'pull-request']
+export const LEAF_KINDS: readonly StepKind[] = ['plan', 'generate', 'review', 'refine', 'test', 'document', 'custom', 'command', 'device', 'quality', 'pull-request']
 
 export const DEFAULT_COMMAND_TIMEOUT_SEC = 300
 
@@ -155,6 +161,7 @@ export function createStep(kind: StepKind): Step {
   if (kind === 'command') return { ...base, title: 'Run command', command: '' }
   if (kind === 'pull-request') return { ...base, title: 'Open pull request', pullRequest: { writer: 'template', draft: true } }
   if (kind === 'device') return { ...base, title: 'Run the app', app: { web: newWebConfig() } }
+  if (kind === 'quality') return { ...base, title: 'Check code quality', prompt: '' }
   return base
 }
 
@@ -180,7 +187,7 @@ export function changeLeafKind(step: Step, kind: StepKind): Step {
   if (kind === 'command') return { ...noTier, kind, command: step.command ?? '' }
   if (kind === 'device') return { ...noTier, kind, ...(step.device && !step.app ? { device: step.device } : { app: step.app ?? { web: newWebConfig() } }) }
   if (kind === 'pull-request') return { ...rest, kind, pullRequest: step.pullRequest ?? { writer: 'template', draft: true } }
-  const prompt = (step.kind === 'command' || step.kind === 'device') && rest.prompt.trim() === '' ? KIND_META[kind].prompt : rest.prompt
+  const prompt = (step.kind === 'command' || step.kind === 'device' || step.kind === 'quality') && rest.prompt.trim() === '' ? KIND_META[kind].prompt : rest.prompt
   return { ...rest, kind, prompt }
 }
 
@@ -265,7 +272,7 @@ export function flattenSteps(steps: readonly Step[]): FlatStep[] {
 }
 
 /** Step kinds that never call a model, so skills mean nothing to them. */
-const NON_MODEL_KINDS: readonly StepKind[] = ['loop', 'parallel', 'for-each', 'command', 'device', 'pull-request']
+const NON_MODEL_KINDS: readonly StepKind[] = ['loop', 'parallel', 'for-each', 'command', 'device', 'quality', 'pull-request']
 
 /**
  * True when the user has never decided about skills for this factory: it has a model step, `skills` is unset

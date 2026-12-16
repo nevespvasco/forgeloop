@@ -1,4 +1,5 @@
 import { toPortable } from '@shared/factory-portability'
+import { trimChars } from '@shared/paths'
 import { lstat, readdir, realpath } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { FactoryExportSchema, SCHEMA_VERSION, WORKFLOW_FORMAT, type Factory } from '@shared/domain'
@@ -19,7 +20,7 @@ const FLOW_FILE = /^[\w.-]{1,100}\.flow\.json$/
 const MAX_FLOWS = 100
 
 export function flowFileFor(factory: Pick<Factory, 'id' | 'name'>): string {
-  const slug = factory.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)
+  const slug = trimChars(factory.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), '-').slice(0, 60)
   return `${FLOW_DIR}/${slug || factory.id.replace(/[^\w-]/g, '')}.flow.json`
 }
 
@@ -78,7 +79,7 @@ export async function readFlowText(projectPath: string, file: string): Promise<s
 export async function listProjectFlows(projectPath: string, knownProviderIds?: ReadonlySet<string>): Promise<ProjectFlow[]> {
   const dir = await flowsDir(projectPath)
   if (!dir) return []
-  const names = (await readdir(dir)).filter((n) => FLOW_FILE.test(n)).sort().slice(0, MAX_FLOWS)
+  const names = (await readdir(dir)).filter((n) => FLOW_FILE.test(n)).sort((a, b) => a.localeCompare(b)).slice(0, MAX_FLOWS)
   const flows: ProjectFlow[] = []
   for (const name of names) {
     const file = `${FLOW_DIR}/${name}`

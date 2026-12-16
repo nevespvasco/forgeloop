@@ -1,5 +1,6 @@
 import { SECRET_IGNORE_EXCEPTIONS, SECRET_IGNORE_PATTERNS, effectiveIgnore } from './context-defaults'
 import type { ContextConfig } from './domain'
+import { trimTrailingSlashes } from './paths'
 
 /**
  * Glob matching and ignore lists for the factory context. Zod-free and free of Node APIs: core uses it to walk the
@@ -36,7 +37,7 @@ export type IgnoreMatcher = (rel: string, name: string, isDir: boolean) => strin
 export function compileIgnore(patterns: readonly string[]): IgnoreMatcher {
   const compile = (raw: string) => {
     const dirOnly = raw.endsWith('/')
-    return { raw, dirOnly, re: globToRegExp(raw.replace(/\/+$/, '')) }
+    return { raw, dirOnly, re: globToRegExp(trimTrailingSlashes(raw)) }
   }
   const positive = patterns.filter((p) => p.trim() && !p.startsWith('!')).map((p) => compile(p.trim()))
   const negated = patterns.filter((p) => p.startsWith('!') && p.slice(1).trim()).map((p) => compile(p.slice(1).trim()))

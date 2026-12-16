@@ -37,6 +37,8 @@ export interface FakePull {
   comments: { id: string; body: string; by: string }[]
   reviewers: string[]
   mergedSha?: string
+  /** What the host says about merging with the base; `MERGEABLE` unless a scenario sets it. */
+  mergeable?: 'MERGEABLE' | 'CONFLICTING'
 }
 
 export interface LinearIssue { identifier: string; title: string; description: string; state: string; priority?: number; comments: string[]; children: { title: string; description: string }[] }
@@ -201,7 +203,7 @@ export function fakeWorld(options: { bare: string; linearStates?: string[]; defa
         data: {
           repository: {
             pullRequest: {
-              isDraft: p.draft, mergeable: 'MERGEABLE', baseRefName: p.base, headRefOid: head,
+              isDraft: p.draft, mergeable: p.mergeable ?? 'MERGEABLE', baseRefName: p.base, headRefOid: head,
               reviewThreads: { nodes: p.threads.map((t) => ({ id: t.id, isResolved: t.resolved, comments: { nodes: [{ id: `${t.id}-1`, body: t.body, author: { login: 'carol', __typename: 'User' } }] } })) },
               latestReviews: { nodes: p.approvals.map((a, n) => ({ id: `r${n}`, state: 'APPROVED', body: '', commit: { oid: a.sha }, author: { login: a.by, __typename: 'User' } })) },
               comments: { nodes: p.comments.map((c) => ({ id: c.id, body: c.body, author: { login: c.by, __typename: 'User' } })) }

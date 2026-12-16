@@ -67,7 +67,8 @@ export function markdownToNotionBlocks(markdown: string, maxBlocks = NOTION_MAX_
     if (fence) {
       flush()
       const code: string[] = []
-      for (i++; i < lines.length && !/^\s{0,3}```\s*$/.test(lines[i] as string); i++) code.push(lines[i] as string)
+      i++
+      while (i < lines.length && !/^\s{0,3}```\s*$/.test(lines[i] as string)) code.push(lines[i++] as string)
       blocks.push(block('code', { rich_text: richText(code.join('\n')), language: notionLanguage(fence[1] ?? '') }))
       continue
     }

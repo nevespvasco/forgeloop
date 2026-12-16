@@ -1,6 +1,7 @@
 import type { ApprovalDecision, StartRunOptions } from '@shared/api'
 import type { Artifact, Factory, PullRequestOutcome, PullRequestPlan, ProviderTierModels, Run, RunDailyLimits, RunEvent, RunSummary, RunTrigger, RunWorkspace, Settings, Step, StepRun, WorkOrigin } from '@shared/domain'
 import { appPlatformsOf, describeTarget, deviceActionsOf, estimateTokens, newId } from '@shared/domain-helpers'
+import { trimTrailingSlashes } from '@shared/paths'
 import { branchNameFor, itemLabel } from '@shared/workspace-helpers'
 import { parseQuestions } from '@shared/questions'
 import type { ResolvedSkill } from '@shared/skills'
@@ -74,13 +75,6 @@ function newest<T extends { startedAt: number }>(items: T[]): T | undefined {
   return items.sort((a, b) => b.startedAt - a.startedAt)[0]
 }
 
-/** The text without the slashes it ends with (no pattern, so nothing to backtrack). */
-function trimTrailingSlashes(text: string): string {
-  let end = text.length
-  while (end > 0 && text[end - 1] === '/') end--
-  return text.slice(0, end)
-}
-
 export class MockRuns {
   readonly store = new MemoryRunStore()
   readonly manager: RunManager
@@ -141,8 +135,8 @@ export class MockRuns {
             await req.onPermission({ tool: 'Bash', text })
           }
         }
-        const asking = step.askQuestions === true && step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'pull-request'
-        const reporting = step.reportFollowUps === true && step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'pull-request'
+        const asking = step.askQuestions === true && step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'quality' && step.kind !== 'pull-request'
+        const reporting = step.reportFollowUps === true && step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'quality' && step.kind !== 'pull-request'
         const topicInput = input
         const usual = reportingOutput(generateOutput(step, topicInput, iteration, feedback), step, topicInput, reporting)
         const rounds = asking ? Math.max(0, (self.calls.get(`${key}:ask`) ?? 0)) : 0

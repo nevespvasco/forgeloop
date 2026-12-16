@@ -3,9 +3,9 @@
  * dispatcher (ADR-0004, ADR-0093). An edition's entry point only says its name, its icon, which bridge table it answers and
  * which services it runs.
  */
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { BrowserWindow, app, dialog, ipcMain, safeStorage, session, shell, type WebContents } from 'electron'
+import { BrowserWindow, Menu, app, dialog, ipcMain, safeStorage, session, shell, type WebContents } from 'electron'
 import { IPC } from '@shared/api'
 import type { RunEvent } from '@shared/domain'
 import { isLoopbackHttpUrl } from '@shared/domain-helpers'
@@ -54,6 +54,26 @@ export interface Shell {
   createWindow(): Promise<void>
   /** A second launch focuses the existing window instead of opening a competing data directory. */
   singleInstance(): boolean
+  /**
+   * The start every edition shares: when Electron is ready it hardens the session, builds the services on the host, loads
+   * them while the window opens, and keeps the window alive on macOS. A failed start is reported and ends the app.
+   */
+  start<S extends StartedServices, H extends Host = Host>(options: StartOptions<S, H>): void
+}
+
+export interface StartedServices {
+  init(): Promise<void>
+  shutdown(): unknown
+}
+
+export interface StartOptions<S extends StartedServices, H extends Host = Host> {
+  /** Runs first, once Electron is ready. */
+  setup?(): void
+  /** Host members the edition adds to the shared host. */
+  extendHost?(host: Host): H
+  createServices(host: H): S
+  isMethod(method: string): boolean
+  menu(): Menu
 }
 
 export interface ShellOptions {
@@ -95,6 +115,36 @@ export function createShell(options: ShellOptions): Shell {
         }
       })
       return true
+    },
+
+    start<S extends StartedServices, H extends Host = Host>(startOptions: StartOptions<S, H>) {
+      let services: StartedServices | null = null
+      app.whenReady().then(async () => {
+        startOptions.setup?.()
+        this.hardenSession()
+        const base = this.createHost()
+        const host = (startOptions.extendHost ? startOptions.extendHost(base) : base) as H
+        await mkdir(host.dataDir, { recursive: true })
+        services = startOptions.createServices(host)
+        // Start recovery and the window together: the renderer loads and paints while the run index is read, and
+        // every IPC call waits for `ready`, so first paint no longer depends on how much history there is.
+        const ready = services.init()
+        void ready.catch(() => undefined) // reported through the IPC handler and the await below, never as an unhandled rejection
+        this.registerIpc(services, ready, startOptions.isMethod)
+        Menu.setApplicationMenu(startOptions.menu())
+        await this.createWindow()
+        await ready
+        app.on('activate', () => {
+          if (BrowserWindow.getAllWindows().length === 0) void this.createWindow()
+        })
+      }).catch((error: unknown) => {
+        console.error('The app could not start:', error)
+        app.exit(1)
+      })
+      app.on('before-quit', () => services?.shutdown())
+      app.on('window-all-closed', () => {
+        if (process.platform !== 'darwin') app.quit()
+      })
     },
 
     createHost(extra = {}) {

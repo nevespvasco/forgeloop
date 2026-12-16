@@ -197,6 +197,11 @@ export interface EngineHost {
     open(input: { run: Run; step?: Step; plan: PullRequestPlan; signal: AbortSignal }): Promise<PullRequestOutcome>
   }
   /**
+   * The local code quality server (ADR-0137): scans the project folder and returns the report as plain text. Optional; a quality step
+   * then fails with a clear message. It never starts the server: when it is not ready the step fails and says so.
+   */
+  quality?: { analyse(input: { projectPath: string }): Promise<{ text: string; clean: boolean }> }
+  /**
    * Prepares the device a command step's `target` names (ADR-0035). Optional so hosts without devices keep working;
    * a step that has a target then fails with a clear message. Called only after the step's approval.
    */
@@ -258,6 +263,7 @@ import { makeText } from './text'
 import { makePullRequest } from './pull-request'
 import { makeCommand } from './command'
 import { makeDevice } from './device'
+import { makeQuality } from './quality'
 import { makeLoop } from './loop'
 import { makeParallel } from './parallel'
 import { makeForEach } from './for-each'
@@ -285,6 +291,7 @@ export async function executeRun(options: ExecuteOptions): Promise<Run> {
     ...makePullRequest(c),
     ...makeCommand(c),
     ...makeDevice(c),
+    ...makeQuality(c),
     ...makeLoop(c),
     ...makeParallel(c),
     ...makeForEach(c),

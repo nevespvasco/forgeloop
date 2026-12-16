@@ -138,6 +138,15 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     return i.manager.start(startOptions, 'autopilot', { workspace: work.workspace, ...(verification ? { verification } : {}) })
   }
 
+  /** A fix run for the task's pull request, with the fix factory its watch was made with. */
+  const startPullRequestFix = async (row: TaskRow, input: string): Promise<{ runId: string }> => {
+    if (!row.pullRequest) throw new AppError('This task has no pull request yet.', 'invalid')
+    const { repo, number } = row.pullRequest
+    const view = (await need().ci.api.ciWatches()).find((w) => w.watch.ref.repo === repo && w.watch.ref.number === number)
+    if (!view?.watch.factoryId) throw new AppError('The pull request has no fix factory to use.', 'invalid')
+    return startFixRun(row, { factoryId: view.watch.factoryId, input, origin: { source: 'github', repo, number, kind: 'pr' } })
+  }
+
   /**
    * What an implement or fix step proposed is written into the task's worktree at once, so the checks that follow and the pull request
    * see it (an agent that edits files itself proposes nothing here). Only for this edition's runs, only in a worktree, through the
@@ -378,19 +387,11 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         return merged.result === 'conflict' ? { result: 'conflict', files: merged.files } : { result: merged.result }
       },
       async startMergeCheck(row) {
-        if (!row.pullRequest) throw new AppError('This task has no pull request yet.', 'invalid')
-        const { repo, number } = row.pullRequest
-        const view = (await i.ci.api.ciWatches()).find((w) => w.watch.ref.repo === repo && w.watch.ref.number === number)
-        if (!view?.watch.factoryId) throw new AppError('The pull request has no fix factory to use.', 'invalid')
         const input = 'The integration branch was merged into this pull request branch. Nothing is known to fail. Check that the change still works with what came in, and change something only if a check or a review finds a problem.'
-        return startFixRun(row, { factoryId: view.watch.factoryId, input, origin: { source: 'github', repo, number, kind: 'pr' } })
+        return startPullRequestFix(row, input)
       },
       async startReviewFix(row, review) {
-        if (!row.pullRequest) throw new AppError('This task has no pull request yet.', 'invalid')
-        const { repo, number } = row.pullRequest
-        const view = (await i.ci.api.ciWatches()).find((w) => w.watch.ref.repo === repo && w.watch.ref.number === number)
-        if (!view?.watch.factoryId) throw new AppError('The pull request has no fix factory to use.', 'invalid')
-        return startFixRun(row, { factoryId: view.watch.factoryId, input: review.report, origin: { source: 'github', repo, number, kind: 'pr' } })
+        return startPullRequestFix(row, review.report)
       },
       async startFix(row) {
         if (!row.pullRequest) throw new AppError('This task has no pull request yet.', 'invalid')

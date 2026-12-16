@@ -1,0 +1,76 @@
+{
+  "format": "forgeloop.workflow",
+  "schemaVersion": 1,
+  "exportedAt": 0,
+  "factory": {
+    "id": "factory-quality-loop",
+    "name": "Quality loop (SonarJS rules + duplicates)",
+    "description": "Runs the SonarJS rules (ESLint) and jscpd on the files changed against main, lets a model fix what they report, and repeats up to 3 times. No server needed. First time: npm --prefix tools/quality install.",
+    "context": {
+      "include": [],
+      "exclude": [],
+      "maxBytes": 60000,
+      "includeTree": true
+    },
+    "inputHint": "Optional: what to focus on (e.g. only unused imports)…",
+    "steps": [
+      {
+        "id": "quality-loop",
+        "title": "Check and fix",
+        "kind": "loop",
+        "prompt": "",
+        "system": "",
+        "gate": "none",
+        "remember": false,
+        "disabled": false,
+        "maxIterations": 3,
+        "stopWhen": "QUALITY_LOCAL_CLEAN",
+        "steps": [
+          {
+            "id": "quality-report",
+            "title": "SonarJS rules and duplicates (changed files)",
+            "kind": "command",
+            "prompt": "",
+            "system": "",
+            "gate": "none",
+            "remember": false,
+            "disabled": false,
+            "command": "node tools/quality/report.mjs --changed --max 40",
+            "allowFailure": true,
+            "timeoutSec": 600
+          },
+          {
+            "id": "quality-fix",
+            "title": "Fix the findings",
+            "kind": "refine",
+            "prompt": "The report below comes from the SonarJS rules (through ESLint) and jscpd (duplicated code), run on this repository just now. Fix what it found.\n\nHow to work:\n- Read AGENTS.md first and keep every rule in it (layering, security invariants, conventions).\n- Fix real defects first: unused imports and variables, dead stores, statements that look conditional but are not, duplicated branches, regular expressions that can backtrack badly, duplicated blocks that can share one helper.\n- Style findings (nested ternaries, nested template literals) and cognitive complexity: fix them only when the change is small and clearly more readable. Do not restructure a large function in this step; list it instead.\n- Never silence a finding with a disable comment, NOSONAR or a settings change.\n- At most about 15 fixes in this pass. Keep behaviour the same; run npm run check when you are done and fix what you broke.\n- End with a short list: what you fixed, and each finding you left on purpose with one line on why.\n\nExtra instructions from the person (may be empty):\n{{input}}\n\nReport:\n{{previous}}",
+            "system": "",
+            "gate": "none",
+            "remember": false,
+            "disabled": false,
+            "when": {
+              "source": "previous",
+              "op": "matches",
+              "value": "Findings \\(file:line|Duplicated blocks \\("
+            }
+          }
+        ]
+      },
+      {
+        "id": "quality-verify",
+        "title": "Typecheck and tests",
+        "kind": "command",
+        "prompt": "",
+        "system": "",
+        "gate": "none",
+        "remember": false,
+        "disabled": false,
+        "command": "npm run check",
+        "timeoutSec": 1800
+      }
+    ],
+    "createdAt": 0,
+    "updatedAt": 0,
+    "pinned": false
+  }
+}

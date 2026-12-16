@@ -72,7 +72,7 @@ export function barsToSpans(bars: readonly WaterfallBar[]): KitSpan[] {
     const span: KitSpan = {
       id: bar.path,
       name: bar.title,
-      kind: bar.kind === 'command' || bar.kind === 'device' ? 'tool' : bar.kind === 'loop' || bar.kind === 'parallel' || bar.kind === 'for-each' ? 'agent' : 'llm',
+      kind: bar.kind === 'command' || bar.kind === 'device' || bar.kind === 'quality' ? 'tool' : bar.kind === 'loop' || bar.kind === 'parallel' || bar.kind === 'for-each' ? 'agent' : 'llm',
       start: bar.startMs / 1000,
       duration: Math.max(0.001, bar.durationMs / 1000),
       ...(bar.costUsd !== undefined ? { cost: bar.costUsd } : {}),

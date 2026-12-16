@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react'
+import { trimChars } from '@shared/paths'
 import { AppDirectory, Button, Callout, Dialog, DialogContent, IntegrationSettings, SecretField, SegmentedControl, Switch, type AppCategory, type AppEntry, type IntegrationField } from '@nevespvasco/dark-ui-kit'
 import { Check, ExternalLink, GitPullRequest, KeyRound, LayoutGrid, ListChecks, NotebookText, PlugZap, ShieldCheck, Terminal } from 'lucide-react'
 import type { IntegrationKind, IntegrationsSettings, IntegrationStatus } from '@shared/domain'
+import { QualityCard } from './QualityCard'
 import { api } from '../api'
 import { errorText, useLoad } from '../hooks'
 
@@ -84,6 +86,7 @@ export function IntegrationsPanel() {
           setOpen(app.id as Kind)
         }}
       />
+      <QualityCard />
       <Dialog open={!!entry} onOpenChange={(o) => { if (!o) setOpen(undefined) }}>
         {entry ? (
           <DialogContent title={`Set up ${entry.label}`} description="Choose how Autopilot signs in, then press Test connection. Nothing is sent until the integration is switched on." size="lg">
@@ -110,7 +113,7 @@ function ObsidianSetup({ current, status, save }: { current: IntegrationsSetting
       if (!path) return
       const name = path.split('/').filter(Boolean).pop() ?? 'Vault'
       const taken = new Set(obsidian.vaults.map((v) => v.id))
-      const base = name.toLowerCase().replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'vault'
+      const base = trimChars(name.toLowerCase().replace(/[^\w-]+/g, '-'), '-').slice(0, 40) || 'vault'
       let id = base
       for (let n = 2; taken.has(id); n++) id = `${base}-${n}`
       await set({ enabled: true, vaults: [...obsidian.vaults, { id, name, path }] })
