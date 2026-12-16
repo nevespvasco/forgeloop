@@ -51,6 +51,8 @@ export interface StartTaskInput {
   size: TaskSize
   /** Which start of this task it is (0 the first). It is part of the request id, so a task that went back in the queue gets a new run. */
   attempt?: number
+  /** The branch to start from when it is not the integration branch (ADR-0138). Already checked with git and the branch guard. */
+  baseBranch?: string
 }
 
 export interface RunPort {
@@ -123,6 +125,17 @@ export interface PullRequestPort {
   startMergeCheck(row: TaskRow): Promise<{ runId: string }>
   /** Starts the fix run for that review, in the worktree of the task. */
   startReviewFix(row: TaskRow, review: ReviewFix): Promise<{ runId: string }>
+}
+
+/** Why a reported base was not used (ADR-0138). Fixed words, so the lifecycle can say them on a tracker. */
+export type BaseRefusalReason = 'not-found' | 'is-integration' | 'already-merged' | 'nothing-missing' | 'production' | 'error'
+
+/** A wrong base a task's run reported, and the git checks of it (ADR-0138). Never throws into the lifecycle. */
+export interface BasePort {
+  /** The report the run's implement step left, checked for shape only. */
+  report(runId: string): Promise<import('@shared/base-check').BaseReport | undefined>
+  /** Whether the reported branch may be the task's base: the branch guard, then git with what is on this machine (no fetch). */
+  check(projectId: string, report: import('@shared/base-check').BaseReport, config: EditionProjectConfig): Promise<{ ok: true; branch: string } | { ok: false; why: BaseRefusalReason }>
 }
 
 export interface WorktreePort {

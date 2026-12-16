@@ -7,14 +7,15 @@ import { createAppServices, type AppInternals, type Host, type ServiceOptions } 
 import type { ProposalsResult } from '../../engine/engine'
 import { AppError } from '../../errors'
 import { scrubSecrets } from '../../integrations/ci-logs'
-import { isProdBranch } from '@autopilot/shared/branch-guard'
+import { assertNotProd, branchMatches, isProdBranch, taskBase } from '@autopilot/shared/branch-guard'
+import { SCREENSHOT_BRANCH } from '@autopilot/shared/screenshots'
 import { addEvidence, evidenceFrom, type Evidence } from '@autopilot/shared/evidence'
 import { scanDiff, secretWarnings } from '@autopilot/shared/secret-scan'
 import { actionableReviews, allowsProtectedChanges, asksForWork, heldReply, holdForPerson, protectedChangeReason, pushedReply, renderReviewReport, scriptsChanged } from '@autopilot/shared/review-fix'
 import { readFile, stat } from 'node:fs/promises'
 import { proposedArtifacts, writeArtifact } from '../../artifacts'
 import { runCommand } from '../../exec'
-import { gitBranches, gitBranchCreate, gitCommit, gitDiff, gitDiffAgainstBase, gitMergeBase, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitRevertProtected, gitWorktreeRemove } from '../../git'
+import { gitBranches, gitBranchCreate, gitCheckTaskBase, gitCommit, gitDiff, gitDiffAgainstBase, gitMergeBase, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitRevertProtected, gitWorktreeRemove } from '../../git'
 import { GithubClient } from '../../integrations/github'
 import { GithubEditionApi } from '../../integrations/github-edition'
 import { LinearEditionClient } from '../../integrations/linear-edition'
@@ -42,7 +43,7 @@ import { createScheduler } from './scheduler'
 import { EditionStore } from './store'
 import { describeResumePlace, resumePoint } from '@shared/resume-helpers'
 import { explainVerificationFailure, repeatedResumeWarning } from '@shared/failures-helpers'
-import type { JudgePort, ManagerPort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSourcePort } from './ports'
+import type { BasePort, JudgePort, ManagerPort, PullRequestPort, QuotaPort, RunPort, SourceTask, TaskSourcePort } from './ports'
 
 /**
  * The Autopilot edition's service layer (ADR-0093): the shared services, plus the scheduler, the task lifecycle and the setup.
@@ -309,7 +310,9 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
 
     // ---- runs ----
     const runs: RunPort = {
-      async start({ projectId, config, task, size, attempt }) {
+      async start({ projectId, config, task, size, attempt, baseBranch }) {
+        // A moved base was checked when it was accepted; the guard runs again here, so a setup changed since cannot start on production.
+        if (baseBranch) assertNotProd(baseBranch, config, 'worktree')
         const project = await projectOf(projectId)
         await giveWayToRun(projectId)
         if (!project.workspace) throw new AppError('This project has no worktree folder yet. Save its setup again.', 'config')
@@ -322,7 +325,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         }
         // The fix factory first, so the task's pull request knows which factory fixes its checks.
         const fixer = await i.factories.save(toStoredFactory(buildFixFactory(common)))
-        const factory = buildTaskFactory({ ...common, size, budgetAllows: (scheduler.last()?.remaining ?? 0) >= 0.4, fixFactoryId: fixer.id })
+        const factory = buildTaskFactory({ ...common, size, budgetAllows: (scheduler.last()?.remaining ?? 0) >= 0.4, fixFactoryId: fixer.id, ...(baseBranch ? { baseBranch } : {}) })
         const saved = await i.factories.save(toStoredFactory(factory))
         if (allowsProtectedChanges(task.labels)) mayChangeProtected.add(saved.id)
         const started = await i.manager.start({ factoryId: saved.id, input: `${task.id}: ${task.title}`, origin: task.ref, requestId: taskRequestId(projectId, task.id, attempt) }, 'autopilot')
@@ -383,7 +386,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         if (!path) throw new AppError('The run that opened this pull request has no worktree to continue in.', 'invalid')
         const remote = (await gitRepoOfFolder(path, options.allowLocalRemote))?.remote
         if (!remote) throw new AppError('The worktree has no remote to bring the integration branch from.', 'config')
-        const merged = await gitMergeBase({ projectPath: path, remote, branch: config.integrationBranch, ...(options.allowLocalRemote ? { allowLocalRemote: true } : {}) })
+        const merged = await gitMergeBase({ projectPath: path, remote, branch: taskBase(row, config), ...(options.allowLocalRemote ? { allowLocalRemote: true } : {}) })
         return merged.result === 'conflict' ? { result: 'conflict', files: merged.files } : { result: merged.result }
       },
       async startMergeCheck(row) {
@@ -410,6 +413,25 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         if (run?.workspace?.mode !== 'worktree') return
         await apps.beforeRemove(row.projectId, run.workspace.path)
         await gitWorktreeRemove(run.workspace.sourcePath, run.workspace.path)
+      }
+    }
+
+    // A wrong base a run reported (ADR-0138): the report is model output, so the branch is used only once the guard and git accept it.
+    const basePort: BasePort = {
+      async report(runId) {
+        const run = await i.runs.get(runId)
+        return run?.trigger === 'autopilot' ? run.stepRuns.find((s) => s.baseReport)?.baseReport : undefined
+      },
+      async check(projectId, report, config) {
+        if (branchMatches(SCREENSHOT_BRANCH, report.branch)) return { ok: false, why: 'not-found' }
+        try {
+          assertNotProd(report.branch, config, 'worktree')
+        } catch {
+          return { ok: false, why: 'production' }
+        }
+        const project = await projectOf(projectId)
+        const checked = await gitCheckTaskBase(project.path, { branch: report.branch, integration: config.integrationBranch, missing: report.missing })
+        return checked.ok ? { ok: true, branch: report.branch } : checked
       }
     }
 
@@ -447,7 +469,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     }
     let scheduler: ReturnType<typeof createScheduler>
     const lifecycle = createLifecycle({
-      store, source: sourceFor, pr: prPort, judge, quota, runs, worktrees, followUps, manager: managerPort,
+      store, source: sourceFor, pr: prPort, judge, quota, runs, worktrees, followUps, manager: managerPort, base: basePort,
       explain: async (runId) => {
         const run = await i.runs.get(runId)
         return run ? explainVerificationFailure(run) : undefined
@@ -505,7 +527,8 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
      */
     const recordEvidence = async (row: TaskRow, run: Run, sha: string, source: Evidence['source'], paths: readonly string[]): Promise<void> => {
       const wt = run.workspace?.path
-      const integration = (await store.getConfig(row.projectId)).integrationBranch
+      // The task's own change, against the branch it lands on: a task stacked on another branch is not shown that branch's work (ADR-0138).
+      const integration = taskBase(row, await store.getConfig(row.projectId))
       const remote = wt ? (await gitRepoOfFolder(wt, options.allowLocalRemote).catch(() => undefined))?.remote : undefined
       // A diff that cannot be read is a doubt, not a clean answer: it becomes a warning like a finding (the gate treats doubt as a no).
       const diff = wt && remote ? await gitDiffAgainstBase(wt, remote, integration).catch(() => null) : ''

@@ -2,10 +2,12 @@ import { blockReason, reasonWithContext, BLOCKED_WORKTREE_DAYS } from '@autopilo
 import { overlappingPaths } from '@autopilot/shared/evidence'
 import { MAX_HANDLED_REVIEWS } from '@autopilot/shared/review-fix'
 import { decideMerge } from '@autopilot/shared/merge-gate'
+import { taskBase } from '@autopilot/shared/branch-guard'
 import { recordSpend } from '@autopilot/shared/projection'
 import { expectedBefore, mayMove, stateFor } from '@autopilot/shared/state-map'
 import type { EditionProjectConfig, StateEvent, TaskRow } from '@autopilot/shared/types'
-import type { JudgePort, ManagerPort, PullRequestPort, QuotaPort, ReviewFix, RunPort, SourceTask, TaskSourcePort, TaskStorePort, WorktreePort } from './ports'
+import { WRONG_BASE_PREFIX } from '@shared/base-check'
+import type { BasePort, BaseRefusalReason, JudgePort, ManagerPort, PullRequestPort, QuotaPort, ReviewFix, RunPort, SourceTask, TaskSourcePort, TaskStorePort, WorktreePort } from './ports'
 
 /**
  * What happens to a task after its run starts (ADR-0095 to ADR-0097): the pull request, the checks, the fixes, the review gate,
@@ -27,6 +29,21 @@ export const FIX_PUSH_GRACE_MS = 5 * 60 * 1000
 /** Fixes that fail to start in a row before the task is blocked. */
 export const FIX_START_LIMIT = 3
 
+/** Times a task may be started again from another base (ADR-0138). */
+export const MAX_BASE_MOVES = 1
+
+/** Why a reported base was not used, in fixed words (no model text, no branch the checks refused). */
+const BASE_REFUSED: Record<BaseRefusalReason | 'moved' | 'unreadable', string> = {
+  'not-found': 'the branch it names is not on this machine.',
+  'is-integration': 'the branch it names is the integration branch itself.',
+  'already-merged': 'the branch it names is already merged into the integration branch.',
+  'nothing-missing': 'none of the files it names are missing here and present on that branch.',
+  production: 'the branch it names is a production branch.',
+  error: 'the branch could not be checked.',
+  moved: 'the task was already started again from another branch once.',
+  unreadable: 'its report could not be read.'
+}
+
 export interface LifecycleDeps {
   store: TaskStorePort
   source(projectId: string): TaskSourcePort | undefined
@@ -37,6 +54,8 @@ export interface LifecycleDeps {
   worktrees: WorktreePort
   /** Only asked when the project switched `managerActs` on. */
   manager?: ManagerPort
+  /** Checks a wrong base a run reported (ADR-0138). Without it, such a run blocks its task like any failure. */
+  base?: BasePort
   /** Follow-ups the run noted, to become tasks in the source. */
   followUps(runId: string): Promise<{ title: string; detail: string; reason?: string }[]>
   /** Why a finished run went nowhere, in plain words, from what the run recorded (no model). Never throws into the lifecycle. */
@@ -122,6 +141,45 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
   }
 
   /**
+   * Puts a task back in the queue to start again from the beginning, with a new attempt (or the run manager would hand back the
+   * finished run of the last one) and the source back in a ready state (intake only reads ready tasks).
+   */
+  async function requeue(row: TaskRow, patch: Partial<TaskRow>, reason?: string): Promise<TaskRow> {
+    const queued = await save(row, { phase: 'queued', reason, blockedAt: undefined, runId: undefined, fixRunId: undefined, fixAttempts: 0, attempt: (row.attempt ?? 0) + 1, ...patch })
+    const config = await deps.store.getConfig(row.projectId)
+    const source = deps.source(row.projectId)
+    const task = ref(queued)
+    const ready = config.readyStates[0]
+    if (source && task && ready) {
+      const current = await source.currentState(task).catch(() => undefined)
+      if (mayMove(current, [config.stateMap.taken, config.stateMap['pr-opened'], config.stateMap.blocked])) await source.moveTo(task, ready).catch(() => undefined)
+    }
+    deps.afterTerminal?.()
+    return queued
+  }
+
+  /**
+   * The implement step said the task's code is on another branch (ADR-0138). The claim is checked with the branch guard and git; a
+   * branch that holds up starts the task again from there, once, without asking. Anything else blocks it with fixed words, and the
+   * manager is not asked: its fixes keep the same base.
+   */
+  async function moveBase(row: TaskRow, runId: string, text: string): Promise<void> {
+    const config = await deps.store.getConfig(row.projectId)
+    const refuse = (why: keyof typeof BASE_REFUSED): Promise<void> => block(row, `${text} It was not started again from another branch: ${BASE_REFUSED[why]}`)
+    if ((row.baseMoves ?? 0) >= MAX_BASE_MOVES) return refuse('moved')
+    const report = await deps.base?.report(runId).catch(() => undefined)
+    if (!report) return refuse('unreadable')
+    const checked = await deps.base?.check(row.projectId, report, config).catch(() => ({ ok: false as const, why: 'error' as const }))
+    if (!checked) return refuse('error')
+    if (!checked.ok) return refuse(checked.why)
+    // The work on the wrong base is thrown away: nothing was applied, and the new run cuts its own worktree.
+    await deps.worktrees.remove(row).catch(() => undefined)
+    const from = taskBase(row, config)
+    const queued = await requeue(row, { baseBranch: checked.branch, baseMoves: (row.baseMoves ?? 0) + 1, worktreeRemoved: undefined }, `Started again from ${checked.branch}: the code this task changes is not on ${from} yet.`)
+    await say(queued, `Started again from \`${checked.branch}\`: the code this task changes is not on \`${from}\` yet. The pull request will target \`${checked.branch}\`, and moves to \`${config.integrationBranch}\` once that branch has landed there.`)
+  }
+
+  /**
    * Starts one fix run and records it: for failing checks or for one review. A start that fails is tried again on the next look, but the
    * third failure in a row blocks the task.
    */
@@ -144,7 +202,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       phase: 'waiting-checks', fixRunId: runId, fixKind: kind, fixCounts: { checks: 0, review: 0, merge: 0, ...row.fixCounts, [kind]: (row.fixCounts?.[kind] ?? 0) + 1 }, fixStartErrors: 0, fixAttempts: attempts + 1, fixHeadSha: headSha, fixFinished: false,
       ...(handled ? { handledReviews: handled } : {}),
       fixReview: review ? { id: review.id, comments: review.comments, ...(review.replyTo ? { replyTo: review.replyTo } : {}) } : undefined,
-      reason: kind === 'merge' ? `Checking the change again after merging ${config.integrationBranch} into it (attempt ${attempts + 1} of ${config.maxFixAttempts}).` : review ? `A fix run is working on a review (attempt ${attempts + 1} of ${config.maxFixAttempts}).` : `A fix run is working on the failing checks (attempt ${attempts + 1} of ${config.maxFixAttempts}).`
+      reason: kind === 'merge' ? `Checking the change again after merging ${taskBase(row, config)} into it (attempt ${attempts + 1} of ${config.maxFixAttempts}).` : review ? `A fix run is working on a review (attempt ${attempts + 1} of ${config.maxFixAttempts}).` : `A fix run is working on the failing checks (attempt ${attempts + 1} of ${config.maxFixAttempts}).`
     })
   }
 
@@ -209,16 +267,16 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     // The pull request conflicts with the integration branch: bring the branch in, with a merge and not a rebase, and check the change again (ADR-0106).
     if (review.mergeable === 'conflicting') {
       const attempts = row.fixAttempts ?? 0
-      if (attempts >= config.maxFixAttempts) return block(current, `The pull request still conflicts with ${config.integrationBranch} after ${attempts} attempts.`)
+      if (attempts >= config.maxFixAttempts) return block(current, `The pull request still conflicts with ${taskBase(row, config)} after ${attempts} attempts.`)
       const updated = await deps.pr.updateBranch(current, config).catch((error: unknown) => ({ result: 'error' as const, why: error instanceof Error ? error.message : 'unknown error' }))
-      if (updated.result === 'conflict') return block(current, `It conflicts with ${config.integrationBranch} in ${(updated.files ?? []).slice(0, 10).join(', ') || 'some files'}. Resolve it by hand, then resume.`)
+      if (updated.result === 'conflict') return block(current, `It conflicts with ${taskBase(row, config)} in ${(updated.files ?? []).slice(0, 10).join(', ') || 'some files'}. Resolve it by hand, then resume.`)
       if (updated.result === 'merged') return startFix(current, state.headSha, attempts, config, () => deps.pr.startMergeCheck(current), undefined, 'merge')
       // Nothing was brought in, and GitHub still says it conflicts (`current`), or the branch could not be fetched (`error`): without a count this
       // asks the remote again every minute for ever. `current` is an attempt like any other; an error has a longer limit, as a network error passes.
       if (updated.result === 'error') {
         const errors = (row.fixStartErrors ?? 0) + 1
-        if (errors >= UPDATE_BRANCH_ERROR_LIMIT) return block(current, `Could not bring ${config.integrationBranch} in after ${errors} tries: ${updated.why}`.slice(0, 500))
-        await save(current, { phase: 'waiting-review', fixStartErrors: errors, reason: `Could not bring ${config.integrationBranch} in: ${updated.why}`.slice(0, 500) })
+        if (errors >= UPDATE_BRANCH_ERROR_LIMIT) return block(current, `Could not bring ${taskBase(row, config)} in after ${errors} tries: ${updated.why}`.slice(0, 500))
+        await save(current, { phase: 'waiting-review', fixStartErrors: errors, reason: `Could not bring ${taskBase(row, config)} in: ${updated.why}`.slice(0, 500) })
         return
       }
       await save(current, { phase: 'waiting-review', fixAttempts: attempts + 1, reason: 'The pull request conflicts with the integration branch, and there was nothing to bring in. Resolve it by hand, then resume.' })
@@ -328,6 +386,8 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
         // The reason the person reads carries the "why" as well as the engine's line (the task page shows nothing else).
         const text = reasonWithContext(error ?? 'The run failed.', await deps.explain?.(runId).catch(() => undefined))
         // The manager gets one go per task, and only where the person allowed it (ADR-0120). Anything it cannot do is the old behaviour: blocked.
+        // A wrong base is not a step the manager can fix: the task starts again from where its code is, or blocks (ADR-0138).
+        if (error?.startsWith(WRONG_BASE_PREFIX) && row.runId === runId) return moveBase(row, runId, text)
         const config = await deps.store.getConfig(row.projectId)
         if (!config.managerActs || !deps.manager || (row.managerFixes ?? 0) >= 1 || row.runId !== runId) return block(row, text)
         const answer = await deps.manager.onRunFailed(runId).catch(() => ({}) as { why?: string })
@@ -390,20 +450,18 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       // One without goes on where its run stopped (ADR-0113): the steps and rounds that finished are kept, the work stays in its worktree.
       // That needs the run, and the worktree it worked in; without them the task goes back in the queue and starts again.
       const stopped = row.runId ? await deps.runs.status(row.runId).catch(() => 'unknown' as const) : 'unknown'
+      // A run that stopped on a wrong base did nothing to go on from: resuming it would only ask the same question on the same base.
+      // It starts again instead, and a person's press gives it its move back (ADR-0138).
+      const wrongBase = row.runId && stopped === 'failed' ? await deps.base?.report(row.runId).catch(() => undefined) : undefined
+      if (wrongBase) {
+        await deps.worktrees.remove(row).catch(() => undefined)
+        return void (await requeue(row, { baseMoves: 0 }, 'Started again from the beginning: the last run stopped because the code was on another branch.'))
+      }
       if (!row.runId || row.worktreeRemoved || (stopped !== 'failed' && stopped !== 'cancelled')) {
         const why = row.runId && row.worktreeRemoved ? 'Its worktree was removed, so the task starts again from the beginning.' : undefined
         // A new attempt gets a new request id, or the run manager would hand back the finished run of the last one (the task would then
         // wait for ever for an end that has already been seen). The source goes back to a ready state too: intake only reads ready tasks.
-        const queued = await save(row, { phase: 'queued', reason: why, blockedAt: undefined, runId: undefined, fixRunId: undefined, fixAttempts: 0, attempt: (row.attempt ?? 0) + 1 })
-        const config = await deps.store.getConfig(row.projectId)
-        const source = deps.source(row.projectId)
-        const task = ref(queued)
-        const ready = config.readyStates[0]
-        if (source && task && ready) {
-          const current = await source.currentState(task).catch(() => undefined)
-          if (mayMove(current, [config.stateMap.taken, config.stateMap['pr-opened'], config.stateMap.blocked])) await source.moveTo(task, ready).catch(() => undefined)
-        }
-        return void deps.afterTerminal?.()
+        return void (await requeue(row, {}, why))
       }
       // A refusal (the daily limits, a worktree that is gone) leaves the task as it is and tells the person why.
       const resumed = await deps.runs.resume(row.runId, message)
