@@ -50,6 +50,7 @@ const TaskRowSchema = z.object({
   blockedAt: z.number().optional(),
   worktreeRemoved: z.boolean().optional(),
   pullRequestUrl: z.string().max(500).optional(),
+  url: z.string().max(2000).optional(),
   scopeAsked: z.boolean().optional(),
   reason: z.string().max(500).optional(),
   updatedAt: z.number()

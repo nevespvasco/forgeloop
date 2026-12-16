@@ -575,7 +575,7 @@ settings.integrations.obsidian.vaults ─ ObsidianVault (core/integrations/obsid
   ├─ obsidian-work.ts       notes → WorkItem (inbox, {{item}}), assigned notes + vault description for autopilot
   ├─ service.ts             publish: obsidian-note / obsidian-append (preview → digest → hash-checked write)
   ├─ obsidian-context.ts    {{vault}}: buildProjectContext over the vault with forced excludes
-  └─ obsidian-edition.ts    the edition only: status-line move, follow-up note
+  └─ obsidian-edition.ts    the edition only: status-line move, follow-up note (next to the task, or in a chosen folder: ADR-0136)
 shared: frontmatter.ts (strict header reader, one-value rewrite) · obsidian-markdown.ts (inertForObsidian) ·
         obsidian-publish.ts (the note text) · obsidian-helpers.ts (vault list rules, used by core and mock)
 ```

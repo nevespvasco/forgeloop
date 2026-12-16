@@ -15,6 +15,7 @@
  *  - a fence still open at the end is closed.
  * Zod-free and pure, so the renderer can use it for the preview.
  */
+import { trimChars } from './paths'
 
 /** Fence languages kept as written. Anything else, including every plugin language, is written as `text`. */
 export const OBSIDIAN_CODE_LANGUAGES: ReadonlySet<string> = new Set([
@@ -113,8 +114,8 @@ export function safeNoteName(raw: string, max = 120): string {
     const code = ch.codePointAt(0) as number
     out += NAME_BLOCKED.some(([low, high]) => code >= low && code <= high) || '/\\:*?"<>|#^[]'.includes(ch) ? ' ' : ch
   }
-  out = out.replace(/\s+/g, ' ').trim().replace(/\.md$/i, '').replace(/^[. ]+/, '').replace(/[. ]+$/, '')
-  out = [...out].slice(0, max).join('').replace(/[. ]+$/, '')
+  out = trimChars(out.replace(/\s+/g, ' ').trim().replace(/\.md$/i, ''), '. ')
+  out = trimChars([...out].slice(0, max).join(''), '. ', 'end')
   return out === '' ? 'Untitled' : out
 }
 

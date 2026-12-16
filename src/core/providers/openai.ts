@@ -1,4 +1,5 @@
 import type { ProviderConfig } from '@shared/domain'
+import { trimTrailingSlashes } from '@shared/paths'
 import { AppError } from '../errors'
 import { httpError, networkError } from './http'
 import { fetchModelIds } from './model-list'
@@ -25,7 +26,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
   /** `GET {baseUrl}/models`: OpenAI, Ollama (`/v1/models`), LM Studio and vLLM all answer it. A key is sent only if one exists. */
   async listModels(signal: AbortSignal): Promise<string[]> {
     if (!this.config.baseUrl) throw new AppError(`${this.name} has no base URL.`, 'config')
-    const base = this.config.baseUrl.replace(/\/+$/, '')
+    const base = trimTrailingSlashes(this.config.baseUrl)
     return fetchModelIds(this.fetchImpl, `${base}/models`, this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}, this.name, signal)
   }
 
@@ -36,7 +37,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
     if (!model) throw new AppError(`${this.name} has no model selected.`, 'config')
     if (!this.config.baseUrl) throw new AppError(`${this.name} has no base URL.`, 'config')
 
-    const base = this.config.baseUrl.replace(/\/+$/, '')
+    const base = trimTrailingSlashes(this.config.baseUrl)
     const messages = [
       ...(request.system ? [{ role: 'system', content: request.system }] : []),
       { role: 'user', content: request.prompt }

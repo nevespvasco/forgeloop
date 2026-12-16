@@ -60,7 +60,7 @@ flowchart LR
 | 💰 **Budgets** | Tokens and cost per step and run, per-run caps and daily limits, and for the Claude CLI its own 5-hour and weekly allowance with when each resets. |
 | 🌿 **Git-aware** | Branch status, real diffs, commit applied files, pull from a remote, open a pull request from a run. |
 | 📬 **GitHub, Notion, Linear & Slack** *(opt-in)* | Work inbox, start runs from issues or PRs, follow CI, send results back to an item or a Slack channel after a preview. |
-| 🗒️ **Obsidian** *(opt-in, a folder on your computer)* | Add one or more vaults. Start a run from a note, save a result as a new note (or add it to the note it came from) after a preview, give a run read-only notes with `{{vault}}`, and let autopilot work the notes assigned to you. Nothing leaves your machine. |
+| 🗒️ **Obsidian** *(opt-in, a folder on your computer)* | Add one or more vaults. Start a run from a note, save a result as a new note (or add it to the note it came from) after a preview, give a run read-only notes with `{{vault}}`, and let autopilot work the notes assigned to you. Autopilot can also read tasks from Linear or Notion and write the new tasks it finds as notes here. Nothing leaves your machine, unless you choose Linear or Notion as the place for the new tasks of a vault project. |
 | ✋ **Needs you** | Everything waiting on an approval or an answer in one list, answered in place with the keyboard. |
 | 📈 **Usage** | Tokens, cost and time per day, factory, model and project, from your local history. |
 | 🔀 **For each item** *(opt-in)* | One step reads a list and runs the same steps per item, a few at a time, with caps, a gate and a budget per item. |

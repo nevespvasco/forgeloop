@@ -1,8 +1,10 @@
+import { createPreviewQuality } from '@shared/quality-preview'
 import { previewSibling } from '@shared/sibling-helpers'
 import type { AutopilotApi, ChecklistItem, ProjectCard, TaskAppView, WorkBoard } from '@autopilot/shared/api'
 import { appIssues, normalizeApp } from '@autopilot/shared/task-app'
 import { defaultProjectConfig, type TaskRow } from '@autopilot/shared/types'
-import { sourceCheckLabel } from '@autopilot/shared/source-label'
+import { followUpCheckLabel, sourceCheckLabel } from '@autopilot/shared/source-label'
+import { followUpTool } from '@autopilot/shared/follow-up-target'
 import type { ProviderConfig, Settings, UpdateStatus } from '@shared/domain'
 import { PRESET_PROVIDERS } from '@shared/provider-presets'
 import { usageHistory } from '@autopilot/shared/usage'
@@ -70,10 +72,11 @@ export function createMockApi(): AutopilotApi {
   const checklist = (id: string): ChecklistItem[] => {
     const c = configs.get(id) ?? defaultProjectConfig()
     return [
-      // The same nine items, ids, labels and hints as the app's own checklist (`setup.checklist` in the edition's services).
+      // The same items, ids, labels and hints as the app's own checklist (`setup.checklist` in the edition's services).
       { id: 'github', label: 'GitHub is connected', ok: true },
       { id: 'checks', label: 'Following and fixing pull request checks is on', ok: watching(), ...(watching() ? {} : { hint: 'Settings → Integrations → GitHub: follow and fix the checks of the pull requests it opens.' }) },
       { id: 'source', label: sourceCheckLabel(c.source.kind), ok: true },
+      ...(followUpTool(c) !== c.source.kind ? [{ id: 'follow-ups', label: followUpCheckLabel(followUpTool(c)), ok: true }] : []),
       { id: 'typesafe', label: 'TypeSafe is connected (sizes, review topics)', ok: true },
       { id: 'remote', label: 'The folder is a git repository with a GitHub remote', ok: true },
       { id: 'integration', label: `The branch "${c.integrationBranch}" exists`, ok: branches.includes(c.integrationBranch), ...(branches.includes(c.integrationBranch) ? {} : { hint: 'Create it from the setup: nothing starts without an integration branch.' }) },
@@ -83,7 +86,9 @@ export function createMockApi(): AutopilotApi {
     ]
   }
 
+  const quality = createPreviewQuality()
   const api: AutopilotApi = {
+    quality: { status: quality.status, setup: quality.setup, stop: quality.stop },
     app: {
       info: async () => ({ version: '0.1.0-mock', platform: 'linux', secretBackend: 'os-keychain', dataDir: '/home/dev/.config/Forgeloop Autopilot/data' }),
       doctor: async () => [{ id: 'git', label: 'git', status: 'ok', detail: 'git 2.45 found' }, { id: 'cli:prov-cli', label: 'Claude CLI (CLI)', status: 'warn', detail: 'Not on PATH', fix: 'Install it or add an API key.' }],

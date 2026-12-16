@@ -40,6 +40,7 @@ import { runDoctor } from './doctor'
 import { classifyCiFailure } from './integrations/ci-classify'
 import { createCiService, type CiService } from './integrations/ci-service'
 import { createIntegrationService, normalizeIntegrationSettings } from './integrations/service'
+import { createQualityService, nodeDocker, nodeMapCount, type QualityDeps } from './quality/sonarqube'
 import { buildVaultContext, NO_VAULT_TEXT } from './integrations/obsidian-context'
 import type { ProposalsResult } from './engine/engine'
 import { RunManager } from './engine/run-manager'
@@ -153,6 +154,8 @@ export type AppServices = Omit<FactoryApi, 'onRunEvent' | 'onMenuCommand' | 'onU
 
 /** Test seams: a fake HTTP layer for GitHub / Notion and a fake `gh` executable. Production passes nothing. */
 export interface ServiceOptions {
+  /** Replaces Docker and the kernel limit the code quality server uses (tests; ADR-0137). */
+  quality?: Pick<QualityDeps, 'docker' | 'mapCount' | 'sleep' | 'platform'>
   /**
    * `assisted` (Forgeloop): a person approves; every automatic approval is put back to asking when a policy is saved and again when
    * a run freezes it (ADR-0109). `unrestricted` (default, the autonomous edition and tests): policies are used as saved.
@@ -286,6 +289,14 @@ export function createAppServices<Extra extends object = Record<never, never>>(
   })
   let ci: CiService | undefined
 
+  const quality = createQualityService({
+    secrets,
+    fetch: options.fetch,
+    docker: options.quality?.docker ?? nodeDocker(),
+    mapCount: options.quality?.mapCount ?? nodeMapCount,
+    ...(options.quality?.sleep ? { sleep: options.quality.sleep } : {}),
+    ...(options.quality?.platform ? { platform: options.quality.platform } : {})
+  })
   const skills = createSkillService({
     dataDir: host.dataDir,
     homeDir: host.homeDir ?? homedir(),
@@ -370,6 +381,15 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     workspace: nodeWorkspace,
     resolveSkills: (factory, names) => skills.resolveForRun(factory, names),
     pullRequests: integrations.pullRequests,
+    quality: {
+      async analyse({ projectPath }) {
+        // The coverage report is read when the project has one from its own tests; the scan never runs them.
+        const lcov = await stat(join(projectPath, 'coverage', 'lcov.info')).then(() => true, () => false)
+        const name = basename(projectPath)
+        const report = await quality.analyse({ projectPath, projectKey: name, projectName: name, lcov })
+        return { text: report.text, clean: report.clean }
+      }
+    },
     judge: { noul: (input) => integrations.judge.noul(input) },
     quota,
     ...(options.applyProposals ? { applyProposals: options.applyProposals } : {}),
@@ -989,6 +1009,18 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     },
 
     integrations: { ...integrations.api, ...ciService.api },
+    quality: {
+      status: () => quality.status(),
+      setup: (setupOptions) => quality.setup(setupOptions),
+      stop: () => quality.stop(),
+      async analyse(projectId) {
+        const project = await projects.get(projectId)
+        if (!project) throw new AppError('That project does not exist.', 'not-found')
+        // The coverage report is read when the project has one from its own tests; the scan never runs them.
+        const lcov = await stat(join(project.path, 'coverage', 'lcov.info')).then(() => true, () => false)
+        return quality.analyse({ projectPath: project.path, projectKey: project.name || project.id, projectName: project.name || project.id, lcov })
+      }
+    },
     skills: {
       list: (query) => skills.list(query),
       preview: (ref, query) => skills.preview(ref, query),

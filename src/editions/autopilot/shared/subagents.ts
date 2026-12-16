@@ -2,7 +2,7 @@ import type { EffortLevel } from '@shared/domain'
 import type { TaskSize } from './types'
 
 /** What a step does, as far as the cost of the model for it goes. */
-export type StepRole = 'explore' | 'read' | 'simple-review' | 'implement' | 'security-review' | 'architecture-review' | 'design-review' | 'coverage-review' | 'slice-plan' | 'verify-summary' | 'fix'
+export type StepRole = 'explore' | 'read' | 'simple-review' | 'implement' | 'security-review' | 'architecture-review' | 'design-review' | 'coverage-review' | 'slice-plan' | 'verify-summary' | 'fix' | 'code-review'
 
 /** The existing model tiers: a provider's table maps them to its own models. */
 export type ModelTier = 'fast' | 'balanced' | 'strong'
@@ -29,6 +29,9 @@ export function tierForRole(role: StepRole): ModelTier {
     case 'slice-plan':
     // Putting right what a round found is the step that runs most (most of a stuck task's time and tokens): the middle tier, not the strongest.
     case 'fix':
+    // The code review ran on the strongest tier in every round of every task (ADR-0138). It reads a diff the builder already checked with
+    // the project's tests: the middle tier for ordinary tasks, the strongest only for the largest (`reviewRoleFor`).
+    case 'code-review':
       return 'balanced'
   }
 }
@@ -53,12 +56,16 @@ export function effortForRole(role: StepRole): EffortLevel {
     case 'fix':
     case 'coverage-review':
     case 'design-review':
+    case 'code-review':
       return 'medium'
     case 'security-review':
     case 'architecture-review':
       return 'high'
   }
 }
+
+/** The role of the code review step for a task size: the strongest tier only for an XL task, whose diff is the hardest to read. */
+export const reviewRoleFor = (size: TaskSize): StepRole => (size === 'XL' ? 'implement' : 'code-review')
 
 /** The tier and the effort of a role, together, so a step never gets one without the other. */
 export const modelForRole = (role: StepRole): { tier: ModelTier; effort: EffortLevel } => ({ tier: tierForRole(role), effort: effortForRole(role) })

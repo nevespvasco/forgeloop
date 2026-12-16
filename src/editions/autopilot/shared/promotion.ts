@@ -1,3 +1,4 @@
+import { trimChars } from '../../../shared/paths'
 import type { PromotionSignal } from './types'
 
 /** An id as sources write it: a Linear identifier (`LIN-123`) or a Notion short id (`TASK-45`). */
@@ -15,12 +16,7 @@ export function extractTaskIds(text: string): string[] {
 
 /** The branch name the edition gives work, so the id survives in git without any other record (`autopilot/LIN-123-fix-login`). */
 export function branchNameFor(taskId: string, title: string): string {
-  const slug = title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40)
-    .replace(/-+$/, '')
+  const slug = trimChars(trimChars(title.toLowerCase().replace(/[^a-z0-9]+/g, '-'), '-').slice(0, 40), '-', 'end')
   return `autopilot/${taskId}${slug ? `-${slug}` : ''}`
 }
 

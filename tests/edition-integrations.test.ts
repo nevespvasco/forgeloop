@@ -41,6 +41,16 @@ describe('Linear edition client', () => {
     await expect(l.moveTo('ENG-1', 'Shipped')).rejects.toThrow(/no state called/)
     await expect(l.moveTo('nope', 'x')).rejects.toThrow(/valid Linear/)
   })
+  it('creates a follow-up in a team by its key, with no parent, for a task from another tool (ADR-0136)', async () => {
+    const f = fake((call) => (call.body.query.includes('issueCreate') ? { data: { issueCreate: { success: true, issue: { identifier: 'ENG-9', url: 'https://linear.app/x/9' } } } } : { data: { teams: { nodes: [{ id: 't7' }] } } }))
+    expect(await linear(f.fetch).createInTeam('eng', 'Cover the edge case', 'body')).toEqual({ identifier: 'ENG-9', url: 'https://linear.app/x/9' })
+    expect(f.calls[0]?.body.variables).toEqual({ key: 'ENG' })
+    expect(f.calls.at(-1)?.body.variables).toEqual({ teamId: 't7', title: 'Cover the edge case', description: 'body' })
+    await expect(linear(fake(() => ({ data: { teams: { nodes: [] } } })).fetch).createInTeam('OPS', 't', 'b')).rejects.toThrow(/no team/)
+    await expect(linear(f.fetch).createInTeam('a b"', 't', 'b')).rejects.toThrow(/team key/)
+    const scoped = new LinearEditionClient({ settings: async () => ({ enabled: true, apiUrl: 'https://api.linear.app', teamKeys: ['OPS'] }), token: async () => KEY, fetch: f.fetch })
+    await expect(scoped.createInTeam('ENG', 't', 'b')).rejects.toThrow(/not one of the Linear teams/)
+  })
   it('creates a follow-up as a sub-issue of the original', async () => {
     const f = fake((call) => (call.body.query.includes('issueCreate') ? { data: { issueCreate: { success: true, issue: { identifier: 'ENG-9', url: 'https://linear.app/x/9' } } } } : { data: { issue: { id: 'i1', state: { name: 'x' }, team: { id: 't1', states: { nodes: [] } } } } }))
     const out = await linear(f.fetch).createFollowUp('ENG-1', 'Cover the edge case', 'body')

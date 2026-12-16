@@ -3,6 +3,7 @@ import { VERIFICATION_CATEGORIES } from '@shared/verification'
 import { DEFAULT_PROD_BRANCHES, defaultProjectConfig, type EditionProjectConfig } from '@autopilot/shared/types'
 import { branchIssues } from '@autopilot/shared/branch-guard'
 import { parseRepoPin } from '@autopilot/shared/skills-policy'
+import { followUpTargetIssues } from '@autopilot/shared/follow-up-target'
 
 const name = z.string().trim().min(1).max(120)
 const branch = z.string().trim().min(1).max(200).regex(/^[\w./*-]+$/)
@@ -21,6 +22,12 @@ export const EditionProjectConfigSchema = z.object({
       assigneeValue: z.string().max(120).optional()
     })
   ]).default({ kind: 'linear' }),
+  followUpTarget: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('same') }),
+    z.object({ kind: z.literal('notion') }),
+    z.object({ kind: z.literal('linear'), teamKey: z.string().trim().max(20).regex(/^[A-Za-z0-9_-]*$/).optional() }),
+    z.object({ kind: z.literal('obsidian'), vaultId: z.string().max(60).optional(), folder: z.string().max(400).optional() })
+  ]).optional(),
   readyStates: z.array(name).max(10).default([]),
   stateMap: z.object({ taken: name.optional(), 'pr-opened': name.optional(), 'merged-integration': name.optional(), promoted: name.optional(), blocked: name.optional() }).default({}),
   integrationBranch: branch.default('develop'),
@@ -68,6 +75,7 @@ export function configIssues(config: EditionProjectConfig, existingBranches?: re
     if (!folder?.trim()) issues.push('Choose the folder of the task notes.')
     if (!assigneeField?.trim() || !assigneeValue?.trim()) issues.push('Say whose notes to take: the assignee field and your name in it are required.')
   }
+  issues.push(...followUpTargetIssues(config))
   if (config.readyStates.length === 0) issues.push('Say which state of your tasks means "ready".')
   if (!config.stateMap.taken) issues.push('Choose the state a task moves to when work starts, so you can see it in your tracker.')
   for (const repo of config.skillRepos) if (!parseRepoPin(repo)) issues.push(`"${repo}" is not a pinned skill source. Use owner/repo@<full commit hash>.`)

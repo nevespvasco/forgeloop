@@ -71,6 +71,7 @@ import type {
   SkillSummary,
   SkillTrustResult
 } from './skills'
+import type { QualityReport, QualityStatus } from './quality'
 
 export type ApprovalDecision =
   /** `always`: the policy may remember this answer for the rest of the run when it allows that (ADR-0052). Ignored otherwise. */
@@ -544,6 +545,17 @@ export interface FactoryApi {
     removeImported(name: string): Promise<void>
   }
 
+  /**
+   * A code quality server on this machine, set up with one press (ADR-0137). Nothing runs until a press: `setup` is the only call
+   * that starts Docker, and downloading the image needs `pull: true` after the window has said how big it is.
+   */
+  quality: {
+    status(): Promise<QualityStatus>
+    setup(options: { pull: boolean }): Promise<QualityStatus>
+    stop(): Promise<QualityStatus>
+    /** Scans a project's folder and reads what the server found. Refuses when the server is not ready; it never starts it. */
+    analyse(projectId: string): Promise<QualityReport>
+  }
   settings: {
     get(): Promise<Settings>
     set(patch: Partial<Settings>): Promise<Settings>

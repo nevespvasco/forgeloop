@@ -22,6 +22,17 @@ export interface TaskSourcePort {
   /** Ready tasks assigned to the person, most important first. */
   listReady(): Promise<SourceTask[]>
   currentState(task: Pick<SourceTask, 'id' | 'ref'>): Promise<string>
+  /**
+   * The task a link in `task` names (ADR-0138), found in the same source, and its state now. `undefined` when this source cannot look
+   * a link up (then nothing is checked); `{ found: false }` when it can and there is no such task. Reads only.
+   */
+  resolveDependency?(task: Pick<SourceTask, 'id' | 'ref'>, name: string): Promise<{ found: false } | { found: true; id: string; state: string; /** What to call it to the person, when the name is only a key. */ title?: string } | undefined>
+  /**
+   * What the tracker itself records as blocking this task (a Linear "blocked by" relation, a Notion relation property), as names
+   * `resolveDependency` understands. They are added to the ones written in the text. A source that has none, or fails to answer,
+   * says `[]`: a relation that cannot be read must not hold back every task of the project.
+   */
+  declaredDependencies?(task: Pick<SourceTask, 'id' | 'ref'>): Promise<string[]>
   moveTo(task: Pick<SourceTask, 'id' | 'ref'>, state: string): Promise<void>
   comment(task: Pick<SourceTask, 'id' | 'ref'>, body: string): Promise<void>
   /** A new task linked to this one. Returns its link. */
@@ -49,6 +60,8 @@ export interface StartTaskInput {
   config: EditionProjectConfig
   task: SourceTask
   size: TaskSize
+  /** Facts the app checked before the start, in fixed wording (what the task depends on and its state). They go into the run, never from the task's text. */
+  notes?: string[]
   /** Which start of this task it is (0 the first). It is part of the request id, so a task that went back in the queue gets a new run. */
   attempt?: number
 }

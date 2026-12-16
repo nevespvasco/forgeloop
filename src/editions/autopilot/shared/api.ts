@@ -16,7 +16,7 @@ export interface EvaluationView {
   fits: number
   of: number
   started: { projectId: string; taskId: string }[]
-  deferred: { projectId: string; taskId: string; reason: 'does-not-fit' | 'no-slot' | 'too-big' }[]
+  deferred: { projectId: string; taskId: string; reason: 'does-not-fit' | 'no-slot' | 'too-big' | 'dependency' }[]
   notes: string[]
 }
 
@@ -88,6 +88,8 @@ export interface AutopilotApi {
   providers: FactoryApi['providers']
   integrations: Pick<FactoryApi['integrations'], 'status' | 'setSecret' | 'clearSecret' | 'test'>
   settings: FactoryApi['settings']
+  /** The local code quality server, set up with one press (ADR-0137). */
+  quality: Pick<FactoryApi['quality'], 'status' | 'setup' | 'stop'>
   updates: FactoryApi['updates']
   spend: Pick<FactoryApi['spend'], 'today' | 'allowance'>
   /** Pause or resume all autonomy at once. */

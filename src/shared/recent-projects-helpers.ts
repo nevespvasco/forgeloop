@@ -1,5 +1,6 @@
 /** Zod-free helpers for the list of project folders the user worked with lately (`Settings.recentProjects`). */
 import type { RecentProject } from './domain'
+import { trimChars } from './paths'
 
 /** How many folders are remembered. */
 export const MAX_RECENT_PROJECTS = 12
@@ -24,7 +25,7 @@ export function recentProjectChoices(list: readonly RecentProject[] | undefined,
 
 /** The folder name and where it sits: `{ name: 'api', parent: '~/work' }`. Handles both separators. */
 export function describeProjectPath(path: string, home?: string): { name: string; parent: string } {
-  const trimmed = path.replace(/[\\/]+$/, '')
+  const trimmed = trimChars(path, '\\/', 'end')
   const cut = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
   const name = cut >= 0 ? trimmed.slice(cut + 1) : trimmed
   let parent = cut > 0 ? trimmed.slice(0, cut) : cut === 0 ? '/' : ''

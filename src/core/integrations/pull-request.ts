@@ -3,6 +3,7 @@ import type { PullRequestOutcome, PullRequestPlan, Run, Step } from '@shared/dom
 import { PR_TITLE_LIMIT, branchNameFor, itemLabel } from '@shared/workspace-helpers'
 import { REPO_PATTERN } from '@shared/ci-helpers'
 import { followUpsOf, inertInline, isOpenFollowUp } from '@shared/follow-ups'
+import { beforeStartNotes, mergePremises } from '@shared/premises'
 import { parseVerificationVerdict } from '@shared/verification'
 import { AppError } from '../errors'
 import { gitBranchExists, gitBranchTip, gitCommit, gitCommitsAhead, gitCreateBranch, gitPendingFiles, gitPush, gitRepoOfFolder } from '../git'
@@ -54,6 +55,21 @@ export function addedBeyondTheTask(run: Run): string[] {
   return last ? (parseVerificationVerdict(last.output, 'acceptance').warnings ?? []).slice(0, 10) : []
 }
 
+/**
+ * What the work stood on, from the stored run (ADR-0138): the notes the app wrote before the start (what the task depends on and the state
+ * of it) and what the readers could not confirm in the project. Only ever shown as inert code spans, and never a failure: it tells the
+ * person who reads the pull request what was assumed.
+ */
+export function premisesOfRun(run: Run): string[] {
+  const readers = run.stepRuns.filter((s) => /^explore_\d+$/.test(s.stepId) && s.status === 'succeeded').map((s) => s.output ?? '')
+  const found = mergePremises(readers)
+  return [
+    ...beforeStartNotes(run.factory.description ?? ''),
+    ...found.missing.map((m) => `Not found in the project: ${m}`),
+    ...found.ambiguous.map((a) => `Could mean more than one thing here: ${a}`)
+  ].slice(0, 12)
+}
+
 export function createPullRequestService(deps: PullRequestDeps) {
   const { github } = deps
 
@@ -71,8 +87,10 @@ export function createPullRequestService(deps: PullRequestDeps) {
     const leftForLater = left.length > 0 ? `\n\n### Left for later\n\n${left.map((f) => `- ${inertInline(f.title)}`).join('\n')}` : ''
     const extras = addedBeyondTheTask(run).map(inertInline).filter(Boolean)
     const beyond = extras.length > 0 ? `\n\n### Added beyond the task\n\nThe task coverage found these in the change, and the task did not ask for them. They did not block it.\n\n${extras.map((e) => `- ${e}`).join('\n')}` : ''
-    const room = PR_BODY_LIMIT - footer(run.id).length - leftForLater.length - beyond.length
-    const body = `${text.length > room ? `${text.slice(0, room - 40).trimEnd()}\n\n… (cut to fit a pull request description)` : text}${beyond}${leftForLater}${footer(run.id)}`
+    const premises = premisesOfRun(run).map(inertInline).filter(Boolean)
+    const stood = premises.length > 0 ? `### What this stood on\n\nChecked before the work started. Read this before the rest: it says what was assumed.\n\n${premises.map((e) => `- ${e}`).join('\n')}\n\n` : ''
+    const room = PR_BODY_LIMIT - footer(run.id).length - leftForLater.length - beyond.length - stood.length
+    const body = `${stood}${text.length > room ? `${text.slice(0, room - 40).trimEnd()}\n\n… (cut to fit a pull request description)` : text}${beyond}${leftForLater}${footer(run.id)}`
 
     // The repository: the item the run started from, else wherever the project's own remote points.
     const origin = run.origin?.ref

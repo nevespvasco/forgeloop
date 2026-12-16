@@ -1,0 +1,8 @@
+# Copy to the repository root as sonar-project.local.properties (git-ignored), then: chmod 600 sonar-project.local.properties
+# Used only by tools/quality/sonar-local.mjs against the SonarQube server on this machine (http://127.0.0.1:9001).
+# The committed sonar-project.properties stays as it is: it is for SonarCloud in CI.
+sonar.projectKey=forgeloop-local
+# Leave unset for the server `npm run sonar:up` starts on 9001. Loopback only.
+# sonar.host.url=http://127.0.0.1:9001
+# My Account -> Security -> Generate Tokens (type: Global Analysis Token or User Token)
+sonar.token=<paste your token here>

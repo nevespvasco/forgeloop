@@ -8,10 +8,11 @@ import { checkAppRunStep } from '../app-run/check'
  *
  * - `command`: one shell command in the project folder (never templated, approved first).
  * - `device`: a "Run the app" step on web, Android or iOS (ADR-0036, ADR-0065).
+ * - `quality`: the local code quality server scans the project folder (ADR-0137).
  * - `pull-request`: commit, push and open a pull request after the user approved the plan (ADR-0033).
  * - `model`: a model writes the output (plan, review, document, custom …).
  */
-export type LeafKind = 'command' | 'device' | 'pull-request' | 'model'
+export type LeafKind = 'command' | 'device' | 'pull-request' | 'quality' | 'model'
 
 export function leafKindOf(step: Pick<Step, 'kind'>): LeafKind {
   const kind = step.kind
@@ -22,6 +23,8 @@ export function leafKindOf(step: Pick<Step, 'kind'>): LeafKind {
       return 'device'
     case 'pull-request':
       return 'pull-request'
+    case 'quality':
+      return 'quality'
     case 'plan':
     case 'generate':
     case 'review':
@@ -55,6 +58,7 @@ export const LEAF_TRAITS: Record<LeafKind, LeafTraits> = {
   command: { usesModel: () => false, asksBeforeUnlessTrusted: true, alwaysAsksAfter: false, outputEditable: true },
   device: { usesModel: () => false, asksBeforeUnlessTrusted: true, alwaysAsksAfter: false, outputEditable: true },
   'pull-request': { usesModel: (step) => step.pullRequest?.writer === 'model', asksBeforeUnlessTrusted: false, alwaysAsksAfter: true, outputEditable: false },
+  quality: { usesModel: () => false, asksBeforeUnlessTrusted: true, alwaysAsksAfter: false, outputEditable: false },
   model: { usesModel: () => true, asksBeforeUnlessTrusted: false, alwaysAsksAfter: false, outputEditable: true }
 }
 
@@ -63,6 +67,7 @@ export interface LeafHostCaps {
   pullRequests?: boolean
   devices?: boolean
   web?: boolean
+  quality?: boolean
 }
 
 /**
@@ -77,6 +82,9 @@ export function leafProblem(step: Step, factory: { context: Pick<Factory['contex
       return step.command?.trim() ? undefined : `Command step "${step.title}" has no command.`
     case 'pull-request':
       return caps.pullRequests ? undefined : 'This build cannot open pull requests.'
+    case 'quality':
+      if (!caps.quality) return 'This build has no code quality server.'
+      return factory.context.projectPath ? undefined : 'A code quality step scans the project folder. Choose one in Setup → Project.'
     case 'device': {
       const app = appRunOf(step)
       const problem = checkAppRunStep(step.title, app)

@@ -2,6 +2,7 @@
  * Zod-free helpers for the run workspace and the pull-request step (ADR-0033). The renderer previews the branch name
  * with the same function core uses, so what the user sees is what git gets (core still validates it with git itself).
  */
+import { trimChars } from './paths'
 
 export const DEFAULT_BRANCH_PATTERN = 'forgeloop/{factory}-{run}'
 export const MAX_BRANCH_CHARS = 120
@@ -20,14 +21,12 @@ export interface BranchTokens {
 
 /** Lower-case letters, digits and single dashes; never starts or ends with a dash. */
 export function slug(text: string, max = 40): string {
-  return text
+  const dashed = text
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '') // accents: é is e plus a combining mark, and the mark must not become a dash
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+/, '')
-    .slice(0, max)
-    .replace(/-+$/, '')
+  return trimChars(trimChars(dashed, '-', 'start').slice(0, max), '-', 'end')
 }
 
 const two = (n: number) => String(n).padStart(2, '0')
@@ -46,20 +45,15 @@ export function branchNameFor(pattern: string | undefined, tokens: BranchTokens)
     if (key === 'run') return slug(tokens.run).slice(-6)
     return date
   })
-  const name = text
+  const joined = text
     .split('/')
     .map((segment) =>
-      segment
-        .replace(/[^A-Za-z0-9._-]+/g, '-')
-        .replace(/-{2,}/g, '-')
-        .replace(/\.{2,}/g, '.')
-        .replace(/^[-.]+|[-.]+$/g, '')
-        .replace(/\.lock$/i, '')
+      trimChars(segment.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/-{2,}/g, '-').replace(/\.{2,}/g, '.'), '-.').replace(/\.lock$/i, '')
     )
     .filter(Boolean)
     .join('/')
     .slice(0, MAX_BRANCH_CHARS)
-    .replace(/[-./]+$/, '')
+  const name = trimChars(joined, '-./', 'end')
   return name || `forgeloop/${slug(tokens.run).slice(-6) || 'run'}`
 }
 
@@ -74,10 +68,6 @@ export function itemLabel(origin: { ref: { source: string; kind?: string; number
 export function splitTitleAndBody(text: string): { title: string; body: string } {
   const lines = text.replace(/\r\n/g, '\n').trim().split('\n')
   const first = lines.shift() ?? ''
-  const title = first
-    .replace(/^\s*#{1,6}\s+/, '')
-    .replace(/^\s*(?:pr\s+)?title\s*:\s*/i, '')
-    .replace(/^["'`*_]+|["'`*_]+$/g, '')
-    .trim()
+  const title = trimChars(first.replace(/^\s*#{1,6}\s+/, '').replace(/^\s*(?:pr\s+)?title\s*:\s*/i, ''), '"\'`*_').trim()
   return { title, body: lines.join('\n').trim() }
 }

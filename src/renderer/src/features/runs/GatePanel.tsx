@@ -22,5 +22,6 @@ export function gateLabel(step: StepRun, gate: ApprovalGate | undefined): string
   if (step.kind === 'for-each') return step.forEach ? `Start ${step.forEach.total} copies` : 'Start the copies'
   if (step.kind === 'command') return 'Run a command'
   if (step.kind === 'device') return 'Start a device'
+  if (step.kind === 'quality') return 'Run a code quality scan'
   return (gate ?? inferGate(step)) === 'before' ? 'Approve the prompt' : 'Review the output'
 }

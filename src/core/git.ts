@@ -5,7 +5,7 @@ import { delimiter, isAbsolute, join, resolve, sep } from 'node:path'
 import type { GitBranches, GitPullResult, GitStatus } from '@shared/domain'
 import { BUILTIN_CONTEXT_IGNORE } from '@shared/context-defaults'
 import { compileIgnore, isSecretFile, type IgnoreMatcher } from '@shared/context-ignore'
-import { isSafeRelativePath } from '@shared/paths'
+import { isSafeRelativePath, trimTrailingSlashes } from '@shared/paths'
 import { AppError } from './errors'
 import { searchPath } from './providers/executable'
 
@@ -519,7 +519,7 @@ export function remoteRepoOf(url: string, allowLocal = false): string | null {
   const text = url.trim()
   if (!text || text.startsWith('-') || /[\s\0]/.test(text) || text.includes('::')) return null
   const lastTwo = (path: string): string | null => {
-    const parts = path.replace(/\/+$/, '').replace(/\.git$/, '').split('/').filter(Boolean)
+    const parts = trimTrailingSlashes(path).replace(/\.git$/, '').split('/').filter(Boolean)
     const [owner, name] = parts.slice(-2)
     return owner && name && /^[A-Za-z0-9_-]+$/.test(owner) && /^(?!\.{1,2}$)[A-Za-z0-9_.-]+$/.test(name) ? `${owner}/${name}` : null
   }

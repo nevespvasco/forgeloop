@@ -1,5 +1,6 @@
 import { FieldInput, FieldSelect, FormField, SegmentedControl, TagInput } from '@nevespvasco/dark-ui-kit'
-import type { EditionProjectConfig } from '@autopilot/shared/types'
+import type { EditionProjectConfig, FollowUpTarget } from '@autopilot/shared/types'
+import { resolveFollowUpTarget } from '@autopilot/shared/follow-up-target'
 import { Group, TabHead, type TabProps } from './shared'
 
 type Source = EditionProjectConfig['source']
@@ -10,6 +11,8 @@ const SOURCES = [
   { value: 'notion', label: 'Notion' },
   { value: 'obsidian', label: 'Obsidian notes' }
 ]
+
+const targetOf = (kind: string): FollowUpTarget => (kind === 'notion' ? { kind: 'notion' } : kind === 'obsidian' ? { kind: 'obsidian' } : kind === 'linear' ? { kind: 'linear' } : { kind: 'same' })
 
 const sourceOf = (kind: string): Source => (kind === 'notion' ? { kind: 'notion' } : kind === 'obsidian' ? { kind: 'obsidian', statusField: 'status' } : { kind: 'linear' })
 
@@ -42,6 +45,7 @@ export function TasksTab({ config, patch, vaults, states }: TabProps & { vaults:
           </>
         )}
       </Group>
+      <FollowUpTargetFields config={config} vaults={vaults} onChange={(followUpTarget) => patch({ followUpTarget })} />
       <Group title="Ready tasks">
         <div className="ap-stack">
           <TagInput
@@ -93,5 +97,44 @@ function ObsidianSourceFields({ source, vaults, onChange }: { source: ObsidianSo
         <FieldInput value={source.assigneeValue ?? ''} maxLength={120} onChange={(e) => set({ assigneeValue: e.target.value })} />
       </FormField>
     </>
+  )
+}
+
+/**
+ * Where the follow-ups a run notes become new tasks (ADR-0136). By default the source itself; another tool only receives new tasks,
+ * which are never ready and never assigned, so they wait for a person.
+ */
+function FollowUpTargetFields({ config, vaults, onChange }: { config: EditionProjectConfig; vaults: { id: string; name: string }[]; onChange(target: FollowUpTarget): void }) {
+  const resolved = resolveFollowUpTarget(config)
+  const kind = resolved.kind === 'same' ? 'same' : resolved.kind
+  const sourceName = SOURCES.find((s) => s.value === config.source.kind)?.label ?? 'the source'
+  const options = [{ value: 'same', label: `Same place (${sourceName})` }, ...SOURCES.filter((s) => s.value !== config.source.kind)]
+  return (
+    <Group title="Where new tasks go">
+      <FormField label="Write new tasks to" hint="When the agent finds work that belongs in a task of its own, it writes it here. Tasks are still read from the source above.">
+        <FieldSelect value={kind} onChange={(e) => onChange(targetOf(e.target.value))}>
+          {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </FieldSelect>
+      </FormField>
+      {resolved.kind === 'linear' ? (
+        <FormField label="Team key" required hint="The Linear team the new issues go to, for example ENG. They get the team's default state.">
+          <FieldInput value={resolved.teamKey ?? ''} maxLength={20} onChange={(e) => onChange({ kind: 'linear', ...(e.target.value ? { teamKey: e.target.value.toUpperCase() } : {}) })} />
+        </FormField>
+      ) : resolved.kind === 'obsidian' ? (
+        <>
+          <FormField label="Vault" required hint="Vaults are added in Settings → Integrations → Obsidian.">
+            <FieldSelect value={resolved.vaultId ?? ''} onChange={(e) => onChange({ ...resolved, vaultId: e.target.value || undefined })}>
+              <option value="">Choose a vault…</option>
+              {vaults.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+            </FieldSelect>
+          </FormField>
+          <FormField label="Folder for new tasks" required hint="New notes have no status and no assignee, so Autopilot never takes them by itself. For example: Inbox">
+            <FieldInput value={resolved.folder ?? ''} maxLength={400} placeholder="Inbox" onChange={(e) => onChange({ ...resolved, folder: e.target.value })} />
+          </FormField>
+        </>
+      ) : resolved.kind === 'notion' ? (
+        <p className="ap-faint">New pages go to the board database chosen in Settings → Integrations → Notion.</p>
+      ) : null}
+    </Group>
   )
 }

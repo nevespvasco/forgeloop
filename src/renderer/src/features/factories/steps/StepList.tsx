@@ -17,7 +17,7 @@ export interface StepFocus {
 export const StepFocusContext = createContext<StepFocus | null>(null)
 
 /** The order of the "Add step" menu: model steps, then commands, then the two containers. */
-const ADD_ORDER: StepKind[] = [...LEAF_KINDS.filter((k) => k !== 'command' && k !== 'device' && k !== 'pull-request'), 'command', 'device', 'pull-request', 'loop', 'parallel', 'for-each']
+const ADD_ORDER: StepKind[] = [...LEAF_KINDS.filter((k) => k !== 'command' && k !== 'device' && k !== 'quality' && k !== 'pull-request'), 'command', 'device', 'quality', 'pull-request', 'loop', 'parallel', 'for-each']
 
 /** The "Add step" menu: three groups (ask a model / run something here / structure steps), shared with the Flow view. */
 export function addStepItems(onPick: (kind: StepKind) => void, nested?: 'loop' | 'parallel' | 'for-each', forEachOn = false): MenuItem[] {
