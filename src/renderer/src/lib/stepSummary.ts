@@ -69,7 +69,7 @@ export function rememberSummary(remember: boolean): string {
 /** Short facts shown under a collapsed card, in the order a reader cares about. */
 export function stepFacts(step: Step, providerName?: string): string[] {
   const facts: string[] = []
-  const modelRun = step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'loop' && step.kind !== 'parallel' && step.kind !== 'for-each' && !(step.kind === 'pull-request' && step.pullRequest?.writer !== 'model')
+  const modelRun = step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'quality' && step.kind !== 'loop' && step.kind !== 'parallel' && step.kind !== 'for-each' && !(step.kind === 'pull-request' && step.pullRequest?.writer !== 'model')
   if (modelRun) facts.push(modelSummary(step, providerName))
   if (step.kind === 'pull-request') facts.push('asks before writing')
   else if (step.gate === 'before') facts.push('pauses before')
@@ -90,6 +90,8 @@ export function stepHeadline(step: Step, describeDevice: (step: Step) => string)
       return `$ ${excerpt(step.command ?? '', 120) || '(no command)'}`
     case 'device':
       return describeDevice(step)
+    case 'quality':
+      return 'Scans the project with the local code quality server and passes what it found on'
     case 'pull-request':
       return `${step.pullRequest?.writer === 'model' ? 'A model writes the title and description' : excerpt(step.pullRequest?.title ?? '', 100) || 'Title from the item or the factory name'} · ${step.pullRequest?.draft === false ? 'ready for review' : 'draft'}`
     case 'loop':

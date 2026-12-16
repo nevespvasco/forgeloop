@@ -13,3 +13,7 @@ release-autopilot/
 
 # Results of the evaluation harness (npm run eval, ADR-0127)
 eval/results/
+
+# Local SonarQube (tools/quality): the token file and the scanner work folder
+sonar-project.local.properties
+.scannerwork/

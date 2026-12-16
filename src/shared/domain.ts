@@ -261,6 +261,8 @@ export const StepKindSchema = z.enum([
   'pull-request',
   /** Prepares an Android emulator or iOS simulator and runs the optional actions the user switched on (ADR-0036). */
   'device',
+  /** Scans the project folder with the local code quality server and hands what it found to the next step (ADR-0137). Never starts the server. */
+  'quality',
   /** Reads a list from an earlier output and runs its child `steps` once per item, a few at a time. Off by default (ADR-0072). */
   'for-each'
 ])

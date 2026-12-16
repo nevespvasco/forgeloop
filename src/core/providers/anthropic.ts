@@ -1,4 +1,5 @@
 import type { ProviderConfig } from '@shared/domain'
+import { trimTrailingSlashes } from '@shared/paths'
 import { AppError } from '../errors'
 import { httpError, networkError } from './http'
 import { fetchModelIds } from './model-list'
@@ -25,7 +26,7 @@ export class AnthropicProvider implements ModelProvider {
 
   async listModels(signal: AbortSignal): Promise<string[]> {
     if (!this.apiKey) throw new AppError(`${this.name} has no API key. Add one in Settings → Providers.`, 'config')
-    const base = (this.config.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '')
+    const base = trimTrailingSlashes(this.config.baseUrl || DEFAULT_BASE_URL)
     return fetchModelIds(
       this.fetchImpl,
       `${base}/v1/models?limit=100`,
@@ -41,7 +42,7 @@ export class AnthropicProvider implements ModelProvider {
     if (!model) throw new AppError(`${this.name} has no model selected.`, 'config')
 
     const maxTokens = request.maxOutputTokens ?? DEFAULT_MAX_TOKENS
-    const base = (this.config.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, '')
+    const base = trimTrailingSlashes(this.config.baseUrl || DEFAULT_BASE_URL)
     let response: Response
     try {
       response = await this.fetchImpl(`${base}/v1/messages`, {

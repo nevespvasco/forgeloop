@@ -1,5 +1,21 @@
 /** Pure path helpers shared by the engine, the artifact writer and the UI. */
 
+/** `text` without the characters of `chars` at its start, its end or both. Loops, not `/^x+|x+$/`, which backtracks quadratically. */
+export function trimChars(text: string, chars: string, side: 'start' | 'end' | 'both' = 'both'): string {
+  let start = 0
+  let end = text.length
+  if (side !== 'end') while (start < end && chars.includes(text[start] as string)) start++
+  if (side !== 'start') while (end > start && chars.includes(text[end - 1] as string)) end--
+  return text.slice(start, end)
+}
+
+/** The text without the slashes it ends with. A loop, not `/\/+$/`, which backtracks quadratically on a long run of slashes. */
+export function trimTrailingSlashes(text: string): string {
+  let end = text.length
+  while (end > 0 && text[end - 1] === '/') end--
+  return text.slice(0, end)
+}
+
 /**
  * True when `file` is a plain relative path that stays inside its root: no absolute paths, drive
  * letters, `..` segments, NUL bytes or empty segments. Callers must still resolve symlinks.

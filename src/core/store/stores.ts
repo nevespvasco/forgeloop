@@ -19,6 +19,7 @@ import {
   type Settings
 } from '@shared/domain'
 import { z } from 'zod'
+import { trimChars } from '@shared/paths'
 import { AppError } from '../errors'
 import { PRESET_PROVIDERS } from '../providers/presets'
 import { isPng } from '../devices/tools'
@@ -405,7 +406,7 @@ export class RunStore {
         const length = Math.min(want, size)
         const buffer = Buffer.alloc(length)
         await handle.read(buffer, 0, length, size - length)
-        const text = buffer.toString('utf8').replace(/\n+$/, '')
+        const text = trimChars(buffer.toString('utf8'), '\n', 'end')
         const start = text.lastIndexOf('\n')
         if (start >= 0) return text.slice(start + 1) // a whole line is in view
         if (length === size) return text === '' ? null : text // the file is one line

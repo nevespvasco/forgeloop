@@ -88,6 +88,8 @@ export interface AutopilotApi {
   providers: FactoryApi['providers']
   integrations: Pick<FactoryApi['integrations'], 'status' | 'setSecret' | 'clearSecret' | 'test'>
   settings: FactoryApi['settings']
+  /** The local code quality server, set up with one press (ADR-0137). */
+  quality: Pick<FactoryApi['quality'], 'status' | 'setup' | 'stop'>
   updates: FactoryApi['updates']
   spend: Pick<FactoryApi['spend'], 'today' | 'allowance'>
   /** Pause or resume all autonomy at once. */

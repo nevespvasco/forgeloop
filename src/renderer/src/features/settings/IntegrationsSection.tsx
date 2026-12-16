@@ -1,4 +1,6 @@
+import { QualitySettings } from './QualitySettings'
 import { useEffect, useState } from 'react'
+import { trimTrailingSlashes } from '@shared/paths'
 import type { GithubSettings, IntegrationStatus, LinearSettings, NotionSettings, ObsidianSettings, ObsidianVault, SlackSettings, TypesafeSettings } from '@shared/domain'
 import { OBSIDIAN_MAX_VAULTS, newVaultId, obsidianFolderProblem } from '@shared/obsidian-helpers'
 import { extractNotionId } from '@shared/work'
@@ -189,7 +191,7 @@ function NotionPanel({ notion, status, setNotion }: NotionPanelProps) {
             {tab === 'connection' ? (
               <>
                 <Field label="API address" hint="Leave the default unless you run a compatible service." info="Only https is accepted (http only for localhost).">
-                  {(id) => <CommitField id={id} mono value={notion.apiUrl} validate={apiUrlProblem} onCommit={(apiUrl) => void setNotion({ apiUrl: apiUrl.trim().replace(/\/+$/, '') })} />}
+                  {(id) => <CommitField id={id} mono value={notion.apiUrl} validate={apiUrlProblem} onCommit={(apiUrl) => void setNotion({ apiUrl: trimTrailingSlashes(apiUrl.trim()) })} />}
                 </Field>
                 <TokenField kind="notion" status={status} />
                 <Connection kind="notion" status={status} />
@@ -241,13 +243,6 @@ function NotionPanel({ notion, status, setNotion }: NotionPanelProps) {
       )}
     </div>
   )
-}
-
-/** Removes trailing slashes without a backtracking pattern. */
-function trimTrailingSlashes(text: string): string {
-  let end = text.length
-  while (end > 0 && text[end - 1] === '/') end--
-  return text.slice(0, end)
 }
 
 interface LinearPanelProps {
@@ -576,6 +571,8 @@ export function IntegrationsSection() {
           </section>
         ))
       )}
+
+      <QualitySettings />
 
       <Modal open={!!open} onClose={() => setOpenId(undefined)} title={open?.name ?? ''} description={open ? STATE_BADGE[cardState(open, statusOf(open.kind))].label : undefined} size="lg" variant="drawer">
         {open?.kind === 'github' ? <GithubPanel github={github} status={statusOf('github')} setGithub={setGithub} /> : null}

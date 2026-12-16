@@ -1,3 +1,4 @@
+import { QualityStepBody } from './QualityStepBody'
 import { useContext, useMemo, type KeyboardEvent, type ReactNode } from 'react'
 import type { Step, StepKind } from '@shared/domain'
 import { appRunOf, describeAppRun } from '@shared/domain-helpers'
@@ -102,6 +103,7 @@ export function StepCard({ step, index, count, rootSteps, projectPath, expanded,
   else if (step.kind === 'for-each') body = <ForEachBody {...bodyProps} />
   else if (step.kind === 'command') body = <CommandStepBody {...bodyProps} />
   else if (step.kind === 'device') body = <DeviceStepBody {...bodyProps} />
+  else if (step.kind === 'quality') body = <QualityStepBody {...bodyProps} />
   else if (step.kind === 'pull-request') body = <PullRequestStepBody {...bodyProps} />
   else body = <ModelStepBody {...bodyProps} />
 
@@ -126,7 +128,7 @@ export function StepCard({ step, index, count, rootSteps, projectPath, expanded,
         <div className="step-card__flags">
           {issues.count > 0 ? <Badge tone="warning" icon="alert" title="Things to fix in this step">{issues.count}</Badge> : null}
           {step.disabled ? <Badge title="Kept, but not run">Skipped</Badge> : null}
-          {(step.kind === 'pull-request' || step.kind === 'device') && !step.disabled ? <Badge icon="pause" title="It asks before it runs">Asks first</Badge> : null}
+          {(step.kind === 'pull-request' || step.kind === 'device' || step.kind === 'quality') && !step.disabled ? <Badge icon="pause" title="It asks before it runs">Asks first</Badge> : null}
         </div>
         <Menu label={`Actions for step ${index + 1}`} iconOnly size="sm" align="end" items={actions} />
       </div>

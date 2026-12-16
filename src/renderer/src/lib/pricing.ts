@@ -36,7 +36,7 @@ const isBlank = (row: PriceRow): boolean => row.model.trim() === '' && row.input
 function parsePrice(text: string, label: string): { value?: number; error?: string } {
   const trimmed = text.trim()
   if (trimmed === '') return { error: `${label} price is required.` }
-  if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(trimmed)) return { error: `${label} price must be a number.` }
+  if (!/^[+-]?(\d+(?:\.\d*)?|\.\d+)(e[+-]?\d+)?$/i.test(trimmed)) return { error: `${label} price must be a number.` }
   const value = Number(trimmed)
   if (!Number.isFinite(value) || value < 0) return { error: `${label} price cannot be negative.` }
   return { value }

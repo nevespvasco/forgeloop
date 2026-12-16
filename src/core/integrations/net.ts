@@ -1,3 +1,4 @@
+import { trimTrailingSlashes } from '@shared/paths'
 import { AppError } from '../errors'
 
 /**
@@ -24,7 +25,7 @@ export function validateApiUrl(raw: string, label: string): string {
     throw new AppError(`${label} must start with https:// (plain http is only allowed for localhost).`, 'invalid')
   if (url.username || url.password) throw new AppError(`${label} must not contain a user name or password.`, 'invalid')
   if (url.search || url.hash) throw new AppError(`${label} must not contain a query string or fragment.`, 'invalid')
-  return `${url.origin}${url.pathname.replace(/\/+$/, '')}`
+  return `${url.origin}${trimTrailingSlashes(url.pathname)}`
 }
 
 export interface HttpRequest {
@@ -54,7 +55,7 @@ export interface HttpResponse {
 
 export interface ApiHttpOptions {
   base: string
-  service: 'GitHub' | 'Notion' | 'TypeSafe' | 'Linear' | 'Slack'
+  service: 'GitHub' | 'Notion' | 'TypeSafe' | 'Linear' | 'Slack' | 'SonarQube'
   /** Authorization and friends, resolved per request so a rotated token is picked up. */
   headers(): Promise<Record<string, string>>
   /** Strings (the token) that must never appear in an error message. */

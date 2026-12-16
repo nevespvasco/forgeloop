@@ -43,11 +43,13 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
   const openPullRequest: Fns['openPullRequest'] = (...args: Parameters<Fns['openPullRequest']>) => c.fns.openPullRequest(...args)
   const produceCommand: Fns['produceCommand'] = (...args: Parameters<Fns['produceCommand']>) => c.fns.produceCommand(...args)
   const produceDevice: Fns['produceDevice'] = (...args: Parameters<Fns['produceDevice']>) => c.fns.produceDevice(...args)
+  const produceQuality: Fns['produceQuality'] = (...args: Parameters<Fns['produceQuality']>) => c.fns.produceQuality(...args)
 
   /** One way of producing a step's output per leaf kind: a new kind does not compile until it is listed here. */
   const producers: Record<LeafKind, (call: ProduceCall) => Promise<void>> = {
     command: ({ step, stepRun, command, ctx }) => produceCommand(step, stepRun, command as string, ctx),
     device: ({ step, stepRun, ctx }) => produceDevice(step, stepRun, ctx),
+    quality: ({ step, stepRun, ctx }) => produceQuality(step, stepRun, ctx),
     'pull-request': ({ step, stepRun, resolved, system, previous, iteration, ctx }) =>
       producePullRequest(step, stepRun, LEAF_TRAITS['pull-request'].usesModel(step) ? resolved : undefined, system, previous, iteration, ctx),
     model: async ({ step, stepRun, resolved, system, skills, previous, ctx }) => {
@@ -121,7 +123,7 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
       }
 
       // Half-filled steps and builds that lack what the step needs fail now, before any approval is asked and before anything boots.
-      const problem = leafProblem(step, factory, { pullRequests: Boolean(host.pullRequests), devices: Boolean(host.devices), web: Boolean(host.web) })
+      const problem = leafProblem(step, factory, { pullRequests: Boolean(host.pullRequests), devices: Boolean(host.devices), web: Boolean(host.web), quality: Boolean(host.quality) })
       if (problem) throw new Stop('failed', problem)
       // Command text is never rendered: it is exactly what was written (and approved), whatever earlier steps produced.
       const command = leaf === 'command' ? step.command : undefined
@@ -129,6 +131,7 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
         stepRun.command = command
         stepRun.prompt = command
       }
+      if (leaf === 'quality') stepRun.prompt = 'Scan the project folder with the local code quality server and keep the findings.'
       if (leaf === 'device') stepRun.prompt = describeAppRun(appRunOf(step) as AppRunConfig).join('\n')
 
       let promptPrefixChars = 0

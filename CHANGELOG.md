@@ -5,6 +5,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-16
+
+### Added
+- A local code quality server, set up from the app. *Settings → Integrations → Code quality* (and the same card in Autopilot) starts a SonarQube Community container on this computer with one press: the ~1 GB image is downloaded only after the window says so, and the administrator password and the token are generated and kept in the secret store, never shown. Nothing starts until a press, unattended runs never start it, and the container uses only its own name, volumes and port (127.0.0.1:9002). ADR-0137.
+- A *Code quality* step: it scans the project folder with that server and keeps the gate and the findings (file, line, rule), asks first unless the factory is trusted, and ends a loop with `QUALITY_CLEAN` once the code is clean. A committed factory, `sonarqube-local-loop`, scans, fixes and re-checks.
+- `tools/quality`: SonarJS rules and a duplicate check on the files a change touches (`npm run quality:changed`), a local scan script (`npm run sonar:scan`) and coverage (`npm run test:coverage`).
+
+### Changed
+- Titles, slugs and paths are trimmed with linear helpers instead of backtracking patterns. Both apps start Electron through one shared `Shell.start`.
+
 ## [0.25.0] - 2026-12-15
 
 ### Changed

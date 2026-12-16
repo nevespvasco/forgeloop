@@ -3,7 +3,7 @@ import { StepKindSchema, StepSchema, type Step, type StepKind } from '../src/sha
 import { LEAF_TRAITS, leafKindOf, leafProblem, type LeafHostCaps } from '../src/core/engine/leaf-kinds'
 
 const step = (patch: Partial<Step>): Step => ({ id: 's', title: 'S', kind: 'custom', prompt: 'p', system: '', gate: 'none', remember: false, disabled: false, ...patch }) as Step
-const full: LeafHostCaps = { pullRequests: true, devices: true, web: true }
+const full: LeafHostCaps = { pullRequests: true, devices: true, web: true, quality: true }
 const none: LeafHostCaps = {}
 const factoryWith = (projectPath?: string) => ({ context: { projectPath } })
 
@@ -12,6 +12,7 @@ describe('leafKindOf', () => {
     expect(leafKindOf(step({ kind: 'command' }))).toBe('command')
     expect(leafKindOf(step({ kind: 'device' }))).toBe('device')
     expect(leafKindOf(step({ kind: 'pull-request' }))).toBe('pull-request')
+    expect(leafKindOf(step({ kind: 'quality' }))).toBe('quality')
     for (const kind of StepKindsThatAModelWrites()) expect(leafKindOf(step({ kind }))).toBe('model')
   })
 })
@@ -24,7 +25,7 @@ describe('leafKindOf is decided for every step kind', () => {
   it('has an answer for each kind in the schema: a leaf kind, or "not a leaf" for loop, parallel and for-each', () => {
     for (const kind of StepKindSchema.options) {
       if (kind === 'loop' || kind === 'parallel' || kind === 'for-each') expect(() => leafKindOf(step({ kind }))).toThrow(/not a leaf/)
-      else expect(['command', 'device', 'pull-request', 'model']).toContain(leafKindOf(step({ kind })))
+      else expect(['command', 'device', 'pull-request', 'quality', 'model']).toContain(leafKindOf(step({ kind })))
     }
   })
 })
@@ -43,6 +44,18 @@ describe('LEAF_TRAITS', () => {
     expect(LEAF_TRAITS.device.asksBeforeUnlessTrusted).toBe(true)
     expect(LEAF_TRAITS.model.asksBeforeUnlessTrusted).toBe(false)
     expect(LEAF_TRAITS['pull-request'].asksBeforeUnlessTrusted).toBe(false)
+  })
+
+  it('a code quality step uses no model, asks before it runs unless the factory is trusted, and has no text to edit', () => {
+    expect(LEAF_TRAITS.quality).toEqual({ usesModel: expect.any(Function), asksBeforeUnlessTrusted: true, alwaysAsksAfter: false, outputEditable: false })
+    expect(LEAF_TRAITS.quality.usesModel(step({ kind: 'quality' }))).toBe(false)
+  })
+
+  it('a code quality step needs a build with the server and a project folder', () => {
+    const quality = step({ kind: 'quality', prompt: '' })
+    expect(leafProblem(quality, factoryWith('/work/app'), none)).toBe('This build has no code quality server.')
+    expect(leafProblem(quality, factoryWith(), full)).toMatch(/Choose one in Setup/)
+    expect(leafProblem(quality, factoryWith('/work/app'), full)).toBeUndefined()
   })
 
   it('a pull request is always shown before anything is written, and its text is not editable at that gate', () => {

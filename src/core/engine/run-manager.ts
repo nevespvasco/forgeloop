@@ -61,6 +61,8 @@ export interface RunManagerDeps {
   resolveSkills?: EngineHost['resolveSkills']
   /** Opens pull requests for pull-request steps (ADR-0033). */
   pullRequests?: EngineHost['pullRequests']
+  /** The local code quality server for quality steps (ADR-0137). */
+  quality?: EngineHost['quality']
   /** TypeSafe's yes/no answers for judged conditions (ADR-0066). */
   judge?: EngineHost['judge']
   /** Where a provider's own report of its limits goes (ADR-0069). */
@@ -336,6 +338,7 @@ export class RunManager {
         : {}),
       buildMemory: (f) => this.deps.buildMemory(f),
       ...(this.deps.pullRequests ? { pullRequests: this.deps.pullRequests } : {}),
+      ...(this.deps.quality ? { quality: this.deps.quality } : {}),
       ...(this.deps.judge ? { judge: this.deps.judge } : {}),
       ...(this.deps.quota ? { quota: this.deps.quota } : {}),
       ...(this.deps.autonomy ? { autonomy: this.deps.autonomy } : {}),

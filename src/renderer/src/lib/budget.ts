@@ -6,7 +6,7 @@ export type ParsedOptional = { ok: true; value: number | undefined } | { ok: fal
 export function parseOptionalPositive(text: string, options: { integer?: boolean; label: string }): ParsedOptional {
   const trimmed = text.trim()
   if (trimmed === '') return { ok: true, value: undefined }
-  if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(trimmed)) return { ok: false, error: `${options.label} must be a number.` }
+  if (!/^[+-]?(\d+(?:\.\d*)?|\.\d+)(e[+-]?\d+)?$/i.test(trimmed)) return { ok: false, error: `${options.label} must be a number.` }
   const value = Number(trimmed)
   if (!Number.isFinite(value) || value <= 0) return { ok: false, error: `${options.label} must be greater than 0, or left empty for no limit.` }
   if (options.integer && !Number.isInteger(value)) return { ok: false, error: `${options.label} must be a whole number.` }
