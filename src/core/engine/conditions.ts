@@ -1,4 +1,5 @@
 import type { Condition, Run, Step, StepRun } from '@shared/domain'
+import { FILE_NOTES_ID } from '@shared/artifacts'
 import { REMEMBERED_PASS_PREFIX, VERIFICATION_LABEL, parseVerificationVerdict } from '@shared/verification'
 import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, formatProbability, judgeOutcome, judgedConditionProblem } from '@shared/condition-helpers'
 import { errorMessage } from '../errors'
@@ -114,6 +115,15 @@ export function makeConditions(c: RunContext): Pick<Fns, 'judge' | 'doubtText' |
     if (memory?.confirming && step.kind === 'refine') {
       await skip(step, path, iteration, 'Nothing to fix: this round only checks that everything still passes.')
       return true
+    }
+    // The first round of a verified loop has nothing to fix yet: no check has run. A fix step then only re-proposes files an earlier
+    // answer did not get written, so without such a note it is skipped instead of paying a model to say "Nothing to fix yet."
+    if (memory && !memory.confirming && iteration === 1 && step.kind === 'refine' && !outputsOf(ctx).get(FILE_NOTES_ID)?.trim()) {
+      const pass = path.slice(0, path.lastIndexOf('/') + 1)
+      if (!run.stepRuns.some((r) => r.iteration === iteration && r.path !== path && r.path.startsWith(pass) && r.status !== 'skipped')) {
+        await skip(step, path, iteration, 'Nothing to fix yet: no check has run in this round.')
+        return true
+      }
     }
     if (step.verifies && !(await planVerification()).categories.includes(step.verifies)) {
       await skip(step, path, iteration, `Not needed for this task: ${VERIFICATION_LABEL[step.verifies]} was not chosen.`)
