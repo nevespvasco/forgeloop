@@ -1,6 +1,6 @@
 # ADR-0138: A task starts again, once, from the branch its work is on
 
-* Status: Proposed
+* Status: Accepted
 * Date: 2026-12-16
 * Changes: [ADR-0094](0094-nothing-in-production-and-a-fixed-spine.md) (work starts from the integration branch). Keeps:
   [ADR-0095](0095-merging-on-the-integration-branch-only.md) (merging only into the integration branch).

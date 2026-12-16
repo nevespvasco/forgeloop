@@ -5,6 +5,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-16
+
+### Added
+- Autopilot: a task whose code is on a branch that has not landed yet starts again from that branch, once, without asking anyone. The implement step can report that the code it needs is on another branch; the app checks the claim with git on this computer (the branch exists, is not the integration branch, is not merged yet and holds files missing here) and the branch guard, then queues the task again from a new worktree cut from it. A claim that does not hold blocks the task with fixed words. The pull request targets that branch and moves onto the integration branch once the branch below has landed; merging stays integration-only. ADR-0138.
+
+### Changed
+- Autopilot: the first round of a verified loop no longer pays a model to say "Nothing to fix yet": its fix step is skipped while no check has run, unless an earlier answer left a file unwritten.
+- A run notice counts new tokens, not what was read again from the prompt cache. Before, a long agent step looked many times bigger than it was.
+
 ## [0.26.0] - 2026-12-16
 
 ### Added
