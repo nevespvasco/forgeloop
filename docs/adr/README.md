@@ -145,4 +145,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0134](0134-a-task-s-app-runs-from-its-worktree-on-a-press.md) | A task's app runs from its worktree on a press | Accepted |
 | [0135](0135-each-step-asks-the-claude-cli-for-an-effort.md) | Each step asks the Claude CLI for an effort | Accepted |
 | [0137](0137-a-local-code-quality-server-set-up-from-the-app.md) | A local code quality server, set up from the app | Accepted |
-| [0138](0138-a-task-starts-again-from-the-branch-its-work-is-on.md) | A task starts again, once, from the branch its work is on | Proposed |
+| [0138](0138-a-task-starts-again-from-the-branch-its-work-is-on.md) | A task starts again, once, from the branch its work is on | Accepted |
