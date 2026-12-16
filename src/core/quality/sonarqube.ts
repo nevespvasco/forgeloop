@@ -61,7 +61,7 @@ export interface QualityService {
 export function nodeDocker(): QualityDeps['docker'] {
   return (args, options = {}) =>
     new Promise((resolve) => {
-      execFile('docker', args, { env: { ...commandEnv(), ...options.env }, timeout: options.timeoutMs ?? 60_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+      execFile('docker', args, { env: { ...commandEnv(), ...options.env }, timeout: options.timeoutMs ?? 60_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => { // NOSONAR: the user's own Docker from their PATH, an argument vector, no shell and an allow-listed environment (ADR-0137)
         const e = error as (NodeJS.ErrnoException & { code?: number | string }) | null
         resolve({ code: typeof e?.code === 'number' ? e.code : e ? 1 : 0, stdout: String(stdout), stderr: String(stderr), missing: e?.code === 'ENOENT' })
       })

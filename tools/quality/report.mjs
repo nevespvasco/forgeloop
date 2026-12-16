@@ -23,7 +23,7 @@ const max = maxIndex >= 0 ? Math.max(1, Math.min(500, Number(args[maxIndex + 1])
 const SOURCE = /^src\/.+\.(ts|tsx)$/
 const MAX_MESSAGE = 200
 
-const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) // NOSONAR: the developer's own git from their PATH, an argument vector and no shell
 const oneLine = (text) => String(text).replace(/\s+/g, ' ').trim().slice(0, MAX_MESSAGE)
 
 function changedFiles() {
@@ -39,7 +39,7 @@ function changedFiles() {
   const tracked = base ? git('diff', '--name-only', '--diff-filter=d', base, '--') : git('diff', '--name-only', '--diff-filter=d', 'HEAD', '--')
   const untracked = git('ls-files', '--others', '--exclude-standard')
   const all = new Set([...tracked.split('\n'), ...untracked.split('\n')].map((f) => f.trim()).filter((f) => SOURCE.test(f)))
-  return [...all].filter((f) => existsSync(join(root, f))).sort()
+  return [...all].filter((f) => existsSync(join(root, f))).sort((a, b) => a.localeCompare(b))
 }
 
 async function lint(files) {

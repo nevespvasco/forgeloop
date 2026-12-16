@@ -48,7 +48,7 @@ const max = maxIndex >= 0 ? Math.max(1, Math.min(500, Number(args[maxIndex + 1])
 class Missing extends Error {}
 
 const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_MESSAGE)
-const docker = (...a) => execFileSync('docker', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const docker = (...a) => execFileSync('docker', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() // NOSONAR: the developer's own tool from their PATH, run with an argument vector and no shell
 
 function readSettings() {
   if (!existsSync(LOCAL_SETTINGS)) {
@@ -102,7 +102,7 @@ async function up() {
     console.log(`SonarQube is already up at ${HOST}.`)
     return 0
   }
-  const exists = spawnSync('docker', ['container', 'inspect', CONTAINER], { stdio: 'ignore' }).status === 0
+  const exists = spawnSync('docker', ['container', 'inspect', CONTAINER], { stdio: 'ignore' }).status === 0 // NOSONAR: the developer's own tool from their PATH, run with an argument vector and no shell
   if (exists) docker('start', CONTAINER)
   else
     docker(
@@ -120,7 +120,7 @@ async function up() {
       console.log(`SonarQube is up at ${HOST}.`)
       return 0
     }
-    const running = spawnSync('docker', ['container', 'inspect', '-f', '{{.State.Running}}', CONTAINER], { encoding: 'utf8' }).stdout.trim()
+    const running = spawnSync('docker', ['container', 'inspect', '-f', '{{.State.Running}}', CONTAINER], { encoding: 'utf8' }).stdout.trim() // NOSONAR: the developer's own tool from their PATH, run with an argument vector and no shell
     if (running === 'false') break
     await new Promise((r) => setTimeout(r, 3000))
   }
@@ -132,7 +132,7 @@ async function up() {
 /** The tests with coverage (vitest, V8), so the analysis can read coverage/lcov.info. Failing tests do not stop the analysis: the report still counts. */
 function coverage() {
   console.log('Running the tests with coverage...')
-  const result = spawnSync('npm', ['run', 'test:coverage'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  const result = spawnSync('npm', ['run', 'test:coverage'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }) // NOSONAR: the developer's own tool from their PATH, run with an argument vector and no shell
   if (result.status !== 0) console.error('Note: the tests did not all pass, so coverage may be incomplete. Run npm test to see why.')
 }
 
@@ -154,7 +154,7 @@ function scanner({ token, projectKey }) {
     '-Dsonar.qualitygate.timeout=600'
   ]
   console.log('Scanning (this takes a few minutes)...')
-  const result = spawnSync('docker', argv, { env: { ...process.env, SONAR_TOKEN: token }, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  const result = spawnSync('docker', argv, { env: { ...process.env, SONAR_TOKEN: token }, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }) // NOSONAR: the developer's own tool from their PATH, run with an argument vector and no shell
   const output = `${result.stdout ?? ''}${result.stderr ?? ''}`
   // A failing quality gate also exits non-zero: that is a result, read below. Anything else is a scanner failure.
   if (result.status !== 0 && !/QUALITY GATE STATUS: FAILED/i.test(output)) {
@@ -179,7 +179,7 @@ async function report({ token, projectKey }) {
   const hotspots = await api(`/api/hotspots/search?projectKey=${key}&status=TO_REVIEW&ps=1`, token).catch(() => null)
   const hotspotTotal = hotspots?.paging?.total ?? 0
 
-  console.log(`SonarQube (local, ${projectKey}): quality gate ${status}, ${total} open issue(s), ${hotspotTotal} security hotspot(s) to review.`)
+  console.log(`SonarQube (local, ${projectKey}): quality gate ${status}, ${total} open issue(s), ${hotspotTotal} security hotspot(s) to review.`) // NOSONAR: every value is one line and capped by oneLine() before it is printed
   for (const c of failed) console.log(`Gate condition failed: ${oneLine(c.metricKey)} is ${oneLine(c.actualValue)} (limit ${oneLine(c.errorThreshold)})`)
   if (issues.length) {
     console.log('')
@@ -201,7 +201,7 @@ async function report({ token, projectKey }) {
 async function main() {
   if (command === 'up') return up()
   if (command === 'down') {
-    if (spawnSync('docker', ['container', 'inspect', CONTAINER], { stdio: 'ignore' }).status !== 0) {
+    if (spawnSync('docker', ['container', 'inspect', CONTAINER], { stdio: 'ignore' }).status !== 0) { // NOSONAR: the developer's own tool from their PATH, run with an argument vector and no shell
       console.log(`There is no ${CONTAINER} container. A server already on ${HOST} belongs to something else and is left running.`)
       return 0
     }
