@@ -1,4 +1,4 @@
-import { isSafeRelativePath } from './paths'
+import { isSafeRelativePath, trimChars, trimTrailingSlashes } from './paths'
 
 /**
  * Zod-free helpers for the Obsidian vault settings (ADR-0109), shared by core (which enforces them) and the renderer
@@ -19,7 +19,7 @@ export function hasControlChar(text: string): boolean {
 
 /** A folder as typed: trimmed, without a trailing slash. `''` is the vault itself. */
 export function normalizeObsidianFolder(folder: string): string {
-  return folder.trim().replace(/\/+$/, '')
+  return trimTrailingSlashes(folder.trim())
 }
 
 /** Why `folder` cannot be used inside a vault, or undefined. A folder is plain, relative and never hidden (`.obsidian`, `.trash`, `.git`). */
@@ -45,7 +45,7 @@ export interface VaultEntry {
 /** A full path on this computer: starts with `/` (Linux, macOS) or a drive letter. */
 export const isAbsoluteVaultPath = (path: string): boolean => path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path)
 
-const trimPath = (path: string): string => (path.length > 1 ? path.replace(/[\\/]+$/, '') || path.slice(0, 1) : path)
+const trimPath = (path: string): string => (path.length > 1 ? trimChars(path, '\\/', 'end') || path.slice(0, 1) : path)
 
 /**
  * Why a vault list cannot be saved, or undefined. Looks at the entries only, never at the disk: a vault whose folder went
@@ -90,7 +90,7 @@ export function cleanObsidianVaults(vaults: readonly VaultEntry[]): VaultEntry[]
 /** A short id for a new vault, made from its name and different from the ids already used. */
 export function newVaultId(name: string, taken: Iterable<string>): string {
   const used = new Set(taken)
-  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'vault'
+  const base = trimChars(name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), '-').slice(0, 40) || 'vault'
   if (!used.has(base)) return base
   for (let n = 2; n < 1000; n++) {
     const id = `${base}-${n}`

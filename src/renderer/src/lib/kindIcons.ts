@@ -15,5 +15,6 @@ export const KIND_ICON: Record<StepKind, IconName> = {
   parallel: 'fork',
   'pull-request': 'branch',
   device: 'phone',
+  quality: 'shield',
   'for-each': 'layers'
 }

@@ -1,0 +1,73 @@
+{
+  "format": "forgeloop.workflow",
+  "schemaVersion": 1,
+  "exportedAt": 0,
+  "factory": {
+    "id": "factory-sonarqube-local",
+    "name": "SonarQube local loop",
+    "description": "Scans the project with the local code quality server (Settings → Integrations → Code quality, set up once with one press), lets a model fix the open issues, and repeats up to 3 times.",
+    "context": {
+      "include": [],
+      "exclude": [],
+      "maxBytes": 60000,
+      "includeTree": true
+    },
+    "inputHint": "Optional: what to focus on (e.g. only bugs and vulnerabilities)…",
+    "steps": [
+      {
+        "id": "sonar-loop",
+        "title": "Analyse and fix",
+        "kind": "loop",
+        "prompt": "",
+        "system": "",
+        "gate": "none",
+        "remember": false,
+        "disabled": false,
+        "maxIterations": 3,
+        "stopWhen": "QUALITY_CLEAN",
+        "steps": [
+          {
+            "id": "sonar-scan",
+            "title": "Check code quality",
+            "kind": "quality",
+            "prompt": "",
+            "system": "",
+            "gate": "none",
+            "remember": false,
+            "disabled": false
+          },
+          {
+            "id": "sonar-fix",
+            "title": "Fix the issues",
+            "kind": "refine",
+            "prompt": "The report below comes from a SonarQube analysis (quality gate, open issues), run on this repository just now. Fix what it found.\n\nHow to work:\n- Read AGENTS.md first and keep every rule in it (layering, security invariants, conventions).\n- Fix real defects first: unused imports and variables, dead stores, statements that look conditional but are not, duplicated branches, regular expressions that can backtrack badly, duplicated blocks that can share one helper.\n- Style findings (nested ternaries, nested template literals) and cognitive complexity: fix them only when the change is small and clearly more readable. Do not restructure a large function in this step; list it instead.\n- Never silence a finding with a disable comment, NOSONAR or a settings change.\n- At most about 15 fixes in this pass. Keep behaviour the same; run npm run check when you are done and fix what you broke.\n- End with a short list: what you fixed, and each finding you left on purpose with one line on why.\n\nExtra instructions from the person (may be empty):\n{{input}}\n\nReport:\n{{previous}}",
+            "system": "",
+            "gate": "none",
+            "remember": false,
+            "disabled": false,
+            "when": {
+              "source": "previous",
+              "op": "contains",
+              "value": "Issues (file:line"
+            }
+          }
+        ]
+      },
+      {
+        "id": "sonar-verify",
+        "title": "Typecheck and tests",
+        "kind": "command",
+        "prompt": "",
+        "system": "",
+        "gate": "none",
+        "remember": false,
+        "disabled": false,
+        "command": "npm run check",
+        "timeoutSec": 1800
+      }
+    ],
+    "createdAt": 0,
+    "updatedAt": 0,
+    "pinned": false
+  }
+}

@@ -1,3 +1,4 @@
+import { trimChars } from '../../../shared/paths'
 import { scanSkillFiles } from '../../../shared/skill-scan'
 import { isVerificationCategory, VERIFICATION_LABEL } from '../../../shared/verification'
 import { LEARN_THRESHOLD, recordPattern } from '../../../editions/autopilot/shared/skills-policy'
@@ -30,7 +31,7 @@ export interface DraftedSkill {
   content: string
 }
 
-const slug = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '')
+const slug = (text: string): string => trimChars(trimChars(text.toLowerCase().replace(/[^a-z0-9]+/g, '-'), '-').slice(0, 40), '-', 'end')
 
 /** The check name is the only text taken from outside, and it is reduced to letters and digits before it is used. */
 export function draftSkill(key: string, tasks: readonly string[]): DraftedSkill | undefined {

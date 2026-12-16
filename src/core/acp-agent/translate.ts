@@ -4,6 +4,7 @@
  * already data, so nothing here executes or renders it.
  */
 import type { ApprovalGateKind, Run, RunEvent, StepKind, StepRun } from '@shared/domain'
+import { trimChars } from '@shared/paths'
 
 export const MAX_TEXT_CHARS = 64 * 1024
 export const MAX_TITLE_CHARS = 200
@@ -102,7 +103,7 @@ export function gateDetail(step: StepRun, gate: ApprovalGateKind): string {
 
 /** A name a person can type after a slash: lower case, letters, digits and hyphens, unique among `taken`. */
 export function commandName(name: string, taken: Set<string>): string {
-  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'factory'
+  const base = trimChars(name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), '-').slice(0, 40) || 'factory'
   let candidate = base
   for (let n = 2; taken.has(candidate); n += 1) candidate = `${base}-${n}`
   taken.add(candidate)

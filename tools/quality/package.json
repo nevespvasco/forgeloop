@@ -1,0 +1,14 @@
+{
+  "name": "forgeloop-quality-tools",
+  "private": true,
+  "type": "module",
+  "description": "Local static analysis (SonarJS rules through ESLint, duplication through jscpd). Kept apart from the app because the app builds with TypeScript 7, whose package no longer exposes the compiler API the ESLint parser needs.",
+  "devDependencies": {
+    "eslint": "^10.17.0",
+    "eslint-plugin-sonarjs": "^4.2.3",
+    "globals": "^17.15.0",
+    "jscpd": "^5.4.3",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0"
+  }
+}

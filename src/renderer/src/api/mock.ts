@@ -1,3 +1,5 @@
+import { createPreviewQuality } from '@shared/quality-preview'
+import { trimTrailingSlashes } from '@shared/paths'
 import { previewSibling } from '@shared/sibling-helpers'
 import { createFailureService, MemoryFailureStore } from '@core/failures'
 import { createManagerService } from '@core/manager'
@@ -1317,7 +1319,7 @@ export function createMockApi(): FactoryApi {
       previewContext: (_projectPath, context) => {
         const ignored = ignoreFor(context)
         const matches = (file: string, raw: string): boolean => {
-          const pattern = raw.trim().replace(/^\.\//, '').replace(/\/+$/, '')
+          const pattern = trimTrailingSlashes(raw.trim().replace(/^\.\//, ''))
           return /[*?]/.test(pattern) ? globToRegExp(pattern).test(file) : file === pattern || file.startsWith(`${pattern}/`)
         }
         const files = treeFiles(ignored).filter((file) => context.include.some((pattern) => matches(file, pattern)))
@@ -1505,6 +1507,7 @@ export function createMockApi(): FactoryApi {
       fixNow: ci.fixNow,
       pushFix: ci.pushFix
     },
+    quality: createPreviewQuality(),
     skills: mockSkills.api,
 
     settings: {

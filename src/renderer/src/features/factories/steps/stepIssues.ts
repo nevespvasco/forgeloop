@@ -35,7 +35,7 @@ export function conditionProblem(step: Step, rootSteps: readonly Step[]): string
 export function useStepIssues(step: Step, rootSteps: readonly Step[], projectPath: string | undefined): StepIssues {
   const ctx = useMemo(() => lintContextFor(rootSteps, step.id), [rootSteps, step.id])
   const isModelPr = step.kind === 'pull-request' && step.pullRequest?.writer === 'model'
-  const templated = step.kind !== 'loop' && step.kind !== 'parallel' && step.kind !== 'for-each' && step.kind !== 'command' && step.kind !== 'device' && (step.kind !== 'pull-request' || isModelPr)
+  const templated = step.kind !== 'loop' && step.kind !== 'parallel' && step.kind !== 'for-each' && step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'quality' && (step.kind !== 'pull-request' || isModelPr)
   const prTemplates = step.kind === 'pull-request' && !isModelPr
   const prompt = useMemo(() => (templated ? lintTemplate(step.prompt, ctx) : []), [templated, step.prompt, ctx])
   const system = useMemo(() => (templated && step.system ? lintTemplate(step.system, { ...ctx, field: 'system' }) : []), [templated, step.system, ctx])
@@ -55,7 +55,7 @@ export function useStepIssues(step: Step, rootSteps: readonly Step[], projectPat
     },
     [step.kind, step.device, step.app]
   )
-  const needsFolder = (step.kind === 'command' || step.kind === 'pull-request') && !projectPath
+  const needsFolder = (step.kind === 'command' || step.kind === 'quality' || step.kind === 'pull-request') && !projectPath
   const count = prompt.length + system.length + prTitle.length + prBody.length + (condition ? 1 : 0) + (stopRule ? 1 : 0) + (command ? 1 : 0) + device + (needsFolder ? 1 : 0)
   return { ctx, prompt, system, prTitle, prBody, condition, stopRule, command, device, needsFolder, count }
 }

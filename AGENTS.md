@@ -21,6 +21,7 @@ npm run dev          # Electron with hot reload
 npm run dev:ui       # renderer alone in a browser against an in-memory mock API (src/renderer/src/api/mock*.ts)
 npm run e2e          # builds, launches the real app in Electron, drives the real UI and engine (needs a display)
 npm run eval         # recorded reviewer behaviours on the real verification loop (ADR-0127); EVAL_OUT=file.json writes what each case did
+npm run quality:changed # SonarJS rules + duplicates on changed files; npm run sonar:scan for a local SonarQube (tools/quality/README.md)
 npm run bench:startup    # launch time with a seeded run history (needs a display): run before and after a change
 npm run bench:streaming  # renderer CPU, long tasks and frames while a long answer streams (needs a display)
 npm run pack         # unpacked app, then E2E_EXECUTABLE=release/linux-unpacked/forgeloop node e2e/smoke.mjs
@@ -163,11 +164,12 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   `afterOpen` ([ADR-0039](docs/adr/0039-following-checks-is-chosen-per-factory.md)): it needs the app-wide `ci.watch`, fix
   runs need `ci.autoFix` too, and imports, flow files and templates reset `afterOpen.autoFix` like `trustCommands`. `workspace.worktreeRoot` is machine-specific and never
   exported. Pushing stays `gitPush`; the pull request goes through `ApiHttp` with the existing token.
+* **Code quality server** ([ADR-0137](docs/adr/0137-a-local-code-quality-server-set-up-from-the-app.md)): nothing runs until a press (`quality.setup`, `quality.analyse`); Docker only as an argument vector through `core/quality/sonarqube.ts`, with its own container, volumes and loopback port 9002, never another container or a server somebody else runs. The administrator password and the token live in the secret store (`integration:sonarqube-admin`, `integration:sonarqube`), never in the renderer, a log, an event or an argv (the scanner gets the token in its environment only). The image is pulled only with `pull: true` after the window states its size. Issues from the server are hostile: schema, scrub, one line, capped. Nothing unattended starts the server.
 * Do not add network calls other than the model endpoints the user configured and the GitHub / Notion / TypeSafe hosts the user
   switched on, plus a fetch from one of the project's own https/ssh git remotes that the user asks for by pressing a button
   ([ADR-0032](docs/adr/0032-pulling-from-a-git-remote.md)), plus the app's own update check against its GitHub releases
   (on by default, one switch, never mid-run; [ADR-0038](docs/adr/0038-the-app-updates-itself-from-github-releases.md)),
-  plus the Linear host and the one Slack webhook the user switched on ([ADR-0083](docs/adr/0083-linear-and-slack-integrations.md)), plus the readiness probe and capture of the user's own dev server, on loopback only ([ADR-0065](docs/adr/0065-running-the-app-web-several-platforms-on-demand.md)).
+  plus the Linear host and the one Slack webhook the user switched on ([ADR-0083](docs/adr/0083-linear-and-slack-integrations.md)), plus the readiness probe and capture of the user's own dev server, on loopback only ([ADR-0065](docs/adr/0065-running-the-app-web-several-platforms-on-demand.md)), plus the local code quality server on `127.0.0.1:9002` and the two Docker image downloads the user pressed for ([ADR-0137](docs/adr/0137-a-local-code-quality-server-set-up-from-the-app.md)).
   No telemetry. Background polling exists only for pull requests the user follows
   ([ADR-0022](docs/adr/0022-following-pull-request-checks-and-proposing-fixes.md)), and the daily update check, only while
   the app is open; never poll for anything else or write

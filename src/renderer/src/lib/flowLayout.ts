@@ -176,6 +176,7 @@ const KIND_LABEL: Record<StepKind, string> = {
   parallel: 'Parallel',
   'pull-request': 'Pull request',
   device: 'Device',
+  quality: 'Code quality',
   'for-each': 'For each item'
 }
 
@@ -215,7 +216,9 @@ export function layoutFlow(steps: readonly Step[], options: FlowOptions = {}): F
         ? `$ ${truncateText((step.command ?? '').split('\n')[0] ?? '', 30) || '(no command)'}`
         : step.kind === 'pull-request'
           ? `Pull request · asks first${step.pullRequest?.writer === 'model' ? ' · model writes it' : ''}`
-          : step.kind === 'device'
+          : step.kind === 'quality'
+            ? 'Code quality · asks first'
+            : step.kind === 'device'
             ? runAppSubtitle(step)
             : `${KIND_LABEL[step.kind]}${step.gate !== 'none' ? ` · gate ${step.gate}` : ''}`
     return {

@@ -30,6 +30,7 @@ export const BRIDGE_METHODS = {
   spend: ['today', 'forecast', 'allowance'],
   integrations: ['status', 'setSecret', 'clearSecret', 'test', 'listWork', 'getItem', 'previewPublish', 'publish', 'getPrStatus', 'ciWatches', 'watchPr', 'updateWatch', 'unwatchPr', 'refreshWatch', 'fixNow', 'pushFix'],
   skills: ['list', 'preview', 'trust', 'untrust', 'trustMany', 'scannerStatus', 'setScannerToken', 'clearScannerToken', 'deepScan', 'previewImport', 'commitImport', 'removeImported'],
+  quality: ['status', 'setup', 'stop', 'analyse'],
   settings: ['get', 'set'],
   updates: ['status', 'check', 'install'],
 } as const satisfies { [K in keyof RequestApi]: readonly (keyof RequestApi[K])[] }

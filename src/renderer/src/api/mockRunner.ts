@@ -62,6 +62,7 @@ export function generateOutput(step: Step, input: string, iteration: number | un
     case 'for-each':
     case 'command':
     case 'device':
+    case 'quality':
     default:
       return `${revised}Here is a draft based on your input:\n\n- ${topic}\n- Keep the tone friendly and concise.\n- Lead with what changes for the customer.\n\n*Edit freely before sharing.*`
   }
