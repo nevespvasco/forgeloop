@@ -105,6 +105,32 @@ describe('the verification loop', () => {
     expect(r.stepRuns.find((s) => s.path === 'verify#2/base')?.status).toBe('succeeded')
   })
 
+  describe('the fix step of the first round', () => {
+    const fix: Step = { ...step({ id: 'fix', prompt: 'apply the fix' }), kind: 'refine' }
+    const review = () => {
+      let base = 0
+      return scripted((req) => (req.prompt.includes('apply the fix') ? 'fixed' : req.prompt.includes('review base') ? verdict('baseline', ++base < 2 ? 'fail' : 'pass') : 'built'))
+    }
+
+    it('is skipped while no check has run, and runs once a round has found something', async () => {
+      const provider = review()
+      const { h } = host(provider)
+      const r = await executeRun({ run: run(factory([loop([fix, suite('base', 'baseline')])]), 'task'), host: h, signal: new AbortController().signal })
+      expect(r.status).toBe('succeeded')
+      expect(r.stepRuns.find((s) => s.path === 'verify#1/fix')).toMatchObject({ status: 'skipped', skipReason: 'Nothing to fix yet: no check has run in this round.' })
+      expect(r.stepRuns.find((s) => s.path === 'verify#2/fix')?.status).toBe('succeeded')
+      expect(provider.requests.filter((q) => q.prompt.includes('apply the fix'))).toHaveLength(1)
+    })
+
+    it('still runs in the first round when an earlier answer left a file unwritten', async () => {
+      const provider = review()
+      const { h } = host(provider, { applyProposals: async () => ({ written: [], refused: [{ file: 'src/a.ts', reason: 'unclosed' as const }] }) })
+      const build: Step = { ...step({ id: 'build', prompt: 'build it' }), kind: 'generate' }
+      const r = await executeRun({ run: run(factory([build, loop([fix, suite('base', 'baseline')])]), 'task'), host: h, signal: new AbortController().signal })
+      expect(r.stepRuns.find((s) => s.path === 'verify#1/fix')?.status).toBe('succeeded')
+    })
+  })
+
   describe('a reviewer that gives no usable answer (ADR-0122)', () => {
     const fixStep = step({ id: 'fix', prompt: 'apply the fix' })
     it('stops after the round without sending anything to fix, and says so', async () => {
