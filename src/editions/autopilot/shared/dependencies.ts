@@ -16,8 +16,19 @@ const MAX_NAME = 150
 /** The label that says the person already decided: the task goes ahead without looking at what it depends on. Only compared. */
 export const DEPENDENCY_CONFIRMED_LABEL = 'autopilot:dependency-confirmed'
 
-/** A line that names what the task needs first (Portuguese and English), with the rest of the line captured. */
-const DEPENDS_LINE = /^[\s>*_-]*(?:depende\s+de|depends\s+on|blocked\s+by|bloquead[oa]\s+por|requer|requires?)\b[\s*_:]*(.*)$/i
+/** The words that say a line names what the task needs first (Portuguese and English). */
+const DEPENDS_WORDS = /^(?:depende\s+de|depends\s+on|blocked\s+by|bloquead[oa]\s+por|requer|requires?)\b/i
+/** What may stand before those words: list marks, quote marks, emphasis and spaces. */
+const LINE_MARKS = ' \t>*_-'
+
+/** The rest of a line after its "depends on" words, or undefined when the line does not start with them. Linear in the line. */
+function afterDependsWords(line: string): string | undefined {
+  let start = 0
+  while (start < line.length && LINE_MARKS.includes(line.charAt(start))) start++
+  const rest = line.slice(start)
+  const hit = DEPENDS_WORDS.exec(rest)
+  return hit ? rest.slice(hit[0].length) : undefined
+}
 const WIKILINK = /\[\[([^\]\n]{1,300})\]\]/g
 /** An issue key as trackers write it (`ENG-12`), on a line that names what the task needs first. */
 const ISSUE_KEY = /\b[A-Z][A-Z0-9]{1,9}-\d{1,7}\b/g
@@ -38,9 +49,8 @@ export function parseDependencies(text: string, labels: readonly string[] = []):
   if (labels.some((l) => l.trim().toLowerCase() === DEPENDENCY_CONFIRMED_LABEL)) return []
   const names: string[] = []
   for (const line of text.slice(0, MAX_SCAN).split('\n')) {
-    const hit = DEPENDS_LINE.exec(line.slice(0, 1000))
-    if (!hit) continue
-    const rest = hit[1] ?? ''
+    const rest = afterDependsWords(line.slice(0, 1000))
+    if (rest === undefined) continue
     const found = [...[...rest.matchAll(WIKILINK)].map((m) => linkName(m[1] ?? '')), ...[...rest.replace(WIKILINK, ' ').matchAll(ISSUE_KEY)].map((m) => m[0])]
     for (const name of found) {
       if (name && !names.some((n) => n.toLowerCase() === name.toLowerCase())) names.push(name)
