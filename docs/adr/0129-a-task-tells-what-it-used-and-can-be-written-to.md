@@ -17,7 +17,7 @@ many tokens and minutes, to see what happened when a task stops, and to be able 
 
 ## Decision
 
-* **Notices, never stops.** A run says how many tokens and minutes it has used: one `run.notice` event per `notifyEveryTokens` tokens and
+* **Notices, never stops.** A run says how many tokens and minutes it has used: one `run.notice` event per `notifyEveryTokens` new tokens (what was read again from the prompt cache is left out) and
   per `notifyEveryMinutes` minutes (`core/engine/notice.ts`). The wall clock looks (every 20 s), so a step that waits quietly on a model still
   gets its notice. Under the Autopilot edition's policy `budget.onExceed` is `warn`: no budget and no default wall-clock limit (ADR-0125)
   applies, and a step's own `maxDurationSec` still wins. The thresholds and an off switch are project settings (`notify`), and a person can
