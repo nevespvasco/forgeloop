@@ -1,5 +1,6 @@
 import { previewSibling } from '@shared/sibling-helpers'
-import type { AutopilotApi, ChecklistItem, ProjectCard, WorkBoard } from '@autopilot/shared/api'
+import type { AutopilotApi, ChecklistItem, ProjectCard, TaskAppView, WorkBoard } from '@autopilot/shared/api'
+import { appIssues, normalizeApp } from '@autopilot/shared/task-app'
 import { defaultProjectConfig, type TaskRow } from '@autopilot/shared/types'
 import { sourceCheckLabel } from '@autopilot/shared/source-label'
 import type { ProviderConfig, Settings, UpdateStatus } from '@shared/domain'
@@ -35,6 +36,22 @@ export function createMockApi(): AutopilotApi {
   /** What a person wrote to each run's task in this preview. */
   const sentMessages = new Map<string, unknown[]>()
   const changed = (): void => listeners.forEach((l) => l())
+  // The first project can run a task's app in this preview; the others show what a project without the command looks like.
+  const first = projects[0]
+  if (first) configs.set(first.id, { ...(configs.get(first.id) ?? defaultProjectConfig()), app: { command: 'npm run dev', url: 'http://localhost:5173' } })
+  /** The task app running in each project of this preview (ADR-0134): one per project, as in the app. */
+  const taskApps = new Map<string, { taskId: string; state: 'starting' | 'ready' }>()
+  const appView = (p: string, t: string): TaskAppView => {
+    const app = configs.get(p)?.app
+    if (!app?.command) return { state: 'unavailable', detail: 'Set the command that starts the app in the project setup, under Environment.' }
+    const row = tasks.find((x) => x.projectId === p && x.taskId === t)
+    if (!row?.runId) return { ...app, state: 'unavailable', detail: 'This task has no worktree yet: it gets one when its run starts.' }
+    if (row.worktreeRemoved) return { ...app, state: 'unavailable', detail: 'The worktree of this task is gone (it is removed once the task is merged or dropped).' }
+    const running = taskApps.get(p)
+    if (running?.taskId === t) return { ...app, state: running.state, output: `> ${app.command}\n\n  VITE ready in 412 ms\n  ➜  Local: ${app.url}/` }
+    if (running) return { ...app, state: 'stopped', detail: `The app of ${running.taskId} is running. Starting this one stops it.` }
+    return { ...app, state: 'stopped' }
+  }
 
   const card = (p: { id: string; name: string; path: string }): ProjectCard => {
     const c = configs.get(p.id) ?? defaultProjectConfig()
@@ -147,6 +164,24 @@ export function createMockApi(): AutopilotApi {
       },
       usage: async () => usageHistory({ runs: summaries, rows: tasks, projects, now: Date.now() })
     },
+    taskApp: {
+      status: async (p, t) => appView(p, t),
+      start: async (p, t) => {
+        const view = appView(p, t)
+        if (view.state === 'unavailable') throw new Error(view.detail)
+        taskApps.set(p, { taskId: t, state: 'starting' })
+        await new Promise((resolve) => setTimeout(resolve, 1200))
+        if (taskApps.get(p)?.taskId === t) taskApps.set(p, { taskId: t, state: 'ready' })
+        return appView(p, t)
+      },
+      stop: async (p, t) => {
+        if (taskApps.get(p)?.taskId === t) taskApps.delete(p)
+        return appView(p, t)
+      },
+      open: async (p, t) => {
+        if (taskApps.get(p)?.taskId !== t || taskApps.get(p)?.state !== 'ready') throw new Error('The app of this task is not running.')
+      }
+    },
     setup: {
       addProject: async (path) => {
         const p = { id: `p${projects.length + 1}`, name: path.split('/').pop() ?? path, path }
@@ -165,7 +200,9 @@ export function createMockApi(): AutopilotApi {
         const ci = (settings.integrations.github as { ci?: { watch?: boolean; autoFix?: boolean } }).ci
         if (config.enabled && (!ci?.watch || !ci?.autoFix)) throw new Error('Turn on "Follow and fix the checks" in Settings → Integrations → GitHub: without it a failing check is never fixed.')
         if (config.enabled && (config.readyStates.length === 0 || !config.stateMap.taken)) throw new Error('Say which state of your tasks means "ready". Choose the state a task moves to when work starts, so you can see it in your tracker.')
-        configs.set(id, config)
+        const problems = appIssues(config.app)
+        if (problems.length) throw new Error(problems.join(' '))
+        configs.set(id, normalizeApp(config))
         changed()
         return card(projects.find((p) => p.id === id) as { id: string; name: string; path: string })
       },
@@ -174,6 +211,7 @@ export function createMockApi(): AutopilotApi {
       setEnvOverride: async () => ({ files: ['.env'], present: [], required: [], missing: [], suspectedProd: [], overrides: [] }),
       clearEnvOverride: async () => ({ files: ['.env'], present: [], required: [], missing: [], suspectedProd: [], overrides: [] }),
       commands: async () => ({ source: 'package.json', install: 'npm ci', lint: 'npm run lint', test: 'npm test' }),
+      suggestApp: async () => ({ command: 'npm run dev', url: 'http://localhost:5173' }),
       branches: async () => [...branches],
       createIntegrationBranch: async (_id, name) => (branches.push(name), [...branches]),
       promotionChoices: async () => [{ signal: { kind: 'deployment', environment: 'production' }, label: 'A GitHub deployment to "production"', suggested: true }, { signal: { kind: 'none' }, label: 'Do not follow it. The task ends at the merge into the integration branch.', suggested: false }],

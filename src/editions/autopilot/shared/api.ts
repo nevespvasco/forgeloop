@@ -72,6 +72,17 @@ export interface PromotionChoice {
   suggested: boolean
 }
 
+/** Where a task's app stands (ADR-0134). `unavailable` says why it cannot run (no command set, no worktree yet, the worktree is gone). */
+export interface TaskAppView {
+  state: 'unavailable' | 'stopped' | 'starting' | 'ready' | 'failed'
+  /** Why it cannot run, or what went wrong, in words to show. */
+  detail?: string
+  command?: string
+  url?: string
+  /** The end of what the server printed. */
+  output?: string
+}
+
 export interface AutopilotApi {
   app: Pick<FactoryApi['app'], 'info' | 'doctor' | 'resetAll' | 'sibling' | 'openSibling' | 'openSiblingDownload'>
   providers: FactoryApi['providers']
@@ -105,6 +116,20 @@ export interface AutopilotApi {
     usage(): Promise<UsageHistory>
   }
 
+  /**
+   * A task's app, run from the task's worktree on a press, to see what has been done so far (ADR-0134). The command and the address are
+   * the project's (`EditionProjectConfig.app`); the folder is the worktree of the task's run. Nothing the window sends is a path, a
+   * command or an address.
+   */
+  taskApp: {
+    status(projectId: string, taskId: string): Promise<TaskAppView>
+    /** Starts the dev server in the task's worktree and resolves once it answers, or fails. */
+    start(projectId: string, taskId: string): Promise<TaskAppView>
+    stop(projectId: string, taskId: string): Promise<TaskAppView>
+    /** Opens the address of the task's running app in the browser. */
+    open(projectId: string, taskId: string): Promise<void>
+  }
+
   setup: {
     /** Adds a project from a folder. It starts switched off. */
     addProject(path: string): Promise<ProjectCard>
@@ -117,6 +142,8 @@ export interface AutopilotApi {
     setEnvOverride(projectId: string, key: string, value: string): Promise<EnvView>
     clearEnvOverride(projectId: string, key: string): Promise<EnvView>
     commands(projectId: string): Promise<DetectedCommands>
+    /** The command and address that would start the project's web app, judged by its files. Only a suggestion: nothing runs. */
+    suggestApp(projectId: string): Promise<{ command: string; url: string } | null>
     branches(projectId: string): Promise<string[]>
     /** Makes the integration branch from the default one. Only ever on a press. */
     createIntegrationBranch(projectId: string, name: string): Promise<string[]>

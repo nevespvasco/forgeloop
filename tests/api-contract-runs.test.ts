@@ -202,7 +202,15 @@ describe.each(Object.keys(adapters))('runs: %s adapter', (adapter) => {
     const failed = await finish(runId)
     expect(failed.status).toBe('failed')
     const done = failed.stepRuns.filter((s) => s.status === 'succeeded').map((s) => s.path)
-    const { runId: resumed } = await api.runs.resume(runId)
+    // The run reads as failed a moment before the manager lets go of it: ask again until it can be resumed.
+    const { runId: resumed } = await until(async () => {
+      try {
+        return await api.runs.resume(runId)
+      } catch (error) {
+        if (/Only a failed or cancelled run can be resumed/.test(error instanceof Error ? error.message : String(error))) return undefined
+        throw error
+      }
+    }, `run ${runId} to be resumable`)
     const again = await finish(resumed)
     expect(again.resumedFrom).toBe(runId)
     for (const path of done) expect(again.stepRuns.find((s) => s.path === path)?.status).toBe('succeeded')

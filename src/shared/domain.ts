@@ -278,6 +278,13 @@ export type ModelChoice = z.infer<typeof ModelChoiceSchema>
 
 /** How hard a model step is (ADR-0037). */
 export const ModelTierSchema = z.string().regex(/^(strong|balanced|fast|level-[\w-]{1,40})$/)
+/**
+ * How hard a Claude CLI step thinks (`--effort`, ADR-0135). Unset: the CLI's own default, which is the person's last `/effort` in Claude
+ * Code. Output costs about five times input, so routine steps think less.
+ */
+export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+export const EffortLevelSchema = z.enum(EFFORT_LEVELS)
+export type EffortLevel = z.infer<typeof EffortLevelSchema>
 
 /** A level: one of the three built-in ones (renamed) or one the user made (`level-…`). ADR-0060. */
 export const ModelLevelSchema = z.object({
@@ -567,6 +574,8 @@ const BaseStepSchema = z.object({
   model: z.string().optional(),
   /** Model steps: how hard this step is. Picks the model through the tier mapping, above the kind mapping (ADR-0037). */
   tier: ModelTierSchema.optional(),
+  /** Model steps on the Claude CLI: how hard it thinks (ADR-0135). Other providers ignore it. Unset: the CLI's default. */
+  effort: EffortLevelSchema.optional(),
   /** Why the step has that tier, in words. Often written by a model, so shown as plain text only. */
   tierReason: z.string().max(MAX_TIER_REASON_CHARS).optional(),
   gate: GateSchema.default('none'),
@@ -1004,6 +1013,8 @@ export interface StepRun {
   model?: string
   /** Model steps: which layer chose the provider and the model (step override, kind mapping, default…). */
   modelSource?: ModelSourceInfo
+  /** Model steps: the effort the Claude CLI was asked for (ADR-0135); unset when none was. */
+  effort?: EffortLevel
   /** The fully rendered prompt actually sent (audit trail). */
   prompt?: string
   output: string

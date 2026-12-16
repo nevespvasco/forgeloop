@@ -1,4 +1,5 @@
 import { isProdBranch } from '@autopilot/shared/branch-guard'
+import { appIssues } from '@autopilot/shared/task-app'
 import type { EditionProjectConfig, StateEvent } from '@autopilot/shared/types'
 
 /** Pure helpers of the setup form: how text boxes turn into the config and back (ADR-0093). */
@@ -78,6 +79,7 @@ export function formIssues(config: EditionProjectConfig, branches: readonly stri
   if (!config.stateMap.taken) add('states', 'Choose the state a task moves to when work starts.')
   if (!branches.includes(config.integrationBranch)) add('merge', `The branch "${config.integrationBranch}" does not exist yet.`)
   if (isProdBranch(config.integrationBranch, config.prodBranches)) add('merge', 'The integration branch cannot be a production branch.')
+  for (const text of appIssues(config.app)) add('environment', text)
   return issues
 }
 

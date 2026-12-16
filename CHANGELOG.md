@@ -5,6 +5,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-15
+
+### Changed
+- Each model step can ask the Claude CLI for an effort (`--effort`, for that call only). Before, every call took the person's own default, so classifying a task and checklist reviews thought as hard as building. Autopilot gives each role one: low to read, classify and run checklist reviews, medium to build, cut into slices and fix, high for security and architecture reviews. An `--effort` in the provider's own arguments still wins. The task page shows the effort next to the model. ADR-0135.
+- Autopilot: the box to write to a task is a panel beside the canvas, opened from *Write to task* in the task's header, instead of a card above the canvas. The header goes to two lines on a narrow window instead of squeezing the title.
+
+### Added
+- Autopilot: *Run the app* on a task's page starts the project's dev server in the task's worktree, to see what the task has done so far, then *Open the app* and *Stop the app*. The command and address are set in the project setup (Environment), with what the project's files suggest one press away. The command runs as a program with arguments, the address is on this computer only, one task's app runs per project, and it is stopped before the worktree is removed. Runs never use it. ADR-0134.
+
 ## [0.24.0] - 2026-12-15
 
 ### Changed

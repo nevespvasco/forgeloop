@@ -328,7 +328,7 @@ export function orchestrationOf(
   const ofStep = (_planned: PlannedStep, s: StepRun | undefined): Pick<OrchestrationNode, 'status' | 'task' | 'model'> & Partial<OrchestrationNode> => (!s && pastRun ? { status: 'done', task: '', model: '' } : {
     status: s ? STEP_STATUS[s.status] : 'queued',
     task: line(s?.error ?? s?.output) || (s ? '' : 'Not started yet'),
-    model: s?.model ?? '',
+    model: s?.model ? (s.effort ? `${s.model} · ${s.effort}` : s.model) : '',
     ...live(s),
     ...cost(s)
   })

@@ -8,8 +8,9 @@ import { Group, TabHead, type TabProps } from './shared'
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 /** What happens after the merge, the environment files of a worktree, and the skills a project may use. */
-export function EnvironmentTab({ config, patch, promotions, env, commands, onSetOverride, onClearOverride }: TabProps & {
+export function EnvironmentTab({ config, patch, promotions, env, commands, appSuggestion, onSetOverride, onClearOverride }: TabProps & {
   promotions: PromotionChoice[]
+  appSuggestion: { command: string; url: string } | null
   env: EnvView | undefined
   commands: DetectedCommands | undefined
   onSetOverride(key: string, value: string): Promise<void>
@@ -62,6 +63,21 @@ export function EnvironmentTab({ config, patch, promotions, env, commands, onSet
           </Disclosure>
         </div>
       ) : null}
+      <Group title="Run a task's app" hint="To see what a task has done so far: the task's page gets a Run the app button that starts this command in the task's worktree. Runs never use it.">
+        <FormField label="Command that starts the app" hint="Run as a program with its arguments, never through a shell.">
+          <FieldInput value={config.app?.command ?? ''} placeholder={appSuggestion?.command ?? 'npm run dev'} onChange={(e) => patch({ app: { command: e.target.value, url: config.app?.url ?? appSuggestion?.url ?? 'http://localhost:3000' } })} />
+        </FormField>
+        <FormField label="Address it answers on" hint="Only this computer, like http://localhost:5173.">
+          <FieldInput value={config.app?.url ?? ''} placeholder={appSuggestion?.url ?? 'http://localhost:3000'} onChange={(e) => patch({ app: { command: config.app?.command ?? '', url: e.target.value } })} />
+        </FormField>
+      </Group>
+      {appSuggestion && !config.app?.command.trim() ? (
+        <div className="ap-actions">
+          <span className="ap-muted">Found in the project: {appSuggestion.command} on {appSuggestion.url}</span>
+          <Button size="sm" variant="secondary" onClick={() => patch({ app: appSuggestion })}>Use it</Button>
+        </div>
+      ) : null}
+
       {commands ? <p className="ap-code">Commands found in {commands.source}: {[commands.install, commands.lint, commands.typecheck, commands.test, commands.build].filter(Boolean).join(' · ') || 'none'}</p> : null}
 
       <Disclosure summary="When a run fails (advanced)">

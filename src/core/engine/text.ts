@@ -227,6 +227,7 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
           system: system || undefined,
           prompt: stepRun.prompt as string,
           model: resolved.model,
+          ...(stepRun.effort ? { effort: stepRun.effort } : {}),
           maxOutputTokens: outputTokensFor(stepRun.kind),
           ...(cacheHints.get(stepRun.path) ? { cache: cacheHints.get(stepRun.path) } : {}),
           ...(stableChars.get(stepRun.path) ? { stablePromptChars: stableChars.get(stepRun.path) } : {}),
