@@ -23,7 +23,7 @@ const WIKILINK = /\[\[([^\]\n]{1,300})\]\]/g
 const ISSUE_KEY = /\b[A-Z][A-Z0-9]{1,9}-\d{1,7}\b/g
 
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁩﻿]/g
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g
 
 /** The note a link names, without alias, heading or block: `MR-002|Explorar` and `MR-002#Goal` both mean `MR-002`. */
 export function linkName(raw: string): string | undefined {

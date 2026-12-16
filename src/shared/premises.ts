@@ -19,7 +19,7 @@ export interface Premises {
 }
 
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁩﻿]+/g
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+/g
 
 const lines = (value: unknown): string[] =>
   (Array.isArray(value) ? value : [])

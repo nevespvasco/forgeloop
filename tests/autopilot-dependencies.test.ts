@@ -36,7 +36,7 @@ describe('parseDependencies', () => {
     expect(linkName('../../etc/passwd')).toBeUndefined()
     expect(linkName('sub/dir')).toBeUndefined()
     expect(linkName('.hidden')).toBeUndefined()
-    expect(linkName('A\u0000‮B')).toBe('A B')
+    expect(linkName('A\u0000\u202eB')).toBe('A B')
     expect(parseDependencies(`Depende de: ${Array.from({ length: 9 }, (_, n) => `[[T${n}]]`).join(' ')}`)).toHaveLength(5)
     expect(parseDependencies(TICKET, [DEPENDENCY_CONFIRMED_LABEL])).toEqual([])
     expect(parseDependencies(`Depende de: [[${'x'.repeat(10_000)}]]`)).toEqual([])
