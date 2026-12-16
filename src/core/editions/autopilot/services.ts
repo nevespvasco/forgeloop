@@ -368,6 +368,11 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       },
       markDraft: (repo, number) => githubEdition.markDraft(repo, number),
       markReady: (repo, number) => githubEdition.markReady(repo, number),
+      baseLanded: async (repo, base, integration) => {
+        const cmp = await githubEdition.compare(repo, integration, base).catch(() => ({ status: 'unknown' as const }))
+        return cmp.status === 'behind' || cmp.status === 'identical'
+      },
+      retarget: (repo, number, config) => githubEdition.retarget(repo, number, config),
       async nextReviewFix(repo, number, handled, reviewers) {
         const reviews = await githubEdition.submittedReviews(repo, number)
         // The permission is asked of the API, once per person, and only for a review that could start something.

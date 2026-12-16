@@ -63,7 +63,8 @@ Autopilot works without a person. It should notice this by itself and start from
 * A task on the wrong base costs one implement step that stops early. Today it costs the implement step, every verify round and every
   fix attempt.
 * A stacked pull request lands only once the branch below it lands. Until then the task stays in review: the edition never merges
-  someone else's branch to make room. If that branch never lands, the task waits, and its page says so.
+  someone else's branch to make room. If that branch never lands, the task waits, and its page says so. A branch that was
+  squash-merged and kept never reads as landed; its pull request moves when the branch is deleted and the host moves it.
 * `merge-gate.ts`, `assertNotProd` and the check that the integration branch exists do not change. The new code is the
   `base-check` parser, the git checks, `taskBase`, the restart in the lifecycle and the retarget.
 * What we must keep true:

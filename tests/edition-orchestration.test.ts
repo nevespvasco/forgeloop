@@ -222,6 +222,8 @@ function lifecycleHarness(opts: { base?: BasePort; manager?: ManagerPort; explai
     merge: async () => (log.push('merge'), { merged: true }),
     markDraft: async () => void log.push('draft'),
     markReady: async () => void log.push('ready'),
+    baseLanded: async () => false,
+    retarget: async () => void log.push('retarget'),
     startFix: async () => (log.push('fix'), { runId: 'fix-1' }),
     updateBranch: async () => (log.push('update-branch'), { result: 'merged' as const }),
     startMergeCheck: async () => (log.push('merge-check'), { runId: 'fix-m1' }),
@@ -920,5 +922,59 @@ describe('a task on the wrong base (ADR-0138)', () => {
     expect(h.runs.resumed).toEqual([])
     expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'queued', baseMoves: 0, attempt: 1 })
     expect(h.src.states['A-1']).toBe('Ready')
+  })
+})
+
+describe('a stacked pull request (ADR-0138)', () => {
+  const stacked = (extra: Partial<TaskRow> = {}) => seedWorking({ phase: 'waiting-review', baseBranch: 'feature/nav', baseMoves: 1, pullRequest: { repo: 'acme/api', number: 5 }, reviewersRequested: true, ...extra })
+  const review = (baseBranch: string) => async () => ({ baseBranch, headSha: 'a'.repeat(40), draft: false, mergeable: 'clean' as const, humanApproved: true, changesRequested: false, threads: [], texts: [] })
+
+  it('waits, and never merges, while the branch below has not landed', async () => {
+    const h = lifecycleHarness({ pr: { reviewState: review('feature/nav') } })
+    await stacked()
+    await h.lifecycle.reconcile()
+    expect(h.log).not.toContain('merge')
+    expect(h.log).not.toContain('retarget')
+    const row = (await store.tasks('p1'))[0] as TaskRow
+    expect(row).toMatchObject({ phase: 'waiting-review', baseBranch: 'feature/nav' })
+    expect(row.reason).toMatch(/^Waiting for feature\/nav to land on develop/)
+  })
+
+  it('moves the pull request onto the integration branch once the branch below has landed, then follows the usual gate', async () => {
+    let base = 'feature/nav'
+    const landed: string[] = []
+    const h = lifecycleHarness({
+      pr: {
+        reviewState: async () => (await review(base)()),
+        baseLanded: async (_repo, below, integration) => (landed.push(`${below}->${integration}`), true),
+        retarget: async () => void (base = 'develop')
+      }
+    })
+    await stacked()
+    await h.lifecycle.reconcile()
+    expect(landed).toEqual(['feature/nav->develop'])
+    expect(h.src.bodies.some((b) => b.startsWith('`feature/nav` has landed on `develop`'))).toBe(true)
+    const row = (await store.tasks('p1'))[0] as TaskRow
+    expect(row.baseBranch).toBeUndefined()
+    // The gate saw the pull request on the integration branch, so it merged as any other.
+    expect(row.phase).toBe('merged')
+  })
+
+  it('only clears the base when the host has already moved the pull request', async () => {
+    const asked: string[] = []
+    const h = lifecycleHarness({ pr: { reviewState: review('develop'), baseLanded: async () => (asked.push('x'), true) } })
+    await stacked()
+    await h.lifecycle.reconcile()
+    expect(asked).toEqual([])
+    expect(h.log).not.toContain('retarget')
+    expect((await store.tasks('p1'))[0]?.baseBranch).toBeUndefined()
+  })
+
+  it('keeps waiting, and says why, when the host refuses to move it', async () => {
+    const h = lifecycleHarness({ pr: { reviewState: review('feature/nav'), baseLanded: async () => true, retarget: async () => { throw new Error('no') } } })
+    await stacked()
+    await h.lifecycle.reconcile()
+    expect(h.log).not.toContain('merge')
+    expect((await store.tasks('p1'))[0]).toMatchObject({ baseBranch: 'feature/nav' })
   })
 })

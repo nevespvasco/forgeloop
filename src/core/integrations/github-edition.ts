@@ -313,6 +313,17 @@ export class GithubEditionApi {
     await http.json({ method: 'POST', path: '/graphql', json: { query: 'mutation($id: ID!) { convertPullRequestToDraft(input: { pullRequestId: $id }) { pullRequest { isDraft } } }', variables: { id: pr.id } } })
   }
 
+  /**
+   * Moves a stacked pull request onto the integration branch once the branch below it has landed there (ADR-0138). The branch guard
+   * refuses a production base whatever asked; the answer is read back, and a base that did not change is an error.
+   */
+  async retarget(repo: string, number: number, config: { integrationBranch: string; prodBranches: readonly string[] }): Promise<void> {
+    assertNotProd(config.integrationBranch, { integrationBranch: config.integrationBranch, prodBranches: [...config.prodBranches] }, 'pull-request')
+    const http = await this.github.apiHttp()
+    const answer = z.object({ base: z.object({ ref: z.string() }) }).safeParse(await http.json({ method: 'PATCH', path: `${repoPath(repo)}/pulls/${number}`, json: { base: config.integrationBranch } }))
+    if (!answer.success || answer.data.base.ref !== config.integrationBranch) throw new AppError('GitHub did not move the pull request to the integration branch.', 'unknown')
+  }
+
   /** The other way: the draft that blocking made is made ready again when a person resumes the task, or the merge gate would refuse it for ever. */
   async markReady(repo: string, number: number): Promise<void> {
     const pr = await this.draftState(repo, number)

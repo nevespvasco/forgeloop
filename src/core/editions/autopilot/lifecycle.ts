@@ -219,12 +219,35 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     return found
   }
 
+  /**
+   * A pull request stacked on the branch its task was moved to (ADR-0138) moves onto the integration branch once that branch has
+   * landed: the host may have moved it already (the branch below was deleted after its merge), or the edition sets the base itself.
+   * The base only ever becomes the integration branch. Until then nothing changes and the merge gate keeps refusing it.
+   */
+  async function landStackedBase(row: TaskRow, config: EditionProjectConfig): Promise<TaskRow> {
+    const pr = row.pullRequest
+    const below = row.baseBranch
+    if (!pr || !below) return row
+    const current = await deps.pr.reviewState(pr.repo, pr.number).catch(() => undefined)
+    if (current?.baseBranch === config.integrationBranch) return save(row, { baseBranch: undefined })
+    if (!(await deps.pr.baseLanded(pr.repo, below, config.integrationBranch).catch(() => false))) return row
+    try {
+      await deps.pr.retarget(pr.repo, pr.number, config)
+    } catch (error) {
+      return save(row, { reason: `Could not move the pull request onto ${config.integrationBranch}: ${error instanceof Error ? error.message : 'unknown error'}`.slice(0, 500) })
+    }
+    const moved = await save(row, { baseBranch: undefined, reason: undefined })
+    await say(moved, `\`${below}\` has landed on \`${config.integrationBranch}\`, so the pull request now targets \`${config.integrationBranch}\`.`)
+    return moved
+  }
+
   async function checkPullRequest(row: TaskRow, config: EditionProjectConfig): Promise<void> {
     const pr = row.pullRequest
     if (!pr) return
     const state = await deps.pr.state(pr.repo, pr.number)
     if (state.state === 'merged') return merged(row, config, row.mergedSha)
     if (state.state === 'closed') return block(row, 'The pull request was closed without being merged.')
+    if (row.baseBranch) row = await landStackedBase(row, config)
 
     if (state.checks === 'pending') {
       const since = row.pendingSince ?? now()
@@ -303,7 +326,9 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     // The cheap conditions first: the TypeSafe question is only asked once nothing else stands in the way.
     const cheap = decideMerge({ ...base, comments: review.texts.map((t) => ({ id: t.id, verdict: 'clear' as const })) }, config)
     if (!cheap.allowed) {
-      await save(current, { phase: 'waiting-review', reason: cheap.reasons.join(' ').slice(0, 500) })
+      // A stacked pull request waits for the branch below it first: that is the reason a person needs to read (ADR-0138).
+      const waiting = row.baseBranch ? `Waiting for ${row.baseBranch} to land on ${config.integrationBranch}: the pull request targets it until then. ` : ''
+      await save(current, { phase: 'waiting-review', reason: `${waiting}${cheap.reasons.join(' ')}`.slice(0, 500) })
       return
     }
     const verdicts = review.texts.length ? await deps.judge.topics(review.texts).catch(() => ({})) : {}

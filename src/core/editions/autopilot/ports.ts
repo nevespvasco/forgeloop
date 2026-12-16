@@ -109,6 +109,13 @@ export interface PullRequestPort {
   markDraft(repo: string, number: number): Promise<void>
   /** Undoes `markDraft` when a blocked task is resumed (without it the merge gate refuses a draft for ever). */
   markReady(repo: string, number: number): Promise<void>
+  /**
+   * Whether every commit of `base` is on the integration branch, as the host sees it (ADR-0138). `false` on any doubt: a branch that
+   * was squash-merged and kept never answers yes, and its pull request waits until that branch is deleted and the host moves it.
+   */
+  baseLanded(repo: string, base: string, integration: string): Promise<boolean>
+  /** Sets a stacked pull request's base to the integration branch (ADR-0138). Never another branch. */
+  retarget(repo: string, number: number, config: EditionProjectConfig): Promise<void>
   /** Starts a fix run for failing checks, in the worktree of the task. */
   startFix(row: TaskRow): Promise<{ runId: string }>
   /**
