@@ -58,7 +58,7 @@ Whatever the task does, none of that can pass. The Autopilot must not stop on wh
     Resume gives the three back, and on a waiting task starts it again now.
 * **The pull request says what was already failing**, in fixed words with check names and file counts (`checksFailingOnTheBase`).
 * **The project's own test scripts may run** while a task works: `test:*` and `e2e*` scripts of `package.json`, except any name that
-  writes, updates, watches, opens a window or a debugger (`ProjectCommands.extraTests`). They are not checks of the verification.
+  writes, updates, watches, opens a window or a debugger (`ProjectCommands.extraTests`). They are not checks of the verification. How they are found was widened by [ADR-0151](0151-test-scripts-are-found-by-what-they-are-and-the-model-is-told-what-it-may-run.md).
 
 ## Consequences
 
