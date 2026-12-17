@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-17
+
+### Changed
+- Autopilot: the agent edits the task's worktree in place instead of writing every changed file whole in its answer, and the steps that edit get the project tree and instruction files instead of the whole pasted project. Both factories run the project's own checks without asking; any other command, the network and any file outside the worktree are refused. Read-only Claude CLI steps run in `dontAsk`, unattended ones ignore the worktree's own Claude settings, and new links or files over 2 MB are put back before review. ADR-0140.
+
 ## [0.28.0] - 2026-12-16
 
 ### Added
