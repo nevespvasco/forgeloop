@@ -25,6 +25,7 @@ export const FACTORY_FIELD_POLICY = {
   name: 'travels',
   description: 'travels',
   templateId: 'travels',
+  templateVersion: 'travels', // ADR-0149
   providerId: 'travels',
   model: 'travels',
   modelStrategy: 'travels',

@@ -86,6 +86,7 @@ export function createFactoryCatalog(deps: FactoryCatalogDeps): FactoryCatalog {
       name: name ?? template.name,
       description: template.description,
       templateId: template.id,
+      templateVersion: template.version ?? 1,
       inputHint: template.inputHint,
       context: template.context,
       steps: stripAfterOpenAutoFix(scrubStepProviders(structuredClone(template.steps), extra.known)),

@@ -508,6 +508,14 @@ the run cost. The new run shows both side by side: preset, cost, tokens, time an
 comparison only starts once you say so, because the commit alone is not the code the first run saw.
 Details: [ADR-0148](adr/0148-a-run-records-its-commit-and-can-be-compared.md).
 
+### Take a template's newer version
+
+Each time a template's steps are saved again it gets a new version. A factory made from it shows **“…” has a newer version** above
+its steps, with what would be added, removed or changed. **Update the steps…** replaces the steps and model choices after you
+confirm; trust, the autonomy policy, the budget, the schedule, the project, roles and scorers stay as they are, and the old steps stay
+in the version history. **Not now** hides the notice until the next version.
+Details: [ADR-0149](adr/0149-factories-follow-their-template-s-versions.md).
+
 ## Workflows in the project
 
 * **Save into project** (in the factory's ⚙ *Factory settings*; needs a project folder) writes the folder

@@ -3,6 +3,8 @@ import { trimTrailingSlashes } from '@shared/paths'
 import { previewSibling } from '@shared/sibling-helpers'
 import { createFailureService, MemoryFailureStore } from '@core/failures'
 import { createScoringService, MemoryScoreStore } from '@core/scoring'
+import { AppError } from '@core/errors'
+import { applyTemplateUpdate, templateFor, templateUpdateFor } from '@shared/template-updates'
 import { createManagerService } from '@core/manager'
 import type { ModelProvider } from '@core/providers/types'
 import { MAX_FACTORY_VERSIONS, restoreFromVersion, travelingFingerprint, versionOf } from '@shared/factory-versions'
@@ -339,6 +341,13 @@ export function createMockApi(): FactoryApi {
     const factory = factories.get(id)
     if (!factory) throw new Error('Factory not found')
     return effective(factory)
+  }
+
+  /** The gallery as the app shows it: shipped templates the user did not replace, then theirs. */
+  const galleryTemplates = (): FactoryTemplate[] => {
+    const mine = [...customTemplates.values()].reverse()
+    const replaced = new Set(mine.map((t) => t.replaces).filter((id): id is string => !!id))
+    return [...MOCK_TEMPLATES.filter((t) => !replaced.has(t.id)), ...mine]
   }
 
   const store = (factory: Factory): Factory => {
@@ -831,6 +840,15 @@ export function createMockApi(): FactoryApi {
         delete copy.archivedAt
         return latency(store(copy))
       },
+      templateUpdate: async (id) => latency(templateUpdateFor(requireFactory(id), galleryTemplates()) ?? null),
+      applyTemplateUpdate: async (id, version) => {
+        const factory = requireFactory(id)
+        const template = templateFor(factory.templateId, galleryTemplates())
+        if (!template) throw new AppError('The template of this factory is no longer there.', 'not-found')
+        if ((template.version ?? 1) !== version) throw new AppError('The template changed again since you looked. Look at what changed once more.', 'invalid')
+        if ((template.version ?? 1) <= (factory.templateVersion ?? 1)) throw new AppError('This factory already has that version of its template.', 'invalid')
+        return latency(store(applyTemplateUpdate(factory, template, new Set(providers.keys()))))
+      },
       createFromTemplate: (templateId, name, projectId) => {
         const replacement = [...customTemplates.values()].find((t) => t.replaces === templateId)
         const template = replacement ?? MOCK_TEMPLATES.find((t) => t.id === templateId) ?? customTemplates.get(templateId)
@@ -846,6 +864,7 @@ export function createMockApi(): FactoryApi {
           name: freeName(name ?? template.name, projectId),
           description: template.description,
           templateId: template.id,
+          templateVersion: template.version ?? 1,
           context: { include: [], exclude: [], maxBytes: 60_000, includeTree: true, ...template.context },
           inputHint: template.inputHint,
           steps: reidentify(template.steps),
@@ -988,11 +1007,7 @@ export function createMockApi(): FactoryApi {
     },
 
     templates: {
-      list: () => {
-        const mine = [...customTemplates.values()].reverse()
-        const replaced = new Set(mine.map((t) => t.replaces).filter((id): id is string => !!id))
-        return latency(clone([...MOCK_TEMPLATES.filter((t) => !replaced.has(t.id)), ...mine]))
-      },
+      list: () => latency(clone(galleryTemplates())),
       saveFromFactory: (factoryId, details) => {
         const source = withPresetModels(requireFactory(factoryId), settings.savedPresets, settings.builtInPresetModels)
         const { projectPath: _projectPath, ...context } = source.context
@@ -1042,10 +1057,12 @@ export function createMockApi(): FactoryApi {
         })
         let saved: FactoryTemplate
         if (target.mode === 'copy') saved = make(newId('tpl'))
-        else if (customTemplates.has(target.id)) saved = make(target.id, customTemplates.get(target.id)?.replaces ? { replaces: customTemplates.get(target.id)?.replaces as string } : {})
-        else if (MOCK_TEMPLATES.some((t) => t.id === target.id)) {
+        else if (customTemplates.has(target.id)) {
+          const existing = customTemplates.get(target.id)
+          saved = make(target.id, { version: (existing?.version ?? 1) + 1, ...(existing?.replaces ? { replaces: existing.replaces } : {}) })
+        } else if (MOCK_TEMPLATES.some((t) => t.id === target.id)) {
           const earlier = [...customTemplates.values()].find((t) => t.replaces === target.id)
-          saved = make(earlier?.id ?? newId('tpl'), { replaces: target.id })
+          saved = make(earlier?.id ?? newId('tpl'), { replaces: target.id, version: (earlier?.version ?? 1) + 1 })
         } else return Promise.reject(new Error('Template not found.'))
         customTemplates.set(saved.id, saved)
         return latency(clone(saved))

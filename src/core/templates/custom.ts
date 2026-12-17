@@ -43,6 +43,7 @@ export function viewCustomTemplate(template: CustomTemplate): FactoryTemplate {
     ...(template.modelPreset ? { modelPreset: template.modelPreset } : {}),
     ...(template.tierModels ? { tierModels: template.tierModels } : {}),
     ...(template.skills ? { skills: template.skills } : {}),
-    ...(template.replaces ? { replaces: template.replaces } : {})
+    ...(template.replaces ? { replaces: template.replaces } : {}),
+    version: template.version
   }
 }

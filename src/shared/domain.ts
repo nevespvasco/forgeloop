@@ -850,6 +850,8 @@ export const FactorySchema = z.object({
   description: z.string().default(''),
   /** Template this factory was created from, if any. */
   templateId: z.string().optional(),
+  /** The version of that template the factory was made from or last updated to (ADR-0149). Unset = 1. */
+  templateVersion: z.number().int().min(1).optional(),
   /** Default provider for steps without an override. */
   providerId: z.string().optional(),
   model: z.string().optional(),
@@ -942,6 +944,8 @@ export const CustomTemplateSchema = z.object({
   tierModels: TierModelsSchema.optional(),
   /** Set when this template stands in for a shipped one the user edited: the shipped id. "Restore original" deletes it. */
   replaces: z.string().regex(/^[\w-]+$/).optional(),
+  /** Goes up by one each time the template's steps are saved again (ADR-0149). A shipped template is version 1. */
+  version: z.number().int().min(1).default(1),
   createdAt: z.number(),
   updatedAt: z.number()
 })
@@ -975,6 +979,8 @@ export interface FactoryTemplate {
   skills?: string[]
   /** For a template of yours that stands in for a shipped one: the shipped template's id. */
   replaces?: string
+  /** The template's version (ADR-0149); absent = 1. */
+  version?: number
   /** Offer "use a skill if one is available" for these steps (ids, possibly nested). The user picks; nothing loads silently. */
   skillHint?: { label: string; keywords: string[]; stepIds: string[] }
   /** Several of those, for a template that can use more than one skill (one picker each). Wins over `skillHint` when both are set. */

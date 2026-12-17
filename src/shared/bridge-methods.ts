@@ -15,7 +15,7 @@ export const BRIDGE_METHODS = {
   app: ['info', 'doctor', 'resetAll', 'sibling', 'openSibling', 'openSiblingDownload'],
   devices: ['list'],
   appRun: ['status', 'suggest', 'start', 'stop', 'open', 'output'],
-  factories: ['list', 'get', 'save', 'delete', 'versions', 'restoreVersion', 'archive', 'duplicate', 'createFromTemplate', 'exportToFile', 'importFromFile', 'importFromText', 'exportToText', 'exportToProject', 'suggestCommands', 'listProjectFlows', 'importFromProject'],
+  factories: ['list', 'get', 'save', 'delete', 'versions', 'restoreVersion', 'archive', 'duplicate', 'createFromTemplate', 'templateUpdate', 'applyTemplateUpdate', 'exportToFile', 'importFromFile', 'importFromText', 'exportToText', 'exportToProject', 'suggestCommands', 'listProjectFlows', 'importFromProject'],
   projects: ['list', 'get', 'save', 'delete', 'archive', 'createFromFolder', 'factoriesUsing'],
   templates: ['list', 'saveFromFactory', 'update', 'delete', 'saveFromShape', 'restoreShipped'],
   autonomy: ['paused', 'setPaused'],

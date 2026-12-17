@@ -157,3 +157,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0146](0146-named-roles.md) | Named roles that steps take | Accepted |
 | [0147](0147-rubric-scores-after-a-run.md) | Rubric scores after a run | Accepted |
 | [0148](0148-a-run-records-its-commit-and-can-be-compared.md) | A run records its commit and can be compared with another preset | Accepted |
+| [0149](0149-factories-follow-their-template-s-versions.md) | Factories follow their template's versions | Accepted |

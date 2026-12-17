@@ -67,6 +67,7 @@ import { ScoreStore } from './store/score-store'
 import { FailureStore } from './store/failure-store'
 import { withPresetModels } from '@shared/model-presets'
 import { factoryWithPreset } from '@shared/compare-helpers'
+import { applyTemplateUpdate, templateFor, templateUpdateFor } from '@shared/template-updates'
 import { exportFactory } from './portability'
 import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flows'
 import { readProjectFile } from './project-files'
@@ -536,6 +537,13 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     await memory.deleteScope(id)
   }
 
+  /** The gallery: shipped templates the user did not replace, then theirs. */
+  const galleryTemplates = async () => {
+    const mine = await templates.list()
+    const replaced = new Set(mine.map((t) => t.replaces).filter((id): id is string => !!id))
+    return [...TEMPLATES.filter((t) => !replaced.has(t.id)), ...mine.map(viewCustomTemplate)]
+  }
+
   const requireFactory = async (id: string): Promise<Factory> => {
     const factory = await getFactory(id)
     if (!factory) throw new AppError('Factory not found.', 'not-found')
@@ -755,6 +763,18 @@ export function createAppServices<Extra extends object = Record<never, never>>(
       archive: (id, archived) => catalog.archive(id, archived),
       duplicate: (id, projectId) => catalog.duplicate(id, projectId),
       createFromTemplate: (templateId, name, projectId) => catalog.createFromTemplate(templateId, name, projectId),
+      async templateUpdate(id) {
+        return templateUpdateFor(await requireFactory(id), await galleryTemplates()) ?? null
+      },
+      async applyTemplateUpdate(id, version) {
+        const factory = await requireFactory(id)
+        const template = templateFor(factory.templateId, await galleryTemplates())
+        if (!template) throw new AppError('The template of this factory is no longer there.', 'not-found')
+        if ((template.version ?? 1) !== version) throw new AppError('The template changed again since you looked. Look at what changed once more.', 'invalid')
+        if ((template.version ?? 1) <= (factory.templateVersion ?? 1)) throw new AppError('This factory already has that version of its template.', 'invalid')
+        const known = new Set((await providers.list()).map((p) => p.id))
+        return catalog.save(applyTemplateUpdate(factory, template, known))
+      },
       async exportToFile(id) {
         const factory = await requireFactory(id)
         const target = await host.chooseSavePath(`${factory.name.replace(/[^\w.-]+/g, '-').toLowerCase()}.factory.json`)
@@ -834,11 +854,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     },
 
     templates: {
-      async list() {
-        const mine = await templates.list()
-        const replaced = new Set(mine.map((t) => t.replaces).filter((id): id is string => !!id))
-        return [...TEMPLATES.filter((t) => !replaced.has(t.id)), ...mine.map(viewCustomTemplate)]
-      },
+      list: () => galleryTemplates(),
       async saveFromFactory(factoryId, details) {
         const patch = CustomTemplatePatchSchema.safeParse(details ?? {})
         if (!patch.success) throw new AppError('Those template details are not valid.', 'invalid', { cause: patch.error })
@@ -861,11 +877,12 @@ export function createAppServices<Extra extends object = Record<never, never>>(
         if (target.mode === 'copy') return viewCustomTemplate(await templates.save(built))
         const mine = await templates.list()
         const existing = mine.find((t) => t.id === target.id)
-        if (existing) return viewCustomTemplate(await templates.save({ ...built, id: existing.id, createdAt: existing.createdAt, ...(existing.replaces ? { replaces: existing.replaces } : {}) }))
+        // Each save of the steps is a new version, which factories made from it are offered (ADR-0149).
+        if (existing) return viewCustomTemplate(await templates.save({ ...built, id: existing.id, createdAt: existing.createdAt, version: existing.version + 1, ...(existing.replaces ? { replaces: existing.replaces } : {}) }))
         if (!TEMPLATES.some((t) => t.id === target.id)) throw new AppError('Template not found.', 'not-found')
         // A shipped template: your edited copy takes its place in the gallery; an earlier copy is updated, not duplicated.
         const earlier = mine.find((t) => t.replaces === target.id)
-        return viewCustomTemplate(await templates.save({ ...built, id: earlier?.id ?? built.id, createdAt: earlier?.createdAt ?? built.createdAt, replaces: target.id }))
+        return viewCustomTemplate(await templates.save({ ...built, id: earlier?.id ?? built.id, createdAt: earlier?.createdAt ?? built.createdAt, version: (earlier?.version ?? 1) + 1, replaces: target.id }))
       },
       async restoreShipped(shippedId) {
         for (const t of await templates.list()) if (t.replaces === shippedId) await templates.delete(t.id)

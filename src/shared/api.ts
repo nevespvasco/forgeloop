@@ -60,6 +60,7 @@ import type {
 import type { QuestionAnswer } from './questions'
 import type { FailurePattern } from './failures-helpers'
 import type { FactoryVersion } from './factory-versions'
+import type { TemplateUpdate } from './template-updates'
 import type { ProviderAllowance, SpendForecast, SpendReport } from './spend'
 import type {
   SkillImportResult,
@@ -273,6 +274,13 @@ export interface FactoryApi {
     duplicate(id: string, projectId?: string): Promise<Factory>
     /** The new factory belongs to that saved project and uses its folder and settings (ADR-0046). */
     createFromTemplate(templateId: string, name: string | undefined, projectId: string): Promise<Factory>
+    /** What a newer version of the factory's template would change (ADR-0149), or null when it is up to date or has no template. */
+    templateUpdate(id: string): Promise<TemplateUpdate | null>
+    /**
+     * Takes the template's current steps and model choices, on a press (ADR-0149). `version` is the one the person saw: a template
+     * that moved on since is refused. Trust, command access, policy, budget, schedule, project, workspace, files, roles and scorers stay.
+     */
+    applyTemplateUpdate(id: string, version: number): Promise<Factory>
     /** Opens a native save dialog and writes the export. Returns the path, or null if cancelled. */
     exportToFile(id: string): Promise<string | null>
     /** Opens a native open dialog. Returns the factory imported into `projectId`, or null if cancelled. */

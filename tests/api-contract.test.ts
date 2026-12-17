@@ -10,7 +10,7 @@ import { tempDir, testProject } from './helpers'
 vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), location: { search: '?fresh=1' } })
 const { createMockApi } = await import('../src/renderer/src/api/mock')
 
-type Api = Pick<FactoryApi, 'factories' | 'projects' | 'spend' | 'skills' | 'planner' | 'settings' | 'app'>
+type Api = Pick<FactoryApi, 'factories' | 'projects' | 'spend' | 'skills' | 'planner' | 'settings' | 'app' | 'templates'>
 
 /**
  * The renderer's mock (`npm run dev:ui`) and the real services are two adapters of one `FactoryApi`. The compiler
@@ -55,6 +55,32 @@ async function projectIn(api: Api): Promise<string> {
 
 describe.each(Object.keys(adapters))('FactoryApi contract: %s adapter', (adapter) => {
   const make = adapters[adapter] as () => Promise<Api>
+
+  describe('following a template’s versions (ADR-0149)', () => {
+    it('offers a newer version, applies it only when asked and for the version seen, and keeps the factory’s own switches', async () => {
+      const api = await make()
+      const projectId = await projectIn(api)
+      const shipped = (await api.templates.list()).find((t) => !t.custom && t.steps.length > 0)
+      if (!shipped) throw new Error('no shipped template')
+      const made = await api.factories.createFromTemplate(shipped.id, 'Mine', projectId)
+      expect(made.templateVersion).toBe(1)
+      expect(await api.factories.templateUpdate(made.id)).toBeNull()
+      const mine = await api.factories.save({ ...made, trustCommands: true, budget: { maxTokens: 1234 } })
+
+      const extra = { ...mine.steps[0]!, id: 'new-check', title: 'New check', prompt: 'Check it again.' }
+      const edited = await api.templates.saveFromShape({ ...mine, steps: [...mine.steps, extra] }, { mode: 'update', id: shipped.id })
+      expect(edited.version).toBe(2)
+
+      const update = await api.factories.templateUpdate(mine.id)
+      expect(update).toMatchObject({ from: 1, to: 2, added: ['New check'], removed: [] })
+      await expect(api.factories.applyTemplateUpdate(mine.id, 3)).rejects.toThrow(/changed again/)
+      const updated = await api.factories.applyTemplateUpdate(mine.id, 2)
+      expect(updated.steps.map((s) => s.title)).toContain('New check')
+      expect(updated).toMatchObject({ templateVersion: 2, trustCommands: true, budget: { maxTokens: 1234 }, projectId })
+      expect(await api.factories.templateUpdate(mine.id)).toBeNull()
+      await expect(api.factories.applyTemplateUpdate(mine.id, 2)).rejects.toThrow(/already has that version/)
+    })
+  })
 
   describe('importing a workflow someone else wrote', () => {
     it('keeps it in the chosen project, untrusted, unscheduled and without anything of the sender’s machine', async () => {

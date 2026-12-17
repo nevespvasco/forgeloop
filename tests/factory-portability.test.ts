@@ -12,6 +12,7 @@ function fullFactory(): Factory {
     name: 'Everything',
     description: 'd',
     templateId: 'tpl',
+    templateVersion: 2,
     providerId: 'p1',
     model: 'm1',
     modelStrategy: 'by-kind',

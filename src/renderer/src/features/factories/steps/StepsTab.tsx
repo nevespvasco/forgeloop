@@ -22,6 +22,7 @@ import { StepFocusContext, StepList, type StepFocus } from './StepList'
 import { RolesContext } from './rolesContext'
 import { RolesPanel } from './RolesPanel'
 import { ScorersPanel } from './ScorersPanel'
+import { TemplateUpdateNotice } from './TemplateUpdateNotice'
 
 type View = 'steps' | 'flow'
 
@@ -78,6 +79,7 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
 
   return (
     <StepAiContext.Provider value={(target) => setEditAi({ target })}>
+      <TemplateUpdateNotice draft={draft} />
       <div className="design__steps-head">
         <p className="muted">{summary} Alt+↑/↓ reorders the focused step.</p>
         <div className="design__steps-actions">
