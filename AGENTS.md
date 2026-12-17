@@ -103,7 +103,9 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
   what the UI sends back ([ADR-0009](docs/adr/0009-artifact-application-safety.md)). The one exception is a CLI provider's
   own edits on an attended run with a project folder, never on `schedule`/`ci` runs unless the factory opted in with
   `unattendedCommandAccess` ([ADR-0031](docs/adr/0031-cli-providers-may-edit-the-project.md),
-  [ADR-0034](docs/adr/0034-cli-command-access.md)).
+  [ADR-0034](docs/adr/0034-cli-command-access.md)). On an unattended run only `generate`/`refine` steps edit, a path outside the
+  folder (`namesPathOutside`, real path) is refused without asking, and the autopilot's worktree changes lose new links and oversized files
+  before review ([ADR-0140](docs/adr/0140-the-autopilot-edits-its-own-worktree.md)).
 * **Command access** (Claude CLI only; ADR-0034): `commandAccess` and `unattendedCommandAccess` are never exported, never in a
   committed flow file, and reset on every import. The ask-first list wins at every level, so never use `bypassPermissions`.
   The approval bridge fails closed: its socket lives in a `0700` folder, every question carries the token, and an
@@ -196,6 +198,7 @@ the edition (`autonomousPolicy`, `createAppServices(..., extend)`); `core/policy
 * **Environment files**: the app reads them, never the model; key names only leave `env.ts`; the worktree `.env` is `0600`, git-ignored and filtered by value.
 * **Screenshots** go to the pictures-only branch `autopilot/screenshots` (orphan, never a base, never merged) and into the description as links pinned to a commit, built from checked parts only (`shared/screenshots.ts`).
 * **Proposed files** are written into the task's worktree only through `applyProposals` (autopilot runs in a worktree); fixes run the per-task fix factory, never the task's own spine.
+* **The agent edits its worktree** ([ADR-0140](docs/adr/0140-the-autopilot-edits-its-own-worktree.md)): both factories carry `commandAccess` at `allowed` with the project's own checks only (`editionCommandAccess`), and `editionPolicy` refuses unlisted commands and the network. Never widen the allowed list with free text or a shell.
 * **Obsidian tasks** ([ADR-0109](docs/adr/0109-obsidian-vault-integration.md)): a task note moves only by rewriting its status line (hash-checked, never the body), a note is never commented on, and a follow-up note carries no status and no assignee. The source needs a listed vault, a folder and the assignee. A project may write its follow-ups to another tool than the one it reads ([ADR-0136](docs/adr/0136-new-tasks-may-go-to-another-tool-than-the-source.md)): only new tasks move, a note there names its original as plain text, never a link.
 * **A task on the wrong base** ([ADR-0138](docs/adr/0138-a-task-starts-again-from-the-branch-its-work-is-on.md)): the `base-check` block is model output, parsed by `shared/base-check.ts` and only read in `autopilot` runs. The branch it names is used only after `assertNotProd` and `gitCheckTaskBase` (local refs, no fetch) accept it; a task moves once (`baseMoves`); anything else blocks with fixed words. A pull request's base only ever changes to the integration branch, after the host says the branch below is in it. Read a task's base through `taskBase`.
 * **A task's app** ([ADR-0134](docs/adr/0134-a-task-s-app-runs-from-its-worktree-on-a-press.md)): only on a press, in the worktree of the task's stored run, with the project's saved `app` (checked by `appIssues`: an argument vector, loopback only) through `AppRunManager` under its own key with `refuseReuse`; the window names the task, never a path, command or address. Stopped before the worktree is removed and when a run needs the same address.

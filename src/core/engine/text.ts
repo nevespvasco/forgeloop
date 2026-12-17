@@ -1,6 +1,8 @@
 import { costOf, estimateTokens, priceFor } from '@shared/domain-helpers'
 import type { Step, StepRun, Usage } from '@shared/domain'
-import { isBuiltInTier } from '@shared/domain-helpers'
+import { isBuiltInTier, isUnattendedTrigger } from '@shared/domain-helpers'
+import { withEditsInPlace } from '@shared/artifacts'
+import { filesForAgent } from '@shared/agent-context'
 import { AppError, errorMessage, isAbort } from '../errors'
 import type { PermissionAsk } from '../providers/types'
 import { CONTEXT_WARNING } from '../providers/acp/limits'
@@ -68,9 +70,30 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
       hasProject: !!projectPath
     })
     // A review reads and judges: it never edits or runs commands, whatever the run allows, so what it checks is what it was given (ADR-0115).
-    const { allowEdits, commandAccess } = stepRun.kind === 'review' ? { allowEdits: false, commandAccess: undefined } : granted
+    // With nobody watching, only the steps that write the change (generate, refine) edit: planners, readers and classifiers stay read-only (ADR-0140).
+    const unattended = isUnattendedTrigger(options.run.trigger)
+    const readOnly = stepRun.kind === 'review' || (unattended && stepRun.kind !== 'generate' && stepRun.kind !== 'refine')
+    const { allowEdits, commandAccess } = readOnly ? { allowEdits: false, commandAccess: undefined } : granted
     if (allowEdits && resolved.canEditProject) stepRun.cliEdits = true
     if (allowEdits && resolved.canEditProject && commandAccess) stepRun.cliCommands = commandAccess.level === 'all' ? 'all' : 'allowed'
+    // An unattended step that edits in place is not asked to paste whole files as well (ADR-0140): that was most of its output. It opens
+    // files in its own folder, so the pasted project is cut to the tree and the instruction files: that was most of its input.
+    if (unattended && stepRun.cliEdits && stepRun.prompt) {
+      const before = stepRun.prompt
+      let after = withEditsInPlace(before)
+      const files = after.includes('### File: ') ? await c.fns.filesBlock().catch(() => '') : ''
+      const at = files ? after.indexOf(files) : -1
+      if (at >= 0) after = after.slice(0, at) + filesForAgent(files) + after.slice(at + files.length)
+      stepRun.prompt = after
+      // The rule is the same in every call of the run, so a stable prefix that holds it stays stable, only shifted by the change in length.
+      const stable = stableChars.get(stepRun.path)
+      let first = 0
+      while (first < before.length && before[first] === stepRun.prompt[first]) first++
+      const shift = (chars: number): number => (first < chars ? Math.max(first, chars + stepRun.prompt!.length - before.length) : chars)
+      if (stable !== undefined) stableChars.set(stepRun.path, shift(stable))
+      const hint = cacheHints.get(stepRun.path)
+      if (hint?.promptChars !== undefined) cacheHints.set(stepRun.path, { ...hint, promptChars: shift(hint.promptChars) })
+    }
     // Usage is added as it arrives, so cost the provider reports while an answer streams is counted at once (ADR-0053).
     // Whether the budget is also checked then is the policy's call: without one it stays a step-boundary check (ADR-0011).
     // ACP agents may keep one session across steps (ADR-0055): shared for the run, or shared except for steps that should look fresh.
@@ -233,6 +256,7 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
           ...(stableChars.get(stepRun.path) ? { stablePromptChars: stableChars.get(stepRun.path) } : {}),
           cwd: projectPath,
           allowEdits,
+          ...(unattended ? { unattended: true } : {}),
           ...(stepRun.kind === 'review' ? { proposeFiles: false } : {}),
           ...(files.workspace ? { workspace: files.workspace } : {}),
           ...(mcpSpec ? { mcpServers: [mcpSpec] } : {}),

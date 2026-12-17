@@ -148,3 +148,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0137](0137-a-local-code-quality-server-set-up-from-the-app.md) | A local code quality server, set up from the app | Accepted |
 | [0138](0138-a-task-starts-again-from-the-branch-its-work-is-on.md) | A task starts again, once, from the branch its work is on | Accepted |
 | [0139](0139-a-task-is-checked-against-what-it-depends-on-before-it-starts.md) | A task is checked against what it depends on before it starts | Accepted |
+| [0140](0140-the-autopilot-edits-its-own-worktree.md) | The autopilot edits its own worktree | Accepted |

@@ -1,6 +1,6 @@
-import { FactorySchema, newId, type AppRunConfig, type Factory, type Step } from '@shared/domain'
+import { FactorySchema, newId, type AppRunConfig, type CommandAccess, type Factory, type Step } from '@shared/domain'
 import { autonomousPolicy } from '@shared/autonomy-helpers'
-import { isLoopbackHttpUrl } from '@shared/domain-helpers'
+import { DEFAULT_ASK_COMMANDS, isLoopbackHttpUrl, isValidCommandPattern } from '@shared/domain-helpers'
 import { branchNameFor } from '@autopilot/shared/promotion'
 import { modelForRole, reviewRoleFor, subagentCount, type StepRole } from '@autopilot/shared/subagents'
 import type { EditionProjectConfig, TaskSize } from '@autopilot/shared/types'
@@ -221,6 +221,35 @@ export function gateChecks(commands: ProjectCommands): string[] {
   return (lines.length ? lines : ['true']).slice(0, 20)
 }
 
+/**
+ * What the CLI may do in the task's worktree (ADR-0140): edit its files in place, and run the project's own checks without asking. Every other
+ * command, and the ask-first list, is a question nobody answers on an autopilot run, so it is refused (`editionPolicy`), never left waiting.
+ */
+export function editionCommandAccess(commands: ProjectCommands): CommandAccess {
+  const allowed = [...new Set(gateChecks(commands).filter((line) => line !== 'true' && isValidCommandPattern(line)))]
+  return { level: 'allowed', allowed, ask: [...DEFAULT_ASK_COMMANDS] }
+}
+
+/**
+ * What every autopilot factory shares: the template, the provider, the context, the steps, one conversation per phase with reviews and the
+ * parallel readers fresh (ADR-0132), and the access that lets the unattended run edit its own worktree (ADR-0140).
+ */
+function editionFields(input: Pick<BuildInput, 'providerId' | 'task' | 'projectPath' | 'commands'>, steps: Step[]) {
+  return {
+    templateId: 'autopilot',
+    ...(input.providerId ? { providerId: input.providerId } : {}),
+    modelStrategy: 'by-kind' as const,
+    context: { include: contextInclude(input.task.title), exclude: [], maxBytes: TASK_CONTEXT_BYTES, includeTree: true, projectPath: input.projectPath },
+    inputHint: '',
+    steps,
+    sessions: 'by-phase' as const,
+    trustCommands: true,
+    unattendedCommandAccess: true,
+    // Above the `edits` level, so the run may edit its worktree instead of pasting whole files.
+    commandAccess: editionCommandAccess(input.commands)
+  }
+}
+
 /** Notices only, never a stop: the edition tells a person how much a task has used and leaves the decision to them. */
 function editionPolicy(commands: ProjectCommands, notify?: { enabled: boolean; everyTokens: number; everyMinutes: number }) {
   const policy = autonomousPolicy()
@@ -229,6 +258,8 @@ function editionPolicy(commands: ProjectCommands, notify?: { enabled: boolean; e
   policy.gates.pullRequest = 'auto-when-checks-pass'
   policy.gates.checks = gateChecks(commands)
   policy.unattended = { whenNobody: 'deny' }
+  // The CLI edits in the worktree and runs the listed checks; a command off the list or a web request is refused, not allowed (ADR-0140).
+  policy.permissions = { ...policy.permissions, unmatched: 'deny', network: 'deny' }
   return policy
 }
 
@@ -278,16 +309,7 @@ export function buildFixFactory(input: Omit<BuildInput, 'size' | 'budgetAllows' 
     id: newId('fac'),
     name: `${input.task.id} fix`.slice(0, 120),
     description: 'Made by Forgeloop Autopilot to fix the failing checks of one task.',
-    templateId: 'autopilot',
-    ...(input.providerId ? { providerId: input.providerId } : {}),
-    modelStrategy: 'by-kind',
-    context: { include: contextInclude(input.task.title), exclude: [], maxBytes: TASK_CONTEXT_BYTES, includeTree: true, projectPath: input.projectPath },
-    inputHint: '',
-    steps,
-    // One conversation per phase, reviews fresh: a fix round builds on what the last one read (ADR-0132).
-    sessions: 'by-phase',
-    trustCommands: true,
-    unattendedCommandAccess: true,
+    ...editionFields(input, steps),
     autonomy: editionPolicy(input.commands, input.config.notify),
     ...(input.skills?.length ? { skills: input.skills.slice(0, 8) } : {}),
     projectId: input.projectId,
@@ -340,17 +362,8 @@ export function buildTaskFactory(input: BuildInput): Factory {
     id: newId('fac'),
     name: `${input.task.id} ${input.task.title}`.slice(0, 120),
     description: ['Made by Forgeloop Autopilot for one task.', ...(input.notes ?? []).slice(0, 5).map((n) => `${BEFORE_START_MARKER}${n.replace(/[\r\n]+/g, ' ').slice(0, 300)}`)].join('\n'),
-    templateId: 'autopilot',
-    ...(input.providerId ? { providerId: input.providerId } : {}),
-    modelStrategy: 'by-kind',
-    context: { include: contextInclude(input.task.title), exclude: [], maxBytes: TASK_CONTEXT_BYTES, includeTree: true, projectPath: input.projectPath },
-    inputHint: '',
-    steps,
-    // One conversation per phase (the slice loop, the verification loop), reviews and the parallel readers fresh (ADR-0132).
-    sessions: 'by-phase',
+    ...editionFields(input, steps),
     budget: undefined,
-    trustCommands: true,
-    unattendedCommandAccess: true,
     autonomy: policy,
     ...(input.skills?.length ? { skills: input.skills.slice(0, 8) } : {}),
     // A task that was started again from the branch its work is on (ADR-0138) cuts its worktree, and aims its pull request, there.

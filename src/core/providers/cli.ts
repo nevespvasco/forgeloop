@@ -8,6 +8,7 @@ import { startApprovalBridge, type ApprovalBridge, type BridgeLauncher } from '.
 import { ClaudeStreamParser, SESSION_ID } from './claude-stream'
 import { commandAccessArgs, describeToolCall, isClaudeCli } from './command-access'
 import { childEnv, findExecutable } from './executable'
+import { namesPathOutside } from './tool-paths'
 import type { Chunk, GenerateRequest, ModelProvider } from './types'
 
 /** How long one MCP tool call (a question to the user) may stay open: a day, so a person who steps away can still answer. */
@@ -67,6 +68,26 @@ export function effortArgs(config: ProviderConfig, args: string[], effort: Effor
   if (!effort || !isClaudeCli(config) || !EFFORT_LEVELS.includes(effort) || args.some((a) => a === '--effort' || a.startsWith('--effort='))) return args
   const out = [...args]
   out.splice(out.at(-1) === '-' ? out.length - 1 : out.length, 0, '--effort', effort)
+  return out
+}
+
+/**
+ * The Claude CLI's permission mode and settings sources for one call (ADR-0140), before a trailing `-` like every other flag:
+ * - a call that may not edit runs in `dontAsk`, so a mode from the person's own settings (`auto`, say) cannot let a read-only step run
+ *   commands or write files; a call that edits keeps the provider's `editArgs` (`acceptEdits`);
+ * - an unattended call loads the person's own settings only, never the project's `.claude/settings*.json`: those are files in the
+ *   worktree the agent can write, and their allow rules and hooks would apply before the app is asked.
+ * A flag the person put in the provider's own arguments is kept.
+ */
+export function claudeModeArgs(config: ProviderConfig, args: string[], call: { edits: boolean; unattended: boolean }): string[] {
+  if (!isClaudeCli(config)) return args
+  const has = (flag: string): boolean => args.some((a) => a === flag || a.startsWith(`${flag}=`))
+  const extra: string[] = []
+  if (!call.edits && !has('--permission-mode')) extra.push('--permission-mode', 'dontAsk')
+  if (call.unattended && !has('--setting-sources')) extra.push('--setting-sources', 'user')
+  if (!extra.length) return args
+  const out = [...args]
+  out.splice(out.at(-1) === '-' ? out.length - 1 : out.length, 0, ...extra)
   return out
 }
 
@@ -211,14 +232,16 @@ export class CliProvider implements ModelProvider {
         ? await startApprovalBridge(this.bridge, async (tool, input) => {
             if (waiting++ === 0) pause()
             try {
-              return await onPermission({ tool, text: describeToolCall(tool, input) })
+              const outside = request.cwd ? await namesPathOutside(request.cwd, input).catch(() => true) : false
+              return await onPermission({ tool, text: describeToolCall(tool, input), ...(outside ? { outsideProject: true } : {}) })
             } finally {
               if (--waiting === 0) resume()
             }
           })
         : undefined
 
-    const args = effortArgs(this.config, sessionArgs(buildCliArgs(this.config, model, fullPrompt, edits, access ? commandAccessArgs(access, bridge) : []), session), request.effort)
+    const built = buildCliArgs(this.config, model, fullPrompt, edits, access ? commandAccessArgs(access, bridge) : [])
+    const args = effortArgs(this.config, sessionArgs(claudeModeArgs(this.config, built, { edits, unattended: request.unattended === true }), session), request.effort)
     if (sessionId) yield { type: 'session', sessionId, how: session.resume ? 'resume' : 'new', notes: session.notes ?? [] }
     const child = (() => {
       try {

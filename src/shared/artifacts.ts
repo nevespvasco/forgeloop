@@ -14,6 +14,18 @@ import { isSafeRelativePath, languageFromPath, normalizeRelativePath } from './p
 export const FILE_PROPOSAL_RULE =
   'When you propose file contents, put each file in its own fenced code block whose info string names the path, for example ```ts file=src/example.ts, and include the complete new file content. If the file itself contains fenced code blocks, open its block with a longer fence than any inside it (for example ````md file=docs/x.md).'
 
+/**
+ * Told instead of `FILE_PROPOSAL_RULE` to a CLI that edits the project itself on an unattended run (ADR-0140). Pasting every changed
+ * file whole cost most of an implement step's output; the tool edits in place and the run reads the result from the folder.
+ */
+export const EDIT_IN_PLACE_RULE =
+  'You edit the files in the project folder yourself, with your own tools. Change only what the task needs. Do not paste whole files or file blocks in your answer: end it with a few lines saying which files you changed and why, and which project checks you ran with their result.'
+
+/** A prompt with the file-proposal rule swapped for the edit-in-place rule. Pure; a prompt without the rule is returned as it is. */
+export function withEditsInPlace(prompt: string): string {
+  return prompt.includes(FILE_PROPOSAL_RULE) ? prompt.replaceAll(FILE_PROPOSAL_RULE, EDIT_IN_PLACE_RULE) : prompt
+}
+
 /** The name under which a fix step reads files that were proposed but not written: `{{steps.file-notes.output}}` (ADR-0114). Not a step. */
 export const FILE_NOTES_ID = 'file-notes'
 

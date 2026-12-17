@@ -11,7 +11,7 @@ import { assertNotProd, branchMatches, isProdBranch, taskBase } from '@autopilot
 import { SCREENSHOT_BRANCH } from '@autopilot/shared/screenshots'
 import { addEvidence, evidenceFrom, type Evidence } from '@autopilot/shared/evidence'
 import { scanDiff, secretWarnings } from '@autopilot/shared/secret-scan'
-import { actionableReviews, allowsProtectedChanges, asksForWork, heldReply, holdForPerson, protectedChangeReason, pushedReply, renderReviewReport, scriptsChanged } from '@autopilot/shared/review-fix'
+import { actionableReviews, allowsProtectedChanges, asksForWork, heldReply, holdForPerson, protectedChangeReason, pushedReply, unsafeChangeReason, renderReviewReport, scriptsChanged } from '@autopilot/shared/review-fix'
 import { readFile, stat } from 'node:fs/promises'
 import { proposedArtifacts, writeArtifact } from '../../artifacts'
 import { runCommand } from '../../exec'
@@ -89,11 +89,13 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     await taskApps.beforeRun(projectId, project?.runApp?.web?.url)
   }
   const guardChanges: NonNullable<ServiceOptions['guardChanges']> = async (factory) => {
-    if (!factory.id || mayChangeProtected.has(factory.id)) return []
+    if (!factory.id) return []
     const folder = factory.context.projectPath
     const base = factory.workspace?.baseBranch?.trim()
     if (!folder || !base) return []
-    const done = await gitRevertProtected(folder, base, protectedChangeReason)
+    // Links and oversized files are put back on every task; the protected files only when the ticket does not allow them (ADR-0126, ADR-0140).
+    const mayProtected = mayChangeProtected.has(factory.id)
+    const done = await gitRevertProtected(folder, base, (path, file) => unsafeChangeReason(file) ?? (mayProtected ? undefined : protectedChangeReason(path)))
     return done.map((d) => ({ file: d.path, reason: d.reason }))
   }
 

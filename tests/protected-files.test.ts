@@ -1,11 +1,11 @@
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { executeRun } from '../src/core/engine/engine'
 import { gitRevertProtected } from '../src/core/git'
 import type { Step } from '../src/shared/domain'
-import { ALLOW_PROTECTED_LABEL, allowsProtectedChanges, protectedChangeReason } from '../src/editions/autopilot/shared/review-fix'
+import { ALLOW_PROTECTED_LABEL, MAX_CHANGED_FILE_BYTES, allowsProtectedChanges, protectedChangeReason, unsafeChangeReason } from '../src/editions/autopilot/shared/review-fix'
 import { factory, host, run, scripted, step } from './engine-helpers'
 import { git, hasGit } from './git-helpers'
 import { tempDir } from './helpers'
@@ -23,6 +23,15 @@ describe('which files a task may not change (ADR-0126)', () => {
     expect(allowsProtectedChanges(['autopilot:allow-protected'])).toBe(false)
     expect(allowsProtectedChanges(undefined)).toBe(false)
     expect(ALLOW_PROTECTED_LABEL).toBe('autopilot:allow-protected-files')
+  })
+})
+
+describe('what is put back on every task (ADR-0140)', () => {
+  it('names links and files over the cap, and nothing that was removed', () => {
+    expect(unsafeChangeReason({ symlink: true, bytes: 10 })).toBe('a symbolic link')
+    expect(unsafeChangeReason({ symlink: false, bytes: MAX_CHANGED_FILE_BYTES + 1 })).toBe('a file over the size limit')
+    expect(unsafeChangeReason({ symlink: false, bytes: MAX_CHANGED_FILE_BYTES })).toBeUndefined()
+    expect(unsafeChangeReason(undefined)).toBeUndefined()
   })
 })
 
@@ -61,6 +70,19 @@ describe.skipIf(!hasGit)('putting protected files back', () => {
     expect(await readFile(join(dir, 'a.ts'), 'utf8')).toBe('two\n')
     // A second pass has nothing left to do.
     expect(await gitRevertProtected(dir, 'main', protectedChangeReason)).toEqual([])
+  })
+
+  it('removes links and oversized files the agent left, whatever the path, and keeps the rest (ADR-0140)', async () => {
+    const dir = await repo()
+    await symlink('/etc/passwd', join(dir, 'leak.txt'))
+    await writeFile(join(dir, 'big.bin'), Buffer.alloc(MAX_CHANGED_FILE_BYTES + 1))
+    await writeFile(join(dir, 'a.ts'), 'two\n')
+    const done = await gitRevertProtected(dir, 'main', (_path, file) => unsafeChangeReason(file))
+    expect(done.map((d) => d.path).sort()).toEqual(['big.bin', 'leak.txt'])
+    expect(existsSync(join(dir, 'leak.txt'))).toBe(false)
+    expect(existsSync(join(dir, 'big.bin'))).toBe(false)
+    expect(existsSync('/etc/passwd') || process.platform !== 'linux').toBe(true)
+    expect(await readFile(join(dir, 'a.ts'), 'utf8')).toBe('two\n')
   })
 
   it('does nothing when the base branch is unknown or the folder is no repository', async () => {
