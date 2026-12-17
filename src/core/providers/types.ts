@@ -11,6 +11,8 @@ export interface PermissionAsk {
   text: string
   /** What the agent says the call does (ACP). Unset for the Claude CLI, whose tool names the app maps itself. */
   toolKind?: ToolKind
+  /** The call names a file outside the folder the tool runs in (checked by the app on the real path, ADR-0140). The policy never allows it on its own. */
+  outsideProject?: boolean
 }
 
 /** The user's answer. A refusal goes back to the tool as an ordinary denial; the step carries on. */
@@ -59,6 +61,8 @@ export interface GenerateRequest {
    * Ignored by API providers and by CLI providers that have no `editArgs`.
    */
   allowEdits?: boolean
+  /** Nobody is watching this run (schedule, CI, autopilot). The Claude CLI then ignores the folder's own settings files (ADR-0140). */
+  unattended?: boolean
   /**
    * What the tool may run besides editing (ADR-0034), already resolved for this run. Used only together with
    * `allowEdits`, and only by the Claude CLI; ignored by every other provider.

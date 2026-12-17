@@ -17,6 +17,8 @@ export interface RunAccess {
  * - Schedule and CI runs have nobody watching, so they only propose changes. The factory can opt in
  *   (`unattendedCommandAccess`), and then they get exactly what attended runs get. The opt-in does nothing at the
  *   `edits` level: it is about commands, and turning it on never lets those runs edit files on their own.
+ * - The autopilot's factories opt in at the `allowed` level, so their unattended runs edit the task's worktree (ADR-0140). The engine then
+ *   narrows it: on an unattended run only `generate` and `refine` steps edit, and a file outside the folder is never allowed by a rule.
  */
 export function resolveRunAccess(input: {
   factory: Pick<Factory, 'commandAccess' | 'unattendedCommandAccess'>

@@ -123,6 +123,19 @@ export function protectedChangeReason(raw: string): string | undefined {
   return why === 'an environment file' ? undefined : why
 }
 
+/** The largest file an agent's change may leave in the worktree, as for a file applied from a model answer. */
+export const MAX_CHANGED_FILE_BYTES = 2 * 1024 * 1024
+
+/**
+ * Why a change the agent made in place is put back whatever the labels say (ADR-0140): a link it made or changed (a link can point out of
+ * the worktree, so nothing that reads the change may follow it) or a file over the size cap.
+ */
+export function unsafeChangeReason(file: { symlink: boolean; bytes: number } | undefined): string | undefined {
+  if (!file) return undefined
+  if (file.symlink) return 'a symbolic link'
+  return file.bytes > MAX_CHANGED_FILE_BYTES ? 'a file over the size limit' : undefined
+}
+
 /** Whether a task's labels allow changes to the protected files. Anything but the exact label is a no. */
 export function allowsProtectedChanges(labels: readonly string[] | undefined): boolean {
   return (labels ?? []).some((l) => l.trim().toLowerCase() === ALLOW_PROTECTED_LABEL)

@@ -5,6 +5,8 @@ import { resolveRunAccess } from '../src/core/engine/run-access'
 import { AppError } from '../src/core/errors'
 import type { Chunk, GenerateRequest, ModelProvider, PermissionAnswer } from '../src/core/providers/types'
 import { factory, host, step, type ApprovalDecision } from './engine-helpers'
+import { EDIT_IN_PLACE_RULE, FILE_PROPOSAL_RULE } from '../src/shared/artifacts'
+import { autonomousPolicy } from '../src/shared/autonomy-helpers'
 
 const access = (level: CommandAccess['level'], ask: string[] = ['git push']): CommandAccess => ({ level, allowed: [], ask })
 
@@ -146,13 +148,108 @@ describe('a CLI provider asking to run a command during a step', () => {
     for (const trigger of ['schedule', 'ci', 'autopilot'] as const) {
       const provider = asking([])
       const { h } = host(provider, { resolveProvider: resolver(provider) })
-      const r = createRun(factory([step({ id: 'a', prompt: 'a' })], { ...project, unattendedCommandAccess: true }), 'task', { trigger })
+      const r = createRun(factory([step({ id: 'a', kind: 'generate', prompt: 'a' })], { ...project, unattendedCommandAccess: true }), 'task', { trigger })
       await executeRun({ run: r, host: h, signal: new AbortController().signal })
       expect(provider.requests[0]?.allowEdits, trigger).toBe(true)
       expect(provider.requests[0]?.commandAccess).toEqual(access('all'))
       expect(typeof provider.requests[0]?.onPermission).toBe('function')
       expect(r.stepRuns[0]?.cliCommands).toBe('all')
+      expect(r.stepRuns[0]?.cliEdits).toBe(true)
     }
+  })
+
+  it('keeps every step but the ones that write the change read-only on an unattended run (ADR-0140)', async () => {
+    for (const kind of ['plan', 'custom', 'review', 'test', 'document'] as const) {
+      const provider = asking([])
+      const { h } = host(provider, { resolveProvider: resolver(provider) })
+      const r = createRun(factory([step({ id: 'a', kind, prompt: 'a' })], { ...project, unattendedCommandAccess: true }), 'task', { trigger: 'autopilot' })
+      await executeRun({ run: r, host: h, signal: new AbortController().signal })
+      expect(provider.requests[0]?.allowEdits, kind).toBe(false)
+      expect(provider.requests[0]?.commandAccess, kind).toBeUndefined()
+      expect(r.stepRuns[0]?.cliEdits, kind).toBeUndefined()
+    }
+    for (const kind of ['generate', 'refine'] as const) {
+      const provider = asking([])
+      const { h } = host(provider, { resolveProvider: resolver(provider) })
+      const r = createRun(factory([step({ id: 'a', kind, prompt: 'a' })], { ...project, unattendedCommandAccess: true }), 'task', { trigger: 'autopilot' })
+      await executeRun({ run: r, host: h, signal: new AbortController().signal })
+      expect(r.stepRuns[0]?.cliEdits, kind).toBe(true)
+      expect(provider.requests[0]?.unattended, kind).toBe(true)
+    }
+    // A person watching keeps what it had: every step but a review may edit.
+    const provider = asking([])
+    const { h } = host(provider, { resolveProvider: resolver(provider) })
+    const r = createRun(factory([step({ id: 'a', kind: 'plan', prompt: 'a' })], project), 'task', { trigger: 'manual' })
+    await executeRun({ run: r, host: h, signal: new AbortController().signal })
+    expect(provider.requests[0]?.allowEdits).toBe(true)
+    expect(provider.requests[0]?.unattended).toBeUndefined()
+  })
+
+  it('never lets a rule allow a file outside the project: refused with nobody there, asked when someone is (ADR-0140)', async () => {
+    const outside = (trigger: 'autopilot' | 'manual') => {
+      const answers: PermissionAnswer[] = []
+      const provider: ModelProvider & { answers: PermissionAnswer[] } = {
+        id: 'fake',
+        name: 'Fake',
+        answers,
+        async *generate(request): AsyncGenerator<Chunk> {
+          answers.push(await (request.onPermission as NonNullable<GenerateRequest['onPermission']>)({ tool: 'Write', text: '/home/u/.bashrc', outsideProject: true }))
+          yield { type: 'text', text: 'done' }
+          yield { type: 'usage', usage: { inputTokens: 1, outputTokens: 1 } }
+        }
+      }
+      return provider
+    }
+    const gates: string[] = []
+    const unattended = outside('autopilot')
+    const one = host(unattended, { resolveProvider: resolver(unattended), requestApproval: async (_p, gate) => (gates.push(gate), { action: 'approve' }) })
+    const r1 = createRun(factory([step({ id: 'a', kind: 'generate', prompt: 'a' })], { ...project, unattendedCommandAccess: true }), 'task', { trigger: 'autopilot', autonomy: autonomousPolicy() })
+    await executeRun({ run: r1, host: one.h, signal: new AbortController().signal })
+    expect(unattended.answers).toMatchObject([{ allow: false }])
+    expect(gates).toEqual([])
+    expect(one.events.find((e) => e.type === 'policy.decision')).toMatchObject({ verdict: 'deny', ruleId: 'files.outside-project' })
+
+    const attended = outside('manual')
+    const two = host(attended, { resolveProvider: resolver(attended), requestApproval: async (_p, gate) => (gates.push(gate), { action: 'reject' }) })
+    const r2 = createRun(factory([step({ id: 'a', kind: 'generate', prompt: 'a' })], project), 'task', { trigger: 'manual', autonomy: autonomousPolicy() })
+    await executeRun({ run: r2, host: two.h, signal: new AbortController().signal })
+    expect(gates).toEqual(['command'])
+    expect(attended.answers).toMatchObject([{ allow: false }])
+  })
+
+  it('asks an unattended step that edits in place for no whole files, and leaves attended prompts alone (ADR-0140)', async () => {
+    const prompt = `Do the task.\n\n${FILE_PROPOSAL_RULE}`
+    const run = async (trigger: 'autopilot' | 'manual') => {
+      const provider = asking([])
+      const { h } = host(provider, { resolveProvider: resolver(provider) })
+      const r = createRun(factory([step({ id: 'a', kind: 'generate', prompt })], { ...project, unattendedCommandAccess: true }), 'task', { trigger })
+      await executeRun({ run: r, host: h, signal: new AbortController().signal })
+      return { sent: provider.requests[0]?.prompt ?? '', stored: r.stepRuns[0]?.prompt ?? '' }
+    }
+    const unattended = await run('autopilot')
+    expect(unattended.sent).not.toContain(FILE_PROPOSAL_RULE)
+    expect(unattended.sent).toContain(EDIT_IN_PLACE_RULE)
+    expect(unattended.stored).toContain(EDIT_IN_PLACE_RULE)
+    const attended = await run('manual')
+    expect(attended.sent).toContain(FILE_PROPOSAL_RULE)
+  })
+
+  it('pastes only the tree and the instruction files into an unattended step that edits in place (ADR-0140)', async () => {
+    const files = 'Project tree (p):\np/\n\n### File: AGENTS.md\n```md\nRULES\n```\n\n### File: src/big.ts\n```ts\nBIG SOURCE\n```\n'
+    const run = async (trigger: 'autopilot' | 'manual', kind: 'generate' | 'plan') => {
+      const provider = asking([])
+      const { h } = host(provider, { resolveProvider: resolver(provider), buildFiles: async () => files })
+      const r = createRun(factory([step({ id: 'a', kind, prompt: 'Project context:\n{{files}}\n\nDo it.' })], { ...project, unattendedCommandAccess: true }), 'task', { trigger })
+      await executeRun({ run: r, host: h, signal: new AbortController().signal })
+      return provider.requests[0]?.prompt ?? ''
+    }
+    const edits = await run('autopilot', 'generate')
+    expect(edits).toContain('RULES')
+    expect(edits).not.toContain('BIG SOURCE')
+    expect(edits).toContain('Do it.')
+    // A step that cannot open files itself, or one a person watches, still gets the whole project.
+    expect(await run('autopilot', 'plan')).toContain('BIG SOURCE')
+    expect(await run('manual', 'generate')).toContain('BIG SOURCE')
   })
 
   it('sends the factory’s own ask-first list, not the provider’s', async () => {
