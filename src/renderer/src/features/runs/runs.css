@@ -987,3 +987,6 @@ button.device-run__shot--zoom {
   font-size: var(--text-sm);
   font-weight: 600;
 }
+
+/* A gate with choices (ADR-0145): one button per answer, the last one the primary. */
+.approval__choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }

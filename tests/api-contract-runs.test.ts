@@ -133,6 +133,22 @@ describe.each(Object.keys(adapters))('runs: %s adapter', (adapter) => {
     expect((await types(runId)).filter((t) => t.startsWith('approval'))).toEqual(['approval.requested', 'approval.resolved'])
   })
 
+  it('takes only a choice that was offered at a gate with choices, and a route follows it (ADR-0144, ADR-0145)', async () => {
+    const gateChoices = [{ value: 'approved', label: 'Approve' }, { value: 'revise', label: 'Send back' }]
+    const route = { ...step({ id: 'again' }), kind: 'route' as const, prompt: '', routes: [{ to: 'work', when: { source: 'work', op: 'contains' as const, value: 'revise', of: 'gate' as const } }] }
+    const { api, start, finish, asked, answer, paths } = await setup([step({ id: 'work', gate: 'after', gateChoices }), route, step({ id: 'next' })])
+    const { runId } = await start()
+    const path = await asked(runId)
+    await expect(api.runs.resolveApproval(runId, path, { action: 'approve' })).rejects.toThrow(/Choose one of the answers offered/)
+    await expect(api.runs.resolveApproval(runId, path, { action: 'approve', choice: 'whatever' })).rejects.toThrow(/Choose one of the answers offered/)
+    await answer(runId, 1, { action: 'approve', choice: 'revise' })
+    await answer(runId, 2, { action: 'approve', choice: 'approved' })
+    const run = await finish(runId)
+    expect(run.status).toBe('succeeded')
+    expect(paths(run)).toEqual(['work:succeeded', 'again:succeeded', 'work@2:succeeded', 'again@2:succeeded', 'next:succeeded'])
+    expect(run.stepRuns.map((s) => s.gateAnswer).filter(Boolean)).toEqual(['revise', 'approved'])
+  })
+
   it('asks again when a gate is rejected with feedback and goes on once the retry is approved', async () => {
     const { api, start, finish, answer, types } = await setup([step({ id: 'work', gate: 'after' })])
     const { runId } = await start()

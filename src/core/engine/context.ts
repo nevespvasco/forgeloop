@@ -1,4 +1,4 @@
-import type { ApprovalCommand, ApprovalGateKind, AutonomyPolicy, CommandAccess, Condition, Factory, Run, Step, StepRun } from '@shared/domain'
+import type { ApprovalCommand, ApprovalGateKind, AutonomyPolicy, CommandAccess, Condition, Factory, Run, Step, StepRun, GateChoice } from '@shared/domain'
 import type { ApprovalDecision } from '@shared/api'
 import { type RunVerification, type VerificationCategory, type VerificationSource } from '@shared/verification'
 import { type AnsweredQuestion, type StepQuestion } from '@shared/questions'
@@ -74,7 +74,7 @@ export interface Fns {
   checkAbort: (ctx: Ctx) => void
   checkBudget: () => void
   upsert: (step: StepRun) => void
-  awaitDecision: (step: StepRun, which: ApprovalGateKind, ctx: Ctx, command?: ApprovalCommand, questions?: StepQuestion[]) => Promise<ApprovalDecision>
+  awaitDecision: (step: StepRun, which: ApprovalGateKind, ctx: Ctx, command?: ApprovalCommand, questions?: StepQuestion[], choices?: GateChoice[]) => Promise<ApprovalDecision>
   commandGate: (step: StepRun, ask: PermissionAsk, ctx: Ctx, access?: { commandAccess?: CommandAccess; allowEdits: boolean }) => Promise<PermissionAnswer>
   gate: (
     step: StepRun,
@@ -86,7 +86,9 @@ export interface Fns {
     /** False for gates the policy must not settle (a skill whose content is not trusted, ADR-0020). Default: true. */
     policyMayDecide?: boolean,
     /** Questions the model asked (ADR-0061): the gate then waits for answers, and the autonomy policy never settles it. */
-    questions?: StepQuestion[]
+    questions?: StepQuestion[],
+    /** A person picks one of these (ADR-0145): the policy never settles it, and with nobody there the step fails. */
+    choices?: GateChoice[]
   ) => Promise<{ retry: false; decision: Extract<ApprovalDecision, { action: 'approve' }>; answered?: AnsweredQuestion[] } | { retry: true; reason: string }>
   judge: (path: string, question: string, text: string, limits: { yesAbove: number; noBelow: number }, ctx: Ctx) => Promise<Judgement>
   doubtText: (question: string, j: Judgement, what: string) => string

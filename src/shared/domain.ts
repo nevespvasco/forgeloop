@@ -356,9 +356,21 @@ export const ConditionSchema = z.object({
   /** `judged` only: a probability of yes at or above this is a yes (default 0.7). */
   yesAbove: z.number().min(0).max(1).optional(),
   /** `judged` only: a probability of yes at or below this is a no (default 0.3). Between the two a person decides. */
-  noBelow: z.number().min(0).max(1).optional()
+  noBelow: z.number().min(0).max(1).optional(),
+  /**
+   * What of `source` is read (ADR-0145): its output (default), or the choice a person made at its gate. A choice is one of the step's
+   * fixed `gateChoices` values, never free text, so it is safe to compare. Not with `judged`.
+   */
+  of: z.enum(['output', 'gate']).optional()
 })
 export type Condition = z.infer<typeof ConditionSchema>
+
+/** One answer a person may pick at a step's gate (ADR-0145): a fixed value a later condition can test, and the words on the button. */
+export const GateChoiceSchema = z.object({
+  value: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+  label: z.string().trim().min(1).max(60)
+})
+export type GateChoice = z.infer<typeof GateChoiceSchema>
 
 /** Where a `route` step may send the run (ADR-0144): a sibling step's id, or `end` for the end of its list. The first route whose `when` holds wins. */
 export const RouteSchema = z.object({
@@ -638,6 +650,14 @@ const BaseStepSchema = z.object({
   device: DeviceStepConfigSchema.optional(),
   /** "Run the app" steps (device kind): the platforms to run on. Takes the place of `device`, which older steps still carry. */
   app: AppRunConfigSchema.optional(),
+  /**
+   * The step's own `gate` opens only when this holds (ADR-0145): on the input for a `before` gate, on the step's output for an `after`
+   * gate (`previous` then means that output). Text conditions only. Gates the app always opens (commands, untrusted skills, a pull
+   * request) are not affected.
+   */
+  gateWhen: ConditionSchema.optional(),
+  /** At the step's gate, a person picks one of these instead of a plain approve (2 to 5). Never settled by a policy (ADR-0145). */
+  gateChoices: z.array(GateChoiceSchema).min(2).max(5).optional(),
   /** Route steps only (ADR-0144): the ordered choices. */
   routes: z.array(RouteSchema).max(MAX_ROUTES).optional(),
   /** Route steps only: where to go when no route is taken: a sibling id or `end`. Unset: the next step. */
@@ -1019,6 +1039,10 @@ export interface StepRun {
   followUps?: FollowUp[]
   /** The wrong base this step reported (ADR-0138): checked for shape only. The app checks it with git before anything uses it. */
   baseReport?: BaseReport
+  /** Set while a gate with choices waits (ADR-0145): what the person may pick. */
+  choices?: GateChoice[]
+  /** The choice a person made at this step's gate (ADR-0145): one of the step's `gateChoices` values. */
+  gateAnswer?: string
   /** Route steps (ADR-0144): where the run went: a sibling step id, `end`, or `next`. A resume follows it instead of deciding again. */
   routedTo?: string
   /** The plan an ACP agent last reported for this step. */
@@ -1289,7 +1313,7 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   | { type: 'approval.requested'; path: string; gate: ApprovalGateKind; step: StepRun }
   /** TypeSafe's answer to a judged condition (ADR-0066). `unavailable` means no answer: switched off, no key, or the call failed. */
   | { type: 'condition.judged'; path: string; question: string; probability?: number; outcome: 'yes' | 'no' | 'unsure' | 'unavailable'; reason?: string }
-  | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean; command?: ApprovalCommand }
+  | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean; command?: ApprovalCommand; choice?: string }
   /** The person (or, with nobody there, the model's own suggestions: `auto`) answered the questions a step asked. */
   | { type: 'questions.answered'; path: string; round: number; auto: boolean; answers: AnsweredQuestion[] }
   | { type: 'memory.saved'; entryId: string; path: string }

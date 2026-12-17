@@ -441,6 +441,15 @@ export class RunManager {
       if (!checked.ok) throw new AppError(checked.error, 'bad-request')
       return pending.resolve({ action: 'answer', answers: shape })
     }
+    // A choice is UI input too (ADR-0145): an approval at a gate with choices names one that was offered; anywhere else it is dropped.
+    const choices = active.run.stepRuns.find((s) => s.path === path)?.choices
+    if (decision.action === 'approve') {
+      if (choices && !choices.some((c) => c.value === decision.choice)) throw new AppError('Choose one of the answers offered.', 'bad-request')
+      if (!choices && decision.choice !== undefined) {
+        const { choice: _dropped, ...rest } = decision
+        return pending.resolve(rest)
+      }
+    }
     pending.resolve(decision)
   }
 

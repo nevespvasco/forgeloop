@@ -1,7 +1,7 @@
 import type { Condition, Run, Step, StepRun } from '@shared/domain'
 import { FILE_NOTES_ID } from '@shared/artifacts'
 import { REMEMBERED_PASS_PREFIX, VERIFICATION_LABEL, parseVerificationVerdict } from '@shared/verification'
-import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, formatProbability, judgeOutcome, judgedConditionProblem } from '@shared/condition-helpers'
+import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, formatProbability, gateAnswersOf, judgeOutcome, judgedConditionProblem } from '@shared/condition-helpers'
 import { errorMessage } from '../errors'
 import { decide } from '../policy/decide'
 import { Stop, clip, evaluateCondition } from './common'
@@ -141,7 +141,7 @@ export function makeConditions(c: RunContext): Pick<Fns, 'judge' | 'doubtText' |
     if (!step.when) return false
     let verdict: { pass: boolean; reason?: string }
     try {
-      verdict = step.when.op === 'judged' ? await evaluateJudged(step, step.when, path, iteration, previous, ctx) : evaluateCondition(step.when, previous, outputsOf(ctx))
+      verdict = step.when.op === 'judged' && step.when.of !== 'gate' ? await evaluateJudged(step, step.when, path, iteration, previous, ctx) : evaluateCondition(step.when, previous, outputsOf(ctx), gateAnswersOf(run.stepRuns))
     } catch (error) {
       if (error instanceof Stop && error.status === 'cancelled') throw error
       const message = errorMessage(error)

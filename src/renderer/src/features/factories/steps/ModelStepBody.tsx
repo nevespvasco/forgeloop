@@ -20,7 +20,7 @@ export function ModelStepBody({ step, rootSteps, issues, onChange }: BodyProps) 
       <PromptEditor step={step} rootSteps={rootSteps} issues={issues} intro={INTRO[step.kind]} onChange={onChange} />
       <SettingsGroup>
         <ModelRow step={step} onChange={onChange} />
-        <ReviewRow step={step} onChange={onChange} />
+        <ReviewRow step={step} rootSteps={rootSteps} issue={issues.gate} onChange={onChange} />
         <RunsRow step={step} rootSteps={rootSteps} issue={issues.condition} onChange={onChange} />
         <SkillsRow step={step} onChange={onChange} />
         <QuestionsRow step={step} onChange={onChange} />

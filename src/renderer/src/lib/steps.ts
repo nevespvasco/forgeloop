@@ -382,3 +382,20 @@ export function siblingsOf(rootSteps: readonly Step[], stepId: string): { siblin
   for (const s of rootSteps) if (s.steps?.some((c) => c.id === stepId)) return { siblings: s.steps, parent: s.kind }
   return { siblings: [] }
 }
+
+/** Earlier steps whose gate asks a person to choose (ADR-0145): a condition may read the choice made there. */
+export function gateChoiceSources(steps: readonly Step[], stepId: string): { id: string; label: string; values: string[] }[] {
+  const flat = flattenSteps(steps)
+  const index = flat.findIndex((f) => f.step.id === stepId)
+  return precedingSteps(flat, index)
+    .filter((f) => f.step.gate !== 'none' && (f.step.gateChoices?.length ?? 0) > 0)
+    .map((f) => ({ id: f.step.id, label: `Your choice at ${f.step.title}`, values: (f.step.gateChoices ?? []).map((c) => c.value) }))
+}
+
+/** A choice's stored value, made from its words: lower case, letters, digits and dashes, unique among `taken`. */
+export function choiceValue(label: string, taken: readonly string[]): string {
+  const base = label.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36) || 'choice'
+  let value = base
+  for (let n = 2; taken.includes(value); n++) value = `${base}-${n}`
+  return value
+}

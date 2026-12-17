@@ -3,6 +3,7 @@ import { isDone, seedsUnder } from '@shared/resume-helpers'
 import { parseVerificationPlan } from '@shared/verification'
 import { commandOutputForPrompt } from '../prompt-output'
 import { ROUTE_END, routeVisits } from '@shared/route-helpers'
+import { gateAnswersOf } from '@shared/condition-helpers'
 import { Stop, evaluateCondition } from './common'
 import type { Ctx } from './common'
 import type { Fns, RunContext } from './context'
@@ -73,9 +74,9 @@ export function makeSteps(c: RunContext): Pick<Fns, 'restoreSeed' | 'reuseSeed' 
         break
       }
       const verdict =
-        route.when.op === 'judged'
+        route.when.op === 'judged' && route.when.of !== 'gate'
           ? await evaluateJudged(step, route.when, path, iteration, previous, ctx, `Go to "${titleOf(route.to)}"?`)
-          : evaluateCondition(route.when, previous, outputsOf(ctx))
+          : evaluateCondition(route.when, previous, outputsOf(ctx), gateAnswersOf(c.run.stepRuns))
       if (verdict.pass) {
         chosen = route.to
         why = 'its condition held'

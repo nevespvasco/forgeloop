@@ -345,7 +345,9 @@ export class MockRuns {
     const step = event.step
     const decision: ApprovalDecision = step.questions
       ? { action: 'answer', answers: step.questions.map((q) => ({ id: q.id, option: q.recommended ?? 0 })) }
-      : { action: 'approve' }
+      : step.choices?.[0]
+        ? { action: 'approve', choice: step.choices[0].value }
+        : { action: 'approve' }
     // The event is published just before the run starts waiting, so the answer may have to try again.
     const answer = (triesLeft: number): void => {
       try {

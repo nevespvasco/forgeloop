@@ -75,7 +75,7 @@ import type { QualityReport, QualityStatus } from './quality'
 
 export type ApprovalDecision =
   /** `always`: the policy may remember this answer for the rest of the run when it allows that (ADR-0052). Ignored otherwise. */
-  | { action: 'approve'; editedOutput?: string; always?: boolean }
+  | { action: 'approve'; editedOutput?: string; always?: boolean; /** At a gate with choices (ADR-0145): the value picked, one of those offered. */ choice?: string }
   /**
    * `retry` (after-gates only): instead of stopping the run, re-run the step with the reviewer's
    * `reason` as `{{feedback}}` and the rejected output as `{{rejected}}` (max 5 retries per step).

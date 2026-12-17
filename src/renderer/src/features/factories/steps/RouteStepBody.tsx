@@ -4,7 +4,7 @@ import { DEFAULT_ROUTE_VISITS, MAX_ROUTE_VISITS, MAX_ROUTES, ROUTE_END, isBackRo
 import { Button, IconButton } from '@/components/Button'
 import { Field, NumberField, Select } from '@/components/Fields'
 import { Callout } from '@/components/Callout'
-import { conditionSources, siblingsOf, withoutKey } from '@/lib/steps'
+import { conditionSources, gateChoiceSources, siblingsOf, withoutKey } from '@/lib/steps'
 import type { BodyProps } from './bodies'
 import { ConditionFields, DEFAULT_CONDITION } from './commonRows'
 
@@ -15,6 +15,7 @@ import { ConditionFields, DEFAULT_CONDITION } from './commonRows'
 export function RouteStepBody({ step, rootSteps, issues, onChange }: BodyProps) {
   const { siblings } = useMemo(() => siblingsOf(rootSteps, step.id), [rootSteps, step.id])
   const sources = useMemo(() => conditionSources(rootSteps, step.id), [rootSteps, step.id])
+  const gateSources = useMemo(() => gateChoiceSources(rootSteps, step.id), [rootSteps, step.id])
   const targets = siblings.filter((s) => s.id !== step.id)
   const routes = step.routes ?? []
   const goesBack = [...routes.map((r) => r.to), ...(step.otherwise ? [step.otherwise] : [])].some((to) => isBackRoute(step, to, siblings))
@@ -59,7 +60,7 @@ export function RouteStepBody({ step, rootSteps, issues, onChange }: BodyProps) 
               </Field>
               <IconButton size="sm" icon="trash" label={`Remove route ${index + 1}`} onClick={() => setRoutes(routes.filter((_, i) => i !== index))} />
             </div>
-            {route.when ? <ConditionFields when={route.when} sources={sources} onChange={(when) => setRoute(index, { ...route, when })} /> : null}
+            {route.when ? <ConditionFields when={route.when} sources={sources} gateSources={gateSources} onChange={(when) => setRoute(index, { ...route, when })} /> : null}
           </li>
         ))}
       </ol>

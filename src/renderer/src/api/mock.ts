@@ -1112,7 +1112,12 @@ export function createMockApi(): FactoryApi {
         return latency(undefined)
       },
       resolveApproval: (runId, path, decision) => {
-        engine.resolveApproval(runId, path, decision)
+        // A refused answer is a rejected promise, as over the bridge, not a throw.
+        try {
+          engine.resolveApproval(runId, path, decision)
+        } catch (error) {
+          return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+        }
         return latency(undefined, 50)
       },
       list: async (filter = {}) => {

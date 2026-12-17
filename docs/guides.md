@@ -473,7 +473,16 @@ A **Route** step (Add step → Route) picks where the run goes next, among the s
 * Only steps next to it can be chosen: never into or out of a loop, and a route is not offered inside a parallel group.
 * A resumed run follows the way the earlier run went; it does not decide again.
 
-Details: [ADR-0144](adr/0144-route-steps-choose-the-next-step.md).
+**Stop only when it matters, and pick an answer.** In a step's *Review* setting:
+
+* *Stop every time?* → **Only when…** opens the step's gate only when its input (a *before* gate) or its answer (an *after* gate)
+  contains, does not contain or matches a text, for example "schema". Gates the app always opens (a command without trust, an
+  untrusted skill, a pull request) are not affected.
+* *What you answer* → **Pick an answer** replaces Approve with buttons in your own words (2 to 5), such as *Approve* and *Send back*.
+  A later step's *Runs* or a route can read **Your choice at …**, for example "go back to the spec when the choice is send-back".
+  A choice is never made automatically: no autonomy policy answers it, and a scheduled run with nobody there stops as failed.
+
+Details: [ADR-0144](adr/0144-route-steps-choose-the-next-step.md), [ADR-0145](adr/0145-gates-open-on-a-condition-and-ask-for-a-choice.md).
 
 ## Workflows in the project
 

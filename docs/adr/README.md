@@ -153,3 +153,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0142](0142-only-xl-tasks-are-built-in-slices.md) | Only XL tasks are built in slices | Accepted |
 | [0143](0143-workflow-folders-with-prompts-as-markdown.md) | Workflow folders with prompts as Markdown | Accepted |
 | [0144](0144-route-steps-choose-the-next-step.md) | Route steps choose the next step | Accepted |
+| [0145](0145-gates-open-on-a-condition-and-ask-for-a-choice.md) | Gates open on a condition and may ask for a choice | Accepted |

@@ -18,6 +18,8 @@ export interface StepIssues {
   condition?: string
   /** A route step whose choices cannot be followed (ADR-0144). */
   route?: string
+  /** The step's gate condition or answers cannot be used (ADR-0145). */
+  gate?: string
   /** A loop's AI stop rule that cannot be used (no question, bad limits). */
   stopRule?: string
   command?: string
@@ -45,6 +47,12 @@ export function useStepIssues(step: Step, rootSteps: readonly Step[], projectPat
   const prTitle = useMemo(() => (prTemplates && step.pullRequest?.title ? lintTemplate(step.pullRequest.title, ctx) : []), [prTemplates, step.pullRequest?.title, ctx])
   const prBody = useMemo(() => (prTemplates && step.pullRequest?.body ? lintTemplate(step.pullRequest.body, ctx) : []), [prTemplates, step.pullRequest?.body, ctx])
   const condition = useMemo(() => conditionProblem(step, rootSteps), [step, rootSteps])
+  const gate = useMemo(() => {
+    if (step.gate === 'none') return undefined
+    if (step.gateChoices?.some((c) => !c.label.trim())) return 'Every answer needs words on its button.'
+    if (step.gateWhen) return validateCondition(step.gateWhen)
+    return undefined
+  }, [step.gate, step.gateChoices, step.gateWhen])
   const route = useMemo(() => {
     if (step.kind !== 'route') return undefined
     const { siblings, parent } = siblingsOf(rootSteps, step.id)
@@ -71,6 +79,6 @@ export function useStepIssues(step: Step, rootSteps: readonly Step[], projectPat
     [step.kind, step.device, step.app]
   )
   const needsFolder = (step.kind === 'command' || step.kind === 'quality' || step.kind === 'pull-request') && !projectPath
-  const count = prompt.length + system.length + prTitle.length + prBody.length + (condition ? 1 : 0) + (route ? 1 : 0) + (stopRule ? 1 : 0) + (command ? 1 : 0) + device + (needsFolder ? 1 : 0)
-  return { ctx, prompt, system, prTitle, prBody, condition, route, stopRule, command, device, needsFolder, count }
+  const count = prompt.length + system.length + prTitle.length + prBody.length + (condition ? 1 : 0) + (route ? 1 : 0) + (gate ? 1 : 0) + (stopRule ? 1 : 0) + (command ? 1 : 0) + device + (needsFolder ? 1 : 0)
+  return { ctx, prompt, system, prTitle, prBody, condition, route, gate, stopRule, command, device, needsFolder, count }
 }
