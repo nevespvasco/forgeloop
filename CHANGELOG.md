@@ -5,6 +5,41 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-17
+
+### Changed
+- Autopilot: the project's test scripts are found by what they are, not by one spelling. `test:e2e:mobile`, `test:e2e:desktop` and a script that runs `playwright test` or `vitest run` under any name are allowed to a task; one that writes snapshots, opens a window or a report, installs or never ends is not. The check of a script's name now matches whole words (`ui` no longer catches `build`, `dev` no longer catches `device`). ADR-0151.
+- Autopilot: the model is told which commands it may run, in every step that writes or fixes code, and a refused command now answers with the allowed list. Before, a task asked for `npx playwright test` and `npm run build:web`, was refused, and never tried the `npm run test:e2e` that was allowed.
+
+### Added
+- Autopilot: a project can block or add test scripts by name (Setup, Environment). Both lists are empty by default, so a saved project changes only through its scripts' own names.
+
+## [0.31.0] - 2026-12-17
+
+### Added
+- Autopilot: a check that already fails on the integration branch is no longer the task's. The project checks run apart, the base is measured before the task changes anything, and a formatter or linter that already failed only counts for files the task made worse. A test, typecheck or build that fails on the base gets a task of the app's own (no tracker) that runs first; the task that waits goes back to work by itself, at most three times, or starts again with the check taken as known when that task is stuck or a person presses "Go on, the base is known to fail". A check that fails once and passes when run again is retried once. The pull request lists what was already failing. ADR-0150.
+
+### Changed
+- Autopilot: a task may run the project's own `test:*` and `e2e*` scripts while it works; only a task that puts the base right may run the formatter's write script.
+
+## [0.30.0] - 2026-12-17
+
+### Added
+- Workflows can be saved as a folder with each prompt as a Markdown file. ADR-0143.
+- Route steps choose the next step, forward or back a limited number of times. ADR-0144.
+- Gates open on a condition and may ask a person to choose between named answers; only model steps offer choices. ADR-0145.
+- Named roles that model steps take, set once per workflow. ADR-0146.
+- A share of finished runs is graded against a rubric, on the cheap tier and within the daily limits. ADR-0147.
+- Runs record their commit and can be compared with another preset. ADR-0148.
+- A workflow is offered its template's newer version and takes it on a press; trust is switched off when the new steps run command text it did not have. ADR-0149.
+
+### Changed
+- Autopilot: only XL tasks are sliced, the plan has to meet the task, and `format:check` runs with the project's checks. ADR-0141, ADR-0142.
+- The UI kit is taken from npm as `aifactory-ui` 0.7.2.
+
+### Fixed
+- The Sonar inline-style exception covers the Autopilot window's CSP. ADR-0086.
+
 ## [0.29.0] - 2026-12-17
 
 ### Changed
