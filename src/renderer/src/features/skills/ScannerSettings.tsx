@@ -1,4 +1,4 @@
-import { CardHeader, InfoTip, SecretField } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, InfoTip, SecretField } from 'aifactory-ui'
 import { useState } from 'react'
 import type { SkillScannerSettings } from '@shared/domain'
 import { api } from '@/api'

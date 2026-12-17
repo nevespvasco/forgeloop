@@ -9,7 +9,7 @@ import { SkeletonBlock } from '@/components/Skeleton'
 import { formatBytes, pluralize } from '@/lib/format'
 import { useAsync, useDebounced } from '@/lib/hooks'
 import { estimateTokens } from '@shared/domain-helpers'
-import { Collapse, Disclosure } from '@nevespvasco/dark-ui-kit'
+import { Collapse, Disclosure } from 'aifactory-ui'
 import { Callout } from '@/components/Callout'
 
 const DISPLAY_LIMIT = 200_000

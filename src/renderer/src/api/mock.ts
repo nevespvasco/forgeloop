@@ -2,6 +2,9 @@ import { createPreviewQuality } from '@shared/quality-preview'
 import { trimTrailingSlashes } from '@shared/paths'
 import { previewSibling } from '@shared/sibling-helpers'
 import { createFailureService, MemoryFailureStore } from '@core/failures'
+import { createScoringService, MemoryScoreStore } from '@core/scoring'
+import { AppError } from '@core/errors'
+import { applyTemplateUpdate, templateFor, templateUpdateFor } from '@shared/template-updates'
 import { createManagerService } from '@core/manager'
 import type { ModelProvider } from '@core/providers/types'
 import { MAX_FACTORY_VERSIONS, restoreFromVersion, travelingFingerprint, versionOf } from '@shared/factory-versions'
@@ -227,8 +230,17 @@ export function createMockApi(): FactoryApi {
     resolve: async () => ({ provider: cannedManagerProvider() }),
     resumeWithFeedback: (runId, fix) => engine.manager.resumeWithFeedback(runId, fix)
   })
+  // Rubric scoring (ADR-0147) with the real service: the preview has no model, so a canned scorer picks the label the rubric's run text names.
+  const scoring = createScoringService({
+    store: new MemoryScoreStore(),
+    resolve: async () => ({ provider: cannedScorerProvider(), providerId: 'mock', model: 'mock-scorer' }),
+    limitReached: async () => false
+  })
   const engine = new MockRuns({
-    onRunFinished: (run) => failures.record(run, run.factory.projectId),
+    onRunFinished: async (run) => {
+      await failures.record(run, run.factory.projectId)
+      void scoring.scoreRun(run)
+    },
     getFactory: (id) => {
       const f = factories.get(id)
       return f ? withPresetModels(effective(f), settings.savedPresets, settings.builtInPresetModels) : null
@@ -329,6 +341,13 @@ export function createMockApi(): FactoryApi {
     const factory = factories.get(id)
     if (!factory) throw new Error('Factory not found')
     return effective(factory)
+  }
+
+  /** The gallery as the app shows it: shipped templates the user did not replace, then theirs. */
+  const galleryTemplates = (): FactoryTemplate[] => {
+    const mine = [...customTemplates.values()].reverse()
+    const replaced = new Set(mine.map((t) => t.replaces).filter((id): id is string => !!id))
+    return [...MOCK_TEMPLATES.filter((t) => !replaced.has(t.id)), ...mine]
   }
 
   const store = (factory: Factory): Factory => {
@@ -821,6 +840,15 @@ export function createMockApi(): FactoryApi {
         delete copy.archivedAt
         return latency(store(copy))
       },
+      templateUpdate: async (id) => latency(templateUpdateFor(requireFactory(id), galleryTemplates()) ?? null),
+      applyTemplateUpdate: async (id, version) => {
+        const factory = requireFactory(id)
+        const template = templateFor(factory.templateId, galleryTemplates())
+        if (!template) throw new AppError('The template of this factory is no longer there.', 'not-found')
+        if ((template.version ?? 1) !== version) throw new AppError('The template changed again since you looked. Look at what changed once more.', 'invalid')
+        if ((template.version ?? 1) <= (factory.templateVersion ?? 1)) throw new AppError('This factory already has that version of its template.', 'invalid')
+        return latency(store(applyTemplateUpdate(factory, template, new Set(providers.keys()))))
+      },
       createFromTemplate: (templateId, name, projectId) => {
         const replacement = [...customTemplates.values()].find((t) => t.replaces === templateId)
         const template = replacement ?? MOCK_TEMPLATES.find((t) => t.id === templateId) ?? customTemplates.get(templateId)
@@ -836,6 +864,7 @@ export function createMockApi(): FactoryApi {
           name: freeName(name ?? template.name, projectId),
           description: template.description,
           templateId: template.id,
+          templateVersion: template.version ?? 1,
           context: { include: [], exclude: [], maxBytes: 60_000, includeTree: true, ...template.context },
           inputHint: template.inputHint,
           steps: reidentify(template.steps),
@@ -843,6 +872,7 @@ export function createMockApi(): FactoryApi {
           ...(template.modelStrategy ? { modelStrategy: template.modelStrategy } : {}),
           ...(template.modelPreset ? { modelPreset: template.modelPreset } : {}),
           ...(template.tierModels ? { tierModels: clone(template.tierModels) } : {}),
+          ...(template.roles?.length ? { roles: clone(template.roles) } : {}),
           createdAt: now,
           updatedAt: now,
           pinned: false
@@ -884,7 +914,8 @@ export function createMockApi(): FactoryApi {
       exportToProject: (id) => {
         const factory = requireFactory(id)
         if (!factory.context.projectPath) return Promise.reject(new Error('This factory has no project folder yet. Choose a project for it first.'))
-        const file = `${MOCK_FLOW_DIR}/${factory.name.replace(/\W+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'factory'}.flow.json`
+        // A new save is a folder with its prompts as Markdown files (ADR-0143); the mock keeps the joined text under the folder's flow.json.
+        const file = `${MOCK_FLOW_DIR}/${factory.name.replace(/\W+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'factory'}/flow.json`
         const created = !projectFlows.has(file)
         return api.factories.exportToText(id).then((json) => {
           projectFlows.set(file, json)
@@ -977,11 +1008,7 @@ export function createMockApi(): FactoryApi {
     },
 
     templates: {
-      list: () => {
-        const mine = [...customTemplates.values()].reverse()
-        const replaced = new Set(mine.map((t) => t.replaces).filter((id): id is string => !!id))
-        return latency(clone([...MOCK_TEMPLATES.filter((t) => !replaced.has(t.id)), ...mine]))
-      },
+      list: () => latency(clone(galleryTemplates())),
       saveFromFactory: (factoryId, details) => {
         const source = withPresetModels(requireFactory(factoryId), settings.savedPresets, settings.builtInPresetModels)
         const { projectPath: _projectPath, ...context } = source.context
@@ -994,6 +1021,7 @@ export function createMockApi(): FactoryApi {
           outline: source.steps.filter((s) => !s.disabled).map((s) => s.title),
           inputHint: source.inputHint,
           steps: stripLocalLevels(clone(source.steps)),
+          ...(source.roles?.length ? { roles: stripLocalLevels(clone(source.roles)) } : {}),
           context
         }
         customTemplates.set(template.id, template)
@@ -1027,14 +1055,17 @@ export function createMockApi(): FactoryApi {
           ...(shape.modelStrategy ? { modelStrategy: shape.modelStrategy } : {}),
           ...(shape.modelPreset ? { modelPreset: shape.modelPreset } : {}),
           ...(shape.tierModels ? { tierModels: clone(shape.tierModels) } : {}),
+          ...(shape.roles?.length ? { roles: clone(shape.roles) } : {}),
           ...extra
         })
         let saved: FactoryTemplate
         if (target.mode === 'copy') saved = make(newId('tpl'))
-        else if (customTemplates.has(target.id)) saved = make(target.id, customTemplates.get(target.id)?.replaces ? { replaces: customTemplates.get(target.id)?.replaces as string } : {})
-        else if (MOCK_TEMPLATES.some((t) => t.id === target.id)) {
+        else if (customTemplates.has(target.id)) {
+          const existing = customTemplates.get(target.id)
+          saved = make(target.id, { version: (existing?.version ?? 1) + 1, ...(existing?.replaces ? { replaces: existing.replaces } : {}) })
+        } else if (MOCK_TEMPLATES.some((t) => t.id === target.id)) {
           const earlier = [...customTemplates.values()].find((t) => t.replaces === target.id)
-          saved = make(earlier?.id ?? newId('tpl'), { replaces: target.id })
+          saved = make(earlier?.id ?? newId('tpl'), { replaces: target.id, version: (earlier?.version ?? 1) + 1 })
         } else return Promise.reject(new Error('Template not found.'))
         customTemplates.set(saved.id, saved)
         return latency(clone(saved))
@@ -1111,7 +1142,12 @@ export function createMockApi(): FactoryApi {
         return latency(undefined)
       },
       resolveApproval: (runId, path, decision) => {
-        engine.resolveApproval(runId, path, decision)
+        // A refused answer is a rejected promise, as over the bridge, not a throw.
+        try {
+          engine.resolveApproval(runId, path, decision)
+        } catch (error) {
+          return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+        }
         return latency(undefined, 50)
       },
       list: async (filter = {}) => {
@@ -1138,6 +1174,7 @@ export function createMockApi(): FactoryApi {
       deleteMany: (runIds) => latency(bulkRuns(runIds, (id) => (engine.delete(id), true))),
       active: async () => (await seeding, latency(engine.summaries().filter((r) => r.status === 'running' || r.status === 'awaiting-approval'))),
       rerun: async (runId) => latency(await engine.rerun(runId), 150),
+      compare: async (runId, options) => latency(await engine.compare(runId, options), 150),
       resume: async (runId) => latency(await engine.resume(runId), 150),
       search: async (query, limit) => latency(await engine.search(query, limit), 280),
       exportToFile: (runId) => {
@@ -1268,6 +1305,10 @@ export function createMockApi(): FactoryApi {
         })
         return latency(out, 900)
       }
+    },
+
+    scores: {
+      list: (filter) => scoring.list(filter ?? {})
     },
 
     failures: {
@@ -1549,6 +1590,19 @@ function MOCK_SCREENSHOT(name: string): string {
 }
 
 /** What the preview's manager "thinks": fixed words, so the Manager card and the fix button can be tried without a model. */
+/** The preview's scorer: answers with the first label the prompt lists, so a score shows up after a sampled run. */
+function cannedScorerProvider(): ModelProvider {
+  return {
+    id: 'mock-scorer',
+    name: 'Mock scorer',
+    async *generate(req) {
+      const label = /Labels \(answer with exactly one\):\n- ([a-z0-9-]+)/.exec(req.prompt)?.[1] ?? 'none'
+      yield { type: 'text', text: `\`\`\`score\nlabel: ${label}\nreason: The answer covers the task as the rubric asks.\n\`\`\`` }
+      yield { type: 'usage', usage: { inputTokens: 400, outputTokens: 30 } }
+    }
+  }
+}
+
 function cannedManagerProvider(): ModelProvider {
   return {
     id: 'mock-manager',

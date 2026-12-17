@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AgentInbox, Badge, Button, EmptyState } from '@nevespvasco/dark-ui-kit'
+import { AgentInbox, Badge, Button, EmptyState } from 'aifactory-ui'
 import type { WorkBoard } from '@autopilot/shared/api'
 import { api } from '../api'
 import { errorText, useLoad, type Loadable } from '../hooks'

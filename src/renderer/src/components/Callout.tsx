@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import { Callout as KitCallout } from '@nevespvasco/dark-ui-kit'
+import { Callout as KitCallout } from 'aifactory-ui'
 
 /**
  * The kit's notice with the app's quiet look (ADR-0092): a raised grey box, the icon and the title carry the tone. A tinted

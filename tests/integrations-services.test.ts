@@ -431,13 +431,17 @@ describe('workflows saved in the project', () => {
     return { h, project, factory }
   }
 
-  it('writes a stable, portable file that diffs cleanly and imports back untrusted', async () => {
+  it('writes a stable, portable folder with its prompts as Markdown, and imports back untrusted (ADR-0143)', async () => {
     const { h, project, factory } = await withProject()
     const first = await h.api.factories.exportToProject(factory.id)
-    expect(first).toEqual({ file: '.factory/flows/review-pr-v2.flow.json', created: true })
+    expect(first).toEqual({ file: '.factory/flows/review-pr-v2/flow.json', created: true })
     const text = await readFile(join(project, first.file), 'utf8')
     expect(text).not.toContain(project)
     expect(text).toContain('"exportedAt": 0')
+    expect(text).toContain('"file": "prompts/01-')
+    const prompts = await readdir(join(project, '.factory/flows/review-pr-v2/prompts'))
+    expect(prompts.length).toBeGreaterThan(0)
+    for (const name of prompts) expect(name).toMatch(/^\d{2}(-\d{2})*-[a-z0-9-]+(-\d+)?(\.system)?\.md$/)
 
     await h.api.factories.save({ ...factory, name: factory.name })
     const second = await h.api.factories.exportToProject(factory.id)
@@ -450,6 +454,39 @@ describe('workflows saved in the project', () => {
     expect(imported.context.projectPath).toBe(project)
     expect(imported.trustCommands).toBe(false)
     expect(imported.schedule?.enabled).toBe(false)
+    // Every prompt comes back exactly, trailing newline or not.
+    expect(imported.steps.map((s) => [s.prompt, s.system])).toEqual(factory.steps.map((s) => [s.prompt, s.system]))
+  })
+
+  it('removes prompt files a step no longer has, and keeps updating a factory saved as one file', async () => {
+    const { h, project, factory } = await withProject()
+    await h.api.factories.exportToProject(factory.id)
+    const promptsDir = join(project, '.factory/flows/review-pr-v2/prompts')
+    const before = await readdir(promptsDir)
+    await writeFile(join(promptsDir, 'notes.txt'), 'kept: not a prompt file')
+    await h.api.factories.save({ ...factory, steps: factory.steps.slice(0, 1) })
+    await h.api.factories.exportToProject(factory.id)
+    const after = await readdir(promptsDir)
+    expect(after.filter((n) => n.endsWith('.md')).length).toBeLessThan(before.length)
+    expect(after).toContain('notes.txt')
+
+    const other = await h.api.factories.duplicate(factory.id)
+    await writeFile(join(project, '.factory/flows', `${other.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}.flow.json`), '{}')
+    const saved = await h.api.factories.exportToProject(other.id)
+    expect(saved.file).toMatch(/\.flow\.json$/)
+    expect(saved.created).toBe(false)
+  })
+
+  it('refuses a prompt reference outside prompts/ and a missing prompt file', async () => {
+    const { h, project, factory } = await withProject()
+    const { file } = await h.api.factories.exportToProject(factory.id)
+    const raw = JSON.parse(await readFile(join(project, file), 'utf8'))
+    raw.factory.steps[0].prompt = { file: '../../../secret.md' }
+    await writeFile(join(project, file), JSON.stringify(raw))
+    await expect(h.api.factories.importFromProject(project, file)).rejects.toThrow(/prompts\/<name>\.md/)
+    raw.factory.steps[0].prompt = { file: 'prompts/missing.md' }
+    await writeFile(join(project, file), JSON.stringify(raw))
+    await expect(h.api.factories.importFromProject(project, file)).rejects.toThrow(/no longer exists/)
   })
 
   it('lists broken files with what is wrong and where', async () => {
@@ -460,7 +497,7 @@ describe('workflows saved in the project', () => {
     await writeFile(join(dir, 'wrong.flow.json'), JSON.stringify({ format: 'forgeloop.workflow', schemaVersion: 1, exportedAt: 0, factory: { id: 'x', name: 5, createdAt: 0, updatedAt: 0 } }))
     await writeFile(join(dir, 'ignored.txt'), 'nope')
     // Only the current format tag is a workflow.
-    const current = JSON.parse(await readFile(join(dir, 'review-pr-v2.flow.json'), 'utf8'))
+    const current = JSON.parse(await h.api.factories.exportToText(factory.id))
     expect(current.format).toBe('forgeloop.workflow')
     await writeFile(join(dir, 'other.flow.json'), JSON.stringify({ ...current, format: 'ai-factory.workflow' }))
 
@@ -468,7 +505,7 @@ describe('workflows saved in the project', () => {
     expect(flows.map((f) => f.file)).toEqual([
       '.factory/flows/broken.flow.json',
       '.factory/flows/other.flow.json',
-      '.factory/flows/review-pr-v2.flow.json',
+      '.factory/flows/review-pr-v2/flow.json',
       '.factory/flows/wrong.flow.json'
     ])
     expect(flows[0]?.error).toMatch(/Not valid JSON.*line 3/s)

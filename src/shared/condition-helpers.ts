@@ -70,12 +70,18 @@ const clipValue = (s: string, n = 80): string => (s.length > n ? `${s.slice(0, n
  * Judged conditions are answered elsewhere (ADR-0066).
  */
 export function evaluateTextCondition(
-  when: Pick<Condition, 'source' | 'op' | 'value'>,
+  when: Pick<Condition, 'source' | 'op' | 'value' | 'of'>,
   previous: string,
-  outputs: ReadonlyMap<string, string>
+  outputs: ReadonlyMap<string, string>,
+  /** The choice a person made at each step's gate, by step id (ADR-0145). */
+  gateAnswers: ReadonlyMap<string, string> = new Map()
 ): { pass: boolean; reason?: string } {
   const source = when.source || 'previous'
-  const text = source === 'previous' ? previous : outputs.get(source)
+  if (when.of === 'gate') {
+    if (when.op === 'judged') throw new ConditionError('A person’s choice is compared as text, not judged by an AI.')
+    if (!gateAnswers.has(source)) return { pass: false, reason: `Condition not met: nobody chose at the gate of "${source}".` }
+  }
+  const text = when.of === 'gate' ? gateAnswers.get(source) : source === 'previous' ? previous : outputs.get(source)
   if (text === undefined) return { pass: false, reason: `Condition not met: step "${source}" has no output.` }
   let pass: boolean
   if (when.op === 'matches') {
@@ -122,3 +128,10 @@ export function judgeOutcome(probability: number, yesAbove: number, noBelow: num
 
 /** "82%" for a probability, for messages and the audit trail. */
 export const formatProbability = (p: number): string => `${Math.round(p * 100)}%`
+
+/** The last choice a person made at each step's gate, by step id (ADR-0145). Read from the run's own records, never from the UI. */
+export function gateAnswersOf(stepRuns: readonly { stepId: string; gateAnswer?: string }[]): Map<string, string> {
+  const answers = new Map<string, string>()
+  for (const r of stepRuns) if (r.gateAnswer !== undefined) answers.set(r.stepId, r.gateAnswer)
+  return answers
+}

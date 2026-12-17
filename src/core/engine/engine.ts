@@ -1,3 +1,4 @@
+import { applyRoles } from '@shared/roles-helpers'
 import { costOf, estimateTokens, newId, priceFor } from '@shared/domain-helpers'
 import type {
   ApprovalCommand,
@@ -336,7 +337,8 @@ export function createRun(
     startedAt: Date.now(),
     stepRuns: [],
     usage: { inputTokens: 0, outputTokens: 0 },
-    factory: structuredClone(factory),
+    // Roles are applied once, here, so the run keeps the steps as they ran (ADR-0146).
+    factory: applyRoles(structuredClone(factory)),
     ...(extra.trigger ? { trigger: extra.trigger } : {}),
     ...(extra.resumedFrom ? { resumedFrom: extra.resumedFrom } : {}),
     ...(extra.origin ? { origin: extra.origin } : {}),

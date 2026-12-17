@@ -4,7 +4,7 @@ import { basename, isAbsolute, join } from 'node:path'
 import type { BulkRunResult, FactoryApi, RunListFilter, StartRunOptions } from '@shared/api'
 import { STANDARD_EXCLUDE } from '@shared/context-defaults'
 import { contextIgnore } from '@shared/context-ignore'
-import { runDailyLimits } from '@shared/spend'
+import { runDailyLimits, startOfLocalDay } from '@shared/spend'
 import { touchRecentProject } from '@shared/recent-projects-helpers'
 import { resolveFactory } from '@shared/project-helpers'
 import {
@@ -57,13 +57,17 @@ import type { DeviceDriver } from './devices/types'
 import { runCommand } from './exec'
 import { runChecks } from './policy/checks'
 import { KillSwitch } from './policy/kill-switch'
-import { buildDiffBlock, gitDeleteUnpushedBranch, gitWorktreeRemove, gitBranches, gitCommit, gitPendingFiles, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
+import { buildDiffBlock, gitBaseCommit, gitWorktreeAdd, gitDeleteUnpushedBranch, gitWorktreeRemove, gitBranches, gitCommit, gitPendingFiles, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
 import { prepareWorkspace } from './workspace'
 import { buildMemoryBlock } from './memory'
 import { createFailureService } from './failures'
 import { createManagerService } from './manager'
+import { createScoringService } from './scoring'
+import { ScoreStore } from './store/score-store'
 import { FailureStore } from './store/failure-store'
 import { withPresetModels } from '@shared/model-presets'
+import { factoryWithPreset } from '@shared/compare-helpers'
+import { applyTemplateUpdate, templateFor, templateUpdateFor } from '@shared/template-updates'
 import { exportFactory } from './portability'
 import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flows'
 import { readProjectFile } from './project-files'
@@ -307,7 +311,21 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     webHosts: () => integrations.githubWebHosts()
   })
 
+  // Rubric scoring (ADR-0147): after a run, on the factory's cheap tier; skipped when a daily limit is reached, and its spend counts.
+  const scoring = createScoringService({
+    store: new ScoreStore(data('scores.json')),
+    resolve: async (factory) => {
+      const resolved = await registry.resolve({ tier: 'fast', kind: 'review' }, factory)
+      return { provider: resolved.provider, providerId: resolved.providerId, ...(resolved.model ? { model: resolved.model } : {}), ...(resolved.pricing ? { pricing: resolved.pricing } : {}) }
+    },
+    limitReached: async (factory) =>
+      spend.assertCanStart(factory, {}).then(
+        () => false,
+        () => true
+      )
+  })
   const spend = createSpendService({
+    extraSpend: () => scoring.spendSince(startOfLocalDay()),
     runs,
     providers: () => providers.list(),
     settings: () => settings.get(),
@@ -393,6 +411,21 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     judge: { noul: (input) => integrations.judge.noul(input) },
     quota,
     ...(options.applyProposals ? { applyProposals: options.applyProposals } : {}),
+    readBase: (path) => gitBaseCommit(path),
+    // A comparison run (ADR-0148) works in a worktree of its own at the commit the first run started from, under the factory's
+    // worktree folder, or the app's own when the factory has none. Its branch is a fixed token plus the run id.
+    prepareWorkspaceAt: async ({ factory, runId, commit }) => {
+      const sourcePath = factory.context.projectPath
+      if (!sourcePath) throw new AppError('This factory has no project folder, so it cannot be compared.', 'config')
+      const made = await gitWorktreeAdd({ projectPath: sourcePath, root: factory.workspace?.worktreeRoot?.trim() || data('worktrees'), branch: `compare/${runId}`, commit })
+      return { mode: 'worktree', sourcePath, path: made.path, branch: made.branch }
+    },
+    withPreset: async (factory, preset) => {
+      const current = await settings.get()
+      const next = factoryWithPreset(factory, preset, current.savedPresets, current.builtInPresetModels)
+      if (!next) throw new AppError('That model preset does not exist.', 'not-found')
+      return next
+    },
     prepareWorkspace: async (input) => {
       const made = await prepareWorkspace(input)
       if (made && options.afterWorkspace) {
@@ -424,7 +457,11 @@ export function createAppServices<Extra extends object = Record<never, never>>(
       return entry.id
     },
     maxRunsKept: async () => (await settings.get()).maxRunsKept,
-    onRunFinished: (run) => failures.record(run, run.factory.projectId),
+    onRunFinished: async (run) => {
+      await failures.record(run, run.factory.projectId)
+      // Not awaited: scoring is background work and never holds a run open (ADR-0147).
+      void scoring.scoreRun(run)
+    },
     publish
   })
 
@@ -498,6 +535,13 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     await archiveOrDeleteRuns((await runs.list()).filter((r) => r.factoryId === id).map((r) => r.id), mode)
     await factories.delete(id)
     await memory.deleteScope(id)
+  }
+
+  /** The gallery: shipped templates the user did not replace, then theirs. */
+  const galleryTemplates = async () => {
+    const mine = await templates.list()
+    const replaced = new Set(mine.map((t) => t.replaces).filter((id): id is string => !!id))
+    return [...TEMPLATES.filter((t) => !replaced.has(t.id)), ...mine.map(viewCustomTemplate)]
   }
 
   const requireFactory = async (id: string): Promise<Factory> => {
@@ -719,6 +763,18 @@ export function createAppServices<Extra extends object = Record<never, never>>(
       archive: (id, archived) => catalog.archive(id, archived),
       duplicate: (id, projectId) => catalog.duplicate(id, projectId),
       createFromTemplate: (templateId, name, projectId) => catalog.createFromTemplate(templateId, name, projectId),
+      async templateUpdate(id) {
+        return templateUpdateFor(await requireFactory(id), await galleryTemplates()) ?? null
+      },
+      async applyTemplateUpdate(id, version) {
+        const factory = await requireFactory(id)
+        const template = templateFor(factory.templateId, await galleryTemplates())
+        if (!template) throw new AppError('The template of this factory is no longer there.', 'not-found')
+        if ((template.version ?? 1) !== version) throw new AppError('The template changed again since you looked. Look at what changed once more.', 'invalid')
+        if ((template.version ?? 1) <= (factory.templateVersion ?? 1)) throw new AppError('This factory already has that version of its template.', 'invalid')
+        const known = new Set((await providers.list()).map((p) => p.id))
+        return catalog.save(applyTemplateUpdate(factory, template, known))
+      },
       async exportToFile(id) {
         const factory = await requireFactory(id)
         const target = await host.chooseSavePath(`${factory.name.replace(/[^\w.-]+/g, '-').toLowerCase()}.factory.json`)
@@ -798,11 +854,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     },
 
     templates: {
-      async list() {
-        const mine = await templates.list()
-        const replaced = new Set(mine.map((t) => t.replaces).filter((id): id is string => !!id))
-        return [...TEMPLATES.filter((t) => !replaced.has(t.id)), ...mine.map(viewCustomTemplate)]
-      },
+      list: () => galleryTemplates(),
       async saveFromFactory(factoryId, details) {
         const patch = CustomTemplatePatchSchema.safeParse(details ?? {})
         if (!patch.success) throw new AppError('Those template details are not valid.', 'invalid', { cause: patch.error })
@@ -825,11 +877,12 @@ export function createAppServices<Extra extends object = Record<never, never>>(
         if (target.mode === 'copy') return viewCustomTemplate(await templates.save(built))
         const mine = await templates.list()
         const existing = mine.find((t) => t.id === target.id)
-        if (existing) return viewCustomTemplate(await templates.save({ ...built, id: existing.id, createdAt: existing.createdAt, ...(existing.replaces ? { replaces: existing.replaces } : {}) }))
+        // Each save of the steps is a new version, which factories made from it are offered (ADR-0149).
+        if (existing) return viewCustomTemplate(await templates.save({ ...built, id: existing.id, createdAt: existing.createdAt, version: existing.version + 1, ...(existing.replaces ? { replaces: existing.replaces } : {}) }))
         if (!TEMPLATES.some((t) => t.id === target.id)) throw new AppError('Template not found.', 'not-found')
         // A shipped template: your edited copy takes its place in the gallery; an earlier copy is updated, not duplicated.
         const earlier = mine.find((t) => t.replaces === target.id)
-        return viewCustomTemplate(await templates.save({ ...built, id: earlier?.id ?? built.id, createdAt: earlier?.createdAt ?? built.createdAt, replaces: target.id }))
+        return viewCustomTemplate(await templates.save({ ...built, id: earlier?.id ?? built.id, createdAt: earlier?.createdAt ?? built.createdAt, version: (earlier?.version ?? 1) + 1, replaces: target.id }))
       },
       async restoreShipped(shippedId) {
         for (const t of await templates.list()) if (t.replaces === shippedId) await templates.delete(t.id)
@@ -908,6 +961,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
         return manager.listActive()
       },
       rerun: (runId) => manager.rerun(runId),
+      compare: (runId, options) => manager.compare(runId, options),
       resume: (runId) => manager.resume(runId),
       dismissFollowUp: (runId, followUpId) => manager.dismissFollowUp(runId, followUpId),
       search: (query, limit) => searchRuns(runs, query, limit),
@@ -942,6 +996,10 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     },
 
     planner,
+
+    scores: {
+      list: (filter) => scoring.list(filter ?? {})
+    },
 
     failures: {
       diagnose: (id) => failureManager.diagnose(id),

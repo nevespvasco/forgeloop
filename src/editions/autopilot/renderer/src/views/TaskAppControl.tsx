@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button, IconButton } from '@nevespvasco/dark-ui-kit'
+import { Button, IconButton } from 'aifactory-ui'
 import { ExternalLink, Play, Square } from 'lucide-react'
 import type { TaskAppView } from '@autopilot/shared/api'
 import type { TaskRow } from '@autopilot/shared/types'

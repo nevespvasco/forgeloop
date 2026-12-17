@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { StageStrip as KitStageStrip, type Stage as KitStage, type StageStatus } from '@nevespvasco/dark-ui-kit'
+import { StageStrip as KitStageStrip, type Stage as KitStage, type StageStatus } from 'aifactory-ui'
 import { Icon, type IconName } from '@/components/Icon'
 import { formatDuration } from '@/lib/format'
 import { STEP_STATUS_LABEL } from '@/lib/runs'

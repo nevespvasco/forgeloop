@@ -1,4 +1,4 @@
-import { Spinner as KitSpinner } from '@nevespvasco/dark-ui-kit'
+import { Spinner as KitSpinner } from 'aifactory-ui'
 
 /** The kit's spinner, in the colour of the text around it. */
 export function Spinner({ size = 14 }: { size?: number }) {

@@ -250,7 +250,7 @@ function NewFactoryDialog() {
   )
 }
 
-/** Workflows committed with a project (`.factory/flows/*.flow.json`): pick a folder, see which files are valid, import one. */
+/** Workflows committed with a project (`.factory/flows/*.flow.json` and `.factory/flows/<name>/flow.json`): pick a folder, see which files are valid, import one. */
 function ProjectFlowsDialog() {
   const open = useUi((s) => s.projectFlowsOpen)
   const setOpen = useUi((s) => s.setProjectFlowsOpen)

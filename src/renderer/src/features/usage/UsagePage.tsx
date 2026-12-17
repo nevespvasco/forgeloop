@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { DataTable, KpiChart, StatCard, UsageMeter, type DataTableColumn, type DataTableSort } from '@nevespvasco/dark-ui-kit'
+import { DataTable, KpiChart, StatCard, UsageMeter, type DataTableColumn, type DataTableSort } from 'aifactory-ui'
 import type { RunSummary } from '@shared/domain'
 import { formatUsd } from '@shared/domain-helpers'
 import { api } from '@/api'
@@ -15,6 +15,7 @@ import { shortNumber } from '@/lib/usageInsights'
 import { dayTick, deltaOf, factoryLines, niceYTicks, OTHER_COLOR, SERIES_COLORS } from '@/kit/usage'
 import { useCatalog } from '@/state/catalog'
 import { useRuns } from '@/state/runs'
+import { ScoresSection } from './ScoresSection'
 import './usage.css'
 
 type Metric = 'cost' | 'tokens' | 'runs'
@@ -39,10 +40,10 @@ export function UsagePage() {
   const model = useMemo(() => {
     if (!data) return undefined
     const now = Date.now()
-    const { current, previous } = splitPeriods(data, period, now)
+    const { current, previous, since } = splitPeriods(data, period, now)
     const names = new Map(projects.map((p) => [p.id, p.name]))
     const groups = topN(groupRuns(current, by, (id) => (id ? (names.get(id) ?? 'Deleted project') : 'No project')), 8)
-    return { runs: current, current: totalsOf(current), previous: totalsOf(previous), series: dailySeries(current, period, now), groups }
+    return { since, runs: current, current: totalsOf(current), previous: totalsOf(previous), series: dailySeries(current, period, now), groups }
   }, [data, period, by, projects])
 
   // Cost with nothing priced would be an empty chart: show tokens instead, and say so with the switch.
@@ -157,6 +158,8 @@ export function UsagePage() {
               <DataTable<Group> className="usage-table" columns={columns} rows={model.groups} getRowId={(g) => g.key} sort={sort} onSortChange={setSort} />
               {by === 'model' ? <p className="faint usage__note">A run that used several models is shared evenly between them.</p> : null}
             </section>
+
+            <ScoresSection since={model.since} tick={finished} />
           </>
         ) : null}
       </div>

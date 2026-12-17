@@ -34,9 +34,12 @@ import { StageStrip } from './StageStrip'
 import { WaterfallPanel } from './WaterfallPanel'
 import { FailuresPanel } from './FailuresPanel'
 import { FollowUpsPanel } from './FollowUpsPanel'
+import { ScoresPanel } from './ScoresPanel'
+import { CompareDialog } from './CompareDialog'
+import { ComparePanel } from './ComparePanel'
 import { RunSteps } from './RunSteps'
 import './runs.css'
-import { Collapse, Disclosure } from '@nevespvasco/dark-ui-kit'
+import { Collapse, Disclosure } from 'aifactory-ui'
 import { Callout } from '@/components/Callout'
 
 interface Props {
@@ -53,6 +56,7 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
   const [toggled, setToggled] = useState<Record<string, boolean>>({})
   const [memoryStep, setMemoryStep] = useState<StepRun | null>(null)
   const [busy, setBusy] = useState<'cancel' | 'rerun' | 'resume' | 'export'>()
+  const [comparing, setComparing] = useState(false)
   const [showInput, setShowInput] = useState(false)
   const [proposed, setProposed] = useState<ArtifactsSummary>({ files: 0, pending: 0 })
   const currentFactory = useCatalog((s) => s.factories.data.find((f) => f.id === run.factoryId))
@@ -180,6 +184,11 @@ function RunBody({ run, gates, origin, focusPath }: { run: Run; gates: Record<st
                 Export audit
               </Button>
               <SendToMenu variant="secondary" />
+              {run.baseCommit ? (
+                <Button icon="layers" onClick={() => setComparing(true)} title="Run the same task with another model preset, at the same commit">
+                  Compare…
+                </Button>
+              ) : null}
               <Button
                 icon="refresh"
                 loading={busy === 'rerun'}
@@ -315,6 +324,19 @@ Continues{' '}
 
       <FailuresPanel run={run} onOpenRun={openAt} />
       <FollowUpsPanel run={run} />
+      <ScoresPanel run={run} />
+      <ComparePanel run={run} onOpenRun={openAt} />
+      {run.baseCommit && !active ? (
+        <CompareDialog
+          run={run}
+          open={comparing}
+          onClose={() => setComparing(false)}
+          onStarted={(runId) => {
+            setComparing(false)
+            openAt(runId)
+          }}
+        />
+      ) : null}
       <ArtifactsPanel run={run} onSummary={setProposed} />
       <PushFixPanel run={run} />
       <SaveMemoryDialog run={run} step={memoryStep} onClose={() => setMemoryStep(null)} />

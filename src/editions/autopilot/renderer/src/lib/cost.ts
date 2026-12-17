@@ -1,6 +1,6 @@
 import type { Run, StepKind, StepRun } from '@shared/domain'
 import type { UsageHistory, UsageSeries } from '@autopilot/shared/usage'
-import type { ContextWindowCategory, CostStep, CostStepKind } from '@nevespvasco/dark-ui-kit'
+import type { ContextWindowCategory, CostStep, CostStepKind } from 'aifactory-ui'
 
 /** Pure view logic of the two kit cards that show what a run cost and what filled the model's window (ADR-0091). */
 

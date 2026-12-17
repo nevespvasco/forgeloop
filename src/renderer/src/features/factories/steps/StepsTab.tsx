@@ -19,6 +19,10 @@ import { StepAiContext } from '../stepAi'
 import type { FactoryDraft } from '../useFactoryDraft'
 import { FlowView } from '../flow/FlowView'
 import { StepFocusContext, StepList, type StepFocus } from './StepList'
+import { RolesContext } from './rolesContext'
+import { RolesPanel } from './RolesPanel'
+import { ScorersPanel } from './ScorersPanel'
+import { TemplateUpdateNotice } from './TemplateUpdateNotice'
 
 type View = 'steps' | 'flow'
 
@@ -75,6 +79,7 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
 
   return (
     <StepAiContext.Provider value={(target) => setEditAi({ target })}>
+      <TemplateUpdateNotice draft={draft} />
       <div className="design__steps-head">
         <p className="muted">{summary} Alt+↑/↓ reorders the focused step.</p>
         <div className="design__steps-actions">
@@ -108,12 +113,20 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
             value={{ projectPath: factory.context.projectPath, factorySkills: factory.skills ?? [], allowUserSkills: factory.allowUserSkills === true }}
           >
             <PresetTiersContext.Provider value={(step) => presetSteps(factory, step)[0] ?? step}>
-              <StepList
-                steps={factory.steps}
-                rootSteps={factory.steps}
-                projectPath={factory.context.projectPath}
-                onChange={(next) => update((f) => ({ ...f, steps: next }))}
-              />
+              <RolesContext.Provider value={factory.roles ?? []}>
+                <RolesPanel
+                  roles={factory.roles ?? []}
+                  steps={factory.steps}
+                  onChange={(roles, steps) => update((f) => ({ ...f, roles, ...(steps ? { steps } : {}) }))}
+                />
+                <StepList
+                  steps={factory.steps}
+                  rootSteps={factory.steps}
+                  projectPath={factory.context.projectPath}
+                  onChange={(next) => update((f) => ({ ...f, steps: next }))}
+                />
+                <ScorersPanel scorers={factory.scorers ?? []} steps={factory.steps} onChange={(scorers) => update((f) => ({ ...f, scorers }))} />
+              </RolesContext.Provider>
             </PresetTiersContext.Provider>
           </SkillScopeContext.Provider>
         </StepFocusContext.Provider>

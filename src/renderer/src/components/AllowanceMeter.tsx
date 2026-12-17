@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ProviderAllowance } from '@shared/spend'
 import { allowanceRows, observedText } from '@/lib/allowance'
-import { Meter } from '@nevespvasco/dark-ui-kit'
+import { Meter } from 'aifactory-ui'
 import { ratioMeter } from '@/kit/meter'
 
 /** Re-reads the clock now and then, so "resets in 12m" keeps counting down while the screen stays open. */

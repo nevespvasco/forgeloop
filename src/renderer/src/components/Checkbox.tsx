@@ -1,4 +1,4 @@
-import { Checkbox as KitCheckbox } from '@nevespvasco/dark-ui-kit'
+import { Checkbox as KitCheckbox } from 'aifactory-ui'
 
 interface CheckboxProps {
   checked: boolean

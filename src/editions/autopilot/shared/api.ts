@@ -61,6 +61,7 @@ export interface DetectedCommands {
   install?: string
   lint?: string
   typecheck?: string
+  format?: string
   test?: string
   build?: string
 }

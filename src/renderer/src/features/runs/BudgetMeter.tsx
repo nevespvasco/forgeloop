@@ -3,7 +3,7 @@ import { formatUsd } from '@shared/domain-helpers'
 import { NumberTicker } from '@/components/NumberTicker'
 import { formatCount } from '@/lib/format'
 import type { BudgetProgress } from '@/lib/budget'
-import { Meter } from '@nevespvasco/dark-ui-kit'
+import { Meter } from 'aifactory-ui'
 import { ratioMeter } from '@/kit/meter'
 
 type Level = 'ok' | 'warn' | 'over'

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { DataTable, SearchField } from '@nevespvasco/dark-ui-kit'
+import { DataTable, SearchField } from 'aifactory-ui'
 import type { RunEvent } from '@shared/domain'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'

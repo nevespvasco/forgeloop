@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { trimChars } from '@shared/paths'
-import { AppDirectory, Button, Callout, Dialog, DialogContent, IntegrationSettings, SecretField, SegmentedControl, Switch, type AppCategory, type AppEntry, type IntegrationField } from '@nevespvasco/dark-ui-kit'
+import { AppDirectory, Button, Callout, Dialog, DialogContent, IntegrationSettings, SecretField, SegmentedControl, Switch, type AppCategory, type AppEntry, type IntegrationField } from 'aifactory-ui'
 import { Check, ExternalLink, GitPullRequest, KeyRound, LayoutGrid, ListChecks, NotebookText, PlugZap, ShieldCheck, Terminal } from 'lucide-react'
 import type { IntegrationKind, IntegrationsSettings, IntegrationStatus } from '@shared/domain'
 import { QualityCard } from './QualityCard'

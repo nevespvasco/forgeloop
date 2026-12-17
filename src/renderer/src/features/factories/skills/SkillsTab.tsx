@@ -1,4 +1,4 @@
-import { CardHeader, InfoTip } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, InfoTip } from 'aifactory-ui'
 import { Switch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { SkillPicker } from '@/features/skills/SkillPicker'

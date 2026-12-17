@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AgentPlan } from '@nevespvasco/dark-ui-kit'
-import { ChatComposer } from '@nevespvasco/dark-ui-kit'
+import { AgentPlan } from 'aifactory-ui'
+import { ChatComposer } from 'aifactory-ui'
 import type { SetupProposal } from '@shared/api'
 import { newId } from '@shared/domain-helpers'
 import { api } from '@/api'

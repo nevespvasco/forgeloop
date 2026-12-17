@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Badge, Button } from '@nevespvasco/dark-ui-kit'
+import { Badge, Button } from 'aifactory-ui'
 import { TriangleAlert } from 'lucide-react'
 import type { Run, RunEvent } from '@shared/domain'
 import { VERIFICATION_LABEL } from '@shared/verification'

@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { CardFooter, CardHeader, CardStats } from '@nevespvasco/dark-ui-kit'
+import { CardFooter, CardHeader, CardStats } from 'aifactory-ui'
 import type { Factory, ScheduleInfo } from '@shared/domain'
 import { api } from '@/api'
 import { StatusPill } from '@/components/Badge'

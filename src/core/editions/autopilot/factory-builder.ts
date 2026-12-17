@@ -90,18 +90,23 @@ const ROLE_BY_STEP: Record<string, StepRole> = {
 export const SLICES_COMPLETE = 'SLICES-COMPLETE'
 /** The most slices a task is cut into (ADR-0117). The ledger lives in `shared/slices.ts` (ADR-0133). */
 export { MAX_SLICES }
-/** The task sizes that are built slice by slice; smaller ones are done in one pass, as before. */
-const SLICED_SIZES: ReadonlySet<TaskSize> = new Set<TaskSize>(['L', 'XL'])
+/**
+ * The task sizes that are built slice by slice; smaller ones are done in one pass, as before. Only XL (ADR-0142): every slice pass is a fresh
+ * conversation that writes the cache again, and an L task paid that three times for less than one pass with its phase's own session costs.
+ */
+const SLICED_SIZES: ReadonlySet<TaskSize> = new Set<TaskSize>(['XL'])
 
 /**
  * The plan step reads the readers' map when they ran (ADR-0139: it used to plan without seeing the project) and cuts a large task into
- * few slices (three for L, up to six for XL). It plans what the task text asks for and nothing else, and when the map shows that
- * something the task stands on is missing, it plans the smallest thing that works on what exists and says so in the first slice.
+ * few slices (up to six, XL only: ADR-0142). It plans what the task text asks for and nothing else, and when the map shows that
+ * something the task stands on is missing, it plans the smallest thing that works on what exists and says so in the first slice. The
+ * smallest thing still has to meet the task: the data, API and security the classifier named are covered by a slice or turned down in
+ * words, and a change to how existing behaviour works for everyone is said up front (ADR-0141).
  */
 function slicesPlanPrompt(size: TaskSize, withMap: boolean): string {
-  const count = size === 'XL' ? MAX_SLICES : 3
+  const count = size === 'XL' ? MAX_SLICES : 3 // only XL is sliced (ADR-0142); the 3 stays for a size added later
   const map = withMap ? `Map of the project, from the readers (it says what exists and what does not):\n{{steps.explore.output}}\n\n` : ''
-  return `Task:\n{{item}}\n\nChecks chosen:\n{{steps.classify.output}}\n\n${map}Cut this task into 2 to ${count} slices that are built and checked one after the other. For each slice give a number, a short title, what it delivers, and how to tell it is done. A slice may use what earlier slices built and never what a later one builds. Each slice is small enough to be read whole in one sitting: a long document is written as one small file per slice plus an index file, never as one large file. Plan only what the task text asks for: no slice that only adds documentation, polish, accessibility sweeps or end-to-end tests unless the task asks for them (the checks that follow cover that), and no new fixed lists or mappings the task does not name. If the map shows that something the task stands on does not exist, plan the smallest thing that works on what does exist and say so in the first slice's "delivers". Answer with a JSON array only, one object per slice in build order: [{"title": "short title", "delivers": "what it delivers", "doneWhen": "how to tell it is done"}].`
+  return `Task:\n{{item}}\n\nChecks chosen:\n{{steps.classify.output}}\n\n${map}Cut this task into 2 to ${count} slices that are built and checked one after the other. For each slice give a number, a short title, what it delivers, and how to tell it is done. A slice may use what earlier slices built and never what a later one builds. Each slice is small enough to be read whole in one sitting: a long document is written as one small file per slice plus an index file, never as one large file. Plan only what the task text asks for: no slice that only adds documentation, polish, accessibility sweeps or end-to-end tests unless the task asks for them (the checks that follow cover that), and no new fixed lists or mappings the task does not name. If the map shows that something the task stands on does not exist, plan the smallest thing that works on what does exist and say so in the first slice's "delivers". The smallest thing must still do what the task asks: when the task asks to keep something for later, for a person or across devices, keeping it only in one browser or one session is not enough. Before you cut, decide in one line what the task needs that the project does not have yet (stored data, an API, who may see it) and cover each in a slice, or say in the first slice's "delivers" why it is not needed. When the checks chosen above name data, an API or security, the plan has a slice for it or says why not. When the plan changes how something that already exists behaves for every user (renaming it, changing what it does), say so in the first slice's "delivers". Answer with a JSON array only, one object per slice in build order: [{"title": "short title", "delivers": "what it delivers", "doneWhen": "how to tell it is done"}].`
 }
 
 const SLICE_RULE = `The task is built in slices, one slice per pass.

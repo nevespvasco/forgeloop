@@ -17,11 +17,12 @@ export interface StepFocus {
 export const StepFocusContext = createContext<StepFocus | null>(null)
 
 /** The order of the "Add step" menu: model steps, then commands, then the two containers. */
-const ADD_ORDER: StepKind[] = [...LEAF_KINDS.filter((k) => k !== 'command' && k !== 'device' && k !== 'quality' && k !== 'pull-request'), 'command', 'device', 'quality', 'pull-request', 'loop', 'parallel', 'for-each']
+const ADD_ORDER: StepKind[] = [...LEAF_KINDS.filter((k) => k !== 'command' && k !== 'device' && k !== 'quality' && k !== 'pull-request'), 'command', 'device', 'quality', 'pull-request', 'route', 'loop', 'parallel', 'for-each']
 
 /** The "Add step" menu: three groups (ask a model / run something here / structure steps), shared with the Flow view. */
 export function addStepItems(onPick: (kind: StepKind) => void, nested?: 'loop' | 'parallel' | 'for-each', forEachOn = false): MenuItem[] {
-  return ADD_ORDER.filter((k) => !(nested && isContainer({ kind: k }))).map((kind) => ({
+  // A route needs an order among its siblings, which a parallel group's children do not have (ADR-0144).
+  return ADD_ORDER.filter((k) => !(nested && isContainer({ kind: k })) && !(nested === 'parallel' && k === 'route')).map((kind) => ({
     id: kind,
     label: KIND_META[kind].label,
     // "For each item" is off by default (ADR-0072): it stays in the menu, greyed, saying where to turn it on.
@@ -29,7 +30,7 @@ export function addStepItems(onPick: (kind: StepKind) => void, nested?: 'loop' |
     disabled: kind === 'for-each' && !forEachOn,
     icon: KIND_ICON[kind],
     tone: KIND_TONE[kind],
-    separated: kind === 'command' || kind === 'loop',
+    separated: kind === 'command' || kind === 'route',
     onSelect: () => onPick(kind)
   }))
 }

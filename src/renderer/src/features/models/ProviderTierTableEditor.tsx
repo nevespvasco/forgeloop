@@ -7,7 +7,7 @@ import { confirm } from '@/state/confirm'
 import { useLevels } from '@/lib/useLevels'
 import { useModelOptions } from '@/lib/useModelOptions'
 import './models.css'
-import { SuggestInput } from '@nevespvasco/dark-ui-kit'
+import { SuggestInput } from 'aifactory-ui'
 
 interface Props {
   provider: ProviderView

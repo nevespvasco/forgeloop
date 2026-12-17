@@ -8,7 +8,7 @@ import { testProject } from './helpers'
 vi.stubGlobal('window', { setTimeout: globalThis.setTimeout.bind(globalThis), clearTimeout: globalThis.clearTimeout.bind(globalThis), location: { search: '?fresh=1' } })
 const { createMockApi } = await import('../src/renderer/src/api/mock')
 
-type Api = Pick<FactoryApi, 'runs' | 'factories' | 'projects' | 'providers' | 'settings'>
+type Api = Pick<FactoryApi, 'runs' | 'factories' | 'projects' | 'providers' | 'settings' | 'scores'>
 
 /**
  * Run lifecycle, asked of both adapters of `FactoryApi.runs`: the real services (`createAppServices` → `RunManager` → engine)
@@ -131,6 +131,36 @@ describe.each(Object.keys(adapters))('runs: %s adapter', (adapter) => {
     expect(run.status).toBe('succeeded')
     expect(paths(run)).toEqual(['work:succeeded', 'next:succeeded'])
     expect((await types(runId)).filter((t) => t.startsWith('approval'))).toEqual(['approval.requested', 'approval.resolved'])
+  })
+
+  it('keeps a score record for a sampled run, and lists it by run (ADR-0147)', async () => {
+    const scorers = [{ id: 'quality', name: 'Quality', rubric: 'Is it done?', labels: [{ value: 'good', score: 1 }, { value: 'bad', score: 0 }], passingScore: 0.5, sampling: 100 }]
+    const { api, start, finish } = await setup([step({ id: 'work' })], { scorers })
+    const { runId } = await start()
+    expect((await finish(runId)).status).toBe('succeeded')
+    const records = await until(async () => {
+      const list = await api.scores.list({ runId })
+      return list.length > 0 ? list : undefined
+    }, `a score for ${runId}`)
+    expect(records).toHaveLength(1)
+    expect(records[0]).toMatchObject({ runId, scorerId: 'quality', scorerName: 'Quality' })
+    expect(await api.scores.list({ runId: 'run_none' })).toEqual([])
+  })
+
+  it('takes only a choice that was offered at a gate with choices, and a route follows it (ADR-0144, ADR-0145)', async () => {
+    const gateChoices = [{ value: 'approved', label: 'Approve' }, { value: 'revise', label: 'Send back' }]
+    const route = { ...step({ id: 'again' }), kind: 'route' as const, prompt: '', routes: [{ to: 'work', when: { source: 'work', op: 'contains' as const, value: 'revise', of: 'gate' as const } }] }
+    const { api, start, finish, asked, answer, paths } = await setup([step({ id: 'work', gate: 'after', gateChoices }), route, step({ id: 'next' })])
+    const { runId } = await start()
+    const path = await asked(runId)
+    await expect(api.runs.resolveApproval(runId, path, { action: 'approve' })).rejects.toThrow(/Choose one of the answers offered/)
+    await expect(api.runs.resolveApproval(runId, path, { action: 'approve', choice: 'whatever' })).rejects.toThrow(/Choose one of the answers offered/)
+    await answer(runId, 1, { action: 'approve', choice: 'revise' })
+    await answer(runId, 2, { action: 'approve', choice: 'approved' })
+    const run = await finish(runId)
+    expect(run.status).toBe('succeeded')
+    expect(paths(run)).toEqual(['work:succeeded', 'again:succeeded', 'work@2:succeeded', 'again@2:succeeded', 'next:succeeded'])
+    expect(run.stepRuns.map((s) => s.gateAnswer).filter(Boolean)).toEqual(['revise', 'approved'])
   })
 
   it('asks again when a gate is rejected with feedback and goes on once the retry is approved', async () => {

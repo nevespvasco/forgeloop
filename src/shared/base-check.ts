@@ -25,7 +25,9 @@ export const BASE_CHECK_RULE =
   'If it is not, because it only exists on another branch that has not been merged here yet, do not write or propose any file. ' +
   'Answer with one short sentence and one fenced code block whose info string is `base-check`, holding a JSON object: ' +
   `{"branch": "the branch the code is on, without the remote name", "missing": ["at most ${MAX_BASE_CHECK_PATHS} paths, relative to the project, that the task needs and that are missing here"]}. ` +
-  'Name only a branch you saw in this repository. When the code is here, write no `base-check` block.'
+  'Name only a branch you saw in this repository. When the code is here, write no `base-check` block. ' +
+  'A branch that already does this task itself (another attempt at the same change, made by someone else) is not a wrong base: ' +
+  'it is not the code the task is about, so never name it and never copy from it; build the task here from what this branch has.'
 
 export interface BaseReport {
   /** The branch the model named. Not checked yet: never use it before the git checks accept it. */

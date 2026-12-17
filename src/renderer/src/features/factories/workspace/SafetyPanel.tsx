@@ -19,7 +19,7 @@ import { PauseAutonomy } from '../PauseAutonomy'
 import { supervisedPolicy } from '@shared/autonomy-helpers'
 import type { FactoryDraft } from '../useFactoryDraft'
 import { Card } from '@/components/Card'
-import { CardHeader, InfoTip } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, InfoTip } from 'aifactory-ui'
 import { Callout } from '@/components/Callout'
 
 const LEVEL_NAMES: Record<CommandAccessLevel, string> = { edits: 'Edits only', allowed: 'Allowed commands', all: 'Everything' }

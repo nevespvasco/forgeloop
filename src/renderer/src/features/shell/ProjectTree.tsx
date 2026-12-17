@@ -14,7 +14,7 @@ import { useCatalog } from '@/state/catalog'
 import { useLiveSummaries } from '@/state/runs'
 import { useTree } from '@/state/tree'
 import { useUi } from '@/state/ui'
-import { Collapse } from '@nevespvasco/dark-ui-kit'
+import { Collapse } from 'aifactory-ui'
 
 /**
  * Cmd/Ctrl-click toggles one factory. Shift-click selects every factory between the one last clicked (or the open one) and this

@@ -37,7 +37,7 @@ export function CommandStepBody({ step, rootSteps, projectPath, issues, onChange
         <SettingRow icon="terminal" label="Runs on" value={runsOnSummary(step)}>
           <CommandTarget step={step} onChange={onChange} />
         </SettingRow>
-        <ReviewRow step={step} asks onChange={onChange} />
+        <ReviewRow step={step} rootSteps={rootSteps} issue={issues.gate} asks onChange={onChange} />
         <SettingRow icon="clock" label="Time limit" value={`Stopped after ${timeLimitSummary(seconds)}`}>
           <Field label="Seconds" hint={`The process group is killed after this long. Default ${DEFAULT_COMMAND_TIMEOUT_SEC}.`}>
             {(id) => (

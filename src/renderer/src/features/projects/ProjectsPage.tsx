@@ -17,7 +17,7 @@ import { ProjectCard } from './ProjectCard'
 import { MissingProject, ProjectWorkspace } from './ProjectWorkspace'
 import '@/features/factories/list/list.css'
 import './projects.css'
-import { SearchField } from '@nevespvasco/dark-ui-kit'
+import { SearchField } from 'aifactory-ui'
 import { Kbd } from '@/components/Kbd'
 
 export function ProjectsPage({ id, tab }: { id?: string; tab?: ProjectTab }) {

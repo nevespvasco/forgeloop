@@ -393,6 +393,20 @@ describe('run helpers', () => {
     expect(flattenTimeline(timeline).map((s) => s.stepId)).toEqual(['a', 'p', 'x', 'y', 'w'])
   })
 
+  it('follows the order a route took when it sent the run back (ADR-0144)', () => {
+    const f: Factory = { ...factory, steps: [step('spec'), step('again', { kind: 'route', routes: [{ to: 'spec' }] }), step('build')] }
+    const r = run({
+      status: 'running',
+      factory: f,
+      stepRuns: [
+        stepRun({ path: 'spec', stepId: 'spec' }),
+        stepRun({ path: 'again', stepId: 'again', kind: 'route' }),
+        stepRun({ path: 'spec@2', stepId: 'spec', status: 'running' })
+      ]
+    })
+    expect(buildTimeline(r).map((n) => `${n.stepRun.path}:${n.stepRun.status}`)).toEqual(['spec:succeeded', 'again:succeeded', 'spec@2:running', 'build:pending'])
+  })
+
   it('derives a group status when the engine has not reported the group', () => {
     const f: Factory = { ...factory, steps: [step('p', { kind: 'parallel', steps: [step('x'), step('y')] })] }
     const r = run({ factory: f, stepRuns: [stepRun({ path: 'p/x', stepId: 'x', status: 'failed' })] })

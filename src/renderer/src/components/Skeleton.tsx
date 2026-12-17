@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { Skeleton as KitSkeleton } from '@nevespvasco/dark-ui-kit'
+import { Skeleton as KitSkeleton } from 'aifactory-ui'
 import { Card } from '@/components/Card'
 
 /** The kit's placeholder. The `skeleton` class makes it arrive late (feature CSS), so a quick load never flashes one. */

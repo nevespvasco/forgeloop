@@ -137,6 +137,7 @@ start ─► RunManager.launch
                 ├─ for each step: render prompt → [gate before] → provider.generate (stream) → [gate after]
                 ├─ loops: body × N until stopWhen is found in any body output
                 ├─ parallel groups: children concurrently, first failure cancels the siblings
+                ├─ route steps: jump to a sibling (forward, or back a limited number of times; ADR-0144)
                 └─ outcome in run.status: succeeded | failed | cancelled
 ```
 
@@ -332,6 +333,13 @@ Callers: `gate()` for step gates and the pull-request approval, and `commandGate
 automatic answer is a persisted `policy.decision` event. `auto-when-checks-pass` runs the policy's `checks` (`core/policy/checks.ts`,
 argv without a shell). The kill switch (`core/policy/kill-switch.ts`, `api.autonomy`) turns every answer into `ask`.
 The policy never leaves the machine: it is not exported, not in flow files, and an import resets it to `supervised`.
+
+**Gates on a condition, gates with choices** ([ADR-0145](adr/0145-gates-open-on-a-condition-and-ask-for-a-choice.md)). A step's own
+gate may open only when `gateWhen` holds (`ownGateOpens` in `core/engine/leaf.ts`, read against the previous output before the step and
+the step's own output after it; a judged condition always opens it). A model step's gate may offer 2–5 named answers (`gateChoices`):
+the policy never settles such a gate, an unattended run with nobody to wait for fails it, `RunManager.resolveApproval` refuses a choice
+that was not offered, the ACP agent refuses the gate, and the answer is stored on the step (`gateAnswer`) for conditions `of: 'gate'`
+and route steps to read. Command, device and pull-request steps never ask for a choice: their approval shows what will run.
 
 ## 6. Providers
 
@@ -642,7 +650,7 @@ parsers), `stopWhenVerified` loops, the *Autopilot* template and `CiService.push
 with the names of every changed file and says where a cut copy continues, and the task coverage review has a larger diff budget and the
 middle model tier. A fix step in the first round of a verified loop is skipped while no check has run and no earlier answer left a file unwritten (`{{steps.file-notes.output}}`). A verified loop does not run a category again once it passed, until one last round that runs all of them (it may
 come one round past the limit), and it ends early when no round had fewer failing categories than the first of the last three. A task
-of size L or XL is cut into slices by a plan step and built one per pass of a loop that runs the project's tests after each, before the
+of size XL is cut into slices (L was too, until ADR-0142) by a plan step and built one per pass of a loop that runs the project's tests after each, before the
 whole change is verified. The engine keeps the ledger of those slices (`Step.itemsFrom`, `StepRun.ledger`, `shared/slices.ts`,
 [ADR-0133](adr/0133-the-engine-keeps-the-slice-ledger.md)): a pass gets its slice as `{{each}}`, the other titles as `{{each.done}}` and
 `{{each.todo}}`, and the last pass's notes without its files as `{{steps.slice.notes}}`; a slice is done when the checks pass, gets one retry,
@@ -679,6 +687,23 @@ Templates are editable ([ADR-0045](adr/0045-editable-templates-and-the-two-creat
 updates a template of yours or saves a copy, always through `customTemplateFromFactory`; updating a shipped one saves a
 template with `replaces` set, which `templates.list` and `createFromTemplate` prefer, and `restoreShipped` removes.
 
+A template carries the factory's named roles ([ADR-0146](adr/0146-named-roles.md); `roles-helpers.ts`, applied to the frozen factory in
+`createRun` and to the model choice in `resolveStepModel`) and a `version` that goes up each time its shape is saved again
+([ADR-0149](adr/0149-factories-follow-their-template-s-versions.md)). A factory records `templateVersion`; `factories.templateUpdate`
+compares it with the template it follows (`shared/template-updates.ts`, used by the core and the preview alike) and
+`applyTemplateUpdate`, on a press for the version the person saw, takes the template's steps and model choices. Command trust is
+switched off when the new steps run command text the factory did not have; policy, budget, schedule, project, roles and scorers stay.
+
+### Scores and comparisons
+
+After a run succeeds, `core/scoring.ts` grades it against the factory's rubric scorers that sample it (`scorers`, reset to
+`sampling: 0` on import), on the `fast` tier, never awaited by the run and skipped when a daily limit is reached; what it spends is
+counted by `spendReport`. Only an exact label from the scorer's list counts (`shared/scoring-helpers.ts`); records go to `scores.json`
+([ADR-0147](adr/0147-rubric-scores-after-a-run.md)). A run records the commit it started from (`baseCommit`, `baseDirty`;
+`gitBaseCommit`), and `runs.compare` starts a manual run of the same factory and input under another preset in a worktree at that
+commit (`compare/<runId>`), refusing a dirty base unless the person accepts it
+([ADR-0148](adr/0148-a-run-records-its-commit-and-can-be-compared.md)).
+
 ### Run start guards and workflow files
 
 `RunManager.start` implements the idempotency key ([ADR-0017](adr/0017-run-start-guards-idempotency-and-daily-budget.md))
@@ -702,8 +727,9 @@ pure `src/shared/spend.ts`:
 The bridge exposes `spend.today()` and `spend.forecast({ factoryId, providerId?, model? })`; the Task tab shows the
 forecast and confirms on `will-exceed`, and Settings → General and the provider editor show today's use per limit.
 `core/project-flows.ts` reads and writes
-`.factory/flows/*.flow.json` through the confined file helpers
-([ADR-0018](adr/0018-workflows-as-files-in-the-project.md)).
+`.factory/flows/*.flow.json` and the folders `.factory/flows/<name>/flow.json` with their `prompts/*.md` through the confined
+file helpers ([ADR-0018](adr/0018-workflows-as-files-in-the-project.md), [ADR-0143](adr/0143-workflow-folders-with-prompts-as-markdown.md)).
+`shared/flow-folder.ts` splits and joins the prompts; a file name comes from the step's position and title, never its id.
 
 ### 8d. Updating the app
 
@@ -753,6 +779,7 @@ pure helpers in `renderer/lib/projectTree.ts`.
   skills/<name>/           imported skills (text only)    skills.imports.json   where each came from (URL, commit)
   skill-trust.json         which skill content hashes the user trusted
   ci-watches.json          pull requests being followed (no secrets)
+  scores.json              rubric scores of finished runs, at most 2000, machine-local and never exported (ADR-0147)
   runs/<runId>/run.json    latest state incl. frozen factory
   runs/<runId>/summary.json   the history-list row of the run (rebuilt from run.json when missing); `archivedAt` lives in both
   runs/<runId>/events.jsonl   append-only audit trail

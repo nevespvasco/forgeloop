@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Badge, Button, Callout, FieldInput, FormField, SecretField, SuggestInput, SwitchField } from '@nevespvasco/dark-ui-kit'
+import { Badge, Button, Callout, FieldInput, FormField, SecretField, SuggestInput, SwitchField } from 'aifactory-ui'
 import type { DoctorCheck, ProviderConfig, ProviderKind, ProviderTestResult, ProviderView } from '@shared/domain'
 import { isCommandProvider, isProviderAdded, listedProviders, newId } from '@shared/domain-helpers'
 import { testFailureHint } from '@shared/provider-hints'

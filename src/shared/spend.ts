@@ -172,6 +172,8 @@ type ProviderInfo = Pick<ProviderConfig, 'id' | 'name' | 'dailyBudgetUsd' | 'dai
 /** Today's usage (local midnight until `now`) against the daily limits. `runs` may hold older runs: they are skipped. */
 export function spendReport(input: {
   runs: readonly RunLike[]
+  /** Model calls made around runs, such as scoring (ADR-0147): their usage counts, but they are not runs. */
+  extra?: readonly RunLike[]
   providers: readonly ProviderInfo[]
   settings: Pick<Settings, 'dailyBudgetUsd' | 'dailyMaxTokens'>
   now?: number
@@ -179,9 +181,14 @@ export function spendReport(input: {
   const since = startOfLocalDay(input.now)
   const all = emptyTally()
   const byProvider = new Map<string, SpendTally>()
-  for (const run of input.runs) {
+  const counted = [...input.runs.map((run) => ({ run, isRun: true })), ...(input.extra ?? []).map((run) => ({ run, isRun: false }))]
+  for (const { run, isRun } of counted) {
     if (run.startedAt < since) continue
     const tally = tallyRun(run)
+    if (!isRun) {
+      tally.all.runs = 0
+      for (const line of tally.byProvider.values()) line.runs = 0
+    }
     add(all, tally.all)
     for (const [id, line] of tally.byProvider) {
       const into = byProvider.get(id) ?? emptyTally()

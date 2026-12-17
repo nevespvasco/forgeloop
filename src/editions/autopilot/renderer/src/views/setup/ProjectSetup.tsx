@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@nevespvasco/dark-ui-kit'
+import { Button, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from 'aifactory-ui'
 import type { ChecklistItem, DetectedCommands, EnvView, ProjectCard, PromotionChoice } from '@autopilot/shared/api'
 import type { EditionProjectConfig } from '@autopilot/shared/types'
 import { api } from '../../api'

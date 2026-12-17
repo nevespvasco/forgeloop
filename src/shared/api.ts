@@ -7,6 +7,7 @@
  */
 import type {
   FailureRecord,
+  ScoreRecord,
   AppInfo,
   AppRunConfig,
   AppRunStatus,
@@ -59,6 +60,7 @@ import type {
 import type { QuestionAnswer } from './questions'
 import type { FailurePattern } from './failures-helpers'
 import type { FactoryVersion } from './factory-versions'
+import type { TemplateUpdate } from './template-updates'
 import type { ProviderAllowance, SpendForecast, SpendReport } from './spend'
 import type {
   SkillImportResult,
@@ -75,7 +77,7 @@ import type { QualityReport, QualityStatus } from './quality'
 
 export type ApprovalDecision =
   /** `always`: the policy may remember this answer for the rest of the run when it allows that (ADR-0052). Ignored otherwise. */
-  | { action: 'approve'; editedOutput?: string; always?: boolean }
+  | { action: 'approve'; editedOutput?: string; always?: boolean; /** At a gate with choices (ADR-0145): the value picked, one of those offered. */ choice?: string }
   /**
    * `retry` (after-gates only): instead of stopping the run, re-run the step with the reviewer's
    * `reason` as `{{feedback}}` and the rejected output as `{{rejected}}` (max 5 retries per step).
@@ -272,6 +274,13 @@ export interface FactoryApi {
     duplicate(id: string, projectId?: string): Promise<Factory>
     /** The new factory belongs to that saved project and uses its folder and settings (ADR-0046). */
     createFromTemplate(templateId: string, name: string | undefined, projectId: string): Promise<Factory>
+    /** What a newer version of the factory's template would change (ADR-0149), or null when it is up to date or has no template. */
+    templateUpdate(id: string): Promise<TemplateUpdate | null>
+    /**
+     * Takes the template's current steps and model choices, on a press (ADR-0149). `version` is the one the person saw: a template
+     * that moved on since is refused. Trust, command access, policy, budget, schedule, project, workspace, files, roles and scorers stay.
+     */
+    applyTemplateUpdate(id: string, version: number): Promise<Factory>
     /** Opens a native save dialog and writes the export. Returns the path, or null if cancelled. */
     exportToFile(id: string): Promise<string | null>
     /** Opens a native open dialog. Returns the factory imported into `projectId`, or null if cancelled. */
@@ -360,6 +369,12 @@ export interface FactoryApi {
     active(): Promise<RunSummary[]>
     /** Copies the run (input, factory snapshot) into a new run. */
     rerun(runId: string): Promise<{ runId: string }>
+    /**
+     * Runs the same task with the factory as it is now and another model preset, in a new worktree at the commit the run started
+     * from (ADR-0148). Refused when the run recorded no commit; when the folder had uncommitted changes it needs `acceptDirty`.
+     * A normal run: same approvals, same limits.
+     */
+    compare(runId: string, options: { preset: string; acceptDirty?: boolean }): Promise<{ runId: string }>
     /** Marks a follow-up of a finished run as dismissed (ADR-0084). It stays on the run and in its audit trail. */
     dismissFollowUp(runId: string, followUpId: string): Promise<void>
     /** Starts a new run that reuses the finished steps of a failed/cancelled run and continues from the first unfinished one. */
@@ -386,6 +401,11 @@ export interface FactoryApi {
     editSteps(request: EditStepsRequest): Promise<StepEditProposal>
     /** Ask a model to tighten a passage of a prompt, add acceptance criteria or a checklist, or explain its variables. Returns text to accept or discard: nothing is applied or rendered. */
     refinePrompt(request: RefinePromptRequest): Promise<{ text: string }>
+  }
+
+  /** Rubric scores of finished runs (ADR-0147). Read-only: nothing starts from a score. Machine-local. */
+  scores: {
+    list(filter?: { projectId?: string; factoryId?: string; runId?: string; limit?: number }): Promise<ScoreRecord[]>
   }
 
   /** The failure ledger (ADR-0118): what went wrong in finished runs, grouped by signature. Machine-local, no model calls. */

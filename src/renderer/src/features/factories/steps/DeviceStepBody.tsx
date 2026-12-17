@@ -48,7 +48,7 @@ export function DeviceStepBody({ step, rootSteps, projectPath, issues, onChange 
       ) : null}
 
       <SettingsGroup>
-        <ReviewRow step={step} asks onChange={onChange} />
+        <ReviewRow step={step} rootSteps={rootSteps} issue={issues.gate} asks onChange={onChange} />
         <RunsRow step={step} rootSteps={rootSteps} issue={issues.condition} onChange={onChange} />
         <RememberRow step={step} onChange={onChange} />
       </SettingsGroup>

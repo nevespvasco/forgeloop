@@ -41,6 +41,9 @@ import {
 } from './domain-helpers'
 import { MAX_IGNORE_PATTERNS, MAX_IGNORE_PATTERN_CHARS } from './context-defaults'
 import { MAX_JUDGED_QUESTION } from './condition-helpers'
+import { MAX_ROUTE_VISITS, MAX_ROUTES } from './route-helpers'
+import { MAX_ROLES, MAX_ROLE_SYSTEM_CHARS, ROLE_ID } from './roles-helpers'
+import { MAX_RUBRIC_CHARS, MAX_SCORE_LABELS, MAX_SCORE_REASON_CHARS, MAX_SCORERS, MIN_SCORE_LABELS } from './scoring-helpers'
 import { OBSIDIAN_ID_PATTERN, OBSIDIAN_MAX_VAULTS, OBSIDIAN_PATH_LIMIT, hasControlChar } from './obsidian-helpers'
 import { isSafeRelativePath } from './paths'
 import { VERIFICATION_CATEGORIES, MAX_VERIFICATION_ROUNDS, type RunVerification, type VerificationCategory, type VerificationSource } from './verification'
@@ -265,7 +268,9 @@ export const StepKindSchema = z.enum([
   /** Scans the project folder with the local code quality server and hands what it found to the next step (ADR-0137). Never starts the server. */
   'quality',
   /** Reads a list from an earlier output and runs its child `steps` once per item, a few at a time. Off by default (ADR-0072). */
-  'for-each'
+  'for-each',
+  /** Chooses the next step among its siblings by ordered conditions, forward or, a limited number of times, back (ADR-0144). No model. */
+  'route'
 ])
 export type StepKind = z.infer<typeof StepKindSchema>
 
@@ -353,9 +358,29 @@ export const ConditionSchema = z.object({
   /** `judged` only: a probability of yes at or above this is a yes (default 0.7). */
   yesAbove: z.number().min(0).max(1).optional(),
   /** `judged` only: a probability of yes at or below this is a no (default 0.3). Between the two a person decides. */
-  noBelow: z.number().min(0).max(1).optional()
+  noBelow: z.number().min(0).max(1).optional(),
+  /**
+   * What of `source` is read (ADR-0145): its output (default), or the choice a person made at its gate. A choice is one of the step's
+   * fixed `gateChoices` values, never free text, so it is safe to compare. Not with `judged`.
+   */
+  of: z.enum(['output', 'gate']).optional()
 })
 export type Condition = z.infer<typeof ConditionSchema>
+
+/** One answer a person may pick at a step's gate (ADR-0145): a fixed value a later condition can test, and the words on the button. */
+export const GateChoiceSchema = z.object({
+  value: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+  label: z.string().trim().min(1).max(60)
+})
+export type GateChoice = z.infer<typeof GateChoiceSchema>
+
+/** Where a `route` step may send the run (ADR-0144): a sibling step's id, or `end` for the end of its list. The first route whose `when` holds wins. */
+export const RouteSchema = z.object({
+  to: z.string().trim().min(1).max(200),
+  /** Unset: always taken. Same conditions as a step's `when`; a judged one in doubt asks a person, and with nobody there it is not taken. */
+  when: ConditionSchema.optional()
+})
+export type Route = z.infer<typeof RouteSchema>
 
 /** A loop stops when TypeSafe answers yes to this question about the last pass (ADR-0066). Same limits as a judged condition. */
 export const JudgedStopSchema = z.object({
@@ -557,7 +582,23 @@ export interface ScreenshotRef {
   bytes: number
 }
 
+/** A named role (ADR-0146): set once on the factory, taken by model steps through `roleId`. What a step sets itself wins. */
+export const RoleSchema = z.object({
+  id: z.string().regex(ROLE_ID),
+  title: z.string().min(1).max(60),
+  /** Instructions every step with this role starts with; the step's own are added after them. */
+  system: z.string().max(MAX_ROLE_SYSTEM_CHARS).optional(),
+  skills: z.array(SkillNameSchema).max(MAX_SKILLS_PER_STEP).optional(),
+  tier: ModelTierSchema.optional(),
+  effort: EffortLevelSchema.optional(),
+  providerId: z.string().optional(),
+  model: z.string().optional()
+})
+export type Role = z.infer<typeof RoleSchema>
+
 const BaseStepSchema = z.object({
+  /** Model steps: the factory role this step takes (ADR-0146). Its settings fill what the step leaves unset. */
+  roleId: z.string().regex(ROLE_ID).optional(),
   /** A classifying step only: of the categories the model chose, keep just these. Empty keeps none, so only rules and the diff widen the checks. */
   classifyKeeps: z.array(z.enum(VERIFICATION_CATEGORIES)).max(VERIFICATION_CATEGORIES.length).optional(),
   /** A verification suite (ADR-0085): the step runs only when its category is part of the run's verification, and its verdict counts toward a loop's `stopWhenVerified`. */
@@ -626,7 +667,21 @@ const BaseStepSchema = z.object({
   /** Device steps only: the emulator or simulator to prepare and what to do on it. */
   device: DeviceStepConfigSchema.optional(),
   /** "Run the app" steps (device kind): the platforms to run on. Takes the place of `device`, which older steps still carry. */
-  app: AppRunConfigSchema.optional()
+  app: AppRunConfigSchema.optional(),
+  /**
+   * The step's own `gate` opens only when this holds (ADR-0145): on the input for a `before` gate, on the step's output for an `after`
+   * gate (`previous` then means that output). Text conditions only. Gates the app always opens (commands, untrusted skills, a pull
+   * request) are not affected.
+   */
+  gateWhen: ConditionSchema.optional(),
+  /** At the step's gate, a person picks one of these instead of a plain approve (2 to 5). Never settled by a policy (ADR-0145). */
+  gateChoices: z.array(GateChoiceSchema).min(2).max(5).optional(),
+  /** Route steps only (ADR-0144): the ordered choices. */
+  routes: z.array(RouteSchema).max(MAX_ROUTES).optional(),
+  /** Route steps only: where to go when no route is taken: a sibling id or `end`. Unset: the next step. */
+  otherwise: z.string().trim().min(1).max(200).optional(),
+  /** Route steps only: how many times this step may send the run back to the same earlier step (default 2). Past it the run fails. */
+  maxVisits: z.number().int().min(1).max(MAX_ROUTE_VISITS).optional()
 })
 
 export interface Step extends z.infer<typeof BaseStepSchema> {
@@ -765,12 +820,38 @@ export const ProjectSchema = z.object({
 })
 export type Project = z.infer<typeof ProjectSchema>
 
+/** One label of a scorer (ADR-0147): a fixed word the model may answer, and what it is worth. */
+// Loose enough that a draft saves while it is typed; `scorerProblem` is the strict check, and a scorer that fails it is not run.
+export const ScoreLabelSchema = z.object({
+  value: z.string().max(30),
+  score: z.number().min(0).max(1),
+  description: z.string().max(200).optional()
+})
+
+/**
+ * A rubric scorer (ADR-0147). After a run ends, `sampling` per cent of its runs are shown to a cheap model, which answers with one
+ * label. 0 (the default, and what an import sets) means off. Nothing starts from a score.
+ */
+export const ScorerSchema = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+  name: z.string().max(60),
+  /** The step whose answer is judged; unset = the last step that answered. */
+  stepId: z.string().optional(),
+  rubric: z.string().max(MAX_RUBRIC_CHARS),
+  labels: z.array(ScoreLabelSchema).min(MIN_SCORE_LABELS).max(MAX_SCORE_LABELS),
+  passingScore: z.number().min(0).max(1).default(0.5),
+  sampling: z.number().int().min(0).max(100).default(0)
+})
+export type Scorer = z.infer<typeof ScorerSchema>
+
 export const FactorySchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   description: z.string().default(''),
   /** Template this factory was created from, if any. */
   templateId: z.string().optional(),
+  /** The version of that template the factory was made from or last updated to (ADR-0149). Unset = 1. */
+  templateVersion: z.number().int().min(1).optional(),
   /** Default provider for steps without an override. */
   providerId: z.string().optional(),
   model: z.string().optional(),
@@ -796,6 +877,10 @@ export const FactorySchema = z.object({
   /** Placeholder shown in the task box when running. */
   inputHint: z.string().default(''),
   steps: z.array(StepSchema).default([]),
+  /** Named roles the steps take (ADR-0146). They travel with the factory like its steps. */
+  roles: z.array(RoleSchema).max(MAX_ROLES).optional(),
+  /** Rubric scorers (ADR-0147). They travel, but an import switches every one off (`sampling: 0`). */
+  scorers: z.array(ScorerSchema).max(MAX_SCORERS).optional(),
   budget: BudgetSchema.optional(),
   /** Command steps run without asking first. Never imported: a freshly imported factory always starts untrusted. */
   trustCommands: z.boolean().optional(),
@@ -859,6 +944,10 @@ export const CustomTemplateSchema = z.object({
   tierModels: TierModelsSchema.optional(),
   /** Set when this template stands in for a shipped one the user edited: the shipped id. "Restore original" deletes it. */
   replaces: z.string().regex(/^[\w-]+$/).optional(),
+  /** Goes up by one each time the template's steps are saved again (ADR-0149). A shipped template is version 1. */
+  version: z.number().int().min(1).default(1),
+  /** The named roles its steps take (ADR-0146), so a factory made from it keeps them. */
+  roles: z.array(RoleSchema).max(MAX_ROLES).optional(),
   createdAt: z.number(),
   updatedAt: z.number()
 })
@@ -892,6 +981,10 @@ export interface FactoryTemplate {
   skills?: string[]
   /** For a template of yours that stands in for a shipped one: the shipped template's id. */
   replaces?: string
+  /** The template's version (ADR-0149); absent = 1. */
+  version?: number
+  /** Named roles its steps take (ADR-0146). */
+  roles?: Role[]
   /** Offer "use a skill if one is available" for these steps (ids, possibly nested). The user picks; nothing loads silently. */
   skillHint?: { label: string; keywords: string[]; stepIds: string[] }
   /** Several of those, for a template that can use more than one skill (one picker each). Wins over `skillHint` when both are set. */
@@ -1002,6 +1095,12 @@ export interface StepRun {
   followUps?: FollowUp[]
   /** The wrong base this step reported (ADR-0138): checked for shape only. The app checks it with git before anything uses it. */
   baseReport?: BaseReport
+  /** Set while a gate with choices waits (ADR-0145): what the person may pick. */
+  choices?: GateChoice[]
+  /** The choice a person made at this step's gate (ADR-0145): one of the step's `gateChoices` values. */
+  gateAnswer?: string
+  /** Route steps (ADR-0144): where the run went: a sibling step id, `end`, or `next`. A resume follows it instead of deciding again. */
+  routedTo?: string
   /** The plan an ACP agent last reported for this step. */
   plan?: AgentPlanEntry[]
   /** An ACP agent's own id of the session this step used, so a resumed run can continue it (ADR-0055). */
@@ -1238,6 +1337,12 @@ export interface Run {
   archivedAt?: number
   /** Set when a person started this run from a follow-up of another run (ADR-0084). */
   followUpOf?: { runId: string; followUpId: string }
+  /** The commit the run's folder was at when it started (ADR-0148): full hash from `git rev-parse HEAD`. Absent outside a repository. */
+  baseCommit?: string
+  /** The folder had changes that were not committed when the run started, so `baseCommit` alone does not give the same code. */
+  baseDirty?: boolean
+  /** Set on a run a person started to compare another run with a different model preset, at the same commit (ADR-0148). */
+  comparedWith?: { runId: string; preset: string }
 }
 
 export type RunSummary = Pick<
@@ -1270,7 +1375,7 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   | { type: 'approval.requested'; path: string; gate: ApprovalGateKind; step: StepRun }
   /** TypeSafe's answer to a judged condition (ADR-0066). `unavailable` means no answer: switched off, no key, or the call failed. */
   | { type: 'condition.judged'; path: string; question: string; probability?: number; outcome: 'yes' | 'no' | 'unsure' | 'unavailable'; reason?: string }
-  | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean; command?: ApprovalCommand }
+  | { type: 'approval.resolved'; path: string; action: 'approve' | 'reject'; edited: boolean; reason?: string; retry?: boolean; command?: ApprovalCommand; choice?: string }
   /** The person (or, with nobody there, the model's own suggestions: `auto`) answered the questions a step asked. */
   | { type: 'questions.answered'; path: string; round: number; auto: boolean; answers: AnsweredQuestion[] }
   | { type: 'memory.saved'; entryId: string; path: string }
@@ -1392,6 +1497,29 @@ export type MemoryEntry = z.infer<typeof MemoryEntrySchema>
 export type FailureKind = 'step-failed' | 'budget' | 'verification-stalled' | 'verification-failed' | 'verification-unjudged' | 'blocked' | 'cancelled' | 'interrupted'
 
 /** One failed run, as the ledger keeps it. Machine-local: never exported, never in a flow file. The message is the engine's error, scrubbed and capped. */
+/** A score kept in `scores.json` (machine-local, never exported). A record without `label` is a run that was not scored, and why. */
+export const ScoreRecordSchema = z.object({
+  id: z.string().min(1),
+  runId: z.string().min(1),
+  factoryId: z.string().min(1),
+  factoryName: z.string().max(200),
+  projectId: z.string().optional(),
+  scorerId: z.string(),
+  scorerName: z.string().max(60),
+  at: z.number(),
+  label: z.string().optional(),
+  score: z.number().min(0).max(1).optional(),
+  passed: z.boolean().optional(),
+  reason: z.string().max(MAX_SCORE_REASON_CHARS).optional(),
+  skipped: z.enum(['limit', 'no-output', 'no-answer', 'error']).optional(),
+  /** The model preset the run's factory used, to compare presets over time. */
+  preset: z.string().optional(),
+  providerId: z.string().optional(),
+  model: z.string().optional(),
+  usage: z.object({ inputTokens: z.number(), outputTokens: z.number(), costUsd: z.number().optional() }).optional()
+})
+export type ScoreRecord = z.infer<typeof ScoreRecordSchema>
+
 export const FailureRecordSchema = z.object({
   id: z.string(),
   at: z.number(),

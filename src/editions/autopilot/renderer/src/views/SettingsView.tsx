@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button } from '@nevespvasco/dark-ui-kit'
+import { Button } from 'aifactory-ui'
 import { api } from '../api'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { errorText, useLoad } from '../hooks'

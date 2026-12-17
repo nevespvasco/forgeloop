@@ -16,6 +16,7 @@ Short, task-focused guides. New here? Start with the [Quick start](../README.md#
 * [Skills](#skills)
 * [Costs and budgets](#costs-and-budgets)
 * [Schedules](#schedules)
+* [Choose the next step with a route](#choose-the-next-step-with-a-route)
 * [Workflows in the project](#workflows-in-the-project)
 * [Obsidian](#obsidian)
 * [GitHub and Notion](#github-and-notion)
@@ -458,14 +459,73 @@ A factory can run **daily at a set time** or **every N minutes**.
 
 ---
 
+## Choose the next step with a route
+
+A **Route** step (Add step → Route) picks where the run goes next, among the steps in the same list:
+
+* Its routes are checked **in order**; the first whose condition holds wins. A route with no condition is always taken.
+  Conditions are the ones a step's *Runs* setting has: an earlier output contains, does not contain or matches a text, or
+  an AI judges it (in doubt, you are asked; with nobody there, that route is not taken).
+* With no route taken it goes on to the next step, or where *When no route is taken* says.
+* Steps it jumps over are shown as skipped. It may also send the run **back** to an earlier step, for example
+  "review says revise → back to the spec": each step reached again is a new entry (`spec@2`), and past *Times it may send
+  the run back* (2 by default, 5 at most) the run stops as failed.
+* Only steps next to it can be chosen: never into or out of a loop, and a route is not offered inside a parallel group.
+* A resumed run follows the way the earlier run went; it does not decide again.
+
+**Stop only when it matters, and pick an answer.** In a step's *Review* setting:
+
+* *Stop every time?* → **Only when…** opens the step's gate only when its input (a *before* gate) or its answer (an *after* gate)
+  contains, does not contain or matches a text, for example "schema". Gates the app always opens (a command without trust, an
+  untrusted skill, a pull request) are not affected.
+* *What you answer* → **Pick an answer** replaces Approve with buttons in your own words (2 to 5), such as *Approve* and *Send back*.
+  A later step's *Runs* or a route can read **Your choice at …**, for example "go back to the spec when the choice is send-back".
+  A choice is never made automatically: no autonomy policy answers it, and a scheduled run with nobody there stops as failed.
+
+Details: [ADR-0144](adr/0144-route-steps-choose-the-next-step.md), [ADR-0145](adr/0145-gates-open-on-a-condition-and-ask-for-a-choice.md).
+
+### Give several steps the same role
+
+Above the step list, **Roles → Add a role** names a role once: its instructions and, if you want, its level. On a model step,
+**Role** picks it. The role's instructions come first and the step's own are added after them; anything you set on the step itself
+(level, model, skills) wins. A role travels with an exported workflow, minus a level or a provider only this machine has.
+Details: [ADR-0146](adr/0146-named-roles.md).
+
+### Score a share of the runs against a rubric
+
+Below the step list, **Scores → Add a scorer** writes what a good result looks like and the labels a grader may give (for example
+*good* 100 %, *partial* 50 %, *bad* 0 %). **Share of runs** decides how many runs are graded; 0 is off. After a sampled run succeeds,
+the workflow's cheap model reads the task and the answer and picks one label. The run page shows the score, and **Usage → Scores**
+shows the average per workflow, scorer and model preset. Scoring is skipped when a daily limit is reached, its cost counts toward
+the limits, and a score never changes, stops or starts anything. An imported workflow keeps its scorers switched off.
+Details: [ADR-0147](adr/0147-rubric-scores-after-a-run.md).
+
+### Compare a run with another model preset
+
+Every run in a git repository records the commit it started from, and whether the folder had changes that were not committed. On a
+finished run, **Compare…** runs the same task again with another model preset, in a new worktree at that commit, after showing what
+the run cost. The new run shows both side by side: preset, cost, tokens, time and score. When the folder had uncommitted changes, the
+comparison only starts once you say so, because the commit alone is not the code the first run saw.
+Details: [ADR-0148](adr/0148-a-run-records-its-commit-and-can-be-compared.md).
+
+### Take a template's newer version
+
+Each time a template's steps are saved again it gets a new version. A factory made from it shows **“…” has a newer version** above
+its steps, with what would be added, removed or changed. **Update the steps…** replaces the steps and model choices after you
+confirm; the autonomy policy, the budget, the schedule, the project, roles and scorers stay as they are, and the old steps stay in
+the version history. When the new version runs a command you have not approved here, command trust is switched off again. **Not now** hides the notice until the next version.
+Details: [ADR-0149](adr/0149-factories-follow-their-template-s-versions.md).
+
 ## Workflows in the project
 
-* **Save into project** (in the factory's ⚙ *Factory settings*; needs a project folder) writes `.factory/flows/<name>.flow.json`. The output is
-  stable, so git diffs show only real changes.
+* **Save into project** (in the factory's ⚙ *Factory settings*; needs a project folder) writes the folder
+  `.factory/flows/<name>/` with `flow.json` and one Markdown file per prompt in `prompts/`, so a change to a prompt reads as text
+  in a pull request. A factory already saved as `.factory/flows/<name>.flow.json` keeps that file. The output is stable, so git
+  diffs show only real changes.
 * **Import from project folder…** (import menu) lists those files, with any problems (line and path). Imports are
   always untrusted with the schedule off.
 
-Details: [ADR-0018](adr/0018-workflows-as-files-in-the-project.md).
+Details: [ADR-0018](adr/0018-workflows-as-files-in-the-project.md), [ADR-0143](adr/0143-workflow-folders-with-prompts-as-markdown.md).
 
 ---
 

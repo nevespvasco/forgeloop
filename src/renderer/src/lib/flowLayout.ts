@@ -177,7 +177,8 @@ const KIND_LABEL: Record<StepKind, string> = {
   'pull-request': 'Pull request',
   device: 'Device',
   quality: 'Code quality',
-  'for-each': 'For each item'
+  'for-each': 'For each item',
+  route: 'Route'
 }
 
 interface Block {
