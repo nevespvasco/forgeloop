@@ -107,3 +107,10 @@ Moving one of these to the kit means first making the kit's component do what th
   no change in the app.
 * **Vendor the kit's source into this repository.** Public and self-contained, but publishes code that is
   not under this licence.
+
+## Addendum (2026-12-17): the kit is a public npm package
+
+The kit is now published on npm as [`aifactory-ui`](https://www.npmjs.com/package/aifactory-ui) under the MIT licence
+(it was `@nevespvasco/dark-ui-kit`, published privately). The renderer installs it from the registry with a pinned
+version, so the `file:vendor/*.tgz` tarball and the `vendor/` directory it lived in are gone; imports and the
+`@import 'aifactory-ui/source/<item>.css'` lines use the new name. Nothing else in this decision changes.
