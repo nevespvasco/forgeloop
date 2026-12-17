@@ -460,12 +460,14 @@ A factory can run **daily at a set time** or **every N minutes**.
 
 ## Workflows in the project
 
-* **Save into project** (in the factory's ⚙ *Factory settings*; needs a project folder) writes `.factory/flows/<name>.flow.json`. The output is
-  stable, so git diffs show only real changes.
+* **Save into project** (in the factory's ⚙ *Factory settings*; needs a project folder) writes the folder
+  `.factory/flows/<name>/` with `flow.json` and one Markdown file per prompt in `prompts/`, so a change to a prompt reads as text
+  in a pull request. A factory already saved as `.factory/flows/<name>.flow.json` keeps that file. The output is stable, so git
+  diffs show only real changes.
 * **Import from project folder…** (import menu) lists those files, with any problems (line and path). Imports are
   always untrusted with the schedule off.
 
-Details: [ADR-0018](adr/0018-workflows-as-files-in-the-project.md).
+Details: [ADR-0018](adr/0018-workflows-as-files-in-the-project.md), [ADR-0143](adr/0143-workflow-folders-with-prompts-as-markdown.md).
 
 ---
 

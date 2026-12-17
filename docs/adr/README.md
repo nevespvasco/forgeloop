@@ -151,3 +151,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0140](0140-the-autopilot-edits-its-own-worktree.md) | The autopilot edits its own worktree | Accepted |
 | [0141](0141-the-plan-meets-the-task-and-the-format-check-runs.md) | The plan meets the task, another attempt is not a base, and the format check runs | Accepted |
 | [0142](0142-only-xl-tasks-are-built-in-slices.md) | Only XL tasks are built in slices | Accepted |
+| [0143](0143-workflow-folders-with-prompts-as-markdown.md) | Workflow folders with prompts as Markdown | Accepted |

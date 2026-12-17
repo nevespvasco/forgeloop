@@ -884,7 +884,8 @@ export function createMockApi(): FactoryApi {
       exportToProject: (id) => {
         const factory = requireFactory(id)
         if (!factory.context.projectPath) return Promise.reject(new Error('This factory has no project folder yet. Choose a project for it first.'))
-        const file = `${MOCK_FLOW_DIR}/${factory.name.replace(/\W+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'factory'}.flow.json`
+        // A new save is a folder with its prompts as Markdown files (ADR-0143); the mock keeps the joined text under the folder's flow.json.
+        const file = `${MOCK_FLOW_DIR}/${factory.name.replace(/\W+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'factory'}/flow.json`
         const created = !projectFlows.has(file)
         return api.factories.exportToText(id).then((json) => {
           projectFlows.set(file, json)

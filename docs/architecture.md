@@ -702,8 +702,9 @@ pure `src/shared/spend.ts`:
 The bridge exposes `spend.today()` and `spend.forecast({ factoryId, providerId?, model? })`; the Task tab shows the
 forecast and confirms on `will-exceed`, and Settings → General and the provider editor show today's use per limit.
 `core/project-flows.ts` reads and writes
-`.factory/flows/*.flow.json` through the confined file helpers
-([ADR-0018](adr/0018-workflows-as-files-in-the-project.md)).
+`.factory/flows/*.flow.json` and the folders `.factory/flows/<name>/flow.json` with their `prompts/*.md` through the confined
+file helpers ([ADR-0018](adr/0018-workflows-as-files-in-the-project.md), [ADR-0143](adr/0143-workflow-folders-with-prompts-as-markdown.md)).
+`shared/flow-folder.ts` splits and joins the prompts; a file name comes from the step's position and title, never its id.
 
 ### 8d. Updating the app
 
