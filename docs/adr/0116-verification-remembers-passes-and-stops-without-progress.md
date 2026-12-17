@@ -1,6 +1,6 @@
 # ADR-0116: Verification remembers what passed and stops when it goes nowhere
 
-* Status: Accepted
+* Status: Accepted. The last round that runs every category again is superseded by [ADR-0155](0155-the-last-verification-round-reruns-only-what-the-fixes-touched.md): it reruns only what the fixes touched, and the task coverage
 * Date: 2026-12-13
 
 ## Context

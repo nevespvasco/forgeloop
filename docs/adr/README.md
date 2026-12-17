@@ -123,7 +123,7 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0113](0113-resume-continues-inside-loops-and-groups.md) | Resume continues inside loops and groups, with a fresh set of rounds | Accepted |
 | [0114](0114-reading-fenced-blocks-in-model-output.md) | One reader for fenced blocks in model output, and a cut-short file is never applied | Accepted |
 | [0115](0115-reviewers-read-the-files-and-never-judge-a-cut-copy.md) | Reviewers read the files and never judge a cut copy | Accepted |
-| [0116](0116-verification-remembers-passes-and-stops-without-progress.md) | Verification remembers what passed and stops when it goes nowhere | Accepted |
+| [0116](0116-verification-remembers-passes-and-stops-without-progress.md) | Verification remembers what passed and stops when it goes nowhere | Accepted; last round superseded by 0155 |
 | [0117](0117-large-autopilot-tasks-are-built-in-slices.md) | Large Autopilot tasks are built in slices | Accepted (narrowed by ADR-0142) |
 | [0118](0118-failures-are-kept-in-a-ledger-not-in-memory.md) | Failures are kept in a ledger, not in memory | Accepted |
 | [0119](0119-a-manager-finds-the-cause-and-fixes-once.md) | A manager finds the cause and a person lets it fix once | Accepted |
@@ -163,3 +163,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0152](0152-what-a-test-run-wrote-is-not-part-of-the-change.md) | What a test run wrote is not part of the change | Accepted |
 | [0153](0153-the-pull-request-describes-the-change-and-the-checks-the-app-ran.md) | The pull request describes the change and the checks the app ran | Accepted |
 | [0154](0154-a-task-keeps-what-a-person-sees-unless-it-asks.md) | A task keeps what a person sees unless it asks to change it | Accepted |
+| [0155](0155-the-last-verification-round-reruns-only-what-the-fixes-touched.md) | The last verification round reruns only what the fixes touched | Accepted |

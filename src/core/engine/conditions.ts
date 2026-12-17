@@ -108,7 +108,9 @@ export function makeConditions(c: RunContext): Pick<Fns, 'judge' | 'doubtText' |
     }
     const memory = c.verifyMemory
     if (memory && step.verifies && step.verifies !== 'baseline' && memory.skip.has(step.verifies)) {
-      await skip(step, path, iteration, `${REMEMBERED_PASS_PREFIX} ${memory.passedRound.get(step.verifies) ?? '?'}; it runs again in the last round, before the loop ends.`)
+      const round = memory.passedRound.get(step.verifies) ?? '?'
+      // In the last round a remembered category is one no fix touched since it passed (ADR-0155); the prefix still makes it a pass.
+      await skip(step, path, iteration, memory.confirming ? `${REMEMBERED_PASS_PREFIX} ${round}; no fix since then touched what it checks.` : `${REMEMBERED_PASS_PREFIX} ${round}; it runs again in the last round if a fix touches what it checks.`)
       return true
     }
     // The last round only confirms: nothing is fixed in it, every category is looked at once more.

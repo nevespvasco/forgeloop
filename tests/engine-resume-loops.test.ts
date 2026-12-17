@@ -229,7 +229,7 @@ describe('RunManager.resume keeps what the run was (ADR-0113)', () => {
 })
 
 describe('a verified loop remembers what passed and stops when it goes nowhere (ADR-0116)', () => {
-  it('does not run a category again once it passed, until one last round that looks at everything', async () => {
+  it('does not run a category again once it passed, until one last round that looks at every remembered one when the host cannot compare', async () => {
     let securityCalls = 0
     const provider = scripted((q) => (q.prompt.includes('review ui') ? verdict('ui', 'pass') : verdict('security', ++securityCalls >= 2 ? 'pass' : 'fail')))
     const f = factory([verifyLoop([suite('ui', 'ui'), suite('sec', 'security')], 2)])
@@ -241,8 +241,9 @@ describe('a verified loop remembers what passed and stops when it goes nowhere (
     const ui = done.stepRuns.filter((s) => s.path.endsWith('/ui'))
     expect(ui.map((s) => [s.path, s.status])).toEqual([['verify#1/ui', 'succeeded'], ['verify#2/ui', 'skipped'], ['verify#3/ui', 'succeeded']])
     expect(ui[1]?.skipReason).toMatch(/^Passed in round 1/)
-    expect(done.stepRuns.filter((s) => s.path.endsWith('/sec')).map((s) => s.status)).toEqual(['succeeded', 'succeeded', 'succeeded'])
-    expect(provider.requests).toHaveLength(5)
+    // The security review ran in round 2 on what round 3 sees (round 3 fixes nothing), so it is not asked again (ADR-0155).
+    expect(done.stepRuns.filter((s) => s.path.endsWith('/sec')).map((s) => s.status)).toEqual(['succeeded', 'succeeded', 'skipped'])
+    expect(provider.requests).toHaveLength(4)
   })
 
   it('runs a remembered category again in the last round, and it can fail there', async () => {
@@ -259,6 +260,15 @@ describe('a verified loop remembers what passed and stops when it goes nowhere (
     expect(done.error).toContain('UI review still failing')
   })
 
+  it('says a remembered check runs again only if a fix touches what it checks', async () => {
+    let securityCalls = 0
+    const provider = scripted((q) => (q.prompt.includes('review ui') ? verdict('ui', 'pass') : verdict('security', ++securityCalls >= 2 ? 'pass' : 'fail')))
+    const r = run(factory([verifyLoop([suite('ui', 'ui'), suite('sec', 'security')], 2)]), 'task')
+    r.verification = { categories: ['ui', 'security'], sources: {} }
+    const done = await go(r, host(provider).h)
+    expect(stepRun(done, 'verify#2/ui')?.skipReason).toBe('Passed in round 1; it runs again in the last round if a fix touches what it checks.')
+  })
+
   it('stops when the same check fails three rounds in a row without the count going down', async () => {
     const provider = scripted(() => verdict('security', 'fail'))
     const f = factory([verifyLoop([suite('sec', 'security')], 6)])
@@ -270,5 +280,108 @@ describe('a verified loop remembers what passed and stops when it goes nowhere (
     expect(done.error).toContain(VERIFICATION_ERROR_PREFIX)
     expect(done.error).toContain('did not go down')
     expect(done.error).toContain('stopped after 3 rounds')
+  })
+})
+
+describe('the last round reruns only what a fix touched since it passed (ADR-0155)', () => {
+  /** ui passes in round 1 and is remembered; security fails in round 1 and passes in round 2 after a fix to `file`. */
+  const scenario = (categories: Step['verifies'][] = ['ui', 'security']) => {
+    let securityCalls = 0
+    const provider = scripted((q) => (q.prompt.includes('review acc') ? verdict('acceptance', 'pass') : q.prompt.includes('review ui') ? verdict('ui', 'pass') : verdict('security', ++securityCalls >= 2 ? 'pass' : 'fail')))
+    const suites = [suite('ui', 'ui'), suite('sec', 'security'), suite('acc', 'acceptance')].filter((s) => categories.includes(s.verifies))
+    const r = run(factory([verifyLoop(suites, 2)]), 'task')
+    r.verification = { categories: categories as NonNullable<Run['verification']>['categories'], sources: {} }
+    return { provider, r }
+  }
+  const stampsBy = (...rounds: Record<string, string | null>[]): EngineHost['changeStamps'] => {
+    let calls = 0
+    return async () => rounds[Math.min(calls++, rounds.length - 1)] as Record<string, string | null>
+  }
+
+  it('ends without another round when no fix touched what a remembered check looks at', async () => {
+    const { provider, r } = scenario()
+    const done = await go(r, host(provider, { changeStamps: stampsBy({ 'src/auth/token.ts': 'a' }, { 'src/auth/token.ts': 'b' }) }).h)
+    expect(done.status).toBe('succeeded')
+    expect(stepRun(done, 'verify#3/ui')).toBeUndefined()
+    expect(stepRun(done, 'verify')?.loopEnd).toMatchObject({ reason: 'verified', iterations: 2 })
+    expect(provider.requests).toHaveLength(3)
+  })
+
+  it('runs a remembered check again when a fix touched its concern, a file that came or went included', async () => {
+    const { provider, r } = scenario()
+    const done = await go(r, host(provider, { changeStamps: stampsBy({ 'src/a.ts': 'a' }, { 'src/a.ts': 'a', 'src/renderer/App.tsx': 'b' }) }).h)
+    expect(done.status).toBe('succeeded')
+    expect(stepRun(done, 'verify#3/ui')?.status).toBe('succeeded')
+    // security ran and passed in round 2 and nothing changed since: it is not asked again.
+    expect(stepRun(done, 'verify#3/sec')?.status).toBe('skipped')
+    expect(provider.requests).toHaveLength(4)
+  })
+
+  it('always looks at the task coverage again, even when nothing it covers changed', async () => {
+    const { provider, r } = scenario(['acceptance', 'security'])
+    const done = await go(r, host(provider, { changeStamps: stampsBy({}) }).h)
+    expect(done.status).toBe('succeeded')
+    expect(stepRun(done, 'verify#2/acc')?.status).toBe('skipped')
+    expect(stepRun(done, 'verify#3/acc')?.status).toBe('succeeded')
+  })
+
+  it('looks at the task coverage again in the last round even when it ran in the round before', async () => {
+    let accCalls = 0
+    const provider = scripted((q) => (q.prompt.includes('review acc') ? verdict('acceptance', ++accCalls >= 2 ? 'pass' : 'fail') : verdict(q.prompt.includes('review ui') ? 'ui' : 'security', 'pass')))
+    const r = run(factory([verifyLoop([suite('ui', 'ui'), suite('sec', 'security'), suite('acc', 'acceptance')], 2)]), 'task')
+    r.verification = { categories: ['acceptance', 'security', 'ui'], sources: {} }
+    const done = await go(r, host(provider, { changeStamps: stampsBy({ 'src/a.ts': 'a' }, { 'src/a.ts': 'a', 'src/renderer/App.tsx': 'b' }) }).h)
+    expect(done.status).toBe('succeeded')
+    expect([stepRun(done, 'verify#2/acc')?.status, stepRun(done, 'verify#3/acc')?.status]).toEqual(['succeeded', 'succeeded'])
+    expect(stepRun(done, 'verify#3/ui')?.status).toBe('succeeded')
+    expect(stepRun(done, 'verify#3/sec')?.status).toBe('skipped')
+  })
+
+  it('counts a file it could not read as changed', async () => {
+    const { provider, r } = scenario()
+    const done = await go(r, host(provider, { changeStamps: stampsBy({ 'src/renderer/App.tsx': null }) }).h)
+    expect(stepRun(done, 'verify#3/ui')?.status).toBe('succeeded')
+  })
+
+  it('runs every remembered check again when the stamps cannot be taken', async () => {
+    const { provider, r } = scenario()
+    const done = await go(r, host(provider, { changeStamps: async () => { throw new Error('no git') } }).h)
+    expect(done.status).toBe('succeeded')
+    expect(stepRun(done, 'verify#3/ui')?.status).toBe('succeeded')
+  })
+
+  it('takes the stamps through the run manager', async () => {
+    let securityCalls = 0
+    const provider = scripted((q) => (q.prompt.includes('review base') ? verdict('baseline', 'pass') : q.prompt.includes('review ui') ? verdict('ui', 'pass') : verdict('security', ++securityCalls >= 2 ? 'pass' : 'fail')))
+    const f = factory([verifyLoop([suite('base', 'baseline'), suite('ui', 'ui'), suite('sec', 'security')], 2)])
+    const runs = new RunStore(await tempDir('aif-stamps-'))
+    let stamped = 0
+    const m = new RunManager({
+      runs,
+      getFactory: async () => f,
+      resolveProvider: async (sel) => ({ provider, providerId: 'fake', providerName: 'Fake', model: sel.model }),
+      buildFiles: async () => '',
+      buildMemory: async () => '',
+      buildDiff: async () => '',
+      buildItem: async () => '',
+      changedPaths: async () => ['src/renderer/App.tsx', 'src/main/auth.ts'],
+      changeStamps: async () => (++stamped, { 'docs/notes.md': String(stamped) }),
+      resolveOrigin: async () => {
+        throw new Error('not used')
+      },
+      runCommand: async () => ({ exitCode: 0, output: '', timedOut: false }),
+      remember: async () => 'mem',
+      maxRunsKept: async () => 0,
+      publish: () => undefined
+    })
+    const { runId } = await m.start({ factoryId: f.id, input: 'task' })
+    await m.wait(runId)
+    const done = await runs.get(runId)
+    expect(done?.error).toBeUndefined()
+    expect(done?.status).toBe('succeeded')
+    expect(done?.verification?.categories).toEqual(['baseline', 'security', 'ui'])
+    expect(stamped).toBe(2)
+    // Only documentation changed between the rounds: the remembered interface review is not asked again.
+    expect(done?.stepRuns.some((s) => s.path === 'verify#3/ui')).toBe(false)
   })
 })

@@ -158,6 +158,12 @@ export interface EngineHost {
   /** The paths the run has changed in its folder so far (empty when there is no repository). Used to widen verification (ADR-0085). */
   changedPaths?(factory: Factory): Promise<string[]>
   /**
+   * A stamp of each path the run has changed so far: a content hash, or `null` when the file could not be read safely (a link, a path
+   * outside the folder), which never matches. Taken after each round of a verified loop, so the last round reruns only what a fix
+   * touched since it passed (ADR-0155). Absent, or a throw: every remembered category runs again, as ADR-0116 did.
+   */
+  changeStamps?(factory: Factory): Promise<Record<string, string | null>>
+  /**
    * Before a verification suite reads the project: puts back what the task was not allowed to change (ADR-0126) and says which files it
    * put back and why. Nothing here may throw into the run; an error means nothing was put back.
    */
