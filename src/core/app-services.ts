@@ -4,7 +4,7 @@ import { basename, isAbsolute, join } from 'node:path'
 import type { BulkRunResult, FactoryApi, RunListFilter, StartRunOptions } from '@shared/api'
 import { STANDARD_EXCLUDE } from '@shared/context-defaults'
 import { contextIgnore } from '@shared/context-ignore'
-import { runDailyLimits } from '@shared/spend'
+import { runDailyLimits, startOfLocalDay } from '@shared/spend'
 import { touchRecentProject } from '@shared/recent-projects-helpers'
 import { resolveFactory } from '@shared/project-helpers'
 import {
@@ -62,6 +62,8 @@ import { prepareWorkspace } from './workspace'
 import { buildMemoryBlock } from './memory'
 import { createFailureService } from './failures'
 import { createManagerService } from './manager'
+import { createScoringService } from './scoring'
+import { ScoreStore } from './store/score-store'
 import { FailureStore } from './store/failure-store'
 import { withPresetModels } from '@shared/model-presets'
 import { exportFactory } from './portability'
@@ -307,7 +309,21 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     webHosts: () => integrations.githubWebHosts()
   })
 
+  // Rubric scoring (ADR-0147): after a run, on the factory's cheap tier; skipped when a daily limit is reached, and its spend counts.
+  const scoring = createScoringService({
+    store: new ScoreStore(data('scores.json')),
+    resolve: async (factory) => {
+      const resolved = await registry.resolve({ tier: 'fast', kind: 'review' }, factory)
+      return { provider: resolved.provider, providerId: resolved.providerId, ...(resolved.model ? { model: resolved.model } : {}), ...(resolved.pricing ? { pricing: resolved.pricing } : {}) }
+    },
+    limitReached: async (factory) =>
+      spend.assertCanStart(factory, {}).then(
+        () => false,
+        () => true
+      )
+  })
   const spend = createSpendService({
+    extraSpend: () => scoring.spendSince(startOfLocalDay()),
     runs,
     providers: () => providers.list(),
     settings: () => settings.get(),
@@ -424,7 +440,11 @@ export function createAppServices<Extra extends object = Record<never, never>>(
       return entry.id
     },
     maxRunsKept: async () => (await settings.get()).maxRunsKept,
-    onRunFinished: (run) => failures.record(run, run.factory.projectId),
+    onRunFinished: async (run) => {
+      await failures.record(run, run.factory.projectId)
+      // Not awaited: scoring is background work and never holds a run open (ADR-0147).
+      void scoring.scoreRun(run)
+    },
     publish
   })
 
@@ -942,6 +962,10 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     },
 
     planner,
+
+    scores: {
+      list: (filter) => scoring.list(filter ?? {})
+    },
 
     failures: {
       diagnose: (id) => failureManager.diagnose(id),

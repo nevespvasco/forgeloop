@@ -43,6 +43,7 @@ import { MAX_IGNORE_PATTERNS, MAX_IGNORE_PATTERN_CHARS } from './context-default
 import { MAX_JUDGED_QUESTION } from './condition-helpers'
 import { MAX_ROUTE_VISITS, MAX_ROUTES } from './route-helpers'
 import { MAX_ROLES, MAX_ROLE_SYSTEM_CHARS, ROLE_ID } from './roles-helpers'
+import { MAX_RUBRIC_CHARS, MAX_SCORE_LABELS, MAX_SCORE_REASON_CHARS, MAX_SCORERS, MIN_SCORE_LABELS } from './scoring-helpers'
 import { OBSIDIAN_ID_PATTERN, OBSIDIAN_MAX_VAULTS, OBSIDIAN_PATH_LIMIT, hasControlChar } from './obsidian-helpers'
 import { isSafeRelativePath } from './paths'
 import { VERIFICATION_CATEGORIES, MAX_VERIFICATION_ROUNDS, type RunVerification, type VerificationCategory, type VerificationSource } from './verification'
@@ -819,6 +820,30 @@ export const ProjectSchema = z.object({
 })
 export type Project = z.infer<typeof ProjectSchema>
 
+/** One label of a scorer (ADR-0147): a fixed word the model may answer, and what it is worth. */
+// Loose enough that a draft saves while it is typed; `scorerProblem` is the strict check, and a scorer that fails it is not run.
+export const ScoreLabelSchema = z.object({
+  value: z.string().max(30),
+  score: z.number().min(0).max(1),
+  description: z.string().max(200).optional()
+})
+
+/**
+ * A rubric scorer (ADR-0147). After a run ends, `sampling` per cent of its runs are shown to a cheap model, which answers with one
+ * label. 0 (the default, and what an import sets) means off. Nothing starts from a score.
+ */
+export const ScorerSchema = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+  name: z.string().max(60),
+  /** The step whose answer is judged; unset = the last step that answered. */
+  stepId: z.string().optional(),
+  rubric: z.string().max(MAX_RUBRIC_CHARS),
+  labels: z.array(ScoreLabelSchema).min(MIN_SCORE_LABELS).max(MAX_SCORE_LABELS),
+  passingScore: z.number().min(0).max(1).default(0.5),
+  sampling: z.number().int().min(0).max(100).default(0)
+})
+export type Scorer = z.infer<typeof ScorerSchema>
+
 export const FactorySchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -852,6 +877,8 @@ export const FactorySchema = z.object({
   steps: z.array(StepSchema).default([]),
   /** Named roles the steps take (ADR-0146). They travel with the factory like its steps. */
   roles: z.array(RoleSchema).max(MAX_ROLES).optional(),
+  /** Rubric scorers (ADR-0147). They travel, but an import switches every one off (`sampling: 0`). */
+  scorers: z.array(ScorerSchema).max(MAX_SCORERS).optional(),
   budget: BudgetSchema.optional(),
   /** Command steps run without asking first. Never imported: a freshly imported factory always starts untrusted. */
   trustCommands: z.boolean().optional(),
@@ -1454,6 +1481,29 @@ export type MemoryEntry = z.infer<typeof MemoryEntrySchema>
 export type FailureKind = 'step-failed' | 'budget' | 'verification-stalled' | 'verification-failed' | 'verification-unjudged' | 'blocked' | 'cancelled' | 'interrupted'
 
 /** One failed run, as the ledger keeps it. Machine-local: never exported, never in a flow file. The message is the engine's error, scrubbed and capped. */
+/** A score kept in `scores.json` (machine-local, never exported). A record without `label` is a run that was not scored, and why. */
+export const ScoreRecordSchema = z.object({
+  id: z.string().min(1),
+  runId: z.string().min(1),
+  factoryId: z.string().min(1),
+  factoryName: z.string().max(200),
+  projectId: z.string().optional(),
+  scorerId: z.string(),
+  scorerName: z.string().max(60),
+  at: z.number(),
+  label: z.string().optional(),
+  score: z.number().min(0).max(1).optional(),
+  passed: z.boolean().optional(),
+  reason: z.string().max(MAX_SCORE_REASON_CHARS).optional(),
+  skipped: z.enum(['limit', 'no-output', 'no-answer', 'error']).optional(),
+  /** The model preset the run's factory used, to compare presets over time. */
+  preset: z.string().optional(),
+  providerId: z.string().optional(),
+  model: z.string().optional(),
+  usage: z.object({ inputTokens: z.number(), outputTokens: z.number(), costUsd: z.number().optional() }).optional()
+})
+export type ScoreRecord = z.infer<typeof ScoreRecordSchema>
+
 export const FailureRecordSchema = z.object({
   id: z.string(),
   at: z.number(),

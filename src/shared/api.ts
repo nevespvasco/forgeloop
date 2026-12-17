@@ -7,6 +7,7 @@
  */
 import type {
   FailureRecord,
+  ScoreRecord,
   AppInfo,
   AppRunConfig,
   AppRunStatus,
@@ -386,6 +387,11 @@ export interface FactoryApi {
     editSteps(request: EditStepsRequest): Promise<StepEditProposal>
     /** Ask a model to tighten a passage of a prompt, add acceptance criteria or a checklist, or explain its variables. Returns text to accept or discard: nothing is applied or rendered. */
     refinePrompt(request: RefinePromptRequest): Promise<{ text: string }>
+  }
+
+  /** Rubric scores of finished runs (ADR-0147). Read-only: nothing starts from a score. Machine-local. */
+  scores: {
+    list(filter?: { projectId?: string; factoryId?: string; runId?: string; limit?: number }): Promise<ScoreRecord[]>
   }
 
   /** The failure ledger (ADR-0118): what went wrong in finished runs, grouped by signature. Machine-local, no model calls. */

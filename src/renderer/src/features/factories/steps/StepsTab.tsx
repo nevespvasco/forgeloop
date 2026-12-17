@@ -21,6 +21,7 @@ import { FlowView } from '../flow/FlowView'
 import { StepFocusContext, StepList, type StepFocus } from './StepList'
 import { RolesContext } from './rolesContext'
 import { RolesPanel } from './RolesPanel'
+import { ScorersPanel } from './ScorersPanel'
 
 type View = 'steps' | 'flow'
 
@@ -122,6 +123,7 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
                   projectPath={factory.context.projectPath}
                   onChange={(next) => update((f) => ({ ...f, steps: next }))}
                 />
+                <ScorersPanel scorers={factory.scorers ?? []} steps={factory.steps} onChange={(scorers) => update((f) => ({ ...f, scorers }))} />
               </RolesContext.Provider>
             </PresetTiersContext.Provider>
           </SkillScopeContext.Provider>

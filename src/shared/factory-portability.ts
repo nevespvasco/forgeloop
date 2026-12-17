@@ -36,6 +36,7 @@ export const FACTORY_FIELD_POLICY = {
   inputHint: 'travels',
   steps: 'travels', // minus local levels; no automatic fixing of checks after an import (ADR-0039)
   roles: 'travels', // ADR-0146: minus local levels; an unknown provider is cleared on import, like a step's
+  scorers: 'reset-on-import', // ADR-0147: exported as they are; an import switches every one off, so no one else's file spends money
   budget: 'travels',
   trustCommands: 'reset-on-import', // ADR-0010
   commandAccess: 'local', // ADR-0034
@@ -136,7 +137,9 @@ const IMPORT_RESETS: Record<ResetKey, (factory: Factory, rules: ImportRules, now
   forEach: () => 'inherit',
   // Nor does it get to decide how much runs by themselves: back to asking, unless the user chose to accept it (ADR-0052).
   autonomy: (factory, rules) => (rules.keepAutonomy === true && factory.autonomy ? factory.autonomy : supervisedPolicy()),
-  schedule: (factory) => (factory.schedule ? { ...factory.schedule, enabled: false } : undefined)
+  schedule: (factory) => (factory.schedule ? { ...factory.schedule, enabled: false } : undefined),
+  // Scoring calls a model after every sampled run: a file someone else wrote keeps its rubrics but never switches them on (ADR-0147).
+  scorers: (factory) => factory.scorers?.map((s) => ({ ...s, sampling: 0 }))
 }
 
 /** A parsed factory from a file someone else wrote, made safe to keep: fresh identity, no trust, no schedule, no secrets switched on. */

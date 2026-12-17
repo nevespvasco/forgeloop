@@ -23,6 +23,7 @@ export const BRIDGE_METHODS = {
   runs: ['start', 'cancel', 'resolveApproval', 'list', 'get', 'events', 'delete', 'archive', 'deleteMany', 'active', 'rerun', 'resume', 'dismissFollowUp', 'search', 'exportToFile', 'screenshot', 'artifacts', 'applyArtifact'],
   planner: ['breakdown', 'suggestTiers', 'proposeSetup', 'editSteps', 'refinePrompt'],
   failures: ['list', 'patterns', 'resolve', 'proposeNote', 'diagnose', 'applyFix'],
+  scores: ['list'],
   memory: ['list', 'save', 'delete'],
   project: ['pickDirectory', 'tree', 'search', 'previewContext', 'openInFileManager', 'readFile'],
   git: ['status', 'diff', 'createBranch', 'commit', 'branches', 'fetch', 'pull'],

@@ -155,3 +155,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0144](0144-route-steps-choose-the-next-step.md) | Route steps choose the next step | Accepted |
 | [0145](0145-gates-open-on-a-condition-and-ask-for-a-choice.md) | Gates open on a condition and may ask for a choice | Accepted |
 | [0146](0146-named-roles.md) | Named roles that steps take | Accepted |
+| [0147](0147-rubric-scores-after-a-run.md) | Rubric scores after a run | Accepted |

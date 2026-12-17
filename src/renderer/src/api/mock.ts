@@ -2,6 +2,7 @@ import { createPreviewQuality } from '@shared/quality-preview'
 import { trimTrailingSlashes } from '@shared/paths'
 import { previewSibling } from '@shared/sibling-helpers'
 import { createFailureService, MemoryFailureStore } from '@core/failures'
+import { createScoringService, MemoryScoreStore } from '@core/scoring'
 import { createManagerService } from '@core/manager'
 import type { ModelProvider } from '@core/providers/types'
 import { MAX_FACTORY_VERSIONS, restoreFromVersion, travelingFingerprint, versionOf } from '@shared/factory-versions'
@@ -227,8 +228,17 @@ export function createMockApi(): FactoryApi {
     resolve: async () => ({ provider: cannedManagerProvider() }),
     resumeWithFeedback: (runId, fix) => engine.manager.resumeWithFeedback(runId, fix)
   })
+  // Rubric scoring (ADR-0147) with the real service: the preview has no model, so a canned scorer picks the label the rubric's run text names.
+  const scoring = createScoringService({
+    store: new MemoryScoreStore(),
+    resolve: async () => ({ provider: cannedScorerProvider(), providerId: 'mock', model: 'mock-scorer' }),
+    limitReached: async () => false
+  })
   const engine = new MockRuns({
-    onRunFinished: (run) => failures.record(run, run.factory.projectId),
+    onRunFinished: async (run) => {
+      await failures.record(run, run.factory.projectId)
+      void scoring.scoreRun(run)
+    },
     getFactory: (id) => {
       const f = factories.get(id)
       return f ? withPresetModels(effective(f), settings.savedPresets, settings.builtInPresetModels) : null
@@ -1276,6 +1286,10 @@ export function createMockApi(): FactoryApi {
       }
     },
 
+    scores: {
+      list: (filter) => scoring.list(filter ?? {})
+    },
+
     failures: {
       diagnose: (id) => failureManager.diagnose(id),
       applyFix: (id, instructions) => failureManager.applyFix(id, instructions),
@@ -1555,6 +1569,19 @@ function MOCK_SCREENSHOT(name: string): string {
 }
 
 /** What the preview's manager "thinks": fixed words, so the Manager card and the fix button can be tried without a model. */
+/** The preview's scorer: answers with the first label the prompt lists, so a score shows up after a sampled run. */
+function cannedScorerProvider(): ModelProvider {
+  return {
+    id: 'mock-scorer',
+    name: 'Mock scorer',
+    async *generate(req) {
+      const label = /Labels \(answer with exactly one\):\n- ([a-z0-9-]+)/.exec(req.prompt)?.[1] ?? 'none'
+      yield { type: 'text', text: `\`\`\`score\nlabel: ${label}\nreason: The answer covers the task as the rubric asks.\n\`\`\`` }
+      yield { type: 'usage', usage: { inputTokens: 400, outputTokens: 30 } }
+    }
+  }
+}
+
 function cannedManagerProvider(): ModelProvider {
   return {
     id: 'mock-manager',

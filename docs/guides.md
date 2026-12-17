@@ -491,6 +491,15 @@ Above the step list, **Roles → Add a role** names a role once: its instruction
 (level, model, skills) wins. A role travels with an exported workflow, minus a level or a provider only this machine has.
 Details: [ADR-0146](adr/0146-named-roles.md).
 
+### Score a share of the runs against a rubric
+
+Below the step list, **Scores → Add a scorer** writes what a good result looks like and the labels a grader may give (for example
+*good* 100 %, *partial* 50 %, *bad* 0 %). **Share of runs** decides how many runs are graded; 0 is off. After a sampled run succeeds,
+the workflow's cheap model reads the task and the answer and picks one label. The run page shows the score, and **Usage → Scores**
+shows the average per workflow, scorer and model preset. Scoring is skipped when a daily limit is reached, its cost counts toward
+the limits, and a score never changes, stops or starts anything. An imported workflow keeps its scorers switched off.
+Details: [ADR-0147](adr/0147-rubric-scores-after-a-run.md).
+
 ## Workflows in the project
 
 * **Save into project** (in the factory's ⚙ *Factory settings*; needs a project folder) writes the folder

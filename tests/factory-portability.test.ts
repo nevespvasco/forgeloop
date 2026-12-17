@@ -24,6 +24,7 @@ function fullFactory(): Factory {
     steps: [
       { id: 's1', title: 'PR', kind: 'pull-request', prompt: '', system: '', gate: 'none', remember: false, disabled: false, providerId: 'p1', pullRequest: { afterOpen: { follow: true, autoFix: true } } }
     ],
+    scorers: [{ id: 'quality', name: 'Quality', rubric: 'Is it right?', labels: [{ value: 'good', score: 1 }, { value: 'bad', score: 0 }], passingScore: 0.5, sampling: 30 }],
     roles: [{ id: 'reviewer', title: 'Reviewer', system: 'Be strict.', tier: 'level-mine', providerId: 'p1', model: 'big' }],
     budget: { maxTokens: 5000 },
     trustCommands: true,

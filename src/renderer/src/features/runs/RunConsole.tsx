@@ -34,6 +34,7 @@ import { StageStrip } from './StageStrip'
 import { WaterfallPanel } from './WaterfallPanel'
 import { FailuresPanel } from './FailuresPanel'
 import { FollowUpsPanel } from './FollowUpsPanel'
+import { ScoresPanel } from './ScoresPanel'
 import { RunSteps } from './RunSteps'
 import './runs.css'
 import { Collapse, Disclosure } from '@nevespvasco/dark-ui-kit'
@@ -315,6 +316,7 @@ Continues{' '}
 
       <FailuresPanel run={run} onOpenRun={openAt} />
       <FollowUpsPanel run={run} />
+      <ScoresPanel run={run} />
       <ArtifactsPanel run={run} onSummary={setProposed} />
       <PushFixPanel run={run} />
       <SaveMemoryDialog run={run} step={memoryStep} onClose={() => setMemoryStep(null)} />
