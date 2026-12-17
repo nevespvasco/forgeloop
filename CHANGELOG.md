@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-17
+
+### Added
+- Autopilot: a check that already fails on the integration branch is no longer the task's. The project checks run apart, the base is measured before the task changes anything, and a formatter or linter that already failed only counts for files the task made worse. A test, typecheck or build that fails on the base gets a task of the app's own (no tracker) that runs first; the task that waits goes back to work by itself, at most three times, or starts again with the check taken as known when that task is stuck or a person presses "Go on, the base is known to fail". A check that fails once and passes when run again is retried once. The pull request lists what was already failing. ADR-0150.
+
+### Changed
+- Autopilot: a task may run the project's own `test:*` and `e2e*` scripts while it works; only a task that puts the base right may run the formatter's write script.
+
 ## [0.30.0] - 2026-12-17
 
 ### Added
