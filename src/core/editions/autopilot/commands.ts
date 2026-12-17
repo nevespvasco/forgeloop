@@ -19,7 +19,7 @@ export interface ProjectCommands {
    */
   fixers?: Argv[]
   /**
-   * The project's other scripts that only run tests (`test:e2e`, `e2e`, `test:unit`), so a task can run them while it works. Never one of
+   * The project's other scripts that only run tests (`test:e2e`, `test:e2e:mobile`, `e2e`, `test:unit`), so a task can run them while it works. Never one of
    * the verification's checks, and never a script that writes, updates, watches or opens a window (ADR-0150).
    */
   extraTests?: Argv[]
@@ -29,16 +29,46 @@ export interface ProjectCommands {
   source: string
 }
 
-/** Script names that only run tests: `e2e`, `test:unit`, `e2e:chromium`. */
-const TEST_SCRIPT = /^(?:test|e2e)(?::[A-Za-z0-9_-]{1,30})?$/
-/** Names that write snapshots, fix files, watch for changes or open a window or a debugger: never given to a task without a person. */
-const NOT_A_PLAIN_RUN = /update|snapshot|write|fix|watch|ui|headed|debug|record|codegen|install|clean|serve|dev|coverage-open/i
+/** A name made of these words (split on `:`, `-`, `_`, `.`) runs tests: `test:e2e:mobile`, `e2e`, `unit-tests`, `playwright:smoke`. */
+const TEST_WORDS = new Set(['test', 'tests', 'testing', 'e2e', 'spec', 'specs', 'unit', 'integration', 'acceptance', 'smoke', 'visual', 'a11y', 'component', 'playwright', 'cypress', 'vitest', 'jest', 'mocha', 'ava', 'pytest'])
+/** Words that make a script write, open something, install or never end: whole words, so `build`, `suite` and `device` are not caught by `ui` or `dev`. */
+const NOT_A_PLAIN_RUN_WORDS = new Set(['update', 'updates', 'snapshot', 'snapshots', 'write', 'fix', 'watch', 'ui', 'headed', 'debug', 'record', 'codegen', 'install', 'clean', 'serve', 'dev', 'report', 'open', 'inspect', 'studio', 'deploy', 'publish', 'release', 'migrate', 'seed', 'reset', 'interactive'])
+/** Test runners, as they appear in a script's own text. */
+const TEST_RUNNER = /(?:^|[\s;&|(])(?:npx\s+|pnpm\s+(?:exec\s+)?|yarn\s+|bunx\s+)?(?:playwright\s+test|vitest|jest|mocha|cypress\s+run|ava|wdio|karma|pytest|phpunit|tap)(?=\s|$)/
+/** What in a script's text writes snapshots, opens a window or a report server, or never ends. */
+const NOT_A_PLAIN_RUN_TEXT = /(?:^|\s)(?:--update(?:-snapshots?)?|--updateSnapshot|-u|--ui|--watch(?:All)?|-w|--headed|--debug|--inspect(?:-brk)?|--fix|--write|show-report|show-trace|codegen|playwright\s+install|open-report)(?=\s|=|$)/
+/** A bare `vitest` watches; only `vitest run` (or `--run`) ends. */
+const BARE_VITEST = /(?:^|[\s;&|(])vitest(?![\w-])(?!\s+(?:run|bench|related|typecheck)\b)(?![^;&|]*--run\b)/
+
+const words = (name: string) => name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+
+/**
+ * Whether a script of `package.json` only runs tests, found by what it is called and by what it runs, not by one exact spelling:
+ * `test:e2e:mobile` and a `check:browser` that runs `playwright test` both count, `test:e2e:update-snapshots`, `test:watch` and
+ * `e2e:install` never do (ADR-0150). The text is read only to classify it; the command stays `npm run <name>`.
+ */
+export function isPlainTestScript(name: string, body: unknown): boolean {
+  if (typeof body !== 'string' || name === 'test') return false
+  const parts = words(name)
+  if (parts.some((w) => NOT_A_PLAIN_RUN_WORDS.has(w))) return false
+  if (NOT_A_PLAIN_RUN_TEXT.test(body) || BARE_VITEST.test(body)) return false
+  return parts.some((w) => TEST_WORDS.has(w)) || TEST_RUNNER.test(body)
+}
+
+/** Enough for a project's end-to-end variants (all, mobile, desktop, one browser) without handing a task every script it has. */
+const EXTRA_TEST_CAP = 12
 
 async function text(root: string, name: string): Promise<string | undefined> {
   return readFile(join(root, name), 'utf8').catch(() => undefined)
 }
 
-export async function detectCommands(root: string): Promise<ProjectCommands> {
+/** What a person chose for a project's test scripts, by name (ADR-0151). */
+export interface TestScriptChoice {
+  allow: readonly string[]
+  block: readonly string[]
+}
+
+export async function detectCommands(root: string, choice?: TestScriptChoice): Promise<ProjectCommands> {
   const pkgText = await text(root, 'package.json')
   if (pkgText !== undefined) {
     let scripts: Record<string, unknown> = {}
@@ -61,7 +91,13 @@ export async function detectCommands(root: string): Promise<ProjectCommands> {
     const fixers = [has('format:check') && has('format') ? script('format') : undefined, has('format:write') ? script('format:write') : undefined, has('lint:fix') ? script('lint:fix') : undefined].filter((c): c is Argv => !!c)
     if (fixers.length > 0) result.fixers = fixers
     if (has('test')) result.test = pm === 'npm' ? ['npm', 'test'] : [pm, 'test']
-    const extra = Object.keys(scripts).filter((name) => has(name) && TEST_SCRIPT.test(name) && !NOT_A_PLAIN_RUN.test(name) && name !== 'test').slice(0, 8)
+    // `pretest`-style hooks run by themselves around the script they belong to; asking for them by name adds nothing.
+    const isHook = (name: string) => /^(?:pre|post)/.test(name) && has(name.replace(/^(?:pre|post)/, ''))
+    const blocked = new Set(choice?.block ?? [])
+    // A person's `allow` is a script they named and that exists; it is not read for words, so it may be one the words would have kept out.
+    const chosen = (choice?.allow ?? []).filter((name) => has(name) && name !== 'test' && !blocked.has(name))
+    const found = Object.keys(scripts).filter((name) => has(name) && !blocked.has(name) && !isHook(name) && isPlainTestScript(name, scripts[name]))
+    const extra = [...new Set([...chosen, ...found])].slice(0, EXTRA_TEST_CAP)
     if (extra.length > 0) result.extraTests = extra.map(script)
     if (has('build')) result.build = script('build')
     return result

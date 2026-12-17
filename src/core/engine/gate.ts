@@ -68,7 +68,10 @@ export function makeGate(c: RunContext): Pick<Fns, 'awaitDecision' | 'commandGat
       const d = decide(request, { policy: effective, commandAccess: access?.commandAccess, attended, allowEdits: access?.allowEdits ?? true, allowAlways, paused: host.autonomy?.paused() === true })
       if (d.verdict === 'allow' || d.verdict === 'deny') {
         await emit({ type: 'policy.decision', path: step.path, request: describeRequest(request), verdict: d.verdict, ruleId: d.ruleId })
-        return d.verdict === 'allow' ? { allow: true } : { allow: false, reason: `Refused by the autonomy policy (${d.ruleId}).` }
+        if (d.verdict === 'allow') return { allow: true }
+        // A refusal that names what is allowed lets the model pick a command that will run instead of trying the next guess (ADR-0151).
+        const allowed = d.ruleId === 'commands.unmatched' && access?.commandAccess?.level === 'allowed' ? access.commandAccess.allowed.slice(0, 20) : []
+        return { allow: false, reason: `Refused by the autonomy policy (${d.ruleId}).${allowed.length > 0 ? ` Allowed commands: ${allowed.join('; ')}.` : ''}` }
       }
     }
     if (effective?.permissions.allowAlways === 'run' && allowKey(request)) command.canAlways = true

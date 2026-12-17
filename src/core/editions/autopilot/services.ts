@@ -361,7 +361,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const project = await projectOf(projectId)
         await giveWayToRun(projectId)
         if (!project.workspace) throw new AppError('This project has no worktree folder yet. Save its setup again.', 'config')
-        const commands = withoutAccepted(await detectCommands(project.path), acceptedChecks)
+        const commands = withoutAccepted(await detectCommands(project.path, config.testScripts), acceptedChecks)
         const common = {
           projectId, worktreeRoot: project.workspace.worktreeRoot ?? join(host.dataDir, 'worktrees', projectId), projectPath: project.path, config, commands, task: { id: task.id, title: task.title },
           skills: await skillsFor(project.path, config.skillRepos),
@@ -709,8 +709,9 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     }
 
     const commandsView = async (projectId: string): Promise<DetectedCommands> => {
-      const found = await detectCommands((await projectOf(projectId)).path)
-      return { source: found.source, install: joinArgv(found.install), lint: joinArgv(found.lint), typecheck: joinArgv(found.typecheck), format: joinArgv(found.format), test: joinArgv(found.test), build: joinArgv(found.build) }
+      const config = await store.getConfig(projectId)
+      const found = await detectCommands((await projectOf(projectId)).path, config.testScripts)
+      return { source: found.source, extraTests: (found.extraTests ?? []).map((argv) => argv.join(' ')), install: joinArgv(found.install), lint: joinArgv(found.lint), typecheck: joinArgv(found.typecheck), format: joinArgv(found.format), test: joinArgv(found.test), build: joinArgv(found.build) }
     }
 
     const branchNames = async (projectId: string): Promise<string[]> => {

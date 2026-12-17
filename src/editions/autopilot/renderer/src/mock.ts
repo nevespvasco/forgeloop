@@ -220,7 +220,7 @@ export function createMockApi(): AutopilotApi {
       env: async () => ({ files: ['.env'], present: ['DATABASE_URL', 'STRIPE_KEY', 'PORT'], required: ['DATABASE_URL', 'STRIPE_KEY', 'PORT', 'SENTRY_DSN'], missing: ['SENTRY_DSN'], suspectedProd: ['STRIPE_KEY'], overrides: [] }),
       setEnvOverride: async () => ({ files: ['.env'], present: [], required: [], missing: [], suspectedProd: [], overrides: [] }),
       clearEnvOverride: async () => ({ files: ['.env'], present: [], required: [], missing: [], suspectedProd: [], overrides: [] }),
-      commands: async () => ({ source: 'package.json', install: 'npm ci', lint: 'npm run lint', test: 'npm test' }),
+      commands: async () => ({ source: 'package.json', install: 'npm ci', lint: 'npm run lint', test: 'npm test', extraTests: ['npm run test:e2e', 'npm run test:e2e:mobile'] }),
       suggestApp: async () => ({ command: 'npm run dev', url: 'http://localhost:5173' }),
       branches: async () => [...branches],
       createIntegrationBranch: async (_id, name) => (branches.push(name), [...branches]),

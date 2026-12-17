@@ -78,6 +78,30 @@ export function EnvironmentTab({ config, patch, promotions, env, commands, appSu
         </div>
       ) : null}
 
+      <Group title="Test scripts a task may run" hint="Found in package.json by what each script runs. A script that writes snapshots, opens a window or never ends is not listed; arguments after a listed script are not checked.">
+        <p className="ap-code">Allowed now: {commands?.extraTests?.length ? commands.extraTests.join(' · ') : 'none found'}</p>
+        <TagInput
+          label="Also allow"
+          optional
+          value={config.testScripts.allow}
+          onValueChange={(allow) => patch({ testScripts: { ...config.testScripts, allow } })}
+          max={12}
+          splitOnSpace
+          placeholder="test:smoke"
+          hint="Names of scripts in package.json that the words above did not pick."
+        />
+        <TagInput
+          label="Never allow"
+          optional
+          value={config.testScripts.block}
+          onValueChange={(block) => patch({ testScripts: { ...config.testScripts, block } })}
+          max={30}
+          splitOnSpace
+          placeholder="test:e2e:prod"
+          hint="Scripts that must not run in a task, for example one that reaches a real environment."
+        />
+      </Group>
+
       {commands ? <p className="ap-code">Commands found in {commands.source}: {[commands.install, commands.lint, commands.typecheck, commands.format, commands.test, commands.build].filter(Boolean).join(' · ') || 'none'}</p> : null}
 
       <Disclosure summary="When a run fails (advanced)">
