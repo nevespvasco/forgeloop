@@ -15,6 +15,7 @@ import { useTypesafeStatus } from '@/state/integrations'
 import { SkillPicker } from '@/features/skills/SkillPicker'
 import { useSkillScope } from '@/features/skills/SkillScope'
 import { ChoiceCards, type Choice } from './ChoiceCards'
+import { useRoles } from './rolesContext'
 import { JudgedFields } from './JudgedFields'
 import { SettingRow, SettingSwitch } from './SettingRow'
 
@@ -125,6 +126,34 @@ export function ModelRow({ step, onChange }: RowProps) {
           </Button>
         </div>
       ) : null}
+    </SettingRow>
+  )
+}
+
+/** "Role": the factory role this step takes (ADR-0146). Its instructions come first; its level replaces the step's own. */
+export function RoleRow({ step, onChange }: RowProps) {
+  const roles = useRoles()
+  const role = roles.find((r) => r.id === step.roleId)
+  if (roles.length === 0 && !step.roleId) return null
+  const value = step.roleId ? (role?.title ?? `${step.roleId} (missing)`) : 'None'
+  const pick = (id: string): void => {
+    if (!id) return onChange(withoutKey(step, 'roleId'))
+    const next = roles.find((r) => r.id === id)
+    // A role with a level decides the level: the step's own one would otherwise win and hide it.
+    const base = next?.tier ? withoutKey(withoutKey(step, 'tier'), 'tierReason') : step
+    onChange({ ...base, roleId: id })
+  }
+  return (
+    <SettingRow icon="bookmark" label="Role" value={value} issue={step.roleId && !role ? 'This role was removed from the workflow.' : undefined}>
+      <Field label="Role" hint="The role’s instructions come before this step’s own; what you set on this step still wins.">
+        {(id) => (
+          <Select id={id} value={step.roleId ?? ''} onChange={(e) => pick(e.target.value)}>
+            <option value="">No role</option>
+            {step.roleId && !role ? <option value={step.roleId}>{step.roleId} (missing)</option> : null}
+            {roles.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}
+          </Select>
+        )}
+      </Field>
     </SettingRow>
   )
 }

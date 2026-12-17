@@ -484,6 +484,13 @@ A **Route** step (Add step → Route) picks where the run goes next, among the s
 
 Details: [ADR-0144](adr/0144-route-steps-choose-the-next-step.md), [ADR-0145](adr/0145-gates-open-on-a-condition-and-ask-for-a-choice.md).
 
+### Give several steps the same role
+
+Above the step list, **Roles → Add a role** names a role once: its instructions and, if you want, its level. On a model step,
+**Role** picks it. The role's instructions come first and the step's own are added after them; anything you set on the step itself
+(level, model, skills) wins. A role travels with an exported workflow, minus a level or a provider only this machine has.
+Details: [ADR-0146](adr/0146-named-roles.md).
+
 ## Workflows in the project
 
 * **Save into project** (in the factory's ⚙ *Factory settings*; needs a project folder) writes the folder

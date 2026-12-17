@@ -24,6 +24,7 @@ function fullFactory(): Factory {
     steps: [
       { id: 's1', title: 'PR', kind: 'pull-request', prompt: '', system: '', gate: 'none', remember: false, disabled: false, providerId: 'p1', pullRequest: { afterOpen: { follow: true, autoFix: true } } }
     ],
+    roles: [{ id: 'reviewer', title: 'Reviewer', system: 'Be strict.', tier: 'level-mine', providerId: 'p1', model: 'big' }],
     budget: { maxTokens: 5000 },
     trustCommands: true,
     commandAccess: { level: 'allowed', allowed: ['pnpm test'], ask: [] },
@@ -67,8 +68,12 @@ describe('toPortable', () => {
     expect(portable.pinned).toBe(false)
   })
 
-  it.each(keys.filter((k) => FACTORY_FIELD_POLICY[k] !== 'local' && k !== 'context' && k !== 'workspace' && k !== 'steps' && k !== 'modelPreset' && k !== 'tierModels'))('keeps %s', (key) => {
+  it.each(keys.filter((k) => FACTORY_FIELD_POLICY[k] !== 'local' && k !== 'context' && k !== 'workspace' && k !== 'steps' && k !== 'modelPreset' && k !== 'tierModels' && k !== 'roles'))('keeps %s', (key) => {
     expect(portable[key]).toEqual(factory[key])
+  })
+
+  it('keeps roles but not a level only this machine has (ADR-0146)', () => {
+    expect(portable.roles).toEqual([{ id: 'reviewer', title: 'Reviewer', system: 'Be strict.', providerId: 'p1', model: 'big' }])
   })
 
   it('drops the machine-specific parts of nested fields and keeps the rest', () => {

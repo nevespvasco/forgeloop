@@ -19,6 +19,8 @@ import { StepAiContext } from '../stepAi'
 import type { FactoryDraft } from '../useFactoryDraft'
 import { FlowView } from '../flow/FlowView'
 import { StepFocusContext, StepList, type StepFocus } from './StepList'
+import { RolesContext } from './rolesContext'
+import { RolesPanel } from './RolesPanel'
 
 type View = 'steps' | 'flow'
 
@@ -108,12 +110,19 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
             value={{ projectPath: factory.context.projectPath, factorySkills: factory.skills ?? [], allowUserSkills: factory.allowUserSkills === true }}
           >
             <PresetTiersContext.Provider value={(step) => presetSteps(factory, step)[0] ?? step}>
-              <StepList
-                steps={factory.steps}
-                rootSteps={factory.steps}
-                projectPath={factory.context.projectPath}
-                onChange={(next) => update((f) => ({ ...f, steps: next }))}
-              />
+              <RolesContext.Provider value={factory.roles ?? []}>
+                <RolesPanel
+                  roles={factory.roles ?? []}
+                  steps={factory.steps}
+                  onChange={(roles, steps) => update((f) => ({ ...f, roles, ...(steps ? { steps } : {}) }))}
+                />
+                <StepList
+                  steps={factory.steps}
+                  rootSteps={factory.steps}
+                  projectPath={factory.context.projectPath}
+                  onChange={(next) => update((f) => ({ ...f, steps: next }))}
+                />
+              </RolesContext.Provider>
             </PresetTiersContext.Provider>
           </SkillScopeContext.Provider>
         </StepFocusContext.Provider>

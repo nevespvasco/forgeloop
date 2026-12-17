@@ -42,6 +42,7 @@ import {
 import { MAX_IGNORE_PATTERNS, MAX_IGNORE_PATTERN_CHARS } from './context-defaults'
 import { MAX_JUDGED_QUESTION } from './condition-helpers'
 import { MAX_ROUTE_VISITS, MAX_ROUTES } from './route-helpers'
+import { MAX_ROLES, MAX_ROLE_SYSTEM_CHARS, ROLE_ID } from './roles-helpers'
 import { OBSIDIAN_ID_PATTERN, OBSIDIAN_MAX_VAULTS, OBSIDIAN_PATH_LIMIT, hasControlChar } from './obsidian-helpers'
 import { isSafeRelativePath } from './paths'
 import { VERIFICATION_CATEGORIES, MAX_VERIFICATION_ROUNDS, type RunVerification, type VerificationCategory, type VerificationSource } from './verification'
@@ -580,7 +581,23 @@ export interface ScreenshotRef {
   bytes: number
 }
 
+/** A named role (ADR-0146): set once on the factory, taken by model steps through `roleId`. What a step sets itself wins. */
+export const RoleSchema = z.object({
+  id: z.string().regex(ROLE_ID),
+  title: z.string().min(1).max(60),
+  /** Instructions every step with this role starts with; the step's own are added after them. */
+  system: z.string().max(MAX_ROLE_SYSTEM_CHARS).optional(),
+  skills: z.array(SkillNameSchema).max(MAX_SKILLS_PER_STEP).optional(),
+  tier: ModelTierSchema.optional(),
+  effort: EffortLevelSchema.optional(),
+  providerId: z.string().optional(),
+  model: z.string().optional()
+})
+export type Role = z.infer<typeof RoleSchema>
+
 const BaseStepSchema = z.object({
+  /** Model steps: the factory role this step takes (ADR-0146). Its settings fill what the step leaves unset. */
+  roleId: z.string().regex(ROLE_ID).optional(),
   /** A classifying step only: of the categories the model chose, keep just these. Empty keeps none, so only rules and the diff widen the checks. */
   classifyKeeps: z.array(z.enum(VERIFICATION_CATEGORIES)).max(VERIFICATION_CATEGORIES.length).optional(),
   /** A verification suite (ADR-0085): the step runs only when its category is part of the run's verification, and its verdict counts toward a loop's `stopWhenVerified`. */
@@ -833,6 +850,8 @@ export const FactorySchema = z.object({
   /** Placeholder shown in the task box when running. */
   inputHint: z.string().default(''),
   steps: z.array(StepSchema).default([]),
+  /** Named roles the steps take (ADR-0146). They travel with the factory like its steps. */
+  roles: z.array(RoleSchema).max(MAX_ROLES).optional(),
   budget: BudgetSchema.optional(),
   /** Command steps run without asking first. Never imported: a freshly imported factory always starts untrusted. */
   trustCommands: z.boolean().optional(),

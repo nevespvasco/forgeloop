@@ -35,6 +35,7 @@ export const FACTORY_FIELD_POLICY = {
   context: 'travels', // minus the project folder; secret defaults stay switched on in an import (ADR-0030)
   inputHint: 'travels',
   steps: 'travels', // minus local levels; no automatic fixing of checks after an import (ADR-0039)
+  roles: 'travels', // ADR-0146: minus local levels; an unknown provider is cleared on import, like a step's
   budget: 'travels',
   trustCommands: 'reset-on-import', // ADR-0010
   commandAccess: 'local', // ADR-0034
@@ -70,6 +71,7 @@ export function toPortable(factory: Factory): Factory {
     ...(factory.workspace ? { workspace: { ...factory.workspace, worktreeRoot: undefined } } : {}),
     // A level the user made lives in this machine's Settings (ADR-0060): steps on one go back to Auto and its rows stay home.
     steps: stripLocalLevels(structuredClone(factory.steps)),
+    ...(factory.roles ? { roles: stripLocalLevels(structuredClone(factory.roles)) } : {}),
     tierModels: stripLocalLevelRows(factory.tierModels)
   }
 }
@@ -159,6 +161,7 @@ export function toImported(factory: Factory, rules: ImportRules): Factory {
     },
     ...(factory.workspace ? { workspace: { ...factory.workspace, worktreeRoot: undefined } } : {}),
     steps: stripAfterOpenAutoFix(scrubStepProviders(stripLocalLevels(factory.steps), known)),
+    ...(factory.roles ? { roles: scrubStepProviders(stripLocalLevels(factory.roles), known) } : {}),
     tierModels
   }
   for (const key of Object.keys(IMPORT_RESETS) as ResetKey[]) imported[key] = IMPORT_RESETS[key](factory, rules, now)

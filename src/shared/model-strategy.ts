@@ -15,6 +15,7 @@
  * that points at a provider that no longer exists or is disabled is skipped (with a note), so a stale entry never breaks a
  * run; an explicit step or run override that does so still fails the step, as before.
  */
+import { withRole } from './roles-helpers'
 import { BUILT_IN_TIERS, MODEL_STEP_KINDS, isBuiltInTier, isCommandProvider, levelLabel, type BuiltInTier, type ModelLevel, type ModelTier } from './domain-helpers'
 import { PRESET_TIERS } from './model-presets'
 import type { Factory, ModelChoice, ModelLayer, ModelSourceInfo, ModelStepKind, ProviderConfig, ProviderTierModels, StepKind, TierModels } from './domain'
@@ -27,12 +28,12 @@ export type ProviderLike = Pick<ProviderConfig, 'id' | 'name' | 'kind' | 'enable
 
 export interface ModelResolutionInput {
   /** The step's kind, tier and its own override (absent for calls that are not a step, such as the planner). */
-  step?: { kind?: StepKind; providerId?: string; model?: string; tier?: ModelTier }
+  step?: { kind?: StepKind; providerId?: string; model?: string; tier?: ModelTier; roleId?: string }
   /** The step runs in a loop pass that escalates: it resolves as `strong`, whatever its own tier. */
   escalate?: boolean
   /** Run-level override chosen when starting the run. */
   override?: ModelChoice
-  factory: Pick<Factory, 'providerId' | 'model' | 'modelStrategy'> & Partial<Pick<Factory, 'tierModels'>>
+  factory: Pick<Factory, 'providerId' | 'model' | 'modelStrategy'> & Partial<Pick<Factory, 'tierModels' | 'roles'>>
   /** Every provider's model per tier (Settings, or the copy frozen on a run). */
   providerTierModels?: ProviderTierModels
   /**
@@ -125,7 +126,9 @@ export function providerTierModel(
 
 /** Decides which provider and model a step uses, and why. Never throws: a missing step / run / factory provider is reported by the caller. */
 export function resolveStepModel(input: ModelResolutionInput): ModelResolution {
-  const { step, override, factory, providers } = input
+  const { override, factory, providers } = input
+  // A step's role fills the tier, provider and model it left unset (ADR-0146); a run's steps already carry them, and applying again changes nothing.
+  const step = input.step && factory.roles?.length ? withRole(input.step, factory.roles) : input.step
   const notes: string[] = []
   const mapped = factory.modelStrategy !== 'single' && isModelStepKind(step?.kind)
   const wantedRaw = effectiveTier(step, input.escalate)
