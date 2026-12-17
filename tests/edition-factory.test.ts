@@ -52,7 +52,7 @@ describe('task factory', () => {
     expect(f.steps.find((s) => s.id === 'implement')?.reportsBase).toBe(true)
     expect(f.steps.filter((s) => s.reportsBase).map((s) => s.id)).toEqual(['implement'])
     expect(buildTaskFactory(input({ baseBranch: 'feature/navbar' })).workspace).toMatchObject({ baseBranch: 'feature/navbar' })
-    const sliced = buildTaskFactory(input({ size: 'L' }))
+    const sliced = buildTaskFactory(input({ size: 'XL' }))
     expect(sliced.steps.find((s) => s.id === 'slices')?.reportsBase).toBe(false)
     expect(sliced.steps.find((s) => s.id === 'build')?.steps?.find((s) => s.id === 'slice')?.reportsBase).toBe(true)
   })
@@ -70,8 +70,9 @@ describe('task factory', () => {
     const rounds = (size: 'S' | 'M' | 'XL') => buildTaskFactory(input({ size })).steps.find((s) => s.id === 'verify')?.maxIterations
     expect([rounds('S'), rounds('M'), rounds('XL')]).toEqual([2, 3, 4])
   })
-  it('builds a large task slice by slice before the whole change is verified (ADR-0117)', () => {
-    for (const size of ['L', 'XL'] as const) {
+  it('builds an L task in one pass and only an XL task slice by slice (ADR-0117, ADR-0142)', () => {
+    expect(buildTaskFactory(input({ size: 'L' })).steps.map((s) => s.id)).toEqual(['classify', 'implement', 'verify', 'pr'])
+    for (const size of ['XL'] as const) {
       const f = buildTaskFactory(input({ size }))
       expect(f.steps.map((s) => s.id), size).toEqual(['classify', 'slices', 'build', 'verify', 'pr'])
       const build = f.steps.find((s) => s.id === 'build')
@@ -84,6 +85,12 @@ describe('task factory', () => {
       expect(slice?.prompt).toContain('{{item}}')
       expect(slice?.tier).toBe('strong')
       expect(f.steps.find((s) => s.id === 'slices')).toMatchObject({ kind: 'plan', tier: 'balanced' })
+      // ADR-0141: the plan may not shrink the task below what it asks, and it must answer what the classifier flagged.
+      const plan = f.steps.find((s) => s.id === 'slices')?.prompt ?? ''
+      expect(plan).toContain('{{steps.classify.output}}')
+      expect(plan).toContain('keeping it only in one browser or one session is not enough')
+      expect(plan).toContain('data, an API or security')
+      expect(plan).toContain('how something that already exists behaves for every user')
       // The slice text is the model's to write; nothing of the task reaches a command.
       expect(JSON.stringify(f.steps.filter((s) => s.kind === 'command'))).not.toContain('Fix the login bug')
     }

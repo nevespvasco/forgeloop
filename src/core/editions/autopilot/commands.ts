@@ -11,6 +11,8 @@ export interface ProjectCommands {
   install?: Argv
   lint?: Argv
   typecheck?: Argv
+  /** A formatting check that changes nothing (`format:check`), when the project has one (ADR-0141). */
+  format?: Argv
   test?: Argv
   build?: Argv
   /** Where each came from, for the setup page. */
@@ -38,6 +40,8 @@ export async function detectCommands(root: string): Promise<ProjectCommands> {
     const result: ProjectCommands = { install, source: 'package.json' }
     if (has('lint')) result.lint = script('lint')
     if (has('typecheck')) result.typecheck = script('typecheck')
+    // Only the read-only check: a `format` script rewrites files, so it is never one of the checks.
+    if (has('format:check')) result.format = script('format:check')
     if (has('test')) result.test = pm === 'npm' ? ['npm', 'test'] : [pm, 'test']
     if (has('build')) result.build = script('build')
     return result
@@ -82,5 +86,5 @@ export async function detectCommands(root: string): Promise<ProjectCommands> {
 
 /** The commands the verification may run, in order, as a flat list. */
 export function verifyCommands(commands: ProjectCommands): Argv[] {
-  return [commands.lint, commands.typecheck, commands.test, commands.build].filter((c): c is Argv => !!c)
+  return [commands.lint, commands.typecheck, commands.format, commands.test, commands.build].filter((c): c is Argv => !!c)
 }

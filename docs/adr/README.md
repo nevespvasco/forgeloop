@@ -124,7 +124,7 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0114](0114-reading-fenced-blocks-in-model-output.md) | One reader for fenced blocks in model output, and a cut-short file is never applied | Accepted |
 | [0115](0115-reviewers-read-the-files-and-never-judge-a-cut-copy.md) | Reviewers read the files and never judge a cut copy | Accepted |
 | [0116](0116-verification-remembers-passes-and-stops-without-progress.md) | Verification remembers what passed and stops when it goes nowhere | Accepted |
-| [0117](0117-large-autopilot-tasks-are-built-in-slices.md) | Large Autopilot tasks are built in slices | Accepted |
+| [0117](0117-large-autopilot-tasks-are-built-in-slices.md) | Large Autopilot tasks are built in slices | Accepted (narrowed by ADR-0142) |
 | [0118](0118-failures-are-kept-in-a-ledger-not-in-memory.md) | Failures are kept in a ledger, not in memory | Accepted |
 | [0119](0119-a-manager-finds-the-cause-and-fixes-once.md) | A manager finds the cause and a person lets it fix once | Accepted |
 | [0120](0120-the-edition-manager-retries-a-failed-task-once.md) | In Autopilot the manager may retry a failed task run once | Accepted |
@@ -149,3 +149,5 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0138](0138-a-task-starts-again-from-the-branch-its-work-is-on.md) | A task starts again, once, from the branch its work is on | Accepted |
 | [0139](0139-a-task-is-checked-against-what-it-depends-on-before-it-starts.md) | A task is checked against what it depends on before it starts | Accepted |
 | [0140](0140-the-autopilot-edits-its-own-worktree.md) | The autopilot edits its own worktree | Accepted |
+| [0141](0141-the-plan-meets-the-task-and-the-format-check-runs.md) | The plan meets the task, another attempt is not a base, and the format check runs | Accepted |
+| [0142](0142-only-xl-tasks-are-built-in-slices.md) | Only XL tasks are built in slices | Accepted |

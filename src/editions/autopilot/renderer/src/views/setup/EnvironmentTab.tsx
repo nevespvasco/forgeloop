@@ -78,7 +78,7 @@ export function EnvironmentTab({ config, patch, promotions, env, commands, appSu
         </div>
       ) : null}
 
-      {commands ? <p className="ap-code">Commands found in {commands.source}: {[commands.install, commands.lint, commands.typecheck, commands.test, commands.build].filter(Boolean).join(' · ') || 'none'}</p> : null}
+      {commands ? <p className="ap-code">Commands found in {commands.source}: {[commands.install, commands.lint, commands.typecheck, commands.format, commands.test, commands.build].filter(Boolean).join(' · ') || 'none'}</p> : null}
 
       <Disclosure summary="When a run fails (advanced)">
         <div className="ap-grid ap-grid--inset">
