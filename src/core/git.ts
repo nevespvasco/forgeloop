@@ -851,10 +851,16 @@ export interface ChangedFileInfo {
   bytes: number
 }
 
+/** How a path stands in the whole change: whether the task added it, and every path the change holds (committed, staged, unstaged, untracked). */
+export interface ChangeContext {
+  added: boolean
+  paths: ReadonlySet<string>
+}
+
 export async function gitRevertProtected(
   projectPath: string,
   rawBase: string,
-  reasonOf: (path: string, file?: ChangedFileInfo) => string | undefined
+  reasonOf: (path: string, file: ChangedFileInfo | undefined, change: ChangeContext) => string | undefined
 ): Promise<RevertedFile[]> {
   const root = await projectRoot(projectPath)
   if (!(await isRepo(root)) || !(await hasHead(root))) return []
@@ -881,11 +887,12 @@ export async function gitRevertProtected(
   if (untracked.code === 0) for (const path of untracked.stdout.split('\0')) if (path && !files.has(path)) files.set(path, 'added')
 
   const reverted: RevertedFile[] = []
+  const paths: ReadonlySet<string> = new Set(files.keys())
   for (const [path, how] of files) {
     if (reverted.length >= MAX_REVERTED) break
     if (!isSafeRelativePath(path)) continue
     const info = await lstat(join(root, path)).then((st) => ({ symlink: st.isSymbolicLink(), bytes: st.size }), () => undefined)
-    const reason = reasonOf(path, info)
+    const reason = reasonOf(path, info, { added: how === 'added', paths })
     if (!reason) continue
     if (how === 'added') {
       await run(root, ['rm', '--cached', '--force', '--ignore-unmatch', '--quiet', '--', path])

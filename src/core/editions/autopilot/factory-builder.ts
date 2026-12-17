@@ -279,6 +279,7 @@ export function commandNotice(access: CommandAccess): string {
     'Commands you may run (any other command is refused, and a refusal is final for that command):',
     ...listed.map((line) => `- ${line}`),
     'Give a listed script its arguments after `--` (`npm run <script> -- <arguments>`). To run one test file, use the listed test script with that file; do not call a test runner or a script it runs (`npx playwright`, `npx vitest`, a build script) yourself, and never regenerate snapshots or run a formatter that writes.',
+    'Run only the test files your change adds or touches, never a whole end-to-end suite: a test that has no saved screenshot writes one from this machine, and those files are taken out of the change (ADR-0152).',
     'A chained or piped command is allowed only when every part is listed: read files with your file tools, one command at a time.'
   ].join('\n')
 }
@@ -395,6 +396,27 @@ export function withoutAccepted(commands: ProjectCommands, accepted: readonly Ch
   return left
 }
 
+/**
+ * What already exists keeps working as it does (ADR-0154): a task that can be read two ways is read the way that changes less of what a
+ * person sees. Narrow on purpose: only what a person sees or where they land, so a refactor the task needs is not held up.
+ */
+export const KEEP_WHAT_EXISTS =
+  'Keep what already exists behaving as it does for the people who use it (where a link or button leads, what a page shows, who sees what), unless the task asks for that change in plain words. When the task can be read both ways, keep the current behaviour and say in your answer which reading you chose and why.'
+
+/** Told to the task coverage (ADR-0154): an unasked change to what a person sees is a finding, not an extra. */
+export const UNASKED_BEHAVIOUR =
+  'Also check what already existed. When the diff changes what a person sees or where they land (where a link or button leads, what a page shows, who sees what) and the task does not ask for that in plain words, that is a finding even if the task could be read that way: say what it did before and what it does now. A change the task asks for, and code that moves without changing what a person sees, is not.'
+
+/**
+ * The pull request's description (ADR-0153): the account of the step that wrote the change (the implementation, or the last slice and the
+ * plan of slices), then what the verification's fixes changed. Never a reviewer's text, which judges the change instead of describing it.
+ * The app adds the checks it ran, the extras and the follow-ups below this from the stored run.
+ */
+export function pullRequestBody(sliced: boolean): string {
+  const wrote = sliced ? '{{steps.slice.output}}\n\n### Slices planned\n\n{{steps.slices.output}}' : '{{steps.implement.output}}'
+  return `${wrote}\n\n### After review\n\n{{steps.fixes.output}}`
+}
+
 export function buildTaskFactory(rawInput: BuildInput): Factory {
   const input: BuildInput = { ...rawInput, commands: withoutAccepted(rawInput.commands, rawInput.acceptedChecks) }
   const template = TEMPLATES.find((t) => t.id === 'autopilot')
@@ -403,12 +425,16 @@ export function buildTaskFactory(rawInput: BuildInput): Factory {
   const spine = retier(structuredClone(template.steps), input.size).map((s) => {
     if (s.id === 'classify' && !input.config.modelChecks) return { ...s, classifyKeeps: [] }
     // The implement step checks the base first: code that only exists on another branch stops the run here (ADR-0138).
-    if (s.id === 'implement') return { ...s, reportsBase: true }
+    if (s.id === 'implement') return { ...s, reportsBase: true, prompt: `${s.prompt}\n\n${KEEP_WHAT_EXISTS}` }
     if (s.id !== 'verify' || !s.steps) return s
     return {
       ...s,
       steps: [
-        ...s.steps.map((child) => (child.id === 'baseline' ? { ...child, command: baselineCommand(input.commands) } : child)),
+        ...s.steps.map((child) =>
+          child.id === 'baseline' ? { ...child, command: baselineCommand(input.commands) }
+            : child.id === 'acceptance' ? { ...child, prompt: `${child.prompt}\n\n${UNASKED_BEHAVIOUR}` }
+              : child
+        ),
         ...(webCheck(input) ? [webCheck(input) as Step] : [])
       ],
       // A larger task gets one more round before the loop gives up; the fix budget is the project's own.
@@ -434,6 +460,8 @@ export function buildTaskFactory(rawInput: BuildInput): Factory {
   const steps = measure ? [measure, ...sliced] : sliced
   // The lifecycle starts the fixes itself, so the limit of attempts is the project's and not the watcher's.
   const pr = spine.find((s) => s.kind === 'pull-request')
+  // The description says what the change does and why, from the step that wrote it, not what the last reviewer said (ADR-0153).
+  if (pr?.pullRequest) pr.pullRequest = { ...pr.pullRequest, body: pullRequestBody(sliced.some((s) => s.id === 'build' && s.itemsFrom === 'slices')) }
   if (pr?.pullRequest?.afterOpen) pr.pullRequest = { ...pr.pullRequest, afterOpen: { ...pr.pullRequest.afterOpen, follow: true, autoFix: false } }
   if (pr?.pullRequest?.afterOpen && input.fixFactoryId) pr.pullRequest = { ...pr.pullRequest, afterOpen: { ...pr.pullRequest.afterOpen, fixFactoryId: input.fixFactoryId } }
   const policy = editionPolicy(input.commands, input.config.notify)

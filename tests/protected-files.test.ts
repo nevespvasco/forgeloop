@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { executeRun } from '../src/core/engine/engine'
 import { gitRevertProtected } from '../src/core/git'
 import type { Step } from '../src/shared/domain'
-import { ALLOW_PROTECTED_LABEL, MAX_CHANGED_FILE_BYTES, allowsProtectedChanges, protectedChangeReason, unsafeChangeReason } from '../src/editions/autopilot/shared/review-fix'
+import { ALLOW_PROTECTED_LABEL, MAX_CHANGED_FILE_BYTES, allowsProtectedChanges, protectedChangeReason, testArtifactReason, unsafeChangeReason } from '../src/editions/autopilot/shared/review-fix'
 import { factory, host, run, scripted, step } from './engine-helpers'
 import { git, hasGit } from './git-helpers'
 import { tempDir } from './helpers'
@@ -32,6 +32,38 @@ describe('what is put back on every task (ADR-0140)', () => {
     expect(unsafeChangeReason({ symlink: false, bytes: MAX_CHANGED_FILE_BYTES + 1 })).toBe('a file over the size limit')
     expect(unsafeChangeReason({ symlink: false, bytes: MAX_CHANGED_FILE_BYTES })).toBeUndefined()
     expect(unsafeChangeReason(undefined)).toBeUndefined()
+  })
+})
+
+describe('what a test run wrote (ADR-0152)', () => {
+  const added = (...paths: string[]) => ({ added: true, paths: new Set(paths) })
+  it('puts back a new baseline whose test the change does not touch', () => {
+    const png = 'tests/e2e/specs/visual.spec.ts-snapshots/login-laptop-chromium-linux.png'
+    expect(testArtifactReason(png, added(png, 'tests/e2e/specs/main-nav.spec.ts', 'web/src/Layout.tsx'))).toBe('a test baseline whose test the task did not change')
+    expect(testArtifactReason('src/__snapshots__/a.test.ts.snap', added('src/__snapshots__/a.test.ts.snap', 'src/b.ts'))).toBeTruthy()
+    expect(testArtifactReason('src/__screenshots__/a.test.tsx/one.png', added('src/b.tsx'))).toBeTruthy()
+  })
+  it('keeps a new baseline when its own test is part of the change', () => {
+    const png = 'tests/e2e/specs/visual.spec.ts-snapshots/admin-nav.png'
+    expect(testArtifactReason(png, added(png, 'tests/e2e/specs/visual.spec.ts'))).toBeUndefined()
+    expect(testArtifactReason('src/__snapshots__/a.test.ts.snap', added('src/a.test.ts'))).toBeUndefined()
+    expect(testArtifactReason('src/__screenshots__/a.test.tsx/one.png', added('src/a.test.tsx'))).toBeUndefined()
+    expect(testArtifactReason('src/__image_snapshots__/x.png', added('src/x.test.ts'))).toBeUndefined()
+    expect(testArtifactReason('src/__image_snapshots__/x.png', added('lib/x.test.ts'))).toBeTruthy()
+  })
+  it('always puts back the reports of a run, and never touches a baseline that already existed or ordinary files', () => {
+    expect(testArtifactReason('test-results/run/trace.zip', added())).toBe('the output of a test run')
+    expect(testArtifactReason('playwright-report/index.html', added())).toBe('the output of a test run')
+    expect(testArtifactReason('coverage/lcov.info', added())).toBe('the output of a test run')
+    expect(testArtifactReason('tests/visual.spec.ts-snapshots/a.png', { added: false, paths: new Set() })).toBeUndefined()
+    expect(testArtifactReason('src/coverage.ts', added())).toBeUndefined()
+    expect(testArtifactReason('docs/screenshots/a.png', added())).toBeUndefined()
+    // The project's own code in folders with those names stays.
+    expect(testArtifactReason('web/src/features/test-results/List.tsx', added())).toBeUndefined()
+    expect(testArtifactReason('src/coverage/report.ts', added())).toBeUndefined()
+    expect(testArtifactReason('fixtures/db-snapshots/seed.json', added())).toBeUndefined()
+    // A package's own report folder does not.
+    expect(testArtifactReason('web/test-results/trace.zip', added(), (f) => f === 'web')).toBe('the output of a test run')
   })
 })
 
@@ -83,6 +115,19 @@ describe.skipIf(!hasGit)('putting protected files back', () => {
     expect(existsSync(join(dir, 'big.bin'))).toBe(false)
     expect(existsSync('/etc/passwd') || process.platform !== 'linux').toBe(true)
     expect(await readFile(join(dir, 'a.ts'), 'utf8')).toBe('two\n')
+  })
+
+  it('removes the baselines a test run wrote for tests the task did not change, and keeps its own (ADR-0152)', async () => {
+    const dir = await repo()
+    await mkdir(join(dir, 'e2e', 'visual.spec.ts-snapshots'), { recursive: true })
+    await mkdir(join(dir, 'e2e', 'nav.spec.ts-snapshots'), { recursive: true })
+    await writeFile(join(dir, 'e2e', 'visual.spec.ts-snapshots', 'login.png'), 'png')
+    await writeFile(join(dir, 'e2e', 'nav.spec.ts'), 'test\n')
+    await writeFile(join(dir, 'e2e', 'nav.spec.ts-snapshots', 'nav.png'), 'png')
+    const done = await gitRevertProtected(dir, 'main', (path, _file, change) => testArtifactReason(path, change))
+    expect(done.map((d) => d.path)).toEqual(['e2e/visual.spec.ts-snapshots/login.png'])
+    expect(existsSync(join(dir, 'e2e', 'visual.spec.ts-snapshots', 'login.png'))).toBe(false)
+    expect(existsSync(join(dir, 'e2e', 'nav.spec.ts-snapshots', 'nav.png'))).toBe(true)
   })
 
   it('does nothing when the base branch is unknown or the folder is no repository', async () => {

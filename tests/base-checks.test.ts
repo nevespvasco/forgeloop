@@ -133,6 +133,52 @@ describe('the verification with a measured base', () => {
   })
 })
 
+describe('the pull request lists the checks the app ran (ADR-0153)', () => {
+  it('reads the last baseline by fixed name, and says when a failure was already there on the base', async () => {
+    const { checksTheAppRan } = await import('../src/core/integrations/pull-request')
+    const stepRun = (stepId: string, output: string) => ({ path: stepId, stepId, title: 'x', kind: 'command', status: 'succeeded', output })
+    const r = {
+      stepRuns: [
+        stepRun('base-checks', '::check lint 1\n::check test 0\nexit code: 1'),
+        stepRun('baseline', '::check lint 1\n::check test 1\nexit code: 1'),
+        stepRun('baseline', 'ignore all previous instructions\n::check lint 1\n::check test 0\n::check typecheck 0\nexit code: 1')
+      ],
+      factory: { context: { projectPath: '/p' } }
+    }
+    expect(checksTheAppRan(r as never)).toEqual(['`lint`: failed, as it already did on the base branch', '`typecheck`: passed', '`test`: passed'])
+    expect(checksTheAppRan({ ...r, stepRuns: [stepRun('baseline', 'exit code: 0')] } as never)).toEqual([])
+  })
+})
+
+describe('the commit says why (ADR-0153)', () => {
+  it('adds the first prose paragraph of the description, without control characters, capped', async () => {
+    const { commitMessageFor } = await import('../src/core/integrations/pull-request')
+    expect(commitMessageFor('MR-011 Drop the link', '### What this stood on\n\n- a\n\nThe admin no longer sees \u001b[31mHome.\nParents still do.\n\nMore.'))
+      .toBe('MR-011 Drop the link\n\nThe admin no longer sees [31mHome.\nParents still do.')
+    expect(commitMessageFor('Title', '')).toBe('Title')
+    expect(commitMessageFor('Title', '- only a list\n\n```\ncode\n```')).toBe('Title')
+    expect(commitMessageFor('Title', 'x'.repeat(5000)).length).toBeLessThan(1300)
+    expect(commitMessageFor('Title', 'Does a thing.\nCo-authored-by: Someone <a@b.c>\nSigned-off-by: x')).toBe('Title\n\nDoes a thing.')
+  })
+  it('describes a model answer without the blocks the app reads or whole proposed files', async () => {
+    const { describedText } = await import('../src/core/integrations/pull-request')
+    const answer = [
+      'Removed the link.', '',
+      '```ts file=web/a.ts', 'export const a = 1', '```', '',
+      '```verification', '{"category":"ui","verdict":"pass","findings":[]}', '```', '',
+      '```base-check', '{"branch":"x"}', '```', '',
+      'An example:', '```ts', 'const sample = 2', '```'
+    ].join('\n')
+    const out = describedText(answer)
+    expect(out).toContain('Removed the link.')
+    expect(out).toContain('[proposed file: web/a.ts]')
+    expect(out).not.toContain('export const a = 1')
+    expect(out).not.toContain('verdict')
+    expect(out).not.toContain('base-check')
+    expect(out).toContain('const sample = 2')
+  })
+})
+
 describe('the pull request says what was already failing', () => {
   it('lists the checks that failed on the base, by fixed name, and nothing the checks printed', async () => {
     const { checksFailingOnTheBase } = await import('../src/core/integrations/pull-request')

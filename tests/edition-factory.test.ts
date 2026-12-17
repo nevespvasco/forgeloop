@@ -36,6 +36,30 @@ describe('task factory', () => {
     expect(f.autonomy?.files.workspace).toBe('worktree')
     expect(f.projectId).toBe('p1')
   })
+  it('describes the pull request from the step that wrote the change, never from a reviewer (ADR-0153)', () => {
+    const body = (f: ReturnType<typeof buildTaskFactory>) => f.steps.find((s) => s.id === 'pr')?.pullRequest?.body ?? ''
+    const plain = body(buildTaskFactory(input()))
+    expect(plain.startsWith('{{steps.implement.output}}')).toBe(true)
+    expect(plain).toContain('{{steps.fixes.output}}')
+    expect(plain).not.toContain('previous')
+    const sliced = buildTaskFactory(input({ size: 'XL' }))
+    expect(sliced.steps.some((s) => s.id === 'build')).toBe(true)
+    expect(body(sliced).startsWith('{{steps.slice.output}}')).toBe(true)
+    expect(body(sliced)).toContain('{{steps.slices.output}}')
+  })
+  it('keeps what a person sees as it was unless the task asks, and the task coverage fails an unasked change (ADR-0154)', () => {
+    for (const size of ['M', 'XL'] as const) {
+      const f = buildTaskFactory(input({ size }))
+      const writer = f.steps.find((s) => s.id === 'implement') ?? f.steps.find((s) => s.id === 'build')?.steps?.find((s) => s.id === 'slice')
+      expect(writer?.prompt, size).toContain('keep the current behaviour')
+      const acceptance = f.steps.find((s) => s.id === 'verify')?.steps?.find((s) => s.id === 'acceptance')
+      expect(acceptance?.prompt, size).toContain('that is a finding even if the task could be read that way')
+    }
+  })
+  it('tells the model to run only the test files its change touches (ADR-0152)', () => {
+    const f = buildTaskFactory(input({ commands: { ...input().commands, extraTests: [['npm', 'run', 'test:e2e']] } }))
+    expect(f.steps.find((s) => s.id === 'implement')?.prompt).toContain('never a whole end-to-end suite')
+  })
   it('lets both factories edit their worktree and run only the project’s checks, refusing anything else (ADR-0140)', () => {
     for (const f of [buildTaskFactory(input()), buildTaskFactory(input({ size: 'L' })), buildFixFactory(input())]) {
       expect(f.unattendedCommandAccess).toBe(true)

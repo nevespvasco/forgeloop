@@ -160,3 +160,6 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0149](0149-factories-follow-their-template-s-versions.md) | Factories follow their template's versions | Accepted |
 | [0150](0150-checks-that-fail-on-the-base-are-not-the-tasks-and-get-a-task-of-their-own.md) | Checks that fail on the base are not the task's, and get a task of their own | Accepted |
 | [0151](0151-test-scripts-are-found-by-what-they-are-and-the-model-is-told-what-it-may-run.md) | Test scripts are found by what they are, and the model is told what it may run | Accepted |
+| [0152](0152-what-a-test-run-wrote-is-not-part-of-the-change.md) | What a test run wrote is not part of the change | Accepted |
+| [0153](0153-the-pull-request-describes-the-change-and-the-checks-the-app-ran.md) | The pull request describes the change and the checks the app ran | Accepted |
+| [0154](0154-a-task-keeps-what-a-person-sees-unless-it-asks.md) | A task keeps what a person sees unless it asks to change it | Accepted |
