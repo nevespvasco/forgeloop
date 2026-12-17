@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { AgentOrchestration, Badge, Button, Combobox, IconButton, type OrchEvent, type OrchNode, type TraceRow } from '@nevespvasco/dark-ui-kit'
+import { AgentOrchestration, Badge, Button, Combobox, IconButton, type OrchEvent, type OrchNode, type TraceRow } from 'aifactory-ui'
 import { AlertTriangle, ArrowLeft, Bot, CheckCheck, ChevronDown, ChevronUp, ClipboardList, Code2, ExternalLink, GitMerge, GitPullRequest, Hammer, Info, ListChecks, MessageSquare, Monitor, RotateCcw, ScanSearch, ShieldCheck, Terminal, UserCheck, Workflow } from 'lucide-react'
 import type { TaskRow } from '@autopilot/shared/types'
 import { sourceLabel } from '@autopilot/shared/source-label'

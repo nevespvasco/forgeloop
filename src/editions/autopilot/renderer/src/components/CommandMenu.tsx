@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CommandMenu as KitCommandMenu, type CommandMenuGroup } from '@nevespvasco/dark-ui-kit'
+import { CommandMenu as KitCommandMenu, type CommandMenuGroup } from 'aifactory-ui'
 import type { WorkBoard } from '@autopilot/shared/api'
 import { CircleAlert, CircleCheck, CircleDot, CirclePause, FolderGit2, Gauge, ListChecks, Settings as SettingsIcon, OctagonPause } from 'lucide-react'
 import { commandEntries, rankCommands, type CommandEntry, type CommandTarget } from '../lib/command-menu'

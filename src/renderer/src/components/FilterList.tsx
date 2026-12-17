@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { filterByWords, LIST_FILTER_THRESHOLD, pinSelectedFirst } from '@/lib/listFilter'
 import { pluralize } from '@/lib/format'
-import { SearchField } from '@nevespvasco/dark-ui-kit'
+import { SearchField } from 'aifactory-ui'
 
 interface Props<T> {
   items: readonly T[]

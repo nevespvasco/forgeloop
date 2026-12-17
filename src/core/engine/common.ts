@@ -74,9 +74,9 @@ export function formatBudgetPair(spent: number, max: number): [string, string] {
 export const clip = (s: string, n = 80) => (s.length > n ? `${s.slice(0, n)}…` : s)
 
 /** Evaluate a step's text `when`. A source with no output is "not met" (with a reason). An unusable regex throws a failing `Stop`. */
-export function evaluateCondition(when: Condition, previous: string, outputs: ReadonlyMap<string, string>): { pass: boolean; reason?: string } {
+export function evaluateCondition(when: Condition, previous: string, outputs: ReadonlyMap<string, string>, gateAnswers?: ReadonlyMap<string, string>): { pass: boolean; reason?: string } {
   try {
-    return evaluateTextCondition(when, previous, outputs)
+    return evaluateTextCondition(when, previous, outputs, gateAnswers)
   } catch (error) {
     if (error instanceof ConditionError) throw new Stop('failed', error.message)
     throw error

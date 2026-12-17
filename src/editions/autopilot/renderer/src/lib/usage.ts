@@ -1,4 +1,4 @@
-import type { BreakdownRow, StatDelta, TrendRange } from '@nevespvasco/dark-ui-kit'
+import type { BreakdownRow, StatDelta, TrendRange } from 'aifactory-ui'
 import type { UsageHistory, UsageSeries } from '@autopilot/shared/usage'
 
 /** Pure view logic of the Usage screen: what each kit chart gets, from the history the app computed (ADR-0093). */

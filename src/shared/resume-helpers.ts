@@ -44,6 +44,10 @@ export interface ResumePoint {
  * between steps. `undefined` when every step finished, so there is nothing to resume.
  */
 export function resumePoint(steps: readonly Step[], stepRuns: readonly StepRun[]): ResumePoint | undefined {
+  // A route sent the run back and a later visit (`id@2`) is the one that stopped (ADR-0144): the resume goes on there.
+  const revisit = stepRuns.find((r) => /^[^/#]+@\d+$/.test(r.path) && (r.status === 'failed' || r.status === 'cancelled'))
+  const again = revisit ? steps.find((s) => s.id === revisit.stepId) : undefined
+  if (again) return { stepId: again.id, title: again.title, kind: again.kind }
   for (const step of steps) {
     if (isDone(stepRuns.find((r) => r.path === step.id && r.stepId === step.id))) continue
     const point: ResumePoint = { stepId: step.id, title: step.title, kind: step.kind }

@@ -1,7 +1,7 @@
 import type { Condition, Run, Step, StepRun } from '@shared/domain'
 import { FILE_NOTES_ID } from '@shared/artifacts'
 import { REMEMBERED_PASS_PREFIX, VERIFICATION_LABEL, parseVerificationVerdict } from '@shared/verification'
-import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, formatProbability, judgeOutcome, judgedConditionProblem } from '@shared/condition-helpers'
+import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, formatProbability, gateAnswersOf, judgeOutcome, judgedConditionProblem } from '@shared/condition-helpers'
 import { errorMessage } from '../errors'
 import { decide } from '../policy/decide'
 import { Stop, clip, evaluateCondition } from './common'
@@ -77,7 +77,7 @@ export function makeConditions(c: RunContext): Pick<Fns, 'judge' | 'doubtText' |
   }
 
   /** A step's judged `when`. Yes runs the step, no skips it, doubt asks a person; with nobody there the step is skipped. */
-  const evaluateJudged = async (step: Step, when: Condition, path: string, iteration: number | undefined, previous: string, ctx: Ctx): Promise<{ pass: boolean; reason?: string }> => {
+  const evaluateJudged = async (step: Step, when: Condition, path: string, iteration: number | undefined, previous: string, ctx: Ctx, ask = 'Run this step?'): Promise<{ pass: boolean; reason?: string }> => {
     const source = when.source || 'previous'
     const text = source === 'previous' ? previous : outputsOf(ctx).get(source)
     if (text === undefined) return { pass: false, reason: `Condition not met: step "${source}" has no output.` }
@@ -86,7 +86,7 @@ export function makeConditions(c: RunContext): Pick<Fns, 'judge' | 'doubtText' |
     if (j.outcome === 'yes') return { pass: true }
     if (j.outcome === 'no') return { pass: false, reason: `Condition not met: the AI answered no to "${clip(question)}" (${formatProbability(j.probability ?? 0)} yes).` }
     const waiting: StepRun = { path, stepId: step.id, title: step.title, kind: step.kind, iteration, status: 'running', output: '', startedAt: Date.now() }
-    const approved = await askAboutCondition(waiting, ctx, question, j, 'Run this step?')
+    const approved = await askAboutCondition(waiting, ctx, question, j, ask)
     if (approved === undefined) return { pass: false, reason: `Skipped: ${j.outcome === 'unsure' ? 'the AI was not sure' : 'the AI could not answer'} about "${clip(question)}" and nobody was there to decide.` }
     return approved ? { pass: true } : { pass: false, reason: `Skipped by you: the AI ${j.outcome === 'unsure' ? 'was not sure' : 'could not answer'} about "${clip(question)}".` }
   }
@@ -141,7 +141,7 @@ export function makeConditions(c: RunContext): Pick<Fns, 'judge' | 'doubtText' |
     if (!step.when) return false
     let verdict: { pass: boolean; reason?: string }
     try {
-      verdict = step.when.op === 'judged' ? await evaluateJudged(step, step.when, path, iteration, previous, ctx) : evaluateCondition(step.when, previous, outputsOf(ctx))
+      verdict = step.when.op === 'judged' && step.when.of !== 'gate' ? await evaluateJudged(step, step.when, path, iteration, previous, ctx) : evaluateCondition(step.when, previous, outputsOf(ctx), gateAnswersOf(run.stepRuns))
     } catch (error) {
       if (error instanceof Stop && error.status === 'cancelled') throw error
       const message = errorMessage(error)

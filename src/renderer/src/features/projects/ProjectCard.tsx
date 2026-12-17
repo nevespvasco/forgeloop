@@ -1,4 +1,4 @@
-import { CardFooter, CardHeader } from '@nevespvasco/dark-ui-kit'
+import { CardFooter, CardHeader } from 'aifactory-ui'
 import type { Project } from '@shared/domain'
 import { Card } from '@/components/Card'
 import { Icon } from '@/components/Icon'

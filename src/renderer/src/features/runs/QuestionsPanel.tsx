@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { DecisionCardView } from '@nevespvasco/dark-ui-kit'
+import { DecisionCardView } from 'aifactory-ui'
 import { Callout } from '@/components/Callout'
 import type { StepRun } from '@shared/domain'
 import { completeAnswers, nextQuestionIndex, recommendedOption, stripQuestions, type QuestionAnswer } from '@shared/questions'

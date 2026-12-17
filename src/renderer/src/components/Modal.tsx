@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Dialog, DialogContent } from '@nevespvasco/dark-ui-kit'
+import { Dialog, DialogContent } from 'aifactory-ui'
 import { usePresence } from '@/lib/presence'
 import { hotSingleton } from '@/state/hot'
 import { IconButton } from './Button'

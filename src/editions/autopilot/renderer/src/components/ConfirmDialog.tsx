@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Button, Callout, Dialog, DialogContent, TextField } from '@nevespvasco/dark-ui-kit'
+import { Button, Callout, Dialog, DialogContent, TextField } from 'aifactory-ui'
 import { errorText } from '../hooks'
 
 export interface ConfirmDialogProps {

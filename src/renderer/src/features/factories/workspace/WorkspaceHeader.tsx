@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Breadcrumb } from '@nevespvasco/dark-ui-kit'
+import { Breadcrumb } from 'aifactory-ui'
 import type { Project } from '@shared/domain'
 import { Button, IconButton } from '@/components/Button'
 import type { MenuItem } from '@/components/Menu'

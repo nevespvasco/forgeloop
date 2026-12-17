@@ -1,4 +1,4 @@
-import { Badge, Meter } from '@nevespvasco/dark-ui-kit'
+import { Badge, Meter } from 'aifactory-ui'
 import type { StepRun } from '@shared/domain'
 import { contextMap } from '@/lib/contextMap'
 import { formatCount } from '@/lib/format'

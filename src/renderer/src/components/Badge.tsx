@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Badge as KitBadge } from '@nevespvasco/dark-ui-kit'
+import { Badge as KitBadge } from 'aifactory-ui'
 import type { RunStatus, StepRunStatus } from '@shared/domain'
 import { RUN_STATUS_LABEL, STEP_STATUS_LABEL } from '@/lib/runs'
 import { Icon, type IconName } from './Icon'

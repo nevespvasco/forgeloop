@@ -1,5 +1,5 @@
 import { forwardRef, type ButtonHTMLAttributes } from 'react'
-import { Button as KitButton, IconButton as KitIconButton } from '@nevespvasco/dark-ui-kit'
+import { Button as KitButton, IconButton as KitIconButton } from 'aifactory-ui'
 import { Icon, type IconName } from './Icon'
 import { Kbd } from './Kbd'
 import { Tooltip } from './Tooltip'

@@ -1,4 +1,4 @@
-import { Toaster, type ToastApi, type ToastData, type ToastStore } from '@nevespvasco/dark-ui-kit'
+import { Toaster, type ToastApi, type ToastData, type ToastStore } from 'aifactory-ui'
 import { toastEntries } from '@/lib/toastEntries'
 import { useToasts, type Toast } from '@/state/toasts'
 

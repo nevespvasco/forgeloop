@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { ToolCallGroup } from '@nevespvasco/dark-ui-kit'
+import { ToolCallGroup } from 'aifactory-ui'
 import type { AgentToolCall } from '@shared/domain'
 import { toKitToolCall } from '@/kit/run'
 

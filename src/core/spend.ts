@@ -21,6 +21,8 @@ export interface SpendServiceDeps {
   getFactory(id: string): Promise<Factory | null>
   /** The provider a step with no provider at any layer would get (the first ready one), if any. */
   firstUsableProvider(): Promise<string | undefined>
+  /** Model calls made around runs today (scoring, ADR-0147): they count against the daily limits. */
+  extraSpend?(): Promise<SpendRun[]>
   now?(): number
 }
 
@@ -77,8 +79,8 @@ export function createSpendService(deps: SpendServiceDeps): SpendService {
   const today = async (): Promise<SpendReport> => {
     const since = startOfLocalDay(now())
     const todays = (await deps.runs.list()).filter((r) => r.startedAt >= since)
-    const [runs, providers, settings] = await Promise.all([fullRuns(todays), deps.providers(), deps.settings()])
-    return spendReport({ runs, providers, settings, now: now() })
+    const [runs, providers, settings, extra] = await Promise.all([fullRuns(todays), deps.providers(), deps.settings(), deps.extraSpend?.() ?? Promise.resolve([])])
+    return spendReport({ runs, extra, providers, settings, now: now() })
   }
 
   const providerIdsFor = async (

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { TraceWaterfall, Collapse, Disclosure } from '@nevespvasco/dark-ui-kit'
+import { TraceWaterfall, Collapse, Disclosure } from 'aifactory-ui'
 import type { Run } from '@shared/domain'
 import { useNow } from '@/lib/clock'
 import { barsToSpans } from '@/kit/run'

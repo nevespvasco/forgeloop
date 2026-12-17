@@ -680,7 +680,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
 
     const commandsView = async (projectId: string): Promise<DetectedCommands> => {
       const found = await detectCommands((await projectOf(projectId)).path)
-      return { source: found.source, install: joinArgv(found.install), lint: joinArgv(found.lint), typecheck: joinArgv(found.typecheck), test: joinArgv(found.test), build: joinArgv(found.build) }
+      return { source: found.source, install: joinArgv(found.install), lint: joinArgv(found.lint), typecheck: joinArgv(found.typecheck), format: joinArgv(found.format), test: joinArgv(found.test), build: joinArgv(found.build) }
     }
 
     const branchNames = async (projectId: string): Promise<string[]> => {

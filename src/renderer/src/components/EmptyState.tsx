@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { EmptyState as KitEmptyState } from '@nevespvasco/dark-ui-kit'
+import { EmptyState as KitEmptyState } from 'aifactory-ui'
 import { Button } from './Button'
 import { Icon, type IconName } from './Icon'
 import { TextReveal } from './TextReveal'

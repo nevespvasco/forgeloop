@@ -17,7 +17,9 @@ import { buildSkillSection } from '../skills/render'
 import { commandOutputForPrompt } from '../prompt-output'
 import { stablePrefix } from './cache-plan'
 import type { ResolvedProvider } from './engine'
-import { FEEDBACK_SUFFIX, Stop, mentionsText } from './common'
+import { FEEDBACK_SUFFIX, Stop, evaluateCondition, mentionsText } from './common'
+import { gateAnswersOf } from '@shared/condition-helpers'
+import { isModelStepKind } from '@shared/model-strategy'
 import type { Ctx } from './common'
 import type { ProduceCall } from './common'
 import type { Fns, RunContext } from './context'
@@ -37,6 +39,16 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
   const checkBudget: Fns['checkBudget'] = (...args: Parameters<Fns['checkBudget']>) => c.fns.checkBudget(...args)
   const upsert: Fns['upsert'] = (...args: Parameters<Fns['upsert']>) => c.fns.upsert(...args)
   const gate: Fns['gate'] = (...args: Parameters<Fns['gate']>) => c.fns.gate(...args)
+
+  /**
+   * Whether the step's own gate opens (ADR-0145): always without `gateWhen`; else when it holds on `text` (the input before the step, its
+   * output after). A judged `gateWhen` is not offered; one that came in anyway opens the gate: when in doubt, a person looks.
+   */
+  const ownGateOpens = (step: Step, text: string, ctx: Ctx): boolean => {
+    const when = step.gateWhen
+    if (!when || when.op === 'judged') return true
+    return evaluateCondition(when, text, outputsOf(ctx), gateAnswersOf(run.stepRuns)).pass
+  }
   const selectorOf: Fns['selectorOf'] = (...args: Parameters<Fns['selectorOf']>) => c.fns.selectorOf(...args)
   const planCache: Fns['planCache'] = (...args: Parameters<Fns['planCache']>) => c.fns.planCache(...args)
   const produceText: Fns['produceText'] = (...args: Parameters<Fns['produceText']>) => c.fns.produceText(...args)
@@ -219,8 +231,14 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
       // Shell commands always need a human yes, unless the factory is explicitly trusted.
       // A skill whose exact content is not trusted yet also waits for a human, like an untrusted command.
       // A device step installs and runs the project's own code, so it asks like a command does.
-      const gateBefore = step.gate === 'before' || (traits.asksBeforeUnlessTrusted && factory.trustCommands !== true) || skills.some((k) => !k.trusted)
-      if (gateBefore) await gate(stepRun, 'before', ctx, 0, { kind: 'gate', gate: 'before' }, !skills.some((k) => !k.trusted))
+      // The step's own gate may open only when its `gateWhen` holds, and then may ask for a choice (ADR-0145); the gates the app always
+      // opens (a command or device without trust, an untrusted skill) are not affected by either.
+      const ownBefore = step.gate === 'before' && ownGateOpens(step, previous, ctx)
+      // Named answers are for model steps only: a command or device approval must show what will run, and a pull request its plan.
+      const choosable = isModelStepKind(step.kind)
+      const gateBefore = ownBefore || (traits.asksBeforeUnlessTrusted && factory.trustCommands !== true) || skills.some((k) => !k.trusted)
+      if (gateBefore)
+        await gate(stepRun, 'before', ctx, 0, { kind: 'gate', gate: 'before' }, !skills.some((k) => !k.trusted), undefined, ownBefore && choosable ? step.gateChoices : undefined)
       for (const skill of skills)
         await emit({ type: 'skill.used', path, name: skill.name, source: skill.source, sha256: skill.sha256, files: skill.fileCount, truncated: skill.truncated, trusted: skill.trusted })
 
@@ -272,8 +290,10 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
         }
 
         // A pull request is always shown before anything is written, whatever the step's gate or the factory's trust say.
-        if (traits.alwaysAsksAfter || (step.gate === 'after' && asked.length === 0)) {
-          const verdict = await gate(stepRun, 'after', ctx, retries, leaf === 'pull-request' ? { kind: 'pull-request' } : { kind: 'gate', gate: 'after' })
+        const ownAfter = step.gate === 'after' && asked.length === 0 && ownGateOpens(step, stepRun.output, ctx)
+        if (traits.alwaysAsksAfter || ownAfter) {
+          const choices = ownAfter && choosable ? step.gateChoices : undefined
+          const verdict = await gate(stepRun, 'after', ctx, retries, leaf === 'pull-request' ? { kind: 'pull-request' } : { kind: 'gate', gate: 'after' }, true, undefined, choices)
           if (verdict.retry) {
             retries++
             stepRun.retries = retries

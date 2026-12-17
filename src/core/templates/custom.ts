@@ -18,6 +18,7 @@ export function customTemplateFromFactory(factory: Factory, details: CustomTempl
     // A template is shared and reused: it never carries a switch that lets credential files into a prompt.
     context: { ...context, ...(context.disabledDefaults ? { disabledDefaults: stripSecretDefaults(context.disabledDefaults) } : {}) },
     steps: stripLocalLevels(structuredClone(factory.steps)),
+    ...(factory.roles?.length ? { roles: stripLocalLevels(structuredClone(factory.roles)) } : {}),
     skills: factory.skills,
     ...(factory.modelStrategy ? { modelStrategy: factory.modelStrategy } : {}),
     ...(factory.modelPreset ? { modelPreset: factory.modelPreset } : {}),
@@ -43,6 +44,8 @@ export function viewCustomTemplate(template: CustomTemplate): FactoryTemplate {
     ...(template.modelPreset ? { modelPreset: template.modelPreset } : {}),
     ...(template.tierModels ? { tierModels: template.tierModels } : {}),
     ...(template.skills ? { skills: template.skills } : {}),
-    ...(template.replaces ? { replaces: template.replaces } : {})
+    ...(template.replaces ? { replaces: template.replaces } : {}),
+    ...(template.roles?.length ? { roles: template.roles } : {}),
+    version: template.version
   }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Badge, Button, IconButton } from '@nevespvasco/dark-ui-kit'
+import { Badge, Button, IconButton } from 'aifactory-ui'
 import { MessageSquare, X } from 'lucide-react'
 import type { RunEvent } from '@shared/domain'
 import type { TaskRow } from '@autopilot/shared/types'

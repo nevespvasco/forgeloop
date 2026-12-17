@@ -31,7 +31,7 @@ import { useProviderTests } from '@/state/providerTests'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
-import { InfoTip, SuggestInput, SecretField } from '@nevespvasco/dark-ui-kit'
+import { InfoTip, SuggestInput, SecretField } from 'aifactory-ui'
 import { Callout } from '@/components/Callout'
 
 interface Props {

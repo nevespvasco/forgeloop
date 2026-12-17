@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { DecisionInbox } from '@nevespvasco/dark-ui-kit'
+import { DecisionInbox } from 'aifactory-ui'
 import { Button } from '@/components/Button'
 import { Card } from '@/components/Card'
 import { EmptyState } from '@/components/EmptyState'

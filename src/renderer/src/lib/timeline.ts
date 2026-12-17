@@ -103,7 +103,17 @@ export function buildTimeline(run: Run): TimelineNode[] {
     .filter((s) => !s.path.includes('#') && !known.has(s.path) && !claimed.has(s.path))
     .map((stepRun): TimelineNode => ({ stepRun, iterations: [], children: [] }))
 
-  return [...topLevel, ...extras].map((node) => {
+  // A route sent the run back (ADR-0144): steps were reached again as `id@2`, so the timeline follows the order the run went, then the
+  // steps it has not reached yet.
+  let ordered = [...topLevel, ...extras]
+  if (extras.some((n) => /@\d+$/.test(n.stepRun.path))) {
+    const byNode = new Map(ordered.map((n) => [n.stepRun.path, n]))
+    const seen = run.stepRuns.filter((s) => byNode.has(s.path)).map((s) => byNode.get(s.path) as TimelineNode)
+    const reached = new Set(seen.map((n) => n.stepRun.path))
+    ordered = [...seen, ...ordered.filter((n) => !reached.has(n.stepRun.path))]
+  }
+
+  return ordered.map((node) => {
     // Copies of a for-each step use the same `path#i/` scheme as loop passes, so they group the same way (one per item).
     if (node.stepRun.kind !== 'loop' && node.stepRun.kind !== 'for-each') return node
     const groups = new Map<number, TimelineNode[]>()

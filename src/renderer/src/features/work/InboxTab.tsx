@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { DataTable, type DataTableColumn, SearchField } from '@nevespvasco/dark-ui-kit'
+import { DataTable, type DataTableColumn, SearchField } from 'aifactory-ui'
 import { Callout } from '@/components/Callout'
 import type { WorkItem, WorkItemRef, WorkSource } from '@shared/domain'
 import { parseWorkItemUrl, workItemKey } from '@shared/work'

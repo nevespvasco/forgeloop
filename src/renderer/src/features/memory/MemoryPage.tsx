@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { MemoryPanel } from '@nevespvasco/dark-ui-kit'
+import { MemoryPanel } from 'aifactory-ui'
 import type { MemoryEntry } from '@shared/domain'
 import { api } from '@/api'
 import { ErrorState } from '@/components/EmptyState'

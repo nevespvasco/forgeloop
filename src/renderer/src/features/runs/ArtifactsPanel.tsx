@@ -17,7 +17,7 @@ import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
 import { DiffView } from './DiffView'
 import { TextArea } from '@/components/Fields'
-import { Collapse } from '@nevespvasco/dark-ui-kit'
+import { Collapse } from 'aifactory-ui'
 import { Callout } from '@/components/Callout'
 
 interface Group {

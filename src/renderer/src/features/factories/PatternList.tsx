@@ -1,5 +1,5 @@
 import { useId, useState, type ReactNode } from 'react'
-import { TagInput } from '@nevespvasco/dark-ui-kit'
+import { TagInput } from 'aifactory-ui'
 import { Button, IconButton } from '@/components/Button'
 import { CHIP_LIMIT } from '@/lib/listFilter'
 import { splitPatterns } from '@/lib/patterns'

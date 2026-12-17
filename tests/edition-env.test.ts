@@ -92,6 +92,14 @@ describe('commands', () => {
     expect(verifyCommands(found)).toHaveLength(3)
     expect(JSON.stringify(found)).not.toContain('rm -rf')
   })
+  it('takes the read-only format check, never the script that rewrites files (ADR-0141)', async () => {
+    await writeFile(join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'vitest', format: 'prettier --write .', 'format:check': 'prettier --check .' } }))
+    await writeFile(join(dir, 'package-lock.json'), '{}')
+    const found = await detectCommands(dir)
+    expect(found.format).toEqual(['npm', 'run', 'format:check'])
+    expect(verifyCommands(found)).toEqual([['npm', 'run', 'format:check'], ['npm', 'test']])
+    expect(JSON.stringify(found)).not.toContain('--write')
+  })
   it('falls back to a Makefile, other toolchains and nothing', async () => {
     await writeFile(join(dir, 'Makefile'), 'test:\n\techo\nbuild: x\n')
     expect(await detectCommands(dir)).toMatchObject({ test: ['make', 'test'], build: ['make', 'build'] })

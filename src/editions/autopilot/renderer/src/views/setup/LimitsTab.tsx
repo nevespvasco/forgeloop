@@ -1,4 +1,4 @@
-import { FieldInput, FormField } from '@nevespvasco/dark-ui-kit'
+import { FieldInput, FormField } from 'aifactory-ui'
 import { parseBounded, parseLimit, parsePercent } from '../../lib/setup'
 import { Group, TabHead, type TabProps } from './shared'
 

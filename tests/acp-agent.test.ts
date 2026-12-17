@@ -152,6 +152,20 @@ describe('Forgeloop as an ACP agent (ADR-0057)', () => {
     }
   })
 
+  it('refuses a gate that asks a person to choose an answer, without asking the client (ADR-0145)', async () => {
+    const dir = await tempDir('aif-acp-agent-')
+    const { backend, decisions } = fakeBackend(dir, async (emit) => {
+      emit({ type: 'approval.requested', path: 'a', gate: 'after', step: step('a', { choices: [{ value: 'ship', label: 'Ship' }, { value: 'redo', label: 'Redo' }] }) })
+      await new Promise((r) => setTimeout(r, 50))
+      emit({ type: 'run.finished', status: 'failed', usage: { inputTokens: 0, outputTokens: 0 } })
+    })
+    const { ctx, permissions } = await connect(backend, () => 'approve')
+    const { sessionId } = (await ctx.request(acp.methods.agent.session.new, { cwd: dir, mcpServers: [] } as never)) as { sessionId: string }
+    await ctx.request(acp.methods.agent.session.prompt, { sessionId, prompt: [{ type: 'text', text: 'go' }] } as never)
+    expect(permissions).toHaveLength(0)
+    expect(decisions).toEqual([{ path: 'a', action: 'reject' }])
+  })
+
   it('cancels the run, ends the turn as cancelled, and refuses a second prompt while one runs', async () => {
     const dir = await tempDir('aif-acp-agent-')
     const { backend, wasCancelled } = fakeBackend(dir, () => undefined)

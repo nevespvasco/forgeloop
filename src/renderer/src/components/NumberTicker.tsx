@@ -1,4 +1,4 @@
-import { NumberTicker as KitNumberTicker } from '@nevespvasco/dark-ui-kit'
+import { NumberTicker as KitNumberTicker } from 'aifactory-ui'
 
 /**
  * A number whose digits roll to the new value (the kit's ticker). `format` turns the number into text, so the same ticker serves

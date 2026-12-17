@@ -1,4 +1,4 @@
-import { BreakdownChart, Button, CostWaterfall, Meter, StatCard, TrendChart } from '@nevespvasco/dark-ui-kit'
+import { BreakdownChart, Button, CostWaterfall, Meter, StatCard, TrendChart } from 'aifactory-ui'
 import { api } from '../api'
 import { useLoad } from '../hooks'
 import { usageCostSteps } from '../lib/cost'

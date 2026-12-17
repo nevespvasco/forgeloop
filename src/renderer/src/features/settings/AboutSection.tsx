@@ -1,4 +1,4 @@
-import { CardHeader } from '@nevespvasco/dark-ui-kit'
+import { CardHeader } from 'aifactory-ui'
 import { Callout } from '@/components/Callout'
 import { api } from '@/api'
 import { Button } from '@/components/Button'

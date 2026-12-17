@@ -1,4 +1,4 @@
-import { Kbd as KitKbd } from '@nevespvasco/dark-ui-kit'
+import { Kbd as KitKbd } from 'aifactory-ui'
 import { shortcutParts } from '@/lib/platform'
 
 /** Renders a shortcut such as `mod+k` as platform-appropriate key caps (the kit's cap, one per key). */

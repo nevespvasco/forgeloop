@@ -1,4 +1,4 @@
-import { CardHeader } from '@nevespvasco/dark-ui-kit'
+import { CardHeader } from 'aifactory-ui'
 import { useEffect, useState } from 'react'
 import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
 import { ErrorState } from '@/components/EmptyState'

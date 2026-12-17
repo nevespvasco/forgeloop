@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CardFooter, CardHeader, Collapse, Disclosure } from '@nevespvasco/dark-ui-kit'
+import { CardFooter, CardHeader, Collapse, Disclosure } from 'aifactory-ui'
 import type { Factory } from '@shared/domain'
 import { modelLevels } from '@shared/domain-helpers'
 import { api } from '@/api'

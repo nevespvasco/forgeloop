@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, ContextWindow, CostWaterfall, EmptyState, FlowBuilder, type FlowStep } from '@nevespvasco/dark-ui-kit'
+import { Button, ContextWindow, CostWaterfall, EmptyState, FlowBuilder, type FlowStep } from 'aifactory-ui'
 import { sourceLabel } from '@autopilot/shared/source-label'
 import { Bot, CheckCheck, ClipboardList, Code2, GitBranch, GitMerge, GitPullRequest, Workflow } from 'lucide-react'
 import { api } from '../api'

@@ -8,13 +8,14 @@ import { ProviderModelPicker } from '@/components/ProviderModelPicker'
 import { CONDITION_OPS, TEXT_CONDITION_OPS, validateCondition } from '@/lib/condition'
 import { tierOptionLabel } from '@/lib/modelStrategy'
 import { useLevels } from '@/lib/useLevels'
-import { conditionSources, withoutKey } from '@/lib/steps'
+import { choiceValue, conditionSources, gateChoiceSources, withoutKey } from '@/lib/steps'
 import { conditionSummary, modelSummary, questionsSummary, rememberSummary, reviewSummary, skillsSummary } from '@/lib/stepSummary'
 import { useCatalog } from '@/state/catalog'
 import { useTypesafeStatus } from '@/state/integrations'
 import { SkillPicker } from '@/features/skills/SkillPicker'
 import { useSkillScope } from '@/features/skills/SkillScope'
 import { ChoiceCards, type Choice } from './ChoiceCards'
+import { useRoles } from './rolesContext'
 import { JudgedFields } from './JudgedFields'
 import { SettingRow, SettingSwitch } from './SettingRow'
 
@@ -129,27 +130,205 @@ export function ModelRow({ step, onChange }: RowProps) {
   )
 }
 
-/** "Review": whether the run stops at this step for a person. */
-export function ReviewRow({ step, onChange, asks = false }: RowProps & { asks?: boolean }) {
+/** "Role": the factory role this step takes (ADR-0146). Its instructions come first; its level replaces the step's own. */
+export function RoleRow({ step, onChange }: RowProps) {
+  const roles = useRoles()
+  const role = roles.find((r) => r.id === step.roleId)
+  if (roles.length === 0 && !step.roleId) return null
+  const value = step.roleId ? (role?.title ?? `${step.roleId} (missing)`) : 'None'
+  const pick = (id: string): void => {
+    if (!id) return onChange(withoutKey(step, 'roleId'))
+    const next = roles.find((r) => r.id === id)
+    // A role with a level decides the level: the step's own one would otherwise win and hide it.
+    const base = next?.tier ? withoutKey(withoutKey(step, 'tier'), 'tierReason') : step
+    onChange({ ...base, roleId: id })
+  }
   return (
-    <SettingRow icon="pause" label="Review" value={reviewSummary(step.gate, asks)}>
-      <ChoiceCards label="When to stop for review" value={step.gate} options={asks ? ASKING_GATES : MODEL_GATES} onChange={(gate) => onChange({ ...step, gate })} />
+    <SettingRow icon="bookmark" label="Role" value={value} issue={step.roleId && !role ? 'This role was removed from the workflow.' : undefined}>
+      <Field label="Role" hint="The role’s instructions come before this step’s own; what you set on this step still wins.">
+        {(id) => (
+          <Select id={id} value={step.roleId ?? ''} onChange={(e) => pick(e.target.value)}>
+            <option value="">No role</option>
+            {step.roleId && !role ? <option value={step.roleId}>{step.roleId} (missing)</option> : null}
+            {roles.map((r) => <option key={r.id} value={r.id}>{r.title}</option>)}
+          </Select>
+        )}
+      </Field>
     </SettingRow>
   )
 }
 
-const DEFAULT_CONDITION: Condition = { source: 'previous', op: 'contains', value: '' }
+/** "Review": whether the run stops at this step for a person, only when a condition holds, and whether the person picks an answer. */
+export function ReviewRow({ step, rootSteps = [], onChange, asks = false, issue }: RowProps & { asks?: boolean; rootSteps?: readonly Step[]; issue?: string }) {
+  const sources = useMemo(() => conditionSources(rootSteps, step.id), [rootSteps, step.id])
+  const gateSources = useMemo(() => gateChoiceSources(rootSteps, step.id), [rootSteps, step.id])
+  const open = step.gate !== 'none'
+  const choices = step.gateChoices
+  const summary = [reviewSummary(step.gate, asks), open && step.gateWhen ? 'only when its condition holds' : '', open && choices ? `you choose: ${choices.map((c) => c.label).join(' / ')}` : '']
+    .filter(Boolean)
+    .join(' · ')
+  // An answer keeps the value it was created with, so renaming it never breaks a condition or a route that reads it.
+  const setChoices = (labels: string[]): void => {
+    const next: { value: string; label: string }[] = []
+    labels.forEach((label, i) => {
+      const kept = choices?.[i]?.value
+      next.push({ value: kept && !next.some((c) => c.value === kept) ? kept : choiceValue(label, [...next.map((c) => c.value), ...(choices ?? []).map((c) => c.value)]), label })
+    })
+    onChange({ ...step, gateChoices: next })
+  }
+  return (
+    <SettingRow icon="pause" label="Review" value={summary} issue={issue}>
+      <ChoiceCards label="When to stop for review" value={step.gate} options={asks ? ASKING_GATES : MODEL_GATES} onChange={(gate) => onChange({ ...step, gate })} />
+      {open ? (
+        <>
+          <ChoiceCards
+            label="Stop every time?"
+            value={step.gateWhen ? 'when' : 'always'}
+            options={[
+              { value: 'always', label: 'Every time', description: 'The run waits for you at this step on every run.' },
+              { value: 'when', label: 'Only when…', description: step.gate === 'before' ? 'Only when the input matches, for example when the plan mentions a schema change.' : 'Only when the answer matches, for example when it mentions a schema change.' }
+            ]}
+            onChange={(v) => onChange(v === 'when' ? { ...step, gateWhen: step.gateWhen ?? { source: 'previous', op: 'contains', value: '' } } : withoutKey(step, 'gateWhen'))}
+          />
+          {step.gateWhen ? (
+            <ConditionFields
+              when={step.gateWhen}
+              sources={sources.map((s) => (s.id === 'previous' ? { ...s, label: step.gate === 'before' ? 'Input of this step' : 'This step’s answer' } : s))}
+              gateSources={gateSources}
+              textOnly
+              onChange={(gateWhen) => onChange({ ...step, gateWhen })}
+            />
+          ) : null}
+          {asks ? null : <ChoiceCards
+            label="What you answer"
+            value={choices ? 'choose' : 'approve'}
+            options={[
+              { value: 'approve', label: 'Approve or stop', description: 'One Approve button.' },
+              { value: 'choose', label: 'Pick an answer', description: 'Buttons with your own words, such as Approve and Send back. A later step or route can read which one you picked. Never answered automatically.' }
+            ]}
+            onChange={(v) => (v === 'choose' ? setChoices(choices?.map((c) => c.label) ?? ['Approve', 'Send back']) : onChange(withoutKey(step, 'gateChoices')))}
+          />}
+          {choices && !asks ? (
+            <div className="sentence">
+              {choices.map((c, i) => (
+                <Field key={i} label={`Answer ${i + 1}`} hint={`Read as “${c.value}”`}>
+                  {(id) => (
+                    <TextInput id={id} value={c.label} maxLength={60} onChange={(e) => setChoices(choices.map((o, j) => (j === i ? e.target.value : o.label)))} />
+                  )}
+                </Field>
+              ))}
+              <Button size="sm" icon="plus" disabled={choices.length >= 5} onClick={() => setChoices([...choices.map((c) => c.label), 'Another answer'])}>
+                Add an answer
+              </Button>
+              <Button size="sm" icon="trash" disabled={choices.length <= 2} onClick={() => setChoices(choices.slice(0, -1).map((c) => c.label))}>
+                Remove the last
+              </Button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </SettingRow>
+  )
+}
+
+/** The fields of one condition: which output, which test, and the text or the AI question. Shared by "Runs" and a route's choices. */
+export function ConditionFields({
+  when,
+  sources,
+  gateSources = [],
+  textOnly = false,
+  onChange
+}: {
+  when: Condition
+  sources: readonly { id: string; label: string }[]
+  /** Earlier gates where a person chooses (ADR-0145): their choice can be read too. */
+  gateSources?: readonly { id: string; label: string; values: string[] }[]
+  /** No AI judgement (a gate's own condition). */
+  textOnly?: boolean
+  onChange(next: Condition): void
+}) {
+  const typesafe = useTypesafeStatus()
+  const ofGate = when.of === 'gate'
+  // "Judged by AI" is offered once TypeSafe is usable, and stays visible on a condition that already uses it (an imported factory).
+  // A person's choice is a fixed word: it is compared as text, never judged.
+  const ops = !textOnly && !ofGate && (typesafe.usable || when.op === 'judged') ? CONDITION_OPS : TEXT_CONDITION_OPS
+  const judged = when.op === 'judged' && !ofGate
+  const valueError = validateCondition(when)
+  const lookAt = ofGate ? `gate:${when.source}` : when.source
+  const sourceMissing = ofGate ? !gateSources.some((s) => s.id === when.source) : !sources.some((s) => s.id === when.source)
+  const gateValues = ofGate ? gateSources.find((s) => s.id === when.source)?.values : undefined
+  const pick = (value: string): void => {
+    if (value.startsWith('gate:')) {
+      const source = value.slice('gate:'.length)
+      const first = gateSources.find((s) => s.id === source)?.values[0] ?? ''
+      onChange({ source, of: 'gate', op: when.op === 'judged' ? 'contains' : when.op, value: first })
+    } else {
+      const { of: _of, ...rest } = when
+      onChange({ ...rest, source: value })
+    }
+  }
+  return (
+    <>
+      <div className="sentence">
+        <Field label="Look at" error={sourceMissing ? 'The step this condition reads does not run before this step.' : undefined}>
+          {(id) => (
+            <Select id={id} value={lookAt} onChange={(e) => pick(e.target.value)}>
+              {sourceMissing ? <option value={lookAt}>{when.source} (unavailable)</option> : null}
+              {sources.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+              {gateSources.map((s) => <option key={`gate:${s.id}`} value={`gate:${s.id}`}>{s.label}</option>)}
+            </Select>
+          )}
+        </Field>
+        <Field label="Which">
+          {(id) => (
+            <Select id={id} value={when.op} onChange={(e) => onChange({ ...when, op: e.target.value as Condition['op'] })}>
+              {ops.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </Select>
+          )}
+        </Field>
+        {gateValues && when.op !== 'matches' ? (
+          <Field label="Choice">
+            {(id) => (
+              <Select id={id} value={when.value} onChange={(e) => onChange({ ...when, value: e.target.value })}>
+                {gateValues.includes(when.value) ? null : <option value={when.value}>{when.value || '(choose)'}</option>}
+                {gateValues.map((v) => <option key={v} value={v}>{v}</option>)}
+              </Select>
+            )}
+          </Field>
+        ) : judged ? null : (
+          <Field label={when.op === 'matches' ? 'Pattern' : 'Text'} error={valueError} hint={when.op === 'matches' ? 'Case-insensitive, e.g. ^(ok|LGTM)' : 'Case-insensitive.'}>
+            {(id) => (
+              <TextInput
+                id={id}
+                mono={when.op === 'matches'}
+                value={when.value}
+                spellCheck={false}
+                placeholder={when.op === 'matches' ? 'LGTM|approved' : 'e.g. LGTM'}
+                onChange={(e) => onChange({ ...when, value: e.target.value })}
+              />
+            )}
+          </Field>
+        )}
+      </div>
+      {judged ? (
+        <JudgedFields
+          value={when}
+          about="the output chosen above"
+          error={valueError}
+          onChange={(next) => onChange({ ...when, question: next.question, yesAbove: next.yesAbove, noBelow: next.noBelow })}
+        />
+      ) : null}
+    </>
+  )
+}
+
+export const DEFAULT_CONDITION: Condition = { source: 'previous', op: 'contains', value: '' }
 
 /** "Runs": always, or only when an earlier output says so. Written as a sentence. */
 export function RunsRow({ step, rootSteps, issue, onChange }: RowProps & { rootSteps: readonly Step[]; issue?: string }) {
   const sources = useMemo(() => conditionSources(rootSteps, step.id), [rootSteps, step.id])
+  const gateSources = useMemo(() => gateChoiceSources(rootSteps, step.id), [rootSteps, step.id])
   const when = step.when
-  const typesafe = useTypesafeStatus()
-  // "Judged by AI" is offered once TypeSafe is usable, and stays visible on a step that already uses it (an imported factory).
-  const ops = typesafe.usable || when?.op === 'judged' ? CONDITION_OPS : TEXT_CONDITION_OPS
-  const judged = when?.op === 'judged'
-  const valueError = when ? validateCondition(when) : undefined
-  const sourceMissing = when ? !sources.some((s) => s.id === when.source) : false
   const titleOf = (id: string): string => sources.find((s) => s.id === id)?.label ?? id
   const set = (next: Condition | undefined): void => onChange(next ? { ...step, when: next } : withoutKey(step, 'when'))
   return (
@@ -163,47 +342,7 @@ export function RunsRow({ step, rootSteps, issue, onChange }: RowProps & { rootS
         ]}
         onChange={(v) => set(v === 'when' ? (when ?? DEFAULT_CONDITION) : undefined)}
       />
-      {when ? (
-        <div className="sentence">
-          <Field label="Look at" error={sourceMissing ? 'The step this condition reads does not run before this step.' : undefined}>
-            {(id) => (
-              <Select id={id} value={when.source} onChange={(e) => set({ ...when, source: e.target.value })}>
-                {sourceMissing ? <option value={when.source}>{when.source} (unavailable)</option> : null}
-                {sources.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-              </Select>
-            )}
-          </Field>
-          <Field label="Which">
-            {(id) => (
-              <Select id={id} value={when.op} onChange={(e) => set({ ...when, op: e.target.value as Condition['op'] })}>
-                {ops.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </Select>
-            )}
-          </Field>
-          {judged ? null : (
-            <Field label={when.op === 'matches' ? 'Pattern' : 'Text'} error={valueError} hint={when.op === 'matches' ? 'Case-insensitive, e.g. ^(ok|LGTM)' : 'Case-insensitive.'}>
-              {(id) => (
-                <TextInput
-                  id={id}
-                  mono={when.op === 'matches'}
-                  value={when.value}
-                  spellCheck={false}
-                  placeholder={when.op === 'matches' ? 'LGTM|approved' : 'e.g. LGTM'}
-                  onChange={(e) => set({ ...when, value: e.target.value })}
-                />
-              )}
-            </Field>
-          )}
-        </div>
-      ) : null}
-      {when && judged ? (
-        <JudgedFields
-          value={when}
-          about="the output chosen above"
-          error={valueError}
-          onChange={(next) => set({ ...when, question: next.question, yesAbove: next.yesAbove, noBelow: next.noBelow })}
-        />
-      ) : null}
+      {when ? <ConditionFields when={when} sources={sources} gateSources={gateSources} onChange={set} /> : null}
     </SettingRow>
   )
 }

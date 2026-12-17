@@ -9,7 +9,7 @@ import { useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
 import { pickProjectFolder } from './factoryActions'
 import './factories.css'
-import { SearchField } from '@nevespvasco/dark-ui-kit'
+import { SearchField } from 'aifactory-ui'
 
 const folderName = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path
 

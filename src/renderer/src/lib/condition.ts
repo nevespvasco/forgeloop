@@ -30,6 +30,10 @@ export function validateCondition(condition: Pick<Condition, 'op' | 'value'> & P
 
 /** One-line description, e.g. `Review output contains "LGTM"`. `labelOf` maps a source id to a display name. */
 export function describeCondition(condition: Condition, labelOf: (source: string) => string = (s) => s): string {
+  if (condition.of === 'gate') {
+    const name = labelOf(condition.source).replace(/ output$/, '')
+    return condition.op === 'not-contains' ? `your choice at ${name} is not “${condition.value}”` : `your choice at ${name} is “${condition.value}”`
+  }
   const source = condition.source === 'previous' ? 'Previous output' : labelOf(condition.source)
   if (condition.op === 'judged') return `${source}: AI says yes to “${(condition.question ?? '').trim()}”`
   const op = CONDITION_OPS.find((o) => o.value === condition.op)?.label ?? condition.op

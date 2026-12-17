@@ -14,7 +14,7 @@ import { useAsync } from '@/lib/hooks'
 import { toast } from '@/state/toasts'
 import { PullDialog } from './PullDialog'
 import { Card } from '@/components/Card'
-import { Collapse } from '@nevespvasco/dark-ui-kit'
+import { Collapse } from 'aifactory-ui'
 import { Callout } from '@/components/Callout'
 
 function NewBranchDialog({ projectPath, open, onClose, onCreated }: { projectPath: string; open: boolean; onClose(): void; onCreated(branch: string): void }) {

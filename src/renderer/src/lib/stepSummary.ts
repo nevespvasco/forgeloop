@@ -69,7 +69,7 @@ export function rememberSummary(remember: boolean): string {
 /** Short facts shown under a collapsed card, in the order a reader cares about. */
 export function stepFacts(step: Step, providerName?: string): string[] {
   const facts: string[] = []
-  const modelRun = step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'quality' && step.kind !== 'loop' && step.kind !== 'parallel' && step.kind !== 'for-each' && !(step.kind === 'pull-request' && step.pullRequest?.writer !== 'model')
+  const modelRun = step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'quality' && step.kind !== 'loop' && step.kind !== 'parallel' && step.kind !== 'for-each' && step.kind !== 'route' && !(step.kind === 'pull-request' && step.pullRequest?.writer !== 'model')
   if (modelRun) facts.push(modelSummary(step, providerName))
   if (step.kind === 'pull-request') facts.push('asks before writing')
   else if (step.gate === 'before') facts.push('pauses before')
@@ -100,7 +100,18 @@ export function stepHeadline(step: Step, describeDevice: (step: Step) => string)
       return `${plural} at the same time`
     case 'for-each':
       return `${plural} for each item of ${step.forEach?.source && step.forEach.source !== 'previous' ? `“${step.forEach.source}”` : 'the previous output'}, up to ${step.forEach?.maxItems ?? 10}, ${step.forEach?.concurrency ?? 3} at a time`
+    case 'route':
+      return routeHeadline(step)
     default:
       return excerpt(step.prompt, 140) || 'Empty prompt'
   }
+}
+
+/** A route's main line: where it may send the run, in order, and where it goes when nothing holds (ADR-0144). Targets are step ids here. */
+export function routeHeadline(step: Pick<Step, 'routes' | 'otherwise'>, titleOf: (id: string) => string = (id) => id): string {
+  const name = (id: string): string => (id === 'end' ? 'the end' : `“${titleOf(id)}”`)
+  const routes = step.routes ?? []
+  if (routes.length === 0) return 'No routes yet'
+  const parts = routes.map((r) => `${name(r.to)}${r.when ? ` when ${describeCondition(r.when)}` : ''}`)
+  return `Goes to ${parts.join(', else ')}; otherwise ${step.otherwise ? name(step.otherwise) : 'the next step'}`
 }

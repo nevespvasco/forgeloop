@@ -1,4 +1,4 @@
-import { CopyButton as KitCopyButton } from '@nevespvasco/dark-ui-kit'
+import { CopyButton as KitCopyButton } from 'aifactory-ui'
 import { errorMessage } from '@/lib/errors'
 import { toast } from '@/state/toasts'
 

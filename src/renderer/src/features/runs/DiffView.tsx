@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { DiffView as KitDiffView, type DiffRow as KitRow } from '@nevespvasco/dark-ui-kit'
+import { DiffView as KitDiffView, type DiffRow as KitRow } from 'aifactory-ui'
 import type { DiffRow, DiffStats } from '@/lib/diff'
 import { pluralize } from '@/lib/format'
 

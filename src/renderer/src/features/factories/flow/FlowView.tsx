@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef } from 'react'
-import { ScrollArea } from '@nevespvasco/dark-ui-kit'
+import { ScrollArea } from 'aifactory-ui'
 import type { Step, StepKind } from '@shared/domain'
 import { Badge } from '@/components/Badge'
 import { Card } from '@/components/Card'

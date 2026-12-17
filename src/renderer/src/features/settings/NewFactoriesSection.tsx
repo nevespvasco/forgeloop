@@ -1,4 +1,4 @@
-import { CardHeader } from '@nevespvasco/dark-ui-kit'
+import { CardHeader } from 'aifactory-ui'
 import type { FactoryDefaults, WorkspaceConfig } from '@shared/domain'
 import { BUILT_IN_PRESETS } from '@shared/domain-helpers'
 import { PRESET_LABELS } from '@shared/model-presets'

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Callout } from '@nevespvasco/dark-ui-kit'
+import { Button, Callout } from 'aifactory-ui'
 import type { QualityState } from '@shared/quality'
 import { api } from '../api'
 import { errorText, useLoad } from '../hooks'

@@ -247,13 +247,14 @@ describe('the factory after ADR-0139', () => {
     commands: { install: [], lint: [], test: ['npm', 'test'], source: 'package.json' }, task: { id: 'T-1', title: 'T' }, size: 'L' as const, budgetAllows: true, ...over
   })
   const stepsOf = (size: 'M' | 'L' | 'XL') => buildTaskFactory(input({ size })).steps
-  it('lets the slice plan read the readers’ map, and plans three slices for L and six for XL', () => {
+  it('lets the slice plan read the readers’ map, and plans up to six slices for XL only (ADR-0142)', () => {
     const plan = (size: 'L' | 'XL') => stepsOf(size).find((s) => s.id === 'slices')?.prompt ?? ''
-    expect(plan('L')).toContain('{{steps.explore.output}}')
-    expect(plan('L')).toMatch(/2 to 3 slices/)
+    expect(plan('XL')).toContain('{{steps.explore.output}}')
     expect(plan('XL')).toMatch(/2 to 6 slices/)
-    expect(plan('L')).toMatch(/Plan only what the task text asks for/)
-    expect(buildTaskFactory(input({ budgetAllows: false })).steps.find((s) => s.id === 'slices')?.prompt).not.toContain('{{steps.explore.output}}')
+    expect(plan('XL')).toMatch(/Plan only what the task text asks for/)
+    expect(plan('L')).toBe('')
+    expect(stepsOf('L').find((s) => s.id === 'implement')?.prompt).toContain('{{steps.explore.output}}')
+    expect(buildTaskFactory(input({ budgetAllows: false, size: 'XL' })).steps.find((s) => s.id === 'slices')?.prompt).not.toContain('{{steps.explore.output}}')
   })
   it('asks the first reader for the premises block', () => {
     const readers = stepsOf('L').find((s) => s.id === 'explore')?.steps ?? []

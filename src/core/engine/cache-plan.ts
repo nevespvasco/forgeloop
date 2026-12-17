@@ -115,6 +115,8 @@ export async function readsAhead(path: string, currentModel: string, look: LookA
   if (look.attended && me.step.gate === 'after') return false
   for (let i = at + 1; i < look.slots.length && i <= at + MAX_LOOK; i++) {
     const next = look.slots[i] as PlanSlot
+    // Past a route the order is no longer known (ADR-0144): the planned call may never come.
+    if (next.step.kind === 'route') return false
     if (next.step.kind !== 'loop' && next.step.kind !== 'parallel' && !next.parallel && next.step.kind !== 'command' && next.step.kind !== 'device' && next.step.kind !== 'pull-request') {
       if (look.attended && next.step.gate === 'before') return false
       if (cacheKey(next.step, look.factorySkills) === key && (await look.modelOf(next)) === currentModel) return true

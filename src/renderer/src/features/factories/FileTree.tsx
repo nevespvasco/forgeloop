@@ -7,7 +7,7 @@ import { SkeletonBlock } from '@/components/Skeleton'
 import { formatBytes } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { countIgnored, withoutIgnored } from '@/lib/projectFiles'
-import { Collapse } from '@nevespvasco/dark-ui-kit'
+import { Collapse } from 'aifactory-ui'
 
 interface Props {
   projectPath: string

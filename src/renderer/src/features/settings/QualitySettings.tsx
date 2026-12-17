@@ -1,4 +1,4 @@
-import { CardHeader } from '@nevespvasco/dark-ui-kit'
+import { CardHeader } from 'aifactory-ui'
 import { useState } from 'react'
 import type { QualityState } from '@shared/quality'
 import { api } from '@/api'

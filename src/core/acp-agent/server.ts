@@ -132,6 +132,8 @@ export async function serveAcpAgent(stream: acp.Stream, backend: AgentBackend): 
     }
     // A question the model asked a person needs typed text, which this client cannot give: say no instead of hanging.
     if (event.step.pendingCommand && (event.step.pendingCommand as { tool?: string }).tool === 'ask') return resolve({ action: 'reject', reason: 'Questions are not supported over ACP.' })
+    // A gate that asks a person to choose an answer (ADR-0145) cannot be answered with Approve: refuse it rather than leave it waiting.
+    if (event.step.choices?.length) return resolve({ action: 'reject', reason: 'Choosing an answer is not supported over ACP.' })
     try {
       const answer = await ctx!.request(acp.methods.client.session.requestPermission, {
         sessionId: s.id,

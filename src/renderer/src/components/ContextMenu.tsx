@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { ContextMenu as KitContextMenu } from '@nevespvasco/dark-ui-kit'
+import { ContextMenu as KitContextMenu } from 'aifactory-ui'
 import { kitMenuEntries, type MenuItem } from './Menu'
 
 interface Props {

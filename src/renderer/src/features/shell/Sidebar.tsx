@@ -1,4 +1,4 @@
-import { AppNav, Badge, type AppNavItem, type AppNavSection } from '@nevespvasco/dark-ui-kit'
+import { AppNav, Badge, type AppNavItem, type AppNavSection } from 'aifactory-ui'
 import { Icon } from '@/components/Icon'
 import { LogoMark } from '@/components/LogoMark'
 import { IconButton } from '@/components/Button'

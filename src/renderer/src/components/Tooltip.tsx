@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Tooltip as KitTooltip, TooltipProvider as KitTooltipProvider } from '@nevespvasco/dark-ui-kit'
+import { Tooltip as KitTooltip, TooltipProvider as KitTooltipProvider } from 'aifactory-ui'
 import { shortcutText } from '@/lib/platform'
 
 /** Delay before a tooltip opens on hover. Moving to a neighbouring control within a moment opens its tooltip at once. */

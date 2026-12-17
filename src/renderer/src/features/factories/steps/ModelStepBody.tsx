@@ -1,5 +1,5 @@
 import type { BodyProps } from './bodies'
-import { FollowUpsRow, ModelRow, QuestionsRow, RememberRow, ReviewRow, RunsRow, SkillsRow } from './commonRows'
+import { FollowUpsRow, ModelRow, RoleRow, QuestionsRow, RememberRow, ReviewRow, RunsRow, SkillsRow } from './commonRows'
 import { PromptEditor } from './PromptEditor'
 import { SettingsGroup } from './SettingRow'
 
@@ -19,8 +19,9 @@ export function ModelStepBody({ step, rootSteps, issues, onChange }: BodyProps) 
     <>
       <PromptEditor step={step} rootSteps={rootSteps} issues={issues} intro={INTRO[step.kind]} onChange={onChange} />
       <SettingsGroup>
+        <RoleRow step={step} onChange={onChange} />
         <ModelRow step={step} onChange={onChange} />
-        <ReviewRow step={step} onChange={onChange} />
+        <ReviewRow step={step} rootSteps={rootSteps} issue={issues.gate} onChange={onChange} />
         <RunsRow step={step} rootSteps={rootSteps} issue={issues.condition} onChange={onChange} />
         <SkillsRow step={step} onChange={onChange} />
         <QuestionsRow step={step} onChange={onChange} />

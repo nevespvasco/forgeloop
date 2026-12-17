@@ -14,6 +14,11 @@ describe('the base-check block (ADR-0138)', () => {
     })
   })
 
+  it('tells the model that another attempt at the same task is not a wrong base (ADR-0141)', () => {
+    expect(BASE_CHECK_RULE).toContain('already does this task itself')
+    expect(BASE_CHECK_RULE).toContain('never name it and never copy from it')
+  })
+
   it('names the branch without its remote', () => {
     expect(parseBaseCheck(block({ branch: 'origin/feature/x', missing: ['a.ts'] }))?.branch).toBe('feature/x')
     expect(parseBaseCheck(block({ branch: 'refs/remotes/upstream/feature/x', missing: ['a.ts'] }))?.branch).toBe('feature/x')

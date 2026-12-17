@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ApprovalCard } from '@nevespvasco/dark-ui-kit'
+import { ApprovalCard } from 'aifactory-ui'
 import { Callout } from '@/components/Callout'
 import type { StepRun } from '@shared/domain'
 import { api } from '@/api'
@@ -37,7 +37,7 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
   // A pull request is shown as the plan core worked out. What is written is that plan, so there is no text to edit here.
   const plan = step.kind === 'pull-request' && gate === 'after' ? step.pullRequest?.plan : undefined
   // Only a pull request a model wrote can be asked again; templates would give the same text.
-  const canRetry = !plan || !!step.providerId
+  const canRetry = gate !== 'before' && (!plan || !!step.providerId)
   const changed = !plan && gate === 'after' && edited !== step.output
   const retries = step.retries ?? 0
   const retriesLeft = MAX_STEP_RETRIES - retries
@@ -53,7 +53,10 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
     }
   }
 
-  const approve = async (): Promise<void> => {
+  // A gate with choices (ADR-0145): the person picks one; there is no plain Approve.
+  const choices = step.choices
+  const approve = async (choice?: string): Promise<void> => {
+    if (choices && choice === undefined) return
     // Feedback only reaches the model through "Try again"; approving with it typed would quietly throw it away.
     if (gate === 'after' && !plan && reason.trim()) {
       const ok = await confirm({
@@ -63,7 +66,7 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
       })
       if (!ok) return
     }
-    await send('approve', { action: 'approve', ...(changed ? { editedOutput: edited } : {}) })
+    await send('approve', { action: 'approve', ...(changed ? { editedOutput: edited } : {}), ...(choice !== undefined ? { choice } : {}) })
   }
   const reject = (): Promise<void> => send('reject', { action: 'reject', ...(reason.trim() ? { reason: reason.trim() } : {}) })
   const retry = (): Promise<void> => send('retry', { action: 'reject', retry: true, ...(reason.trim() ? { reason: reason.trim() } : {}) })
@@ -80,7 +83,7 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
 
   // Before a step runs (its command, its device, its copies or its prompt) the question is only "go ahead?": the kit's approval card.
   // Reading the output and editing it or asking again, after a step, needs more than that and keeps the panel below.
-  if (gate === 'before') {
+  if (gate === 'before' && !choices) {
     const title = isCommand ? 'This step runs a shell command' : isDevice ? 'This step starts a device and runs your project’s code on it' : isEach ? 'This step runs its steps once for each item' : 'Step will run with this prompt'
     const description = isCommand || isDevice
       ? 'Nothing runs until you approve. Stop run ends the run.'
@@ -143,8 +146,8 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
       data-approval-panel
       aria-busy={busy !== undefined || undefined}
       onKeyDown={(e) => {
-        // Ctrl/Cmd+Enter approves what is on screen.
-        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && busy === undefined) {
+        // Ctrl/Cmd+Enter approves what is on screen; a choice is always a click.
+        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && busy === undefined && !choices) {
           e.preventDefault()
           void approve()
         }
@@ -152,16 +155,21 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
       aria-label={plan ? 'Approve pull request' : 'Approval required'}>
       <div className="approval__head">
         <Icon name={plan ? 'branch' : 'pause'} size={16} />
-        <strong>{plan ? 'This step opens a pull request' : 'Review the output'}</strong>
+        <strong>{plan ? 'This step opens a pull request' : choices ? 'Choose how the run goes on' : 'Review the output'}</strong>
         <span className="muted">
           {plan
             ? `Nothing is committed, pushed or opened until you approve. Stop run ends the run${canRetry ? '; Try again with feedback asks the model again' : ''}.`
-            : 'Read it, then approve it, edit it, or ask for another attempt. Your edits replace the output passed to the next step.'}
+            : gate === 'before'
+              ? 'Read what the model will be asked, then choose how the run goes on.'
+              : 'Read it, then approve it, edit it, or ask for another attempt. Your edits replace the output passed to the next step.'}
         </span>
       </div>
 
       {plan ? (
         <PullRequestPlanView plan={plan} />
+      ) : gate === 'before' ? (
+        // A model step that asks for a choice before it runs (ADR-0145): what it will be asked.
+        <pre className="approval__prompt" tabIndex={0} aria-label="Rendered prompt">{step.prompt ?? '(prompt not available)'}</pre>
       ) : (
         <div className="approval__output">
           <div className="approval__output-head">
@@ -213,9 +221,19 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
             Try again with feedback
           </Button>
         ) : null}
-        <Button variant="primary" icon="check" loading={busy === 'approve'} disabled={busy !== undefined && busy !== 'approve'} onClick={() => void approve()}>
-          {plan ? (plan.commit ? 'Commit, push & open PR' : 'Push & open PR') : changed ? 'Approve edited output' : 'Approve'}
-        </Button>
+        {choices ? (
+          <div className="approval__choices" role="group" aria-label="Choose an answer">
+            {choices.map((c, i) => (
+              <Button key={c.value} variant={i === choices.length - 1 ? 'primary' : undefined} loading={busy === 'approve'} disabled={busy !== undefined} onClick={() => void approve(c.value)}>
+                {c.label}
+              </Button>
+            ))}
+          </div>
+        ) : (
+          <Button variant="primary" icon="check" loading={busy === 'approve'} disabled={busy !== undefined && busy !== 'approve'} onClick={() => void approve()}>
+            {plan ? (plan.commit ? 'Commit, push & open PR' : 'Push & open PR') : changed ? 'Approve edited output' : 'Approve'}
+          </Button>
+        )}
       </div>
     </section>
   )
