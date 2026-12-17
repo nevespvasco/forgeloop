@@ -1,3 +1,4 @@
+import type { CheckName } from '@shared/base-checks'
 import type { WorkItemRef } from '@shared/domain'
 import type { TopicVerdict } from '@autopilot/shared/merge-gate'
 import type { EditionProjectConfig, TaskRow, TaskSize } from '@autopilot/shared/types'
@@ -60,6 +61,10 @@ export interface StartTaskInput {
   config: EditionProjectConfig
   task: SourceTask
   size: TaskSize
+  /** Set when the task is one the app made to put this check of the base right (ADR-0150). */
+  prerequisite?: CheckName
+  /** Checks that fail on the base and were taken as inherited: the run does not run them (ADR-0150). */
+  acceptedChecks?: CheckName[]
   /** Facts the app checked before the start, in fixed wording (what the task depends on and its state). They go into the run, never from the task's text. */
   notes?: string[]
   /** Which start of this task it is (0 the first). It is part of the request id, so a task that went back in the queue gets a new run. */
@@ -85,6 +90,22 @@ export interface RunPort {
 export interface ManagerPort {
   /** `cause` is one of the fixed cause labels, never the model's own words: it is posted to the task's tracker. */
   onRunFailed(runId: string): Promise<{ started: { runId: string }; cause: string } | { why?: string }>
+}
+
+/**
+ * What a run recorded about checks that fail on the base itself (ADR-0150), read from the stored run and never from the task text.
+ * Never throws into the lifecycle: nothing readable is `[]`.
+ */
+export interface PrerequisitePort {
+  /** Checks that fail on the base and that the task cannot make pass (the verification said so): a failed run waits for a task to fix them. */
+  blocking(runId: string): Promise<CheckName[]>
+  /** Every check that was failing on the base when the run started, fixed names. */
+  measured(runId: string): Promise<CheckName[]>
+  /**
+   * Whether the checks the task failed on in its last round now pass when run again, once, in its worktree with nothing changed: an
+   * unstable check failed it, not the work. `false` on any doubt.
+   */
+  passesAgain(runId: string): Promise<boolean>
 }
 
 export interface PullRequestState {

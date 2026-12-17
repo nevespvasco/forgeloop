@@ -7,7 +7,10 @@ import { recordSpend } from '@autopilot/shared/projection'
 import { expectedBefore, mayMove, stateFor } from '@autopilot/shared/state-map'
 import type { EditionProjectConfig, StateEvent, TaskRow } from '@autopilot/shared/types'
 import { WRONG_BASE_PREFIX } from '@shared/base-check'
-import type { BasePort, BaseRefusalReason, JudgePort, ManagerPort, PullRequestPort, QuotaPort, ReviewFix, RunPort, SourceTask, TaskSourcePort, TaskStorePort, WorktreePort } from './ports'
+import { VERIFICATION_ERROR_PREFIX } from '@shared/autopilot-helpers'
+import { decideResume, decideWaiting, isPrerequisite, prerequisiteId, prerequisiteTitle } from '@autopilot/shared/prerequisites'
+import type { CheckName } from '@shared/base-checks'
+import type { BasePort, BaseRefusalReason, JudgePort, ManagerPort, PrerequisitePort, PullRequestPort, QuotaPort, ReviewFix, RunPort, SourceTask, TaskSourcePort, TaskStorePort, WorktreePort } from './ports'
 
 /**
  * What happens to a task after its run starts (ADR-0095 to ADR-0097): the pull request, the checks, the fixes, the review gate,
@@ -56,6 +59,8 @@ export interface LifecycleDeps {
   manager?: ManagerPort
   /** Checks a wrong base a run reported (ADR-0138). Without it, such a run blocks its task like any failure. */
   base?: BasePort
+  /** What a run recorded about checks that fail on the base (ADR-0150). Without it a failure from the base blocks like any other. */
+  prerequisites?: PrerequisitePort
   /** Follow-ups the run noted, to become tasks in the source. */
   followUps(runId: string): Promise<{ title: string; detail: string; reason?: string }[]>
   /** Why a finished run went nowhere, in plain words, from what the run recorded (no model). Never throws into the lifecycle. */
@@ -74,6 +79,8 @@ export interface Lifecycle {
   block(row: TaskRow, reason: string): Promise<void>
   stop(projectId: string, taskId: string): Promise<void>
   resume(projectId: string, taskId: string, message?: string): Promise<void>
+  /** A person says the checks that fail on the base are known: the task that waits for them starts again without running them (ADR-0150). */
+  acceptInherited(projectId: string, taskId: string): Promise<void>
   /** Writes to the task: to its run when it is going on; otherwise, to a stopped one, the message goes with the resume. */
   steer(projectId: string, taskId: string, message: string): Promise<void>
   sweep(): Promise<void>
@@ -269,6 +276,12 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       // The checks that fail are usually ones that only run on the server (an end-to-end suite, a rule the local commands do not have).
       if (fixStatus === 'succeeded' && row.fixFinished && row.fixHeadSha && state.headSha === row.fixHeadSha)
         return block(row, 'The fix run finished without changing the pull request, and its checks are still failing. They may be checks that only run on GitHub, which the local checks cannot reproduce: look at them and resume.')
+      // The checks that failed on the base before the task started are red on its pull request too, whatever the task does: they wait for a
+      // task that puts them right, once, before any fix is spent on them (ADR-0150).
+      if (deps.prerequisites && row.runId && !isPrerequisite(row) && (row.resumes ?? 0) === 0 && (row.fixAttempts ?? 0) === 0) {
+        const measured = await deps.prerequisites.measured(row.runId).catch(() => [] as CheckName[])
+        if (measured.length > 0) return waitForPrerequisites(row, measured, 'The checks of the pull request fail.')
+      }
       const attempts = row.fixAttempts ?? 0
       const verdict = blockReason({ fixAttempts: attempts, maxFixAttempts: config.maxFixAttempts, checksFailing: true, budgetExhausted: false, unansweredQuestion: false, missingEnvKeys: [], prodAccessNeeded: [] })
       if (verdict) return block(row, verdict.text)
@@ -353,6 +366,56 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     else if (config.mergeWithoutApproval) await save(current, { phase: 'waiting-review', reason: refused('') })
   }
 
+  /**
+   * The checks fail on the base itself (ADR-0150), so this task cannot make them pass. It waits for a task of the app's own that puts them
+   * right (one per check, shared by every task that waits on the same check), and goes back to work by itself when that task is done.
+   * Anything the rules do not allow blocks it and asks a person.
+   */
+  async function waitForPrerequisites(row: TaskRow, checks: CheckName[], text: string): Promise<void> {
+    const rows = await deps.store.tasks(row.projectId)
+    const decision = decideWaiting({ row, checks, rows })
+    if (decision.kind === 'block') return block(row, `${text} ${decision.reason}`.slice(0, 500))
+    for (const check of decision.create) {
+      await deps.store.upsertTask({ projectId: row.projectId, taskId: prerequisiteId(check), title: prerequisiteTitle(check), phase: 'queued', size: 'S', prerequisite: { check }, scopeAsked: true, reason: `Made to put the ${check} check right on the integration branch, for ${row.taskId}.` })
+    }
+    const ids = checks.map(prerequisiteId)
+    const waiting = await save(row, { phase: 'waiting-prerequisite', waitsFor: ids, waitedOn: checks, runId: row.runId, reason: `The ${checks.join(' and ')} ${checks.length === 1 ? 'check fails' : 'checks fail'} on the integration branch itself. A task to fix ${checks.length === 1 ? 'it' : 'them'} runs first; this one goes back to work when it is done.` })
+    await say(waiting, `Waiting: the ${checks.join(' and ')} ${checks.length === 1 ? 'check fails' : 'checks fail'} on the integration branch before this task changes anything, so nothing here can make ${checks.length === 1 ? 'it' : 'them'} pass. The app made a task to put ${checks.length === 1 ? 'it' : 'them'} right; this one goes back to work by itself afterwards.`)
+    deps.afterTerminal?.()
+  }
+
+  /** A task waiting for prerequisites: when they are done, or stuck, it goes back to work. A pull request that exists is brought up to date; otherwise it starts again on the new base. */
+  async function checkWaiting(row: TaskRow): Promise<void> {
+    const rows = await deps.store.tasks(row.projectId)
+    const prerequisites = (row.waitsFor ?? []).map((id) => rows.find((r) => r.taskId === id && isPrerequisite(r)))
+    const decision = decideResume({ row, prerequisites })
+    if (decision.kind === 'wait') return
+    if (decision.kind === 'block') return block(row, decision.reason)
+    return goBack(row, decision.accepted)
+  }
+
+  /** A task that waited goes back to work. A pull request that is open stays and gets the base; otherwise the work starts again on the new base. */
+  async function goBack(row: TaskRow, accepted: boolean): Promise<void> {
+    const config = await deps.store.getConfig(row.projectId)
+    const resumes = (row.resumes ?? 0) + 1
+    const cleared = { waitsFor: undefined, waitedOn: undefined, resumes }
+    const why = accepted
+      ? 'A task to fix the base could not, or a person said so. This one starts again with those checks taken as failing on the base, and its pull request says so.'
+      : 'The base was put right. This task starts again from it.'
+    // A pull request that is open stays: the base is brought into it and its checks run again. Without one the work starts again, since
+    // what it measured on the old base is not true any more.
+    if (row.pullRequest && !accepted) {
+      const updated = await deps.pr.updateBranch(row, config).catch(() => ({ result: 'current' as const }))
+      const back = await save(row, { ...cleared, phase: 'waiting-checks', pendingSince: undefined, fixAttempts: 0, reason: 'The base was put right: waiting for the checks on the updated pull request.' })
+      if (updated.result === 'merged') await startFix(back, undefined, 0, config, () => deps.pr.startMergeCheck(back), undefined, 'merge')
+      await say(back, 'The base was put right, so this pull request was brought up to date and its checks run again.')
+      return void deps.afterTerminal?.()
+    }
+    await deps.worktrees.remove(row).catch(() => undefined)
+    const queued = await requeue(row, { ...cleared, worktreeRemoved: undefined, ...(accepted ? { acceptedInherited: row.waitedOn } : {}) }, why)
+    await say(queued, why)
+  }
+
   let reconciling: Promise<void> | undefined
 
   /**
@@ -374,6 +437,10 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       const row = (await deps.store.tasks(listed.projectId)).find((t) => t.taskId === listed.taskId) ?? listed
       if (row.phase === 'working') {
         await recoverWorking(row).catch(() => undefined)
+        continue
+      }
+      if (row.phase === 'waiting-prerequisite') {
+        await checkWaiting(row).catch(() => undefined)
         continue
       }
       if (row.phase !== 'waiting-checks' && row.phase !== 'waiting-review') continue
@@ -405,7 +472,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
         await save(row, { fixFinished: true, ...(status !== 'succeeded' ? { reason: `The fix run ${status === 'cancelled' ? 'was cancelled' : 'failed'}.` } : {}) })
         return
       }
-      if (row.phase === 'paused') return
+      if (row.phase === 'paused' || row.phase === 'waiting-prerequisite') return
       if (status === 'cancelled') return void (await save(row, { phase: 'paused', reason: 'The run was cancelled.' }))
       if (status === 'failed') {
         // The reason the person reads carries the "why" as well as the engine's line (the task page shows nothing else).
@@ -413,6 +480,19 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
         // The manager gets one go per task, and only where the person allowed it (ADR-0120). Anything it cannot do is the old behaviour: blocked.
         // A wrong base is not a step the manager can fix: the task starts again from where its code is, or blocks (ADR-0138).
         if (error?.startsWith(WRONG_BASE_PREFIX) && row.runId === runId) return moveBase(row, runId, text)
+        // A check that fails on the base itself is not the task's to fix, and the manager's retry would fail the same way (ADR-0150).
+        if (row.runId === runId && deps.prerequisites && error?.startsWith(VERIFICATION_ERROR_PREFIX)) {
+          const checks = await deps.prerequisites.blocking(runId).catch(() => [] as CheckName[])
+          if (checks.length > 0) return waitForPrerequisites(row, checks, text)
+        }
+        // The checks that failed pass when run again, and nothing was changed: an unstable check failed the task, not the work. Once.
+        if (row.runId === runId && deps.prerequisites && error?.startsWith(VERIFICATION_ERROR_PREFIX) && (row.flakyRetries ?? 0) < 1 && (await deps.prerequisites.passesAgain(runId).catch(() => false))) {
+          const resumed = await deps.runs.resume(runId).catch(() => undefined)
+          if (resumed) {
+            const working = await save(row, { phase: 'working', runId: resumed.runId, flakyRetries: 1, reason: undefined, fixRunId: undefined, fixAttempts: 0 })
+            return void (await say(working, 'The checks that failed pass when run again with nothing changed, so one of them is unstable. The work goes on and is checked again, once.'))
+          }
+        }
         const config = await deps.store.getConfig(row.projectId)
         if (!config.managerActs || !deps.manager || (row.managerFixes ?? 0) >= 1 || row.runId !== runId) return block(row, text)
         const answer = await deps.manager.onRunFailed(runId).catch(() => ({}) as { why?: string })
@@ -462,9 +542,22 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       throw new Error('This task is not running, so there is nothing to write to. It can be written to while it works, or when it is stopped.')
     },
 
-    async resume(projectId, taskId, message) {
+    async acceptInherited(projectId, taskId) {
       const row = (await deps.store.tasks(projectId)).find((r) => r.taskId === taskId)
-      if (!row || (row.phase !== 'paused' && row.phase !== 'blocked')) return
+      if (!row || row.phase !== 'waiting-prerequisite' || !row.waitedOn?.length) return
+      await goBack(row, true)
+    },
+
+    async resume(projectId, taskId, message) {
+      let row = (await deps.store.tasks(projectId)).find((r) => r.taskId === taskId)
+      if (!row || (row.phase !== 'paused' && row.phase !== 'blocked' && row.phase !== 'waiting-prerequisite')) return
+      // A person's press on a task that waits for the base starts it again now, on the base as it is, and gives it its resumes back (ADR-0150).
+      if (row.phase === 'waiting-prerequisite') {
+        await deps.worktrees.remove(row).catch(() => undefined)
+        return void (await requeue(row, { waitsFor: undefined, waitedOn: undefined, resumes: 0, worktreeRemoved: undefined }, 'Started again by a person, on the base as it is now.'))
+      }
+      // A person's press gives the task its automatic resumes back (ADR-0150).
+      if (row.resumes) row = await save(row, { resumes: 0 })
       // A task with a pull request is checked again (its fixes are runs of their own, one per commit).
       if (row.pullRequest) {
         // Blocking made the pull request a draft, and the merge gate refuses a draft: it is made ready again, or the task would wait for ever.

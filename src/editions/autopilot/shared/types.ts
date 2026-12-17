@@ -1,4 +1,5 @@
 import type { WorkItemRef } from '@shared/domain'
+import type { CheckName } from '@shared/base-checks'
 import type { Evidence, GateRule } from './evidence'
 
 /**
@@ -140,6 +141,8 @@ export type TaskPhase =
   | 'promoted'
   | 'blocked'
   | 'paused'
+  /** Waits for a task that puts a failing check of the base right (ADR-0150). It goes back to work by itself. */
+  | 'waiting-prerequisite'
 
 export interface TaskRow {
   projectId: string
@@ -205,6 +208,18 @@ export interface TaskRow {
   baseMoves?: number
   /** The person was asked what a conceptual task should produce (`conceptualScope`); asked once, so a Resume goes ahead. */
   scopeAsked?: boolean
+  /** Set on a task the app made to put a check of the base right (ADR-0150): the fixed name of the check. Such a task has no source of its own. */
+  prerequisite?: { check: CheckName }
+  /** The ids of the prerequisite tasks this task waits for. */
+  waitsFor?: string[]
+  /** The checks that failed on the base when this task stopped, in fixed names; read when it resumes. */
+  waitedOn?: CheckName[]
+  /** Times the task went back to work by itself after waiting. Never more than three (a person's Resume starts again from zero). */
+  resumes?: number
+  /** Times a failed verification was put right by running the failing checks again and finding them passing (an unstable check). Never more than one. */
+  flakyRetries?: number
+  /** The task goes on with these base failures taken as inherited: it opens its pull request with a note instead of waiting again. */
+  acceptedInherited?: CheckName[]
   /** Why it is blocked or paused, in words for the person. */
   reason?: string
   updatedAt: number

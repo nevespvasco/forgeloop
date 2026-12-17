@@ -3,6 +3,7 @@ import type { PullRequestOutcome, PullRequestPlan, Run, Step } from '@shared/dom
 import { PR_TITLE_LIMIT, branchNameFor, itemLabel } from '@shared/workspace-helpers'
 import { REPO_PATTERN } from '@shared/ci-helpers'
 import { followUpsOf, inertInline, isOpenFollowUp } from '@shared/follow-ups'
+import { BASE_CHECKS_ID, CHECK_NAMES, parseMeasure } from '@shared/base-checks'
 import { beforeStartNotes, mergePremises } from '@shared/premises'
 import { parseVerificationVerdict } from '@shared/verification'
 import { AppError } from '../errors'
@@ -70,6 +71,20 @@ export function premisesOfRun(run: Run): string[] {
   ].slice(0, 12)
 }
 
+/**
+ * The checks that were already failing on the base when the task started (ADR-0150), from the measurement the run made before it changed
+ * anything. Only fixed words, check names and counts: nothing the checks printed gets in.
+ */
+export function checksFailingOnTheBase(run: Run): string[] {
+  const measured = [...run.stepRuns].reverse().find((s) => s.stepId === BASE_CHECKS_ID && s.status === 'succeeded')
+  const m = measured ? parseMeasure(measured.output, run.factory.context.projectPath) : undefined
+  if (!m) return []
+  return CHECK_NAMES.filter((name) => (m.codes[name] ?? 0) !== 0).map((name) => {
+    const files = name === 'format' || name === 'lint' ? m.files[name]?.length : undefined
+    return `\`${name}\` already failed on the base branch before this task${files ? ` (${files} ${files === 1 ? 'file' : 'files'})` : ''}.`
+  })
+}
+
 export function createPullRequestService(deps: PullRequestDeps) {
   const { github } = deps
 
@@ -87,10 +102,12 @@ export function createPullRequestService(deps: PullRequestDeps) {
     const leftForLater = left.length > 0 ? `\n\n### Left for later\n\n${left.map((f) => `- ${inertInline(f.title)}`).join('\n')}` : ''
     const extras = addedBeyondTheTask(run).map(inertInline).filter(Boolean)
     const beyond = extras.length > 0 ? `\n\n### Added beyond the task\n\nThe task coverage found these in the change, and the task did not ask for them. They did not block it.\n\n${extras.map((e) => `- ${e}`).join('\n')}` : ''
+    const onTheBase = checksFailingOnTheBase(run)
+    const inherited = onTheBase.length > 0 ? `\n\n### Checks that were already failing\n\nMeasured on the base branch before the task changed anything. They are not counted against this change.\n\n${onTheBase.map((e) => `- ${e}`).join('\n')}` : ''
     const premises = premisesOfRun(run).map(inertInline).filter(Boolean)
     const stood = premises.length > 0 ? `### What this stood on\n\nChecked before the work started. Read this before the rest: it says what was assumed.\n\n${premises.map((e) => `- ${e}`).join('\n')}\n\n` : ''
-    const room = PR_BODY_LIMIT - footer(run.id).length - leftForLater.length - beyond.length - stood.length
-    const body = `${stood}${text.length > room ? `${text.slice(0, room - 40).trimEnd()}\n\n… (cut to fit a pull request description)` : text}${beyond}${leftForLater}${footer(run.id)}`
+    const room = PR_BODY_LIMIT - footer(run.id).length - leftForLater.length - beyond.length - inherited.length - stood.length
+    const body = `${stood}${text.length > room ? `${text.slice(0, room - 40).trimEnd()}\n\n… (cut to fit a pull request description)` : text}${beyond}${inherited}${leftForLater}${footer(run.id)}`
 
     // The repository: the item the run started from, else wherever the project's own remote points.
     const origin = run.origin?.ref

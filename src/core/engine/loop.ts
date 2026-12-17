@@ -1,8 +1,9 @@
 import type { Step, StepRun } from '@shared/domain'
 import { UNJUDGED_ERROR_PREFIX, VERIFICATION_ERROR_PREFIX } from '@shared/autopilot-helpers'
 import { extractArtifacts } from '@shared/artifacts'
+import { BASE_CHECKS_ID, compareChecks, comparisonFindings, parseMeasure } from '@shared/base-checks'
 import { finishedRounds, loopPasses, seedsUnder } from '@shared/resume-helpers'
-import { SLICE_SPARE_PASSES, advanceLedger, checksPassed, currentSlice, ledgerComplete, newLedger, parseSliceList, sliceView, type SliceLedger } from '@shared/slices'
+import { SLICE_SPARE_PASSES, advanceLedger, currentSlice, ledgerComplete, newLedger, parseSliceList, sliceView, type SliceLedger } from '@shared/slices'
 import { REMEMBERED_PASS_PREFIX, VERIFICATION_LABEL, classifyByRules, commandVerdict, generalChecks, parseVerificationVerdict, verificationStalled, verificationDrifting, isDocsPath, DRIFT_ROUNDS, STALL_ROUNDS, type VerificationCategory } from '@shared/verification'
 import { errorMessage } from '../errors'
 import { Stop } from './common'
@@ -50,6 +51,20 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
     if (missing.length > 0) throw new Stop('failed', `${VERIFICATION_ERROR_PREFIX}: this factory has no check for ${missing.map((c) => VERIFICATION_LABEL[c]).join(', ')}, which this task needs.`)
   }
 
+  /**
+   * The project's checks against what the same checks did on the base before the task changed anything (ADR-0150). Only when the checks
+   * ran apart and the base was measured; otherwise it is the old rule: the command passes on exit code 0.
+   */
+  const baselineVerdict = (output: string): { verdict: 'pass' | 'fail'; findings: string[]; warnings?: string[] } => {
+    const root = factory.context.projectPath
+    const now = parseMeasure(output, root)
+    const baseRun = run.stepRuns.find((r) => r.stepId === BASE_CHECKS_ID && r.status === 'succeeded')
+    const base = baseRun ? parseMeasure(baseRun.output, root) : undefined
+    if (!now || !base) return commandVerdict(output, 'baseline')
+    const { findings, warnings } = comparisonFindings(compareChecks(now, base))
+    return { verdict: findings.length > 0 ? 'fail' : 'pass', findings, ...(warnings.length > 0 ? { warnings } : {}) }
+  }
+
   /** What every selected category came to in one pass. A category with no suite that ran, or a verdict not clearly pass, is a failure. */
   const verificationResults = (suites: { step: Step; rel: string }[], prefix: string): { category: VerificationCategory; verdict: 'pass' | 'fail'; unjudged?: true; findings: string[]; warnings?: string[] }[] =>
     (c.verification?.categories ?? []).map((category) => {
@@ -69,7 +84,7 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
         // A reviewer that did not finish (it timed out or crashed) said nothing about the code; a command that did not finish is a failed check.
         if (sr.status !== 'succeeded') return [{ verdict: 'fail' as const, ...(s.kind === 'command' || s.kind === 'device' ? {} : { unjudged: true as const }), findings: [`${s.title} did not finish${sr.error ? `: ${sr.error}` : ''}.`] }]
         // A device step that finished succeeded in every action it was asked to do; one that failed is a step that did not finish (above, ADR-0121).
-        const v = s.kind === 'command' ? commandVerdict(sr.output, category) : s.kind === 'device' ? { verdict: 'pass' as const, findings: [] as string[] } : parseVerificationVerdict(sr.output, category)
+        const v = s.kind === 'command' ? (category === 'baseline' ? baselineVerdict(sr.output) : commandVerdict(sr.output, category)) : s.kind === 'device' ? { verdict: 'pass' as const, findings: [] as string[] } : parseVerificationVerdict(sr.output, category)
         return [v]
       })
       const failing = failed.filter((v) => v.verdict === 'fail')
@@ -107,7 +122,8 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
     const passChecksPassed = (prefix: string): boolean => {
       if (!checkId) return true
       const check = run.stepRuns.find((r) => r.path === `${prefix}${checkId}`)
-      return check?.status === 'succeeded' && checksPassed(check.output)
+      // The same rule as the verification: a formatter the base already failed does not hold a slice back (ADR-0150).
+      return check?.status === 'succeeded' && baselineVerdict(check.output).verdict === 'pass'
     }
     const eachOf = (l: SliceLedger): Ctx['each'] => {
       const view = sliceView(l)

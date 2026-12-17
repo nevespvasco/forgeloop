@@ -27,11 +27,11 @@ describe('task factory', () => {
   })
   it('runs the spine in a worktree cut from the integration branch, with the project’s own checks and an autonomous policy', () => {
     const f = buildTaskFactory(input())
-    expect(f.steps.map((s) => s.id)).toEqual(['classify', 'implement', 'verify', 'pr'])
+    expect(f.steps.map((s) => s.id)).toEqual(['base-checks', 'classify', 'implement', 'verify', 'pr'])
     expect(f.workspace).toMatchObject({ mode: 'worktree', baseBranch: 'develop' })
     expect(f.workspace?.branchPattern).toMatch(/^autopilot\/ENG-12-fix-the-login-bug-\{run\}$/)
     const verify = f.steps.find((s) => s.id === 'verify')
-    expect(verify?.steps?.find((s) => s.id === 'baseline')?.command).toBe('npm run lint && npm test')
+    expect(verify?.steps?.find((s) => s.id === 'baseline')?.command).toContain('npm test; s_test=$?')
     expect(f.autonomy?.gates.push).toBe('auto')
     expect(f.autonomy?.files.workspace).toBe('worktree')
     expect(f.projectId).toBe('p1')
@@ -71,14 +71,14 @@ describe('task factory', () => {
     expect([rounds('S'), rounds('M'), rounds('XL')]).toEqual([2, 3, 4])
   })
   it('builds an L task in one pass and only an XL task slice by slice (ADR-0117, ADR-0142)', () => {
-    expect(buildTaskFactory(input({ size: 'L' })).steps.map((s) => s.id)).toEqual(['classify', 'implement', 'verify', 'pr'])
+    expect(buildTaskFactory(input({ size: 'L' })).steps.map((s) => s.id)).toEqual(['base-checks', 'classify', 'implement', 'verify', 'pr'])
     for (const size of ['XL'] as const) {
       const f = buildTaskFactory(input({ size }))
-      expect(f.steps.map((s) => s.id), size).toEqual(['classify', 'slices', 'build', 'verify', 'pr'])
+      expect(f.steps.map((s) => s.id), size).toEqual(['base-checks', 'classify', 'slices', 'build', 'verify', 'pr'])
       const build = f.steps.find((s) => s.id === 'build')
       expect(build).toMatchObject({ kind: 'loop', maxIterations: MAX_SLICES, stopWhen: SLICES_COMPLETE })
       expect((build?.steps ?? []).map((s) => s.id)).toEqual(['slice', 'slice-check'])
-      expect(build?.steps?.[1]?.command).toBe('npm run lint && npm test')
+      expect(build?.steps?.[1]?.command).toContain('npm test; s_test=$?')
       const slice = build?.steps?.[0]
       expect(slice?.prompt).toContain('{{steps.slices.output}}')
       expect(slice?.prompt).toContain(SLICES_COMPLETE)
@@ -109,11 +109,11 @@ describe('task factory', () => {
     expect(() => FactorySchema.parse(f)).not.toThrow()
   })
   it('does a small or medium task in one pass, as before', () => {
-    for (const size of ['S', 'M'] as const) expect(buildTaskFactory(input({ size })).steps.map((s) => s.id)).toEqual(['classify', 'implement', 'verify', 'pr'])
+    for (const size of ['S', 'M'] as const) expect(buildTaskFactory(input({ size })).steps.map((s) => s.id)).toEqual(['base-checks', 'classify', 'implement', 'verify', 'pr'])
   })
   it('keeps the readers’ notes in the slice step of a large task', () => {
     const f = buildTaskFactory(input({ size: 'XL', budgetAllows: true }))
-    expect(f.steps.map((s) => s.id)).toEqual(['classify', 'explore', 'slices', 'build', 'verify', 'pr'])
+    expect(f.steps.map((s) => s.id)).toEqual(['base-checks', 'classify', 'explore', 'slices', 'build', 'verify', 'pr'])
     expect(f.steps.find((s) => s.id === 'build')?.steps?.[0]?.prompt).toContain('{{steps.explore.output}}')
   })
   it('gives every later step the readers’ map instead of the pasted project, and keeps one conversation per phase (ADR-0132)', () => {
