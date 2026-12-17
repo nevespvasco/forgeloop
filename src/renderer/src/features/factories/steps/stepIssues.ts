@@ -3,7 +3,8 @@ import type { Step } from '@shared/domain'
 import { appPlatformsOf, appRunIssues, appRunOf } from '@shared/domain-helpers'
 import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, judgedConditionProblem } from '@shared/condition-helpers'
 import { validateCondition } from '@/lib/condition'
-import { conditionSources, lintContextFor } from '@/lib/steps'
+import { conditionSources, lintContextFor, siblingsOf } from '@/lib/steps'
+import { routeProblem } from '@shared/route-helpers'
 import { lintTemplate, type LintContext } from '@/lib/templateLint'
 
 export type LintIssues = ReturnType<typeof lintTemplate>
@@ -15,6 +16,8 @@ export interface StepIssues {
   prTitle: LintIssues
   prBody: LintIssues
   condition?: string
+  /** A route step whose choices cannot be followed (ADR-0144). */
+  route?: string
   /** A loop's AI stop rule that cannot be used (no question, bad limits). */
   stopRule?: string
   command?: string
@@ -35,13 +38,25 @@ export function conditionProblem(step: Step, rootSteps: readonly Step[]): string
 export function useStepIssues(step: Step, rootSteps: readonly Step[], projectPath: string | undefined): StepIssues {
   const ctx = useMemo(() => lintContextFor(rootSteps, step.id), [rootSteps, step.id])
   const isModelPr = step.kind === 'pull-request' && step.pullRequest?.writer === 'model'
-  const templated = step.kind !== 'loop' && step.kind !== 'parallel' && step.kind !== 'for-each' && step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'quality' && (step.kind !== 'pull-request' || isModelPr)
+  const templated = step.kind !== 'loop' && step.kind !== 'parallel' && step.kind !== 'for-each' && step.kind !== 'route' && step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'quality' && (step.kind !== 'pull-request' || isModelPr)
   const prTemplates = step.kind === 'pull-request' && !isModelPr
   const prompt = useMemo(() => (templated ? lintTemplate(step.prompt, ctx) : []), [templated, step.prompt, ctx])
   const system = useMemo(() => (templated && step.system ? lintTemplate(step.system, { ...ctx, field: 'system' }) : []), [templated, step.system, ctx])
   const prTitle = useMemo(() => (prTemplates && step.pullRequest?.title ? lintTemplate(step.pullRequest.title, ctx) : []), [prTemplates, step.pullRequest?.title, ctx])
   const prBody = useMemo(() => (prTemplates && step.pullRequest?.body ? lintTemplate(step.pullRequest.body, ctx) : []), [prTemplates, step.pullRequest?.body, ctx])
   const condition = useMemo(() => conditionProblem(step, rootSteps), [step, rootSteps])
+  const route = useMemo(() => {
+    if (step.kind !== 'route') return undefined
+    const { siblings, parent } = siblingsOf(rootSteps, step.id)
+    const sources = conditionSources(rootSteps, step.id)
+    for (const r of step.routes ?? []) {
+      if (!r.when) continue
+      if (!sources.some((s) => s.id === r.when?.source)) return 'A route reads a step that does not run before it.'
+      const bad = validateCondition(r.when)
+      if (bad) return bad
+    }
+    return routeProblem(step, siblings, parent === 'parallel')
+  }, [step, rootSteps])
   const judgedStop = step.stopWhenJudged
   const stopRule = judgedStop ? judgedConditionProblem(judgedStop.question, judgedStop.yesAbove ?? DEFAULT_YES_ABOVE, judgedStop.noBelow ?? DEFAULT_NO_BELOW) : undefined
   const command = step.kind === 'command' && (step.command ?? '').trim() === '' ? 'Enter the command to run.' : undefined
@@ -56,6 +71,6 @@ export function useStepIssues(step: Step, rootSteps: readonly Step[], projectPat
     [step.kind, step.device, step.app]
   )
   const needsFolder = (step.kind === 'command' || step.kind === 'quality' || step.kind === 'pull-request') && !projectPath
-  const count = prompt.length + system.length + prTitle.length + prBody.length + (condition ? 1 : 0) + (stopRule ? 1 : 0) + (command ? 1 : 0) + device + (needsFolder ? 1 : 0)
-  return { ctx, prompt, system, prTitle, prBody, condition, stopRule, command, device, needsFolder, count }
+  const count = prompt.length + system.length + prTitle.length + prBody.length + (condition ? 1 : 0) + (route ? 1 : 0) + (stopRule ? 1 : 0) + (command ? 1 : 0) + device + (needsFolder ? 1 : 0)
+  return { ctx, prompt, system, prTitle, prBody, condition, route, stopRule, command, device, needsFolder, count }
 }

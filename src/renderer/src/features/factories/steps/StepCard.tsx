@@ -9,8 +9,8 @@ import { KIND_ICON } from '@/lib/kindIcons'
 import { Icon, type IconName } from '@/components/Icon'
 import { Menu, type MenuItem } from '@/components/Menu'
 import { Select } from '@/components/Fields'
-import { adoptKindDefaults, changeLeafKind, KIND_META, KIND_TONE, LEAF_KINDS, lostByKindChange } from '@/lib/steps'
-import { stepFacts, stepHeadline } from '@/lib/stepSummary'
+import { adoptKindDefaults, changeLeafKind, KIND_META, KIND_TONE, LEAF_KINDS, lostByKindChange, siblingsOf } from '@/lib/steps'
+import { routeHeadline, stepFacts, stepHeadline } from '@/lib/stepSummary'
 import { StepAiContext } from '../stepAi'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
@@ -20,6 +20,7 @@ import { CommandStepBody } from './CommandStepBody'
 import { DeviceStepBody } from './DeviceStepBody'
 import { ModelStepBody } from './ModelStepBody'
 import { PullRequestStepBody } from './PullRequestStepBody'
+import { RouteStepBody } from './RouteStepBody'
 import { useStepIssues } from './stepIssues'
 import './steps.css'
 import { Collapse } from '@nevespvasco/dark-ui-kit'
@@ -55,7 +56,8 @@ export function StepCard({ step, index, count, rootSteps, projectPath, expanded,
   const providers = useCatalog((s) => s.providers.data)
   const bodyId = `step-body-${step.id}`
   const providerName = step.providerId ? providers.find((p) => p.id === step.providerId)?.name : undefined
-  const container = step.kind === 'loop' || step.kind === 'parallel' || step.kind === 'for-each'
+  // Kinds whose type cannot be switched in place: containers, and a route, which has no prompt to carry over.
+  const container = step.kind === 'loop' || step.kind === 'parallel' || step.kind === 'for-each' || step.kind === 'route'
   const facts = useMemo(() => stepFacts(step, providerName), [step, providerName])
 
   const onKeyDown = (event: KeyboardEvent): void => {
@@ -105,6 +107,7 @@ export function StepCard({ step, index, count, rootSteps, projectPath, expanded,
   else if (step.kind === 'device') body = <DeviceStepBody {...bodyProps} />
   else if (step.kind === 'quality') body = <QualityStepBody {...bodyProps} />
   else if (step.kind === 'pull-request') body = <PullRequestStepBody {...bodyProps} />
+  else if (step.kind === 'route') body = <RouteStepBody {...bodyProps} />
   else body = <ModelStepBody {...bodyProps} />
 
   return (
@@ -135,7 +138,7 @@ export function StepCard({ step, index, count, rootSteps, projectPath, expanded,
 
       <Collapse open={!expanded}>
         <div className="step-card__summary">
-          <p className={`step-card__headline${step.kind === 'command' ? ' mono' : ''} truncate`}>{stepHeadline(step, describeDevice)}</p>
+          <p className={`step-card__headline${step.kind === 'command' ? ' mono' : ''} truncate`}>{step.kind === 'route' ? routeHeadline(step, (id) => siblingsOf(rootSteps, step.id).siblings.find((s) => s.id === id)?.title ?? id) : stepHeadline(step, describeDevice)}</p>
           {facts.length > 0 ? <p className="step-card__facts">{facts.join(' · ')}</p> : null}
         </div>
       </Collapse>

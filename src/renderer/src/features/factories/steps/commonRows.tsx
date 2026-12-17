@@ -138,18 +138,65 @@ export function ReviewRow({ step, onChange, asks = false }: RowProps & { asks?: 
   )
 }
 
-const DEFAULT_CONDITION: Condition = { source: 'previous', op: 'contains', value: '' }
+/** The fields of one condition: which output, which test, and the text or the AI question. Shared by "Runs" and a route's choices. */
+export function ConditionFields({ when, sources, onChange }: { when: Condition; sources: readonly { id: string; label: string }[]; onChange(next: Condition): void }) {
+  const typesafe = useTypesafeStatus()
+  // "Judged by AI" is offered once TypeSafe is usable, and stays visible on a condition that already uses it (an imported factory).
+  const ops = typesafe.usable || when.op === 'judged' ? CONDITION_OPS : TEXT_CONDITION_OPS
+  const judged = when.op === 'judged'
+  const valueError = validateCondition(when)
+  const sourceMissing = !sources.some((s) => s.id === when.source)
+  return (
+    <>
+      <div className="sentence">
+        <Field label="Look at" error={sourceMissing ? 'The step this condition reads does not run before this step.' : undefined}>
+          {(id) => (
+            <Select id={id} value={when.source} onChange={(e) => onChange({ ...when, source: e.target.value })}>
+              {sourceMissing ? <option value={when.source}>{when.source} (unavailable)</option> : null}
+              {sources.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+            </Select>
+          )}
+        </Field>
+        <Field label="Which">
+          {(id) => (
+            <Select id={id} value={when.op} onChange={(e) => onChange({ ...when, op: e.target.value as Condition['op'] })}>
+              {ops.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </Select>
+          )}
+        </Field>
+        {judged ? null : (
+          <Field label={when.op === 'matches' ? 'Pattern' : 'Text'} error={valueError} hint={when.op === 'matches' ? 'Case-insensitive, e.g. ^(ok|LGTM)' : 'Case-insensitive.'}>
+            {(id) => (
+              <TextInput
+                id={id}
+                mono={when.op === 'matches'}
+                value={when.value}
+                spellCheck={false}
+                placeholder={when.op === 'matches' ? 'LGTM|approved' : 'e.g. LGTM'}
+                onChange={(e) => onChange({ ...when, value: e.target.value })}
+              />
+            )}
+          </Field>
+        )}
+      </div>
+      {judged ? (
+        <JudgedFields
+          value={when}
+          about="the output chosen above"
+          error={valueError}
+          onChange={(next) => onChange({ ...when, question: next.question, yesAbove: next.yesAbove, noBelow: next.noBelow })}
+        />
+      ) : null}
+    </>
+  )
+}
+
+export const DEFAULT_CONDITION: Condition = { source: 'previous', op: 'contains', value: '' }
 
 /** "Runs": always, or only when an earlier output says so. Written as a sentence. */
 export function RunsRow({ step, rootSteps, issue, onChange }: RowProps & { rootSteps: readonly Step[]; issue?: string }) {
   const sources = useMemo(() => conditionSources(rootSteps, step.id), [rootSteps, step.id])
   const when = step.when
-  const typesafe = useTypesafeStatus()
-  // "Judged by AI" is offered once TypeSafe is usable, and stays visible on a step that already uses it (an imported factory).
-  const ops = typesafe.usable || when?.op === 'judged' ? CONDITION_OPS : TEXT_CONDITION_OPS
-  const judged = when?.op === 'judged'
-  const valueError = when ? validateCondition(when) : undefined
-  const sourceMissing = when ? !sources.some((s) => s.id === when.source) : false
   const titleOf = (id: string): string => sources.find((s) => s.id === id)?.label ?? id
   const set = (next: Condition | undefined): void => onChange(next ? { ...step, when: next } : withoutKey(step, 'when'))
   return (
@@ -163,47 +210,7 @@ export function RunsRow({ step, rootSteps, issue, onChange }: RowProps & { rootS
         ]}
         onChange={(v) => set(v === 'when' ? (when ?? DEFAULT_CONDITION) : undefined)}
       />
-      {when ? (
-        <div className="sentence">
-          <Field label="Look at" error={sourceMissing ? 'The step this condition reads does not run before this step.' : undefined}>
-            {(id) => (
-              <Select id={id} value={when.source} onChange={(e) => set({ ...when, source: e.target.value })}>
-                {sourceMissing ? <option value={when.source}>{when.source} (unavailable)</option> : null}
-                {sources.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-              </Select>
-            )}
-          </Field>
-          <Field label="Which">
-            {(id) => (
-              <Select id={id} value={when.op} onChange={(e) => set({ ...when, op: e.target.value as Condition['op'] })}>
-                {ops.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </Select>
-            )}
-          </Field>
-          {judged ? null : (
-            <Field label={when.op === 'matches' ? 'Pattern' : 'Text'} error={valueError} hint={when.op === 'matches' ? 'Case-insensitive, e.g. ^(ok|LGTM)' : 'Case-insensitive.'}>
-              {(id) => (
-                <TextInput
-                  id={id}
-                  mono={when.op === 'matches'}
-                  value={when.value}
-                  spellCheck={false}
-                  placeholder={when.op === 'matches' ? 'LGTM|approved' : 'e.g. LGTM'}
-                  onChange={(e) => set({ ...when, value: e.target.value })}
-                />
-              )}
-            </Field>
-          )}
-        </div>
-      ) : null}
-      {when && judged ? (
-        <JudgedFields
-          value={when}
-          about="the output chosen above"
-          error={valueError}
-          onChange={(next) => set({ ...when, question: next.question, yesAbove: next.yesAbove, noBelow: next.noBelow })}
-        />
-      ) : null}
+      {when ? <ConditionFields when={when} sources={sources} onChange={set} /> : null}
     </SettingRow>
   )
 }

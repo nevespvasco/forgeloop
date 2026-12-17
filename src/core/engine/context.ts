@@ -92,7 +92,7 @@ export interface Fns {
   doubtText: (question: string, j: Judgement, what: string) => string
   askAboutCondition: (stepRun: StepRun, ctx: Ctx, question: string, j: Judgement, what: string) => Promise<boolean | undefined>
   judgedLimits: (limits: { question?: string; yesAbove?: number; noBelow?: number }) => { question: string; yesAbove: number; noBelow: number }
-  evaluateJudged: (step: Step, when: Condition, path: string, iteration: number | undefined, previous: string, ctx: Ctx) => Promise<{ pass: boolean; reason?: string }>
+  evaluateJudged: (step: Step, when: Condition, path: string, iteration: number | undefined, previous: string, ctx: Ctx, ask?: string) => Promise<{ pass: boolean; reason?: string }>
   skip: (step: Step, path: string, iteration: number | undefined, reason: string) => Promise<void>
   skipIfNeeded: (step: Step, path: string, iteration: number | undefined, previous: string, ctx: Ctx) => Promise<boolean>
   recordFollowUps: (stepRun: StepRun) => Promise<void>

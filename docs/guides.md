@@ -16,6 +16,7 @@ Short, task-focused guides. New here? Start with the [Quick start](../README.md#
 * [Skills](#skills)
 * [Costs and budgets](#costs-and-budgets)
 * [Schedules](#schedules)
+* [Choose the next step with a route](#choose-the-next-step-with-a-route)
 * [Workflows in the project](#workflows-in-the-project)
 * [Obsidian](#obsidian)
 * [GitHub and Notion](#github-and-notion)
@@ -457,6 +458,22 @@ A factory can run **daily at a set time** or **every N minutes**.
 * A scheduled run that reaches a command gate waits for you.
 
 ---
+
+## Choose the next step with a route
+
+A **Route** step (Add step → Route) picks where the run goes next, among the steps in the same list:
+
+* Its routes are checked **in order**; the first whose condition holds wins. A route with no condition is always taken.
+  Conditions are the ones a step's *Runs* setting has: an earlier output contains, does not contain or matches a text, or
+  an AI judges it (in doubt, you are asked; with nobody there, that route is not taken).
+* With no route taken it goes on to the next step, or where *When no route is taken* says.
+* Steps it jumps over are shown as skipped. It may also send the run **back** to an earlier step, for example
+  "review says revise → back to the spec": each step reached again is a new entry (`spec@2`), and past *Times it may send
+  the run back* (2 by default, 5 at most) the run stops as failed.
+* Only steps next to it can be chosen: never into or out of a loop, and a route is not offered inside a parallel group.
+* A resumed run follows the way the earlier run went; it does not decide again.
+
+Details: [ADR-0144](adr/0144-route-steps-choose-the-next-step.md).
 
 ## Workflows in the project
 

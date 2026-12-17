@@ -137,6 +137,7 @@ start ─► RunManager.launch
                 ├─ for each step: render prompt → [gate before] → provider.generate (stream) → [gate after]
                 ├─ loops: body × N until stopWhen is found in any body output
                 ├─ parallel groups: children concurrently, first failure cancels the siblings
+                ├─ route steps: jump to a sibling (forward, or back a limited number of times; ADR-0144)
                 └─ outcome in run.status: succeeded | failed | cancelled
 ```
 

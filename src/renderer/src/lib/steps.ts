@@ -20,7 +20,8 @@ export const KIND_TONE: Record<StepKind, KindTone> = {
   device: 'machine',
   quality: 'machine',
   'pull-request': 'pr',
-  'for-each': 'structure'
+  'for-each': 'structure',
+  route: 'structure'
 }
 
 interface KindMeta {
@@ -96,6 +97,11 @@ export const KIND_META: Record<StepKind, KindMeta> = {
     description: 'Read a list from an earlier step and run the same steps once per item, a few at a time',
     prompt: ''
   },
+  route: {
+    label: 'Route',
+    description: 'Choose the next step by a condition: skip ahead, or go back a limited number of times',
+    prompt: ''
+  },
   quality: {
     label: 'Code quality',
     description: 'Scan the project with the local code quality server and hand what it found to the next step (asks first)',
@@ -162,6 +168,7 @@ export function createStep(kind: StepKind): Step {
   if (kind === 'pull-request') return { ...base, title: 'Open pull request', pullRequest: { writer: 'template', draft: true } }
   if (kind === 'device') return { ...base, title: 'Run the app', app: { web: newWebConfig() } }
   if (kind === 'quality') return { ...base, title: 'Check code quality', prompt: '' }
+  if (kind === 'route') return { ...base, title: 'Choose the next step', prompt: '', routes: [] }
   return base
 }
 
@@ -272,7 +279,7 @@ export function flattenSteps(steps: readonly Step[]): FlatStep[] {
 }
 
 /** Step kinds that never call a model, so skills mean nothing to them. */
-const NON_MODEL_KINDS: readonly StepKind[] = ['loop', 'parallel', 'for-each', 'command', 'device', 'quality', 'pull-request']
+const NON_MODEL_KINDS: readonly StepKind[] = ['loop', 'parallel', 'for-each', 'command', 'device', 'quality', 'pull-request', 'route']
 
 /**
  * True when the user has never decided about skills for this factory: it has a model step, `skills` is unset
@@ -287,7 +294,7 @@ export function needsSkillsChoice(factory: { skills?: readonly string[] | undefi
 /** Number of steps that call a model (containers and command steps do not). */
 export function countLeafSteps(steps: readonly Step[]): number {
   return steps.reduce(
-    (total, step) => total + (isContainer(step) ? countLeafSteps(step.steps ?? []) : step.kind === 'command' || step.kind === 'device' ? 0 : 1),
+    (total, step) => total + (isContainer(step) ? countLeafSteps(step.steps ?? []) : step.kind === 'command' || step.kind === 'device' || step.kind === 'route' ? 0 : 1),
     0
   )
 }
@@ -367,4 +374,11 @@ export function dropIndex(mids: readonly number[], y: number, from: number): num
   const slot = mids.filter((m) => m < y).length
   const to = slot > from ? slot - 1 : slot
   return Math.min(Math.max(0, to), Math.max(0, mids.length - 1))
+}
+
+/** The list a step sits in (the factory's top level, or a loop's, group's or for-each's body) and the kind of what holds it. */
+export function siblingsOf(rootSteps: readonly Step[], stepId: string): { siblings: readonly Step[]; parent?: StepKind } {
+  if (rootSteps.some((s) => s.id === stepId)) return { siblings: rootSteps }
+  for (const s of rootSteps) if (s.steps?.some((c) => c.id === stepId)) return { siblings: s.steps, parent: s.kind }
+  return { siblings: [] }
 }

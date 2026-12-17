@@ -41,6 +41,7 @@ import {
 } from './domain-helpers'
 import { MAX_IGNORE_PATTERNS, MAX_IGNORE_PATTERN_CHARS } from './context-defaults'
 import { MAX_JUDGED_QUESTION } from './condition-helpers'
+import { MAX_ROUTE_VISITS, MAX_ROUTES } from './route-helpers'
 import { OBSIDIAN_ID_PATTERN, OBSIDIAN_MAX_VAULTS, OBSIDIAN_PATH_LIMIT, hasControlChar } from './obsidian-helpers'
 import { isSafeRelativePath } from './paths'
 import { VERIFICATION_CATEGORIES, MAX_VERIFICATION_ROUNDS, type RunVerification, type VerificationCategory, type VerificationSource } from './verification'
@@ -265,7 +266,9 @@ export const StepKindSchema = z.enum([
   /** Scans the project folder with the local code quality server and hands what it found to the next step (ADR-0137). Never starts the server. */
   'quality',
   /** Reads a list from an earlier output and runs its child `steps` once per item, a few at a time. Off by default (ADR-0072). */
-  'for-each'
+  'for-each',
+  /** Chooses the next step among its siblings by ordered conditions, forward or, a limited number of times, back (ADR-0144). No model. */
+  'route'
 ])
 export type StepKind = z.infer<typeof StepKindSchema>
 
@@ -356,6 +359,14 @@ export const ConditionSchema = z.object({
   noBelow: z.number().min(0).max(1).optional()
 })
 export type Condition = z.infer<typeof ConditionSchema>
+
+/** Where a `route` step may send the run (ADR-0144): a sibling step's id, or `end` for the end of its list. The first route whose `when` holds wins. */
+export const RouteSchema = z.object({
+  to: z.string().trim().min(1).max(200),
+  /** Unset: always taken. Same conditions as a step's `when`; a judged one in doubt asks a person, and with nobody there it is not taken. */
+  when: ConditionSchema.optional()
+})
+export type Route = z.infer<typeof RouteSchema>
 
 /** A loop stops when TypeSafe answers yes to this question about the last pass (ADR-0066). Same limits as a judged condition. */
 export const JudgedStopSchema = z.object({
@@ -626,7 +637,13 @@ const BaseStepSchema = z.object({
   /** Device steps only: the emulator or simulator to prepare and what to do on it. */
   device: DeviceStepConfigSchema.optional(),
   /** "Run the app" steps (device kind): the platforms to run on. Takes the place of `device`, which older steps still carry. */
-  app: AppRunConfigSchema.optional()
+  app: AppRunConfigSchema.optional(),
+  /** Route steps only (ADR-0144): the ordered choices. */
+  routes: z.array(RouteSchema).max(MAX_ROUTES).optional(),
+  /** Route steps only: where to go when no route is taken: a sibling id or `end`. Unset: the next step. */
+  otherwise: z.string().trim().min(1).max(200).optional(),
+  /** Route steps only: how many times this step may send the run back to the same earlier step (default 2). Past it the run fails. */
+  maxVisits: z.number().int().min(1).max(MAX_ROUTE_VISITS).optional()
 })
 
 export interface Step extends z.infer<typeof BaseStepSchema> {
@@ -1002,6 +1019,8 @@ export interface StepRun {
   followUps?: FollowUp[]
   /** The wrong base this step reported (ADR-0138): checked for shape only. The app checks it with git before anything uses it. */
   baseReport?: BaseReport
+  /** Route steps (ADR-0144): where the run went: a sibling step id, `end`, or `next`. A resume follows it instead of deciding again. */
+  routedTo?: string
   /** The plan an ACP agent last reported for this step. */
   plan?: AgentPlanEntry[]
   /** An ACP agent's own id of the session this step used, so a resumed run can continue it (ADR-0055). */
