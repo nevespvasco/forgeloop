@@ -946,6 +946,8 @@ export const CustomTemplateSchema = z.object({
   replaces: z.string().regex(/^[\w-]+$/).optional(),
   /** Goes up by one each time the template's steps are saved again (ADR-0149). A shipped template is version 1. */
   version: z.number().int().min(1).default(1),
+  /** The named roles its steps take (ADR-0146), so a factory made from it keeps them. */
+  roles: z.array(RoleSchema).max(MAX_ROLES).optional(),
   createdAt: z.number(),
   updatedAt: z.number()
 })
@@ -981,6 +983,8 @@ export interface FactoryTemplate {
   replaces?: string
   /** The template's version (ADR-0149); absent = 1. */
   version?: number
+  /** Named roles its steps take (ADR-0146). */
+  roles?: Role[]
   /** Offer "use a skill if one is available" for these steps (ids, possibly nested). The user picks; nothing loads silently. */
   skillHint?: { label: string; keywords: string[]; stepIds: string[] }
   /** Several of those, for a template that can use more than one skill (one picker each). Wins over `skillHint` when both are set. */

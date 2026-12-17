@@ -90,6 +90,7 @@ export function createFactoryCatalog(deps: FactoryCatalogDeps): FactoryCatalog {
       inputHint: template.inputHint,
       context: template.context,
       steps: stripAfterOpenAutoFix(scrubStepProviders(structuredClone(template.steps), extra.known)),
+      ...(template.roles?.length ? { roles: scrubStepProviders(structuredClone(template.roles), extra.known) } : {}),
       skills: extra.skills,
       modelStrategy: template.modelStrategy,
       modelPreset: template.modelPreset,

@@ -3,6 +3,7 @@
 * Status: Accepted
 * Date: 2026-12-17
 * Changes: [ADR-0045](0045-editable-templates-and-the-two-creation-flows.md) (editable templates)
+* Keeps: [ADR-0010](0010-command-steps-approval-and-trust.md) (command trust)
 * Builds on: [ADR-0027](0027-custom-templates-from-factories.md) (templates leave the machine's switches out)
 
 ## Context
@@ -22,8 +23,10 @@ steps by hand is tedious and easy to get wrong, and silently changing running wo
   model choices, and sets `templateVersion`. It is refused when the template moved on since the person looked, or the factory already
   has that version. The steps are made safe like an import: providers this machine does not have are cleared, levels only another
   machine has go back to "Auto", and a pull request never fixes checks by itself.
-* **Never touched**: trust, command access, the autonomy policy, the budget, the schedule, the project, the workspace, the files the
-  model sees, roles and scorers. The previous steps stay in the factory's version history.
+* **Never touched**: command access, the autonomy policy, the budget, the schedule, the project, the workspace, the files the model
+  sees, roles and scorers. The previous steps stay in the factory's version history.
+* **Command trust**: kept, except when the new version holds a command or device step whose text the factory does not already have.
+  Trust is then switched off, as on import (ADR-0010), and the confirmation says so: text nobody here has read never runs unasked.
 * **Nothing is applied by itself**: the factory's steps view shows a notice with "Not now" and "Update the steps…".
 
 ## Consequences

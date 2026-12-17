@@ -37,7 +37,7 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
   // A pull request is shown as the plan core worked out. What is written is that plan, so there is no text to edit here.
   const plan = step.kind === 'pull-request' && gate === 'after' ? step.pullRequest?.plan : undefined
   // Only a pull request a model wrote can be asked again; templates would give the same text.
-  const canRetry = !plan || !!step.providerId
+  const canRetry = gate !== 'before' && (!plan || !!step.providerId)
   const changed = !plan && gate === 'after' && edited !== step.output
   const retries = step.retries ?? 0
   const retriesLeft = MAX_STEP_RETRIES - retries
@@ -159,12 +159,17 @@ export function ApprovalPanel({ runId, step, gate, projectPath }: Props) {
         <span className="muted">
           {plan
             ? `Nothing is committed, pushed or opened until you approve. Stop run ends the run${canRetry ? '; Try again with feedback asks the model again' : ''}.`
-            : 'Read it, then approve it, edit it, or ask for another attempt. Your edits replace the output passed to the next step.'}
+            : gate === 'before'
+              ? 'Read what the model will be asked, then choose how the run goes on.'
+              : 'Read it, then approve it, edit it, or ask for another attempt. Your edits replace the output passed to the next step.'}
         </span>
       </div>
 
       {plan ? (
         <PullRequestPlanView plan={plan} />
+      ) : gate === 'before' ? (
+        // A model step that asks for a choice before it runs (ADR-0145): what it will be asked.
+        <pre className="approval__prompt" tabIndex={0} aria-label="Rendered prompt">{step.prompt ?? '(prompt not available)'}</pre>
       ) : (
         <div className="approval__output">
           <div className="approval__output-head">

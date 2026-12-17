@@ -512,8 +512,8 @@ Details: [ADR-0148](adr/0148-a-run-records-its-commit-and-can-be-compared.md).
 
 Each time a template's steps are saved again it gets a new version. A factory made from it shows **“…” has a newer version** above
 its steps, with what would be added, removed or changed. **Update the steps…** replaces the steps and model choices after you
-confirm; trust, the autonomy policy, the budget, the schedule, the project, roles and scorers stay as they are, and the old steps stay
-in the version history. **Not now** hides the notice until the next version.
+confirm; the autonomy policy, the budget, the schedule, the project, roles and scorers stay as they are, and the old steps stay in
+the version history. When the new version runs a command you have not approved here, command trust is switched off again. **Not now** hides the notice until the next version.
 Details: [ADR-0149](adr/0149-factories-follow-their-template-s-versions.md).
 
 ## Workflows in the project

@@ -167,9 +167,13 @@ export function ReviewRow({ step, rootSteps = [], onChange, asks = false, issue 
   const summary = [reviewSummary(step.gate, asks), open && step.gateWhen ? 'only when its condition holds' : '', open && choices ? `you choose: ${choices.map((c) => c.label).join(' / ')}` : '']
     .filter(Boolean)
     .join(' · ')
+  // An answer keeps the value it was created with, so renaming it never breaks a condition or a route that reads it.
   const setChoices = (labels: string[]): void => {
     const next: { value: string; label: string }[] = []
-    for (const label of labels) next.push({ value: choiceValue(label, next.map((c) => c.value)), label })
+    labels.forEach((label, i) => {
+      const kept = choices?.[i]?.value
+      next.push({ value: kept && !next.some((c) => c.value === kept) ? kept : choiceValue(label, [...next.map((c) => c.value), ...(choices ?? []).map((c) => c.value)]), label })
+    })
     onChange({ ...step, gateChoices: next })
   }
   return (
@@ -195,7 +199,7 @@ export function ReviewRow({ step, rootSteps = [], onChange, asks = false, issue 
               onChange={(gateWhen) => onChange({ ...step, gateWhen })}
             />
           ) : null}
-          <ChoiceCards
+          {asks ? null : <ChoiceCards
             label="What you answer"
             value={choices ? 'choose' : 'approve'}
             options={[
@@ -203,8 +207,8 @@ export function ReviewRow({ step, rootSteps = [], onChange, asks = false, issue 
               { value: 'choose', label: 'Pick an answer', description: 'Buttons with your own words, such as Approve and Send back. A later step or route can read which one you picked. Never answered automatically.' }
             ]}
             onChange={(v) => (v === 'choose' ? setChoices(choices?.map((c) => c.label) ?? ['Approve', 'Send back']) : onChange(withoutKey(step, 'gateChoices')))}
-          />
-          {choices ? (
+          />}
+          {choices && !asks ? (
             <div className="sentence">
               {choices.map((c, i) => (
                 <Field key={i} label={`Answer ${i + 1}`} hint={`Read as “${c.value}”`}>

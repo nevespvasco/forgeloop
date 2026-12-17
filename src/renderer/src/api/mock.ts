@@ -872,6 +872,7 @@ export function createMockApi(): FactoryApi {
           ...(template.modelStrategy ? { modelStrategy: template.modelStrategy } : {}),
           ...(template.modelPreset ? { modelPreset: template.modelPreset } : {}),
           ...(template.tierModels ? { tierModels: clone(template.tierModels) } : {}),
+          ...(template.roles?.length ? { roles: clone(template.roles) } : {}),
           createdAt: now,
           updatedAt: now,
           pinned: false
@@ -1020,6 +1021,7 @@ export function createMockApi(): FactoryApi {
           outline: source.steps.filter((s) => !s.disabled).map((s) => s.title),
           inputHint: source.inputHint,
           steps: stripLocalLevels(clone(source.steps)),
+          ...(source.roles?.length ? { roles: stripLocalLevels(clone(source.roles)) } : {}),
           context
         }
         customTemplates.set(template.id, template)
@@ -1053,6 +1055,7 @@ export function createMockApi(): FactoryApi {
           ...(shape.modelStrategy ? { modelStrategy: shape.modelStrategy } : {}),
           ...(shape.modelPreset ? { modelPreset: shape.modelPreset } : {}),
           ...(shape.tierModels ? { tierModels: clone(shape.tierModels) } : {}),
+          ...(shape.roles?.length ? { roles: clone(shape.roles) } : {}),
           ...extra
         })
         let saved: FactoryTemplate

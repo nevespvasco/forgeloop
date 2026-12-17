@@ -80,6 +80,21 @@ describe.each(Object.keys(adapters))('FactoryApi contract: %s adapter', (adapter
       expect(await api.factories.templateUpdate(mine.id)).toBeNull()
       await expect(api.factories.applyTemplateUpdate(mine.id, 2)).rejects.toThrow(/already has that version/)
     })
+
+    it('keeps a factory’s roles in a template it is saved as, and in factories made from it (ADR-0146)', async () => {
+      const api = await make()
+      const projectId = await projectIn(api)
+      const shipped = (await api.templates.list()).find((t) => !t.custom && t.steps.length > 0)
+      if (!shipped) throw new Error('no shipped template')
+      const made = await api.factories.createFromTemplate(shipped.id, 'With roles', projectId)
+      const first = made.steps[0]!
+      const withRole = await api.factories.save({ ...made, roles: [{ id: 'reviewer', title: 'Reviewer', system: 'Be strict.' }], steps: [{ ...first, roleId: 'reviewer' }, ...made.steps.slice(1)] })
+      const template = await api.templates.saveFromFactory(withRole.id, { name: 'Roles kept' })
+      expect(template.roles).toEqual([{ id: 'reviewer', title: 'Reviewer', system: 'Be strict.' }])
+      const again = await api.factories.createFromTemplate(template.id, 'From roles', projectId)
+      expect(again.roles?.[0]).toMatchObject({ id: 'reviewer', system: 'Be strict.' })
+      expect(again.steps[0]?.roleId).toBe('reviewer')
+    })
   })
 
   describe('importing a workflow someone else wrote', () => {

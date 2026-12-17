@@ -105,3 +105,26 @@ describe('conditions on a person’s choice', () => {
     expect(() => evaluateTextCondition({ source: 'spec', op: 'judged', value: '', of: 'gate' }, '', new Map(), answers)).toThrow(/not judged/)
   })
 })
+
+describe('choices are for model steps only (ADR-0145)', () => {
+  it('a command step asks a plain approval, which shows its command, even with choices set', async () => {
+    // With choices, a plain approval would be asked again and then rejected; one plain approval is enough here.
+    const answers: ApprovalDecision[] = [{ action: 'approve' }, { action: 'reject' }]
+    let asked = 0
+    const { h } = host(scripted(() => 'x'), {
+      requestApproval: async () => {
+        asked++
+        return answers.shift() ?? { action: 'reject' }
+      }
+    })
+    const cmd: Step = { ...step({ id: 'cmd', prompt: '' }), kind: 'command', command: 'true', gate: 'before', gateChoices: choices }
+    const r = await executeRun({
+      run: createRun({ ...factory([cmd]), context: { include: [], exclude: [], maxBytes: 1000, includeTree: false, projectPath: '/proj' } }, 'task'),
+      host: h,
+      signal: new AbortController().signal
+    })
+    expect(r.error).toBeUndefined()
+    expect(asked).toBe(1)
+    expect(r.stepRuns[0]?.gateAnswer).toBeUndefined()
+  })
+})
