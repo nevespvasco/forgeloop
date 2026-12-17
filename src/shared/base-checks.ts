@@ -145,7 +145,7 @@ function normalise(files: string[], root: string | undefined): string[] {
     if (safe) out.add(safe)
     if (out.size >= MAX_FILES) break
   }
-  return [...out].sort()
+  return [...out].sort((a, b) => a.localeCompare(b))
 }
 
 /** Codes and failing files from a command step's output. `root` is the folder the checks ran in, to read absolute paths as relative. */
