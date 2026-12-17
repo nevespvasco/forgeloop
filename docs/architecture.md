@@ -663,6 +663,13 @@ whole change is verified. The engine keeps the ledger of those slices (`Step.ite
 `{{each.todo}}`, and the last pass's notes without its files as `{{steps.slice.notes}}`; a slice is done when the checks pass, gets one retry,
 and each pass starts its own conversation.
 
+**The end-to-end specs a change touches (ADR-0156).** The edition adds a `changed-specs` command step after `baseline` in the verification
+loop, with `Step.changedSpecs` set and the project's end-to-end script and `--` as its literal command. Before the step's gate, the engine
+asks `EngineHost.changedSpecs` (`core/changed-specs.ts`: `gitChangedSince` against the merge base with `Run.workspace.base`, then
+`resolveProjectPath` for each file) and filters the answer again (`shared/changed-specs.ts`). Then it runs the command with those paths
+as an argument vector, never a shell, and records them in `StepRun.specs`. With no spec, the step is skipped. The reviewers, the fix step
+and the pull request read the result, and the pull request's text is built from the stored run.
+
 **A task on the wrong base (ADR-0138).** The edition sets `Step.reportsBase` on the implement step. In an `autopilot` run, and only in
 the first pass of a loop, the step reads `BASE_CHECK_RULE` and may answer with a `base-check` block naming the branch the code is on and
 the paths missing here. `shared/base-check.ts` checks the block's shape, the engine keeps it as `StepRun.baseReport` and stops the run

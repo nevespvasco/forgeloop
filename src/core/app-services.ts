@@ -71,6 +71,7 @@ import { applyTemplateUpdate, templateFor, templateUpdateFor } from '@shared/tem
 import { exportFactory } from './portability'
 import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flows'
 import { readProjectFile, stampProjectFiles } from './project-files'
+import { listChangedSpecs } from './changed-specs'
 import { clearExecutableCache } from './providers/executable'
 import type { BridgeLauncher } from './providers/approval-bridge/server'
 import { startForgeloopMcp, type McpLauncher } from './mcp/host'
@@ -402,6 +403,8 @@ export function createAppServices<Extra extends object = Record<never, never>>(
       if (paths.length >= MAX_STATUS_ENTRIES) throw new AppError('Too many changed files to compare.', 'invalid')
       return stampProjectFiles(folder, paths)
     },
+    // A git failure fails the step (a check that could not run); a spec that is gone, a link or outside the folder is only left out (ADR-0156).
+    changedSpecs: async (factory, base) => (factory.context.projectPath ? listChangedSpecs(factory.context.projectPath, base) : []),
     ...(options.guardChanges ? { guardChanges: options.guardChanges } : {}),
     buildItem: (origin) => integrations.itemText(origin),
     resolveOrigin: async (ref) => (await integrations.resolveOrigin(ref)).origin,

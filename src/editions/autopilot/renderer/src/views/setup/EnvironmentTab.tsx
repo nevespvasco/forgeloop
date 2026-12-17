@@ -80,6 +80,7 @@ export function EnvironmentTab({ config, patch, promotions, env, commands, appSu
 
       <Group title="Test scripts a task may run" hint="Found in package.json by what each script runs. A script that writes snapshots, opens a window or never ends is not listed; arguments after a listed script are not checked.">
         <p className="ap-code">Allowed now: {commands?.extraTests?.length ? commands.extraTests.join(' · ') : 'none found'}</p>
+        <p className="ap-muted">End-to-end specs a change adds or changes are run by the app in every check round with {commands?.changedSpecs ? <span className="ap-code">{commands.changedSpecs}</span> : 'no script: none of the scripts above is named for end-to-end tests'}.</p>
         <TagInput
           label="Also allow"
           optional

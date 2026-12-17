@@ -138,6 +138,32 @@ export async function gitStatus(projectPath: string): Promise<GitStatus> {
   return status
 }
 
+/**
+ * The files the work in this folder added or changed since it left `base` (ADR-0156): what differs between the working tree and the
+ * commit where HEAD and the branch `base` meet, committed or not, plus untracked files that are not ignored. Deleted files are left out.
+ * Without a usable base (none given, not a valid branch name, not a local or `origin` branch) it is the change against HEAD. Read only;
+ * paths are relative to the folder, as git prints them, and still hostile text for the caller to check.
+ */
+export async function gitChangedSince(projectPath: string, base?: string): Promise<string[]> {
+  const root = await projectRoot(projectPath)
+  if (!(await isRepo(root)) || !(await hasHead(root))) return []
+  let since = 'HEAD'
+  const name = base ? await validBranchName(root, base).catch(() => undefined) : undefined
+  for (const ref of name ? [`refs/heads/${name}`, `refs/remotes/origin/${name}`] : []) {
+    const met = await run(root, ['merge-base', 'HEAD', ref])
+    const sha = firstLine(met.stdout)
+    if (met.code === 0 && /^[0-9a-f]{7,64}$/.test(sha)) {
+      since = sha
+      break
+    }
+  }
+  const changed = await run(root, ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=d', '--relative', '--no-ext-diff', since, '--', '.'])
+  if (changed.code !== 0) throw failure(changed, 'Could not list the changed files')
+  const untracked = await run(root, ['ls-files', '--others', '--exclude-standard', '-z', '--', '.'])
+  const paths = [...changed.stdout.split('\0'), ...(untracked.code === 0 ? untracked.stdout.split('\0') : [])].filter((p) => p.length > 0)
+  return [...new Set(paths)].slice(0, MAX_STATUS_ENTRIES)
+}
+
 /** Working-tree diff against HEAD (staged and unstaged). Output is capped; untracked files are not included. */
 export async function gitDiff(projectPath: string, file?: string, limit = DIFF_LIMIT): Promise<string> {
   const root = await projectRoot(projectPath)

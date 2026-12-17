@@ -11,7 +11,8 @@ import { BEFORE_START_MARKER, PREMISES_BLOCK } from '@shared/premises'
 import { DONE_HEADING, MAX_SLICES, NOTES_HEADING } from '@shared/slices'
 import { classifyByRules, type RunVerification } from '@shared/verification'
 import { BASE_CHECKS_ID, checksScript, measureLines, type CheckName, type Measure } from '@shared/base-checks'
-import { namedChecks, verifyCommands, type ProjectCommands } from './commands'
+import { CHANGED_SPECS_HEADING, CHANGED_SPECS_ID } from '@shared/changed-specs'
+import { endToEndScript, namedChecks, verifyCommands, type ProjectCommands } from './commands'
 
 /** The project's own instructions come first, so a size cap cuts source files and not them (ADR-0108). */
 const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md', 'CONTEXT.md']
@@ -191,6 +192,42 @@ export function baselineCommand(commands: ProjectCommands): string {
   return checksScript(checks)
 }
 
+/** The id of the verification step that runs the end-to-end specs the change adds or changes (ADR-0156). */
+export { CHANGED_SPECS_ID }
+
+/**
+ * The step that runs the end-to-end specs the change adds or changes, through the project's listed end-to-end script (ADR-0156). Its command
+ * is the script and `--`, literal; the engine appends the checked spec paths as separate arguments and runs it without a shell. It counts in
+ * the project's checks, so a failing spec is a failing check. Nothing when the project lists no end-to-end script.
+ */
+export function changedSpecsStep(commands: ProjectCommands): Step | undefined {
+  const script = endToEndScript(commands)
+  if (!script || script.length === 0 || !script.every((t) => SAFE_TOKEN.test(t))) return undefined
+  return ({
+    id: CHANGED_SPECS_ID, title: 'End-to-end specs this change touches', kind: 'command', command: [...script, '--'].join(' '), changedSpecs: true,
+    allowFailure: true, timeoutSec: 900, verifies: 'baseline', prompt: '', system: '', gate: 'none', remember: false, disabled: false
+  }) as unknown as Step
+}
+
+const TESTS_OUTPUT = "Output of the project's tests:\n{{steps.baseline.output}}"
+const SPECS_OUTPUT = `${CHANGED_SPECS_HEADING}\n{{steps.${CHANGED_SPECS_ID}.output}}`
+
+/**
+ * The verification loop's children with the project's own checks: the baseline runs the detected checks, the changed specs run right after
+ * it, and the steps that read the test output (the independent reviewers and the fix step) read the specs' result too, said in fixed words
+ * to be the app's own run (ADR-0156).
+ */
+function withProjectChecks(children: Step[], commands: ProjectCommands): Step[] {
+  const specs = changedSpecsStep(commands)
+  return children.flatMap((child) => {
+    if (child.id === 'baseline') return [{ ...child, command: baselineCommand(commands) }, ...(specs ? [specs] : [])]
+    if (!specs) return [child]
+    if (child.prompt.includes(TESTS_OUTPUT)) return [{ ...child, prompt: child.prompt.replace(TESTS_OUTPUT, `${TESTS_OUTPUT}\n\n${SPECS_OUTPUT}`) }]
+    if (child.id === 'fixes' && child.prompt.includes('{{steps.baseline.output}}\n')) return [{ ...child, prompt: child.prompt.replace('{{steps.baseline.output}}\n', `{{steps.baseline.output}}\n{{steps.${CHANGED_SPECS_ID}.output}}\n`) }]
+    return [child]
+  })
+}
+
 /**
  * The step that measures the base: the same checks as the verification, run before the task changes anything (ADR-0150). Nothing when the
  * project has fewer than two checks, since one result says nothing the exit code does not. A fix run replays what the task measured.
@@ -366,9 +403,7 @@ export function buildFixFactory(input: Omit<BuildInput, 'size' | 'budgetAllows' 
       ...verify,
       maxIterations: 3,
       steps: [
-        ...verify.steps
-          .filter((child) => child.id !== 'acceptance')
-          .map((child) => (child.id === 'baseline' ? { ...child, command: baselineCommand(input.commands) } : child)),
+        ...withProjectChecks(verify.steps.filter((child) => child.id !== 'acceptance'), input.commands),
         ...(ui ? [ui] : [])
       ]
     }
@@ -430,11 +465,7 @@ export function buildTaskFactory(rawInput: BuildInput): Factory {
     return {
       ...s,
       steps: [
-        ...s.steps.map((child) =>
-          child.id === 'baseline' ? { ...child, command: baselineCommand(input.commands) }
-            : child.id === 'acceptance' ? { ...child, prompt: `${child.prompt}\n\n${UNASKED_BEHAVIOUR}` }
-              : child
-        ),
+        ...withProjectChecks(s.steps, input.commands).map((child) => (child.id === 'acceptance' ? { ...child, prompt: `${child.prompt}\n\n${UNASKED_BEHAVIOUR}` } : child)),
         ...(webCheck(input) ? [webCheck(input) as Step] : [])
       ],
       // A larger task gets one more round before the loop gives up; the fix budget is the project's own.

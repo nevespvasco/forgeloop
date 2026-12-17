@@ -4,6 +4,7 @@ import { appRunOf, describeAppRun } from '@shared/domain-helpers'
 import { promptBreakdown } from '@shared/prompt-breakdown'
 import { ACCEPTANCE_DIFF_BUDGET } from '@shared/verification'
 import { FILE_NOTES_ID } from '@shared/artifacts'
+import { NO_CHANGED_SPECS, changedSpecArgs, commandTokens } from '@shared/changed-specs'
 import { renderTemplate } from '@shared/template'
 import { stepOutputVariables } from '@shared/slices'
 import { FOLLOW_UPS_RULE, acceptFollowUps, followUpsOf } from '@shared/follow-ups'
@@ -60,7 +61,7 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
 
   /** One way of producing a step's output per leaf kind: a new kind does not compile until it is listed here. */
   const producers: Record<LeafKind, (call: ProduceCall) => Promise<void>> = {
-    command: ({ step, stepRun, command, ctx }) => produceCommand(step, stepRun, command as string, ctx),
+    command: ({ step, stepRun, command, argv, ctx }) => produceCommand(step, stepRun, command as string, ctx, argv),
     device: ({ step, stepRun, ctx }) => produceDevice(step, stepRun, ctx),
     quality: ({ step, stepRun, ctx }) => produceQuality(step, stepRun, ctx),
     'pull-request': ({ step, stepRun, resolved, system, previous, iteration, ctx }) =>
@@ -89,6 +90,27 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
     if (accepted.items.length === 0) return
     stepRun.followUps = accepted.items
     await emit({ type: 'step.follow-ups', path: stepRun.path, items: structuredClone(accepted.items) })
+  }
+
+  /**
+   * What a `changedSpecs` command step runs (ADR-0156): its own plain tokens, then the end-to-end specs the change adds or changes. The
+   * host's list is filtered again here. No spec means the step is skipped; anything that cannot be run safely fails it.
+   */
+  const changedSpecsCall = async (step: Step): Promise<{ skip: string } | { line: string; argv: { file: string; args: string[] }; specs: string[] }> => {
+    const tokens = commandTokens(step.command)
+    if (!tokens) throw new Stop('failed', 'This step runs the changed end-to-end specs, and its command is not a plain script name with its arguments.')
+    if (step.target) throw new Stop('failed', 'A step that runs the changed end-to-end specs cannot run on a device target.')
+    if (!host.changedSpecs) throw new Stop('failed', 'This build cannot list the end-to-end specs a change touches.')
+    let listed: string[]
+    try {
+      listed = await host.changedSpecs(factory, run.workspace?.base)
+    } catch (e) {
+      throw new Stop('failed', `Could not list the end-to-end specs this change touches: ${errorMessage(e)}`)
+    }
+    const specs = changedSpecArgs(listed)
+    if (specs.length === 0) return { skip: NO_CHANGED_SPECS }
+    const [file, ...rest] = tokens as [string, ...string[]]
+    return { line: [...tokens, ...specs].join(' '), argv: { file, args: [...rest, ...specs] }, specs }
   }
 
   const runLeaf = async (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previous: string, resumeFrom?: StepRun): Promise<string> => {
@@ -138,8 +160,19 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
       // Half-filled steps and builds that lack what the step needs fail now, before any approval is asked and before anything boots.
       const problem = leafProblem(step, factory, { pullRequests: Boolean(host.pullRequests), devices: Boolean(host.devices), web: Boolean(host.web), quality: Boolean(host.quality) })
       if (problem) throw new Stop('failed', problem)
-      // Command text is never rendered: it is exactly what was written (and approved), whatever earlier steps produced.
-      const command = leaf === 'command' ? step.command : undefined
+      // Command text is never rendered: it is exactly what was written (and approved), whatever earlier steps produced. A step that runs
+      // the changed specs (ADR-0156) adds the checked paths as separate arguments, before any approval, so the gate shows what will run.
+      const specs = leaf === 'command' && step.changedSpecs ? await changedSpecsCall(step) : undefined
+      if (specs && 'skip' in specs) {
+        stepRun.status = 'skipped'
+        stepRun.skipReason = specs.skip
+        stepRun.finishedAt = Date.now()
+        await emit({ type: 'step.finished', step: { ...stepRun } })
+        return previous
+      }
+      if (specs) stepRun.specs = specs.specs
+      const argv = specs?.argv
+      const command = specs ? specs.line : leaf === 'command' ? step.command : undefined
       if (command !== undefined) {
         stepRun.command = command
         stepRun.prompt = command
@@ -255,7 +288,7 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
         }
 
         if (usesModel && resolved) await planCache(step, stepRun, resolved, promptPrefixChars)
-        await producers[leaf]({ step, stepRun, command, resolved, system, skills, previous, iteration, ctx })
+        await producers[leaf]({ step, stepRun, command, ...(argv ? { argv } : {}), resolved, system, skills, previous, iteration, ctx })
 
         // Questions the model asked come first: the answers go back to the model, which asks more or finishes (ADR-0061).
         const rounds = stepRun.questionRounds ?? 0

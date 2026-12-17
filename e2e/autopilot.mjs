@@ -17,7 +17,7 @@ const userData = await mkdtemp(join(tmpdir(), 'autopilot-e2e-data-'))
 const project = await mkdtemp(join(tmpdir(), 'autopilot-e2e-proj-'))
 const git = (...args) => execFileSync(gitBin, args, { cwd: project, env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } })
 git('init', '-q', '-b', 'main')
-await writeFile(join(project, 'package.json'), JSON.stringify({ name: 'demo', scripts: { test: 'echo ok', lint: 'echo lint' } }))
+await writeFile(join(project, 'package.json'), JSON.stringify({ name: 'demo', scripts: { test: 'echo ok', lint: 'echo lint', 'test:e2e': 'playwright test', 'test:e2e:mobile': 'playwright test --project=mobile' } }))
 await writeFile(join(project, '.env'), 'DATABASE_URL=postgres://localhost/dev\nPORT=3000\n')
 git('add', '-A')
 git('commit', '-q', '-m', 'init')
@@ -59,6 +59,8 @@ try {
   // 4. Commands and environment come from the project; the environment reports names, never values.
   const commands = await page.evaluate((id) => window.autopilot.setup.commands(id), card.id)
   if (commands.source !== 'package.json') fail(`commands not detected: ${JSON.stringify(commands)}`)
+  // The changed end-to-end specs go to the plainest listed end-to-end script (ADR-0156).
+  if (commands.changedSpecs !== 'npm run test:e2e -- <changed specs>') fail(`changed specs script: ${JSON.stringify(commands)}`)
   const env = await page.evaluate((id) => window.autopilot.setup.env(id), card.id)
   const text = JSON.stringify(env)
   if (!env.present.includes('DATABASE_URL') || text.includes('postgres://')) fail(`environment view is wrong or leaks a value: ${text}`)

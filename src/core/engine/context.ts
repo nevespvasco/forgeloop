@@ -110,7 +110,7 @@ export interface Fns {
     step: Step, stepRun: StepRun, resolved: ResolvedProvider | undefined, system: string, previous: string, iteration: number | undefined, ctx: Ctx
   ) => Promise<void>
   openPullRequest: (step: Step, stepRun: StepRun, ctx: Ctx) => Promise<void>
-  produceCommand: (step: Step, stepRun: StepRun, command: string, ctx: Ctx) => Promise<void>
+  produceCommand: (step: Step, stepRun: StepRun, command: string, ctx: Ctx, argv?: { file: string; args: string[] }) => Promise<void>
   produceDevice: (step: Step, stepRun: StepRun, ctx: Ctx) => Promise<void>
   produceQuality: (step: Step, stepRun: StepRun, ctx: Ctx) => Promise<void>
   verificationSuites: (steps: readonly Step[], base: string) => { step: Step; rel: string }[]
