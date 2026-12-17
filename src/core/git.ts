@@ -818,7 +818,17 @@ const MAX_REVERTED = 200
  * come from git, are checked as relative, and are passed after `--` (and git reads them literally). Anything git cannot tell, a branch
  * that is not there or a folder that is no repository, puts nothing back.
  */
-export async function gitRevertProtected(projectPath: string, rawBase: string, reasonOf: (path: string) => string | undefined): Promise<RevertedFile[]> {
+/** What the worktree holds at a changed path now: unset when the change removed it. */
+export interface ChangedFileInfo {
+  symlink: boolean
+  bytes: number
+}
+
+export async function gitRevertProtected(
+  projectPath: string,
+  rawBase: string,
+  reasonOf: (path: string, file?: ChangedFileInfo) => string | undefined
+): Promise<RevertedFile[]> {
   const root = await projectRoot(projectPath)
   if (!(await isRepo(root)) || !(await hasHead(root))) return []
   const branch = await validBranchName(root, rawBase)
@@ -847,7 +857,8 @@ export async function gitRevertProtected(projectPath: string, rawBase: string, r
   for (const [path, how] of files) {
     if (reverted.length >= MAX_REVERTED) break
     if (!isSafeRelativePath(path)) continue
-    const reason = reasonOf(path)
+    const info = await lstat(join(root, path)).then((st) => ({ symlink: st.isSymbolicLink(), bytes: st.size }), () => undefined)
+    const reason = reasonOf(path, info)
     if (!reason) continue
     if (how === 'added') {
       await run(root, ['rm', '--cached', '--force', '--ignore-unmatch', '--quiet', '--', path])

@@ -57,7 +57,12 @@ export function makeGate(c: RunContext): Pick<Fns, 'awaitDecision' | 'commandGat
     // An ACP agent names what each call does and asks about all of them, so it is always judged: by the run's policy, or by
     // `supervised` when there is none. The Claude CLI only asks what its own rules leave open, and keeps its legacy path.
     const effective = policy ?? (ask.toolKind ? supervisedPolicy() : undefined)
-    if (effective) {
+    // A file outside the project folder is never allowed by a rule (ADR-0140): with nobody to ask it is refused, else a person decides.
+    if (ask.outsideProject && !attended) {
+      await emit({ type: 'policy.decision', path: step.path, request: describeRequest(request), verdict: 'deny', ruleId: 'files.outside-project' })
+      return { allow: false, reason: 'Refused: the file is outside the project folder.' }
+    }
+    if (effective && !ask.outsideProject) {
       const d = decide(request, { policy: effective, commandAccess: access?.commandAccess, attended, allowEdits: access?.allowEdits ?? true, allowAlways, paused: host.autonomy?.paused() === true })
       if (d.verdict === 'allow' || d.verdict === 'deny') {
         await emit({ type: 'policy.decision', path: step.path, request: describeRequest(request), verdict: d.verdict, ruleId: d.ruleId })

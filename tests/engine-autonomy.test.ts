@@ -118,7 +118,7 @@ describe('autonomy policy at a CLI tool question', () => {
         return decisions.shift() ?? { action: 'approve' }
       }
     })
-    const r = createRun(factory([step({ id: 'a', prompt: 'a' })], { ...project, unattendedCommandAccess: true }), 'task', { trigger, autonomy })
+    const r = createRun(factory([step({ id: 'a', kind: 'generate', prompt: 'a' })], { ...project, unattendedCommandAccess: true }), 'task', { trigger, autonomy })
     const finished = await executeRun({ run: r, host: h, signal: new AbortController().signal })
     return { provider, gates, events, finished }
   }

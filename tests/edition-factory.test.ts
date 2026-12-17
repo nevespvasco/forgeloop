@@ -36,6 +36,17 @@ describe('task factory', () => {
     expect(f.autonomy?.files.workspace).toBe('worktree')
     expect(f.projectId).toBe('p1')
   })
+  it('lets both factories edit their worktree and run only the project’s checks, refusing anything else (ADR-0140)', () => {
+    for (const f of [buildTaskFactory(input()), buildTaskFactory(input({ size: 'L' })), buildFixFactory(input())]) {
+      expect(f.unattendedCommandAccess).toBe(true)
+      expect(f.commandAccess).toEqual({ level: 'allowed', allowed: ['npm run lint', 'npm test'], ask: expect.arrayContaining(['git push', 'chmod']) })
+      expect(f.autonomy?.permissions.unmatched).toBe('deny')
+      expect(f.autonomy?.permissions.network).toBe('deny')
+      expect(f.autonomy?.unattended.whenNobody).toBe('deny')
+    }
+    // Nothing detected: no command is allowed, the CLI still edits.
+    expect(buildTaskFactory(input({ commands: { source: 'none' } })).commandAccess).toMatchObject({ level: 'allowed', allowed: [] })
+  })
   it('asks the implement step to check the base, and starts from the base a task was moved to (ADR-0138)', () => {
     const f = buildTaskFactory(input())
     expect(f.steps.find((s) => s.id === 'implement')?.reportsBase).toBe(true)
