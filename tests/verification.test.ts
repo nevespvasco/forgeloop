@@ -269,6 +269,50 @@ describe('the task coverage and the code review in a verified loop', () => {
   })
 })
 
+describe('the last round reruns what the fixes touched (ADR-0155)', () => {
+  const body = [suite('base', 'baseline'), suite('acceptance', 'acceptance'), suite('review', 'review'), suite('security', 'security'), suite('ui', 'ui')]
+  /** The changed file holds one thing after round 1 and another from round 2 on: the fix of round 2 edited it. */
+  const editedInRound2 = (file: string) => {
+    let calls = 0
+    return async () => ({ [file]: ++calls === 1 ? 'sha256:before' : 'sha256:after' })
+  }
+
+  it('does not run the security review again for a fix to a label in a component, and still checks the task and the code', async () => {
+    let uiCalls = 0
+    const provider = scripted((req) => {
+      const of = (id: string) => req.prompt.includes(`review ${id}`)
+      if (of('ui')) return verdict('ui', ++uiCalls === 1 ? 'fail' : 'pass')
+      return verdict(of('acceptance') ? 'acceptance' : of('review') ? 'review' : of('security') ? 'security' : 'baseline', 'pass')
+    })
+    const { h, events } = host(provider, { changedPaths: async () => ['src/renderer/SaveButton.tsx'], changeStamps: editedInRound2('src/renderer/SaveButton.tsx') })
+    const r = await executeRun({ run: run(factory([loop(body)]), 'Fix the aria-label on the login button'), host: h, signal: new AbortController().signal })
+    expect(r.status).toBe('succeeded')
+    expect(r.verification?.categories).toEqual(['baseline', 'acceptance', 'review', 'security', 'ui'])
+    const at = (p: string) => r.stepRuns.find((s) => s.path === p)
+    // Round 3 confirms: the task coverage always, the review because code changed, the interface ran and passed in round 2.
+    expect(at('verify#3/acceptance')?.status).toBe('succeeded')
+    expect(at('verify#3/review')?.status).toBe('succeeded')
+    expect(at('verify#3/security')?.status).toBe('skipped')
+    expect(at('verify#3/security')?.skipReason).toMatch(/^Passed in round 1; no fix since then touched what it checks/)
+    expect(provider.requests.filter((q) => q.prompt.includes('review security'))).toHaveLength(1)
+    // The skipped check counts as a pass in the round's result.
+    expect(events.filter((e) => e.type === 'verification.round').at(-1)).toMatchObject({ round: 3, results: expect.arrayContaining([expect.objectContaining({ category: 'security', verdict: 'pass' })]) })
+  })
+
+  it('runs the security review again when the fix touched what it checks', async () => {
+    let uiCalls = 0
+    const provider = scripted((req) => {
+      const of = (id: string) => req.prompt.includes(`review ${id}`)
+      if (of('ui')) return verdict('ui', ++uiCalls === 1 ? 'fail' : 'pass')
+      return verdict(of('acceptance') ? 'acceptance' : of('review') ? 'review' : of('security') ? 'security' : 'baseline', 'pass')
+    })
+    const { h } = host(provider, { changedPaths: async () => ['src/renderer/SaveButton.tsx', 'src/main/auth.ts'], changeStamps: editedInRound2('src/main/auth.ts') })
+    const r = await executeRun({ run: run(factory([loop(body)]), 'Fix the aria-label on the login button'), host: h, signal: new AbortController().signal })
+    expect(r.status).toBe('succeeded')
+    expect(r.stepRuns.find((s) => s.path === 'verify#3/security')?.status).toBe('succeeded')
+  })
+})
+
 describe('what the pull request says was added beyond the task', () => {
   it('reads the last finished coverage review, and nothing from one that did not finish', async () => {
     const { addedBeyondTheTask } = await import('../src/core/integrations/pull-request')

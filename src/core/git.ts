@@ -21,7 +21,8 @@ import { searchPath } from './providers/executable'
 const GIT_TIMEOUT_MS = 20_000
 const PUSH_TIMEOUT_MS = 120_000
 const DIFF_LIMIT = 200 * 1024
-const MAX_STATUS_ENTRIES = 2000
+/** `gitStatus` lists at most this many changes and says nothing of the rest: a caller that must see every one checks for it. */
+export const MAX_STATUS_ENTRIES = 2000
 const MAX_COMMIT_FILES = 500
 const MAX_MESSAGE_CHARS = 20_000
 

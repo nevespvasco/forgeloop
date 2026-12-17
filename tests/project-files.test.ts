@@ -2,7 +2,7 @@ import { mkdir, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Run, RunSummary, StepRun } from '../src/shared/domain'
-import { readProjectFile, READ_FILE_LIMIT } from '../src/core/project-files'
+import { readProjectFile, READ_FILE_LIMIT, stampProjectFiles, MAX_STAMPED_FILES } from '../src/core/project-files'
 import { searchRuns, SEARCH_MAX_CHARS, SEARCH_MAX_RUNS, type SearchSource } from '../src/core/run-search'
 import { tempDir } from './helpers'
 
@@ -198,5 +198,29 @@ describe('searchRuns', () => {
       }
     }
     expect(await searchRuns(src, 'anything')).toEqual([])
+  })
+})
+
+describe('stampProjectFiles (ADR-0155)', () => {
+  it('stamps a file by its bytes, a gone one as deleted, and refuses links and unsafe paths with null', async () => {
+    const dir = await tempDir('aif-stamp-')
+    await mkdir(join(dir, 'src'))
+    await writeFile(join(dir, 'src', 'a.ts'), 'one')
+    await writeFile(join(dir, 'outside.txt'), 'x')
+    await symlink(join(dir, 'outside.txt'), join(dir, 'src', 'link.ts'))
+    const first = await stampProjectFiles(dir, ['src/a.ts', 'src/gone.ts', 'src/link.ts', '../etc/passwd', 'src'])
+    expect(first['src/a.ts']).toMatch(/^sha256:[0-9a-f]{64}$/)
+    expect(first['src/gone.ts']).toBe('deleted')
+    expect(first['src/link.ts']).toBeNull()
+    expect(first['../etc/passwd']).toBeNull()
+    expect(first.src).toBeNull()
+    expect((await stampProjectFiles(dir, ['src/a.ts']))['src/a.ts']).toBe(first['src/a.ts'])
+    await writeFile(join(dir, 'src', 'a.ts'), 'two')
+    expect((await stampProjectFiles(dir, ['src/a.ts']))['src/a.ts']).not.toBe(first['src/a.ts'])
+  })
+
+  it('refuses a list longer than the cap', async () => {
+    const dir = await tempDir('aif-stamp-cap-')
+    await expect(stampProjectFiles(dir, Array.from({ length: MAX_STAMPED_FILES + 1 }, (_, i) => `f${i}`))).rejects.toThrow(/Too many/)
   })
 })

@@ -1,5 +1,6 @@
 import { constants } from 'node:fs'
-import { lstat, open, realpath } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { lstat, open, realpath, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, join, sep } from 'node:path'
 import type { FileContent } from '@shared/domain'
 import { isSafeRelativePath } from '@shared/paths'
@@ -16,27 +17,7 @@ const BINARY_PROBE_BYTES = 8 * 1024
  * and the file is opened with `O_NOFOLLOW` so a link swapped in after the check is not followed.
  */
 export async function readProjectFile(projectPath: string, file: string): Promise<FileContent> {
-  if (!isSafeRelativePath(file)) throw new AppError(`Refusing unsafe path "${file}".`, 'invalid')
-  const root = await realpath(projectPath).catch(() => {
-    throw new AppError(`Project folder not found: ${projectPath}`, 'not-found')
-  })
-
-  const target = join(root, ...file.split('/'))
-  const parent = await realpath(dirname(target)).catch(() => null)
-  if (!parent) return { exists: false }
-  if (parent !== root && !parent.startsWith(root + sep)) throw new AppError('Refusing to read outside the project folder.', 'invalid')
-
-  const real = join(parent, basename(target))
-  const info = await lstat(real).catch(() => null)
-  if (!info) return { exists: false }
-  if (info.isSymbolicLink()) throw new AppError('Refusing to read a symbolic link.', 'invalid')
-  if (!info.isFile()) throw new AppError('That path is not a regular file.', 'invalid')
-
-  const handle = await open(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ELOOP') throw new AppError('Refusing to read a symbolic link.', 'invalid')
-    if (error.code === 'ENOENT') return null
-    throw new AppError(`Could not read the file: ${error.message}`, 'invalid')
-  })
+  const handle = await openProjectFile(projectPath, file)
   if (!handle) return { exists: false }
   try {
     const buffer = Buffer.alloc(READ_FILE_LIMIT + 1)
@@ -47,6 +28,70 @@ export async function readProjectFile(projectPath: string, file: string): Promis
     let text = data.subarray(0, Math.min(bytesRead, READ_FILE_LIMIT)).toString('utf8')
     if (truncated) text = text.replace(/�$/, '') // the cut may split a multi-byte character
     return truncated ? { exists: true, content: text, truncated: true } : { exists: true, content: text }
+  } finally {
+    await handle.close()
+  }
+}
+
+/**
+ * Opens one regular file inside a project for reading, or returns null when it does not exist. A plain relative path, the parent's
+ * `realpath` inside the root, a symbolic link refused, and `O_NOFOLLOW` so a link swapped in after the check is not followed.
+ */
+async function openProjectFile(projectPath: string, file: string): Promise<FileHandle | null> {
+  if (!isSafeRelativePath(file)) throw new AppError(`Refusing unsafe path "${file}".`, 'invalid')
+  const root = await realpath(projectPath).catch(() => {
+    throw new AppError(`Project folder not found: ${projectPath}`, 'not-found')
+  })
+
+  const target = join(root, ...file.split('/'))
+  const parent = await realpath(dirname(target)).catch(() => null)
+  if (!parent) return null
+  if (parent !== root && !parent.startsWith(root + sep)) throw new AppError('Refusing to read outside the project folder.', 'invalid')
+
+  const real = join(parent, basename(target))
+  const info = await lstat(real).catch(() => null)
+  if (!info) return null
+  if (info.isSymbolicLink()) throw new AppError('Refusing to read a symbolic link.', 'invalid')
+  if (!info.isFile()) throw new AppError('That path is not a regular file.', 'invalid')
+
+  return open(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ELOOP') throw new AppError('Refusing to read a symbolic link.', 'invalid')
+    if (error.code === 'ENOENT') return null
+    throw new AppError(`Could not read the file: ${error.message}`, 'invalid')
+  })
+}
+
+/** Files hashed for a stamp; a bigger one is stamped by its size and time of change instead of its bytes. */
+const STAMP_HASH_LIMIT = 8 * 1024 * 1024
+/** More changed paths than this and the stamps are not taken at all: the caller then treats everything as changed. */
+export const MAX_STAMPED_FILES = 2_000
+
+/**
+ * A stamp of each file (ADR-0155): a SHA-256 of its bytes, `deleted` when it is gone, and `null` when it cannot be read safely (an
+ * unsafe path, a link, a folder), which the engine never counts as unchanged. Same confinement as `readProjectFile`.
+ */
+export async function stampProjectFiles(projectPath: string, files: readonly string[]): Promise<Record<string, string | null>> {
+  if (files.length > MAX_STAMPED_FILES) throw new AppError(`Too many changed files to stamp (${files.length}).`, 'invalid')
+  const stamps: Record<string, string | null> = {}
+  for (const file of files) stamps[file] = await stampProjectFile(projectPath, file).catch(() => null)
+  return stamps
+}
+
+async function stampProjectFile(projectPath: string, file: string): Promise<string> {
+  const handle = await openProjectFile(projectPath, file)
+  if (!handle) return 'deleted'
+  try {
+    const info = await handle.stat()
+    if (info.size > STAMP_HASH_LIMIT) return `large:${info.size}:${info.mtimeMs}`
+    const hash = createHash('sha256')
+    const buffer = Buffer.alloc(64 * 1024)
+    for (let position = 0; ; ) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, position)
+      if (bytesRead === 0) break
+      hash.update(buffer.subarray(0, bytesRead))
+      position += bytesRead
+    }
+    return `sha256:${hash.digest('hex')}`
   } finally {
     await handle.close()
   }
