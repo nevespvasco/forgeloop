@@ -5,6 +5,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-17
+
+### Changed
+- Autopilot: the project's test scripts are found by what they are, not by one spelling. `test:e2e:mobile`, `test:e2e:desktop` and a script that runs `playwright test` or `vitest run` under any name are allowed to a task; one that writes snapshots, opens a window or a report, installs or never ends is not. The check of a script's name now matches whole words (`ui` no longer catches `build`, `dev` no longer catches `device`). ADR-0151.
+- Autopilot: the model is told which commands it may run, in every step that writes or fixes code, and a refused command now answers with the allowed list. Before, a task asked for `npx playwright test` and `npm run build:web`, was refused, and never tried the `npm run test:e2e` that was allowed.
+
+### Added
+- Autopilot: a project can block or add test scripts by name (Setup, Environment). Both lists are empty by default, so a saved project changes only through its scripts' own names.
+
 ## [0.31.0] - 2026-12-17
 
 ### Added
