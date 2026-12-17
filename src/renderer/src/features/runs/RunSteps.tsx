@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react'
-import { Meter, RunTimeline, type TimelineStep, type StageStatus, type TimelineBadgeTone } from '@nevespvasco/dark-ui-kit'
+import { Meter, RunTimeline, type TimelineStep, type StageStatus, type TimelineBadgeTone } from 'aifactory-ui'
 import { Callout } from '@/components/Callout'
 import type { StepRun, StepRunStatus } from '@shared/domain'
 import { explainModelSource } from '@shared/model-strategy'

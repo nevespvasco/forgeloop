@@ -1,5 +1,5 @@
 import { memo, useMemo, useRef, type ReactNode } from 'react'
-import { CodeBlock } from '@nevespvasco/dark-ui-kit'
+import { CodeBlock } from 'aifactory-ui'
 import { highlightLanguage } from '@/lib/codeLanguage'
 import { createIncrementalParser, type Block, type Inline } from '@/lib/markdown'
 import { CopyButton } from './CopyButton'

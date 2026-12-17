@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { AgentTrail } from '@nevespvasco/dark-ui-kit'
+import { AgentTrail } from 'aifactory-ui'
 import type { AgentPlanEntry } from '@shared/domain'
 import { planToTrail } from '@/kit/run'
 

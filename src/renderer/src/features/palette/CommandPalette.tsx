@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CommandMenu, type CommandMenuGroup } from '@nevespvasco/dark-ui-kit'
+import { CommandMenu, type CommandMenuGroup } from 'aifactory-ui'
 import { api } from '@/api'
 import { Icon } from '@/components/Icon'
 import { excerpt, formatCost, formatRelative } from '@/lib/format'

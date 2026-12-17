@@ -72,6 +72,12 @@ export interface RunManagerDeps {
    * cannot, so a run never starts in the wrong folder. Returns undefined when the factory works in its project folder.
    */
   prepareWorkspace?(input: { factory: Factory; runId: string; origin?: WorkOrigin }): Promise<RunWorkspace | undefined>
+  /** The commit a folder is at and whether it has uncommitted changes (ADR-0148). Undefined outside a repository. */
+  readBase?(path: string): Promise<{ commit: string; dirty: boolean } | undefined>
+  /** A new worktree at `commit`, for a comparison run (ADR-0148). */
+  prepareWorkspaceAt?(input: { factory: Factory; runId: string; commit: string }): Promise<RunWorkspace>
+  /** The factory with another model preset's levels and models (ADR-0148). Refuses a preset that does not exist. */
+  withPreset?(factory: Factory, preset: string): Promise<Factory>
   remember: EngineHost['remember']
   applyProposals?: EngineHost['applyProposals']
   maxRunsKept(): Promise<number>
@@ -260,7 +266,37 @@ export class RunManager {
       trigger: previous.trigger === 'autopilot' ? 'autopilot' : 'resume', resumedFrom: previous.id, steer: (options.steer ?? []).map(cleanSteer).filter((m): m is string => m !== undefined), seed: fix ? seedWithFeedback(previous.stepRuns, fix) : previous.stepRuns, origin: previous.origin, providerTierModels, autonomy: previous.autonomy,
       // What the task needed to be checked was chosen by a finished step, so the copied step cannot choose it again.
       ...(previous.verification ? { verification: previous.verification } : {}),
-      ...(previous.workspace ? { workspace: previous.workspace } : {})
+      ...(previous.workspace ? { workspace: previous.workspace } : {}),
+      ...(previous.baseCommit ? { base: { commit: previous.baseCommit, dirty: previous.baseDirty === true } } : {})
+    })
+  }
+
+  /**
+   * The same task, the factory as it is now with another model preset, in a new worktree at the commit the run started from
+   * (ADR-0148). A normal manual run: the same daily limits, gates and policy as any other.
+   */
+  async compare(runId: string, options: { preset: string; acceptDirty?: boolean }): Promise<{ runId: string }> {
+    if (typeof options !== 'object' || options === null || typeof options.preset !== 'string' || !/^[\w-]{1,80}$/.test(options.preset))
+      throw new AppError('Choose a model preset to compare with.', 'invalid')
+    const previous = await this.deps.runs.get(runId)
+    if (!previous) throw new AppError('Run not found.', 'not-found')
+    if (this.active.has(runId) || previous.status === 'running' || previous.status === 'awaiting-approval') throw new AppError('Wait for the run to end before comparing it.', 'invalid')
+    if (!this.deps.withPreset || !this.deps.prepareWorkspaceAt) throw new AppError('Comparing runs is not available here.', 'invalid')
+    if (!previous.baseCommit) throw new AppError('This run did not record the commit it started from, so it cannot be repeated at the same point.', 'invalid')
+    if (previous.baseDirty && options.acceptDirty !== true)
+      throw new AppError('The project had changes that were not committed when this run started, so the comparison will not start from exactly the same code. Confirm to compare anyway.', 'invalid')
+    const stored = await this.deps.getFactory(previous.factoryId)
+    if (!stored) throw new AppError('The factory of this run no longer exists.', 'not-found')
+    if (stored.archivedAt) throw new AppError('Restore this factory before running it.', 'invalid')
+    const factory = await this.deps.withPreset(stored, options.preset)
+    const providerTierModels = await this.deps.appProviderTierModels?.()
+    await this.deps.assertDailyLimits?.(factory, {}, providerTierModels)
+    const autonomy = factory.autonomy ?? (await this.deps.appAutonomy?.())
+    return this.launch(factory, previous.input, {}, {
+      trigger: 'manual', origin: previous.origin, providerTierModels, autonomy,
+      workspaceAt: previous.baseCommit,
+      base: { commit: previous.baseCommit, dirty: false },
+      comparedWith: { runId: previous.id, preset: options.preset }
     })
   }
 
@@ -275,7 +311,7 @@ export class RunManager {
     factory: Factory,
     input: string,
     override: { providerId?: string; model?: string },
-    extra: { trigger: RunTrigger; resumedFrom?: string; steer?: string[]; seed?: StepRun[]; origin?: WorkOrigin; requestId?: string; providerTierModels?: ProviderTierModels; autonomy?: AutonomyPolicy; workspace?: RunWorkspace; verification?: RunVerification; followUpOf?: Run['followUpOf'] }
+    extra: { trigger: RunTrigger; resumedFrom?: string; steer?: string[]; seed?: StepRun[]; origin?: WorkOrigin; requestId?: string; providerTierModels?: ProviderTierModels; autonomy?: AutonomyPolicy; workspace?: RunWorkspace; verification?: RunVerification; followUpOf?: Run['followUpOf']; base?: { commit: string; dirty: boolean }; workspaceAt?: string; comparedWith?: Run['comparedWith'] }
   ): Promise<{ runId: string }> {
     const run = createRun(factory, input, {
       trigger: extra.trigger,
@@ -293,7 +329,10 @@ export class RunManager {
     // The branch or worktree is made before anything is saved, so a failure here leaves no half-started run behind.
     let created = false
     if (extra.workspace) run.workspace = extra.workspace // resume: the folder the finished steps worked in
-    else if (this.deps.prepareWorkspace) {
+    else if (extra.workspaceAt && this.deps.prepareWorkspaceAt) {
+      run.workspace = await this.deps.prepareWorkspaceAt({ factory: run.factory, runId: run.id, commit: extra.workspaceAt })
+      created = true
+    } else if (this.deps.prepareWorkspace) {
       const made = await this.deps.prepareWorkspace({ factory: run.factory, runId: run.id, origin: extra.origin })
       if (made) {
         run.workspace = made
@@ -301,6 +340,13 @@ export class RunManager {
       }
     }
     if (run.workspace) run.factory.context.projectPath = run.workspace.path
+    if (extra.comparedWith) run.comparedWith = { ...extra.comparedWith }
+    // Where the code was when the run started (ADR-0148). A resumed run keeps its first run's; a failure to read it records nothing.
+    const base = extra.base ?? (run.factory.context.projectPath && this.deps.readBase ? await this.deps.readBase(run.factory.context.projectPath).catch(() => undefined) : undefined)
+    if (base) {
+      run.baseCommit = base.commit
+      if (base.dirty) run.baseDirty = true
+    }
     const active: ActiveRun = {
       run,
       controller: new AbortController(),

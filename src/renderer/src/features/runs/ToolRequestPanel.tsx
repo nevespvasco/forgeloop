@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { PermissionRequest } from '@nevespvasco/dark-ui-kit'
+import { PermissionRequest } from 'aifactory-ui'
 import type { StepRun } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'

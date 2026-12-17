@@ -1,4 +1,4 @@
-import { FieldInput, FormField } from '@nevespvasco/dark-ui-kit'
+import { FieldInput, FormField } from 'aifactory-ui'
 import type { StateEvent } from '@autopilot/shared/types'
 import { EVENT_HINT, EVENT_LABEL, FLOW_EVENTS, setState, statePreview } from '../../lib/setup'
 import { TabHead, type TabProps } from './shared'

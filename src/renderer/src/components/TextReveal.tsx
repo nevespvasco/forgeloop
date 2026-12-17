@@ -1,4 +1,4 @@
-import { TextReveal as KitTextReveal } from '@nevespvasco/dark-ui-kit'
+import { TextReveal as KitTextReveal } from 'aifactory-ui'
 
 /**
  * Short text that arrives word by word (the kit's reveal). For headings that appear once (an empty state), never for model

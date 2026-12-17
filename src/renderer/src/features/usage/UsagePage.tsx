@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { DataTable, KpiChart, StatCard, UsageMeter, type DataTableColumn, type DataTableSort } from '@nevespvasco/dark-ui-kit'
+import { DataTable, KpiChart, StatCard, UsageMeter, type DataTableColumn, type DataTableSort } from 'aifactory-ui'
 import type { RunSummary } from '@shared/domain'
 import { formatUsd } from '@shared/domain-helpers'
 import { api } from '@/api'

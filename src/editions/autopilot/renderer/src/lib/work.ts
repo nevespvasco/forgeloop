@@ -3,7 +3,7 @@ import { FAILURE_KIND_LABEL, type FailurePattern } from '@shared/failures-helper
 import { describeResumePoint, resumePoint } from '@shared/resume-helpers'
 import type { EvaluationView, WorkBoard } from '@autopilot/shared/api'
 import type { TaskPhase, TaskRow } from '@autopilot/shared/types'
-import type { AgentInboxColumn, AgentInboxItem, AgentInboxLogEntry, AgentInboxStatus } from '@nevespvasco/dark-ui-kit'
+import type { AgentInboxColumn, AgentInboxItem, AgentInboxLogEntry, AgentInboxStatus } from 'aifactory-ui'
 
 /** Pure view logic of the Work screen: kept out of the components so it is tested without a DOM (ADR-0093). */
 

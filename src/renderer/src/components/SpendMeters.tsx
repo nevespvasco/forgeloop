@@ -1,6 +1,6 @@
 import type { SpendLine } from '@shared/spend'
 import { describeUsage, limitMeterRows } from '@/lib/spend'
-import { Meter } from '@nevespvasco/dark-ui-kit'
+import { Meter } from 'aifactory-ui'
 import { ratioMeter } from '@/kit/meter'
 
 /** Today's use of one scope (all providers, or one provider) against its daily limits: one meter per limit set. */

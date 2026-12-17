@@ -1327,6 +1327,12 @@ export interface Run {
   archivedAt?: number
   /** Set when a person started this run from a follow-up of another run (ADR-0084). */
   followUpOf?: { runId: string; followUpId: string }
+  /** The commit the run's folder was at when it started (ADR-0148): full hash from `git rev-parse HEAD`. Absent outside a repository. */
+  baseCommit?: string
+  /** The folder had changes that were not committed when the run started, so `baseCommit` alone does not give the same code. */
+  baseDirty?: boolean
+  /** Set on a run a person started to compare another run with a different model preset, at the same commit (ADR-0148). */
+  comparedWith?: { runId: string; preset: string }
 }
 
 export type RunSummary = Pick<

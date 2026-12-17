@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ApprovalCard } from '@nevespvasco/dark-ui-kit'
+import { ApprovalCard } from 'aifactory-ui'
 import { Callout } from '@/components/Callout'
 import type { StepRun } from '@shared/domain'
 import { api } from '@/api'

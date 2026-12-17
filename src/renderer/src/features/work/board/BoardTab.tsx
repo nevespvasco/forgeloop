@@ -12,7 +12,7 @@ import { navigate } from '@/lib/router'
 import { prefKey, readPref } from '@/lib/storageKeys'
 import { useCatalog } from '@/state/catalog'
 import { openRun, useLiveSummaries, useRuns } from '@/state/runs'
-import { AgentInboxBoard, type AgentInboxBoardProps } from '@nevespvasco/dark-ui-kit'
+import { AgentInboxBoard, type AgentInboxBoardProps } from 'aifactory-ui'
 import { boardTabs, columnOfRun, INBOX_COLUMNS, toBoardTask } from '@/kit/board'
 import { useNow } from '@/lib/clock'
 

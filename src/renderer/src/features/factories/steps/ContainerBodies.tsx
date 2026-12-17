@@ -9,7 +9,7 @@ import { ChoiceCards } from './ChoiceCards'
 import { RunsRow } from './commonRows'
 import { JudgedFields } from './JudgedFields'
 import { SettingRow, SettingsGroup } from './SettingRow'
-import { InfoTip } from '@nevespvasco/dark-ui-kit'
+import { InfoTip } from 'aifactory-ui'
 import { Callout } from '@/components/Callout'
 
 export function LoopBody({ step, rootSteps, issues, onChange, renderNested }: BodyProps) {

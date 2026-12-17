@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { ApprovalCard } from '@nevespvasco/dark-ui-kit'
+import { ApprovalCard } from 'aifactory-ui'
 
 describe('the kit approval card shows what a step is about to do', () => {
   it('lists the command and where it runs, with the two buttons named for this app', () => {

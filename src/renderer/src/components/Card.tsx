@@ -1,5 +1,5 @@
 import type { ComponentProps } from 'react'
-import { Card as KitCard } from '@nevespvasco/dark-ui-kit'
+import { Card as KitCard } from 'aifactory-ui'
 
 /**
  * A surface that holds a group of content (the kit's card: border, radius and fill). The `card` class is a hook for

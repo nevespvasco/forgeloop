@@ -361,6 +361,12 @@ export interface FactoryApi {
     active(): Promise<RunSummary[]>
     /** Copies the run (input, factory snapshot) into a new run. */
     rerun(runId: string): Promise<{ runId: string }>
+    /**
+     * Runs the same task with the factory as it is now and another model preset, in a new worktree at the commit the run started
+     * from (ADR-0148). Refused when the run recorded no commit; when the folder had uncommitted changes it needs `acceptDirty`.
+     * A normal run: same approvals, same limits.
+     */
+    compare(runId: string, options: { preset: string; acceptDirty?: boolean }): Promise<{ runId: string }>
     /** Marks a follow-up of a finished run as dismissed (ADR-0084). It stays on the run and in its audit trail. */
     dismissFollowUp(runId: string, followUpId: string): Promise<void>
     /** Starts a new run that reuses the finished steps of a failed/cancelled run and continues from the first unfinished one. */

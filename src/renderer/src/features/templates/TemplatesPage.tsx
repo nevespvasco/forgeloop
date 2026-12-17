@@ -23,7 +23,7 @@ import { TemplatePreview } from './TemplatePreview'
 import { byCategory, defaultTab, groupTemplates, type TemplateTab } from './templateGroups'
 import { useTemplateActions } from './useTemplateActions'
 import './templates.css'
-import { CardFooter, CardHeader, CardStats, SearchField } from '@nevespvasco/dark-ui-kit'
+import { CardFooter, CardHeader, CardStats, SearchField } from 'aifactory-ui'
 import { Card } from '@/components/Card'
 import { Kbd } from '@/components/Kbd'
 

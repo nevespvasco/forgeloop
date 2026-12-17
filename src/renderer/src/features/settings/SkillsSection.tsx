@@ -1,4 +1,4 @@
-import { CardHeader, DataTable, type DataTableColumn, SearchField, InfoTip } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, DataTable, type DataTableColumn, SearchField, InfoTip } from 'aifactory-ui'
 import { useEffect, useRef, useState } from 'react'
 import { describeCounts } from '@shared/skill-scan'
 import { SKILL_SOURCE_LABEL, MAX_SKILL_BUDGET_CHARS, MIN_SKILL_BUDGET_CHARS } from '@shared/skills-helpers'

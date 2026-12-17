@@ -500,6 +500,14 @@ shows the average per workflow, scorer and model preset. Scoring is skipped when
 the limits, and a score never changes, stops or starts anything. An imported workflow keeps its scorers switched off.
 Details: [ADR-0147](adr/0147-rubric-scores-after-a-run.md).
 
+### Compare a run with another model preset
+
+Every run in a git repository records the commit it started from, and whether the folder had changes that were not committed. On a
+finished run, **Compare…** runs the same task again with another model preset, in a new worktree at that commit, after showing what
+the run cost. The new run shows both side by side: preset, cost, tokens, time and score. When the folder had uncommitted changes, the
+comparison only starts once you say so, because the commit alone is not the code the first run saw.
+Details: [ADR-0148](adr/0148-a-run-records-its-commit-and-can-be-compared.md).
+
 ## Workflows in the project
 
 * **Save into project** (in the factory's ⚙ *Factory settings*; needs a project folder) writes the folder

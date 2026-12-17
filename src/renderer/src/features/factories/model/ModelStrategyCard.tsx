@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { CardHeader, Collapse, InfoTip } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, Collapse, InfoTip } from 'aifactory-ui'
 import { Callout } from '@/components/Callout'
 import { BUILT_IN_PRESETS, modelLevels } from '@shared/domain-helpers'
 import type { Factory, SavedPreset } from '@shared/domain'

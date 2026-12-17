@@ -1,4 +1,4 @@
-import { Tabs as KitTabs, TabsList, TabsTrigger } from '@nevespvasco/dark-ui-kit'
+import { Tabs as KitTabs, TabsList, TabsTrigger } from 'aifactory-ui'
 import { Icon, type IconName } from './Icon'
 
 export interface TabItem<Id extends string> {

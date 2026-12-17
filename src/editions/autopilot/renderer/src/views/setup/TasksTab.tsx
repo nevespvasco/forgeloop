@@ -1,4 +1,4 @@
-import { FieldInput, FieldSelect, FormField, SegmentedControl, TagInput } from '@nevespvasco/dark-ui-kit'
+import { FieldInput, FieldSelect, FormField, SegmentedControl, TagInput } from 'aifactory-ui'
 import type { EditionProjectConfig, FollowUpTarget } from '@autopilot/shared/types'
 import { resolveFollowUpTarget } from '@autopilot/shared/follow-up-target'
 import { Group, TabHead, type TabProps } from './shared'

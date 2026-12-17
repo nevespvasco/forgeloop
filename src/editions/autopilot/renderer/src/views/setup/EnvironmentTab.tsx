@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Disclosure, FieldInput, FieldSelect, FieldTextarea, FormField, Switch, TagInput } from '@nevespvasco/dark-ui-kit'
+import { Button, Disclosure, FieldInput, FieldSelect, FieldTextarea, FormField, Switch, TagInput } from 'aifactory-ui'
 import type { DetectedCommands, EnvView, PromotionChoice } from '@autopilot/shared/api'
 import type { EditionProjectConfig } from '@autopilot/shared/types'
 import { splitList } from '../../lib/setup'

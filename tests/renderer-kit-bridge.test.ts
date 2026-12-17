@@ -31,7 +31,7 @@ describe('kit bridge (ADR-0086)', () => {
 
   it('gives every colour the kit names a value', () => {
     // The kit ships its token list; a colour it adds and the bridge lacks would silently generate no utility.
-    const kitTheme = new URL('../node_modules/@nevespvasco/dark-ui-kit/dist/theme.css', import.meta.url)
+    const kitTheme = new URL('../node_modules/aifactory-ui/dist/theme.css', import.meta.url)
     if (!existsSync(kitTheme)) return
     const left = new Set(['--color-claude']) // another product's colour: deliberately not bridged
     const colours = declared(readFileSync(kitTheme, 'utf8')).filter((n) => n.startsWith('--color-'))

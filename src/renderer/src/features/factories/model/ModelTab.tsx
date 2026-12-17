@@ -1,4 +1,4 @@
-import { CardHeader } from '@nevespvasco/dark-ui-kit'
+import { CardHeader } from 'aifactory-ui'
 import { Card } from '@/components/Card'
 import { Icon } from '@/components/Icon'
 import { ProviderModelPicker } from '@/components/ProviderModelPicker'

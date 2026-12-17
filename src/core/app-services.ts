@@ -57,7 +57,7 @@ import type { DeviceDriver } from './devices/types'
 import { runCommand } from './exec'
 import { runChecks } from './policy/checks'
 import { KillSwitch } from './policy/kill-switch'
-import { buildDiffBlock, gitDeleteUnpushedBranch, gitWorktreeRemove, gitBranches, gitCommit, gitPendingFiles, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
+import { buildDiffBlock, gitBaseCommit, gitWorktreeAdd, gitDeleteUnpushedBranch, gitWorktreeRemove, gitBranches, gitCommit, gitPendingFiles, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
 import { prepareWorkspace } from './workspace'
 import { buildMemoryBlock } from './memory'
 import { createFailureService } from './failures'
@@ -66,6 +66,7 @@ import { createScoringService } from './scoring'
 import { ScoreStore } from './store/score-store'
 import { FailureStore } from './store/failure-store'
 import { withPresetModels } from '@shared/model-presets'
+import { factoryWithPreset } from '@shared/compare-helpers'
 import { exportFactory } from './portability'
 import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flows'
 import { readProjectFile } from './project-files'
@@ -409,6 +410,21 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     judge: { noul: (input) => integrations.judge.noul(input) },
     quota,
     ...(options.applyProposals ? { applyProposals: options.applyProposals } : {}),
+    readBase: (path) => gitBaseCommit(path),
+    // A comparison run (ADR-0148) works in a worktree of its own at the commit the first run started from, under the factory's
+    // worktree folder, or the app's own when the factory has none. Its branch is a fixed token plus the run id.
+    prepareWorkspaceAt: async ({ factory, runId, commit }) => {
+      const sourcePath = factory.context.projectPath
+      if (!sourcePath) throw new AppError('This factory has no project folder, so it cannot be compared.', 'config')
+      const made = await gitWorktreeAdd({ projectPath: sourcePath, root: factory.workspace?.worktreeRoot?.trim() || data('worktrees'), branch: `compare/${runId}`, commit })
+      return { mode: 'worktree', sourcePath, path: made.path, branch: made.branch }
+    },
+    withPreset: async (factory, preset) => {
+      const current = await settings.get()
+      const next = factoryWithPreset(factory, preset, current.savedPresets, current.builtInPresetModels)
+      if (!next) throw new AppError('That model preset does not exist.', 'not-found')
+      return next
+    },
     prepareWorkspace: async (input) => {
       const made = await prepareWorkspace(input)
       if (made && options.afterWorkspace) {
@@ -928,6 +944,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
         return manager.listActive()
       },
       rerun: (runId) => manager.rerun(runId),
+      compare: (runId, options) => manager.compare(runId, options),
       resume: (runId) => manager.resume(runId),
       dismissFollowUp: (runId, followUpId) => manager.dismissFollowUp(runId, followUpId),
       search: (query, limit) => searchRuns(runs, query, limit),

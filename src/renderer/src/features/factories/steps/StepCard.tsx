@@ -23,7 +23,7 @@ import { PullRequestStepBody } from './PullRequestStepBody'
 import { RouteStepBody } from './RouteStepBody'
 import { useStepIssues } from './stepIssues'
 import './steps.css'
-import { Collapse } from '@nevespvasco/dark-ui-kit'
+import { Collapse } from 'aifactory-ui'
 
 export { KIND_ICON }
 

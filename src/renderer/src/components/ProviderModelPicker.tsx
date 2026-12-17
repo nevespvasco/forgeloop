@@ -6,7 +6,7 @@ import type { ProviderView } from '@shared/domain'
 import { useModelOptions } from '@/lib/useModelOptions'
 import { useCatalog } from '@/state/catalog'
 import { Select } from './Fields'
-import { SuggestInput } from '@nevespvasco/dark-ui-kit'
+import { SuggestInput } from 'aifactory-ui'
 
 export interface ProviderChoice {
   providerId?: string

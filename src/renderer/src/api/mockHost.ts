@@ -1,3 +1,4 @@
+import { factoryWithPreset } from '@shared/compare-helpers'
 import type { ApprovalDecision, StartRunOptions } from '@shared/api'
 import type { Artifact, Factory, PullRequestOutcome, PullRequestPlan, ProviderTierModels, Run, RunDailyLimits, RunEvent, RunSummary, RunTrigger, RunWorkspace, Settings, Step, StepRun, WorkOrigin } from '@shared/domain'
 import { appPlatformsOf, describeTarget, deviceActionsOf, estimateTokens, newId } from '@shared/domain-helpers'
@@ -295,6 +296,19 @@ export class MockRuns {
       appDailyLimits: async () => (this.fast ? undefined : d.dailyLimits()),
       appForEach: async () => d.settings().forEach,
       ...(d.assertDailyLimits ? { assertDailyLimits: (factory, override, tiers) => (this.fast ? Promise.resolve() : (d.assertDailyLimits as NonNullable<typeof d.assertDailyLimits>)(factory, override, tiers)) } : {}),
+      // The preview has no git: every run with a project folder says it started from one fixed, clean commit (ADR-0148).
+      readBase: async () => (this.fast ? undefined : { commit: 'c0ffee0'.padEnd(40, '0'), dirty: false }),
+      prepareWorkspaceAt: async ({ factory, runId }): Promise<RunWorkspace> => {
+        const sourcePath = factory.context.projectPath ?? '/mock'
+        const branch = `compare/${runId}`
+        return { mode: 'worktree', sourcePath, path: `${trimTrailingSlashes(factory.workspace?.worktreeRoot ?? '/mock/worktrees')}/${branch.replace(/\//g, '-')}`, branch }
+      },
+      withPreset: async (factory, preset) => {
+        const s = d.settings()
+        const next = factoryWithPreset(factory, preset, s.savedPresets, s.builtInPresetModels)
+        if (!next) throw new AppError('That model preset does not exist.', 'not-found')
+        return next
+      },
       prepareWorkspace: async ({ factory, runId, origin }): Promise<RunWorkspace | undefined> => {
         if (this.fast) return undefined // the demo history needs no branches
         if (!factory.workspace || factory.workspace.mode === 'folder') return undefined
@@ -419,6 +433,10 @@ export class MockRuns {
 
   rerun(runId: string): Promise<{ runId: string }> {
     return this.manager.rerun(runId)
+  }
+
+  compare(runId: string, options: { preset: string; acceptDirty?: boolean }): Promise<{ runId: string }> {
+    return this.manager.compare(runId, options)
   }
 
   cancel(runId: string): void {

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Callout, Disclosure, FieldInput, FieldSelect, FormField, SegmentedControl, TagInput } from '@nevespvasco/dark-ui-kit'
+import { Button, Callout, Disclosure, FieldInput, FieldSelect, FormField, SegmentedControl, TagInput } from 'aifactory-ui'
 import { ShieldAlert } from 'lucide-react'
 import { mergeModeOf, parseBounded, setMergeMode, type MergeMode } from '../../lib/setup'
 import { Group, TabHead, type TabProps } from './shared'

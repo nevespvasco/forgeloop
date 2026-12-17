@@ -5,7 +5,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Button } from '@nevespvasco/dark-ui-kit'
+import { Button } from 'aifactory-ui'
 import { Check, ExternalLink, RefreshCw } from 'lucide-react'
 import type { SiblingApp } from '../domain'
 import { siblingLabels, siblingNoticeBox, watchNoticeDismiss, type SiblingPhase } from '../sibling-helpers'

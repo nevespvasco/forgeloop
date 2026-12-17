@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { PermissionRequest } from '@nevespvasco/dark-ui-kit'
+import { PermissionRequest } from 'aifactory-ui'
 import { toKitPermission } from '../src/renderer/src/kit/permission'
 
 describe('the kit prompt renders what the adapter gives it', () => {

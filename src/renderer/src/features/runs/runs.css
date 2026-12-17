@@ -996,3 +996,9 @@ button.device-run__shot--zoom {
 .scores__title { margin: 0; font-size: var(--text-md); }
 .scores__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .scores__item { display: flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap; }
+
+/* A comparison run next to the run it repeats (ADR-0148). */
+.compare { margin-top: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.compare__table { border-collapse: collapse; font-size: var(--text-sm); }
+.compare__table th, .compare__table td { text-align: left; padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--border); }
+.compare__table th[scope='row'] { color: var(--text-muted); font-weight: 500; }

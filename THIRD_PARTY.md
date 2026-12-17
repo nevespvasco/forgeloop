@@ -4,10 +4,10 @@ Forgeloop is MIT licensed (see `LICENSE`). Two kinds of code in the renderer are
 
 ## Component kit
 
-The renderer's shared components are built on `@nevespvasco/dark-ui-kit`, a privately published package that is
-**not** covered by this repository's licence. Its components are bundled, minified, into the renderer of
-released builds. Nothing from the kit's source, stories or assets is in this repository. See
-[ADR-0086](docs/adr/0086-renderer-ui-kit.md).
+The renderer's shared components are built on [`aifactory-ui`](https://www.npmjs.com/package/aifactory-ui), a separate
+package published on npm under the MIT licence (earlier releases used the same kit as `@nevespvasco/dark-ui-kit`).
+It is installed from the registry, not copied into this repository, and its components are bundled, minified, into the
+renderer of released builds. See [ADR-0086](docs/adr/0086-renderer-ui-kit.md).
 
 ## Open-source dependencies
 

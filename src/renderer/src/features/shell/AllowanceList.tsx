@@ -5,7 +5,7 @@ import { Modal } from '@/components/Modal'
 import { filterDockRows, sliceWindow, type DockFilter, type DockRow } from '@/lib/allowance'
 import { navigate } from '@/lib/router'
 import { MeterBar } from './AllowanceMeterBar'
-import { SearchField } from '@nevespvasco/dark-ui-kit'
+import { SearchField } from 'aifactory-ui'
 
 /** Every row is this tall, which is what lets the list draw only the rows in view. */
 const ROW_HEIGHT = 52

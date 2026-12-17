@@ -5,7 +5,7 @@ import { Field, Select, Switch } from '@/components/Fields'
 import { deviceOptionLabel, targetChoice, targetForChoice } from '@/lib/deviceStep'
 import { withoutKey } from '@/lib/steps'
 import { useDevices } from '@/state/devices'
-import { InfoTip } from '@nevespvasco/dark-ui-kit'
+import { InfoTip } from 'aifactory-ui'
 
 const BROWSERS = [
   { id: 'browser:chromium', label: 'Chromium' },

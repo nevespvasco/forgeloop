@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { DropdownMenu as KitDropdownMenu } from '@nevespvasco/dark-ui-kit'
+import { DropdownMenu as KitDropdownMenu } from 'aifactory-ui'
 import { menuEntries } from '@/lib/menuEntries'
 import { Button, IconButton } from './Button'
 import { Icon, type IconName } from './Icon'

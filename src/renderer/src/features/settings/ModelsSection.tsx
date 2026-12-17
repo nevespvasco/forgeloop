@@ -1,4 +1,4 @@
-import { CardHeader, DataTable } from '@nevespvasco/dark-ui-kit'
+import { CardHeader, DataTable } from 'aifactory-ui'
 import { useEffect, useRef, useState } from 'react'
 import { isProviderAdded } from '@shared/domain-helpers'
 import type { ModelLevel, ProviderTierModels, SavedPreset, TierModels } from '@shared/domain'

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AppShell, Button, type AppNavSection } from '@nevespvasco/dark-ui-kit'
+import { AppShell, Button, type AppNavSection } from 'aifactory-ui'
 import { FolderGit2, Gauge, ListChecks, Settings as SettingsIcon } from 'lucide-react'
 import { api } from './api'
 import { AutopilotMark } from '@shared/ui/BrandMarks'

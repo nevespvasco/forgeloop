@@ -1154,6 +1154,7 @@ export function createMockApi(): FactoryApi {
       deleteMany: (runIds) => latency(bulkRuns(runIds, (id) => (engine.delete(id), true))),
       active: async () => (await seeding, latency(engine.summaries().filter((r) => r.status === 'running' || r.status === 'awaiting-approval'))),
       rerun: async (runId) => latency(await engine.rerun(runId), 150),
+      compare: async (runId, options) => latency(await engine.compare(runId, options), 150),
       resume: async (runId) => latency(await engine.resume(runId), 150),
       search: async (query, limit) => latency(await engine.search(query, limit), 280),
       exportToFile: (runId) => {

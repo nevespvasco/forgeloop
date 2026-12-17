@@ -1,4 +1,4 @@
-import { Breadcrumb, CardHeader } from '@nevespvasco/dark-ui-kit'
+import { Breadcrumb, CardHeader } from 'aifactory-ui'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Project, WorkspaceConfig } from '@shared/domain'
 import { api } from '@/api'

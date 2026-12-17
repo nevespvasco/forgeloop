@@ -10,7 +10,7 @@ import { useAsync, useDebounced } from '@/lib/hooks'
 import { highlightParts, isGlobQuery, stopIgnoring } from '@/lib/projectFiles'
 import { FileTree } from './FileTree'
 import { Checkbox } from '@/components/Checkbox'
-import { SearchField } from '@nevespvasco/dark-ui-kit'
+import { SearchField } from 'aifactory-ui'
 
 interface Props {
   projectPath: string
