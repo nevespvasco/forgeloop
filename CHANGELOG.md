@@ -5,6 +5,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-17
+
+### Added
+- Workflows can be saved as a folder with each prompt as a Markdown file. ADR-0143.
+- Route steps choose the next step, forward or back a limited number of times. ADR-0144.
+- Gates open on a condition and may ask a person to choose between named answers; only model steps offer choices. ADR-0145.
+- Named roles that model steps take, set once per workflow. ADR-0146.
+- A share of finished runs is graded against a rubric, on the cheap tier and within the daily limits. ADR-0147.
+- Runs record their commit and can be compared with another preset. ADR-0148.
+- A workflow is offered its template's newer version and takes it on a press; trust is switched off when the new steps run command text it did not have. ADR-0149.
+
+### Changed
+- Autopilot: only XL tasks are sliced, the plan has to meet the task, and `format:check` runs with the project's checks. ADR-0141, ADR-0142.
+- The UI kit is taken from npm as `aifactory-ui` 0.7.2.
+
+### Fixed
+- The Sonar inline-style exception covers the Autopilot window's CSP. ADR-0086.
+
 ## [0.29.0] - 2026-12-17
 
 ### Changed
