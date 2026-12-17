@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { parseProjectConfig } from '@core/editions/autopilot/config'
 import { buildFixFactory, buildTaskFactory, commandNotice, editionCommandAccess } from '@core/editions/autopilot/factory-builder'
 import { detectCommands, isPlainTestScript } from '@core/editions/autopilot/commands'
 import { baseFailuresOfRun } from '@core/editions/autopilot/prerequisites'
@@ -182,6 +183,28 @@ describe('test scripts found by what they are, not by one spelling (ADR-0151)', 
     expect(ids).toContain('implement')
     expect(ids).toContain('fixes')
     for (const st of f.steps) if (st.kind !== 'generate' && st.kind !== 'refine' && !st.steps) expect(st.prompt).not.toContain('Commands you may run')
+  })
+
+  it('lets a person take a found script away and add one the words missed, per project', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'cmds-'))
+    try {
+      await writeFile(join(dir, 'package.json'), JSON.stringify({ scripts: { ...moviesRequest, 'test:smoke': 'node scripts/smoke.js', 'test:e2e:prod': 'playwright test --project=prod' } }))
+      const names = async (choice?: { allow: string[]; block: string[] }) => (await detectCommands(dir, choice)).extraTests?.map((argv) => argv[2])
+      expect(await names()).toEqual(['test:e2e', 'test:e2e:mobile', 'test:e2e:desktop', 'test:smoke', 'test:e2e:prod'])
+      expect(await names({ allow: [], block: ['test:e2e:prod', 'test:smoke'] })).toEqual(['test:e2e', 'test:e2e:mobile', 'test:e2e:desktop'])
+      // An allowed name that is not in package.json adds nothing, and `test` is never an extra.
+      expect(await names({ allow: ['deploy', 'test', 'build:web'], block: [] })).toEqual(['build:web', 'test:e2e', 'test:e2e:mobile', 'test:e2e:desktop', 'test:smoke', 'test:e2e:prod'])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('reads a project saved before the choice existed as "no choice", and refuses a name the shell would split', () => {
+    const old = parseProjectConfig({ enabled: true, source: { kind: 'linear' } })
+    expect(old.testScripts).toEqual({ allow: [], block: [] })
+    expect(parseProjectConfig({ ...old, testScripts: { allow: ['test:smoke'], block: [] } }).testScripts.allow).toEqual(['test:smoke'])
+    // A damaged config becomes the default, switched off, so a bad name never reaches a command pattern.
+    expect(parseProjectConfig({ ...old, testScripts: { allow: ['x; rm -rf /'], block: [] } }).enabled).toBe(false)
   })
 
   it('tells the model what it may run, with only safe lines and never a pipeline', () => {

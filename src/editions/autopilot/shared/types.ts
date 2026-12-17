@@ -95,6 +95,11 @@ export interface EditionProjectConfig {
   /** Keys the person allowed to carry a production value into a worktree. */
   prodKeyExceptions: string[]
   /**
+   * The project's own test scripts a task may run while it works (ADR-0151), by script name. Found from `package.json` by what each script is;
+   * `block` takes a found one away, `allow` adds one that exists there. Both empty: only what was found. Not an export field (machine-local).
+   */
+  testScripts: { allow: string[]; block: string[] }
+  /**
    * How to start the project's web app, to run a task's worktree on a press (ADR-0134): a command line run as a program with arguments,
    * never a shell, and an address on this computer. Not used by runs. Unset until the person saves one.
    */
@@ -127,7 +132,8 @@ export function defaultProjectConfig(): EditionProjectConfig {
     gateRules: [],
     prodHosts: [],
     envOverrides: [],
-    prodKeyExceptions: []
+    prodKeyExceptions: [],
+    testScripts: { allow: [], block: [] }
   }
 }
 

@@ -27,6 +27,11 @@ and never tried `npm run test:e2e`, which was allowed. The pull request opened w
 * **A refusal says what is allowed.** `commands.unmatched` at the `allowed` level now answers
   `Refused by the autonomy policy (commands.unmatched). Allowed commands: …` (at most 20, from the run's own list).
 
+* **A project can tune the result.** `EditionProjectConfig.testScripts` (`allow`, `block`; script names, empty by default) takes a found script away
+  or adds one that exists in `package.json`. It is read when a task starts, like the detection, so a saved project needs no migration: a config
+  without the field parses to two empty lists. Names are checked (`scriptName`), so none can carry a space or a shell character into a command
+  pattern. The setup page shows what is allowed now and edits both lists. Machine-local, never exported.
+
 ## Consequences
 
 * A project's end-to-end variants (all, mobile, desktop, one browser) run while a task works, without a list of names to keep.

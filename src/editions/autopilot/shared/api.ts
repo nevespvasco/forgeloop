@@ -64,6 +64,8 @@ export interface DetectedCommands {
   format?: string
   test?: string
   build?: string
+  /** The project's other test scripts a task may run (ADR-0151), as the command lines. */
+  extraTests?: string[]
 }
 
 export interface PromotionChoice {

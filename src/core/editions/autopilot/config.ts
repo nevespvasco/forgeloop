@@ -6,6 +6,8 @@ import { parseRepoPin } from '@autopilot/shared/skills-policy'
 import { followUpTargetIssues } from '@autopilot/shared/follow-up-target'
 
 const name = z.string().trim().min(1).max(120)
+/** The name of a script in `package.json`: never anything the shell would read as more than one word. */
+const scriptName = z.string().trim().min(1).max(60).regex(/^[A-Za-z0-9][A-Za-z0-9:_.-]*$/)
 const branch = z.string().trim().min(1).max(200).regex(/^[\w./*-]+$/)
 
 export const EditionProjectConfigSchema = z.object({
@@ -56,6 +58,8 @@ export const EditionProjectConfigSchema = z.object({
   prodHosts: z.array(z.string().trim().max(200)).max(30).default([]),
   envOverrides: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,100}$/)).max(100).default([]),
   prodKeyExceptions: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,100}$/)).max(100).default([]),
+  /** Script names of `package.json`; a project without the field gets both lists empty (ADR-0151). */
+  testScripts: z.object({ allow: z.array(scriptName).max(12).default([]), block: z.array(scriptName).max(30).default([]) }).default({ allow: [], block: [] }),
   /** How to start the web app for a task's worktree (ADR-0134); its rules are `appIssues`. */
   app: z.object({ command: z.string().max(500), url: z.string().max(2000) }).optional()
 })
