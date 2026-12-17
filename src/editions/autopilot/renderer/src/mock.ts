@@ -160,7 +160,12 @@ export function createMockApi(): AutopilotApi {
         const row = tasks.find((x) => x.projectId === p && x.taskId === t)
         const stopped = row?.runId ? runs.get(row.runId)?.status : undefined
         const goesOn = !row?.pullRequest && !row?.worktreeRemoved && (stopped === 'failed' || stopped === 'cancelled')
+        if (row?.phase === 'waiting-prerequisite') return void update(p, t, { phase: 'queued', reason: 'Started again on the base as it is now.', waitsFor: undefined, resumes: 0 })
         update(p, t, { phase: row?.pullRequest ? 'waiting-checks' : goesOn ? 'working' : 'queued', reason: undefined })
+      },
+      acceptInherited: async (p, t) => {
+        const row = tasks.find((x) => x.projectId === p && x.taskId === t)
+        if (row?.phase === 'waiting-prerequisite') update(p, t, { phase: 'queued', reason: 'Started again with the checks that fail on the base taken as known.', waitsFor: undefined })
       },
       setProjectEnabled: async (id, enabled) => {
         const c = configs.get(id) ?? defaultProjectConfig()

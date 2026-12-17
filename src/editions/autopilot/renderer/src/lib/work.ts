@@ -17,7 +17,8 @@ export const PHASE_LABEL: Record<TaskPhase, string> = {
   merged: 'Merged',
   promoted: 'In production',
   blocked: 'Blocked',
-  paused: 'Paused'
+  paused: 'Paused',
+  'waiting-prerequisite': 'Waiting for the base'
 }
 
 export const PHASE_TONE: Record<TaskPhase, Tone> = {
@@ -28,14 +29,15 @@ export const PHASE_TONE: Record<TaskPhase, Tone> = {
   merged: 'success',
   promoted: 'success',
   blocked: 'error',
-  paused: 'neutral'
+  paused: 'neutral',
+  'waiting-prerequisite': 'info'
 }
 
 /** What a person may press for a task in this phase. */
 export function taskActions(row: Pick<TaskRow, 'phase'>): { stop: boolean; resume: boolean } {
   return {
     stop: row.phase === 'working' || row.phase === 'waiting-checks' || row.phase === 'waiting-review',
-    resume: row.phase === 'paused' || row.phase === 'blocked'
+    resume: row.phase === 'paused' || row.phase === 'blocked' || row.phase === 'waiting-prerequisite'
   }
 }
 
@@ -54,14 +56,15 @@ export function pageIsLive(row: Pick<TaskRow, 'phase'> | undefined, run: Pick<Ru
  * pull request has its checks looked at again; one without goes on with the run that stopped, if that run and its worktree are still there,
  * and starts from the queue otherwise.
  */
-export function resumeLabel(row: Pick<TaskRow, 'pullRequest' | 'worktreeRemoved'>, run: Pick<Run, 'status' | 'factory' | 'stepRuns'> | null | undefined): string {
+export function resumeLabel(row: Pick<TaskRow, 'pullRequest' | 'worktreeRemoved'> & { phase?: TaskRow['phase'] }, run: Pick<Run, 'status' | 'factory' | 'stepRuns'> | null | undefined): string {
+  if (row.phase === 'waiting-prerequisite') return 'Start again now'
   if (row.pullRequest) return 'Check again'
   if (!run || row.worktreeRemoved || (run.status !== 'failed' && run.status !== 'cancelled')) return 'Start again'
   return describeResumePoint(resumePoint(run.factory.steps, run.stepRuns))
 }
 
 /** Tasks in the order a person scans them: needs attention first, then what runs, then what waits, then what is done. */
-const ORDER: Record<TaskPhase, number> = { blocked: 0, 'waiting-review': 1, working: 2, 'waiting-checks': 3, paused: 4, queued: 5, merged: 6, promoted: 7 }
+const ORDER: Record<TaskPhase, number> = { blocked: 0, 'waiting-review': 1, working: 2, 'waiting-checks': 3, paused: 4, 'waiting-prerequisite': 4, queued: 5, merged: 6, promoted: 7 }
 export function sortTasks(tasks: readonly TaskRow[]): TaskRow[] {
   return [...tasks].sort((a, b) => ORDER[a.phase] - ORDER[b.phase] || b.updatedAt - a.updatedAt)
 }
@@ -96,6 +99,7 @@ const INBOX_STATUS: Record<Exclude<TaskPhase, 'queued'>, AgentInboxStatus> = {
   blocked: 'waiting',
   'waiting-review': 'waiting',
   paused: 'waiting',
+  'waiting-prerequisite': 'waiting',
   working: 'running',
   'waiting-checks': 'running',
   merged: 'done',
@@ -261,13 +265,14 @@ export const MAX_HELPERS = 5
 
 /** The steps every task has, before its run exists: the template's spine. */
 const DEFAULT_SPINE: PlannedStep[] = [
+  { id: 'base-checks', title: 'Measure the checks on the base', kind: 'command' },
   { id: 'classify', title: 'Choose the checks', kind: 'plan' },
   { id: 'implement', title: 'Implement the task', kind: 'generate' },
   { id: 'verify', title: 'Verify until everything passes', kind: 'loop', steps: [{ id: 'baseline', title: 'Project checks', kind: 'command' }] },
   { id: 'pr', title: 'Open the pull request', kind: 'pull-request' }
 ]
 
-const PHASE_ORDER: Record<TaskPhase, number> = { queued: 0, paused: 0, working: 1, 'waiting-checks': 2, 'waiting-review': 3, blocked: -1, merged: 4, promoted: 5 }
+const PHASE_ORDER: Record<TaskPhase, number> = { queued: 0, paused: 0, 'waiting-prerequisite': 0, working: 1, 'waiting-checks': 2, 'waiting-review': 3, blocked: -1, merged: 4, promoted: 5 }
 
 function rootStatus(phase: TaskPhase): OrchestrationStatus {
   if (phase === 'blocked') return 'failed'

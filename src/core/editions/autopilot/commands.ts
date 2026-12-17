@@ -13,11 +13,26 @@ export interface ProjectCommands {
   typecheck?: Argv
   /** A formatting check that changes nothing (`format:check`), when the project has one (ADR-0141). */
   format?: Argv
+  /**
+   * What writes the files a formatting or lint check names (`format`, `format:write`, `lint:fix`). Never one of the checks and never run
+   * by a task: only a task the app makes to put a check of the base right may run it (ADR-0150).
+   */
+  fixers?: Argv[]
+  /**
+   * The project's other scripts that only run tests (`test:e2e`, `e2e`, `test:unit`), so a task can run them while it works. Never one of
+   * the verification's checks, and never a script that writes, updates, watches or opens a window (ADR-0150).
+   */
+  extraTests?: Argv[]
   test?: Argv
   build?: Argv
   /** Where each came from, for the setup page. */
   source: string
 }
+
+/** Script names that only run tests: `e2e`, `test:unit`, `e2e:chromium`. */
+const TEST_SCRIPT = /^(?:test|e2e)(?::[A-Za-z0-9_-]{1,30})?$/
+/** Names that write snapshots, fix files, watch for changes or open a window or a debugger: never given to a task without a person. */
+const NOT_A_PLAIN_RUN = /update|snapshot|write|fix|watch|ui|headed|debug|record|codegen|install|clean|serve|dev|coverage-open/i
 
 async function text(root: string, name: string): Promise<string | undefined> {
   return readFile(join(root, name), 'utf8').catch(() => undefined)
@@ -42,7 +57,12 @@ export async function detectCommands(root: string): Promise<ProjectCommands> {
     if (has('typecheck')) result.typecheck = script('typecheck')
     // Only the read-only check: a `format` script rewrites files, so it is never one of the checks.
     if (has('format:check')) result.format = script('format:check')
+    // The scripts that write what the checks only read: found here so a prerequisite can run them and nothing else can.
+    const fixers = [has('format:check') && has('format') ? script('format') : undefined, has('format:write') ? script('format:write') : undefined, has('lint:fix') ? script('lint:fix') : undefined].filter((c): c is Argv => !!c)
+    if (fixers.length > 0) result.fixers = fixers
     if (has('test')) result.test = pm === 'npm' ? ['npm', 'test'] : [pm, 'test']
+    const extra = Object.keys(scripts).filter((name) => has(name) && TEST_SCRIPT.test(name) && !NOT_A_PLAIN_RUN.test(name) && name !== 'test').slice(0, 8)
+    if (extra.length > 0) result.extraTests = extra.map(script)
     if (has('build')) result.build = script('build')
     return result
   }
@@ -87,4 +107,10 @@ export async function detectCommands(root: string): Promise<ProjectCommands> {
 /** The commands the verification may run, in order, as a flat list. */
 export function verifyCommands(commands: ProjectCommands): Argv[] {
   return [commands.lint, commands.typecheck, commands.format, commands.test, commands.build].filter((c): c is Argv => !!c)
+}
+
+/** The same commands with the fixed name each has, for the script that runs them apart (ADR-0150). */
+export function namedChecks(commands: ProjectCommands): { name: 'lint' | 'typecheck' | 'format' | 'test' | 'build'; argv: Argv }[] {
+  const all = [['lint', commands.lint], ['typecheck', commands.typecheck], ['format', commands.format], ['test', commands.test], ['build', commands.build]] as const
+  return all.flatMap(([name, argv]) => (argv ? [{ name, argv }] : []))
 }

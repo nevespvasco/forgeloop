@@ -2,6 +2,7 @@ import { DEPENDENCY_CONFIRMED_LABEL, judgeDependencies, mergeDependencyNames, pa
 import { conceptualScope, scopeQuestion } from '@autopilot/shared/scope'
 import { planBatch } from '@autopilot/shared/projection'
 import { expectedBefore, mayMove, stateFor } from '@autopilot/shared/state-map'
+import { PREREQUISITE_LABEL } from '@autopilot/shared/prerequisites'
 import type { TaskRow, TaskSize } from '@autopilot/shared/types'
 import type { JudgePort, QuotaPort, RunPort, SourceTask, TaskSourcePort, TaskStorePort } from './ports'
 
@@ -98,7 +99,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
 
     const waiting = new Map<string, { task: SourceTask; on: string[]; ids: string[]; reason: string }>()
     for (const task of fresh) {
-      const skip = byId.get(task.id)?.scopeAsked === true || (task.labels ?? []).some((l) => l.trim().toLowerCase() === DEPENDENCY_CONFIRMED_LABEL)
+      const skip = byId.get(task.id)?.prerequisite !== undefined || byId.get(task.id)?.scopeAsked === true || (task.labels ?? []).some((l) => l.trim().toLowerCase() === DEPENDENCY_CONFIRMED_LABEL)
       // The text of the task, and what the tracker itself records as blocking it (a relation): both count.
       const names = skip ? [] : mergeDependencyNames(parseDependencies(task.text, task.labels), (await source.declaredDependencies?.(task).catch(() => [] as string[])) ?? [])
       if (names.length === 0) {
@@ -166,7 +167,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
     evaluation.remaining = remaining
     if (resetAt !== undefined) evaluation.resetAt = resetAt
 
-    interface Candidate { projectId: string; task: SourceTask; size: TaskSize; attempt?: number; scopeAsked?: boolean; notes?: string[]; baseBranch?: string }
+    interface Candidate { projectId: string; task: SourceTask; size: TaskSize; attempt?: number; scopeAsked?: boolean; notes?: string[]; baseBranch?: string; prerequisite?: TaskRow['prerequisite']; acceptedChecks?: TaskRow['acceptedInherited'] }
     const perProject: Candidate[][] = []
     let reserve = 0
     for (const projectId of await deps.store.projectIds()) {
@@ -186,6 +187,11 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
         evaluation.notes.push(`${projectId}: ${error instanceof Error ? error.message : 'the source could not be read'}`.slice(0, 300))
         continue
       }
+      // The tasks the app made to put a check of the base right come first, and have no tracker: they are rows, not source tasks (ADR-0150).
+      const prerequisites: SourceTask[] = rows
+        .filter((r) => r.prerequisite && r.phase === 'queued')
+        .map((r) => ({ id: r.taskId, ref: undefined as unknown as SourceTask['ref'], title: r.title, url: '', text: '', labels: [PREREQUISITE_LABEL] }))
+      ready = [...prerequisites, ...ready]
       const known = new Map(rows.map((r) => [r.taskId, r]))
       const fresh = ready.filter((t) => {
         const row = known.get(t.id)
@@ -205,7 +211,9 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
         const attempt = known.get(task.id)?.attempt
         const notes = gated.notes.get(task.id)
         const baseBranch = known.get(task.id)?.baseBranch
-        chosen.push({ projectId, task, size, ...(attempt ? { attempt } : {}), ...(known.get(task.id)?.scopeAsked ? { scopeAsked: true } : {}), ...(notes?.length ? { notes } : {}), ...(baseBranch ? { baseBranch } : {}) })
+        const prerequisite = known.get(task.id)?.prerequisite
+        const accepted = known.get(task.id)?.acceptedInherited
+        chosen.push({ projectId, task, size, ...(prerequisite ? { prerequisite } : {}), ...(accepted?.length ? { acceptedChecks: accepted } : {}), ...(attempt ? { attempt } : {}), ...(known.get(task.id)?.scopeAsked ? { scopeAsked: true } : {}), ...(notes?.length ? { notes } : {}), ...(baseBranch ? { baseBranch } : {}) })
       }
       if (chosen.length) perProject.push(chosen)
       // The ones past the limit of active tasks are not looked at this time: say how many wait and why, so a short list is not a mystery.
@@ -254,14 +262,15 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
       try {
         const source = deps.source(c.projectId)
         const taken = stateFor('taken', config.stateMap)
-        if (source && taken) {
+        // A task the app made has no place in a tracker: nothing is moved or read there.
+        if (source && taken && !c.prerequisite) {
           const current = await source.currentState(c.task).catch(() => undefined)
           if (mayMove(current, expectedBefore('taken', config.stateMap, config.readyStates))) {
             await source.moveTo(c.task, taken)
             await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, ...taskUrl(c.task), phase: 'working', agentState: taken })
           }
         }
-        const { runId } = await deps.runs.start({ projectId: c.projectId, config, task: c.task, size: c.size, ...(c.attempt ? { attempt: c.attempt } : {}), ...(c.notes?.length ? { notes: c.notes } : {}), ...(c.baseBranch ? { baseBranch: c.baseBranch } : {}) })
+        const { runId } = await deps.runs.start({ projectId: c.projectId, config, task: c.task, size: c.size, ...(c.prerequisite ? { prerequisite: c.prerequisite.check } : {}), ...(c.acceptedChecks?.length ? { acceptedChecks: c.acceptedChecks } : {}), ...(c.attempt ? { attempt: c.attempt } : {}), ...(c.notes?.length ? { notes: c.notes } : {}), ...(c.baseBranch ? { baseBranch: c.baseBranch } : {}) })
         await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, ...taskUrl(c.task), phase: 'working', runId })
         evaluation.started.push({ projectId: c.projectId, taskId: c.task.id })
       } catch (error) {

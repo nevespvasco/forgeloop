@@ -240,6 +240,7 @@ function taskRun(project: ProjectSeed, seed: TaskSeed, now: number): Run {
   const sliced = seed.size === 'L' || seed.size === 'XL'
   const checks = seed.checks.map((c) => (c === 'ui' ? { id: 'ui-run', title: CHECK_TITLE.ui, kind: 'command' } : { id: c, title: CHECK_TITLE[c], kind: 'review' }))
   const spine: PlannedStep[] = [
+    { id: 'base-checks', title: 'Measure the checks on the base', kind: 'command' },
     { id: 'classify', title: 'Choose the checks', kind: 'plan' },
     ...(readers > 0 ? [{ id: 'explore', title: 'Read the project in parallel', kind: 'parallel', steps: Array.from({ length: readers }, (_, i) => ({ id: `explore_${i + 1}`, title: `Reader ${i + 1}`, kind: 'plan' })) }] : []),
     // A large task is built slice by slice, with the engine keeping the ledger (ADR-0117, ADR-0133).
