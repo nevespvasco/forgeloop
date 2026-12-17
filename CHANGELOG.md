@@ -5,6 +5,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Autopilot: a task starts from `origin`'s base branch when the local copy is only behind it, and the autopilot fetches `origin` before each task (best effort), so a stale local branch no longer becomes the base. A local base with commits of its own still wins. On a solo project, a pull request that went beyond its task (the task coverage recorded something nobody asked for) waits for a person instead of merging alone. ADR-0145.
+
 ## [0.29.0] - 2026-12-17
 
 ### Changed

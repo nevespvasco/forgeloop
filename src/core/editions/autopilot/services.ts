@@ -15,7 +15,7 @@ import { actionableReviews, allowsProtectedChanges, asksForWork, heldReply, hold
 import { readFile, stat } from 'node:fs/promises'
 import { proposedArtifacts, writeArtifact } from '../../artifacts'
 import { runCommand } from '../../exec'
-import { gitBranches, gitBranchCreate, gitCheckTaskBase, gitCommit, gitDiff, gitDiffAgainstBase, gitMergeBase, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitRevertProtected, gitWorktreeRemove } from '../../git'
+import { gitBranches, gitBranchCreate, gitCheckTaskBase, gitCommit, gitDiff, gitDiffAgainstBase, gitFetch, gitMergeBase, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitRevertProtected, gitWorktreeRemove } from '../../git'
 import { GithubClient } from '../../integrations/github'
 import { GithubEditionApi } from '../../integrations/github-edition'
 import { LinearEditionClient } from '../../integrations/linear-edition'
@@ -372,6 +372,9 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const factory = buildTaskFactory({ ...common, size, ...(notes?.length ? { notes } : {}), budgetAllows: (scheduler.last()?.remaining ?? 0) >= 0.4, fixFactoryId: fixer.id, ...(baseBranch ? { baseBranch } : {}) })
         const saved = await i.factories.save(toStoredFactory(factory))
         if (allowsProtectedChanges(task.labels)) mayChangeProtected.add(saved.id)
+        // The worktree starts from origin's base when the local copy is only behind it (ADR-0145), so origin is brought up to date
+        // first. Best effort: offline, or with no usable origin, the task starts from what this machine already has.
+        await gitFetch({ projectPath: project.path, remote: 'origin' }).catch(() => undefined)
         const started = await i.manager.start({ factoryId: saved.id, input: `${task.id}: ${task.title}`, origin: task.ref, requestId: taskRequestId(projectId, task.id, attempt) }, 'autopilot')
         return { runId: started.runId }
       },

@@ -86,7 +86,7 @@ export function createPullRequestService(deps: PullRequestDeps) {
     const left = followUpsOf(run).filter(isOpenFollowUp)
     const leftForLater = left.length > 0 ? `\n\n### Left for later\n\n${left.map((f) => `- ${inertInline(f.title)}`).join('\n')}` : ''
     const extras = addedBeyondTheTask(run).map(inertInline).filter(Boolean)
-    const beyond = extras.length > 0 ? `\n\n### Added beyond the task\n\nThe task coverage found these in the change, and the task did not ask for them. They did not block it.\n\n${extras.map((e) => `- ${e}`).join('\n')}` : ''
+    const beyond = extras.length > 0 ? `\n\n### Added beyond the task\n\nThe task coverage found these in the change, and the task did not ask for them. They did not fail the checks; where pull requests merge without an approval, this one waits for a person.\n\n${extras.map((e) => `- ${e}`).join('\n')}` : ''
     const premises = premisesOfRun(run).map(inertInline).filter(Boolean)
     const stood = premises.length > 0 ? `### What this stood on\n\nChecked before the work started. Read this before the rest: it says what was assumed.\n\n${premises.map((e) => `- ${e}`).join('\n')}\n\n` : ''
     const room = PR_BODY_LIMIT - footer(run.id).length - leftForLater.length - beyond.length - stood.length

@@ -58,6 +58,9 @@ export function decideMerge(input: MergeInput, config: MergeConfig): MergeDecisi
   // No record of the checks on this very commit is not a pass (ADR-0105). New pushes bring new evidence; old evidence never carries over.
   // Without a person looking, the record of the checks on this very commit takes the place of the approval, so solo projects always ask for it.
   if (config.requireEvidence === true || solo) reasons.push(...evidenceGaps(input.evidence, input.headSha ?? '', config.gateRules ?? []))
+  // Without a person, nobody has agreed to what the task did not ask for: a change that went beyond it waits for one (ADR-0145).
+  const beyond = solo && !input.humanApproved ? (input.evidence?.warnings.length ?? 0) : 0
+  if (beyond > 0) reasons.push(`The change goes beyond the task (${beyond} ${beyond === 1 ? 'thing' : 'things'} nobody asked for), so it waits for a person to approve or merge it.`)
   for (const w of input.waitsFor ?? []) reasons.push(`It waits for ${w.task}, which changes the same files (${w.files.join(', ')}).`)
   const doubtful = input.comments.filter((c) => c.verdict !== 'clear').length
   if (doubtful > 0) reasons.push(`${doubtful} ${doubtful === 1 ? 'comment may still ask' : 'comments may still ask'} for something.`)
