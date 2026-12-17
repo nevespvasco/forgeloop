@@ -13,7 +13,8 @@ export function makeCommand(c: RunContext): Pick<Fns, 'produceCommand'> {
   const cancelStop: Fns['cancelStop'] = (...args: Parameters<Fns['cancelStop']>) => c.fns.cancelStop(...args)
 
   /** One shell command in the project folder. Output is `<captured output>\nexit code: N`. */
-  const produceCommand = async (step: Step, stepRun: StepRun, command: string, ctx: Ctx): Promise<void> => {
+  /** `argv`: a `changedSpecs` step (ADR-0156) runs this program with these arguments, never a shell; `command` is then only what is shown. */
+  const produceCommand = async (step: Step, stepRun: StepRun, command: string, ctx: Ctx, argv?: { file: string; args: string[] }): Promise<void> => {
     const cwd = factory.context.projectPath
     if (!cwd) throw new Stop('failed', 'This command step needs a project folder. Choose one in Setup → Project.')
     const timeoutSec = step.timeoutSec ?? DEFAULT_COMMAND_TIMEOUT_SEC
@@ -53,7 +54,8 @@ export function makeCommand(c: RunContext): Pick<Fns, 'produceCommand'> {
           stepRun.output = streamed
           queue(text)
         },
-        ...(device ? { extraEnv: device.env, extraPath: device.pathDirs, ...(device.wrap ? { wrap: device.wrap } : {}) } : {})
+        ...(device ? { extraEnv: device.env, extraPath: device.pathDirs, ...(device.wrap ? { wrap: device.wrap } : {}) } : {}),
+        ...(argv ? { argv } : {})
       })
     } catch (error) {
       if (ctx.signal.aborted || isAbort(error)) throw cancelStop(ctx)

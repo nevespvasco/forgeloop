@@ -164,3 +164,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0153](0153-the-pull-request-describes-the-change-and-the-checks-the-app-ran.md) | The pull request describes the change and the checks the app ran | Accepted |
 | [0154](0154-a-task-keeps-what-a-person-sees-unless-it-asks.md) | A task keeps what a person sees unless it asks to change it | Accepted |
 | [0155](0155-the-last-verification-round-reruns-only-what-the-fixes-touched.md) | The last verification round reruns only what the fixes touched | Accepted |
+| [0156](0156-the-app-runs-the-end-to-end-specs-a-change-touches.md) | The app runs the end-to-end specs a change touches | Accepted |

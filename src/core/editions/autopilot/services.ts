@@ -34,7 +34,7 @@ import { TASK_SIZES, type EditionProjectConfig, type TaskRow, type TaskSize } fr
 import { configIssues, EditionProjectConfigSchema } from './config'
 import { detectCommands, type Argv } from './commands'
 import { inspectEnv, writeWorktreeEnv, type FilterOptions } from './env'
-import { buildFixFactory, buildTaskFactory, verificationForFix, withoutAccepted } from './factory-builder'
+import { buildFixFactory, buildTaskFactory, changedSpecsStep, verificationForFix, withoutAccepted } from './factory-builder'
 import { baseFailuresOfRun } from './prerequisites'
 import { draftSkill, learnFrom } from './learned-skills'
 import { adoptExternalSkills, type AdoptionResult } from './skill-adoption'
@@ -720,7 +720,8 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     const commandsView = async (projectId: string): Promise<DetectedCommands> => {
       const config = await store.getConfig(projectId)
       const found = await detectCommands((await projectOf(projectId)).path, config.testScripts)
-      return { source: found.source, extraTests: (found.extraTests ?? []).map((argv) => argv.join(' ')), install: joinArgv(found.install), lint: joinArgv(found.lint), typecheck: joinArgv(found.typecheck), format: joinArgv(found.format), test: joinArgv(found.test), build: joinArgv(found.build) }
+      const specs = changedSpecsStep(found)?.command
+      return { source: found.source, extraTests: (found.extraTests ?? []).map((argv) => argv.join(' ')), ...(specs ? { changedSpecs: `${specs} <changed specs>` } : {}), install: joinArgv(found.install), lint: joinArgv(found.lint), typecheck: joinArgv(found.typecheck), format: joinArgv(found.format), test: joinArgv(found.test), build: joinArgv(found.build) }
     }
 
     const branchNames = async (projectId: string): Promise<string[]> => {

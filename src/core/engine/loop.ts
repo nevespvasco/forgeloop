@@ -84,7 +84,8 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
         // A reviewer that did not finish (it timed out or crashed) said nothing about the code; a command that did not finish is a failed check.
         if (sr.status !== 'succeeded') return [{ verdict: 'fail' as const, ...(s.kind === 'command' || s.kind === 'device' ? {} : { unjudged: true as const }), findings: [`${s.title} did not finish${sr.error ? `: ${sr.error}` : ''}.`] }]
         // A device step that finished succeeded in every action it was asked to do; one that failed is a step that did not finish (above, ADR-0121).
-        const v = s.kind === 'command' ? (category === 'baseline' ? baselineVerdict(sr.output) : commandVerdict(sr.output, category)) : s.kind === 'device' ? { verdict: 'pass' as const, findings: [] as string[] } : parseVerificationVerdict(sr.output, category)
+        // The changed specs (ADR-0156) are judged on the engine's exit-code line only: a spec the model wrote could print a result block.
+        const v = s.kind === 'command' ? (category === 'baseline' && !s.changedSpecs ? baselineVerdict(sr.output) : commandVerdict(sr.output, category)) : s.kind === 'device' ? { verdict: 'pass' as const, findings: [] as string[] } : parseVerificationVerdict(sr.output, category)
         return [v]
       })
       const failing = failed.filter((v) => v.verdict === 'fail')

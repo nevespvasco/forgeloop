@@ -4,6 +4,7 @@ import { PR_TITLE_LIMIT, branchNameFor, itemLabel } from '@shared/workspace-help
 import { REPO_PATTERN } from '@shared/ci-helpers'
 import { followUpsOf, inertInline, isOpenFollowUp } from '@shared/follow-ups'
 import { BASE_CHECKS_ID, CHECK_NAMES, parseMeasure } from '@shared/base-checks'
+import { CHANGED_SPECS_ID, safeSpecPath } from '@shared/changed-specs'
 import { beforeStartNotes, mergePremises } from '@shared/premises'
 import { parseVerificationVerdict } from '@shared/verification'
 import { stripArtifacts } from '@shared/artifacts'
@@ -147,6 +148,21 @@ export function commitMessageFor(title: string, description: string): string {
   return `${title}\n\n${body}`
 }
 
+/**
+ * The end-to-end specs the app itself ran on the last round of the change (ADR-0156), from the stored run: each path checked again and
+ * shown as a code span, the result in fixed words from the recorded exit code. Nothing the specs printed gets in. Empty when the run has
+ * no such step or its last round touched no spec.
+ */
+export function changedSpecsRun(run: Run): string[] {
+  const last = [...run.stepRuns].reverse().find((s) => s.stepId === CHANGED_SPECS_ID && (s.status === 'succeeded' || s.status === 'failed' || s.status === 'skipped'))
+  if (!last || last.status === 'skipped') return []
+  const specs = (last.specs ?? []).map(safeSpecPath).filter((p): p is string => !!p)
+  if (specs.length === 0) return []
+  const result =
+    last.status !== 'succeeded' ? 'did not finish' : last.exitCode === 0 ? 'passed' : typeof last.exitCode === 'number' ? `failed (exit code ${last.exitCode})` : 'did not finish'
+  return [`Result: ${result}.`, ...specs.map((p) => `\`${p}\``)]
+}
+
 export function createPullRequestService(deps: PullRequestDeps) {
   const { github } = deps
 
@@ -168,10 +184,12 @@ export function createPullRequestService(deps: PullRequestDeps) {
     const checks = ran.length > 0 ? `\n\n### Checks the app ran\n\nThe project's own checks on the final change, run by Forgeloop, not reported by the model.\n\n${ran.map((e) => `- ${e}`).join('\n')}` : ''
     const onTheBase = checksFailingOnTheBase(run)
     const inherited = onTheBase.length > 0 ? `\n\n### Checks that were already failing\n\nMeasured on the base branch before the task changed anything. They are not counted against this change.\n\n${onTheBase.map((e) => `- ${e}`).join('\n')}` : ''
+    const ranSpecs = changedSpecsRun(run)
+    const specs = ranSpecs.length > 0 ? `\n\n### End-to-end specs run by Forgeloop\n\nThe specs this change adds or changes, run by the app on the final change, not by the author. ${ranSpecs[0]}\n\n${ranSpecs.slice(1).map((e) => `- ${e}`).join('\n')}` : ''
     const premises = premisesOfRun(run).map(inertInline).filter(Boolean)
     const stood = premises.length > 0 ? `### What this stood on\n\nChecked before the work started. Read this before the rest: it says what was assumed.\n\n${premises.map((e) => `- ${e}`).join('\n')}\n\n` : ''
-    const room = PR_BODY_LIMIT - footer(run.id).length - leftForLater.length - beyond.length - checks.length - inherited.length - stood.length
-    const body = `${stood}${text.length > room ? `${text.slice(0, room - 40).trimEnd()}\n\n… (cut to fit a pull request description)` : text}${checks}${beyond}${inherited}${leftForLater}${footer(run.id)}`
+    const room = PR_BODY_LIMIT - footer(run.id).length - leftForLater.length - beyond.length - checks.length - specs.length - inherited.length - stood.length
+    const body = `${stood}${text.length > room ? `${text.slice(0, room - 40).trimEnd()}\n\n… (cut to fit a pull request description)` : text}${checks}${specs}${beyond}${inherited}${leftForLater}${footer(run.id)}`
 
     // The repository: the item the run started from, else wherever the project's own remote points.
     const origin = run.origin?.ref
