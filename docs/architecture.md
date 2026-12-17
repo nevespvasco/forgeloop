@@ -259,6 +259,13 @@ exactly the listed files, pushes with `gitPush` and finds or creates the pull re
 `createPullRequest`: `POST /repos/{o}/{n}/pulls` through `ApiHttp`). The engine then emits `git.committed`, `git.pushed` and
 `pr.opened` through the normal `record` path and sets the output to the pull request's URL. A parallel group skips it.
 
+The description drops proposed files and the blocks the app reads (`describedText`), and gains **Checks the app ran** from the last
+measured `baseline`. The commit message adds the description's first prose paragraph, without trailer lines (`commitMessage` on the plan,
+[ADR-0153](adr/0153-the-pull-request-describes-the-change-and-the-checks-the-app-ran.md)). The autopilot's task factory renders the body
+from the implementation's answer instead of `{{previous}}`, tells the writer to keep what a person sees unless the task asks
+([ADR-0154](adr/0154-a-task-keeps-what-a-person-sees-unless-it-asks.md)), and its guard takes out what a test run wrote before each
+reviewer ([ADR-0152](adr/0152-what-a-test-run-wrote-is-not-part-of-the-change.md)).
+
 ### 5d. Device targets
 
 A command step may carry `target` (`DeviceTargetSchema`: `browser`, `android` or `ios`, each with `bootTimeoutSec` and

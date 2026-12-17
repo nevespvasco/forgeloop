@@ -6,6 +6,8 @@ import { followUpsOf, inertInline, isOpenFollowUp } from '@shared/follow-ups'
 import { BASE_CHECKS_ID, CHECK_NAMES, parseMeasure } from '@shared/base-checks'
 import { beforeStartNotes, mergePremises } from '@shared/premises'
 import { parseVerificationVerdict } from '@shared/verification'
+import { stripArtifacts } from '@shared/artifacts'
+import { scanFences } from '@shared/fences'
 import { AppError } from '../errors'
 import { gitBranchExists, gitBranchTip, gitCommit, gitCommitsAhead, gitCreateBranch, gitPendingFiles, gitPush, gitRepoOfFolder } from '../git'
 import type { GithubClient } from './github'
@@ -85,6 +87,66 @@ export function checksFailingOnTheBase(run: Run): string[] {
   })
 }
 
+/**
+ * The project's checks as the app last ran them on the change (ADR-0153), from the last `baseline` measurement of the verification (or of
+ * a slice). Only fixed words, check names and the measured outcome: nothing the checks or a model printed gets in. A check that already
+ * failed on the base says so, since it does not count against the change (ADR-0150).
+ */
+export function checksTheAppRan(run: Run): string[] {
+  const last = [...run.stepRuns].reverse().find((s) => (s.stepId === 'baseline' || s.stepId === 'slice-check') && s.status === 'succeeded')
+  const now = last ? parseMeasure(last.output, run.factory.context.projectPath) : undefined
+  if (!now) return []
+  const measured = run.stepRuns.find((s) => s.stepId === BASE_CHECKS_ID && s.status === 'succeeded')
+  const base = measured ? parseMeasure(measured.output, run.factory.context.projectPath) : undefined
+  return CHECK_NAMES.filter((name) => now.codes[name] !== undefined).map((name) => {
+    if (now.codes[name] === 0) return `\`${name}\`: passed`
+    return (base?.codes[name] ?? 0) !== 0 ? `\`${name}\`: failed, as it already did on the base branch` : `\`${name}\`: failed`
+  })
+}
+
+/** Fenced blocks the app reads from a model's answer: they are for the app, not for the person who reads the pull request. */
+const MACHINE_BLOCKS = new Set(['verification', 'verification-plan', 'base-check', 'premises', 'followups', 'questions'])
+
+/**
+ * A model's answer as a description (ADR-0153): a proposed file becomes one line naming it, and the blocks the app reads are taken out.
+ * Ordinary code samples stay.
+ */
+export function describedText(text: string): string {
+  const stripped = stripArtifacts(text)
+  const blocks = scanFences(stripped).filter((b) => MACHINE_BLOCKS.has(b.info.toLowerCase()))
+  if (blocks.length === 0) return stripped
+  const lines = stripped.split('\n')
+  const drop = new Set(blocks.flatMap((b) => Array.from({ length: b.end - b.start + 1 }, (_, i) => b.start + i)))
+  return lines.filter((_, i) => !drop.has(i)).join('\n').replace(/\n{3,}/g, '\n\n').trim()
+}
+
+const COMMIT_BODY_LIMIT = 1200
+/** A line git or a host would read as a trailer (`Co-authored-by:`, `Signed-off-by:`): never taken from model text. */
+const TRAILER_LINE = /^\s*[A-Za-z][\w-]*-by\s*:/
+
+/**
+ * A commit message that says why, not only what (ADR-0153): the title, a blank line, then the first paragraph of the description the
+ * person sees in the plan. Control characters go, the paragraph is capped and only plain prose is kept (a heading, list or fence starts
+ * nothing). It reaches git as one argument, never through a shell.
+ */
+export function commitMessageFor(title: string, description: string): string {
+  const paragraph = description
+    .replace(/\r\n?/g, '\n')
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .find((p) => p.length > 0 && !/^(?:#|[-*+] |\d+\. |```|>|\|)/.test(p))
+  // eslint-disable-next-line no-control-regex
+  const clean = (paragraph ?? '')
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
+    .split('\n')
+    .filter((line) => !TRAILER_LINE.test(line))
+    .join('\n')
+    .trim()
+  if (!clean) return title
+  const body = clean.length > COMMIT_BODY_LIMIT ? `${clean.slice(0, COMMIT_BODY_LIMIT - 1).trimEnd()}…` : clean
+  return `${title}\n\n${body}`
+}
+
 export function createPullRequestService(deps: PullRequestDeps) {
   const { github } = deps
 
@@ -96,18 +158,20 @@ export function createPullRequestService(deps: PullRequestDeps) {
     // A title can come from a tracker: an at sign before a name would notify that person, so it is split from the name.
     const title = rawTitle.replace(/\s+/g, ' ').replace(/@(?=[\w-])/g, '@\u200b').trim().slice(0, PR_TITLE_LIMIT)
     if (!title) throw new AppError('The pull request has no title. Give the step a title, or have the model start its answer with one.', 'invalid')
-    const text = rawBody.trim()
+    const text = describedText(rawBody.trim())
     // What the steps before this one left for later (ADR-0084): built from the stored run, titles as code spans so they cannot mention or link.
     const left = followUpsOf(run).filter(isOpenFollowUp)
     const leftForLater = left.length > 0 ? `\n\n### Left for later\n\n${left.map((f) => `- ${inertInline(f.title)}`).join('\n')}` : ''
     const extras = addedBeyondTheTask(run).map(inertInline).filter(Boolean)
     const beyond = extras.length > 0 ? `\n\n### Added beyond the task\n\nThe task coverage found these in the change, and the task did not ask for them. They did not block it.\n\n${extras.map((e) => `- ${e}`).join('\n')}` : ''
+    const ran = checksTheAppRan(run)
+    const checks = ran.length > 0 ? `\n\n### Checks the app ran\n\nThe project's own checks on the final change, run by Forgeloop, not reported by the model.\n\n${ran.map((e) => `- ${e}`).join('\n')}` : ''
     const onTheBase = checksFailingOnTheBase(run)
     const inherited = onTheBase.length > 0 ? `\n\n### Checks that were already failing\n\nMeasured on the base branch before the task changed anything. They are not counted against this change.\n\n${onTheBase.map((e) => `- ${e}`).join('\n')}` : ''
     const premises = premisesOfRun(run).map(inertInline).filter(Boolean)
     const stood = premises.length > 0 ? `### What this stood on\n\nChecked before the work started. Read this before the rest: it says what was assumed.\n\n${premises.map((e) => `- ${e}`).join('\n')}\n\n` : ''
-    const room = PR_BODY_LIMIT - footer(run.id).length - leftForLater.length - beyond.length - inherited.length - stood.length
-    const body = `${stood}${text.length > room ? `${text.slice(0, room - 40).trimEnd()}\n\n… (cut to fit a pull request description)` : text}${beyond}${inherited}${leftForLater}${footer(run.id)}`
+    const room = PR_BODY_LIMIT - footer(run.id).length - leftForLater.length - beyond.length - checks.length - inherited.length - stood.length
+    const body = `${stood}${text.length > room ? `${text.slice(0, room - 40).trimEnd()}\n\n… (cut to fit a pull request description)` : text}${checks}${beyond}${inherited}${leftForLater}${footer(run.id)}`
 
     // The repository: the item the run started from, else wherever the project's own remote points.
     const origin = run.origin?.ref
@@ -141,8 +205,10 @@ export function createPullRequestService(deps: PullRequestDeps) {
     const ahead = await gitCommitsAhead(projectPath, base, current)
     if (pending.files.length === 0 && !ahead)
       throw new AppError('There is nothing to open a pull request for: the run changed no files and the branch has no new commits.', 'invalid')
+    const message = commitMessageFor(title, text)
     return {
       repo, head, base, title, body, draft: config.draft, files: pending.files, commit: pending.files.length > 0, createBranch: onBase,
+      ...(message !== title ? { commitMessage: message } : {}),
       ...(ahead !== undefined ? { commitsAhead: ahead } : {}), digest: pending.digest
     }
   }
@@ -163,8 +229,9 @@ export function createPullRequestService(deps: PullRequestDeps) {
     let commit: PullRequestOutcome['commit']
     if (plan.commit) {
       const files = plan.files.map((f) => f.path)
-      const { sha } = await gitCommit({ projectPath, message: plan.title, files })
-      commit = { sha, files, message: plan.title }
+      const message = plan.commitMessage ?? plan.title
+      const { sha } = await gitCommit({ projectPath, message, files })
+      commit = { sha, files, message }
     }
     signal.throwIfAborted()
 

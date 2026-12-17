@@ -1191,6 +1191,8 @@ export interface PullRequestPlan {
   commitsAhead?: number
   /** Fingerprint of the working tree when the plan was made; opening refuses when it no longer matches. */
   digest: string
+  /** The commit's message when it says more than the title: the title, then the description's first paragraph (ADR-0153). */
+  commitMessage?: string
 }
 
 export interface PullRequestResult {
