@@ -42,5 +42,6 @@ export function filesForAgent(block: string): string {
     i = end + 1
   }
   if (left === 0) return block
-  return `${kept.join('\n').replace(/\n+$/, '')}\n\n${FILES_LEFT_OUT_NOTE}\n`
+  while (kept.length > 0 && kept.at(-1) === '') kept.pop()
+  return `${kept.join('\n')}\n\n${FILES_LEFT_OUT_NOTE}\n`
 }
