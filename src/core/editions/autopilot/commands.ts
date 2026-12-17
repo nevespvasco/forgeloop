@@ -62,7 +62,13 @@ async function text(root: string, name: string): Promise<string | undefined> {
   return readFile(join(root, name), 'utf8').catch(() => undefined)
 }
 
-export async function detectCommands(root: string): Promise<ProjectCommands> {
+/** What a person chose for a project's test scripts, by name (ADR-0151). */
+export interface TestScriptChoice {
+  allow: readonly string[]
+  block: readonly string[]
+}
+
+export async function detectCommands(root: string, choice?: TestScriptChoice): Promise<ProjectCommands> {
   const pkgText = await text(root, 'package.json')
   if (pkgText !== undefined) {
     let scripts: Record<string, unknown> = {}
@@ -87,7 +93,11 @@ export async function detectCommands(root: string): Promise<ProjectCommands> {
     if (has('test')) result.test = pm === 'npm' ? ['npm', 'test'] : [pm, 'test']
     // `pretest`-style hooks run by themselves around the script they belong to; asking for them by name adds nothing.
     const isHook = (name: string) => /^(?:pre|post)/.test(name) && has(name.replace(/^(?:pre|post)/, ''))
-    const extra = Object.keys(scripts).filter((name) => has(name) && !isHook(name) && isPlainTestScript(name, scripts[name])).slice(0, EXTRA_TEST_CAP)
+    const blocked = new Set(choice?.block ?? [])
+    // A person's `allow` is a script they named and that exists; it is not read for words, so it may be one the words would have kept out.
+    const chosen = (choice?.allow ?? []).filter((name) => has(name) && name !== 'test' && !blocked.has(name))
+    const found = Object.keys(scripts).filter((name) => has(name) && !blocked.has(name) && !isHook(name) && isPlainTestScript(name, scripts[name]))
+    const extra = [...new Set([...chosen, ...found])].slice(0, EXTRA_TEST_CAP)
     if (extra.length > 0) result.extraTests = extra.map(script)
     if (has('build')) result.build = script('build')
     return result
