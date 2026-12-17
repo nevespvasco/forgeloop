@@ -78,10 +78,43 @@ describe.skipIf(!hasGit)('gitWorktreeAdd', () => {
     expect(existsSync(join(made.path, 'b.txt'))).toBe(true)
     expect(git(made.path, 'rev-parse', 'HEAD')).toBe(git(clone, 'rev-parse', 'refs/remotes/origin/develop'))
     expect(() => git(made.path, 'rev-parse', '--abbrev-ref', '@{upstream}')).toThrow()
-    // A local base wins over origin's, and a base that is nowhere is refused in words.
+    // A local base with nothing origin lacks is taken as it is here, and a base that is nowhere is refused in words.
     const fromLocal = await gitWorktreeAdd({ projectPath: work, root: join(root, 'trees2'), branch: 'autopilot/y', base: 'develop' })
     expect(() => git(fromLocal.path, 'rev-parse', '--abbrev-ref', '@{upstream}')).toThrow()
     await expect(gitWorktreeAdd({ projectPath: clone, root: join(root, 'trees'), branch: 'autopilot/z', base: 'nowhere' })).rejects.toThrow(/does not exist here or on origin/)
+  })
+
+  it('starts from origin when the local base is only behind it, and from the local base when it has commits of its own (ADR-0145)', async () => {
+    const { root, bare, work } = await fixture()
+    // Someone else moves main on origin; `work` fetches but never pulls, so its main is behind.
+    const other = join(root, 'other')
+    git(root, 'clone', '-q', bare, other)
+    await writeFile(join(other, 'new.txt'), 'from origin\n')
+    git(other, 'add', '.')
+    git(other, 'commit', '-q', '-m', 'on origin')
+    git(other, 'push', '-q', 'origin', 'main')
+    git(work, 'fetch', '-q', 'origin')
+    const behind = await gitWorktreeAdd({ projectPath: work, root: join(root, 't1'), branch: 'autopilot/behind', base: 'main' })
+    expect(git(behind.path, 'rev-parse', 'HEAD')).toBe(git(work, 'rev-parse', 'refs/remotes/origin/main'))
+    expect(existsSync(join(behind.path, 'new.txt'))).toBe(true)
+    // The same commit on both: either is the same start.
+    git(work, 'merge', '-q', '--ff-only', 'origin/main')
+    const equal = await gitWorktreeAdd({ projectPath: work, root: join(root, 't2'), branch: 'autopilot/equal', base: 'main' })
+    expect(git(equal.path, 'rev-parse', 'HEAD')).toBe(git(work, 'rev-parse', 'refs/heads/main'))
+    // A local commit origin does not have: the local base wins, ahead or diverged.
+    await writeFile(join(work, 'mine.txt'), 'local only\n')
+    git(work, 'add', '.')
+    git(work, 'commit', '-q', '-m', 'local')
+    const ahead = await gitWorktreeAdd({ projectPath: work, root: join(root, 't3'), branch: 'autopilot/ahead', base: 'main' })
+    expect(git(ahead.path, 'rev-parse', 'HEAD')).toBe(git(work, 'rev-parse', 'refs/heads/main'))
+    await writeFile(join(other, 'more.txt'), 'more\n')
+    git(other, 'add', '.')
+    git(other, 'commit', '-q', '-m', 'more on origin')
+    git(other, 'push', '-q', 'origin', 'main')
+    git(work, 'fetch', '-q', 'origin')
+    const diverged = await gitWorktreeAdd({ projectPath: work, root: join(root, 't4'), branch: 'autopilot/diverged', base: 'main' })
+    expect(git(diverged.path, 'rev-parse', 'HEAD')).toBe(git(work, 'rev-parse', 'refs/heads/main'))
+    expect(existsSync(join(diverged.path, 'mine.txt'))).toBe(true)
   })
 
   it('refuses a folder that is not a repository, or one with no commit yet', async () => {

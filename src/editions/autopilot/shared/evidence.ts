@@ -18,7 +18,7 @@ export interface Evidence {
   source: 'work' | 'fix'
   passed: VerificationCategory[]
   failed: VerificationCategory[]
-  /** Things the task coverage found that nobody asked for. Warnings: they never fail anything. */
+  /** Things the task coverage found that nobody asked for. They never fail a check; a solo project's merge waits for a person when there are any (ADR-0145). */
   warnings: string[]
   paths: string[]
   risk: RiskBand
@@ -135,7 +135,7 @@ export function renderEvidence(list: readonly Evidence[]): string {
     ...(rows.length > 0 ? rows : ['| (none recorded) | |'])
   ]
   const warnings = latest.warnings.map(inertInline).filter(Boolean)
-  if (warnings.length > 0) lines.push('', 'Added beyond the task (a warning, it did not block):', ...warnings.map((w) => `- ${w}`))
+  if (warnings.length > 0) lines.push('', 'Added beyond the task (it did not fail the checks; with no approval required, a person approves it before merge):', ...warnings.map((w) => `- ${w}`))
   lines.push(END)
   return lines.join('\n')
 }

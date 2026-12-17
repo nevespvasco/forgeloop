@@ -81,6 +81,15 @@ describe('merge gate for a solo project (ADR-0112)', () => {
     expect(decideMerge(ready, solo)).toEqual({ allowed: true, reasons: [] })
     expect(() => assertMergeAllowed(ready, solo)).not.toThrow()
   })
+  it('waits for a person when the change goes beyond the task, and a person\'s approval lets it through (ADR-0145)', () => {
+    const beyond = { ...ready, evidence: { ...proof, warnings: ['kept the list in one browser', 'renamed the selection'] } }
+    expect(decideMerge(beyond, solo).reasons.join(' ')).toMatch(/goes beyond the task \(2 things nobody asked for\)/)
+    expect(decideMerge({ ...beyond, humanApproved: true }, solo)).toEqual({ allowed: true, reasons: [] })
+    // A project that needs an approval anyway is unchanged: the approval it already asks for covers it.
+    const withEvidence = { ...cfg, requireEvidence: true }
+    expect(decideMerge({ ...beyond, humanApproved: true }, withEvidence)).toEqual({ allowed: true, reasons: [] })
+    expect(decideMerge(beyond, withEvidence).reasons.join(' ')).not.toMatch(/beyond the task/)
+  })
   it('always asks for the record of the checks on the latest commit, even when evidence is not required', () => {
     expect(decideMerge({ ...ready, evidence: undefined }, solo).reasons.join(' ')).toMatch(/no record of the checks/)
     expect(decideMerge({ ...ready, evidence: { ...proof, sha: 'b'.repeat(40) } }, solo).allowed).toBe(false)
@@ -99,7 +108,8 @@ describe('merge gate for a solo project (ADR-0112)', () => {
     ['open thread', { threads: [{ id: 't', resolved: false }] }],
     ['pending topic', { comments: [{ id: 'c', verdict: 'pending' as const }] }],
     ['unsure topic', { comments: [{ id: 'c', verdict: 'unsure' as const }] }],
-    ['an older pull request on the same files', { waitsFor: [{ task: 'A-2', files: ['src/a.ts'] }] }]
+    ['an older pull request on the same files', { waitsFor: [{ task: 'A-2', files: ['src/a.ts'] }] }],
+    ['a change beyond the task', { evidence: { ...proof, warnings: ['renamed the selection everywhere'] } }]
   ])('still refuses: %s', (_name, patch) => {
     expect(decideMerge({ ...ready, ...patch }, solo).allowed).toBe(false)
     expect(() => assertMergeAllowed({ ...ready, ...patch }, solo)).toThrow(/Not merging|production/)

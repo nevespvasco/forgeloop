@@ -390,13 +390,23 @@ export async function gitWorktreeAdd(input: WorktreeInput): Promise<{ path: stri
 
 /**
  * The commit a worktree starts from, for a base branch name: the local branch when there is one, otherwise the same branch of
- * `origin` (a fresh clone has only `origin/develop`, and newer git no longer guesses that). Full ref names, so a tag or a file of
- * the same name can never be taken instead.
+ * `origin` (a fresh clone has only `origin/develop`, and newer git no longer guesses that). When the local branch is only behind
+ * `origin` (every local commit is already there), `origin`'s is taken: a stale local copy would build the task on old code
+ * (ADR-0145). A local branch with commits of its own still wins. Full ref names, so a tag or a file of the same name can never be
+ * taken instead.
  */
 async function worktreeStart(repo: string, base: string): Promise<string> {
-  for (const ref of [`refs/heads/${base}`, `refs/remotes/origin/${base}`]) {
-    if ((await run(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])).code === 0) return ref
+  const local = `refs/heads/${base}`
+  const remote = `refs/remotes/origin/${base}`
+  const exists = async (ref: string) => (await run(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])).code === 0
+  const hasLocal = await exists(local)
+  const hasRemote = await exists(remote)
+  if (hasLocal && hasRemote) {
+    const behind = (await run(repo, ['merge-base', '--is-ancestor', local, remote])).code === 0
+    return behind ? remote : local
   }
+  if (hasLocal) return local
+  if (hasRemote) return remote
   throw new AppError(`The branch "${base}" does not exist here or on origin. Create it, or fetch it, before starting.`, 'invalid')
 }
 
