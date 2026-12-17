@@ -268,22 +268,50 @@ export function editionCommandAccess(commands: ProjectCommands, withFixers = fal
 }
 
 /**
+ * What the model is told it may run (ADR-0151). The CLI is refused every command that is not on the list, and it is never told the list
+ * otherwise, so it tries `npx playwright test` while `npm run test:e2e` is allowed. Every line passed `SAFE_TOKEN` and `isValidCommandPattern`,
+ * so no brace or newline reaches a template.
+ */
+export function commandNotice(access: CommandAccess): string {
+  const listed = access.level === 'allowed' ? access.allowed.filter((line) => line !== 'true') : []
+  if (listed.length === 0) return ''
+  return [
+    'Commands you may run (any other command is refused, and a refusal is final for that command):',
+    ...listed.map((line) => `- ${line}`),
+    'Give a listed script its arguments after `--` (`npm run <script> -- <arguments>`). To run one test file, use the listed test script with that file; do not call a test runner or a script it runs (`npx playwright`, `npx vitest`, a build script) yourself, and never regenerate snapshots or run a formatter that writes.',
+    'A chained or piped command is allowed only when every part is listed: read files with your file tools, one command at a time.'
+  ].join('\n')
+}
+
+/** The notice added to every step that writes code or fixes it, inside loops and groups too. */
+function withCommandNotice(steps: Step[], access: CommandAccess): Step[] {
+  const notice = commandNotice(access)
+  if (!notice) return steps
+  const walk = (step: Step): Step => {
+    const inner = step.steps ? { ...step, steps: step.steps.map(walk) } : step
+    return inner.kind === 'generate' || inner.kind === 'refine' ? { ...inner, prompt: `${inner.prompt}\n\n${notice}` } : inner
+  }
+  return steps.map(walk)
+}
+
+/**
  * What every autopilot factory shares: the template, the provider, the context, the steps, one conversation per phase with reviews and the
  * parallel readers fresh (ADR-0132), and the access that lets the unattended run edit its own worktree (ADR-0140).
  */
 function editionFields(input: Pick<BuildInput, 'providerId' | 'task' | 'projectPath' | 'commands' | 'prerequisite'>, steps: Step[]) {
+  const access = editionCommandAccess(input.commands, input.prerequisite !== undefined)
   return {
     templateId: 'autopilot',
     ...(input.providerId ? { providerId: input.providerId } : {}),
     modelStrategy: 'by-kind' as const,
     context: { include: contextInclude(input.task.title), exclude: [], maxBytes: TASK_CONTEXT_BYTES, includeTree: true, projectPath: input.projectPath },
     inputHint: '',
-    steps,
+    steps: withCommandNotice(steps, access),
     sessions: 'by-phase' as const,
     trustCommands: true,
     unattendedCommandAccess: true,
     // Above the `edits` level, so the run may edit its worktree instead of pasting whole files.
-    commandAccess: editionCommandAccess(input.commands, input.prerequisite !== undefined)
+    commandAccess: access
   }
 }
 

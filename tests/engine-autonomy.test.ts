@@ -130,6 +130,14 @@ describe('autonomy policy at a CLI tool question', () => {
     expect(events.find((e) => e.type === 'policy.decision')).toMatchObject({ verdict: 'allow', ruleId: 'commands.unmatched' })
   })
 
+  it('names the allowed commands in the refusal of an unlisted one, so the model picks one that runs (ADR-0151)', async () => {
+    const policy = autonomousPolicy()
+    policy.permissions.unmatched = 'deny'
+    const { provider, events } = await ask(['npx playwright test'], policy, [], 'manual', access('allowed', ['npm test', 'npm run test:e2e']))
+    expect(provider.answers).toEqual([{ allow: false, reason: 'Refused by the autonomy policy (commands.unmatched). Allowed commands: npm test; npm run test:e2e.' }])
+    expect(events.find((e) => e.type === 'policy.decision')).toMatchObject({ verdict: 'deny', ruleId: 'commands.unmatched' })
+  })
+
   it('still asks a person about an ask-first command', async () => {
     const { provider, gates } = await ask(['git push origin main'], autonomousPolicy(), [{ action: 'reject', reason: 'no' }])
     expect(gates).toEqual(['command'])

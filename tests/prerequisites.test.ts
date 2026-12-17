@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { buildFixFactory, buildTaskFactory, editionCommandAccess } from '@core/editions/autopilot/factory-builder'
-import { detectCommands } from '@core/editions/autopilot/commands'
+import { buildFixFactory, buildTaskFactory, commandNotice, editionCommandAccess } from '@core/editions/autopilot/factory-builder'
+import { detectCommands, isPlainTestScript } from '@core/editions/autopilot/commands'
 import { baseFailuresOfRun } from '@core/editions/autopilot/prerequisites'
 import { MAX_OPEN_PREREQUISITES, MAX_RESUMES, decideResume, decideWaiting, prerequisiteId, prerequisiteTitle, stateOf } from '@autopilot/shared/prerequisites'
 import { defaultProjectConfig, type TaskRow } from '@autopilot/shared/types'
@@ -118,6 +118,79 @@ describe('the project’s other test scripts', () => {
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('test scripts found by what they are, not by one spelling (ADR-0151)', () => {
+  // The scripts of a real project whose end-to-end suite has a script per device group, one that rewrites snapshots and one that opens a report.
+  const moviesRequest = {
+    build: 'npm run build:server && npm run build:web',
+    'build:web': 'vite build --config web/vite.config.ts',
+    dev: 'tsx watch src/index.ts',
+    lint: 'eslint .',
+    format: 'prettier --write .',
+    'format:check': 'prettier --check .',
+    test: 'vitest run',
+    'test:watch': 'vitest',
+    'e2e:install': 'playwright install --with-deps',
+    'test:e2e': 'npm run build:web && playwright test',
+    'test:e2e:ui': 'npm run build:web && playwright test --ui',
+    'test:e2e:mobile': 'npm run build:web && playwright test --project=iphone --project=pixel --project=ipad',
+    'test:e2e:desktop': 'npm run build:web && playwright test --project=laptop-chromium --project=desktop-webkit',
+    'test:e2e:update-snapshots': 'npm run build:web && playwright test visual.spec.ts --update-snapshots',
+    'test:e2e:report': 'playwright show-report'
+  }
+
+  it('lets a task run every plain end-to-end variant, and none that writes, opens a window or a report', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'cmds-'))
+    try {
+      await writeFile(join(dir, 'package.json'), JSON.stringify({ scripts: moviesRequest }))
+      const found = await detectCommands(dir)
+      expect(found.extraTests).toEqual([['npm', 'run', 'test:e2e'], ['npm', 'run', 'test:e2e:mobile'], ['npm', 'run', 'test:e2e:desktop']])
+      const access = editionCommandAccess(found)
+      expect(access.allowed).toEqual(expect.arrayContaining(['npm run test:e2e', 'npm run test:e2e:mobile', 'npm run test:e2e:desktop']))
+      for (const never of ['npm run test:e2e:update-snapshots', 'npm run test:e2e:ui', 'npm run test:e2e:report', 'npm run e2e:install', 'npm run test:watch', 'npm run build:web', 'npm run format'])
+        expect(access.allowed).not.toContain(never)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('finds a test script by what it runs when its name says nothing', () => {
+    expect(isPlainTestScript('check:browser', 'playwright test --project=pixel')).toBe(true)
+    expect(isPlainTestScript('verify', 'vitest run --coverage')).toBe(true)
+    expect(isPlainTestScript('unit-tests', 'node --test')).toBe(true)
+    expect(isPlainTestScript('verify', 'vitest')).toBe(false)
+    expect(isPlainTestScript('check', 'tsc --noEmit')).toBe(false)
+    expect(isPlainTestScript('check', 'jest -u')).toBe(false)
+    expect(isPlainTestScript('test:visual', 'playwright test --update-snapshots')).toBe(false)
+  })
+
+  it('matches whole words in a name, so `build`, `suite` and `device` are not read as `ui` or `dev`', () => {
+    expect(isPlainTestScript('test:suite', 'vitest run')).toBe(true)
+    expect(isPlainTestScript('test:device-matrix', 'playwright test')).toBe(true)
+    expect(isPlainTestScript('test:fixtures-load', 'vitest run')).toBe(true)
+    expect(isPlainTestScript('test:dev', 'vitest run')).toBe(false)
+    expect(isPlainTestScript('test:ui', 'vitest run')).toBe(false)
+  })
+
+  it('puts the list in every step that writes or fixes code, and only there', () => {
+    const commands = { install: ['npm', 'ci'], lint: ['npm', 'run', 'lint'], test: ['npm', 'test'], extraTests: [['npm', 'run', 'test:e2e']], source: 'package.json' }
+    const f = buildTaskFactory({ projectId: 'p1', worktreeRoot: '/tmp/wt', projectPath: '/tmp/p', config: { ...defaultProjectConfig(), integrationBranch: 'develop' }, commands, task: { id: 'A-1', title: 'A task' }, size: 'S' })
+    const withList = (steps: typeof f.steps): string[] => steps.flatMap((st) => [...(st.prompt.includes('Commands you may run') ? [st.id] : []), ...withList(st.steps ?? [])])
+    const ids = withList(f.steps)
+    expect(ids).toContain('implement')
+    expect(ids).toContain('fixes')
+    for (const st of f.steps) if (st.kind !== 'generate' && st.kind !== 'refine' && !st.steps) expect(st.prompt).not.toContain('Commands you may run')
+  })
+
+  it('tells the model what it may run, with only safe lines and never a pipeline', () => {
+    const notice = commandNotice({ level: 'allowed', allowed: ['npm run lint', 'npm run test:e2e', 'true'], ask: [] })
+    expect(notice).toContain('- npm run test:e2e')
+    expect(notice).not.toContain('- true')
+    expect(notice).not.toMatch(/\{\{/)
+    expect(commandNotice({ level: 'edits', allowed: [], ask: [] })).toBe('')
+    expect(commandNotice({ level: 'allowed', allowed: ['true'], ask: [] })).toBe('')
   })
 })
 
