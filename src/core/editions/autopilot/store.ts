@@ -18,7 +18,7 @@ const TaskRowSchema = z.object({
   taskId: z.string().max(100),
   title: z.string().max(200).default(''),
   ref: WorkItemRefSchema.optional(),
-  phase: z.enum(['queued', 'working', 'waiting-checks', 'waiting-review', 'merged', 'promoted', 'blocked', 'paused']),
+  phase: z.enum(['queued', 'working', 'waiting-checks', 'waiting-review', 'merged', 'promoted', 'blocked', 'paused', 'waiting-prerequisite']),
   size: z.enum(['S', 'M', 'L', 'XL']).optional(),
   agentState: z.string().max(120).optional(),
   runId: z.string().max(100).optional(),
@@ -54,6 +54,12 @@ const TaskRowSchema = z.object({
   pullRequestUrl: z.string().max(500).optional(),
   url: z.string().max(2000).optional(),
   scopeAsked: z.boolean().optional(),
+  prerequisite: z.object({ check: z.enum(['lint', 'typecheck', 'format', 'test', 'build']) }).optional(),
+  waitsFor: z.array(z.string().max(100)).max(5).optional(),
+  waitedOn: z.array(z.enum(['lint', 'typecheck', 'format', 'test', 'build'])).max(5).optional(),
+  resumes: z.number().int().min(0).max(10).optional(),
+  flakyRetries: z.number().int().min(0).max(5).optional(),
+  acceptedInherited: z.array(z.enum(['lint', 'typecheck', 'format', 'test', 'build'])).max(5).optional(),
   reason: z.string().max(500).optional(),
   updatedAt: z.number()
 })

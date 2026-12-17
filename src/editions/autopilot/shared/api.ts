@@ -113,6 +113,8 @@ export interface AutopilotApi {
     /** Sets the size the work is planned for (S to XL). It is read when the task starts from the beginning: a run already under way keeps the plan it was made with. */
     setTaskSize(projectId: string, taskId: string, size: TaskSize): Promise<void>
     resumeTask(projectId: string, taskId: string): Promise<void>
+    /** For a task that waits for the base to be put right: it starts again now, with the checks that fail on the base taken as known and not run (ADR-0150). */
+    acceptInherited(projectId: string, taskId: string): Promise<void>
     /** Pause or resume one project's autonomy. */
     setProjectEnabled(projectId: string, enabled: boolean): Promise<void>
     /** Spend and tokens per day over the last days: all, task runs and fixes, per project and the costliest tasks. No network. */

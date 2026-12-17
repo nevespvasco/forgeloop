@@ -32,7 +32,8 @@ import { TASK_SIZES, type EditionProjectConfig, type TaskRow, type TaskSize } fr
 import { configIssues, EditionProjectConfigSchema } from './config'
 import { detectCommands, type Argv } from './commands'
 import { inspectEnv, writeWorktreeEnv, type FilterOptions } from './env'
-import { buildFixFactory, buildTaskFactory, verificationForFix } from './factory-builder'
+import { buildFixFactory, buildTaskFactory, verificationForFix, withoutAccepted } from './factory-builder'
+import { baseFailuresOfRun } from './prerequisites'
 import { draftSkill, learnFrom } from './learned-skills'
 import { adoptExternalSkills, type AdoptionResult } from './skill-adoption'
 import { createLifecycle } from './lifecycle'
@@ -354,13 +355,13 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
 
     // ---- runs ----
     const runs: RunPort = {
-      async start({ projectId, config, task, size, attempt, notes, baseBranch }) {
+      async start({ projectId, config, task, size, attempt, notes, baseBranch, prerequisite, acceptedChecks }) {
         // A moved base was checked when it was accepted; the guard runs again here, so a setup changed since cannot start on production.
         if (baseBranch) assertNotProd(baseBranch, config, 'worktree')
         const project = await projectOf(projectId)
         await giveWayToRun(projectId)
         if (!project.workspace) throw new AppError('This project has no worktree folder yet. Save its setup again.', 'config')
-        const commands = await detectCommands(project.path)
+        const commands = withoutAccepted(await detectCommands(project.path), acceptedChecks)
         const common = {
           projectId, worktreeRoot: project.workspace.worktreeRoot ?? join(host.dataDir, 'worktrees', projectId), projectPath: project.path, config, commands, task: { id: task.id, title: task.title },
           skills: await skillsFor(project.path, config.skillRepos),
@@ -369,7 +370,10 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         }
         // The fix factory first, so the task's pull request knows which factory fixes its checks.
         const fixer = await i.factories.save(toStoredFactory(buildFixFactory(common)))
-        const factory = buildTaskFactory({ ...common, size, ...(notes?.length ? { notes } : {}), budgetAllows: (scheduler.last()?.remaining ?? 0) >= 0.4, fixFactoryId: fixer.id, ...(baseBranch ? { baseBranch } : {}) })
+        // Checks taken as failing on the base are not run, and the pull request says so in fixed words (ADR-0150).
+        const acceptedNotes = acceptedChecks?.length ? [`These checks fail on the integration branch itself and were not run for this task: ${acceptedChecks.join(', ')}.`] : []
+        const allNotes = [...(notes ?? []), ...acceptedNotes]
+        const factory = buildTaskFactory({ ...common, size, ...(prerequisite ? { prerequisite } : {}), ...(acceptedChecks?.length ? { acceptedChecks } : {}), ...(allNotes.length ? { notes: allNotes } : {}), budgetAllows: (scheduler.last()?.remaining ?? 0) >= 0.4, fixFactoryId: fixer.id, ...(baseBranch ? { baseBranch } : {}) })
         const saved = await i.factories.save(toStoredFactory(factory))
         if (allowsProtectedChanges(task.labels)) mayChangeProtected.add(saved.id)
         const started = await i.manager.start({ factoryId: saved.id, input: `${task.id}: ${task.title}`, origin: task.ref, requestId: taskRequestId(projectId, task.id, attempt) }, 'autopilot')
@@ -519,6 +523,32 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     let scheduler: ReturnType<typeof createScheduler>
     const lifecycle = createLifecycle({
       store, source: sourceFor, pr: prPort, judge, quota, runs, worktrees, followUps, manager: managerPort, base: basePort,
+      prerequisites: {
+        blocking: async (runId) => {
+          const run = await i.runs.get(runId)
+          return run ? baseFailuresOfRun(run).blocking : []
+        },
+        measured: async (runId) => {
+          const run = await i.runs.get(runId)
+          return run ? baseFailuresOfRun(run).measured : []
+        },
+        passesAgain: async (runId) => {
+          const run = await i.runs.get(runId)
+          const path = run?.workspace?.path
+          if (!run || !path) return false
+          const failing = baseFailuresOfRun(run).failing
+          if (failing.length === 0) return false
+          const commands = await detectCommands(path)
+          for (const name of failing) {
+            const argv = commands[name]
+            if (!argv || argv.length === 0) return false
+            const [file, ...args] = argv
+            const result = await runCommand(argv.join(' '), { cwd: path, timeoutMs: 15 * 60_000, signal: new AbortController().signal, argv: { file: file as string, args } })
+            if (result.exitCode !== 0) return false
+          }
+          return true
+        }
+      },
       explain: async (runId) => {
         const run = await i.runs.get(runId)
         return run ? explainVerificationFailure(run) : undefined
@@ -730,6 +760,11 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         // A resume starts work now, so it waits while autonomy is paused (a task put back in the queue would wait there anyway).
         if (i.killSwitch.paused) throw new AppError('Autonomy is paused. Switch it back on to continue a task.', 'invalid')
         await lifecycle.resume(projectId, taskId)
+        changed()
+      },
+      acceptInherited: async (projectId, taskId) => {
+        if (i.killSwitch.paused) throw new AppError('Autonomy is paused. Switch it back on to continue a task.', 'invalid')
+        await lifecycle.acceptInherited(projectId, taskId)
         changed()
       },
       async setProjectEnabled(projectId, enabled) {

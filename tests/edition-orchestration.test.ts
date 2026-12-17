@@ -6,7 +6,7 @@ import { CHECKS_PENDING_LIMIT_MS, createLifecycle } from '@core/editions/autopil
 import { createPromotionCheck } from '@core/editions/autopilot/promotion-check'
 import { createScheduler } from '@core/editions/autopilot/scheduler'
 import { EditionStore } from '@core/editions/autopilot/store'
-import type { BasePort, JudgePort, ManagerPort, PullRequestPort, QuotaPort, RunPort, SourceTask, StartTaskInput, TaskSourcePort } from '@core/editions/autopilot/ports'
+import type { BasePort, JudgePort, ManagerPort, PrerequisitePort, PullRequestPort, QuotaPort, RunPort, SourceTask, StartTaskInput, TaskSourcePort } from '@core/editions/autopilot/ports'
 import type { Evidence } from '@autopilot/shared/evidence'
 import { defaultProjectConfig, type EditionProjectConfig, type TaskRow } from '@autopilot/shared/types'
 import { WRONG_BASE_ERROR } from '@shared/base-check'
@@ -210,7 +210,7 @@ describe('scheduler', () => {
   })
 })
 
-function lifecycleHarness(opts: { base?: BasePort; manager?: ManagerPort; explain?: (runId: string) => Promise<string | undefined>; states?: Record<string, string>; pr?: Partial<PullRequestPort>; q?: ReturnType<typeof quota>; topics?: Record<string, 'clear' | 'pending' | 'unsure'> } = {}) {
+function lifecycleHarness(opts: { prerequisites?: PrerequisitePort; base?: BasePort; manager?: ManagerPort; explain?: (runId: string) => Promise<string | undefined>; states?: Record<string, string>; pr?: Partial<PullRequestPort>; q?: ReturnType<typeof quota>; topics?: Record<string, 'clear' | 'pending' | 'unsure'> } = {}) {
   const src = fakeSource([], opts.states ?? { 'A-1': 'In progress' })
   const runs = fakeRuns()
   const q = opts.q ?? quota(1)
@@ -237,6 +237,7 @@ function lifecycleHarness(opts: { base?: BasePort; manager?: ManagerPort; explai
     worktrees: { remove: async (r) => void log.push(`rm ${r.taskId}`) },
     ...(opts.manager ? { manager: opts.manager } : {}),
     ...(opts.base ? { base: opts.base } : {}),
+    ...(opts.prerequisites ? { prerequisites: opts.prerequisites } : {}),
     ...(opts.explain ? { explain: opts.explain } : {}),
     followUps: async () => [{ title: 'Add a test', detail: 'for x', reason: 'out of scope' }],
     afterTerminal: () => void terminal++,
@@ -976,5 +977,151 @@ describe('a stacked pull request (ADR-0138)', () => {
     await h.lifecycle.reconcile()
     expect(h.log).not.toContain('merge')
     expect((await store.tasks('p1'))[0]).toMatchObject({ baseBranch: 'feature/nav' })
+  })
+})
+
+describe('a check that fails on the base (ADR-0150)', () => {
+  const VERIFY_ERROR = 'Verification did not pass: Project checks still failing after 3 rounds.'
+  const prereq = (blocking: ('test' | 'format' | 'build')[], measured: ('test' | 'format' | 'build')[] = blocking, again = false): PrerequisitePort => ({ blocking: async () => blocking, measured: async () => measured, passesAgain: async () => again })
+
+  it('makes a task for the check and waits instead of blocking or asking the manager', async () => {
+    const asked: string[] = []
+    const h = lifecycleHarness({ prerequisites: prereq(['test']), manager: { onRunFailed: async (id) => (asked.push(id), { why: 'x' }) } })
+    await store.setConfig('p1', config({ managerActs: true }))
+    await seedWorking()
+    await h.lifecycle.onRunFinished('run-A-1', 'failed', VERIFY_ERROR)
+    const rows = await store.tasks('p1')
+    expect(rows.find((r) => r.taskId === 'A-1')).toMatchObject({ phase: 'waiting-prerequisite', waitsFor: ['PREREQ-test'], waitedOn: ['test'] })
+    expect(rows.find((r) => r.taskId === 'PREREQ-test')).toMatchObject({ phase: 'queued', prerequisite: { check: 'test' }, size: 'S' })
+    expect(asked).toEqual([])
+    expect(h.terminal()).toBeGreaterThan(0)
+  })
+  it('shares one prerequisite between tasks that wait on the same check', async () => {
+    const h = lifecycleHarness({ prerequisites: prereq(['test']) })
+    await store.setConfig('p1', config())
+    await seedWorking()
+    await seedWorking({ taskId: 'A-2', runId: 'run-A-2' })
+    await h.lifecycle.onRunFinished('run-A-1', 'failed', VERIFY_ERROR)
+    await h.lifecycle.onRunFinished('run-A-2', 'failed', VERIFY_ERROR)
+    expect((await store.tasks('p1')).filter((r) => r.prerequisite)).toHaveLength(1)
+  })
+  it('does not make a task for a task that fixes the base, and blocks it', async () => {
+    const h = lifecycleHarness({ prerequisites: prereq(['test']) })
+    await store.setConfig('p1', config())
+    await seedWorking({ taskId: 'PREREQ-test', runId: 'run-P', prerequisite: { check: 'test' } })
+    await h.lifecycle.onRunFinished('run-P', 'failed', VERIFY_ERROR)
+    const rows = await store.tasks('p1')
+    expect(rows.find((r) => r.taskId === 'PREREQ-test')?.phase).toBe('blocked')
+    expect(rows).toHaveLength(1)
+  })
+  it('blocks, asking a person, once the task has gone back to work three times', async () => {
+    const h = lifecycleHarness({ prerequisites: prereq(['test']) })
+    await store.setConfig('p1', config())
+    await seedWorking({ resumes: 3 })
+    await h.lifecycle.onRunFinished('run-A-1', 'failed', VERIFY_ERROR)
+    const row = (await store.tasks('p1')).find((r) => r.taskId === 'A-1') as TaskRow
+    expect(row.phase).toBe('blocked')
+    expect(row.reason).toMatch(/3 times/)
+  })
+  it('goes back to work by itself, from the new base, when the prerequisite is merged', async () => {
+    const h = lifecycleHarness({ prerequisites: prereq(['test']) })
+    await store.setConfig('p1', config())
+    await seedWorking({ phase: 'waiting-prerequisite', waitsFor: ['PREREQ-test'], waitedOn: ['test'] })
+    await store.upsertTask({ projectId: 'p1', taskId: 'PREREQ-test', title: 't', phase: 'queued', prerequisite: { check: 'test' } })
+    await h.lifecycle.reconcile()
+    expect((await store.tasks('p1')).find((r) => r.taskId === 'A-1')?.phase).toBe('waiting-prerequisite')
+    await store.upsertTask({ projectId: 'p1', taskId: 'PREREQ-test', title: 't', phase: 'merged', prerequisite: { check: 'test' } })
+    await h.lifecycle.reconcile()
+    const row = (await store.tasks('p1')).find((r) => r.taskId === 'A-1') as TaskRow
+    expect(row).toMatchObject({ phase: 'queued', resumes: 1, attempt: 1 })
+    expect(row.waitsFor).toBeUndefined()
+    expect(row.acceptedInherited).toBeUndefined()
+    expect(h.log).toContain('rm A-1')
+    expect(h.src.states['A-1']).toBe('Ready')
+  })
+  it('goes back to work with the check taken as inherited when the prerequisite could not fix it', async () => {
+    const h = lifecycleHarness({ prerequisites: prereq(['test']) })
+    await store.setConfig('p1', config())
+    await seedWorking({ phase: 'waiting-prerequisite', waitsFor: ['PREREQ-test'], waitedOn: ['test'] })
+    await store.upsertTask({ projectId: 'p1', taskId: 'PREREQ-test', title: 't', phase: 'blocked', prerequisite: { check: 'test' } })
+    await h.lifecycle.reconcile()
+    expect((await store.tasks('p1')).find((r) => r.taskId === 'A-1')).toMatchObject({ phase: 'queued', resumes: 1, acceptedInherited: ['test'] })
+  })
+  it('waits for a fix to the base when the checks of a pull request fail on what the base already failed, before spending a fix', async () => {
+    const h = lifecycleHarness({ prerequisites: prereq([], ['format']), pr: { state: async () => ({ state: 'open', checks: 'failure', failing: ['ci'], headSha: 'b'.repeat(40) }) } })
+    await store.setConfig('p1', config())
+    await seedWorking({ phase: 'waiting-checks', pullRequest: { repo: 'o/r', number: 4 } })
+    await h.lifecycle.reconcile()
+    const row = (await store.tasks('p1')).find((r) => r.taskId === 'A-1') as TaskRow
+    expect(row).toMatchObject({ phase: 'waiting-prerequisite', waitedOn: ['format'] })
+    expect(h.log).not.toContain('fix')
+  })
+  it('brings the base into a pull request that waited, and checks it again, when the prerequisite is merged', async () => {
+    const h = lifecycleHarness({ prerequisites: prereq([], ['format']) })
+    await store.setConfig('p1', config())
+    await seedWorking({ phase: 'waiting-prerequisite', pullRequest: { repo: 'o/r', number: 4 }, waitsFor: ['PREREQ-format'], waitedOn: ['format'] })
+    await store.upsertTask({ projectId: 'p1', taskId: 'PREREQ-format', title: 't', phase: 'merged', prerequisite: { check: 'format' } })
+    await h.lifecycle.reconcile()
+    const row = (await store.tasks('p1')).find((r) => r.taskId === 'A-1') as TaskRow
+    expect(row).toMatchObject({ phase: 'waiting-checks', resumes: 1 })
+    expect(h.log).toContain('update-branch')
+    expect(h.log).not.toContain('rm A-1')
+  })
+  it('goes on with the run, once, when the checks that failed pass again with nothing changed', async () => {
+    const h = lifecycleHarness({ prerequisites: prereq([], [], true) })
+    await store.setConfig('p1', config())
+    await seedWorking()
+    await h.lifecycle.onRunFinished('run-A-1', 'failed', VERIFY_ERROR)
+    expect(h.runs.resumed).toEqual(['run-A-1'])
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'working', runId: 'run-A-1-again', flakyRetries: 1 })
+    // The same failure again is not tried a second time.
+    await h.lifecycle.onRunFinished('run-A-1-again', 'failed', VERIFY_ERROR)
+    expect(h.runs.resumed).toEqual(['run-A-1'])
+    expect((await store.tasks('p1'))[0]?.phase).toBe('blocked')
+  })
+  it('does not go on when the checks still fail on a second run', async () => {
+    const h = lifecycleHarness({ prerequisites: prereq([], [], false) })
+    await store.setConfig('p1', config())
+    await seedWorking()
+    await h.lifecycle.onRunFinished('run-A-1', 'failed', VERIFY_ERROR)
+    expect(h.runs.resumed).toEqual([])
+    expect((await store.tasks('p1'))[0]?.phase).toBe('blocked')
+  })
+  it('a person can say the base is known to fail, and the task starts again without those checks', async () => {
+    const h = lifecycleHarness({ prerequisites: prereq(['test']) })
+    await store.setConfig('p1', config())
+    await seedWorking({ phase: 'waiting-prerequisite', waitsFor: ['PREREQ-test'], waitedOn: ['test'] })
+    await store.upsertTask({ projectId: 'p1', taskId: 'PREREQ-test', title: 't', phase: 'working', prerequisite: { check: 'test' } })
+    await h.lifecycle.acceptInherited('p1', 'A-1')
+    expect((await store.tasks('p1')).find((r) => r.taskId === 'A-1')).toMatchObject({ phase: 'queued', resumes: 1, acceptedInherited: ['test'] })
+    // Nothing happens to a task that is not waiting.
+    await h.lifecycle.acceptInherited('p1', 'PREREQ-test')
+    expect((await store.tasks('p1')).find((r) => r.taskId === 'PREREQ-test')?.phase).toBe('working')
+  })
+  it('a person’s Resume starts a waiting task again and gives its resumes back', async () => {
+    const h = lifecycleHarness({ prerequisites: prereq(['test']) })
+    await store.setConfig('p1', config())
+    await seedWorking({ phase: 'waiting-prerequisite', waitsFor: ['PREREQ-test'], waitedOn: ['test'], resumes: 3 })
+    await h.lifecycle.resume('p1', 'A-1')
+    expect((await store.tasks('p1')).find((r) => r.taskId === 'A-1')).toMatchObject({ phase: 'queued', resumes: 0 })
+  })
+  it('the scheduler starts a prerequisite first, with no tracker involved', async () => {
+    await store.setConfig('p1', config())
+    await store.upsertTask({ projectId: 'p1', taskId: 'PREREQ-test', title: 'Make the test check pass', phase: 'queued', size: 'S', prerequisite: { check: 'test' }, scopeAsked: true })
+    const src = fakeSource([task('A-2')])
+    const starts: StartTaskInput[] = []
+    const scheduler = createScheduler({ store, source: () => src.port, judge: judge({}), quota: quota(1), runs: { ...fakeRuns().port, start: async (i) => (starts.push(i), { runId: `run-${i.task.id}` }) }, paused: () => false, onStartFailure: async () => undefined })
+    await scheduler.evaluate()
+    expect(starts.map((i) => i.task.id)).toEqual(['PREREQ-test', 'A-2'])
+    expect(starts[0]).toMatchObject({ prerequisite: 'test' })
+    expect(src.calls.filter((c) => c.includes('PREREQ'))).toEqual([])
+  })
+  it('hands the accepted checks to the run that starts again', async () => {
+    await store.setConfig('p1', config())
+    await store.upsertTask({ projectId: 'p1', taskId: 'A-1', title: 'Task A-1', ref: { source: 'linear', id: 'A-1' }, phase: 'queued', size: 'M', attempt: 1, acceptedInherited: ['test'] })
+    const starts: StartTaskInput[] = []
+    const scheduler = createScheduler({ store, source: () => fakeSource([task('A-1')]).port, judge: judge({}), quota: quota(1), runs: { ...fakeRuns().port, start: async (i) => (starts.push(i), { runId: 'run-2' }) }, paused: () => false, onStartFailure: async () => undefined })
+    await scheduler.evaluate()
+    expect(starts[0]).toMatchObject({ acceptedChecks: ['test'] })
   })
 })

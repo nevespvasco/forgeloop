@@ -292,6 +292,11 @@ export function TaskPage({ row, wanted, tasks, onBack, onSwitch, onChanged }: { 
               Write to task
             </Button>
           ) : null}
+          {row.phase === 'waiting-prerequisite' ? (
+            <Button size="sm" variant="secondary" loading={busy} onClick={() => void act(() => api.work.acceptInherited(row.projectId, row.taskId))}>
+              Go on, the base is known to fail
+            </Button>
+          ) : null}
           {can.resume ? (
             <Button size="sm" variant="primary" loading={busy} onClick={() => void act(() => api.work.resumeTask(row.projectId, row.taskId))}>
               {resumeLabel(row, run.data)}
