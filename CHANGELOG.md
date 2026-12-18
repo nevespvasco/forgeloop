@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-18
+
+### Added
+- Autopilot: after a worktree's install, the app installs the browsers the project's tests need (Playwright, Cypress) with a fixed installer run from the binary the install just made. Never `--with-deps`, never a project script, and a failure ends the run before the first step, so no tokens are spent on a machine problem. ADR-0157.
+
 ## [0.33.0] - 2026-12-17
 
 ### Added
