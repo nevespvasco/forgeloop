@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-18
+
+### Added
+- Autopilot: the agent may run any command the task needs (a tool of the domain, a script that reproduces a failure, a package it installs) inside the Claude CLI's own sandbox. Writes go only to the worktree and a scratch folder next to it, which is emptied before the first step and deleted when the run ends. Reads outside the project are blocked except the tool installs, browser caches and the repository's `.git`. `.env`, home-folder tokens and token variables are hidden, and the network reaches only the package registries. A command never retries outside the sandbox. Nothing to set: where no sandbox can start (Linux without a working `bwrap`), the project's checks run as before. ADR-0158.
+
 ## [0.34.0] - 2026-12-18
 
 ### Added
