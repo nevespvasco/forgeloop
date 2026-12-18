@@ -2,6 +2,7 @@ import { FactorySchema, newId, type AppRunConfig, type CommandAccess, type Facto
 import { autonomousPolicy } from '@shared/autonomy-helpers'
 import { DEFAULT_ASK_COMMANDS, isLoopbackHttpUrl, isValidCommandPattern } from '@shared/domain-helpers'
 import { branchNameFor } from '@autopilot/shared/promotion'
+import { SCRATCH_ENV } from '../../providers/command-access'
 import { modelForRole, reviewRoleFor, subagentCount, type StepRole } from '@autopilot/shared/subagents'
 import type { EditionProjectConfig, TaskSize } from '@autopilot/shared/types'
 import { TEMPLATES } from '../../templates'
@@ -68,6 +69,8 @@ export interface BuildInput {
   baseChecks?: Measure
   /** The provider the steps run on. */
   providerId?: string
+  /** The Claude CLI's sandbox can start on this machine (ADR-0158): the agent may then run any command inside it. Default: no, the listed checks only. */
+  sandbox?: boolean
   /** The branch the task starts from when it is not the integration branch: set only after the git checks accepted it (ADR-0138). */
   baseBranch?: string
   now?: number
@@ -295,13 +298,14 @@ export function gateChecks(commands: ProjectCommands): string[] {
  * What the CLI may do in the task's worktree (ADR-0140): edit its files in place, and run the project's own checks without asking. Every other
  * command, and the ask-first list, is a question nobody answers on an autopilot run, so it is refused (`editionPolicy`), never left waiting.
  */
-export function editionCommandAccess(commands: ProjectCommands, withFixers = false): CommandAccess {
+export function editionCommandAccess(commands: ProjectCommands, withFixers = false, sandbox = false): CommandAccess {
   // The scripts that write files (a formatter, `lint:fix`) are allowed only to a task that puts a check of the base right (ADR-0150).
   const fixers = withFixers ? (commands.fixers ?? []).filter((argv) => argv.length > 0 && argv.every((t) => SAFE_TOKEN.test(t))).map((argv) => argv.join(' ')) : []
   // The project's other test scripts (an end-to-end suite) may be run while the task works, so a check that only runs there is not refused.
   const tests = (commands.extraTests ?? []).filter((argv) => argv.length > 0 && argv.every((t) => SAFE_TOKEN.test(t))).map((argv) => argv.join(' '))
   const allowed = [...new Set([...gateChecks(commands), ...tests, ...fixers].filter((line) => line !== 'true' && isValidCommandPattern(line)))]
-  return { level: 'allowed', allowed, ask: [...DEFAULT_ASK_COMMANDS] }
+  // With a sandbox (ADR-0158) any other command runs too, inside it; the list stays, so where the sandbox cannot start the checks still run.
+  return { level: 'allowed', allowed, ask: [...DEFAULT_ASK_COMMANDS], ...(sandbox ? { sandbox: true } : {}) }
 }
 
 /**
@@ -311,12 +315,24 @@ export function editionCommandAccess(commands: ProjectCommands, withFixers = fal
  */
 export function commandNotice(access: CommandAccess): string {
   const listed = access.level === 'allowed' ? access.allowed.filter((line) => line !== 'true') : []
+  const tests = [
+    'Give a listed script its arguments after `--` (`npm run <script> -- <arguments>`). To run one test file, use the listed test script with that file; do not call a test runner or a script it runs (`npx playwright`, `npx vitest`, a build script) yourself, and never regenerate snapshots or run a formatter that writes.',
+    'Run only the test files your change adds or touches, never a whole end-to-end suite: a test that has no saved screenshot writes one from this machine, and those files are taken out of the change (ADR-0152).'
+  ]
+  if (access.sandbox) {
+    return [
+      'Your commands run in a sandbox (ADR-0158). You may run any command you need to understand or check the problem (a tool of the domain, a script that reproduces it), but the sandbox decides what it may do: it writes only inside this folder and the scratch folder below, it reads nothing outside them but the installed tools, it cannot read credential files, tokens or the `.env` file, and the network reaches only the package registries (npm, PyPI). A refusal is final: do not try to get around it. Publishing and pushing are always refused.',
+      'Inside the sandbox, `git status` may list files at the top of this folder that are not in the project (`.bashrc`, `.zshrc`, `.mcp.json`, `.vscode`, `.idea`): they are the sandbox\'s own, exist only while a command runs, and are never committed. Leave them alone.',
+      `Put everything you make only to try something (a reproduction script, a sample file, a tool you install) in the folder named by \`$${SCRATCH_ENV}\`, next to this one, never in this folder: the project's checks never read it, it never goes into the pull request, and the app deletes it when the run ends.`,
+      ...(listed.length ? ['The project\'s own checks:', ...listed.map((line) => `- ${line}`), ...tests] : []),
+      'Read and edit files with your file tools, not with shell commands.'
+    ].join('\n')
+  }
   if (listed.length === 0) return ''
   return [
     'Commands you may run (any other command is refused, and a refusal is final for that command):',
     ...listed.map((line) => `- ${line}`),
-    'Give a listed script its arguments after `--` (`npm run <script> -- <arguments>`). To run one test file, use the listed test script with that file; do not call a test runner or a script it runs (`npx playwright`, `npx vitest`, a build script) yourself, and never regenerate snapshots or run a formatter that writes.',
-    'Run only the test files your change adds or touches, never a whole end-to-end suite: a test that has no saved screenshot writes one from this machine, and those files are taken out of the change (ADR-0152).',
+    ...tests,
     'A chained or piped command is allowed only when every part is listed: read files with your file tools, one command at a time.'
   ].join('\n')
 }
@@ -336,8 +352,8 @@ function withCommandNotice(steps: Step[], access: CommandAccess): Step[] {
  * What every autopilot factory shares: the template, the provider, the context, the steps, one conversation per phase with reviews and the
  * parallel readers fresh (ADR-0132), and the access that lets the unattended run edit its own worktree (ADR-0140).
  */
-function editionFields(input: Pick<BuildInput, 'providerId' | 'task' | 'projectPath' | 'commands' | 'prerequisite'>, steps: Step[]) {
-  const access = editionCommandAccess(input.commands, input.prerequisite !== undefined)
+function editionFields(input: Pick<BuildInput, 'providerId' | 'task' | 'projectPath' | 'commands' | 'prerequisite' | 'sandbox'>, steps: Step[]) {
+  const access = editionCommandAccess(input.commands, input.prerequisite !== undefined, input.sandbox === true)
   return {
     templateId: 'autopilot',
     ...(input.providerId ? { providerId: input.providerId } : {}),

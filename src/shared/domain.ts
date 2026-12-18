@@ -78,7 +78,13 @@ export const CommandAccessSchema = z.object({
   /** Command prefixes the tool may run without asking at the `allowed` level, e.g. `pnpm test`. */
   allowed: z.array(CommandPatternSchema).max(MAX_COMMAND_PATTERNS).default([]),
   /** Command prefixes that always wait for the user. An empty list asks about nothing. */
-  ask: z.array(CommandPatternSchema).max(MAX_COMMAND_PATTERNS).default(() => [...DEFAULT_ASK_COMMANDS])
+  ask: z.array(CommandPatternSchema).max(MAX_COMMAND_PATTERNS).default(() => [...DEFAULT_ASK_COMMANDS]),
+  /**
+   * The autopilot's runs only (ADR-0158): any command runs without asking, inside the Claude CLI's own sandbox (writes in the folder only,
+   * credential files hidden, network to the package registries only). Ignored on every other run, and where no sandbox can start the
+   * `allowed` list applies as before.
+   */
+  sandbox: z.boolean().optional()
 })
 export type CommandAccess = z.infer<typeof CommandAccessSchema>
 

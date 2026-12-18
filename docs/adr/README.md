@@ -166,3 +166,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0155](0155-the-last-verification-round-reruns-only-what-the-fixes-touched.md) | The last verification round reruns only what the fixes touched | Accepted |
 | [0156](0156-the-app-runs-the-end-to-end-specs-a-change-touches.md) | The app runs the end-to-end specs a change touches | Accepted |
 | [0157](0157-the-autopilot-installs-the-browsers-its-tests-need.md) | The autopilot installs the browsers its tests need | Accepted |
+| [0158](0158-the-autopilot-runs-any-command-inside-a-sandbox.md) | The autopilot runs any command inside a sandbox | Accepted |
