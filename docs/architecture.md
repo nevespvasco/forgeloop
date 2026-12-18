@@ -670,6 +670,8 @@ asks `EngineHost.changedSpecs` (`core/changed-specs.ts`: `gitChangedSince` again
 as an argument vector, never a shell, and records them in `StepRun.specs`. With no spec, the step is skipped. The reviewers, the fix step
 and the pull request read the result, and the pull request's text is built from the stored run.
 
+**The browsers a runner needs (ADR-0157).** After the worktree's install, `afterWorkspace` runs `detectTestTools` (`core/editions/autopilot/commands.ts`): for Playwright or Cypress declared in `package.json` and installed in the worktree, a fixed `install` from the local binary (`npx --no`, `pnpm exec`, `bunx --no-install`), as an argument vector, never `--with-deps` and never a project script. A failure ends the run with fixed words before the first step.
+
 **A task on the wrong base (ADR-0138).** The edition sets `Step.reportsBase` on the implement step. In an `autopilot` run, and only in
 the first pass of a loop, the step reads `BASE_CHECK_RULE` and may answer with a `base-check` block naming the branch the code is on and
 the paths missing here. `shared/base-check.ts` checks the block's shape, the engine keeps it as `StepRun.baseReport` and stops the run
