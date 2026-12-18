@@ -19,6 +19,8 @@ export interface RunAccess {
  *   `edits` level: it is about commands, and turning it on never lets those runs edit files on their own.
  * - The autopilot's factories opt in at the `allowed` level, so their unattended runs edit the task's worktree (ADR-0140). The engine then
  *   narrows it: on an unattended run only `generate` and `refine` steps edit, and a file outside the folder is never allowed by a rule.
+ * - The sandbox (ADR-0158), where any command runs without asking, is kept only on the autopilot's own runs: the assisted app asks
+ *   (ADR-0110), so on every other trigger it is dropped and the `allowed` list applies.
  */
 export function resolveRunAccess(input: {
   factory: Pick<Factory, 'commandAccess' | 'unattendedCommandAccess'>
@@ -30,7 +32,8 @@ export function resolveRunAccess(input: {
   hasProject: boolean
 }): RunAccess {
   const { factory, providerAccess, supported, trigger, hasProject } = input
-  const access = supported ? (factory.commandAccess ?? providerAccess) : undefined
+  const chosen = supported ? (factory.commandAccess ?? providerAccess) : undefined
+  const access = chosen?.sandbox && trigger !== 'autopilot' ? (({ sandbox: _sandbox, ...rest }) => rest)(chosen) : chosen
   const commands = access !== undefined && access.level !== 'edits'
   const unattended = isUnattendedTrigger(trigger)
   const allowEdits = hasProject && (!unattended || (factory.unattendedCommandAccess === true && commands))
