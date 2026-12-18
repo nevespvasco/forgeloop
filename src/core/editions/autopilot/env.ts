@@ -3,9 +3,10 @@
  * copy without anything that looks like production, and keeps values out of every event, log and error.
  */
 import { execFile } from 'node:child_process'
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { sandboxScratchFor } from '../../providers/command-access'
 
 const run = promisify(execFile)
 
@@ -174,6 +175,14 @@ export async function ensureIgnored(worktree: string, file = '.env'): Promise<vo
   const target = resolve(worktree, stdout.trim())
   await mkdir(dirname(target), { recursive: true })
   await appendFile(target, `\n${file}\n`)
+}
+
+/**
+ * Deletes the agent's scratch folder of a worktree (ADR-0158): the folder next to it that `sandboxScratchFor` names, never the worktree. A
+ * link in its place is removed, never followed; `rm` does not follow the links inside it either.
+ */
+export async function removeScratch(worktree: string): Promise<void> {
+  await rm(sandboxScratchFor(worktree), { recursive: true, force: true })
 }
 
 /**

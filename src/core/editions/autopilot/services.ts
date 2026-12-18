@@ -12,7 +12,7 @@ import { assertNotProd, branchMatches, isProdBranch, taskBase } from '@autopilot
 import { SCREENSHOT_BRANCH } from '@autopilot/shared/screenshots'
 import { addEvidence, evidenceFrom, type Evidence } from '@autopilot/shared/evidence'
 import { scanDiff, secretWarnings } from '@autopilot/shared/secret-scan'
-import { actionableReviews, allowsProtectedChanges, asksForWork, heldReply, holdForPerson, protectedChangeReason, pushedReply, unsafeChangeReason, renderReviewReport, scriptsChanged, testArtifactReason } from '@autopilot/shared/review-fix'
+import { actionableReviews, allowsProtectedChanges, asksForWork, heldReply, holdForPerson, protectedChangeReason, pushedReply, unsafeChangeReason, renderReviewReport, sandboxRecordReason, scriptsChanged, testArtifactReason } from '@autopilot/shared/review-fix'
 import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { proposedArtifacts, writeArtifact } from '../../artifacts'
@@ -33,8 +33,9 @@ import type { AutopilotApi, ChecklistItem, DetectedCommands, EnvView, Evaluation
 import { TASK_SIZES, type EditionProjectConfig, type TaskRow, type TaskSize } from '@autopilot/shared/types'
 import { configIssues, EditionProjectConfigSchema } from './config'
 import { detectCommands, detectTestTools, type Argv } from './commands'
-import { inspectEnv, writeWorktreeEnv, type FilterOptions } from './env'
+import { inspectEnv, removeScratch, writeWorktreeEnv, type FilterOptions } from './env'
 import { buildFixFactory, buildTaskFactory, changedSpecsStep, verificationForFix, withoutAccepted } from './factory-builder'
+import { sandboxAvailable } from '../../providers/cli'
 import { baseFailuresOfRun } from './prerequisites'
 import { draftSkill, learnFrom } from './learned-skills'
 import { adoptExternalSkills, type AdoptionResult } from './skill-adoption'
@@ -104,7 +105,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     const done = await gitRevertProtected(
       folder,
       base,
-      (path, file, change) => unsafeChangeReason(file) ?? testArtifactReason(path, change, isPackageRoot) ?? (mayProtected ? undefined : protectedChangeReason(path))
+      (path, file, change) => unsafeChangeReason(file) ?? sandboxRecordReason(path, change) ?? testArtifactReason(path, change, isPackageRoot) ?? (mayProtected ? undefined : protectedChangeReason(path))
     )
     return done.map((d) => ({ file: d.path, reason: d.reason }))
   }
@@ -121,6 +122,8 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       const value = await i.secrets.get(envOverrideKey(project.id, key))
       if (value !== undefined && value !== null) overrides[key] = value
     }
+    // The agent's scratch folder, next to the worktree, starts empty (ADR-0158).
+    await removeScratch(workspace.path)
     const written = await writeWorktreeEnv(project.path, workspace.path, { prodHosts: config.prodHosts, overrides, exceptions: config.prodKeyExceptions })
     if (written.missing.length) throw new AppError(`Missing environment keys: ${written.missing.join(', ')}. Add them to the project's .env, or give them a value for the worktree in the setup.`, 'config')
     const commands = await detectCommands(workspace.path)
@@ -379,6 +382,8 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const commands = withoutAccepted(await detectCommands(project.path, config.testScripts), acceptedChecks)
         const common = {
           projectId, worktreeRoot: project.workspace.worktreeRoot ?? join(host.dataDir, 'worktrees', projectId), projectPath: project.path, config, commands, task: { id: task.id, title: task.title },
+          // Any command, inside the CLI's sandbox, where one can start on this machine; else the project's checks only (ADR-0158).
+          sandbox: sandboxAvailable(),
           skills: await skillsFor(project.path, config.skillRepos),
           ...(project.runApp?.web?.command?.trim() ? { webApp: { command: project.runApp.web.command, url: project.runApp.web.url, readyTimeoutSec: project.runApp.web.readyTimeoutSec } } : {}),
           ...(project.runApp?.android || project.runApp?.ios ? { mobileApp: { ...(project.runApp.android ? { android: project.runApp.android } : {}), ...(project.runApp.ios ? { ios: project.runApp.ios } : {}) } } : {})
@@ -682,6 +687,8 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         } else if (event.type === 'run.finished') {
           const run = await i.runs.get(event.runId)
           if (!run || run.trigger !== 'autopilot') return
+          // What the agent made only to try something goes when the run ends (ADR-0158).
+          if (run.workspace?.mode === 'worktree') await removeScratch(run.workspace.path).catch(() => undefined)
           const row = (await store.tasks()).find((r) => r.fixRunId === event.runId)
           if (row && row.runId !== event.runId && event.status === 'succeeded') {
             await finishFix(run, row).catch(() => undefined)

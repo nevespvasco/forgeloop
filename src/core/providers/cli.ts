@@ -1,4 +1,5 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { mkdir } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { ProcessGuard } from './process'
 import { FILE_PROPOSAL_RULE } from '@shared/artifacts'
@@ -6,8 +7,9 @@ import { EFFORT_LEVELS, estimateTokens, type CommandAccess, type EffortLevel, ty
 import { AppError } from '../errors'
 import { startApprovalBridge, type ApprovalBridge, type BridgeLauncher } from './approval-bridge/server'
 import { ClaudeStreamParser, SESSION_ID } from './claude-stream'
-import { commandAccessArgs, describeToolCall, isClaudeCli } from './command-access'
+import { commandAccessArgs, describeToolCall, isClaudeCli, sandboxEnv, sandboxScratchFor } from './command-access'
 import { childEnv, findExecutable } from './executable'
+import { sandboxReadable } from './sandbox-reads'
 import { namesPathOutside } from './tool-paths'
 import type { Chunk, GenerateRequest, ModelProvider } from './types'
 
@@ -103,6 +105,37 @@ export function canEditProject(config: ProviderConfig, request: { allowEdits?: b
 }
 
 /** Whether this run gives the provider command access (ADR-0034): the Claude CLI, allowed to edit, at a level above `edits`. */
+/**
+ * Whether the Claude CLI's sandbox can start on this machine (ADR-0158): on macOS it uses the system's own; on Linux it needs `bwrap` and
+ * `socat`, and `bwrap` must really start (a kernel or AppArmor that refuses user namespaces makes it fail even when installed); nowhere
+ * else. The CLI is also told to fail rather than run a command unsandboxed, so a wrong answer here is a failed step, never an unsandboxed
+ * command. The Linux answer is worked out once per app start.
+ */
+export function sandboxAvailable(
+  platform: NodeJS.Platform = process.platform,
+  find: (command: string) => string | null = (c) => findExecutable(c),
+  starts: (bwrap: string) => boolean = bwrapStarts
+): boolean {
+  if (platform === 'darwin') return true
+  if (platform !== 'linux') return false
+  const bwrap = find('bwrap')
+  return bwrap !== null && find('socat') !== null && starts(bwrap)
+}
+
+let bwrapAnswer: boolean | undefined
+
+/** One empty run of `bwrap` with the namespaces the sandbox uses, as an argument vector, a few seconds at most. */
+function bwrapStarts(bwrap: string): boolean {
+  if (bwrapAnswer !== undefined) return bwrapAnswer
+  try {
+    execFileSync(bwrap, ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--unshare-all', '--die-with-parent', '--', 'true'], { stdio: 'ignore', timeout: 5000, env: {} })
+    bwrapAnswer = true
+  } catch {
+    bwrapAnswer = false
+  }
+  return bwrapAnswer
+}
+
 export function activeCommandAccess(config: ProviderConfig, request: Pick<GenerateRequest, 'allowEdits' | 'cwd' | 'commandAccess'>): CommandAccess | undefined {
   const access = request.commandAccess
   if (!access || access.level === 'edits') return undefined
@@ -240,14 +273,28 @@ export class CliProvider implements ModelProvider {
           })
         : undefined
 
-    const built = buildCliArgs(this.config, model, fullPrompt, edits, access ? commandAccessArgs(access, bridge) : [])
+    // The sandbox is asked for only on the autopilot's runs (`resolveRunAccess`); where it cannot start, the allowed list applies as before.
+    const env = bridge ? { ...childEnv(), MCP_TOOL_TIMEOUT: APPROVAL_TOOL_TIMEOUT_MS } : childEnv()
+    const folder = access?.sandbox && request.cwd && sandboxAvailable() ? request.cwd : undefined
+    // The scratch folder next to the working folder, the one place outside it a sandboxed command may write (ADR-0158). Reads outside the
+    // folder are blocked, so the scratch folder and what the tools need (their installs, browser caches, the repository's `.git`) are reopened.
+    const scratch = folder ? sandboxScratchFor(folder) : undefined
+    const sandbox = folder && scratch ? { folder, envNames: Object.keys(env), readable: [scratch, ...sandboxReadable(folder)] } : undefined
+    if (sandbox && scratch) {
+      await mkdir(scratch, { recursive: true, mode: 0o700 }).catch(async (error: unknown) => {
+        await bridge?.close()
+        throw error
+      })
+      Object.assign(env, sandboxEnv(scratch))
+    }
+    const built = buildCliArgs(this.config, model, fullPrompt, edits, access ? commandAccessArgs(access, bridge, sandbox) : [])
     const args = effortArgs(this.config, sessionArgs(claudeModeArgs(this.config, built, { edits, unattended: request.unattended === true }), session), request.effort)
     if (sessionId) yield { type: 'session', sessionId, how: session.resume ? 'resume' : 'new', notes: session.notes ?? [] }
     const child = (() => {
       try {
         return spawn(executable, args, {
           cwd: request.cwd,
-          env: bridge ? { ...childEnv(), MCP_TOOL_TIMEOUT: APPROVAL_TOOL_TIMEOUT_MS } : childEnv(),
+          env,
           stdio: ['pipe', 'pipe', 'pipe'],
           // Own process group, so cancelling also stops anything the CLI spawned (shells, tools).
           detached: true

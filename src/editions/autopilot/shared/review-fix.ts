@@ -136,6 +136,16 @@ export function unsafeChangeReason(file: { symlink: boolean; bytes: number } | u
   return file.bytes > MAX_CHANGED_FILE_BYTES ? 'a file over the size limit' : undefined
 }
 
+/**
+ * Why a file the CLI's sandbox left in the worktree is put back, or undefined (ADR-0158): its own record in `.claude/`, whatever the labels say.
+ * Only a file the task added counts.
+ */
+export function sandboxRecordReason(raw: string, change: { added: boolean }): string | undefined {
+  if (!change.added) return undefined
+  const path = raw.replace(/\\/g, '/')
+  return path === '.claude/.cc-writes' || path.startsWith('.claude/.cc-writes/') ? "a record of the agent's sandbox" : undefined
+}
+
 /** A test file's name, as a runner names its baselines folder after it (`a.spec.ts-snapshots`). */
 const TEST_FILE = /\.(?:spec|test)\.[cm]?[jt]sx?$/
 
