@@ -32,7 +32,7 @@ import { appIssues, normalizeApp } from '@autopilot/shared/task-app'
 import type { AutopilotApi, ChecklistItem, DetectedCommands, EnvView, EvaluationView, PromotionChoice, ProjectCard, WorkBoard } from '@autopilot/shared/api'
 import { TASK_SIZES, type EditionProjectConfig, type TaskRow, type TaskSize } from '@autopilot/shared/types'
 import { configIssues, EditionProjectConfigSchema } from './config'
-import { detectCommands, type Argv } from './commands'
+import { detectCommands, detectTestTools, type Argv } from './commands'
 import { inspectEnv, writeWorktreeEnv, type FilterOptions } from './env'
 import { buildFixFactory, buildTaskFactory, changedSpecsStep, verificationForFix, withoutAccepted } from './factory-builder'
 import { baseFailuresOfRun } from './prerequisites'
@@ -128,6 +128,12 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       const [file, ...args] = commands.install
       const result = await runCommand(commands.install.join(' '), { cwd: workspace.path, timeoutMs: 15 * 60_000, signal: new AbortController().signal, argv: { file: file as string, args } })
       if (result.exitCode !== 0) throw new AppError(`Installing the dependencies failed (${commands.install.join(' ')}).`, 'invalid')
+      // The browsers a test runner needs are not part of the install (ADR-0157): fixed installers, from the binary the install just made.
+      for (const tool of await detectTestTools(workspace.path)) {
+        const [toolFile, ...toolArgs] = tool
+        const done = await runCommand(tool.join(' '), { cwd: workspace.path, timeoutMs: 15 * 60_000, signal: new AbortController().signal, argv: { file: toolFile as string, args: toolArgs } })
+        if (done.exitCode !== 0) throw new AppError(`Installing the test browsers failed (${tool.join(' ')}).`, 'invalid')
+      }
     }
   }
 
