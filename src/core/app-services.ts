@@ -57,7 +57,7 @@ import type { DeviceDriver } from './devices/types'
 import { runCommand } from './exec'
 import { runChecks } from './policy/checks'
 import { KillSwitch } from './policy/kill-switch'
-import { buildDiffBlock, gitBaseCommit, gitWorktreeAdd, gitDeleteUnpushedBranch, gitWorktreeRemove, gitBranches, gitCommit, gitPendingFiles, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion } from './git'
+import { buildDiffBlock, gitBaseCommit, gitWorktreeAdd, gitDeleteUnpushedBranch, gitWorktreeRemove, gitBranches, gitCommit, gitPendingFiles, gitCreateBranch, gitDiff, gitFetch, gitPull, gitStatus, gitVersion, MAX_STATUS_ENTRIES } from './git'
 import { prepareWorkspace } from './workspace'
 import { buildMemoryBlock } from './memory'
 import { createFailureService } from './failures'
@@ -70,7 +70,8 @@ import { factoryWithPreset } from '@shared/compare-helpers'
 import { applyTemplateUpdate, templateFor, templateUpdateFor } from '@shared/template-updates'
 import { exportFactory } from './portability'
 import { listProjectFlows, readFlowText, writeProjectFlow } from './project-flows'
-import { readProjectFile } from './project-files'
+import { readProjectFile, stampProjectFiles } from './project-files'
+import { listChangedSpecs } from './changed-specs'
 import { clearExecutableCache } from './providers/executable'
 import type { BridgeLauncher } from './providers/approval-bridge/server'
 import { startForgeloopMcp, type McpLauncher } from './mcp/host'
@@ -219,6 +220,12 @@ export interface AppInternals {
   getFactory(id: string): Promise<Factory | null>
   /** Run events as they are published, for everything that follows a run. Returns the way to stop listening. */
   onRunEvent(listener: (event: RunEvent) => void): () => void
+}
+
+/** The paths a run has changed in its folder, as both verification capabilities see them; undefined when it is not a repository. */
+async function runChangedPaths(folder: string): Promise<string[] | undefined> {
+  const status = await gitStatus(folder)
+  return status.isRepo ? status.changes.map((c) => c.path) : undefined
 }
 
 export function createAppServices<Extra extends object = Record<never, never>>(
@@ -384,8 +391,20 @@ export function createAppServices<Extra extends object = Record<never, never>>(
     changedPaths: async (factory) => {
       const folder = factory.context.projectPath
       if (!folder) return []
-      return (await gitStatus(folder).catch(() => undefined))?.changes.map((c) => c.path) ?? []
+      return (await runChangedPaths(folder).catch(() => undefined)) ?? []
     },
+    // What each changed file holds now, so the last verification round reruns only what a fix touched (ADR-0155). Anything short of
+    // the full list (no folder, not a repository, a list cut at its cap) throws, and every remembered category then reruns.
+    changeStamps: async (factory) => {
+      const folder = factory.context.projectPath
+      if (!folder) throw new AppError('No project folder to stamp.', 'config')
+      const paths = await runChangedPaths(folder)
+      if (paths === undefined) throw new AppError('Not a repository: nothing to compare.', 'config')
+      if (paths.length >= MAX_STATUS_ENTRIES) throw new AppError('Too many changed files to compare.', 'invalid')
+      return stampProjectFiles(folder, paths)
+    },
+    // A git failure fails the step (a check that could not run); a spec that is gone, a link or outside the folder is only left out (ADR-0156).
+    changedSpecs: async (factory, base) => (factory.context.projectPath ? listChangedSpecs(factory.context.projectPath, base) : []),
     ...(options.guardChanges ? { guardChanges: options.guardChanges } : {}),
     buildItem: (origin) => integrations.itemText(origin),
     resolveOrigin: async (ref) => (await integrations.resolveOrigin(ref)).origin,

@@ -259,6 +259,13 @@ exactly the listed files, pushes with `gitPush` and finds or creates the pull re
 `createPullRequest`: `POST /repos/{o}/{n}/pulls` through `ApiHttp`). The engine then emits `git.committed`, `git.pushed` and
 `pr.opened` through the normal `record` path and sets the output to the pull request's URL. A parallel group skips it.
 
+The description drops proposed files and the blocks the app reads (`describedText`), and gains **Checks the app ran** from the last
+measured `baseline`. The commit message adds the description's first prose paragraph, without trailer lines (`commitMessage` on the plan,
+[ADR-0153](adr/0153-the-pull-request-describes-the-change-and-the-checks-the-app-ran.md)). The autopilot's task factory renders the body
+from the implementation's answer instead of `{{previous}}`, tells the writer to keep what a person sees unless the task asks
+([ADR-0154](adr/0154-a-task-keeps-what-a-person-sees-unless-it-asks.md)), and its guard takes out what a test run wrote before each
+reviewer ([ADR-0152](adr/0152-what-a-test-run-wrote-is-not-part-of-the-change.md)).
+
 ### 5d. Device targets
 
 A command step may carry `target` (`DeviceTargetSchema`: `browser`, `android` or `ios`, each with `bootTimeoutSec` and
@@ -655,6 +662,13 @@ whole change is verified. The engine keeps the ledger of those slices (`Step.ite
 [ADR-0133](adr/0133-the-engine-keeps-the-slice-ledger.md)): a pass gets its slice as `{{each}}`, the other titles as `{{each.done}}` and
 `{{each.todo}}`, and the last pass's notes without its files as `{{steps.slice.notes}}`; a slice is done when the checks pass, gets one retry,
 and each pass starts its own conversation.
+
+**The end-to-end specs a change touches (ADR-0156).** The edition adds a `changed-specs` command step after `baseline` in the verification
+loop, with `Step.changedSpecs` set and the project's end-to-end script and `--` as its literal command. Before the step's gate, the engine
+asks `EngineHost.changedSpecs` (`core/changed-specs.ts`: `gitChangedSince` against the merge base with `Run.workspace.base`, then
+`resolveProjectPath` for each file) and filters the answer again (`shared/changed-specs.ts`). Then it runs the command with those paths
+as an argument vector, never a shell, and records them in `StepRun.specs`. With no spec, the step is skipped. The reviewers, the fix step
+and the pull request read the result, and the pull request's text is built from the stored run.
 
 **A task on the wrong base (ADR-0138).** The edition sets `Step.reportsBase` on the implement step. In an `autopilot` run, and only in
 the first pass of a loop, the step reads `BASE_CHECK_RULE` and may answer with a `base-check` block naming the branch the code is on and

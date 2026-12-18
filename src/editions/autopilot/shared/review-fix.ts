@@ -136,6 +136,50 @@ export function unsafeChangeReason(file: { symlink: boolean; bytes: number } | u
   return file.bytes > MAX_CHANGED_FILE_BYTES ? 'a file over the size limit' : undefined
 }
 
+/** A test file's name, as a runner names its baselines folder after it (`a.spec.ts-snapshots`). */
+const TEST_FILE = /\.(?:spec|test)\.[cm]?[jt]sx?$/
+
+/** Folders a test run writes its own output to: reports, traces, coverage. Never part of a change. */
+const TEST_OUTPUT_FOLDERS = new Set(['test-results', 'playwright-report', 'blob-report', 'coverage', '.nyc_output'])
+
+/**
+ * Why a file a test run wrote is put back, or undefined (ADR-0152). Only a file the task added counts: a baseline that already existed may
+ * change with the screen it shows. A run's reports are never part of a change. A new snapshot or screenshot baseline stays only when the
+ * test it belongs to is part of the change too: running a test that had no baseline writes one from this machine's fonts and screen, and
+ * that picture would become every later run's reference.
+ */
+export function testArtifactReason(
+  raw: string,
+  change: { added: boolean; paths: ReadonlySet<string> },
+  isPackageRoot: (folder: string) => boolean = () => false
+): string | undefined {
+  if (!change.added) return undefined
+  const path = raw.replace(/\\/g, '/')
+  const parts = path.split('/')
+  const folders = parts.slice(0, -1)
+  // A report folder only where a runner writes it: at the top of the project or of one of its packages. Deeper, it is the project's own code.
+  if (folders.some((f, i) => TEST_OUTPUT_FOLDERS.has(f) && (i === 0 || isPackageRoot(folders.slice(0, i).join('/'))))) return 'the output of a test run'
+  const at = folders.findIndex((f) => (f.endsWith('-snapshots') && TEST_FILE.test(f.slice(0, -'-snapshots'.length))) || f === '__snapshots__' || f === '__screenshots__' || f === '__image_snapshots__')
+  if (at < 0) return undefined
+  const folder = folders[at] as string
+  const above = parts.slice(0, at).join('/')
+  const join = (name: string): string => (above ? `${above}/${name}` : name)
+  // The test a baseline belongs to: `a.spec.ts-snapshots/x.png`, `__snapshots__/a.test.ts.snap`, `__screenshots__/a.test.ts/x.png`.
+  const name = parts.at(-1) ?? ''
+  const test = folder.endsWith('-snapshots')
+    ? join(folder.slice(0, -'-snapshots'.length))
+    : folder === '__snapshots__' && name.endsWith('.snap') && at === parts.length - 2
+      ? join(name.slice(0, -'.snap'.length))
+      : folder === '__screenshots__' && parts[at + 1] && at + 1 < parts.length - 1
+        ? join(parts[at + 1] as string)
+        : undefined
+  const kept = test
+    ? change.paths.has(test)
+    // No test can be named from the path: the baseline stays when the change touches a file in the same folder, outside the baselines.
+    : [...change.paths].some((p) => p.startsWith(above ? `${above}/` : '') && !p.slice(above ? above.length + 1 : 0).includes('/'))
+  return kept ? undefined : 'a test baseline whose test the task did not change'
+}
+
 /** Whether a task's labels allow changes to the protected files. Anything but the exact label is a no. */
 export function allowsProtectedChanges(labels: readonly string[] | undefined): boolean {
   return (labels ?? []).some((l) => l.trim().toLowerCase() === ALLOW_PROTECTED_LABEL)

@@ -633,6 +633,12 @@ const BaseStepSchema = z.object({
   command: z.string().optional(),
   /** Command steps: a non-zero exit code is recorded in the output instead of failing the run (for test → fix loops). */
   allowFailure: z.boolean().optional(),
+  /**
+   * Command steps (ADR-0156): run `command` as an argument vector, never through a shell, with the end-to-end specs the run's change adds or
+   * changes appended as arguments. The list comes from git, filtered by `shared/changed-specs.ts` and checked on disk; with none, the step
+   * is skipped. `command` must be plain tokens (a listed test script and its `--`), and the step takes no device target.
+   */
+  changedSpecs: z.boolean().optional(),
   /** Command steps: seconds before the process group is killed (default 300). */
   timeoutSec: z.number().int().min(1).max(3600).optional(),
   /** Model steps: seconds one model call may take on the wall clock, time spent waiting for a person not counted (ADR-0125). Unset = the default for the kind on an unattended run, none on an attended one. */
@@ -1095,6 +1101,8 @@ export interface StepRun {
   followUps?: FollowUp[]
   /** The wrong base this step reported (ADR-0138): checked for shape only. The app checks it with git before anything uses it. */
   baseReport?: BaseReport
+  /** A `changedSpecs` command step (ADR-0156): the spec files it was given, as checked before it ran. The pull request lists them. */
+  specs?: string[]
   /** Set while a gate with choices waits (ADR-0145): what the person may pick. */
   choices?: GateChoice[]
   /** The choice a person made at this step's gate (ADR-0145): one of the step's `gateChoices` values. */
@@ -1191,6 +1199,8 @@ export interface PullRequestPlan {
   commitsAhead?: number
   /** Fingerprint of the working tree when the plan was made; opening refuses when it no longer matches. */
   digest: string
+  /** The commit's message when it says more than the title: the title, then the description's first paragraph (ADR-0153). */
+  commitMessage?: string
 }
 
 export interface PullRequestResult {

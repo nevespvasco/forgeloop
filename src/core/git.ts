@@ -21,7 +21,8 @@ import { searchPath } from './providers/executable'
 const GIT_TIMEOUT_MS = 20_000
 const PUSH_TIMEOUT_MS = 120_000
 const DIFF_LIMIT = 200 * 1024
-const MAX_STATUS_ENTRIES = 2000
+/** `gitStatus` lists at most this many changes and says nothing of the rest: a caller that must see every one checks for it. */
+export const MAX_STATUS_ENTRIES = 2000
 const MAX_COMMIT_FILES = 500
 const MAX_MESSAGE_CHARS = 20_000
 
@@ -135,6 +136,32 @@ export async function gitStatus(projectPath: string): Promise<GitStatus> {
     if (Number.isFinite(ahead) && Number.isFinite(behind)) Object.assign(status, { ahead, behind })
   }
   return status
+}
+
+/**
+ * The files the work in this folder added or changed since it left `base` (ADR-0156): what differs between the working tree and the
+ * commit where HEAD and the branch `base` meet, committed or not, plus untracked files that are not ignored. Deleted files are left out.
+ * Without a usable base (none given, not a valid branch name, not a local or `origin` branch) it is the change against HEAD. Read only;
+ * paths are relative to the folder, as git prints them, and still hostile text for the caller to check.
+ */
+export async function gitChangedSince(projectPath: string, base?: string): Promise<string[]> {
+  const root = await projectRoot(projectPath)
+  if (!(await isRepo(root)) || !(await hasHead(root))) return []
+  let since = 'HEAD'
+  const name = base ? await validBranchName(root, base).catch(() => undefined) : undefined
+  for (const ref of name ? [`refs/heads/${name}`, `refs/remotes/origin/${name}`] : []) {
+    const met = await run(root, ['merge-base', 'HEAD', ref])
+    const sha = firstLine(met.stdout)
+    if (met.code === 0 && /^[0-9a-f]{7,64}$/.test(sha)) {
+      since = sha
+      break
+    }
+  }
+  const changed = await run(root, ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=d', '--relative', '--no-ext-diff', since, '--', '.'])
+  if (changed.code !== 0) throw failure(changed, 'Could not list the changed files')
+  const untracked = await run(root, ['ls-files', '--others', '--exclude-standard', '-z', '--', '.'])
+  const paths = [...changed.stdout.split('\0'), ...(untracked.code === 0 ? untracked.stdout.split('\0') : [])].filter((p) => p.length > 0)
+  return [...new Set(paths)].slice(0, MAX_STATUS_ENTRIES)
 }
 
 /** Working-tree diff against HEAD (staged and unstaged). Output is capped; untracked files are not included. */
@@ -851,10 +878,16 @@ export interface ChangedFileInfo {
   bytes: number
 }
 
+/** How a path stands in the whole change: whether the task added it, and every path the change holds (committed, staged, unstaged, untracked). */
+export interface ChangeContext {
+  added: boolean
+  paths: ReadonlySet<string>
+}
+
 export async function gitRevertProtected(
   projectPath: string,
   rawBase: string,
-  reasonOf: (path: string, file?: ChangedFileInfo) => string | undefined
+  reasonOf: (path: string, file: ChangedFileInfo | undefined, change: ChangeContext) => string | undefined
 ): Promise<RevertedFile[]> {
   const root = await projectRoot(projectPath)
   if (!(await isRepo(root)) || !(await hasHead(root))) return []
@@ -881,11 +914,12 @@ export async function gitRevertProtected(
   if (untracked.code === 0) for (const path of untracked.stdout.split('\0')) if (path && !files.has(path)) files.set(path, 'added')
 
   const reverted: RevertedFile[] = []
+  const paths: ReadonlySet<string> = new Set(files.keys())
   for (const [path, how] of files) {
     if (reverted.length >= MAX_REVERTED) break
     if (!isSafeRelativePath(path)) continue
     const info = await lstat(join(root, path)).then((st) => ({ symlink: st.isSymbolicLink(), bytes: st.size }), () => undefined)
-    const reason = reasonOf(path, info)
+    const reason = reasonOf(path, info, { added: how === 'added', paths })
     if (!reason) continue
     if (how === 'added') {
       await run(root, ['rm', '--cached', '--force', '--ignore-unmatch', '--quiet', '--', path])

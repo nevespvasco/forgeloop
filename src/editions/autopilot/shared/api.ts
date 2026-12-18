@@ -66,6 +66,8 @@ export interface DetectedCommands {
   build?: string
   /** The project's other test scripts a task may run (ADR-0151), as the command lines. */
   extraTests?: string[]
+  /** The listed script the verification hands the end-to-end specs a change touches to (ADR-0156), as the command line it runs. */
+  changedSpecs?: string
 }
 
 export interface PromotionChoice {

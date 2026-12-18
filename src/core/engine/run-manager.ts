@@ -26,6 +26,9 @@ export interface RunManagerDeps {
   buildDiff: EngineHost['buildDiff']
   /** The paths the run changed in its folder so far (ADR-0085). */
   changedPaths?: EngineHost['changedPaths']
+  /** A stamp of each changed file, so the last verification round reruns only what a fix touched (ADR-0155). */
+  changeStamps?: EngineHost['changeStamps']
+  changedSpecs?: EngineHost['changedSpecs']
   /** Puts back the files a task may not change, before a verification suite looks at the project (ADR-0126). */
   guardChanges?: EngineHost['guardChanges']
   buildItem: EngineHost['buildItem']
@@ -370,6 +373,8 @@ export class RunManager {
       ...(this.deps.buildVault ? { buildVault: (f: Factory) => this.deps.buildVault!(f) } : {}),
       buildDiff: (f, budget) => this.deps.buildDiff(f, budget),
       ...(this.deps.changedPaths ? { changedPaths: (f) => this.deps.changedPaths!(f) } : {}),
+      ...(this.deps.changeStamps ? { changeStamps: (f) => this.deps.changeStamps!(f) } : {}),
+      ...(this.deps.changedSpecs ? { changedSpecs: (f, base) => this.deps.changedSpecs!(f, base) } : {}),
       ...(this.deps.guardChanges ? { guardChanges: (f) => this.deps.guardChanges!(f) } : {}),
       buildItem: (o) => this.deps.buildItem(o),
       runCommand: (command, options) => this.deps.runCommand(command, options),

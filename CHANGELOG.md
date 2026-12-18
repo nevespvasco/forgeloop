@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-17
+
+### Added
+- Autopilot: the verification runs the end-to-end specs a change adds or changes, from the app itself, as separate arguments to the project's end-to-end script. Reviewers, the fix step and the pull request see a result the app measured, not the author's word. A change that touches no spec skips the step. ADR-0156.
+- Autopilot: the pull request lists the checks the app ran on the final change (typecheck, tests, build, lint, format), and says when a failure was already there on the base. ADR-0153.
+
+### Changed
+- Autopilot: what a test run wrote is taken out before each review: report folders, and new screenshot or snapshot baselines whose test is not part of the change. The model is told to run only the test files its change touches. ADR-0152.
+- Autopilot: the pull request's description comes from the step that wrote the change, without proposed files or the app's own blocks, instead of from the last reviewer. The commit message adds the description's first paragraph, without trailer lines. ADR-0153.
+- Autopilot: a task keeps what a person sees (where a link leads, what a page shows) unless it asks to change it in plain words, and the task coverage fails a change nobody asked for. ADR-0154.
+- The last verification round reruns only the reviews whose concern the fixes touched since they passed, and the task coverage always. ADR-0155.
+
 ## [0.32.0] - 2026-12-17
 
 ### Changed

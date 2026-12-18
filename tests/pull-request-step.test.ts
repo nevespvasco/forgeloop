@@ -167,7 +167,7 @@ describe.skipIf(!hasGit)('the pull-request step', () => {
     expect(types).toEqual(['approval.requested', 'approval.resolved', 'git.committed', 'git.pushed', 'pr.opened'])
     expect(events.find((e) => e.type === 'pr.opened')).toMatchObject({ repo: 'acme/api', number: 77, head: plan.head, base: 'main', draft: true, existing: false, path: 'pr' })
     expect(events.find((e) => e.type === 'git.pushed')).toMatchObject({ remote: 'origin', branch: plan.head, repo: 'acme/api' })
-    expect(events.find((e) => e.type === 'git.committed')).toMatchObject({ files: ['feature.txt'], message: 'Add feature' })
+    expect(events.find((e) => e.type === 'git.committed')).toMatchObject({ files: ['feature.txt'], message: 'Add feature\n\nAdds a file.' }) // the description's first paragraph says why (ADR-0153)
   })
 
   it('lists what the run left for later in the description, with the model’s words kept inert (ADR-0084)', async () => {

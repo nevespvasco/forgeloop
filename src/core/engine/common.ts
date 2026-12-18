@@ -116,6 +116,8 @@ export interface ProduceCall {
   stepRun: StepRun
   /** The literal command of a command step (never rendered). */
   command: string | undefined
+  /** A `changedSpecs` command step (ADR-0156): the program and arguments to run instead of `sh -c <command>`. */
+  argv?: { file: string; args: string[] }
   resolved: ResolvedProvider | undefined
   system: string
   skills: ResolvedSkill[]

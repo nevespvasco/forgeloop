@@ -140,6 +140,24 @@ export async function detectCommands(root: string, choice?: TestScriptChoice): P
   return { source: folders.length ? `none found at the top; project files are in ${folders.slice(0, 4).join(', ')}` : 'none found' }
 }
 
+/** A script name word that says it runs the end-to-end suite. */
+const END_TO_END_SCRIPT_WORDS = new Set(['e2e', 'playwright', 'cypress', 'acceptance'])
+
+/**
+ * The listed test script the verification hands the changed end-to-end specs to (ADR-0156): of the project's extra test scripts, those
+ * whose name says end-to-end, the plainest name first (`test:e2e` before `test:e2e:mobile`), then the order of `package.json`. A
+ * person's `block` already took a script out of the list, and an `allow` put one in. Undefined when there is none.
+ */
+export function endToEndScript(commands: ProjectCommands): Argv | undefined {
+  const named = (commands.extraTests ?? []).flatMap((argv, at) => {
+    const name = argv[argv.length - 1] ?? ''
+    const parts = words(name)
+    return argv.length >= 2 && parts.some((w) => END_TO_END_SCRIPT_WORDS.has(w)) ? [{ argv, at, size: parts.length }] : []
+  })
+  named.sort((a, b) => a.size - b.size || a.at - b.at)
+  return named[0]?.argv
+}
+
 /** The commands the verification may run, in order, as a flat list. */
 export function verifyCommands(commands: ProjectCommands): Argv[] {
   return [commands.lint, commands.typecheck, commands.format, commands.test, commands.build].filter((c): c is Argv => !!c)

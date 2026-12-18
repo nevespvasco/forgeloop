@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { isSafeRelativePath } from '@shared/paths'
 import { ProjectSchema, newId, type Project, type Run, type RunEvent } from '@shared/domain'
 import { toStoredFactory } from '@shared/project-helpers'
 import { CI_FIX_MAX_ATTEMPTS } from '@shared/ci-helpers'
@@ -11,7 +12,8 @@ import { assertNotProd, branchMatches, isProdBranch, taskBase } from '@autopilot
 import { SCREENSHOT_BRANCH } from '@autopilot/shared/screenshots'
 import { addEvidence, evidenceFrom, type Evidence } from '@autopilot/shared/evidence'
 import { scanDiff, secretWarnings } from '@autopilot/shared/secret-scan'
-import { actionableReviews, allowsProtectedChanges, asksForWork, heldReply, holdForPerson, protectedChangeReason, pushedReply, unsafeChangeReason, renderReviewReport, scriptsChanged } from '@autopilot/shared/review-fix'
+import { actionableReviews, allowsProtectedChanges, asksForWork, heldReply, holdForPerson, protectedChangeReason, pushedReply, unsafeChangeReason, renderReviewReport, scriptsChanged, testArtifactReason } from '@autopilot/shared/review-fix'
+import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { proposedArtifacts, writeArtifact } from '../../artifacts'
 import { runCommand } from '../../exec'
@@ -32,7 +34,7 @@ import { TASK_SIZES, type EditionProjectConfig, type TaskRow, type TaskSize } fr
 import { configIssues, EditionProjectConfigSchema } from './config'
 import { detectCommands, type Argv } from './commands'
 import { inspectEnv, writeWorktreeEnv, type FilterOptions } from './env'
-import { buildFixFactory, buildTaskFactory, verificationForFix, withoutAccepted } from './factory-builder'
+import { buildFixFactory, buildTaskFactory, changedSpecsStep, verificationForFix, withoutAccepted } from './factory-builder'
 import { baseFailuresOfRun } from './prerequisites'
 import { draftSkill, learnFrom } from './learned-skills'
 import { adoptExternalSkills, type AdoptionResult } from './skill-adoption'
@@ -94,9 +96,16 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     const folder = factory.context.projectPath
     const base = factory.workspace?.baseBranch?.trim()
     if (!folder || !base) return []
-    // Links and oversized files are put back on every task; the protected files only when the ticket does not allow them (ADR-0126, ADR-0140).
+    // Links, oversized files and what a test run wrote are put back on every task; the protected files only when the ticket does not allow
+    // them (ADR-0126, ADR-0140, ADR-0152).
     const mayProtected = mayChangeProtected.has(factory.id)
-    const done = await gitRevertProtected(folder, base, (path, file) => unsafeChangeReason(file) ?? (mayProtected ? undefined : protectedChangeReason(path)))
+    // A folder of the worktree that holds its own package.json: a report folder right below it is a runner's.
+    const isPackageRoot = (sub: string): boolean => isSafeRelativePath(sub) && existsSync(join(folder, ...sub.split('/'), 'package.json'))
+    const done = await gitRevertProtected(
+      folder,
+      base,
+      (path, file, change) => unsafeChangeReason(file) ?? testArtifactReason(path, change, isPackageRoot) ?? (mayProtected ? undefined : protectedChangeReason(path))
+    )
     return done.map((d) => ({ file: d.path, reason: d.reason }))
   }
 
@@ -711,7 +720,8 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     const commandsView = async (projectId: string): Promise<DetectedCommands> => {
       const config = await store.getConfig(projectId)
       const found = await detectCommands((await projectOf(projectId)).path, config.testScripts)
-      return { source: found.source, extraTests: (found.extraTests ?? []).map((argv) => argv.join(' ')), install: joinArgv(found.install), lint: joinArgv(found.lint), typecheck: joinArgv(found.typecheck), format: joinArgv(found.format), test: joinArgv(found.test), build: joinArgv(found.build) }
+      const specs = changedSpecsStep(found)?.command
+      return { source: found.source, extraTests: (found.extraTests ?? []).map((argv) => argv.join(' ')), ...(specs ? { changedSpecs: `${specs} <changed specs>` } : {}), install: joinArgv(found.install), lint: joinArgv(found.lint), typecheck: joinArgv(found.typecheck), format: joinArgv(found.format), test: joinArgv(found.test), build: joinArgv(found.build) }
     }
 
     const branchNames = async (projectId: string): Promise<string[]> => {

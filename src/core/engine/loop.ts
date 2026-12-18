@@ -84,7 +84,8 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
         // A reviewer that did not finish (it timed out or crashed) said nothing about the code; a command that did not finish is a failed check.
         if (sr.status !== 'succeeded') return [{ verdict: 'fail' as const, ...(s.kind === 'command' || s.kind === 'device' ? {} : { unjudged: true as const }), findings: [`${s.title} did not finish${sr.error ? `: ${sr.error}` : ''}.`] }]
         // A device step that finished succeeded in every action it was asked to do; one that failed is a step that did not finish (above, ADR-0121).
-        const v = s.kind === 'command' ? (category === 'baseline' ? baselineVerdict(sr.output) : commandVerdict(sr.output, category)) : s.kind === 'device' ? { verdict: 'pass' as const, findings: [] as string[] } : parseVerificationVerdict(sr.output, category)
+        // The changed specs (ADR-0156) are judged on the engine's exit-code line only: a spec the model wrote could print a result block.
+        const v = s.kind === 'command' ? (category === 'baseline' && !s.changedSpecs ? baselineVerdict(sr.output) : commandVerdict(sr.output, category)) : s.kind === 'device' ? { verdict: 'pass' as const, findings: [] as string[] } : parseVerificationVerdict(sr.output, category)
         return [v]
       })
       const failing = failed.filter((v) => v.verdict === 'fail')
@@ -93,6 +94,30 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
       const warnings = failed.flatMap((v) => ('warnings' in v ? (v.warnings ?? []) : [])).slice(0, 20)
       return { category, verdict: failing.length > 0 ? ('fail' as const) : ('pass' as const), ...(unjudged ? { unjudged: true as const } : {}), findings: failing.flatMap((v) => v.findings).slice(0, 20), ...(warnings.length > 0 ? { warnings } : {}) }
     })
+
+  /** What each changed file holds now (ADR-0155); undefined when the host cannot say, which makes every remembered category run again. */
+  const stampChanges = async (): Promise<Record<string, string | null> | undefined> => (host.changeStamps ? host.changeStamps(factory).catch(() => undefined) : undefined)
+
+  /**
+   * The remembered categories the last round must look at again (ADR-0155): those whose concern a fix touched since each one passed, by
+   * the same path rules that pick a category from a diff, plus the task coverage always. Without the stamps of both rounds, all of them.
+   */
+  const rerunInLastRound = (remembered: ReadonlySet<VerificationCategory>, passedRound: ReadonlyMap<VerificationCategory, number>, stamps: ReadonlyMap<number, Record<string, string | null> | undefined>, now: Record<string, string | null> | undefined): Set<VerificationCategory> => {
+    const again = new Set<VerificationCategory>()
+    for (const category of remembered) {
+      const round = passedRound.get(category)
+      const then = round === undefined ? undefined : stamps.get(round)
+      if (category === 'acceptance' || !then || !now) {
+        again.add(category)
+        continue
+      }
+      const touched = [...new Set([...Object.keys(then), ...Object.keys(now)])].filter((p) => !(p in then && p in now) || then[p] === null || then[p] !== now[p])
+      if (touched.length === 0) continue
+      const concerns = new Set([...classifyByRules('', touched), ...generalChecks('', touched)].map((hit) => hit.category))
+      if (concerns.has(category)) again.add(category)
+    }
+    return again
+  }
 
   /** A loop: its body, in order, up to `maxIterations` times or until `stopWhen` appears. */
   const runLoop = async (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previousIn: string, seeds?: StepRun[]): Promise<string> => {
@@ -164,6 +189,8 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
       let end = first + (ledger ? Math.max(1, Math.min(max + SLICE_SPARE_PASSES, ledger.items.length - ledger.done.length + SLICE_SPARE_PASSES)) : max)
       let bonusUsed = false
       const memory = verified ? { skip: new Set<VerificationCategory>(), passedRound: new Map<VerificationCategory, number>(), confirming: false } : undefined
+      // What the changed files held at the end of each round of this run, for the last round to compare against (ADR-0155).
+      const stamps = new Map<number, Record<string, string | null> | undefined>()
       c.verifyMemory = memory
       for (let i = first; i < end; i++) {
         const prefix = `${path}#${i}/`
@@ -203,11 +230,19 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
           failing = results.filter((r) => r.verdict === 'fail').map((r) => r.category)
           history.push(failing)
           const mem = memory as NonNullable<typeof memory>
+          stamps.set(i, await stampChanges())
           if (failing.length === 0) {
-            // Some categories were not run in this round, only remembered: one last round looks at all of them again before the loop ends.
-            if (mem.skip.size > 0 && !mem.confirming) {
+            // Some categories were not run in this round, only remembered: one last round looks again at those a fix touched since they
+            // passed, and the task coverage again, before the loop ends (ADR-0155). When none is left, this round already saw the end
+            // state: a remembered task coverage is always in `again`, so with none left it ran in this round.
+            const again = mem.skip.size > 0 && !mem.confirming ? rerunInLastRound(mem.skip, mem.passedRound, stamps, stamps.get(i)) : new Set<VerificationCategory>()
+            if (again.size > 0) {
+              // What ran in this round passed on exactly what the last round would see (it fixes nothing): it is remembered from here.
+              const passed = results.filter((r) => r.verdict === 'pass' && r.category !== 'baseline').map((r) => r.category)
+              for (const category of passed) if (!mem.skip.has(category)) mem.passedRound.set(category, i)
               mem.confirming = true
-              mem.skip = new Set()
+              // The task coverage looks at the end state in every last round, even when it ran in this one.
+              mem.skip = new Set(passed.filter((category) => !again.has(category) && category !== 'acceptance'))
               if (!bonusUsed && i + 1 >= end) {
                 end = i + 2
                 bonusUsed = true
@@ -228,10 +263,12 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
             driftedOn = drifted
             break
           }
+          // A category that ran and passed in this round passed on what this round saw; one only remembered keeps the round it last ran in.
+          const remembered = mem.skip
           mem.confirming = false
           mem.skip = new Set(results.filter((r) => r.verdict === 'pass' && r.category !== 'baseline').map((r) => r.category))
           for (const category of [...mem.passedRound.keys()]) if (failing.includes(category)) mem.passedRound.delete(category)
-          for (const category of mem.skip) if (!mem.passedRound.has(category)) mem.passedRound.set(category, i)
+          for (const category of mem.skip) if (!remembered.has(category) || !mem.passedRound.has(category)) mem.passedRound.set(category, i)
           continue
         }
         if (ledger && sliceIndex !== undefined) {
