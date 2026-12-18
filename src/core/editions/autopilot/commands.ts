@@ -2,8 +2,8 @@
  * The commands a task may run, found from the project's own files (ADR-0098). Each is an argument vector: it is spawned directly,
  * never through a shell, and nothing the task text says can add one.
  */
-import { readdir, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { readdir, readFile, realpath } from 'node:fs/promises'
+import { join, relative, isAbsolute } from 'node:path'
 
 export type Argv = readonly string[]
 
@@ -68,6 +68,65 @@ export interface TestScriptChoice {
   block: readonly string[]
 }
 
+type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun'
+
+async function packageManager(root: string): Promise<PackageManager> {
+  if ((await text(root, 'pnpm-lock.yaml')) !== undefined) return 'pnpm'
+  if ((await text(root, 'yarn.lock')) !== undefined) return 'yarn'
+  if ((await text(root, 'bun.lock')) !== undefined || (await text(root, 'bun.lockb')) !== undefined) return 'bun'
+  return 'npm'
+}
+
+/**
+ * The tools whose own installer fetches what the project's tests need and that npm's install does not (ADR-0157): the browsers of a
+ * test runner. A fixed table, never text from the project, the task or a model: the program name is ours, the arguments are ours.
+ */
+const TEST_TOOLS = [
+  { packages: ['@playwright/test', 'playwright'], bin: 'playwright' },
+  { packages: ['cypress'], bin: 'cypress' }
+] as const
+
+/** How each package manager runs a binary that is already in `node_modules` and never fetches one from the registry. */
+function runLocalBinary(pm: PackageManager, bin: string): string[] {
+  if (pm === 'pnpm') return ['pnpm', 'exec', bin]
+  if (pm === 'yarn') return ['yarn', bin]
+  if (pm === 'bun') return ['bunx', '--no-install', bin]
+  return ['npx', '--no', bin]
+}
+
+/**
+ * The installers to run after the project's install, as argument vectors (ADR-0157). A tool counts only when `package.json` declares it
+ * and its binary is really in the worktree's own `node_modules` after the install (real path inside the folder: a link out is refused).
+ * Never `--with-deps` (that calls `sudo`), never a script of the project (`e2e:install` may hold either). Run it after the install.
+ */
+export async function detectTestTools(root: string): Promise<Argv[]> {
+  const pkgText = await text(root, 'package.json')
+  if (pkgText === undefined) return []
+  let declared: Set<string>
+  try {
+    const parsed = JSON.parse(pkgText) as Record<string, unknown>
+    declared = new Set(['dependencies', 'devDependencies'].flatMap((k) => (parsed[k] && typeof parsed[k] === 'object' ? Object.keys(parsed[k] as object) : [])))
+  } catch {
+    return []
+  }
+  const pm = await packageManager(root)
+  const inside = async (path: string): Promise<boolean> => {
+    try {
+      const rel = relative(await realpath(root), await realpath(path))
+      return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
+    } catch {
+      return false
+    }
+  }
+  const found: Argv[] = []
+  for (const tool of TEST_TOOLS) {
+    if (!tool.packages.some((p) => declared.has(p))) continue
+    if (!(await inside(join(root, 'node_modules', '.bin', tool.bin)))) continue
+    found.push([...runLocalBinary(pm, tool.bin), 'install'])
+  }
+  return found
+}
+
 export async function detectCommands(root: string, choice?: TestScriptChoice): Promise<ProjectCommands> {
   const pkgText = await text(root, 'package.json')
   if (pkgText !== undefined) {
@@ -79,7 +138,7 @@ export async function detectCommands(root: string, choice?: TestScriptChoice): P
       /* unreadable package.json: no commands from it */
     }
     const has = (name: string) => typeof scripts[name] === 'string'
-    const pm = (await text(root, 'pnpm-lock.yaml')) !== undefined ? 'pnpm' : (await text(root, 'yarn.lock')) !== undefined ? 'yarn' : (await text(root, 'bun.lock')) !== undefined || (await text(root, 'bun.lockb')) !== undefined ? 'bun' : 'npm'
+    const pm = await packageManager(root)
     const install: Argv = pm === 'npm' ? ((await text(root, 'package-lock.json')) !== undefined ? ['npm', 'ci'] : ['npm', 'install']) : pm === 'pnpm' ? ['pnpm', 'install', '--frozen-lockfile'] : pm === 'yarn' ? ['yarn', 'install', '--frozen-lockfile'] : ['bun', 'install']
     const script = (name: string): Argv => (pm === 'npm' ? ['npm', 'run', name] : [pm, 'run', name])
     const result: ProjectCommands = { install, source: 'package.json' }
