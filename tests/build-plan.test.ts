@@ -45,3 +45,10 @@ describe('the routes of a plan and the pictures of them (ADR-0168)', () => {
     expect(parseBuildPlan('no block').routes).toEqual([])
   })
 })
+
+describe('the plan names few specs', () => {
+  it('keeps at most three end-to-end specs, so a round of checks stays short', () => {
+    const many = ['a', 'b', 'c', 'd', 'e', 'f'].map((n) => `e2e/${n}.spec.ts`)
+    expect(parseBuildPlan('```build-plan\n' + JSON.stringify({ e2eSpecs: many }) + '\n```').e2eSpecs).toEqual(many.slice(0, 3))
+  })
+})

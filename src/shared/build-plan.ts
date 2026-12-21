@@ -7,7 +7,7 @@ import { lastFencedBlock } from './verification'
  */
 
 export const BUILD_PLAN_BLOCK = 'build-plan'
-const MAX_SPECS = 20
+const MAX_SPECS = 3
 const MAX_DECISIONS = 5
 const MAX_ROUTES = 5
 const SAFE_ROUTE = /^\/(?:[\w@+.~-]+(?:\/[\w@+.~-]+)*)?\/?$/
@@ -41,7 +41,7 @@ export function parseBuildPlan(output: string): BuildPlan {
   }
   if (!parsed || typeof parsed !== 'object') return empty
   const body = parsed as { e2eSpecs?: unknown; decisions?: unknown; routes?: unknown }
-  const specs = Array.isArray(body.e2eSpecs) ? body.e2eSpecs.slice(0, MAX_SPECS * 2).filter((x): x is string => typeof x === 'string' && isSafeSpecPath(x)) : []
+  const specs = Array.isArray(body.e2eSpecs) ? body.e2eSpecs.slice(0, 40).filter((x): x is string => typeof x === 'string' && isSafeSpecPath(x)) : []
   const decisions = Array.isArray(body.decisions) ? body.decisions.slice(0, MAX_DECISIONS).filter((x): x is string => typeof x === 'string').map(clean).filter(Boolean) : []
   const routes = Array.isArray(body.routes) ? body.routes.slice(0, MAX_ROUTES * 2).filter((x): x is string => typeof x === 'string' && isSafeRoute(x)) : []
   return { e2eSpecs: [...new Set(specs)].slice(0, MAX_SPECS), decisions, routes: [...new Set(routes)].slice(0, MAX_ROUTES) }
