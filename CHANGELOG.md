@@ -5,6 +5,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-21
+
+### Added
+- Autopilot: without a judgment service, a task's size may come from a label (`autopilot:size-s`, `-m`, `-l`, `-xl`).
+- Autopilot: a task that lists no acceptance criteria says so in its pull request.
+- Autopilot: a project has four ways of working that are not measured yet, all off: reviewers with no skills, building at low effort, telling the builder which tests cover which files, and starting the next task while checks run. ADR-0171.
+- Each model call keeps its time, its cache write lifetimes and what its first request read from the cache.
+
+### Changed
+- Autopilot: the reviewers of a verification round run side by side, after the task coverage, so a round takes about as long as its slowest reviewer. ADR-0170.
+
+### Fixed
+- Autopilot: a fix run reviews the code on the tier the task's size asks for.
+- A run's cost view no longer counts a group's usage on top of its children's.
+
 ## [0.36.2] - 2026-12-21
 
 ### Fixed
