@@ -7,7 +7,7 @@ import { recordSpend } from '@autopilot/shared/projection'
 import { expectedBefore, mayMove, stateFor } from '@autopilot/shared/state-map'
 import type { EditionProjectConfig, StateEvent, TaskRow } from '@autopilot/shared/types'
 import { WRONG_BASE_PREFIX } from '@shared/base-check'
-import { VERIFICATION_ERROR_PREFIX } from '@shared/autopilot-helpers'
+import { ADDRESS_IN_USE_MARK, NO_CHANGE_MARK, VERIFICATION_ERROR_PREFIX } from '@shared/autopilot-helpers'
 import { decideResume, decideWaiting, isPrerequisite, prerequisiteId, prerequisiteTitle } from '@autopilot/shared/prerequisites'
 import type { CheckName } from '@shared/base-checks'
 import type { BasePort, BaseRefusalReason, JudgePort, ManagerPort, PrerequisitePort, PullRequestPort, QuotaPort, ReviewFix, RunPort, SourceTask, TaskSourcePort, TaskStorePort, WorktreePort } from './ports'
@@ -498,6 +498,9 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
             return void (await say(working, 'The checks that failed pass when run again with nothing changed, so one of them is unstable. The work goes on and is checked again, once.'))
           }
         }
+        // A check that could not start on a taken address, or that failed again on unchanged files: the engine already said in fixed
+        // words that no change to the code helps, so the manager is not asked and nothing is retried (ADR-0169).
+        if (error && (error.includes(ADDRESS_IN_USE_MARK) || error.includes(NO_CHANGE_MARK))) return block(row, text)
         const config = await deps.store.getConfig(row.projectId)
         if (!config.managerActs || !deps.manager || (row.managerFixes ?? 0) >= 1 || row.runId !== runId) return block(row, text)
         const answer = await deps.manager.onRunFailed(runId).catch(() => ({}) as { why?: string })

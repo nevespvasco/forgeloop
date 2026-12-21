@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Badge, Button } from 'aifactory-ui'
+import { Badge, Button, Callout } from 'aifactory-ui'
 import { TriangleAlert } from 'lucide-react'
 import type { Run, RunEvent } from '@shared/domain'
 import { VERIFICATION_LABEL } from '@shared/verification'
@@ -90,10 +90,16 @@ export function TaskInsight({ row, run, onChanged }: { row: TaskRow; run: Run | 
       {showReport ? (
         <div className="ap-insight__report">
           <h2>Why it is where it is</h2>
+          {report.stop ? (
+            <Callout tone="warning" title={report.stop.title}>
+              {report.stop.next}
+            </Callout>
+          ) : null}
           <p className="ap-muted">
             {formatTokens(report.totalTokens)} tokens in {formatMs(report.totalMs)} in this run.
           </p>
-          {report.notes.map((n) => (
+          {/* The callout above already says why it stopped: the engine's own line is not repeated under it. */}
+          {report.notes.filter((n) => !(report.stop && n === run?.error)).map((n) => (
             <p key={n} className="ap-insight__note">
               {n}
             </p>
@@ -113,7 +119,16 @@ export function TaskInsight({ row, run, onChanged }: { row: TaskRow; run: Run | 
                 {loop.rounds.map((r) => (
                   <tr key={r.round}>
                     <td>{r.round}</td>
-                    <td>{r.failing === null ? <span className="ap-muted">not kept</span> : r.failing.length === 0 ? <Badge variant="success">all passed</Badge> : r.failing.map((c) => VERIFICATION_LABEL[c]).join(', ')}</td>
+                    <td>
+                      {r.failing === null ? <span className="ap-muted">not kept</span> : r.failing.length === 0 ? <Badge variant="success">all passed</Badge> : r.failing.map((c) => VERIFICATION_LABEL[c]).join(', ')}
+                      {r.findings ? (
+                        <ul className="ap-insight__findings" aria-label={`What the checks said in round ${r.round}`}>
+                          {r.findings.map((f, n) => (
+                            <li key={n}>{f}</li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </td>
                     <td>{formatTokens(r.tokens)}</td>
                     <td>{r.ms ? formatMs(r.ms) : '—'}</td>
                   </tr>
@@ -124,6 +139,14 @@ export function TaskInsight({ row, run, onChanged }: { row: TaskRow; run: Run | 
         </div>
       ) : null}
 
+      {events.error && stopped(row) ? (
+        <p role="alert">
+          The history of this run could not be read: {events.error}{' '}
+          <Button size="sm" variant="ghost" onClick={() => void reload()}>
+            Try again
+          </Button>
+        </p>
+      ) : null}
       {problem ? <p role="alert">{problem}</p> : null}
     </section>
   )

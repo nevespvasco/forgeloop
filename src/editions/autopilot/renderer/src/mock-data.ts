@@ -31,7 +31,17 @@ interface TaskSeed {
   /** What the running step is doing right now. */
   live?: string
   reason?: string
+  /** The specs could not start on a taken address: the loop stopped by itself, with no pull request (ADR-0169). */
+  addressTaken?: true
 }
+
+/** The engine's line for a check that could not start, as the real loop writes it. */
+export const MOCK_ADDRESS_STOP = 'Verification did not pass: End-to-end specs of the change could not start because an address it needs is already in use on this machine, so the loop stopped after 2 rounds. No change to the code frees it: stop the program that holds the address, then resume.'
+/** What each round of that run found, for `runs.events`. */
+export const MOCK_ADDRESS_ROUNDS = [
+  { round: 1, results: [{ category: 'baseline', verdict: 'fail', environment: true, findings: ['End-to-end specs of the change: the command could not start because an address it needs is already in use on this machine. Last output: Error: http://127.0.0.1:4010/control/health is already used, make sure that nothing is running on the port/url or set reuseExistingServer:true in config.webServer.'] }, { category: 'ui', verdict: 'fail', findings: ['Table header: the empty state has no heading, so a screen reader announces only "No rows".'] }] },
+  { round: 2, results: [{ category: 'baseline', verdict: 'fail', environment: true, findings: ['End-to-end specs of the change: the command could not start because an address it needs is already in use on this machine. Last output: Error: http://127.0.0.1:4010/control/health is already used, make sure that nothing is running on the port/url or set reuseExistingServer:true in config.webServer.'] }, { category: 'ui', verdict: 'pass', findings: [] }] }
+] as const
 
 interface ProjectSeed {
   id: string
@@ -66,6 +76,7 @@ const SEEDS: ProjectSeed[] = [
       { id: 'WEB-17', title: 'Dark mode for the settings page', phase: 'waiting-checks', size: 'M', ago: 140, pr: 88, fixes: 2, checks: ['ui', 'security'], readers: ['Colours are hard-coded in src/settings/*.css.', 'The app has a theme context already.'], did: 'Settings use the theme tokens; a switch stores the choice.', found: 'Contrast of the disabled buttons was 2.8:1.', reason: 'Fixing the failing checks (attempt 2): visual snapshot of the settings page.' },
       { id: 'WEB-19', title: 'Empty state for the invoices table', phase: 'queued', size: 'M', checks: ['ui'], did: '', reason: 'The project already has a task working (one at a time).' },
       { id: 'WEB-20', title: 'Navbar without Home, and Home as an overview', phase: 'waiting-review', size: 'S', ago: 60, pr: 91, checks: ['ui'], did: 'The Home link is gone; / shows the movies and series overview.', reason: 'Waiting for feature/new-navbar to land on develop: the pull request targets it until then. Started again from feature/new-navbar: the code this task changes is not on develop yet.' },
+      { id: 'WEB-22', title: 'Sort the invoices table by any column', phase: 'blocked', size: 'M', ago: 75, checks: ['ui'], did: 'Each header sorts its column; the choice is kept in the address.', found: 'The empty state has no heading.', addressTaken: true, reason: MOCK_ADDRESS_STOP },
       { id: 'WEB-15', title: 'Keyboard shortcuts for the invoice list', phase: 'paused', size: 'S', ago: 400, checks: ['ui'], did: 'j/k to move, Enter to open, / to search.', reason: 'Stopped by you.' },
       { id: 'WEB-14', title: 'Show failed payments in red on the dashboard', phase: 'merged', size: 'M', ago: 2900, pr: 84, checks: ['ui'], readers: ['The dashboard table is src/dashboard/Payments.tsx.', 'Statuses come from the payments API.'], did: 'Failed rows in red with the reason on hover.' },
       { id: 'WEB-12', title: 'Show the invoice status on the dashboard', phase: 'promoted', size: 'S', ago: 8700, pr: 80, checks: ['ui'], did: 'A status badge per invoice, with the same colours as the API docs.' },
@@ -316,6 +327,10 @@ function taskRun(project: ProjectSeed, seed: TaskSeed, now: number): Run {
     const baseline = vary(95)
     add(p('baseline'), 'Project checks', 'command', '', baseline, 0, 'lint, typecheck, 214 tests · exit code: 0', { iteration: round } as Partial<StepRun>)
     t += baseline * 1000
+    if (seed.addressTaken) {
+      add(p('changed-specs'), 'End-to-end specs of the change', 'command', '', 2, 0, 'Error: http://127.0.0.1:4010/control/health is already used, make sure that nothing is running on the port/url or set reuseExistingServer:true in config.webServer.\nexit code: 1', { iteration: round, exitCode: 1 } as Partial<StepRun>)
+      t += 2000
+    }
     checks.forEach((c, i) => {
       const seconds = c.kind === 'command' ? vary(130) : vary(70)
       const failing = round === 1 && seed.found && i === 0
@@ -333,7 +348,7 @@ function taskRun(project: ProjectSeed, seed: TaskSeed, now: number): Run {
   const kept = cut === undefined ? steps : steps.filter((s) => (s.startedAt ?? 0) <= cut).map((s) => (s.finishedAt ?? 0) <= cut ? s : ({ ...s, status: seed.phase === 'working' ? 'running' : 'cancelled', finishedAt: seed.phase === 'working' ? undefined : cut, usage: undefined, output: seed.live ?? 'Working…' } as unknown as StepRun))
   const usage = kept.reduce((u, s) => ({ inputTokens: u.inputTokens + (s.usage?.inputTokens ?? 0), outputTokens: u.outputTokens + (s.usage?.outputTokens ?? 0), costUsd: Math.round((u.costUsd + (s.usage?.costUsd ?? 0)) * 100) / 100 }), { inputTokens: 0, outputTokens: 0, costUsd: 0 })
   const last = kept.reduce((m, s) => Math.max(m, s.finishedAt ?? 0), start)
-  const status = seed.phase === 'working' ? 'running' : seed.phase === 'paused' ? 'cancelled' : 'succeeded'
+  const status = seed.phase === 'working' ? 'running' : seed.phase === 'paused' ? 'cancelled' : seed.addressTaken ? 'failed' : 'succeeded'
   return {
     id: `run-${seed.id.toLowerCase()}`,
     factoryId: `fac-${seed.id.toLowerCase()}`,
@@ -342,6 +357,7 @@ function taskRun(project: ProjectSeed, seed: TaskSeed, now: number): Run {
     startedAt: start,
     ...(status === 'running' ? {} : { finishedAt: last }),
     status,
+    ...(seed.addressTaken ? { error: MOCK_ADDRESS_STOP } : {}),
     trigger: 'autopilot',
     projectId: project.id,
     requestId: taskRequestId(project.id, seed.id),

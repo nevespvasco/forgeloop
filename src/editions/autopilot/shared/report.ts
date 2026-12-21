@@ -1,4 +1,5 @@
 import type { Run, RunEvent, StepRun } from '@shared/domain'
+import { ADDRESS_IN_USE_MARK, NO_CHANGE_MARK } from '@shared/autopilot-helpers'
 import { VERIFICATION_LABEL, isVerificationCategory, type VerificationCategory } from '@shared/verification'
 
 /**
@@ -12,6 +13,29 @@ export interface RoundReport {
   failing: VerificationCategory[] | null
   tokens: number
   ms: number
+  /** What the failing checks said, a few lines, as recorded. A command's last output is in here, so it is text to show and nothing else. */
+  findings?: string[]
+}
+
+/** Why a loop stopped when no further round could help (ADR-0169): fixed words chosen from the engine's own line, never from a model. */
+export interface StopReport {
+  kind: 'address-in-use' | 'no-change'
+  title: string
+  /** What the person does next. */
+  next: string
+}
+
+export const MAX_ROUND_FINDINGS = 6
+export const MAX_ROUND_FINDING_CHARS = 400
+
+/** The stop a run's error names, if it is one of the two that mean "more rounds cannot help". */
+export function stopOf(error: string | undefined): StopReport | undefined {
+  if (!error) return undefined
+  if (error.includes(ADDRESS_IN_USE_MARK))
+    return { kind: 'address-in-use', title: 'A test could not start: an address it needs is taken', next: 'The code was not at fault and was not tested. Stop the program that holds the address (the last output below names it), then resume: the work goes on from the checks.' }
+  if (error.includes(NO_CHANGE_MARK))
+    return { kind: 'no-change', title: 'The same check failed again and nothing was changed', next: 'Another round would run the same command on the same files. Read the last output below, then write to the task what to change, or fix what the command needs on this machine and resume.' }
+  return undefined
 }
 
 export interface LoopReport {
@@ -25,6 +49,8 @@ export interface TaskReport {
   totalMs: number
   /** The step that used most tokens, by id, with its share of all the tokens of the rounds. */
   costliest?: { stepId: string; share: number }
+  /** Set when the run stopped because no further round could help. */
+  stop?: StopReport
   /** What a person should know before pressing Resume, in the order of how much it matters. */
   notes: string[]
 }
@@ -41,9 +67,17 @@ export const formatTokens = (n: number): string => (n >= 1_000_000 ? `${(n / 1_0
 
 export function buildTaskReport(run: Pick<Run, 'stepRuns' | 'status' | 'error' | 'usage'> & Partial<Pick<Run, 'resumedFrom' | 'startedAt' | 'finishedAt'>>, events: readonly RunEvent[]): TaskReport {
   const verdicts = new Map<string, VerificationCategory[]>()
+  const said = new Map<string, string[]>()
   for (const event of events) {
     if (event.type !== 'verification.round') continue
-    verdicts.set(`${event.path}#${event.round}`, event.results.filter((r) => r.verdict === 'fail').map((r) => r.category).filter(isVerificationCategory))
+    const failed = event.results.filter((r) => r.verdict === 'fail' && isVerificationCategory(r.category))
+    verdicts.set(`${event.path}#${event.round}`, failed.map((r) => r.category))
+    const findings = failed
+      .flatMap((r) => (Array.isArray(r.findings) ? r.findings : []))
+      .filter((f): f is string => typeof f === 'string' && f.trim().length > 0)
+      .slice(0, MAX_ROUND_FINDINGS)
+      .map((f) => (f.length > MAX_ROUND_FINDING_CHARS ? `${f.slice(0, MAX_ROUND_FINDING_CHARS - 1)}…` : f))
+    if (findings.length > 0) said.set(`${event.path}#${event.round}`, findings)
   }
   const byLoop = new Map<string, Map<number, { tokens: number; from: number; to: number }>>()
   const byStep = new Map<string, number>()
@@ -68,7 +102,10 @@ export function buildTaskReport(run: Pick<Run, 'stepRuns' | 'status' | 'error' |
     loop,
     rounds: [...rounds.entries()]
       .sort((a, b) => a[0] - b[0])
-      .map(([round, cell]) => ({ round, failing: verdicts.get(`${loop}#${round}`) ?? null, tokens: cell.tokens, ms: cell.to > cell.from ? cell.to - cell.from : 0 }))
+      .map(([round, cell]) => {
+        const findings = said.get(`${loop}#${round}`)
+        return { round, failing: verdicts.get(`${loop}#${round}`) ?? null, tokens: cell.tokens, ms: cell.to > cell.from ? cell.to - cell.from : 0, ...(findings ? { findings } : {}) }
+      })
   }))
   const totalMs = run.startedAt ? (run.finishedAt ?? run.startedAt) - run.startedAt : 0
   const top = [...byStep.entries()].sort((a, b) => b[1] - a[1])[0]
@@ -79,6 +116,8 @@ export function buildTaskReport(run: Pick<Run, 'stepRuns' | 'status' | 'error' |
     ...(top && roundTokens > 0 ? { costliest: { stepId: top[0], share: top[1] / roundTokens } } : {}),
     notes: []
   }
+  const stop = run.status === 'failed' ? stopOf(run.error) : undefined
+  if (stop) report.stop = stop
   const verify = loops.find((l) => l.loop === 'verify')?.rounds ?? []
   if (run.error) report.notes.push(run.error)
   const known = verify.filter((r) => r.failing)

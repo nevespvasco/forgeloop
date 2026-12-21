@@ -57,6 +57,8 @@ export function parseDiagnosis(value: unknown, at: number): ManagerDiagnosis | u
   let action = oneOf(MANAGER_ACTIONS, v.action) ?? 'needs-person'
   const fixInstructions = inertText(v.fixInstructions, MAX_FIX_INSTRUCTIONS_CHARS)
   if (action === 'fix-and-retry' && !fixInstructions) action = 'needs-person'
+  // The machine or a limit, not the work: no words to a model free a taken address or add allowance, so a retry would only spend (ADR-0169).
+  if (action === 'fix-and-retry' && (cause === 'environment' || cause === 'limit')) action = 'needs-person'
   // A retry that changes nothing is only for a cause that can pass by itself.
   if (action === 'retry' && cause !== 'transient') action = fixInstructions ? 'fix-and-retry' : 'needs-person'
   const note = inertText(v.note, MAX_NOTE_CHARS)

@@ -14,9 +14,10 @@ import { addEvidence, evidenceFrom, type Evidence } from '@autopilot/shared/evid
 import { scanDiff, secretWarnings } from '@autopilot/shared/secret-scan'
 import { actionableReviews, allowsProtectedChanges, asksForWork, heldReply, holdForPerson, protectedChangeReason, pushedReply, unsafeChangeReason, renderReviewReport, sandboxRecordReason, scriptsChanged, testArtifactReason, lockfileFollowsManifest, restoreCheckScripts } from '@autopilot/shared/review-fix'
 import { existsSync } from 'node:fs'
-import { lstat, readFile, stat, writeFile } from 'node:fs/promises'
+import { lstat, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises'
 import { proposedArtifacts, writeArtifact } from '../../artifacts'
-import { runCommand } from '../../exec'
+import { COMMAND_MARK, runCommand } from '../../exec'
+import { leftoversIn, stopProcesses } from '../../process-tree'
 import { gitBranches, gitBranchCreate, gitCheckTaskBase, gitCommit, gitDiff, gitDiffAgainstBase, gitMergeBase, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitRevertProtected, gitShowAtBase, gitWorktreeRemove } from '../../git'
 import { GithubClient } from '../../integrations/github'
 import { GithubEditionApi } from '../../integrations/github-edition'
@@ -87,8 +88,37 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
   const mayChangeProtected = new Set<string>()
   /** A task's app run on a press (ADR-0134); set once the services exist. */
   let taskApps: TaskApps | undefined
-  /** A run of the project is about to start: its own app check must find the address free. */
+  /**
+   * Stops what a command of an earlier run left running in this worktree (ADR-0169): a test server that kept its address after a stop
+   * or a crash. Only processes that carry a command's mark and work in the folder, so a person's shell or editor there is never
+   * touched, and never while a run works in it. The task's app (ADR-0134) carries no mark. Never throws; how many it stopped.
+   */
+  const reapWorktree = async (folder: string): Promise<number> => {
+    try {
+      const real = await realpath(folder)
+      const busy = await Promise.all(need().manager.activeProjectPaths().map((path) => realpath(path).catch(() => path)))
+      if (busy.includes(real)) return 0
+      return (await stopProcesses(leftoversIn(real, COMMAND_MARK))).length
+    } catch {
+      return 0
+    }
+  }
+  /** The same for every worktree of a project that no run works in. */
+  const reapProject = async (projectId: string): Promise<number> => {
+    try {
+      const project = await need().projects.get(projectId)
+      const root = project?.workspace?.worktreeRoot ?? join(host.dataDir, 'worktrees', projectId)
+      const folders = (await readdir(root, { withFileTypes: true })).filter((entry) => entry.isDirectory()).slice(0, 200)
+      let stopped = 0
+      for (const entry of folders) stopped += await reapWorktree(join(root, entry.name))
+      return stopped
+    } catch {
+      return 0
+    }
+  }
+  /** A run of the project is about to start: its own app check must find the address free, and so must its tests. */
   const giveWayToRun = async (projectId: string): Promise<void> => {
+    await reapProject(projectId)
     if (!taskApps) return
     const project = await need().projects.get(projectId)
     await taskApps.beforeRun(projectId, project?.runApp?.web?.url)
@@ -513,6 +543,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const run = row.runId ? await i.runs.get(row.runId) : null
         if (run?.workspace?.mode !== 'worktree') return
         await apps.beforeRemove(row.projectId, run.workspace.path)
+        await reapWorktree(run.workspace.path)
         await gitWorktreeRemove(run.workspace.sourcePath, run.workspace.path)
       }
     }
@@ -564,8 +595,12 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         if (!found) return { why: 'The manager could not tell what went wrong.' }
         const label = MANAGER_CAUSE_LABEL[found.cause]
         if (found.action !== 'fix-and-retry') return { why: `The manager's reading: ${label}. It needs a person: ${MANAGER_ACTION_LABEL[found.action].toLowerCase()}.` }
-        const started = await i.failureManager.applyFix(record.id, undefined, 'manager')
-        return { started, cause: label }
+        // A fix that cannot be applied (the failing step is not one a model writes) still leaves the reading for the person.
+        try {
+          return { started: await i.failureManager.applyFix(record.id, undefined, 'manager'), cause: label }
+        } catch {
+          return { why: `The manager's reading: ${label}. It could not retry this step, so it needs a person.` }
+        }
       }
     }
     let scheduler: ReturnType<typeof createScheduler>
@@ -717,6 +752,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
           if (!run || run.trigger !== 'autopilot') return
           // What the agent made only to try something goes when the run ends (ADR-0158).
           if (run.workspace?.mode === 'worktree') await removeScratch(run.workspace.path).catch(() => undefined)
+          if (run.workspace?.mode === 'worktree') await reapWorktree(run.workspace.path)
           const row = (await store.tasks()).find((r) => r.fixRunId === event.runId)
           if (row && row.runId !== event.runId && event.status === 'succeeded') {
             await finishFix(run, row).catch(() => undefined)
@@ -967,6 +1003,8 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       setup,
       async init() {
         await base.init()
+        // What a crash or a quit in the middle of a command left behind, before the first run of this session needs its address.
+        for (const projectId of await store.projectIds().catch(() => [] as string[])) await reapProject(projectId)
         timer = setInterval(() => void tick().catch(() => undefined), TICK_MS)
         timer.unref?.()
         void tick().catch(() => undefined)

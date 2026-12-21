@@ -1440,7 +1440,7 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   /** The verification categories a run decided on, and who asked for each (ADR-0085). Written again whenever one is added. */
   | { type: 'verification.planned'; categories: VerificationCategory[]; sources: Partial<Record<VerificationCategory, VerificationSource[]>> }
   /** One round of a verification loop: every selected suite's verdict (ADR-0085). */
-  | { type: 'verification.round'; path: string; round: number; results: { category: VerificationCategory; verdict: 'pass' | 'fail'; /** The reviewer gave no usable answer (ADR-0122). */ unjudged?: true; findings: string[]; warnings?: string[] }[] }
+  | { type: 'verification.round'; path: string; round: number; results: { category: VerificationCategory; verdict: 'pass' | 'fail'; /** The reviewer gave no usable answer (ADR-0122). */ unjudged?: true; /** Every failure of this category is a command that could not start on a taken address (ADR-0169): the machine, not the code. */ environment?: true; findings: string[]; warnings?: string[] }[] }
   | { type: 'policy.decision'; path: string; request: string; verdict: 'allow' | 'deny' | 'ask'; ruleId: string; /** The program of a refused command, as one plain word (never its arguments), so a person can tell what the agent keeps trying (ADR-0159). */ program?: string }
   /** A heads-up that a run has used another slice of tokens or time. Never a stop: it is for the person, who can steer or stop the run. */
   /** A person's message to the task: `queued` when it arrives, `applied` when a step started with it in its prompt (`path` says which). */

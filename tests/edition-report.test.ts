@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { RunEvent, StepRun } from '../src/shared/domain'
-import { buildTaskReport, formatMs, formatTokens } from '../src/editions/autopilot/shared/report'
+import { MAX_ROUND_FINDINGS, MAX_ROUND_FINDING_CHARS, buildTaskReport, formatMs, formatTokens, stopOf } from '../src/editions/autopilot/shared/report'
 
 const step = (path: string, tokens: number, from: number, to: number, kind: StepRun['kind'] = 'refine'): StepRun =>
   ({ path, stepId: path.split('/').pop() as string, title: path, kind, status: 'succeeded', output: '', startedAt: from + 1000, finishedAt: to + 1000, usage: { inputTokens: tokens, outputTokens: 0 } }) as StepRun
@@ -34,6 +34,26 @@ describe('the report of a task run', () => {
     expect(buildTaskReport(run, [round(1, ['ui']), round(2, ['ui']), round(3, ['ui'])]).notes.some((n) => n.includes('change from round'))).toBe(false)
     const none = buildTaskReport(run, [])
     expect(none.loops[0]?.rounds.every((r) => r.failing === null)).toBe(true)
+  })
+
+  it('keeps what the failing checks said in each round, a few lines, cut short (ADR-0169)', () => {
+    const said = (n: number, findings: string[]): RunEvent => ({ type: 'verification.round', path: 'verify', round: n, results: [{ category: 'baseline', verdict: 'fail', findings }, { category: 'ui', verdict: 'pass', findings: ['not shown: it passed'] }] }) as unknown as RunEvent
+    const report = buildTaskReport(run, [said(1, ['Specs: the command exited with code 1. Last output: boom', '  ', 'x'.repeat(900)]), said(2, Array.from({ length: 12 }, (_, i) => `finding ${i}`)), round(3, ['ui'])])
+    const [one, two, three] = report.loops[0]?.rounds ?? []
+    expect(one?.findings?.[0]).toBe('Specs: the command exited with code 1. Last output: boom')
+    expect(one?.findings).toHaveLength(2)
+    expect(one?.findings?.[1]?.length).toBe(MAX_ROUND_FINDING_CHARS)
+    expect(two?.findings).toHaveLength(MAX_ROUND_FINDINGS)
+    expect(three && 'findings' in three).toBe(false)
+  })
+
+  it('says in fixed words when no further round could help, only from the engine’s own line of a failed run', () => {
+    const taken = 'Verification did not pass: Specs could not start because an address it needs is already in use on this machine, so the loop stopped after 1 round.'
+    expect(buildTaskReport({ ...run, error: taken }, []).stop).toMatchObject({ kind: 'address-in-use', title: 'A test could not start: an address it needs is taken' })
+    expect(stopOf('Verification did not pass: Specs failed again and the fix step changed no file, so the loop stopped after 2 rounds.')?.kind).toBe('no-change')
+    expect(buildTaskReport(run, []).stop).toBeUndefined()
+    expect(buildTaskReport({ ...run, status: 'succeeded' as never, error: taken }, []).stop).toBeUndefined()
+    expect(stopOf(undefined)).toBeUndefined()
   })
 
   it('formats time and tokens for a person', () => {

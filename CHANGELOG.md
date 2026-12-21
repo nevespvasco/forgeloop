@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- A command that is cancelled or times out now also stops what it started in a process group of its own (a test runner's servers). They used to keep their addresses, and the next run's tests could not start. Autopilot runs stop such leftovers after every command, and before a run starts. ADR-0169.
+- A failed command in a verification round says which step failed and its last line of output, instead of "Project checks: the command exited with code 1".
+- A verification loop stops at once when a check could not start because an address is taken, or when a command fails again after a fix that changed no file. The Autopilot does not ask the manager about those, and the task page says what to do.
+
 ## [0.36.1] - 2026-12-21
 
 ### Fixed

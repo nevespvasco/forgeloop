@@ -8,7 +8,7 @@ import { followUpTool } from '@autopilot/shared/follow-up-target'
 import type { ProviderConfig, Settings, UpdateStatus } from '@shared/domain'
 import { PRESET_PROVIDERS } from '@shared/provider-presets'
 import { usageHistory } from '@autopilot/shared/usage'
-import { mockWorld } from './mock-data'
+import { MOCK_ADDRESS_ROUNDS, MOCK_ADDRESS_STOP, mockWorld } from './mock-data'
 
 /**
  * An in-memory `AutopilotApi` for `npm run dev:ui:autopilot` (ADR-0093): three projects with tasks in every phase and a run for each (see mock-data.ts).
@@ -133,7 +133,9 @@ export function createMockApi(): AutopilotApi {
         const own = sentMessages.get(id) ?? []
         const working = tasks.find((x) => x.runId === id)?.phase === 'working'
         const notice = working ? [{ seq: 1, ts: Date.now(), runId: id, type: 'run.notice', kind: 'tokens', message: 'This task has used 1.3M tokens in 16 min. Nothing was stopped: write to it, pause it, or let it go on.', tokens: 1_300_000, elapsedMs: 960_000 }] : []
-        return [...notice, ...own] as never
+        // The task whose specs could not start keeps what each round found, as a real run does.
+        const rounds = runs.get(id)?.error === MOCK_ADDRESS_STOP ? MOCK_ADDRESS_ROUNDS.map((r, n) => ({ seq: 10 + n, ts: Date.now(), runId: id, type: 'verification.round', path: 'verify', ...r })) : []
+        return [...notice, ...rounds, ...own] as never
       }
     },
     failures: {

@@ -16,6 +16,12 @@ describe('parseDiagnosis', () => {
   })
   it('lets a plain retry stand only for a transient cause', () => {
     expect(parseDiagnosis({ diagnosis: 'x', cause: 'transient', action: 'retry' }, 1)?.action).toBe('retry')
+    // The machine or a limit (ADR-0169): words to a model free no address and add no allowance, so the fix is never offered.
+    for (const cause of ['environment', 'limit']) {
+      const d = parseDiagnosis({ diagnosis: 'Port 4010 is taken', cause, action: 'fix-and-retry', fixInstructions: 'Make sure nothing listens on 4010' }, 1)
+      expect(d).toMatchObject({ cause, action: 'needs-person' })
+      expect(d?.fixInstructions).toBeUndefined()
+    }
     expect(parseDiagnosis({ diagnosis: 'x', cause: 'step-output', action: 'retry' }, 1)?.action).toBe('needs-person')
     expect(parseDiagnosis({ diagnosis: 'x', cause: 'step-output', action: 'retry', fixInstructions: 'do y' }, 1)?.action).toBe('fix-and-retry')
   })

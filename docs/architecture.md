@@ -220,7 +220,11 @@ start ─► RunManager.launch
 * The process gets a minimal environment (an allow-list of `HOME`, `USER`, `LANG`, `LC_*`, `TMPDIR`, `XDG_*`, `TZ`,
   `SHELL`, plus the augmented `PATH`): API keys, tokens and anything `ELECTRON_*` are not inherited. stdin is closed.
 * It runs in its own process group; cancel and timeout (`timeoutSec`, default 300) kill the whole group
-  (SIGTERM, then SIGKILL), mirroring the CLI provider.
+  (SIGTERM, then SIGKILL), mirroring the CLI provider. What the command started in a group of its own (a test
+  runner's servers) is stopped too: found below it before the first signal, and afterwards by the mark every command
+  carries in its environment (`FORGELOOP_COMMAND_ID`, `core/process-tree.ts`). An `autopilot` run does this after every
+  command, and a verified loop stops at once when a check could not start on a taken address or failed again on
+  unchanged files ([ADR-0169](adr/0169-nothing-a-command-started-outlives-it-and-a-round-that-cannot-help-stops.md)).
 * Merged stdout+stderr is streamed as `step.delta`; the stored output keeps the last 200 KB and says if the head
   was dropped. The step output is the captured text followed by `exit code: N` (or `timed out after Ns`).
   A non-zero exit or a timeout fails the step unless `allowFailure`, in which case the exit line is simply part
