@@ -5,6 +5,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-21
+
+### Added
+- Autopilot: a task may be planned on the strong model and built on the middle one (`planThenBuild`, off by default). The plan lists the files, the decisions to confirm (shown in the pull request) and the pages to capture. ADR-0159, ADR-0168.
+- Autopilot: tests an agent weakened (removed, skipped, loosened) are found by the app, not by a reviewer, and a changed layer with no test is a finding. ADR-0160, ADR-0163.
+- Autopilot: a review answers each criterion of the task, and the model may add the cheap review categories. ADR-0161, ADR-0162.
+- Autopilot: checks run what the integration branch says, and the agent's edits to check scripts are put back. ADR-0164.
+- Autopilot: a trial merge (`mergeTrial`, off by default) says what the merge gate would do without merging. ADR-0165.
+- Autopilot: a run does not start beside work that already exists for the task, and a step has a turn limit. ADR-0166.
+- Autopilot: a change to the UI with no spec may run the whole end-to-end script (`e2eWholeSuite`, off by default), and the plan's pages are captured as pictures that lose their metadata. ADR-0167, ADR-0168.
+
 ## [0.35.0] - 2026-12-18
 
 ### Added
