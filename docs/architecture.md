@@ -837,3 +837,9 @@ temporary repositories (skipped if git is missing), the scheduler on fake time, 
 markers), `git push` against local bare remotes, the setup check, every provider
 against local mock servers or fake CLIs, and full run flows through the service layer. UI logic that is pure (event reducer, template linter,
 markdown parser, project-folder checks) is tested the same way.
+
+## Autopilot: reviewers in a group
+
+The reviewers of a verification round run as one parallel step after the task coverage (`groupReviewers`, ADR-0170). A parallel step
+may set `staggerSec`, so the first child of each tier starts ahead of the others and they can read its cache. Unmeasured ways of
+working are per-project switches, all off (`experiments`, ADR-0171).
