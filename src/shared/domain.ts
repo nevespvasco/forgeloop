@@ -1055,6 +1055,14 @@ export interface Usage {
   cacheWriteTokens?: number
   /** How many turns a CLI agent took inside one call (its own tool rounds). Unset when the provider does not say; it explains a call that costs much more than its prompt. */
   turns?: number
+  /** Of `cacheWriteTokens`, how many were written to the five-minute and to the one-hour cache. Only when the provider says. */
+  cacheWrite5mTokens?: number
+  cacheWrite1hTokens?: number
+  /** How long the calls took, and how much of that was spent waiting for the model. Only when the provider says. */
+  durationMs?: number
+  apiDurationMs?: number
+  /** What the first request of the first call read from the cache: whether it started warm. Never added up. */
+  firstCacheReadTokens?: number
   /** Estimated USD. Undefined when no step had pricing; steps without pricing are left out of the sum. */
   costUsd?: number
 }

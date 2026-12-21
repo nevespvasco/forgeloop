@@ -174,7 +174,12 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
         outputTokens: delta.outputTokens ?? 0,
         ...(delta.cacheReadTokens ? { cacheReadTokens: delta.cacheReadTokens } : {}),
         ...(delta.cacheWriteTokens ? { cacheWriteTokens: delta.cacheWriteTokens } : {}),
-        ...(delta.turns ? { turns: delta.turns } : {})
+        ...(delta.turns ? { turns: delta.turns } : {}),
+        ...(delta.cacheWrite5mTokens ? { cacheWrite5mTokens: delta.cacheWrite5mTokens } : {}),
+        ...(delta.cacheWrite1hTokens ? { cacheWrite1hTokens: delta.cacheWrite1hTokens } : {}),
+        ...(delta.durationMs !== undefined ? { durationMs: delta.durationMs } : {}),
+        ...(delta.apiDurationMs !== undefined ? { apiDurationMs: delta.apiDurationMs } : {}),
+        ...(delta.firstCacheReadTokens !== undefined ? { firstCacheReadTokens: delta.firstCacheReadTokens } : {})
       }
       const cost = delta.costUsd ?? costOf(tokens, price)
       const priced: Usage = cost === undefined ? tokens : { ...tokens, costUsd: cost }

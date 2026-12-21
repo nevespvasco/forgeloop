@@ -49,12 +49,16 @@ export const addUsage = (a: Usage, b: Partial<Usage>): Usage => {
   const cacheRead = sum(a.cacheReadTokens, b.cacheReadTokens)
   const cacheWrite = sum(a.cacheWriteTokens, b.cacheWriteTokens)
   const turns = sum(a.turns, b.turns)
+  const measured = (['cacheWrite5mTokens', 'cacheWrite1hTokens', 'durationMs', 'apiDurationMs'] as const).map((key) => [key, sum(a[key], b[key])] as const)
+  const firstRead = a.firstCacheReadTokens ?? b.firstCacheReadTokens
   return {
     inputTokens: a.inputTokens + (b.inputTokens ?? 0),
     outputTokens: a.outputTokens + (b.outputTokens ?? 0),
     ...(cacheRead !== undefined ? { cacheReadTokens: cacheRead } : {}),
     ...(cacheWrite !== undefined ? { cacheWriteTokens: cacheWrite } : {}),
     ...(turns !== undefined ? { turns } : {}),
+    ...Object.fromEntries(measured.filter(([, value]) => value !== undefined)),
+    ...(firstRead !== undefined ? { firstCacheReadTokens: firstRead } : {}),
     ...(cost !== undefined ? { costUsd: cost } : {})
   }
 }

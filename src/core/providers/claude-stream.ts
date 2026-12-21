@@ -24,8 +24,13 @@ const ResultLine = z.object({
   result: z.string().optional().catch(undefined),
   total_cost_usd: count,
   num_turns: count,
+  duration_ms: count,
+  duration_api_ms: count,
   usage: z
-    .object({ input_tokens: count, output_tokens: count, cache_creation_input_tokens: count, cache_read_input_tokens: count })
+    .object({
+      input_tokens: count, output_tokens: count, cache_creation_input_tokens: count, cache_read_input_tokens: count,
+      cache_creation: z.object({ ephemeral_5m_input_tokens: count, ephemeral_1h_input_tokens: count }).optional().catch(undefined)
+    })
     .optional()
     .catch(undefined),
   /** Per model, for the whole session (cumulative across resumes): only the size of the context window is read from it. */
@@ -145,6 +150,7 @@ export class ClaudeStreamParser {
   /** The session's total cost as the CLI last reported it: what the next resumed call subtracts. */
   sessionCost: number | undefined
   private contextUsed = 0
+  private firstRead: number | undefined
   private model: string | undefined
 
   constructor(private readonly options: ClaudeStreamOptions) {}
@@ -211,6 +217,7 @@ export class ClaudeStreamParser {
       const turn = AssistantLine.safeParse(json)
       const u = turn.success ? turn.data.message.usage : undefined
       if (u) this.contextUsed = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
+      if (u?.cache_read_input_tokens !== undefined) this.firstRead ??= u.cache_read_input_tokens
       if (turn.success && turn.data.message.model) this.model = turn.data.message.model
       return
     }
@@ -226,9 +233,19 @@ export class ClaudeStreamParser {
         const write = r.usage.cache_creation_input_tokens ?? 0
         const input = (r.usage.input_tokens ?? 0) + write + read
         const cost = this.callCost(r.total_cost_usd)
+        const lifetimes = r.usage.cache_creation
+        const measured = Object.fromEntries(
+          Object.entries({
+            cacheWrite5mTokens: lifetimes?.ephemeral_5m_input_tokens,
+            cacheWrite1hTokens: lifetimes?.ephemeral_1h_input_tokens,
+            durationMs: r.duration_ms === undefined ? undefined : Math.round(r.duration_ms),
+            apiDurationMs: r.duration_api_ms === undefined ? undefined : Math.round(r.duration_api_ms),
+            firstCacheReadTokens: this.firstRead
+          }).filter(([, value]) => value !== undefined)
+        )
         out.push({
           type: 'usage',
-          usage: { inputTokens: input, outputTokens: r.usage.output_tokens ?? 0, ...(read > 0 ? { cacheReadTokens: read } : {}), ...(write > 0 ? { cacheWriteTokens: write } : {}), ...(r.num_turns ? { turns: Math.round(r.num_turns) } : {}), ...(cost !== undefined ? { costUsd: cost } : {}) }
+          usage: { inputTokens: input, outputTokens: r.usage.output_tokens ?? 0, ...(read > 0 ? { cacheReadTokens: read } : {}), ...(write > 0 ? { cacheWriteTokens: write } : {}), ...(r.num_turns ? { turns: Math.round(r.num_turns) } : {}), ...measured, ...(cost !== undefined ? { costUsd: cost } : {}) }
         })
       }
       if (r.total_cost_usd !== undefined) this.sessionCost = r.total_cost_usd
