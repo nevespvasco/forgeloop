@@ -7,6 +7,13 @@ import { Group, TabHead, type TabProps } from './shared'
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
+const EXPERIMENTS = [
+  { key: 'leanReviewers', label: 'Give reviewers no skills', text: "Reviewers get none of the project's skills, so every review call reads less. Try it on a few tasks and compare what the reviews find." },
+  { key: 'lowEffortBuild', label: 'Build at low effort', text: 'The step that writes the change thinks less and costs less; the checks still judge it.' },
+  { key: 'testMap', label: 'Tell the builder which tests cover which files', text: 'A list made by the app from the imports of the existing tests. It adds a little to the prompt.' },
+  { key: 'freeSlotWhileChecking', label: 'Start the next task while checks run', text: 'A task that only waits for the checks of its pull request holds no slot, so more tasks can be open at once.' }
+] as const
+
 /** What happens after the merge, the environment files of a worktree, and the skills a project may use. */
 export function EnvironmentTab({ config, patch, promotions, env, commands, appSuggestion, onSetOverride, onClearOverride }: TabProps & {
   promotions: PromotionChoice[]
@@ -138,6 +145,17 @@ export function EnvironmentTab({ config, patch, promotions, env, commands, appSu
             <Switch checked={config.planThenBuild} aria-label="Plan on the strong model, build on the middle one" onCheckedChange={(on) => patch({ planThenBuild: on })} />
             <span>Plan first, build cheaper. A medium or large task gets a short plan from the strongest model (files, decisions, what proves each criterion), and the middle model builds from it. Off, the strongest model builds the task alone. Measure a few tasks before leaving it on.</span>
           </div>
+        </div>
+      </Disclosure>
+
+      <Disclosure summary="Experiments (not measured yet)">
+        <div className="ap-grid ap-grid--inset">
+          {EXPERIMENTS.map(({ key, label, text }) => (
+            <div className="ap-row" key={key}>
+              <Switch checked={config.experiments[key]} aria-label={label} onCheckedChange={(on) => patch({ experiments: { ...config.experiments, [key]: on } })} />
+              <span>{text}</span>
+            </div>
+          ))}
         </div>
       </Disclosure>
 

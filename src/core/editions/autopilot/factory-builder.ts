@@ -40,6 +40,8 @@ export function contextInclude(taskText: string, categories: readonly string[] =
  */
 
 export interface BuildInput {
+  /** Which existing tests import which files (`buildTestMap`), for a project that switched the experiment on. */
+  testMap?: string
   projectId: string
   /** The worktree folders go here. */
   worktreeRoot: string
@@ -493,6 +495,8 @@ export function pullRequestBody(sliced: boolean): string {
   return `${wrote}\n\n### After review\n\n{{steps.fixes.output}}`
 }
 
+export const TEST_MAP_HEADING = 'Existing tests that import files of this project, found by the app (file: tests). Keep passing, and extend, the ones for what you change:'
+
 /** Sizes that plan first when the project asked for it (ADR-0159). A small task does not need a plan; an XL one is cut into slices. */
 const PLANNED_SIZES: ReadonlySet<TaskSize> = new Set<TaskSize>(['M', 'L'])
 
@@ -549,6 +553,15 @@ export function buildTaskFactory(rawInput: BuildInput): Factory {
       for (let n = at + 1; n < spine.length; n++) spine[n] = withProjectMap(spine[n] as Step)
     }
   }
+  if (input.config.experiments.leanReviewers) {
+    const bare = (list: Step[]): Step[] => list.map((s) => ({ ...s, ...(s.kind === 'review' ? { skills: [] } : {}), ...(s.steps ? { steps: bare(s.steps) } : {}) }))
+    spine.splice(0, spine.length, ...bare(spine))
+  }
+  if (input.testMap && input.config.experiments.testMap) {
+    const at = spine.findIndex((st) => st.id === 'implement')
+    const impl = spine[at]
+    if (impl) spine[at] = { ...impl, prompt: `${impl.prompt}\n\n${TEST_MAP_HEADING}\n${input.testMap}` }
+  }
   // The strong model plans and the middle one builds, when the project asked for it (ADR-0159). XL is cut into slices instead.
   if (input.config.planThenBuild && input.size !== 'XL') {
     const at = spine.findIndex((st) => st.id === 'implement')
@@ -557,6 +570,11 @@ export function buildTaskFactory(rawInput: BuildInput): Factory {
       spine[at] = { ...impl, ...modelForRole('build'), ...(PLANNED_SIZES.has(input.size) ? { prompt: `${impl.prompt}${FOLLOW_THE_PLAN}` } : {}) }
       if (PLANNED_SIZES.has(input.size)) spine.splice(at, 0, planStep(spine.some((st) => st.id === 'explore')))
     }
+  }
+  if (input.config.experiments.lowEffortBuild) {
+    const at = spine.findIndex((st) => st.id === 'implement')
+    const impl = spine[at]
+    if (impl) spine[at] = { ...impl, effort: 'low' }
   }
   // A large task is built slice by slice before the whole change is verified (ADR-0117).
   const sliced = SLICED_SIZES.has(input.size) ? sliceSteps(spine, input.commands, input.size) : spine

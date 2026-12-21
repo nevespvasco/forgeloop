@@ -347,3 +347,27 @@ describe('what the model reads of the project', () => {
     expect(contextInclude('Add a database migration for the users table')).toContain('docs/adr')
   })
 })
+
+describe('the ways of working that are not measured yet (ADR-0171)', () => {
+  const base = {
+    projectId: 'p1', worktreeRoot: '/tmp/wt', projectPath: '/tmp/p', commands: { test: ['npm', 'test'], source: 'package.json' } as never, task: { id: 'ENG-1', title: 'X' }, size: 'M' as const, budgetAllows: false, skills: ['style'], testMap: 'src/a: tests/a.test.ts'
+  }
+  const build = (experiments: Partial<ReturnType<typeof defaultProjectConfig>['experiments']>) =>
+    buildTaskFactory({ ...base, config: { ...defaultProjectConfig(), integrationBranch: 'develop', experiments: { ...defaultProjectConfig().experiments, ...experiments } } })
+  const implement = (f: ReturnType<typeof buildTaskFactory>) => f.steps.find((s) => s.id === 'implement')
+  const reviewers = (f: ReturnType<typeof buildTaskFactory>) => (f.steps.find((s) => s.id === 'verify')?.steps ?? []).flatMap((s) => (s.kind === 'parallel' ? (s.steps ?? []) : [s])).filter((s) => s.kind === 'review')
+
+  it('changes nothing while they are off', () => {
+    const f = build({})
+    expect(implement(f)?.effort).toBe('medium')
+    expect(implement(f)?.prompt).not.toContain('tests/a.test.ts')
+    expect(reviewers(f).every((s) => s.skills === undefined)).toBe(true)
+  })
+  it('each changes only what it says', () => {
+    expect(implement(build({ lowEffortBuild: true }))?.effort).toBe('low')
+    expect(implement(build({ testMap: true }))?.prompt).toContain('src/a: tests/a.test.ts')
+    const lean = build({ leanReviewers: true })
+    expect(reviewers(lean).map((s) => s.skills)).toEqual(reviewers(lean).map(() => []))
+    expect(implement(lean)?.skills).toBeUndefined()
+  })
+})

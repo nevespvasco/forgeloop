@@ -36,6 +36,11 @@ import { configIssues, EditionProjectConfigSchema } from './config'
 import { detectCommands, detectTestTools, type Argv } from './commands'
 import { inspectEnv, removeScratch, writeWorktreeEnv, type FilterOptions } from './env'
 import { ignoresExistingBranches, parallelBranches, parallelWorkMessage } from '@autopilot/shared/parallel-work'
+import { sizeFromLabels } from '@autopilot/shared/size-label'
+import { TEST_FILE_GLOBS, buildTestMap } from '@shared/test-map'
+import { extractCriteria } from '@shared/task-criteria'
+import { buildProjectContext } from '../../context/project-context'
+import { readProjectFile } from '../../project-files'
 import { buildFixFactory, buildTaskFactory, changedSpecsStep, verificationForFix, withoutAccepted } from './factory-builder'
 import { sandboxAvailable } from '../../providers/cli'
 import { baseFailuresOfRun } from './prerequisites'
@@ -56,6 +61,8 @@ import type { BasePort, JudgePort, ManagerPort, PullRequestPort, QuotaPort, RunP
  * The Autopilot edition's service layer (ADR-0093): the shared services, plus the scheduler, the task lifecycle and the setup.
  * Every rule that makes it autonomous is injected here; `core/policy/decide.ts` and the assisted app's invariants are untouched.
  */
+
+const NO_CRITERIA_NOTE = 'The task lists no acceptance criteria, so the task coverage was judged from its text alone.'
 
 export interface EditionHost extends Host {
   /** The board changed: the window asks for it again. */
@@ -378,7 +385,8 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     // ---- TypeSafe: sizes and "is anything still being asked" ----
     const judge: JudgePort = {
       async sizeOf(task) {
-        if (!(await typesafeOn())) return 'L'
+        // Without the judgment service a person can still say the size, with a label (ADR-0171).
+        if (!(await typesafeOn())) return sizeFromLabels(task.labels) ?? 'L'
         // A failure is not hidden behind a default size: it goes up, and the scheduler says so in its notes.
         const score = await typesafe.score({
           state: { title: task.title, description: task.text.slice(0, 3000) },
@@ -424,6 +432,17 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     })
     const apps = taskApps
 
+    /** Which tests import which files, read through the same confined readers as the project context. */
+    const testMapOf = async (projectPath: string): Promise<string> => {
+      const found = await buildProjectContext(projectPath, { include: [...TEST_FILE_GLOBS], exclude: [], maxBytes: 1_000_000, includeTree: false, projectPath })
+      const tests: { path: string; content: string }[] = []
+      for (const path of found.files.slice(0, 400)) {
+        const file = await readProjectFile(projectPath, path).catch(() => undefined)
+        if (file?.content) tests.push({ path, content: file.content })
+      }
+      return buildTestMap(tests)
+    }
+
     // ---- runs ----
     const runs: RunPort = {
       async start({ projectId, config, task, size, attempt, notes, baseBranch, prerequisite, acceptedChecks }) {
@@ -450,8 +469,11 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const fixer = await i.factories.save(toStoredFactory(buildFixFactory({ ...common, size })))
         // Checks taken as failing on the base are not run, and the pull request says so in fixed words (ADR-0150).
         const acceptedNotes = acceptedChecks?.length ? [`These checks fail on the integration branch itself and were not run for this task: ${acceptedChecks.join(', ')}.`] : []
-        const allNotes = [...(notes ?? []), ...acceptedNotes]
-        const factory = buildTaskFactory({ ...common, size, ...(prerequisite ? { prerequisite } : {}), ...(acceptedChecks?.length ? { acceptedChecks } : {}), ...(allNotes.length ? { notes: allNotes } : {}), budgetAllows: (scheduler.last()?.remaining ?? 0) >= 0.4, fixFactoryId: fixer.id, ...(baseBranch ? { baseBranch } : {}) })
+        // Last, so it never pushes another note out: a task that lists no criteria is reviewed without a checklist.
+        const readiness = !prerequisite && task.text && extractCriteria(task.text).length === 0 ? [NO_CRITERIA_NOTE] : []
+        const allNotes = [...(notes ?? []), ...acceptedNotes, ...readiness]
+        const testMap = config.experiments.testMap ? await testMapOf(project.path).catch(() => '') : ''
+        const factory = buildTaskFactory({ ...common, size, ...(prerequisite ? { prerequisite } : {}), ...(acceptedChecks?.length ? { acceptedChecks } : {}), ...(allNotes.length ? { notes: allNotes } : {}), budgetAllows: (scheduler.last()?.remaining ?? 0) >= 0.4, fixFactoryId: fixer.id, ...(testMap ? { testMap } : {}), ...(baseBranch ? { baseBranch } : {}) })
         const saved = await i.factories.save(toStoredFactory(factory))
         if (allowsProtectedChanges(task.labels)) mayChangeProtected.add(saved.id)
         const started = await i.manager.start({ factoryId: saved.id, input: `${task.id}: ${task.title}`, origin: task.ref, requestId: taskRequestId(projectId, task.id, attempt) }, 'autopilot')
