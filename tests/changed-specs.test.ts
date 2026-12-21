@@ -91,7 +91,7 @@ describe('the verification step in the edition’s factories', () => {
   })
 
   it('shows the result to the independent reviewers and the fix step, said to be the app’s own run', () => {
-    const verify = buildTaskFactory(input()).steps.find((s) => s.id === 'verify')?.steps ?? []
+    const verify = (buildTaskFactory(input()).steps.find((s) => s.id === 'verify')?.steps ?? []).flatMap((s) => (s.kind === 'parallel' ? (s.steps ?? []) : [s]))
     for (const id of ['acceptance', 'review']) {
       const prompt = verify.find((s) => s.id === id)?.prompt ?? ''
       expect(prompt, id).toContain(`${CHANGED_SPECS_HEADING}\n{{steps.${CHANGED_SPECS_ID}.output}}`)

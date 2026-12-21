@@ -33,6 +33,39 @@ export function makeParallel(c: RunContext): Pick<Fns, 'runParallel'> {
     else ctx.signal.addEventListener('abort', onParentAbort, { once: true })
 
     const children = step.steps ?? []
+    // A staggered group: the first child of each tier to actually run leads; the others of that tier wait for the delay or for it to end.
+    // A child that is skipped or copied from an earlier run leads nothing, since it writes no cache.
+    const leads = new Map<string, Promise<void>>()
+    const leaderEnded = new Map<number, () => void>()
+    /** The wait this child owes its tier's leader, or none when it leads (or the group is not staggered). */
+    const claim = (child: Step, index: number): Promise<void> | undefined => {
+      const tier = child.tier ?? ''
+      const leader = leads.get(tier)
+      if (!leader) leads.set(tier, new Promise<void>((resolve) => leaderEnded.set(index, resolve)))
+      return leader
+    }
+    // Which children run is settled one at a time, in declaration order, so the leader is the first of them that does.
+    let settled: Promise<unknown> = Promise.resolve()
+    const inOrder = <T>(decide: () => Promise<T>): Promise<T> => {
+      const next = settled.then(decide)
+      settled = next.catch(() => undefined)
+      return next
+    }
+    const afterLeader = async (leader: Promise<void>, seconds: number): Promise<void> => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let onAbort: (() => void) | undefined
+      await Promise.race([
+        leader,
+        new Promise<void>((resolve) => {
+          onAbort = () => resolve()
+          timer = setTimeout(resolve, seconds * 1000)
+          if (childCtx.signal.aborted) resolve()
+          else childCtx.signal.addEventListener('abort', onAbort, { once: true })
+        })
+      ])
+      clearTimeout(timer)
+      if (onAbort) childCtx.signal.removeEventListener('abort', onAbort)
+    }
     const ran: (string | undefined)[] = Array.from({ length: children.length }, () => undefined)
     let firstError: unknown
     let failed = false
@@ -57,7 +90,12 @@ export function makeParallel(c: RunContext): Pick<Fns, 'runParallel'> {
             return
           }
           checkAbort(childCtx)
-          if (await skipIfNeeded(child, childPath, iteration, previous, childCtx)) return
+          if (step.staggerSec) {
+            const turn = await inOrder(async () => ((await skipIfNeeded(child, childPath, iteration, previous, childCtx)) ? undefined : { after: claim(child, index) }))
+            if (!turn) return
+            if (turn.after) await afterLeader(turn.after, step.staggerSec)
+            checkAbort(childCtx)
+          } else if (await skipIfNeeded(child, childPath, iteration, previous, childCtx)) return
           ran[index] = await runLeaf(child, childPath, iteration, childCtx, previous, earlier)
         } catch (error) {
           if (!failed) {
@@ -66,6 +104,8 @@ export function makeParallel(c: RunContext): Pick<Fns, 'runParallel'> {
             group.siblingStopped = !ctx.signal.aborted
             controller.abort()
           }
+        } finally {
+          leaderEnded.get(index)?.()
         }
       })
     )

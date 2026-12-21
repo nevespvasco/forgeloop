@@ -124,4 +124,9 @@ describe('Autopilot gives each role an effort along with its model (ADR-0135)', 
     const fix = modelSteps(buildFixFactory(input('M')).steps).find((s) => s.id === 'fix')
     expect(fix?.effort).toBe('medium')
   })
+  it('reviews a fix run’s code on the tier the task’s size asks for, not the builder’s', () => {
+    const review = (size: 'S' | 'M' | 'L' | 'XL') => modelSteps(buildFixFactory(input(size)).steps).find((s) => s.id === 'review')
+    for (const size of ['S', 'M', 'L'] as const) expect(review(size)).toMatchObject({ tier: tierForRole('code-review'), effort: 'medium', maxTurns: 40 })
+    expect(review('XL')).toMatchObject({ tier: tierForRole('implement') })
+  })
 })

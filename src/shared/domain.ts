@@ -721,6 +721,11 @@ export interface Step extends z.infer<typeof BaseStepSchema> {
   steps?: Step[]
   /** For-each steps only: where the list comes from and how many copies may run (ADR-0072). */
   forEach?: ForEachConfig
+  /**
+   * Parallel steps only: the first child of each tier starts at once and the others of that tier this many seconds later, or as soon as it
+   * ends, so they can read the cache it wrote instead of each writing their own. Unset: all start at once.
+   */
+  staggerSec?: number
 }
 
 export const ForEachConfigSchema = z.object({
@@ -744,7 +749,8 @@ export const StepSchema: z.ZodType<Step, z.input<typeof BaseStepSchema> & Record
     escalateAfter: z.number().int().min(1).max(MAX_ESCALATE_AFTER).optional(),
     itemsFrom: z.string().trim().min(1).max(120).optional(),
     steps: z.lazy(() => z.array(StepSchema)).optional(),
-    forEach: ForEachConfigSchema.optional()
+    forEach: ForEachConfigSchema.optional(),
+    staggerSec: z.number().int().min(1).max(30).optional()
   }) as never
 
 /** A list of ignore patterns: bounded, because it comes from settings, imports and the UI. */
@@ -1055,6 +1061,14 @@ export interface Usage {
   cacheWriteTokens?: number
   /** How many turns a CLI agent took inside one call (its own tool rounds). Unset when the provider does not say; it explains a call that costs much more than its prompt. */
   turns?: number
+  /** Of `cacheWriteTokens`, how many were written to the five-minute and to the one-hour cache. Only when the provider says. */
+  cacheWrite5mTokens?: number
+  cacheWrite1hTokens?: number
+  /** How long the calls took, and how much of that was spent waiting for the model. Only when the provider says. */
+  durationMs?: number
+  apiDurationMs?: number
+  /** What the first request of the first call read from the cache: whether it started warm. Never added up. */
+  firstCacheReadTokens?: number
   /** Estimated USD. Undefined when no step had pricing; steps without pricing are left out of the sum. */
   costUsd?: number
 }

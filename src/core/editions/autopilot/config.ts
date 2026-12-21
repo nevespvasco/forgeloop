@@ -58,6 +58,9 @@ export const EditionProjectConfigSchema = z.object({
   modelChecks: z.boolean().default(false),
   /** Plan on the strong tier, then build on the middle one (ADR-0159). Off: the strong tier builds, as before. Only for tasks of size M and L. */
   planThenBuild: z.boolean().default(false),
+  /** Unmeasured ways of working, all off (ADR-0171). */
+  experiments: z.object({ leanReviewers: z.boolean().default(false), lowEffortBuild: z.boolean().default(false), testMap: z.boolean().default(false), freeSlotWhileChecking: z.boolean().default(false) })
+    .default({ leanReviewers: false, lowEffortBuild: false, testMap: false, freeSlotWhileChecking: false }),
   /** A notice (never a stop) every so many tokens and minutes a task has used. Each part can be switched off with 0. */
   notify: z.object({ enabled: z.boolean().default(true), everyTokens: z.number().int().min(0).max(1_000_000_000).default(1_000_000), everyMinutes: z.number().int().min(0).max(10_080).default(15) }).default({ enabled: true, everyTokens: 1_000_000, everyMinutes: 15 }),
   gateRules: z.array(z.object({ pathPrefix: z.string().trim().min(1).max(120).regex(/^[\w./-]+$/), category: z.enum(VERIFICATION_CATEGORIES) })).max(20).default([]),

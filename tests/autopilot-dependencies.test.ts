@@ -262,7 +262,7 @@ describe('the factory after ADR-0139', () => {
     expect(readers[1]?.prompt ?? '').not.toContain('premises')
   })
   it('reviews code on the middle tier except for an XL task', () => {
-    const tier = (size: 'M' | 'L' | 'XL') => (stepsOf(size).find((s) => s.id === 'verify')?.steps ?? []).find((s) => s.id === 'review')?.tier
+    const tier = (size: 'M' | 'L' | 'XL') => (stepsOf(size).find((s) => s.id === 'verify')?.steps ?? []).flatMap((s) => (s.kind === 'parallel' ? (s.steps ?? []) : [s])).find((s) => s.id === 'review')?.tier
     expect(tier('M')).toBe('balanced')
     expect(tier('L')).toBe('balanced')
     expect(tier('XL')).toBe('strong')

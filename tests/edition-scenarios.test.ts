@@ -489,7 +489,8 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     await s.tick()
     expect((await s.api.work.board()).tasks.map((t) => t.taskId).sort()).toEqual(['ENG-1', 'OPS-1'])
 
-    await s.save({ source: { kind: 'linear', teamKey: 'ENG' }, maxActiveTasks: null })
+    // Unless the project switched on that waiting for checks holds nothing (ADR-0171): the next task then starts, with the limit still 1.
+    await s.save({ source: { kind: 'linear', teamKey: 'ENG' }, maxActiveTasks: 1, experiments: { leanReviewers: false, lowEffortBuild: false, testMap: false, freeSlotWhileChecking: true } })
     await s.tick()
     expect((await s.api.work.board()).tasks.map((t) => t.taskId).sort()).toEqual(['ENG-1', 'ENG-2', 'OPS-1'])
   })

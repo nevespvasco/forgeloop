@@ -75,7 +75,10 @@ export function summarizeRunCost(steps: readonly StepUsageRecord[], options: Sum
   const byLabel = new Map<string, Omit<CostRow, 'share'>>()
   let writeUnits = 0
   let inheritedCalls = 0
-  for (const step of steps) {
+  // A loop, a group or a for-each records what its children used: counting both would double it.
+  const paths = steps.map((s) => s.path)
+  const container = (path: string): boolean => paths.some((p) => p.startsWith(`${path}/`) || p.startsWith(`${path}#`))
+  for (const step of steps.filter((s) => !container(s.path))) {
     const inherited = options.attemptStartedAt !== undefined && step.startedAt !== undefined && step.startedAt < options.attemptStartedAt
     if (inherited) {
       if (step.usage && step.usage.inputTokens > 0) inheritedCalls += 1

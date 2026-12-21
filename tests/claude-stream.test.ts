@@ -102,3 +102,23 @@ describe('ClaudeStreamParser', () => {
     expect(chunks).toContainEqual({ type: 'text', text: 'after' })
   })
 })
+
+describe('what a call records for measuring (time, cache lifetimes, the first request)', () => {
+  const assistant = (read: number): string => JSON.stringify({ type: 'assistant', message: { usage: { input_tokens: 1, cache_read_input_tokens: read, cache_creation_input_tokens: 5 } } })
+  const result = (extra: object, usage: object = {}): string => JSON.stringify({ type: 'result', result: 'ok', ...extra, usage: { input_tokens: 1, output_tokens: 2, ...usage } })
+  const usageOf = (lines: string[]) => {
+    const c = run(`${lines.join('\n')}\n`).chunks.find((x) => x.type === 'usage')
+    return c?.type === 'usage' ? c.usage : undefined
+  }
+
+  it('keeps the call and model time, the split of cache writes by lifetime, and what the first request read from the cache', () => {
+    const usage = usageOf([assistant(900), assistant(5000), result({ duration_ms: 1200.4, duration_api_ms: 800 }, { cache_creation: { ephemeral_5m_input_tokens: 10, ephemeral_1h_input_tokens: 20 } })])
+    expect(usage).toMatchObject({ durationMs: 1200, apiDurationMs: 800, cacheWrite5mTokens: 10, cacheWrite1hTokens: 20, firstCacheReadTokens: 900 })
+  })
+
+  it('says a cold first request read nothing, and leaves out what the CLI does not report', () => {
+    expect(usageOf([assistant(0), result({})])).toMatchObject({ firstCacheReadTokens: 0 })
+    const bare = usageOf([result({ duration_ms: 'long' }, { cache_creation: 'no' })])
+    for (const key of ['durationMs', 'apiDurationMs', 'cacheWrite5mTokens', 'cacheWrite1hTokens', 'firstCacheReadTokens']) expect(bare).not.toHaveProperty(key)
+  })
+})

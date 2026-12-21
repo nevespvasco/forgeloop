@@ -178,3 +178,5 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0167](0167-a-change-to-the-ui-with-no-spec-runs-the-whole-end-to-end-script.md) | A change to the UI with no spec runs the whole end-to-end script | Accepted |
 | [0168](0168-the-plan-names-pages-to-capture-and-pictures-lose-their-metadata.md) | The plan names pages to capture, and pictures lose their metadata | Accepted |
 | [0169](0169-nothing-a-command-started-outlives-it-and-a-round-that-cannot-help-stops.md) | Nothing a command started outlives it, and a round that cannot help stops | Accepted |
+| [0170](0170-a-round-s-reviewers-run-side-by-side.md) | A round's reviewers run side by side | Accepted |
+| [0171](0171-unmeasured-ways-of-working-are-off-until-switched-on.md) | Unmeasured ways of working are off until switched on | Accepted |

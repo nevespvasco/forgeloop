@@ -90,6 +90,8 @@ export interface EditionProjectConfig {
   modelChecks: boolean
   /** Plan on the strong tier, then build on the middle one (ADR-0159). Off by default: the strong tier builds. Only tasks of size M and L. */
   planThenBuild: boolean
+  /** Ways of working that are not measured yet (ADR-0171). Every one is off unless the person switches it on. */
+  experiments: EditionExperiments
   /** A notice, never a stop, every so many tokens and minutes a task has used (0 switches that part off). */
   notify: { enabled: boolean; everyTokens: number; everyMinutes: number }
   /** Extra rules that only tighten the gate: when the change touches a path, that category must have passed on the latest commit. */
@@ -137,6 +139,7 @@ export function defaultProjectConfig(): EditionProjectConfig {
     managerActs: false,
     modelChecks: false,
     planThenBuild: false,
+    experiments: { leanReviewers: false, lowEffortBuild: false, testMap: false, freeSlotWhileChecking: false },
     notify: { enabled: true, everyTokens: 1_000_000, everyMinutes: 15 },
     gateRules: [],
     prodHosts: [],
@@ -144,6 +147,17 @@ export function defaultProjectConfig(): EditionProjectConfig {
     prodKeyExceptions: [],
     testScripts: { allow: [], block: [] }
   }
+}
+
+export interface EditionExperiments {
+  /** Reviewers get none of the project's skills: a smaller fixed prompt in every review call. */
+  leanReviewers: boolean
+  /** The step that builds the change runs at low effort. */
+  lowEffortBuild: boolean
+  /** The step that builds is told which existing tests import which files. */
+  testMap: boolean
+  /** A task that only waits for its pull request's checks holds no slot. */
+  freeSlotWhileChecking: boolean
 }
 
 /** What the edition remembers about one task, over its whole life. */

@@ -40,6 +40,8 @@ export function contextInclude(taskText: string, categories: readonly string[] =
  */
 
 export interface BuildInput {
+  /** Which existing tests import which files (`buildTestMap`), for a project that switched the experiment on. */
+  testMap?: string
   projectId: string
   /** The worktree folders go here. */
   worktreeRoot: string
@@ -409,10 +411,10 @@ export function verificationForFix(verification: RunVerification | undefined): R
  * run is started with the task's frozen plan, see `verificationForFix`), round after round until everything passes together. No
  * pull-request step and no git: the app commits and pushes the result on the task's branch, in the task's worktree, after the run succeeds.
  */
-export function buildFixFactory(input: Omit<BuildInput, 'size' | 'budgetAllows' | 'skills' | 'fixFactoryId'> & { skills?: string[] }): Factory {
+export function buildFixFactory(input: Omit<BuildInput, 'budgetAllows' | 'skills' | 'fixFactoryId'> & { skills?: string[] }): Factory {
   const now = input.now ?? Date.now()
   const template = TEMPLATES.find((t) => t.id === 'autopilot')
-  const verify = template ? retier(structuredClone(template.steps)).find((s) => s.id === 'verify') : undefined
+  const verify = template ? retier(structuredClone(template.steps), input.size).find((s) => s.id === 'verify') : undefined
   if (!verify?.steps) throw new Error('The autopilot template is missing its verification loop.')
   const ui = webCheck(input as BuildInput)
   const fix = {
@@ -426,17 +428,17 @@ export function buildFixFactory(input: Omit<BuildInput, 'size' | 'budgetAllows' 
     {
       ...verify,
       maxIterations: 3,
-      steps: [
+      steps: groupReviewers([
         ...withProjectChecks(verify.steps.filter((child) => child.id !== 'acceptance'), input.commands, input.config.e2eWholeSuite),
         ...(ui ? [ui] : [])
-      ]
+      ])
     }
   ] as unknown as Step[]
   return FactorySchema.parse({
     id: newId('fac'),
     name: `${input.task.id} fix`.slice(0, 120),
     description: 'Made by Forgeloop Autopilot to fix the failing checks of one task.',
-    ...editionFields(input, steps),
+    ...editionFields(input, input.config.experiments.leanReviewers ? withoutReviewerSkills(steps) : steps),
     autonomy: editionPolicy(input.commands, input.config.notify),
     ...(input.skills?.length ? { skills: input.skills.slice(0, 8) } : {}),
     projectId: input.projectId,
@@ -445,6 +447,28 @@ export function buildFixFactory(input: Omit<BuildInput, 'size' | 'budgetAllows' 
     updatedAt: now,
     pinned: false
   })
+}
+
+/** The id of the group a round's model reviewers run in. */
+export const REVIEWERS_ID = 'reviewers'
+/** How far ahead the first reviewer of a tier starts, so the others read the cache it wrote. */
+export const REVIEWER_STAGGER_SEC = 5
+
+/**
+ * The model reviewers of a round run side by side (ADR-0170). The task coverage stays ahead of them, so code that misses the task is not
+ * reviewed, and the commands stay outside: only a step in the loop's own list turns a check that could not run into a failing verdict.
+ */
+export function groupReviewers(children: Step[]): Step[] {
+  const grouped = children.filter((s) => s.kind === 'review' && s.verifies !== undefined && s.verifies !== 'baseline' && s.verifies !== 'acceptance')
+  if (grouped.length < 2) return children
+  const group = { id: REVIEWERS_ID, title: 'Reviewers', kind: 'parallel', staggerSec: REVIEWER_STAGGER_SEC, steps: grouped, prompt: '', system: '', gate: 'none', remember: false, disabled: false } as unknown as Step
+  const at = children.indexOf(grouped[0] as Step)
+  return [...children.slice(0, at), group, ...children.slice(at).filter((s) => !grouped.includes(s))]
+}
+
+/** Every review step with no skills of its own (ADR-0171). */
+function withoutReviewerSkills(list: Step[]): Step[] {
+  return list.map((s) => ({ ...s, ...(s.kind === 'review' ? { skills: [] } : {}), ...(s.steps ? { steps: withoutReviewerSkills(s.steps) } : {}) }))
 }
 
 /** The project's commands without the checks a person (or the waiting) accepted as failing on the base: those are not run. */
@@ -475,6 +499,8 @@ export function pullRequestBody(sliced: boolean): string {
   const wrote = sliced ? '{{steps.slice.output}}\n\n### Slices planned\n\n{{steps.slices.output}}' : '{{steps.implement.output}}'
   return `${wrote}\n\n### After review\n\n{{steps.fixes.output}}`
 }
+
+export const TEST_MAP_HEADING = 'Existing tests that import files of this project, found by the app (file: tests). Keep passing, and extend, the ones for what you change:'
 
 /** Sizes that plan first when the project asked for it (ADR-0159). A small task does not need a plan; an XL one is cut into slices. */
 const PLANNED_SIZES: ReadonlySet<TaskSize> = new Set<TaskSize>(['M', 'L'])
@@ -513,10 +539,10 @@ export function buildTaskFactory(rawInput: BuildInput): Factory {
     if (s.id !== 'verify' || !s.steps) return s
     return {
       ...s,
-      steps: [
+      steps: groupReviewers([
         ...withProjectChecks(s.steps, input.commands, input.config.e2eWholeSuite).map((child) => (child.id === 'acceptance' ? { ...child, prompt: `${child.prompt}\n\n${UNASKED_BEHAVIOUR}` } : child)),
         ...(webCheck(input) ? [webCheck(input) as Step] : [])
-      ],
+      ]),
       // A larger task gets one more round before the loop gives up; the fix budget is the project's own.
       maxIterations: input.size === 'S' ? 2 : input.size === 'XL' ? 4 : 3
     }
@@ -532,6 +558,12 @@ export function buildTaskFactory(rawInput: BuildInput): Factory {
       for (let n = at + 1; n < spine.length; n++) spine[n] = withProjectMap(spine[n] as Step)
     }
   }
+  if (input.config.experiments.leanReviewers) spine.splice(0, spine.length, ...withoutReviewerSkills(spine))
+  if (input.testMap && input.config.experiments.testMap) {
+    const at = spine.findIndex((st) => st.id === 'implement')
+    const impl = spine[at]
+    if (impl) spine[at] = { ...impl, prompt: `${impl.prompt}\n\n${TEST_MAP_HEADING}\n${input.testMap}` }
+  }
   // The strong model plans and the middle one builds, when the project asked for it (ADR-0159). XL is cut into slices instead.
   if (input.config.planThenBuild && input.size !== 'XL') {
     const at = spine.findIndex((st) => st.id === 'implement')
@@ -540,6 +572,11 @@ export function buildTaskFactory(rawInput: BuildInput): Factory {
       spine[at] = { ...impl, ...modelForRole('build'), ...(PLANNED_SIZES.has(input.size) ? { prompt: `${impl.prompt}${FOLLOW_THE_PLAN}` } : {}) }
       if (PLANNED_SIZES.has(input.size)) spine.splice(at, 0, planStep(spine.some((st) => st.id === 'explore')))
     }
+  }
+  if (input.config.experiments.lowEffortBuild) {
+    const at = spine.findIndex((st) => st.id === 'implement')
+    const impl = spine[at]
+    if (impl) spine[at] = { ...impl, effort: 'low' }
   }
   // A large task is built slice by slice before the whole change is verified (ADR-0117).
   const sliced = SLICED_SIZES.has(input.size) ? sliceSteps(spine, input.commands, input.size) : spine
