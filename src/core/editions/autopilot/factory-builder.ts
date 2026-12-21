@@ -409,10 +409,10 @@ export function verificationForFix(verification: RunVerification | undefined): R
  * run is started with the task's frozen plan, see `verificationForFix`), round after round until everything passes together. No
  * pull-request step and no git: the app commits and pushes the result on the task's branch, in the task's worktree, after the run succeeds.
  */
-export function buildFixFactory(input: Omit<BuildInput, 'size' | 'budgetAllows' | 'skills' | 'fixFactoryId'> & { skills?: string[] }): Factory {
+export function buildFixFactory(input: Omit<BuildInput, 'budgetAllows' | 'skills' | 'fixFactoryId'> & { skills?: string[] }): Factory {
   const now = input.now ?? Date.now()
   const template = TEMPLATES.find((t) => t.id === 'autopilot')
-  const verify = template ? retier(structuredClone(template.steps)).find((s) => s.id === 'verify') : undefined
+  const verify = template ? retier(structuredClone(template.steps), input.size).find((s) => s.id === 'verify') : undefined
   if (!verify?.steps) throw new Error('The autopilot template is missing its verification loop.')
   const ui = webCheck(input as BuildInput)
   const fix = {

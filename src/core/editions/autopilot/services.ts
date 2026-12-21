@@ -447,7 +447,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
           ...(project.runApp?.android || project.runApp?.ios ? { mobileApp: { ...(project.runApp.android ? { android: project.runApp.android } : {}), ...(project.runApp.ios ? { ios: project.runApp.ios } : {}) } } : {})
         }
         // The fix factory first, so the task's pull request knows which factory fixes its checks.
-        const fixer = await i.factories.save(toStoredFactory(buildFixFactory(common)))
+        const fixer = await i.factories.save(toStoredFactory(buildFixFactory({ ...common, size })))
         // Checks taken as failing on the base are not run, and the pull request says so in fixed words (ADR-0150).
         const acceptedNotes = acceptedChecks?.length ? [`These checks fail on the integration branch itself and were not run for this task: ${acceptedChecks.join(', ')}.`] : []
         const allNotes = [...(notes ?? []), ...acceptedNotes]

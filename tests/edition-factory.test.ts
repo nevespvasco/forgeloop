@@ -283,7 +283,7 @@ describe('sub-agents', () => {
 describe('the fix factory', () => {
   const base = {
     projectId: 'p1', worktreeRoot: '/tmp/wt', projectPath: '/tmp/p', config: { ...defaultProjectConfig(), integrationBranch: 'develop' },
-    commands: { test: ['npm', 'test'], source: 'package.json' } as never, task: { id: 'ENG-1', title: 'X' }
+    commands: { test: ['npm', 'test'], source: 'package.json' } as never, task: { id: 'ENG-1', title: 'X' }, size: 'M' as const
   }
   it('fixes from the check report, then verifies like the task did, with no pull request and no git step', () => {
     const fix = buildFixFactory(base)
