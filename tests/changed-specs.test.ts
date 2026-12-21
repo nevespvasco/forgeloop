@@ -80,7 +80,7 @@ describe('the verification step in the edition’s factories', () => {
   })
 
   it('runs the listed script with `--` and counts in the project’s checks, right after them', () => {
-    expect(changedSpecsStep(commands)).toMatchObject({ id: CHANGED_SPECS_ID, kind: 'command', command: 'npm run test:e2e --', changedSpecs: true, verifies: 'baseline', allowFailure: true })
+    expect(changedSpecsStep(commands)).toMatchObject({ id: CHANGED_SPECS_ID, kind: 'command', command: 'npm run test:e2e --', changedSpecs: true, verifies: 'baseline', allowFailure: true, timeoutSec: 300 })
     expect(changedSpecsStep({ ...commands, extraTests: [] })).toBeUndefined()
     for (const f of [buildTaskFactory(input()), buildFixFactory(input())]) {
       const ids = f.steps.find((s) => s.id === 'verify')?.steps?.map((s) => s.id) ?? []
