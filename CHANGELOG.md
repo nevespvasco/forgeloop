@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.36.1] - 2026-12-21
+
+### Fixed
+- Autopilot: the plan names at most three end-to-end specs, and the step that runs them stops after five minutes. A verification round used to run hundreds of tests, over and over, and spend tokens on fixes for their noise.
+
 ## [0.36.0] - 2026-12-21
 
 ### Added
