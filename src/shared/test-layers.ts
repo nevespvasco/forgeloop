@@ -29,7 +29,7 @@ export function layersWithoutTests(rawPaths: readonly string[]): string[] {
     const own = tests.some((t) => top(t) === layer)
     if (!own && !(rootTests && !FRONT_END.has(layer))) missing.add(layer)
   }
-  return [...missing].filter((l) => /^[\w.@-]{1,60}$/.test(l)).sort().slice(0, 5)
+  return [...missing].filter((l) => /^[\w.@-]{1,60}$/.test(l)).sort((a, b) => a.localeCompare(b)).slice(0, 5)
 }
 
 /** Findings in fixed words, one line for all layers; empty when each changed layer has a test. */

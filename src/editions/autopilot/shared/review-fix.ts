@@ -314,5 +314,5 @@ export function restoreCheckScripts(current: string, base: string): { text: stri
   }
   if (restored.length === 0) return undefined
   const indent = /^\{\n(\s+)"/.exec(current)?.[1] ?? '  '
-  return { text: `${JSON.stringify({ ...now, scripts }, null, indent)}\n`, restored: restored.sort().slice(0, 20) }
+  return { text: `${JSON.stringify({ ...now, scripts }, null, indent)}\n`, restored: restored.sort((a, b) => a.localeCompare(b)).slice(0, 20) }
 }
