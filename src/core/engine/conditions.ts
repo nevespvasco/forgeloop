@@ -134,7 +134,11 @@ export function makeConditions(c: RunContext): Pick<Fns, 'judge' | 'doubtText' |
     // The code review is only worth a model's time once the diff does everything the task asked: if the task coverage failed in this
     // pass, the next fix changes the diff anyway.
     if (step.verifies === 'review' && !memory?.skip.has('acceptance') && (await planVerification()).categories.includes('acceptance')) {
-      const acceptance = run.stepRuns.find((r) => r.path === `${path.slice(0, path.lastIndexOf('/') + 1)}acceptance`)
+      // Beside the review, or, when the reviewers run as a parallel group, one level up in the same pass of the loop.
+      const hash = path.lastIndexOf('#')
+      const beside = `${path.slice(0, path.lastIndexOf('/') + 1)}acceptance`
+      const inPass = `${hash < 0 ? '' : path.slice(0, path.indexOf('/', hash) + 1)}acceptance`
+      const acceptance = run.stepRuns.find((r) => r.path === beside) ?? run.stepRuns.find((r) => r.path === inPass)
       if (!acceptance || acceptance.status !== 'succeeded' || parseVerificationVerdict(acceptance.output, 'acceptance').verdict !== 'pass') {
         await skip(step, path, iteration, 'Waits for the task coverage: part of the task is still missing, so the diff will change and a review of it now would be wasted.')
         return true

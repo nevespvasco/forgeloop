@@ -386,8 +386,10 @@ export function orchestrationOf(
   const verify = spine.find((s) => s.kind === 'loop' && (s.steps ?? []).some((c) => c.id === 'baseline')) ?? spine.find((s) => s.kind === 'loop' && s.id !== 'build')
   if (verify) {
     const round = latestRound(verify.id)
-    const children = (verify.steps ?? []).map((c) => {
-      const path = `${verify.id}#${Math.max(1, round)}/${c.id}`
+    // Reviewers that run as a group are drawn one by one, like the other checks.
+    const checks = (verify.steps ?? []).flatMap((c) => (c.kind === 'parallel' ? (c.steps ?? []).map((g) => ({ ...g, at: `${c.id}/${g.id}` })) : [{ ...c, at: c.id }]))
+    const children = checks.map((c) => {
+      const path = `${verify.id}#${Math.max(1, round)}/${c.at}`
       const s = byPath.get(path)
       return { id: path, tag: c.kind === 'review' ? 'REVIEW' : c.kind === 'refine' ? 'FIX' : 'CHECK', name: c.title, kind: childKind(c.kind, c.id), ...ofStep(c, s) }
     })

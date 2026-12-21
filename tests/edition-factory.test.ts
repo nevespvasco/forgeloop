@@ -108,7 +108,7 @@ describe('task factory', () => {
   })
   it('puts the strong model on implementing and risky reviews and the cheap one on reading and simple reviews', () => {
     const f = buildTaskFactory(input())
-    const tiers = Object.fromEntries([...f.steps, ...(f.steps.find((s) => s.id === 'verify')?.steps ?? [])].map((s) => [s.id, s.tier]))
+    const tiers = Object.fromEntries([...f.steps, ...(f.steps.find((s) => s.id === 'verify')?.steps ?? []).flatMap((s) => (s.kind === 'parallel' ? (s.steps ?? []) : [s]))].map((s) => [s.id, s.tier]))
     expect(tiers).toMatchObject({ classify: 'fast', implement: 'strong', fixes: 'balanced', security: 'strong', architecture: 'strong', design: 'balanced', ui: 'fast', performance: 'fast' })
   })
   it('never lets an odd token into a command, and a project without checks runs nothing', () => {
@@ -293,11 +293,20 @@ describe('the fix factory', () => {
     expect(verify).toMatchObject({ stopWhenVerified: true, maxIterations: 3 })
     expect(verify?.steps?.find((s) => s.id === 'baseline')?.command).toBe('npm test')
     // The code review and the themed reviews run again; the task coverage reads the task's text, which a fix run does not have.
-    const ids = (verify?.steps ?? []).map((s) => s.id)
+    const ids = (verify?.steps ?? []).flatMap((s) => (s.kind === 'parallel' ? (s.steps ?? []) : [s])).map((s) => s.id)
     expect(ids).toContain('review')
     expect(ids).toContain('security')
     expect(ids).not.toContain('acceptance')
     expect(JSON.stringify(fix.steps)).not.toContain('pull-request')
+  })
+  it('runs a round’s model reviewers together, after the task coverage and apart from the commands', () => {
+    const verify = buildTaskFactory({ ...base, size: 'M' }).steps.find((s) => s.id === 'verify')
+    expect(verify?.steps?.map((s) => s.id)).toEqual(['fixes', 'baseline', 'acceptance', 'reviewers'])
+    const group = verify?.steps?.at(-1)
+    expect(group).toMatchObject({ kind: 'parallel', staggerSec: 5 })
+    expect(group?.steps?.every((s) => s.kind === 'review' && s.verifies)).toBe(true)
+    expect(group?.steps?.map((s) => s.id)).toContain('review')
+    expect(buildFixFactory(base).steps[1]?.steps?.map((s) => s.id)).toEqual(['fixes', 'baseline', 'reviewers'])
   })
   it('starts a fix run from the task categories, without the task coverage', () => {
     const plan = { categories: ['baseline', 'acceptance', 'review', 'security'], sources: { baseline: ['always'], acceptance: ['rules'], review: ['diff'], security: ['model'] } } as never

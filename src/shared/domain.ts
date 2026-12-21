@@ -721,6 +721,11 @@ export interface Step extends z.infer<typeof BaseStepSchema> {
   steps?: Step[]
   /** For-each steps only: where the list comes from and how many copies may run (ADR-0072). */
   forEach?: ForEachConfig
+  /**
+   * Parallel steps only: the first child of each tier starts at once and the others of that tier this many seconds later, or as soon as it
+   * ends, so they can read the cache it wrote instead of each writing their own. Unset: all start at once.
+   */
+  staggerSec?: number
 }
 
 export const ForEachConfigSchema = z.object({
@@ -744,7 +749,8 @@ export const StepSchema: z.ZodType<Step, z.input<typeof BaseStepSchema> & Record
     escalateAfter: z.number().int().min(1).max(MAX_ESCALATE_AFTER).optional(),
     itemsFrom: z.string().trim().min(1).max(120).optional(),
     steps: z.lazy(() => z.array(StepSchema)).optional(),
-    forEach: ForEachConfigSchema.optional()
+    forEach: ForEachConfigSchema.optional(),
+    staggerSec: z.number().int().min(1).max(30).optional()
   }) as never
 
 /** A list of ignore patterns: bounded, because it comes from settings, imports and the UI. */

@@ -30,6 +30,8 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
   const { run, host, factory, outputs, attended, stepScope } = c
   /** The whole end-to-end script runs at most once in a run, when no spec covers a change to the UI (ADR-0167). */
   let wholeSuiteRan = false
+  /** The last restore of protected files asked for: the next one waits for it. */
+  let guarding: Promise<unknown> = Promise.resolve()
   const outputsOf: Fns['outputsOf'] = (...args: Parameters<Fns['outputsOf']>) => c.fns.outputsOf(...args)
   const closeStepMcp: Fns['closeStepMcp'] = (...args: Parameters<Fns['closeStepMcp']>) => c.fns.closeStepMcp(...args)
   const filesBlock: Fns['filesBlock'] = (...args: Parameters<Fns['filesBlock']>) => c.fns.filesBlock(...args)
@@ -159,7 +161,10 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
       // A reviewer reads the project as the task found it plus the allowed changes: what the agent may not touch (its own instructions, CI,
       // lockfiles) is put back first, so the rules it is judged by cannot be the ones it wrote (ADR-0126).
       if (step.verifies && host.guardChanges) {
-        const putBack = await host.guardChanges(factory).catch(() => [] as { file: string; reason: string }[])
+        // One at a time: reviewers in a parallel group share the folder, and two restores of the same files must not cross.
+        const guard = guarding.then(() => host.guardChanges!(factory)).catch(() => [] as { file: string; reason: string }[])
+        guarding = guard
+        const putBack = await guard
         for (const item of putBack.slice(0, 50)) await emit({ type: 'artifact.refused', file: item.file, reason: 'protected', detail: item.reason })
         if (putBack.length > 0) {
           c.fns.resetDiff()

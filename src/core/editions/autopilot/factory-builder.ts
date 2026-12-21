@@ -426,10 +426,10 @@ export function buildFixFactory(input: Omit<BuildInput, 'budgetAllows' | 'skills
     {
       ...verify,
       maxIterations: 3,
-      steps: [
+      steps: groupReviewers([
         ...withProjectChecks(verify.steps.filter((child) => child.id !== 'acceptance'), input.commands, input.config.e2eWholeSuite),
         ...(ui ? [ui] : [])
-      ]
+      ])
     }
   ] as unknown as Step[]
   return FactorySchema.parse({
@@ -445,6 +445,23 @@ export function buildFixFactory(input: Omit<BuildInput, 'budgetAllows' | 'skills
     updatedAt: now,
     pinned: false
   })
+}
+
+/** The id of the group a round's model reviewers run in. */
+export const REVIEWERS_ID = 'reviewers'
+/** How far ahead the first reviewer of a tier starts, so the others read the cache it wrote. */
+export const REVIEWER_STAGGER_SEC = 5
+
+/**
+ * The model reviewers of a round run side by side (ADR-0170). The task coverage stays ahead of them, so code that misses the task is not
+ * reviewed, and the commands stay outside: only a step in the loop's own list turns a check that could not run into a failing verdict.
+ */
+export function groupReviewers(children: Step[]): Step[] {
+  const grouped = children.filter((s) => s.kind === 'review' && s.verifies !== undefined && s.verifies !== 'baseline' && s.verifies !== 'acceptance')
+  if (grouped.length < 2) return children
+  const group = { id: REVIEWERS_ID, title: 'Reviewers', kind: 'parallel', staggerSec: REVIEWER_STAGGER_SEC, steps: grouped, prompt: '', system: '', gate: 'none', remember: false, disabled: false } as unknown as Step
+  const at = children.indexOf(grouped[0] as Step)
+  return [...children.slice(0, at), group, ...children.slice(at).filter((s) => !grouped.includes(s))]
 }
 
 /** The project's commands without the checks a person (or the waiting) accepted as failing on the base: those are not run. */
@@ -513,10 +530,10 @@ export function buildTaskFactory(rawInput: BuildInput): Factory {
     if (s.id !== 'verify' || !s.steps) return s
     return {
       ...s,
-      steps: [
+      steps: groupReviewers([
         ...withProjectChecks(s.steps, input.commands, input.config.e2eWholeSuite).map((child) => (child.id === 'acceptance' ? { ...child, prompt: `${child.prompt}\n\n${UNASKED_BEHAVIOUR}` } : child)),
         ...(webCheck(input) ? [webCheck(input) as Step] : [])
-      ],
+      ]),
       // A larger task gets one more round before the loop gives up; the fix budget is the project's own.
       maxIterations: input.size === 'S' ? 2 : input.size === 'XL' ? 4 : 3
     }

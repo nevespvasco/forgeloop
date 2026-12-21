@@ -84,7 +84,8 @@ export function buildTaskReport(run: Pick<Run, 'stepRuns' | 'status' | 'error' |
   let roundTokens = 0
   for (const step of run.stepRuns) {
     const m = ROUND.exec(step.path)
-    if (!m || step.kind === 'loop') continue
+    // A container's usage is its children's: counting both would double it.
+    if (!m || step.kind === 'loop' || step.kind === 'parallel') continue
     const loop = m[1] as string
     const round = Number(m[2])
     const rounds = byLoop.get(loop) ?? new Map<number, { tokens: number; from: number; to: number }>()

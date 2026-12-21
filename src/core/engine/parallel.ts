@@ -33,6 +33,33 @@ export function makeParallel(c: RunContext): Pick<Fns, 'runParallel'> {
     else ctx.signal.addEventListener('abort', onParentAbort, { once: true })
 
     const children = step.steps ?? []
+    // A staggered group: the first child of each tier leads, the others of that tier wait for the delay or for the leader to end.
+    const leads = new Map<string, Promise<void>>()
+    const leaderEnded = new Map<number, () => void>()
+    const waitFor = step.staggerSec
+      ? children.map((child, index) => {
+          const tier = child.tier ?? ''
+          const leader = leads.get(tier)
+          if (leader) return leader
+          leads.set(tier, new Promise<void>((resolve) => leaderEnded.set(index, resolve)))
+          return undefined
+        })
+      : []
+    const afterLeader = async (leader: Promise<void>, seconds: number): Promise<void> => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let onAbort: (() => void) | undefined
+      await Promise.race([
+        leader,
+        new Promise<void>((resolve) => {
+          onAbort = () => resolve()
+          timer = setTimeout(resolve, seconds * 1000)
+          if (childCtx.signal.aborted) resolve()
+          else childCtx.signal.addEventListener('abort', onAbort, { once: true })
+        })
+      ])
+      clearTimeout(timer)
+      if (onAbort) childCtx.signal.removeEventListener('abort', onAbort)
+    }
     const ran: (string | undefined)[] = Array.from({ length: children.length }, () => undefined)
     let firstError: unknown
     let failed = false
@@ -56,6 +83,8 @@ export function makeParallel(c: RunContext): Pick<Fns, 'runParallel'> {
             if (copy.status === 'succeeded') ran[index] = copy.output
             return
           }
+          const leader = waitFor[index]
+          if (leader && step.staggerSec) await afterLeader(leader, step.staggerSec)
           checkAbort(childCtx)
           if (await skipIfNeeded(child, childPath, iteration, previous, childCtx)) return
           ran[index] = await runLeaf(child, childPath, iteration, childCtx, previous, earlier)
@@ -66,6 +95,8 @@ export function makeParallel(c: RunContext): Pick<Fns, 'runParallel'> {
             group.siblingStopped = !ctx.signal.aborted
             controller.abort()
           }
+        } finally {
+          leaderEnded.get(index)?.()
         }
       })
     )
