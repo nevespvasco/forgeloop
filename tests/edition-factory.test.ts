@@ -36,6 +36,32 @@ describe('task factory', () => {
     expect(f.autonomy?.files.workspace).toBe('worktree')
     expect(f.projectId).toBe('p1')
   })
+  describe('plan first, build cheaper (ADR-0159)', () => {
+    const planned = (size: 'S' | 'M' | 'L' | 'XL', planThenBuild: boolean) => buildTaskFactory(input({ size, config: { ...defaultProjectConfig(), integrationBranch: 'develop', planThenBuild } }))
+    const step = (f: ReturnType<typeof buildTaskFactory>, id: string) => f.steps.find((s) => s.id === id)
+    it('changes nothing when the project did not ask', () => {
+      const f = planned('M', false)
+      expect(f.steps.map((s) => s.id)).toEqual(['base-checks', 'classify', 'implement', 'verify', 'pr'])
+      expect(step(f, 'implement')?.tier).toBe('strong')
+    })
+    it('plans on the strong tier and builds on the middle one for a medium or large task', () => {
+      for (const size of ['M', 'L'] as const) {
+        const f = planned(size, true)
+        expect(f.steps.map((s) => s.id)).toEqual(['base-checks', 'classify', 'plan', 'implement', 'verify', 'pr'])
+        expect(step(f, 'plan')).toMatchObject({ kind: 'plan', tier: 'strong' })
+        expect(step(f, 'implement')?.tier).toBe('balanced')
+        expect(step(f, 'implement')?.prompt).toContain('{{steps.plan.output}}')
+        expect(step(f, 'plan')?.prompt).toContain('build-plan')
+      }
+    })
+    it('builds a small task on the middle tier without a plan, and leaves an XL task to its slices', () => {
+      const small = planned('S', true)
+      expect(small.steps.map((s) => s.id)).toEqual(['base-checks', 'classify', 'implement', 'verify', 'pr'])
+      expect(step(small, 'implement')?.tier).toBe('balanced')
+      expect(planned('XL', true).steps.find((s) => s.id === 'plan')).toBeUndefined()
+      expect(JSON.stringify(planned('XL', true).steps)).not.toContain('steps.plan.output')
+    })
+  })
   it('describes the pull request from the step that wrote the change, never from a reviewer (ADR-0153)', () => {
     const body = (f: ReturnType<typeof buildTaskFactory>) => f.steps.find((s) => s.id === 'pr')?.pullRequest?.body ?? ''
     const plain = body(buildTaskFactory(input()))

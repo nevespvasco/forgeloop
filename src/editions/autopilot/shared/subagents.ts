@@ -2,7 +2,7 @@ import type { EffortLevel } from '@shared/domain'
 import type { TaskSize } from './types'
 
 /** What a step does, as far as the cost of the model for it goes. */
-export type StepRole = 'explore' | 'read' | 'simple-review' | 'implement' | 'security-review' | 'architecture-review' | 'design-review' | 'coverage-review' | 'slice-plan' | 'verify-summary' | 'fix' | 'code-review'
+export type StepRole = 'explore' | 'read' | 'simple-review' | 'implement' | 'security-review' | 'architecture-review' | 'design-review' | 'coverage-review' | 'slice-plan' | 'verify-summary' | 'fix' | 'code-review' | 'plan' | 'build'
 
 /** The existing model tiers: a provider's table maps them to its own models. */
 export type ModelTier = 'fast' | 'balanced' | 'strong'
@@ -19,6 +19,8 @@ export function tierForRole(role: StepRole): ModelTier {
     case 'verify-summary':
       return 'fast'
     case 'implement':
+    // The plan is the part of a task that is design: a miss there is built faithfully by the cheaper step that follows (ADR-0159).
+    case 'plan':
     case 'security-review':
     case 'architecture-review':
       return 'strong'
@@ -29,6 +31,8 @@ export function tierForRole(role: StepRole): ModelTier {
     case 'slice-plan':
     // Putting right what a round found is the step that runs most (most of a stuck task's time and tokens): the middle tier, not the strongest.
     case 'fix':
+    // Building from a written plan is mostly typing: the middle tier, when the project asked to plan first (ADR-0159).
+    case 'build':
     // The code review ran on the strongest tier in every round of every task (ADR-0139). It reads a diff the builder already checked with
     // the project's tests: the middle tier for ordinary tasks, the strongest only for the largest (`reviewRoleFor`).
     case 'code-review':
@@ -52,6 +56,8 @@ export function effortForRole(role: StepRole): EffortLevel {
     case 'verify-summary':
       return 'low'
     case 'implement':
+    case 'plan':
+    case 'build':
     case 'slice-plan':
     case 'fix':
     case 'coverage-review':

@@ -10,7 +10,7 @@ import { ENGINEER } from '../../prompts'
 import { FILE_PROPOSAL_RULE } from '@shared/artifacts'
 import { BEFORE_START_MARKER, PREMISES_BLOCK } from '@shared/premises'
 import { DONE_HEADING, MAX_SLICES, NOTES_HEADING } from '@shared/slices'
-import { classifyByRules, type RunVerification } from '@shared/verification'
+import { classifyByRules, type RunVerification, type VerificationCategory } from '@shared/verification'
 import { BASE_CHECKS_ID, checksScript, measureLines, type CheckName, type Measure } from '@shared/base-checks'
 import { CHANGED_SPECS_HEADING, CHANGED_SPECS_ID } from '@shared/changed-specs'
 import { endToEndScript, namedChecks, verifyCommands, type ProjectCommands } from './commands'
@@ -83,6 +83,7 @@ const SAFE_TOKEN = /^[A-Za-z0-9_@%+=:,./-]+$/
 const ROLE_BY_STEP: Record<string, StepRole> = {
   explore: 'explore',
   classify: 'read',
+  plan: 'plan',
   implement: 'implement',
   fixes: 'fix',
   acceptance: 'coverage-review',
@@ -176,12 +177,19 @@ function withProjectMap(step: Step): Step {
   return { ...step, prompt, ...(step.steps ? { steps: step.steps.map(withProjectMap) } : {}) }
 }
 
+/** A guard against a call that never ends, not a budget (ADR-0166): well above what the recorded runs used (155 turns to build, a few to review). */
+const TURN_LIMITS: Partial<Record<StepRole, number>> = { implement: 250, build: 250, fix: 80, 'slice-plan': 40, plan: 60 }
+const turnLimitFor = (role: StepRole): { maxTurns?: number } => {
+  const maxTurns = TURN_LIMITS[role] ?? (role === 'explore' || role === 'read' ? 30 : role.endsWith('review') ? 40 : undefined)
+  return maxTurns ? { maxTurns } : {}
+}
+
 function retier(steps: Step[], size?: TaskSize): Step[] {
   return steps.map((s) => {
     const role = s.id === 'review' && size ? reviewRoleFor(size) : ROLE_BY_STEP[s.id]
     return {
       ...s,
-      ...(role && s.kind !== 'command' && s.kind !== 'pull-request' && s.kind !== 'loop' ? modelForRole(role) : {}),
+      ...(role && s.kind !== 'command' && s.kind !== 'pull-request' && s.kind !== 'loop' ? { ...modelForRole(role), ...turnLimitFor(role) } : {}),
       ...(s.steps ? { steps: retier(s.steps, size) } : {})
     }
   })
@@ -203,11 +211,11 @@ export { CHANGED_SPECS_ID }
  * is the script and `--`, literal; the engine appends the checked spec paths as separate arguments and runs it without a shell. It counts in
  * the project's checks, so a failing spec is a failing check. Nothing when the project lists no end-to-end script.
  */
-export function changedSpecsStep(commands: ProjectCommands): Step | undefined {
+export function changedSpecsStep(commands: ProjectCommands, wholeSuite = false): Step | undefined {
   const script = endToEndScript(commands)
   if (!script || script.length === 0 || !script.every((t) => SAFE_TOKEN.test(t))) return undefined
   return ({
-    id: CHANGED_SPECS_ID, title: 'End-to-end specs this change touches', kind: 'command', command: [...script, '--'].join(' '), changedSpecs: true,
+    id: CHANGED_SPECS_ID, title: 'End-to-end specs this change touches', kind: 'command', command: [...script, '--'].join(' '), changedSpecs: true, ...(wholeSuite ? { changedSpecsFallback: true } : {}),
     allowFailure: true, timeoutSec: 900, verifies: 'baseline', prompt: '', system: '', gate: 'none', remember: false, disabled: false
   }) as unknown as Step
 }
@@ -220,8 +228,8 @@ const SPECS_OUTPUT = `${CHANGED_SPECS_HEADING}\n{{steps.${CHANGED_SPECS_ID}.outp
  * it, and the steps that read the test output (the independent reviewers and the fix step) read the specs' result too, said in fixed words
  * to be the app's own run (ADR-0156).
  */
-function withProjectChecks(children: Step[], commands: ProjectCommands): Step[] {
-  const specs = changedSpecsStep(commands)
+function withProjectChecks(children: Step[], commands: ProjectCommands, wholeSuite = false): Step[] {
+  const specs = changedSpecsStep(commands, wholeSuite)
   return children.flatMap((child) => {
     if (child.id === 'baseline') return [{ ...child, command: baselineCommand(commands) }, ...(specs ? [specs] : [])]
     if (!specs) return [child]
@@ -419,7 +427,7 @@ export function buildFixFactory(input: Omit<BuildInput, 'size' | 'budgetAllows' 
       ...verify,
       maxIterations: 3,
       steps: [
-        ...withProjectChecks(verify.steps.filter((child) => child.id !== 'acceptance'), input.commands),
+        ...withProjectChecks(verify.steps.filter((child) => child.id !== 'acceptance'), input.commands, input.config.e2eWholeSuite),
         ...(ui ? [ui] : [])
       ]
     }
@@ -456,7 +464,7 @@ export const KEEP_WHAT_EXISTS =
 
 /** Told to the task coverage (ADR-0154): an unasked change to what a person sees is a finding, not an extra. */
 export const UNASKED_BEHAVIOUR =
-  'Also check what already existed. When the diff changes what a person sees or where they land (where a link or button leads, what a page shows, who sees what) and the task does not ask for that in plain words, that is a finding even if the task could be read that way: say what it did before and what it does now. A change the task asks for, and code that moves without changing what a person sees, is not.'
+  'Also check what already existed. When the diff changes what a person sees or where they land (where a link or button leads, what a page shows, who sees what) and the task does not ask for that in plain words, that is a finding even if the task could be read that way: say what it did before and what it does now. A change the task asks for, and code that moves without changing what a person sees, is not. Also: code that calls a service outside the project, with no test that runs it against a fake of that service (including when the service is down or answers an error), is a finding.'
 
 /**
  * The pull request's description (ADR-0153): the account of the step that wrote the change (the implementation, or the last slice and the
@@ -468,20 +476,45 @@ export function pullRequestBody(sliced: boolean): string {
   return `${wrote}\n\n### After review\n\n{{steps.fixes.output}}`
 }
 
+/** Sizes that plan first when the project asked for it (ADR-0159). A small task does not need a plan; an XL one is cut into slices. */
+const PLANNED_SIZES: ReadonlySet<TaskSize> = new Set<TaskSize>(['M', 'L'])
+
+/**
+ * The plan of a task, written by the strong model and built by the middle one (ADR-0159). It only reads. It says which files change,
+ * what the task leaves open (taken the way that keeps what exists), where each acceptance criterion is done and which test shows it, and
+ * the end-to-end specs that cover the screens it touches. The build-plan block carries the specs and the choices, parsed by code.
+ */
+const PLAN_PROMPT = `Project context:\n{{files}}\n\nTask:\n{{item}}\n\nChecks chosen:\n{{steps.classify.output}}\n\nWrite a short plan for the engineer who will build this task. You only read: change nothing, write no code. Answer with:\n1. The files to create or change, one line each, and what changes in it.\n2. What the task leaves open (what goes to the browser or to an API, defaults, what a page shows). Decide each one in the way that keeps what exists and sends the least, and say it in one line.\n3. One line for each acceptance criterion the task lists, in the order written: where it is done and which test shows it. A criterion that holds only in some cases needs the other cases named.\n4. The tests to write, in each layer the change touches (server, web, end to end). When the change calls a service outside the project (an API, a media server), include a test that runs against a fake server of that service and shows the failure case too (it is down, it answers an error, it answers nothing useful).\n5. The existing end-to-end specs, by path, that cover the screens this changes.\nBe brief: the engineer reads the project too.\n\nThen end with one fenced block named build-plan holding JSON: {"e2eSpecs":["path of an existing end-to-end spec"],"decisions":["one short line for each open choice you made, said so a person can confirm it"],"routes":["/path of each page of the running app this change shows or changes, at most 5"]}. Use [] when there is nothing.`
+
+function planStep(withMap: boolean): Step {
+  const base = ({ id: 'plan', title: 'Plan the change', kind: 'plan', system: '', prompt: PLAN_PROMPT, gate: 'none', remember: false, disabled: false, ...modelForRole('plan') }) as unknown as Step
+  return withMap ? withProjectMap(base) : base
+}
+
+/** What the build step reads from the plan, in its own words so a task that skipped the plan is unchanged. */
+const FOLLOW_THE_PLAN = '\n\nPlan written for you (follow it; where you leave it, say where and why in your answer):\n{{steps.plan.output}}'
+
+/**
+ * What the model's own choice of checks may add when the project has not switched `modelChecks` on (ADR-0162): only the categories whose
+ * reviewer runs on the cheap tier. The costly ones (security, architecture, design) still come from rules and the diff. Before, the choice
+ * was dropped whole, so a change that sends a whole list to the browser never got its data or performance review.
+ */
+export const CHEAP_MODEL_CHECKS: readonly VerificationCategory[] = ['data', 'performance', 'api', 'dependencies']
+
 export function buildTaskFactory(rawInput: BuildInput): Factory {
   const input: BuildInput = { ...rawInput, commands: withoutAccepted(rawInput.commands, rawInput.acceptedChecks) }
   const template = TEMPLATES.find((t) => t.id === 'autopilot')
   if (!template) throw new Error('The autopilot template is missing.')
   const now = input.now ?? Date.now()
   const spine = retier(structuredClone(template.steps), input.size).map((s) => {
-    if (s.id === 'classify' && !input.config.modelChecks) return { ...s, classifyKeeps: [] }
+    if (s.id === 'classify' && !input.config.modelChecks) return { ...s, classifyKeeps: [...CHEAP_MODEL_CHECKS] }
     // The implement step checks the base first: code that only exists on another branch stops the run here (ADR-0138).
     if (s.id === 'implement') return { ...s, reportsBase: true, prompt: `${s.prompt}\n\n${KEEP_WHAT_EXISTS}` }
     if (s.id !== 'verify' || !s.steps) return s
     return {
       ...s,
       steps: [
-        ...withProjectChecks(s.steps, input.commands).map((child) => (child.id === 'acceptance' ? { ...child, prompt: `${child.prompt}\n\n${UNASKED_BEHAVIOUR}` } : child)),
+        ...withProjectChecks(s.steps, input.commands, input.config.e2eWholeSuite).map((child) => (child.id === 'acceptance' ? { ...child, prompt: `${child.prompt}\n\n${UNASKED_BEHAVIOUR}` } : child)),
         ...(webCheck(input) ? [webCheck(input) as Step] : [])
       ],
       // A larger task gets one more round before the loop gives up; the fix budget is the project's own.
@@ -497,6 +530,15 @@ export function buildTaskFactory(rawInput: BuildInput): Factory {
       // The readers' notes are the project map every later step starts from (ADR-0132): the agent opens the files it needs itself,
       // instead of every prompt carrying the whole project again.
       for (let n = at + 1; n < spine.length; n++) spine[n] = withProjectMap(spine[n] as Step)
+    }
+  }
+  // The strong model plans and the middle one builds, when the project asked for it (ADR-0159). XL is cut into slices instead.
+  if (input.config.planThenBuild && input.size !== 'XL') {
+    const at = spine.findIndex((st) => st.id === 'implement')
+    const impl = spine[at]
+    if (impl) {
+      spine[at] = { ...impl, ...modelForRole('build'), ...(PLANNED_SIZES.has(input.size) ? { prompt: `${impl.prompt}${FOLLOW_THE_PLAN}` } : {}) }
+      if (PLANNED_SIZES.has(input.size)) spine.splice(at, 0, planStep(spine.some((st) => st.id === 'explore')))
     }
   }
   // A large task is built slice by slice before the whole change is verified (ADR-0117).

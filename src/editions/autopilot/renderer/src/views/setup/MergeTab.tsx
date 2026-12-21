@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, Callout, Disclosure, FieldInput, FieldSelect, FormField, SegmentedControl, TagInput } from 'aifactory-ui'
+import { Button, Callout, Disclosure, FieldInput, FieldSelect, FormField, SegmentedControl, Switch, TagInput } from 'aifactory-ui'
 import { ShieldAlert } from 'lucide-react'
 import { mergeModeOf, parseBounded, setMergeMode, type MergeMode } from '../../lib/setup'
 import { Group, TabHead, type TabProps } from './shared'
@@ -68,6 +68,10 @@ export function MergeTab({ config, patch, branches, onCreateBranch }: TabProps &
       <section className="ap-group" aria-label="How changes get merged">
         <h4>How changes get merged</h4>
         <SegmentedControl aria-label="How changes get merged" options={MODES} value={mode} onValueChange={(next) => patch(setMergeMode(config, next as MergeMode))} />
+        <div className="ap-row">
+          <Switch checked={config.mergeTrial} aria-label="Trial: say what would be merged, and merge nothing" onCheckedChange={(on) => patch({ mergeTrial: on })} />
+          <span>Trial. The gate decides as always and says "Trial: the gate would merge", but merges nothing. Use it to see what it would have done before you let it act.</span>
+        </div>
         {mode === 'approval' ? (
           <>
             <p className="ap-muted">A person has to approve the latest commit of the pull request. Until then it waits.</p>

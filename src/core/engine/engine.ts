@@ -167,7 +167,7 @@ export interface EngineHost {
    * The end-to-end specs the run's change adds or changes since it left `base` (ADR-0156), for a `changedSpecs` command step: checked
    * paths of files that exist inside the folder, never a link. Optional: without it such a step fails and says so.
    */
-  changedSpecs?(factory: Factory, base: string | undefined): Promise<string[]>
+  changedSpecs?(factory: Factory, base: string | undefined, planned?: readonly string[]): Promise<string[]>
   /**
    * Before a verification suite reads the project: puts back what the task was not allowed to change (ADR-0126) and says which files it
    * put back and why. Nothing here may throw into the run; an error means nothing was put back.

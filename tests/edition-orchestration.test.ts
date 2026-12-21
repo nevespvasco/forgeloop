@@ -438,6 +438,22 @@ describe('lifecycle', () => {
       expect(row.phase).toBe('waiting-review')
       expect(row.reason).toMatch(/no record of the checks/)
     })
+    it('says what it would do and merges nothing when the project only runs a trial (ADR-0165)', async () => {
+      const h = lifecycleHarness({ pr: { reviewState: unapproved } })
+      await seedSolo({ mergeTrial: true })
+      await h.lifecycle.reconcile()
+      expect(h.log).not.toContain('merge')
+      const row = (await store.tasks('p1'))[0] as TaskRow
+      expect(row.phase).toBe('waiting-review')
+      expect(row.reason).toMatch(/^Trial: the gate would merge/)
+    })
+    it('a trial still waits, saying why, when the gate says no', async () => {
+      const h = lifecycleHarness({ pr: { reviewState: unapproved } })
+      await seedSolo({ mergeTrial: true, mergeWithoutApproval: false })
+      await h.lifecycle.reconcile()
+      expect(h.log).not.toContain('merge')
+      expect(((await store.tasks('p1'))[0] as TaskRow).reason).toMatch(/No person has approved/)
+    })
     it('without the switch the same pull request waits for an approval', async () => {
       const h = lifecycleHarness({ pr: { reviewState: unapproved } })
       await seedSolo({ mergeWithoutApproval: false })

@@ -351,6 +351,11 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       await save(current, { phase: 'waiting-review', reason: decision.reasons.join(' ').slice(0, 500) })
       return
     }
+    // A trial (ADR-0165): everything was decided as for a real merge, and nothing is merged. The reason says so, for the person who reads the project's autonomy.
+    if (config.mergeTrial) {
+      await save(current, { phase: 'waiting-review', reason: `Trial: the gate would merge this pull request now (checks green${config.mergeWithoutApproval ? '' : ', approved'}, threads resolved). Merging is off for this project's trial.` })
+      return
+    }
     // A solo project (ADR-0112) merges with no approval, so a refusal from GitHub (a rule on the branch that asks for a review) is said in words.
     const refused = (why: string): string => `GitHub did not merge it${why ? `: ${why}` : ''}. If the branch "${config.integrationBranch}" asks for a review, switch that rule off for it on GitHub, or ask someone to approve.`.slice(0, 500)
     let result: Awaited<ReturnType<typeof deps.pr.merge>>

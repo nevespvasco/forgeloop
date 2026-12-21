@@ -167,3 +167,13 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0156](0156-the-app-runs-the-end-to-end-specs-a-change-touches.md) | The app runs the end-to-end specs a change touches | Accepted |
 | [0157](0157-the-autopilot-installs-the-browsers-its-tests-need.md) | The autopilot installs the browsers its tests need | Accepted |
 | [0158](0158-the-autopilot-runs-any-command-inside-a-sandbox.md) | The autopilot runs any command inside a sandbox | Accepted |
+| [0159](0159-a-task-may-be-planned-on-the-strong-model-and-built-on-the-middle-one.md) | A task may be planned on the strong model and built on the middle one | Accepted |
+| [0160](0160-tests-an-agent-weakened-are-found-by-the-app.md) | Tests an agent weakened are found by the app | Accepted |
+| [0161](0161-a-review-answers-each-criterion-of-the-task.md) | A review answers each criterion of the task | Accepted |
+| [0162](0162-the-model-may-add-the-cheap-review-categories.md) | The model may add the cheap review categories | Accepted |
+| [0163](0163-a-layer-that-changed-needs-a-test.md) | A layer that changed needs a test | Accepted |
+| [0164](0164-checks-run-what-the-integration-branch-says.md) | The checks run what the integration branch says | Accepted |
+| [0165](0165-a-trial-says-what-the-merge-gate-would-do.md) | A trial says what the merge gate would do | Accepted |
+| [0166](0166-a-run-does-not-start-beside-work-that-exists-and-cannot-run-forever.md) | A run does not start beside work that exists, and no call runs forever | Accepted |
+| [0167](0167-a-change-to-the-ui-with-no-spec-runs-the-whole-end-to-end-script.md) | A change to the UI with no spec runs the whole end-to-end script | Accepted |
+| [0168](0168-the-plan-names-pages-to-capture-and-pictures-lose-their-metadata.md) | The plan names pages to capture, and pictures lose their metadata | Accepted |

@@ -41,6 +41,8 @@ export interface GenerateRequest {
   model?: string
   /** How hard the Claude CLI thinks (`--effort`, ADR-0135). Every other provider ignores it. Unset: the CLI's own default. */
   effort?: EffortLevel
+  /** The most turns the Claude CLI may take in this call (`--max-turns`, ADR-0166). Every other provider ignores it. Unset: the CLI's own. */
+  maxTurns?: number
   /** Output tokens the answer may use. Only the Anthropic API takes it (it needs a limit); others ignore it. Unset: the provider's default. */
   maxOutputTokens?: number
   /**

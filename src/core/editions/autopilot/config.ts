@@ -49,9 +49,15 @@ export const EditionProjectConfigSchema = z.object({
   learnSkills: z.boolean().default(false),
   requireEvidence: z.boolean().default(true),
   mergeWithoutApproval: z.boolean().default(false),
+  /** Trial (ADR-0165): the merge gate decides and says what it would do, and merges nothing. */
+  mergeTrial: z.boolean().default(false),
+  /** When a change touches the UI and no end-to-end spec covers it, run the whole end-to-end script once per task (ADR-0167). Slow, so off by default. */
+  e2eWholeSuite: z.boolean().default(false),
   managerActs: z.boolean().default(false),
   /** Let the model choose extra review categories (security, ui, data…). Off: only the project's checks, the task coverage, the code review, and what rules and the diff ask for. */
   modelChecks: z.boolean().default(false),
+  /** Plan on the strong tier, then build on the middle one (ADR-0159). Off: the strong tier builds, as before. Only for tasks of size M and L. */
+  planThenBuild: z.boolean().default(false),
   /** A notice (never a stop) every so many tokens and minutes a task has used. Each part can be switched off with 0. */
   notify: z.object({ enabled: z.boolean().default(true), everyTokens: z.number().int().min(0).max(1_000_000_000).default(1_000_000), everyMinutes: z.number().int().min(0).max(10_080).default(15) }).default({ enabled: true, everyTokens: 1_000_000, everyMinutes: 15 }),
   gateRules: z.array(z.object({ pathPrefix: z.string().trim().min(1).max(120).regex(/^[\w./-]+$/), category: z.enum(VERIFICATION_CATEGORIES) })).max(20).default([]),

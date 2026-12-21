@@ -135,7 +135,16 @@ describe('autonomy policy at a CLI tool question', () => {
     policy.permissions.unmatched = 'deny'
     const { provider, events } = await ask(['npx playwright test'], policy, [], 'manual', access('allowed', ['npm test', 'npm run test:e2e']))
     expect(provider.answers).toEqual([{ allow: false, reason: 'Refused by the autonomy policy (commands.unmatched). Allowed commands: npm test; npm run test:e2e.' }])
-    expect(events.find((e) => e.type === 'policy.decision')).toMatchObject({ verdict: 'deny', ruleId: 'commands.unmatched' })
+    expect(events.find((e) => e.type === 'policy.decision')).toMatchObject({ verdict: 'deny', ruleId: 'commands.unmatched', program: 'npx' })
+  })
+
+  it('names only the program of a refused command, never its arguments or a path (ADR-0159)', async () => {
+    const policy = autonomousPolicy()
+    policy.permissions.unmatched = 'deny'
+    const { events } = await ask(['/usr/bin/curl -H "Authorization: Bearer sk-secret" https://x.test', 'node -e "1"'], policy, [], 'manual', access('allowed', ['npm test']))
+    const decisions = events.filter((e) => e.type === 'policy.decision') as { program?: string }[]
+    expect(decisions.map((d) => d.program)).toEqual(['curl', 'node'])
+    expect(JSON.stringify(events)).not.toContain('sk-secret')
   })
 
   it('still asks a person about an ask-first command', async () => {

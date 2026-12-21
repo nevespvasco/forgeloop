@@ -242,3 +242,77 @@ export function heldReply(reasons: readonly string[], diff: string): string {
   const text = diff.slice(0, 8_000)
   return `A fix is ready but not pushed, because it changes ${reasons.join(', ')}. Apply it by hand if it is right:\n\n${fenced(text)}`
 }
+
+/* -------------------------------------------------------------------------- */
+/* Lockfiles that follow their manifest, and scripts the checks use (ADR-0164) */
+/* -------------------------------------------------------------------------- */
+
+const MANIFEST_OF: Record<string, string> = {
+  'package-lock.json': 'package.json', 'npm-shrinkwrap.json': 'package.json', 'pnpm-lock.yaml': 'package.json', 'yarn.lock': 'package.json', 'bun.lock': 'package.json', 'bun.lockb': 'package.json',
+  'cargo.lock': 'cargo.toml', 'go.sum': 'go.mod', 'poetry.lock': 'pyproject.toml', 'gemfile.lock': 'gemfile', 'composer.lock': 'composer.json'
+}
+
+/** A lockfile that changed together with the manifest next to it is the task's own dependency change, and stays. Any other lockfile change is put back. */
+export function lockfileFollowsManifest(raw: string, changed: ReadonlySet<string>): boolean {
+  const path = raw.replace(/\\/g, '/')
+  const at = path.lastIndexOf('/')
+  const name = path.slice(at + 1).toLowerCase()
+  const manifest = MANIFEST_OF[name]
+  if (!manifest) return false
+  const dir = at < 0 ? '' : path.slice(0, at + 1)
+  return [...changed].some((c) => c.replace(/\\/g, '/').toLowerCase() === `${dir.toLowerCase()}${manifest}`)
+}
+
+/** The scripts the project's checks start from. A name is checked with `test`, `lint`… and anything that starts with `test`. */
+const CHECK_SCRIPT_ROOTS = /^(?:test(?::.+)?|lint(?::.+)?|typecheck|type-check|tsc|check|format(?::check)?|build|pretest|posttest|prebuild|prelint|precheck|verify)$/
+const SCRIPT_CALL = /\b(?:npm\s+(?:run|run-script)|pnpm\s+run|yarn\s+run|bun\s+run|pnpm|yarn)\s+([A-Za-z0-9:_.-]{1,60})/g
+const MAX_SCRIPTS = 80
+
+/** The scripts the checks use, by name: the roots and every script they call by `npm run x`, `pnpm x` or `yarn x`, followed to a fixed depth. */
+export function usedScripts(scripts: Record<string, unknown>): string[] {
+  const names = Object.keys(scripts).slice(0, 400)
+  const used = new Set<string>(names.filter((n) => CHECK_SCRIPT_ROOTS.test(n) || n.startsWith('test')))
+  const queue = [...used]
+  while (queue.length > 0 && used.size < MAX_SCRIPTS) {
+    const command = scripts[queue.shift() as string]
+    if (typeof command !== 'string') continue
+    for (const match of command.slice(0, 2_000).matchAll(SCRIPT_CALL)) {
+      const next = match[1] as string
+      if (next in scripts && !used.has(next)) {
+        used.add(next)
+        queue.push(next)
+      }
+    }
+  }
+  return [...used]
+}
+
+/**
+ * The `package.json` text with the scripts the checks use put back to the base's, and which ones changed; undefined when none did or a text
+ * cannot be read. Dependencies and every other field stay as the task made them. A task cannot make its checks pass by editing what they run.
+ */
+export function restoreCheckScripts(current: string, base: string): { text: string; restored: string[] } | undefined {
+  let now: { scripts?: Record<string, unknown> } & Record<string, unknown>
+  let before: { scripts?: Record<string, unknown> }
+  try {
+    now = JSON.parse(current) as typeof now
+    before = JSON.parse(base) as typeof before
+  } catch {
+    return undefined
+  }
+  if (!now || typeof now !== 'object' || !before || typeof before !== 'object') return undefined
+  const a = (now.scripts && typeof now.scripts === 'object' ? now.scripts : {}) as Record<string, unknown>
+  const b = (before.scripts && typeof before.scripts === 'object' ? before.scripts : {}) as Record<string, unknown>
+  const roots = [...new Set([...usedScripts(a), ...usedScripts(b)])]
+  const restored: string[] = []
+  const scripts: Record<string, unknown> = { ...a }
+  for (const name of roots) {
+    if (JSON.stringify(a[name]) === JSON.stringify(b[name])) continue
+    restored.push(name)
+    if (name in b) scripts[name] = b[name]
+    else delete scripts[name]
+  }
+  if (restored.length === 0) return undefined
+  const indent = /^\{\n(\s+)"/.exec(current)?.[1] ?? '  '
+  return { text: `${JSON.stringify({ ...now, scripts }, null, indent)}\n`, restored: restored.sort((a, b) => a.localeCompare(b)).slice(0, 20) }
+}
