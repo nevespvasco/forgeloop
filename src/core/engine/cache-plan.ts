@@ -70,7 +70,8 @@ export function planSlots(steps: readonly Step[], prefix = '', escalate = false,
         out.push(...planSlots(step.steps ?? [], `${path}#${i}/`, escalate || (step.escalateAfter !== undefined && i > step.escalateAfter), parallel))
     } else if (step.kind === 'parallel') {
       out.push({ path, step, escalate, parallel })
-      out.push(...planSlots(step.steps ?? [], `${path}/`, escalate, true))
+      // A staggered group (ADR-0170) starts some children after others, so they can read what the first wrote: planned like a sequence.
+      out.push(...planSlots(step.steps ?? [], `${path}/`, escalate, !step.staggerSec))
     } else out.push({ path, step, escalate, parallel })
   }
   return out

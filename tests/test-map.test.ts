@@ -11,7 +11,7 @@ describe('which tests import which files', () => {
   })
 
   it('keeps only plain paths inside the project, and stops at its size', () => {
-    expect(buildTestMap([{ path: 'a.test.ts', content: "import '../outside'\nimport './{{input}}'\nimport './two words'" }])).toBe('')
+    expect(buildTestMap([{ path: 'a.test.ts', content: "import '../outside'\nimport './{{input}}'\nimport './two words'\nimport './.hidden/x'\nimport './a/-flag'" }])).toBe('')
     expect(buildTestMap([{ path: 'bad {{x}}.test.ts', content: "import './a'" }])).toBe('')
     const many = Array.from({ length: 800 }, (_, i) => `import './module-number-${i}'`).join('\n')
     expect(buildTestMap([{ path: 'a.test.ts', content: many }]).length).toBeLessThanOrEqual(TEST_MAP_CHARS)

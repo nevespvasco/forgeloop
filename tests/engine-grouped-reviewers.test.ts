@@ -97,6 +97,12 @@ describe('a staggered parallel group', () => {
     expect(started.get('security') as number).toBeGreaterThanOrEqual(finished.get('review') as number)
   })
 
+  it('lets the next reviewer of the tier lead when the first one is skipped', async () => {
+    const children = [suite('ui', 'ui', { tier: 'balanced', disabled: true }), suite('review', 'review', { tier: 'balanced' }), suite('security', 'security', { tier: 'balanced' })]
+    const { started, finished } = await timed(children, 1)
+    expect(started.get('security') as number).toBeGreaterThanOrEqual(finished.get('review') as number)
+  })
+
   it('starts them all at once without the field', async () => {
     const { started, finished } = await timed(reviewers)
     expect(started.get('security') as number).toBeLessThan(finished.get('review') as number)

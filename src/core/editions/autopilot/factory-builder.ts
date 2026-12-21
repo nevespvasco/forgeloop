@@ -438,7 +438,7 @@ export function buildFixFactory(input: Omit<BuildInput, 'budgetAllows' | 'skills
     id: newId('fac'),
     name: `${input.task.id} fix`.slice(0, 120),
     description: 'Made by Forgeloop Autopilot to fix the failing checks of one task.',
-    ...editionFields(input, steps),
+    ...editionFields(input, input.config.experiments.leanReviewers ? withoutReviewerSkills(steps) : steps),
     autonomy: editionPolicy(input.commands, input.config.notify),
     ...(input.skills?.length ? { skills: input.skills.slice(0, 8) } : {}),
     projectId: input.projectId,
@@ -464,6 +464,11 @@ export function groupReviewers(children: Step[]): Step[] {
   const group = { id: REVIEWERS_ID, title: 'Reviewers', kind: 'parallel', staggerSec: REVIEWER_STAGGER_SEC, steps: grouped, prompt: '', system: '', gate: 'none', remember: false, disabled: false } as unknown as Step
   const at = children.indexOf(grouped[0] as Step)
   return [...children.slice(0, at), group, ...children.slice(at).filter((s) => !grouped.includes(s))]
+}
+
+/** Every review step with no skills of its own (ADR-0171). */
+function withoutReviewerSkills(list: Step[]): Step[] {
+  return list.map((s) => ({ ...s, ...(s.kind === 'review' ? { skills: [] } : {}), ...(s.steps ? { steps: withoutReviewerSkills(s.steps) } : {}) }))
 }
 
 /** The project's commands without the checks a person (or the waiting) accepted as failing on the base: those are not run. */
@@ -553,10 +558,7 @@ export function buildTaskFactory(rawInput: BuildInput): Factory {
       for (let n = at + 1; n < spine.length; n++) spine[n] = withProjectMap(spine[n] as Step)
     }
   }
-  if (input.config.experiments.leanReviewers) {
-    const bare = (list: Step[]): Step[] => list.map((s) => ({ ...s, ...(s.kind === 'review' ? { skills: [] } : {}), ...(s.steps ? { steps: bare(s.steps) } : {}) }))
-    spine.splice(0, spine.length, ...bare(spine))
-  }
+  if (input.config.experiments.leanReviewers) spine.splice(0, spine.length, ...withoutReviewerSkills(spine))
   if (input.testMap && input.config.experiments.testMap) {
     const at = spine.findIndex((st) => st.id === 'implement')
     const impl = spine[at]

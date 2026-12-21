@@ -39,7 +39,8 @@ export function costStepsOf(run: Pick<Run, 'stepRuns' | 'factory'> | undefined):
   for (const s of ran) groups.set(top(s.path), [...(groups.get(top(s.path)) ?? []), s])
   const result: CostStep[] = []
   for (const [id, list] of groups) {
-    const children = list.filter((s) => s.path !== id).sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0))
+    // A group inside a loop has a record of its own that sums its children's usage: only the children are shown.
+    const children = list.filter((s) => s.path !== id && !list.some((o) => o.path.startsWith(`${s.path}/`))).sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0))
     const own = list.find((s) => s.path === id)
     if (children.length === 0 && own) {
       result.push(leaf(own))

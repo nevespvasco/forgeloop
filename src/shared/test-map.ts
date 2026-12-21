@@ -3,7 +3,8 @@
  * paths are kept: the result is written into a prompt template, so no name may hold a brace, a space or a line break.
  */
 
-const SAFE_PATH = /^[A-Za-z0-9_@][A-Za-z0-9_@./-]{0,160}$/
+// No segment starts with a dot or a dash, as for the changed specs.
+const SAFE_PATH = /^(?=.{1,161}$)[A-Za-z0-9_@][A-Za-z0-9_@.-]*(?:\/[A-Za-z0-9_@][A-Za-z0-9_@.-]*)*$/
 const IMPORT = /(?:\bfrom\s*|\brequire\(\s*|\bimport\(\s*|^\s*import\s+)['"](\.{1,2}\/[^'"\n]{1,200})['"]/gm
 const EXTENSION = /\.(?:[cm]?[jt]sx?|vue|svelte)$/
 export const TEST_MAP_CHARS = 6000

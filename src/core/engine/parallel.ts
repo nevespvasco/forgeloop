@@ -33,18 +33,24 @@ export function makeParallel(c: RunContext): Pick<Fns, 'runParallel'> {
     else ctx.signal.addEventListener('abort', onParentAbort, { once: true })
 
     const children = step.steps ?? []
-    // A staggered group: the first child of each tier leads, the others of that tier wait for the delay or for the leader to end.
+    // A staggered group: the first child of each tier to actually run leads; the others of that tier wait for the delay or for it to end.
+    // A child that is skipped or copied from an earlier run leads nothing, since it writes no cache.
     const leads = new Map<string, Promise<void>>()
     const leaderEnded = new Map<number, () => void>()
-    const waitFor = step.staggerSec
-      ? children.map((child, index) => {
-          const tier = child.tier ?? ''
-          const leader = leads.get(tier)
-          if (leader) return leader
-          leads.set(tier, new Promise<void>((resolve) => leaderEnded.set(index, resolve)))
-          return undefined
-        })
-      : []
+    /** The wait this child owes its tier's leader, or none when it leads (or the group is not staggered). */
+    const claim = (child: Step, index: number): Promise<void> | undefined => {
+      const tier = child.tier ?? ''
+      const leader = leads.get(tier)
+      if (!leader) leads.set(tier, new Promise<void>((resolve) => leaderEnded.set(index, resolve)))
+      return leader
+    }
+    // Which children run is settled one at a time, in declaration order, so the leader is the first of them that does.
+    let settled: Promise<unknown> = Promise.resolve()
+    const inOrder = <T>(decide: () => Promise<T>): Promise<T> => {
+      const next = settled.then(decide)
+      settled = next.catch(() => undefined)
+      return next
+    }
     const afterLeader = async (leader: Promise<void>, seconds: number): Promise<void> => {
       let timer: ReturnType<typeof setTimeout> | undefined
       let onAbort: (() => void) | undefined
@@ -83,10 +89,13 @@ export function makeParallel(c: RunContext): Pick<Fns, 'runParallel'> {
             if (copy.status === 'succeeded') ran[index] = copy.output
             return
           }
-          const leader = waitFor[index]
-          if (leader && step.staggerSec) await afterLeader(leader, step.staggerSec)
           checkAbort(childCtx)
-          if (await skipIfNeeded(child, childPath, iteration, previous, childCtx)) return
+          if (step.staggerSec) {
+            const turn = await inOrder(async () => ((await skipIfNeeded(child, childPath, iteration, previous, childCtx)) ? undefined : { after: claim(child, index) }))
+            if (!turn) return
+            if (turn.after) await afterLeader(turn.after, step.staggerSec)
+            checkAbort(childCtx)
+          } else if (await skipIfNeeded(child, childPath, iteration, previous, childCtx)) return
           ran[index] = await runLeaf(child, childPath, iteration, childCtx, previous, earlier)
         } catch (error) {
           if (!failed) {

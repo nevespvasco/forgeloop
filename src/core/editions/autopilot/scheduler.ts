@@ -175,7 +175,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
       if (!config.enabled) continue
       reserve = Math.max(reserve, config.reserveFraction)
       const rows = await deps.store.tasks(projectId)
-      const active = rows.filter((r) => r.phase === 'working' || (r.phase === 'waiting-checks' && !config.experiments.freeSlotWhileChecking)).length
+      const active = rows.filter((r) => r.phase === 'working' || (r.phase === 'waiting-checks' && (!config.experiments.freeSlotWhileChecking || r.fixFinished === false))).length
       const slots = config.maxActiveTasks === null ? Number.POSITIVE_INFINITY : config.maxActiveTasks - active
       if (slots <= 0) continue
       const source = deps.source(projectId)
