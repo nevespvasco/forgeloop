@@ -626,6 +626,10 @@ const BaseStepSchema = z.object({
   tier: ModelTierSchema.optional(),
   /** Model steps on the Claude CLI: how hard it thinks (ADR-0135). Other providers ignore it. Unset: the CLI's default. */
   effort: EffortLevelSchema.optional(),
+  /** A `changedSpecs` step: when the change touches the UI and no spec covers it, run the project's whole end-to-end script once per run (ADR-0167). */
+  changedSpecsFallback: z.boolean().optional(),
+  /** Model steps on the Claude CLI: the most turns one call may take (`--max-turns`, ADR-0166). A runaway guard, not a budget. Unset: the CLI's own. */
+  maxTurns: z.number().int().min(1).max(1000).optional(),
   /** Why the step has that tier, in words. Often written by a model, so shown as plain text only. */
   tierReason: z.string().max(MAX_TIER_REASON_CHARS).optional(),
   gate: GateSchema.default('none'),
@@ -1139,6 +1143,8 @@ export interface StepRun {
   modelSource?: ModelSourceInfo
   /** Model steps: the effort the Claude CLI was asked for (ADR-0135); unset when none was. */
   effort?: EffortLevel
+  /** Model steps: the turn limit the Claude CLI was asked for (ADR-0166); unset when none was. */
+  maxTurns?: number
   /** The fully rendered prompt actually sent (audit trail). */
   prompt?: string
   output: string
@@ -1435,7 +1441,7 @@ export type RunEvent = { seq: number; ts: number; runId: string } & (
   | { type: 'verification.planned'; categories: VerificationCategory[]; sources: Partial<Record<VerificationCategory, VerificationSource[]>> }
   /** One round of a verification loop: every selected suite's verdict (ADR-0085). */
   | { type: 'verification.round'; path: string; round: number; results: { category: VerificationCategory; verdict: 'pass' | 'fail'; /** The reviewer gave no usable answer (ADR-0122). */ unjudged?: true; findings: string[]; warnings?: string[] }[] }
-  | { type: 'policy.decision'; path: string; request: string; verdict: 'allow' | 'deny' | 'ask'; ruleId: string }
+  | { type: 'policy.decision'; path: string; request: string; verdict: 'allow' | 'deny' | 'ask'; ruleId: string; /** The program of a refused command, as one plain word (never its arguments), so a person can tell what the agent keeps trying (ADR-0159). */ program?: string }
   /** A heads-up that a run has used another slice of tokens or time. Never a stop: it is for the person, who can steer or stop the run. */
   /** A person's message to the task: `queued` when it arrives, `applied` when a step started with it in its prompt (`path` says which). */
   | { type: 'run.steer'; state: 'queued' | 'applied'; text: string; path?: string }

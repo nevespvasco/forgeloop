@@ -12,12 +12,12 @@ import { assertNotProd, branchMatches, isProdBranch, taskBase } from '@autopilot
 import { SCREENSHOT_BRANCH } from '@autopilot/shared/screenshots'
 import { addEvidence, evidenceFrom, type Evidence } from '@autopilot/shared/evidence'
 import { scanDiff, secretWarnings } from '@autopilot/shared/secret-scan'
-import { actionableReviews, allowsProtectedChanges, asksForWork, heldReply, holdForPerson, protectedChangeReason, pushedReply, unsafeChangeReason, renderReviewReport, sandboxRecordReason, scriptsChanged, testArtifactReason } from '@autopilot/shared/review-fix'
+import { actionableReviews, allowsProtectedChanges, asksForWork, heldReply, holdForPerson, protectedChangeReason, pushedReply, unsafeChangeReason, renderReviewReport, sandboxRecordReason, scriptsChanged, testArtifactReason, lockfileFollowsManifest, restoreCheckScripts } from '@autopilot/shared/review-fix'
 import { existsSync } from 'node:fs'
-import { readFile, stat } from 'node:fs/promises'
+import { lstat, readFile, stat, writeFile } from 'node:fs/promises'
 import { proposedArtifacts, writeArtifact } from '../../artifacts'
 import { runCommand } from '../../exec'
-import { gitBranches, gitBranchCreate, gitCheckTaskBase, gitCommit, gitDiff, gitDiffAgainstBase, gitMergeBase, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitRevertProtected, gitWorktreeRemove } from '../../git'
+import { gitBranches, gitBranchCreate, gitCheckTaskBase, gitCommit, gitDiff, gitDiffAgainstBase, gitMergeBase, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitRevertProtected, gitShowAtBase, gitWorktreeRemove } from '../../git'
 import { GithubClient } from '../../integrations/github'
 import { GithubEditionApi } from '../../integrations/github-edition'
 import { LinearEditionClient } from '../../integrations/linear-edition'
@@ -34,6 +34,7 @@ import { TASK_SIZES, type EditionProjectConfig, type TaskRow, type TaskSize } fr
 import { configIssues, EditionProjectConfigSchema } from './config'
 import { detectCommands, detectTestTools, type Argv } from './commands'
 import { inspectEnv, removeScratch, writeWorktreeEnv, type FilterOptions } from './env'
+import { ignoresExistingBranches, parallelBranches, parallelWorkMessage } from '@autopilot/shared/parallel-work'
 import { buildFixFactory, buildTaskFactory, changedSpecsStep, verificationForFix, withoutAccepted } from './factory-builder'
 import { sandboxAvailable } from '../../providers/cli'
 import { baseFailuresOfRun } from './prerequisites'
@@ -92,6 +93,21 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     const project = await need().projects.get(projectId)
     await taskApps.beforeRun(projectId, project?.runApp?.web?.url)
   }
+  /** Puts back the `package.json` scripts the checks use, as the base has them. Never throws into a run; names of the scripts it restored. */
+  const restoreScriptsOfChecks = async (folder: string, base: string): Promise<string[]> => {
+    try {
+      const file = join(folder, 'package.json')
+      if ((await lstat(file)).isSymbolicLink()) return []
+      const [current, before] = [await readFile(file, 'utf8'), await gitShowAtBase(folder, base, 'package.json')]
+      if (before === undefined) return []
+      const fixed = restoreCheckScripts(current, before)
+      if (!fixed) return []
+      await writeFile(file, fixed.text)
+      return fixed.restored
+    } catch {
+      return []
+    }
+  }
   const guardChanges: NonNullable<ServiceOptions['guardChanges']> = async (factory) => {
     if (!factory.id) return []
     const folder = factory.context.projectPath
@@ -105,9 +121,16 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     const done = await gitRevertProtected(
       folder,
       base,
-      (path, file, change) => unsafeChangeReason(file) ?? sandboxRecordReason(path, change) ?? testArtifactReason(path, change, isPackageRoot) ?? (mayProtected ? undefined : protectedChangeReason(path))
+      // A lockfile that changed with the manifest beside it is the task's own dependency change (ADR-0164).
+      (path, file, change) => unsafeChangeReason(file) ?? sandboxRecordReason(path, change) ?? testArtifactReason(path, change, isPackageRoot) ?? (mayProtected || lockfileFollowsManifest(path, change.paths) ? undefined : protectedChangeReason(path))
     )
-    return done.map((d) => ({ file: d.path, reason: d.reason }))
+    const reverted = done.map((d) => ({ file: d.path, reason: d.reason }))
+    // The scripts the project's checks run are the integration branch's, whatever the task wrote (ADR-0164).
+    if (!mayProtected) {
+      const restored = await restoreScriptsOfChecks(folder, base)
+      if (restored.length > 0) reverted.push({ file: 'package.json', reason: `the scripts the checks run (${restored.join(', ')})` })
+    }
+    return reverted
   }
 
   /** The environment of a worktree, and its install, before the first step (ADR-0098). A problem here fails the run with its words. */
@@ -379,6 +402,11 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const project = await projectOf(projectId)
         await giveWayToRun(projectId)
         if (!project.workspace) throw new AppError('This project has no worktree folder yet. Save its setup again.', 'config')
+        // Work for this task that someone else started (a branch that names it) stops the run: a second pull request would only conflict with it (ADR-0166).
+        if (!ignoresExistingBranches(task.labels)) {
+          const found = parallelBranches(task.id, await gitLocalBranches(project.path).catch(() => [] as string[]))
+          if (found.length > 0) throw new AppError(parallelWorkMessage(task.id, found), 'invalid')
+        }
         const commands = withoutAccepted(await detectCommands(project.path, config.testScripts), acceptedChecks)
         const common = {
           projectId, worktreeRoot: project.workspace.worktreeRoot ?? join(host.dataDir, 'worktrees', projectId), projectPath: project.path, config, commands, task: { id: task.id, title: task.title },

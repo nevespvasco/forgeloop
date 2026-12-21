@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import type { PullRequestOutcome, PullRequestPlan, Run, Step } from '@shared/domain'
 import { PR_TITLE_LIMIT, branchNameFor, itemLabel } from '@shared/workspace-helpers'
 import { REPO_PATTERN } from '@shared/ci-helpers'
+import { parseBuildPlan } from '@shared/build-plan'
 import { followUpsOf, inertInline, isOpenFollowUp } from '@shared/follow-ups'
 import { BASE_CHECKS_ID, CHECK_NAMES, parseMeasure } from '@shared/base-checks'
 import { CHANGED_SPECS_ID, safeSpecPath } from '@shared/changed-specs'
@@ -57,6 +58,15 @@ function projectOf(run: Run): string {
 export function addedBeyondTheTask(run: Run): string[] {
   const last = [...run.stepRuns].reverse().find((s) => s.stepId === 'acceptance' && s.status === 'succeeded')
   return last ? (parseVerificationVerdict(last.output, 'acceptance').warnings ?? []).slice(0, 10) : []
+}
+
+/**
+ * The choices the plan made where the task left something open (ADR-0159), from the stored run: said so a person can confirm or change
+ * them. Model text, capped and cleaned by `parseBuildPlan`, and only ever shown as inert code spans. Never a failure, and nothing waits on it.
+ */
+export function decisionsOfRun(run: Run): string[] {
+  const plan = [...run.stepRuns].reverse().find((s) => s.stepId === 'plan' && s.status === 'succeeded')
+  return plan ? parseBuildPlan(plan.output ?? '').decisions : []
 }
 
 /**
@@ -188,8 +198,10 @@ export function createPullRequestService(deps: PullRequestDeps) {
     const specs = ranSpecs.length > 0 ? `\n\n### End-to-end specs run by Forgeloop\n\nThe specs this change adds or changes, run by the app on the final change, not by the author. ${ranSpecs[0]}\n\n${ranSpecs.slice(1).map((e) => `- ${e}`).join('\n')}` : ''
     const premises = premisesOfRun(run).map(inertInline).filter(Boolean)
     const stood = premises.length > 0 ? `### What this stood on\n\nChecked before the work started. Read this before the rest: it says what was assumed.\n\n${premises.map((e) => `- ${e}`).join('\n')}\n\n` : ''
-    const room = PR_BODY_LIMIT - footer(run.id).length - leftForLater.length - beyond.length - checks.length - specs.length - inherited.length - stood.length
-    const body = `${stood}${text.length > room ? `${text.slice(0, room - 40).trimEnd()}\n\n… (cut to fit a pull request description)` : text}${checks}${specs}${beyond}${inherited}${leftForLater}${footer(run.id)}`
+    const chosen = decisionsOfRun(run).map(inertInline).filter(Boolean)
+    const decisions = chosen.length > 0 ? `\n\n### Decisions to confirm\n\nThe task left these open. The plan chose the way that keeps what exists and sends the least; change them if you want otherwise.\n\n${chosen.map((e) => `- ${e}`).join('\n')}` : ''
+    const room = PR_BODY_LIMIT - footer(run.id).length - leftForLater.length - beyond.length - checks.length - specs.length - inherited.length - stood.length - decisions.length
+    const body = `${stood}${text.length > room ? `${text.slice(0, room - 40).trimEnd()}\n\n… (cut to fit a pull request description)` : text}${decisions}${checks}${specs}${beyond}${inherited}${leftForLater}${footer(run.id)}`
 
     // The repository: the item the run started from, else wherever the project's own remote points.
     const origin = run.origin?.ref

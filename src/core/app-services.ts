@@ -404,7 +404,7 @@ export function createAppServices<Extra extends object = Record<never, never>>(
       return stampProjectFiles(folder, paths)
     },
     // A git failure fails the step (a check that could not run); a spec that is gone, a link or outside the folder is only left out (ADR-0156).
-    changedSpecs: async (factory, base) => (factory.context.projectPath ? listChangedSpecs(factory.context.projectPath, base) : []),
+    changedSpecs: async (factory, base, planned) => (factory.context.projectPath ? listChangedSpecs(factory.context.projectPath, base, planned) : []),
     ...(options.guardChanges ? { guardChanges: options.guardChanges } : {}),
     buildItem: (origin) => integrations.itemText(origin),
     resolveOrigin: async (ref) => (await integrations.resolveOrigin(ref)).origin,

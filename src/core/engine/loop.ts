@@ -4,6 +4,9 @@ import { extractArtifacts } from '@shared/artifacts'
 import { BASE_CHECKS_ID, compareChecks, comparisonFindings, parseMeasure } from '@shared/base-checks'
 import { finishedRounds, loopPasses, seedsUnder } from '@shared/resume-helpers'
 import { SLICE_SPARE_PASSES, advanceLedger, currentSlice, ledgerComplete, newLedger, parseSliceList, sliceView, type SliceLedger } from '@shared/slices'
+import { allowsNoTests, layerFindings } from '@shared/test-layers'
+import { criteriaFindings, extractCriteria } from '@shared/task-criteria'
+import { allowsTestRemoval, findTestTampering, TAMPERING_HEADING } from '@shared/test-tampering'
 import { REMEMBERED_PASS_PREFIX, VERIFICATION_LABEL, classifyByRules, commandVerdict, generalChecks, parseVerificationVerdict, verificationStalled, verificationDrifting, isDocsPath, DRIFT_ROUNDS, STALL_ROUNDS, type VerificationCategory } from '@shared/verification'
 import { errorMessage } from '../errors'
 import { Stop } from './common'
@@ -20,6 +23,7 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
   const askAboutCondition: Fns['askAboutCondition'] = (...args: Parameters<Fns['askAboutCondition']>) => c.fns.askAboutCondition(...args)
   const judgedLimits: Fns['judgedLimits'] = (...args: Parameters<Fns['judgedLimits']>) => c.fns.judgedLimits(...args)
   const resetDiff: Fns['resetDiff'] = () => c.fns.resetDiff()
+  const diffBlock: Fns['diffBlock'] = (...args: Parameters<Fns['diffBlock']>) => c.fns.diffBlock(...args)
   const resetFiles: Fns['resetFiles'] = () => c.fns.resetFiles()
   const itemBlock: Fns['itemBlock'] = () => c.fns.itemBlock()
   const runSteps: Fns['runSteps'] = (...args: Parameters<Fns['runSteps']>) => c.fns.runSteps(...args)
@@ -31,6 +35,9 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
       ...(s.kind === 'parallel' ? verificationSuites(s.steps ?? [], `${base}${s.id}/`) : [])
     ])
 
+  /** The criteria the task lists, read by code when a round starts (ADR-0161). Empty when it lists none. */
+  let taskCriteria: string[] = []
+
   /** Before a pass of a verified loop: widen the plan from what the run changed so far, and refuse a plan the factory cannot check. */
   const prepareVerificationRound = async (suites: { step: Step }[]): Promise<void> => {
     resetDiff()
@@ -41,6 +48,7 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
     const has = (category: VerificationCategory): boolean => suites.some((s) => s.step.verifies === category)
     if (has('acceptance') || has('review')) {
       const text = `${run.input}\n${run.origin ? await itemBlock().catch(() => '') : ''}`
+      taskCriteria = has('acceptance') ? extractCriteria(text) : []
       const general = generalChecks(text, paths).filter((hit) => has(hit.category))
       const coverage = general.filter((hit) => hit.category === 'acceptance').map((hit) => hit.category)
       const review = general.filter((hit) => hit.category === 'review').map((hit) => hit.category)
@@ -65,6 +73,34 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
     return { verdict: findings.length > 0 ? 'fail' : 'pass', findings, ...(warnings.length > 0 ? { warnings } : {}) }
   }
 
+  /**
+   * What this round's diff did to the project's tests (ADR-0160, ADR-0163): tests removed, skipped or made to say less, and layers that changed with no test. Found by the app from the diff,
+   * in fixed words, and never by a model; a task that carries the label may remove tests.
+   */
+  const tamperingFindings = async (): Promise<string[]> => {
+    const { findings } = findTestTampering(await diffBlock(400_000).catch(() => ''))
+    const paths = (await host.changedPaths?.(factory).catch(() => [] as string[])) ?? []
+    // Only the autopilot's own runs (ADR-0163): a person's factory decides for itself whether a change needs a test.
+    const layers = run.trigger === 'autopilot' ? layerFindings(paths) : []
+    if (findings.length === 0 && layers.length === 0) return []
+    const text = `${run.input}\n${run.origin ? await itemBlock().catch(() => '') : ''}`
+    return [...(allowsTestRemoval(text) ? [] : findings), ...(allowsNoTests(text) ? [] : layers)]
+  }
+
+  /** The tampering is a finding of the project's checks: this round fails, and the fix step reads it at the top of the checks' output. */
+  const withTampering = (results: ReturnType<typeof verificationResults>, findings: string[], suites: { step: Step; rel: string }[], prefix: string): ReturnType<typeof verificationResults> => {
+    if (findings.length === 0) return results
+    const own = suites.find((x) => x.step.verifies === 'baseline' && !x.step.changedSpecs)
+    const stepRun = own ? run.stepRuns.find((r) => r.path === `${prefix}${own.rel}`) : undefined
+    const note = `${TAMPERING_HEADING}\n${findings.map((f) => `- ${f}`).join('\n')}\n\n`
+    if (stepRun && own && !stepRun.output.startsWith(TAMPERING_HEADING)) {
+      upsert({ ...stepRun, output: `${note}${stepRun.output}` })
+      // The fix step of the next round reads the checks as `steps.<id>.output`, which is this map and not the step run.
+      c.outputs.set(own.step.id, `${note}${c.outputs.get(own.step.id) ?? ''}`)
+    }
+    return results.map((r) => (r.category === 'baseline' ? { ...r, verdict: 'fail' as const, findings: [...findings, ...r.findings].slice(0, 20) } : r))
+  }
+
   /** What every selected category came to in one pass. A category with no suite that ran, or a verdict not clearly pass, is a failure. */
   const verificationResults = (suites: { step: Step; rel: string }[], prefix: string): { category: VerificationCategory; verdict: 'pass' | 'fail'; unjudged?: true; findings: string[]; warnings?: string[] }[] =>
     (c.verification?.categories ?? []).map((category) => {
@@ -86,6 +122,9 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
         // A device step that finished succeeded in every action it was asked to do; one that failed is a step that did not finish (above, ADR-0121).
         // The changed specs (ADR-0156) are judged on the engine's exit-code line only: a spec the model wrote could print a result block.
         const v = s.kind === 'command' ? (category === 'baseline' && !s.changedSpecs ? baselineVerdict(sr.output) : commandVerdict(sr.output, category)) : s.kind === 'device' ? { verdict: 'pass' as const, findings: [] as string[] } : parseVerificationVerdict(sr.output, category)
+        // The task coverage answers each criterion the task lists; a criterion that is not met, or not answered, fails the round whatever the verdict said (ADR-0161).
+        const unmet = category === 'acceptance' && s.kind !== 'command' && s.kind !== 'device' && !('unjudged' in v && v.unjudged) ? criteriaFindings(sr.output, taskCriteria) : []
+        if (unmet.length > 0) return [{ ...v, verdict: 'fail' as const, findings: [...unmet, ...v.findings].slice(0, 20) }]
         return [v]
       })
       const failing = failed.filter((v) => v.verdict === 'fail')
@@ -220,7 +259,7 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
           .filter((o): o is string => o !== undefined)
         loopRun.output = produced[produced.length - 1] ?? ''
         if (verified) {
-          const results = verificationResults(suites, prefix)
+          const results = withTampering(verificationResults(suites, prefix), await tamperingFindings(), suites, prefix)
           await emit({ type: 'verification.round', path, round: i, results })
           // A reviewer that gave no usable answer has not said the code is wrong (ADR-0122). Another round would send the agent to change
           // code it was never told about, so the loop stops here: no fix, no stall count, and the run fails with a line that says so.

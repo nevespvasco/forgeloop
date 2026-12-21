@@ -251,6 +251,7 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
           prompt: stepRun.prompt as string,
           model: resolved.model,
           ...(stepRun.effort ? { effort: stepRun.effort } : {}),
+          ...(stepRun.maxTurns ? { maxTurns: stepRun.maxTurns } : {}),
           maxOutputTokens: outputTokensFor(stepRun.kind),
           ...(cacheHints.get(stepRun.path) ? { cache: cacheHints.get(stepRun.path) } : {}),
           ...(stableChars.get(stepRun.path) ? { stablePromptChars: stableChars.get(stepRun.path) } : {}),

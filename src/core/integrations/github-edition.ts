@@ -3,7 +3,7 @@ import { assertMergeAllowed, type MergeConfig, type MergeInput, type TopicVerdic
 import type { EditionProjectConfig } from '@autopilot/shared/types'
 import { z } from 'zod'
 import { assertNotProd, isProdBranch } from '@autopilot/shared/branch-guard'
-import { isPng, MAX_SHOT_BYTES, MAX_SHOTS, SCREENSHOT_BRANCH, shotFileName, shotFolder, shotLink, withScreenshots, type ShotLink } from '@autopilot/shared/screenshots'
+import { isPng, MAX_SHOT_BYTES, MAX_SHOTS, SCREENSHOT_BRANCH, shotFileName, shotFolder, shotLink, stripPngMetadata, withScreenshots, type ShotLink } from '@autopilot/shared/screenshots'
 import { withEvidence, type Evidence } from '@autopilot/shared/evidence'
 import { hasWritePermission, type SubmittedReview } from '@autopilot/shared/review-fix'
 import { AppError } from '../errors'
@@ -176,8 +176,8 @@ export class GithubEditionApi {
     if (!folder) throw new AppError('The task or run id cannot name a folder.', 'invalid')
     const files = input.shots
       .filter((s) => isPng(s.png) && s.png.length <= MAX_SHOT_BYTES)
-      .map((s) => ({ file: shotFileName(s.name), png: s.png }))
-      .filter((s): s is { file: string; png: Uint8Array } => !!s.file)
+      .map((s) => ({ file: shotFileName(s.name), png: stripPngMetadata(s.png) }))
+      .filter((s): s is { file: string; png: Uint8Array } => !!s.file && !!s.png)
       .slice(0, MAX_SHOTS)
     if (files.length === 0) return []
     const http = await this.github.apiHttp()

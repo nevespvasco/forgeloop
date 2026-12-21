@@ -5,6 +5,7 @@ import { promptBreakdown } from '@shared/prompt-breakdown'
 import { ACCEPTANCE_DIFF_BUDGET } from '@shared/verification'
 import { FILE_NOTES_ID } from '@shared/artifacts'
 import { NO_CHANGED_SPECS, changedSpecArgs, commandTokens } from '@shared/changed-specs'
+import { parseBuildPlan } from '@shared/build-plan'
 import { renderTemplate } from '@shared/template'
 import { stepOutputVariables } from '@shared/slices'
 import { FOLLOW_UPS_RULE, acceptFollowUps, followUpsOf } from '@shared/follow-ups'
@@ -27,6 +28,8 @@ import type { Fns, RunContext } from './context'
 
 export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'> {
   const { run, host, factory, outputs, attended, stepScope } = c
+  /** The whole end-to-end script runs at most once in a run, when no spec covers a change to the UI (ADR-0167). */
+  let wholeSuiteRan = false
   const outputsOf: Fns['outputsOf'] = (...args: Parameters<Fns['outputsOf']>) => c.fns.outputsOf(...args)
   const closeStepMcp: Fns['closeStepMcp'] = (...args: Parameters<Fns['closeStepMcp']>) => c.fns.closeStepMcp(...args)
   const filesBlock: Fns['filesBlock'] = (...args: Parameters<Fns['filesBlock']>) => c.fns.filesBlock(...args)
@@ -70,6 +73,7 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
       stepScope.set(stepRun.path, { skills, previous })
       // Only the Claude CLI takes an effort (ADR-0135); recorded on the step so the run says what it asked for.
       if (step.effort && (resolved as ResolvedProvider | undefined)?.continuesSessions) stepRun.effort = step.effort
+      if (step.maxTurns && (resolved as ResolvedProvider | undefined)?.continuesSessions) stepRun.maxTurns = step.maxTurns
       try {
         await produceText(stepRun, resolved as ResolvedProvider, system, ctx, step.maxDurationSec)
       } finally {
@@ -103,13 +107,19 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
     if (!host.changedSpecs) throw new Stop('failed', 'This build cannot list the end-to-end specs a change touches.')
     let listed: string[]
     try {
-      listed = await host.changedSpecs(factory, run.workspace?.base)
+      // The plan's own list of specs that cover the screens it changes joins git's; the host checks both the same way (ADR-0159).
+      listed = await host.changedSpecs(factory, run.workspace?.base, parseBuildPlan(outputs.get('plan') ?? '').e2eSpecs)
     } catch (e) {
       throw new Stop('failed', `Could not list the end-to-end specs this change touches: ${errorMessage(e)}`)
     }
     const specs = changedSpecArgs(listed)
-    if (specs.length === 0) return { skip: NO_CHANGED_SPECS }
     const [file, ...rest] = tokens as [string, ...string[]]
+    // A change that touches the UI and no spec covers it: the project's whole end-to-end script runs, once per run (ADR-0167).
+    if (specs.length === 0 && step.changedSpecsFallback && !wholeSuiteRan && run.verification?.categories.includes('ui')) {
+      wholeSuiteRan = true
+      return { line: tokens.join(' '), argv: { file, args: rest }, specs: [] }
+    }
+    if (specs.length === 0) return { skip: NO_CHANGED_SPECS }
     return { line: [...tokens, ...specs].join(' '), argv: { file, args: [...rest, ...specs] }, specs }
   }
 

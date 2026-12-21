@@ -77,6 +77,10 @@ export interface EditionProjectConfig {
    * Everything else in the gate still holds, and the record of the checks on the latest commit is then always required. Off by default.
    */
   mergeWithoutApproval: boolean
+  /** Trial (ADR-0165): the gate decides as always and says what it would do, but the pull request is never merged. Off by default. */
+  mergeTrial: boolean
+  /** When a change touches the UI and no end-to-end spec covers it, run the whole end-to-end script once per task (ADR-0167). Off by default: it is slow. */
+  e2eWholeSuite: boolean
   /**
    * When a task's run fails, the manager (ADR-0119) finds the cause and, for a failure a model step can take feedback on, resumes that
    * run once with the fix, before the task is blocked. One fix per task; a second failure blocks as before. Off by default (ADR-0120).
@@ -84,6 +88,8 @@ export interface EditionProjectConfig {
   managerActs: boolean
   /** Let the model choose extra review categories. Off by default: the checks come from the project, the task coverage, the code review, rules and the diff. */
   modelChecks: boolean
+  /** Plan on the strong tier, then build on the middle one (ADR-0159). Off by default: the strong tier builds. Only tasks of size M and L. */
+  planThenBuild: boolean
   /** A notice, never a stop, every so many tokens and minutes a task has used (0 switches that part off). */
   notify: { enabled: boolean; everyTokens: number; everyMinutes: number }
   /** Extra rules that only tighten the gate: when the change touches a path, that category must have passed on the latest commit. */
@@ -126,8 +132,11 @@ export function defaultProjectConfig(): EditionProjectConfig {
     learnSkills: false,
     requireEvidence: true,
     mergeWithoutApproval: false,
+    mergeTrial: false,
+    e2eWholeSuite: false,
     managerActs: false,
     modelChecks: false,
+    planThenBuild: false,
     notify: { enabled: true, everyTokens: 1_000_000, everyMinutes: 15 },
     gateRules: [],
     prodHosts: [],

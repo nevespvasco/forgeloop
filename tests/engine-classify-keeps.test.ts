@@ -27,8 +27,8 @@ describe('the task factory', () => {
   const input = (modelChecks: boolean) => ({
     projectId: 'p', worktreeRoot: '/tmp/w', projectPath: '/tmp/p', config: { ...defaultProjectConfig(), modelChecks }, commands: {}, task: { id: 'T-1', title: 'A task' }, size: 'M' as const
   })
-  it('does not let the model choose extra categories unless the project asks', () => {
-    expect(buildTaskFactory(input(false) as never).steps.find((s) => s.id === 'classify')?.classifyKeeps).toEqual([])
+  it('lets the model choose only the cheap categories unless the project asks for all (ADR-0162)', () => {
+    expect(buildTaskFactory(input(false) as never).steps.find((s) => s.id === 'classify')?.classifyKeeps).toEqual(['data', 'performance', 'api', 'dependencies'])
     expect(buildTaskFactory(input(true) as never).steps.find((s) => s.id === 'classify')?.classifyKeeps).toBeUndefined()
   })
   it('stops nothing for tokens or time: the budget only warns, with the project’s own thresholds', () => {

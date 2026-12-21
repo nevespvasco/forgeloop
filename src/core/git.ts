@@ -884,6 +884,25 @@ export interface ChangeContext {
   paths: ReadonlySet<string>
 }
 
+/**
+ * A file as the integration branch has it at the point the task's branch left it (the merge base), or undefined when there is none (ADR-0164).
+ * `execFile` only, the branch name checked, `--` is not needed for `show` with a `rev:path` argument.
+ */
+export async function gitShowAtBase(projectPath: string, rawBase: string, file: string): Promise<string | undefined> {
+  const root = await projectRoot(projectPath)
+  if (!isSafeRelativePath(file) || !(await isRepo(root)) || !(await hasHead(root))) return undefined
+  const branch = await validBranchName(root, rawBase)
+  for (const ref of [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`]) {
+    const found = await run(root, ['merge-base', 'HEAD', ref])
+    const base = firstLine(found.stdout)
+    if (found.code === 0 && /^[0-9a-f]{7,64}$/.test(base)) {
+      const shown = await run(root, ['show', `${base}:${file}`])
+      return shown.code === 0 ? shown.stdout : undefined
+    }
+  }
+  return undefined
+}
+
 export async function gitRevertProtected(
   projectPath: string,
   rawBase: string,

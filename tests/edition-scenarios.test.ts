@@ -649,7 +649,7 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
   })
 
   it('L. a UI task runs the app on loopback, and its screenshot lands in the pull request description, replaced after a fix', async () => {
-    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
+    const png = tinyPng(1, 2, 3, 4)
     const s = await scenario({ capture: png, model: (p) => (p.includes('Which of these checks') ? PLAN(['ui']) : defaultModel(p)) })
     const port = 20000 + Math.floor(Math.random() * 20000)
     await writeFile(join(s.work, 'server.cjs'), `require('http').createServer((q, r) => r.end('ok')).listen(${port}, '127.0.0.1')\n`)
@@ -692,8 +692,14 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
   })
 })
 
+/** The smallest PNG this app accepts: signature, a header chunk, one data chunk and the end (the chunk checksums are not read). */
+const tinyPng = (...extra: number[]): Uint8Array => {
+  const chunk = (type: string, body: number[]): number[] => [0, 0, 0, body.length, ...[...type].map((c) => c.charCodeAt(0)), ...body, 0, 0, 0, 0]
+  return Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...chunk('IHDR', new Array(13).fill(1)), ...chunk('IDAT', extra.length ? extra : [0]), ...chunk('IEND', [])])
+}
+
 describe('L. screenshots in the pull request description', () => {
-  const PNG = (n: number) => Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, n, n, n])
+  const PNG = (n: number) => tinyPng(n, n, n)
   const setup = async () => {
     const root = await tempDir('aif-shots-')
     const bare = join(root, 'acme', 'api.git')

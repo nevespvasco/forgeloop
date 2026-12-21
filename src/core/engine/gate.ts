@@ -49,6 +49,12 @@ export function makeGate(c: RunContext): Pick<Fns, 'awaitDecision' | 'commandGat
     return decision
   }
 
+  /** The program a refused command starts with: its file name only, and only when it is one plain word. Arguments never leave the call. */
+  const refusedProgram = (text: string | undefined): string | undefined => {
+    const first = (text ?? '').trim().split(/\s+/)[0]?.split('/').pop() ?? ''
+    return /^[A-Za-z0-9._+-]{1,40}$/.test(first) ? first : undefined
+  }
+
   /**
    * A CLI provider asked whether it may run something during a model step (ADR-0034). The step waits, the user answers,
    * and the answer goes back to the tool: a refusal is told to the model and the step carries on, it does not stop the run.
@@ -67,7 +73,8 @@ export function makeGate(c: RunContext): Pick<Fns, 'awaitDecision' | 'commandGat
     if (effective && !ask.outsideProject) {
       const d = decide(request, { policy: effective, commandAccess: access?.commandAccess, attended, allowEdits: access?.allowEdits ?? true, allowAlways, paused: host.autonomy?.paused() === true })
       if (d.verdict === 'allow' || d.verdict === 'deny') {
-        await emit({ type: 'policy.decision', path: step.path, request: describeRequest(request), verdict: d.verdict, ruleId: d.ruleId })
+        const program = d.verdict === 'deny' ? refusedProgram(ask.text) : undefined
+        await emit({ type: 'policy.decision', path: step.path, request: describeRequest(request), verdict: d.verdict, ruleId: d.ruleId, ...(program ? { program } : {}) })
         if (d.verdict === 'allow') return { allow: true }
         // A refusal that names what is allowed lets the model pick a command that will run instead of trying the next guess (ADR-0151).
         const allowed = d.ruleId === 'commands.unmatched' && access?.commandAccess?.level === 'allowed' ? access.commandAccess.allowed.slice(0, 20) : []

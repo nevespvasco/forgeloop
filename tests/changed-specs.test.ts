@@ -140,6 +140,34 @@ describe('running the changed specs in the engine', () => {
     expect(r.status).toBe('succeeded')
   })
 
+  it('gives the host the specs the plan named, to be checked like git’s (ADR-0159)', async () => {
+    let seen: readonly string[] | undefined
+    const { h } = host(provider, { changedSpecs: async (_f, _base, planned) => ((seen = planned), []) })
+    const planned = '```build-plan\n{"e2eSpecs":["e2e/title.spec.ts","../escape.spec.ts","e2e/discover.spec.ts"],"decisions":[]}\n```'
+    const withPlan = specsFactory(dir)
+    withPlan.steps.unshift(step({ id: 'plan', prompt: 'plan' }))
+    await go(run(withPlan), host(scripted((req) => (req.prompt === 'plan' ? planned : 'ok')), { changedSpecs: h.changedSpecs }).h)
+    expect(seen).toEqual(['e2e/title.spec.ts', 'e2e/discover.spec.ts'])
+  })
+
+  it('runs the whole script once, when the change touches the UI and no spec covers it, and only then (ADR-0167)', async () => {
+    const calls: CommandRequest[] = []
+    const runOf = (fallback: boolean, categories: string[]) => {
+      const f = specsFactory(dir, { changedSpecsFallback: fallback })
+      f.steps[0]?.steps?.push(step({ id: 'ui', prompt: 'review ui', verifies: 'ui' }))
+      const r = run(f)
+      r.verification = { categories: categories as never, sources: {} }
+      return r
+    }
+    const mk = () => host(provider, { changedSpecs: async () => [], runCommand: async (_c, o) => (calls.push(o), { exitCode: 0, output: 'ok', timedOut: false }) }).h
+    await go(runOf(true, ['baseline', 'ui']), mk())
+    expect(calls.filter((c) => c.argv?.args.includes('test:e2e')).map((c) => c.argv)).toEqual([{ file: 'npm', args: ['run', 'test:e2e', '--'] }])
+    calls.length = 0
+    await go(runOf(true, ['baseline']), mk())
+    await go(runOf(false, ['baseline', 'ui']), mk())
+    expect(calls.filter((c) => c.argv?.args.includes('test:e2e'))).toEqual([])
+  })
+
   it('passes the run’s base to the host', async () => {
     let seen: string | undefined = 'none'
     const { h } = host(provider, { changedSpecs: async (_f, base) => ((seen = base), []) })
@@ -259,6 +287,16 @@ describe.skipIf(!hasGit)('the host keeps only end-to-end specs that exist in the
     await symlink(join(dir, 'outside.spec.ts'), join(root, 'e2e', 'link.spec.ts'))
     await writeFile(join(root, 'e2e', '-x.spec.ts'), 'x\n')
     expect(await listChangedSpecs(root, 'develop')).toEqual(['e2e/real.spec.ts'])
+  })
+
+  it('adds the specs a plan named when they exist, and drops one that does not, is a unit test or is a link', async () => {
+    const root = join(dir, 'repo2')
+    await mkdir(join(root, 'e2e'), { recursive: true })
+    git(root, 'init', '-q', '-b', 'develop')
+    await writeFile(join(root, 'e2e', 'title.spec.ts'), 'x\n')
+    git(root, 'add', '.')
+    git(root, 'commit', '-q', '-m', 'first')
+    expect(await listChangedSpecs(root, 'develop', ['e2e/title.spec.ts', 'e2e/gone.spec.ts', 'src/unit.test.ts', '../x.spec.ts'])).toEqual(['e2e/title.spec.ts'])
   })
 })
 

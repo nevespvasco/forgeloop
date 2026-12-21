@@ -8,9 +8,13 @@ import { changedSpecArgs } from '@shared/changed-specs'
 import { gitChangedSince } from './git'
 import { resolveProjectPath } from './project-files'
 
-export async function listChangedSpecs(folder: string, base: string | undefined): Promise<string[]> {
+/**
+ * `planned` are the specs the plan named (ADR-0159): model text, so they go through the same filter and the same check on disk as git's
+ * paths, and only existing end-to-end specs are kept. They add to the changed ones and never replace them.
+ */
+export async function listChangedSpecs(folder: string, base: string | undefined, planned: readonly string[] = []): Promise<string[]> {
   const kept: string[] = []
-  for (const spec of changedSpecArgs(await gitChangedSince(folder, base)))
+  for (const spec of changedSpecArgs([...(await gitChangedSince(folder, base)), ...planned]))
     if (await resolveProjectPath(folder, spec, 'file').then(() => true, () => false)) kept.push(spec)
   return kept
 }

@@ -8,6 +8,7 @@ import type { EngineHost } from './engine'
 import { DEFAULT_DEVICE_TEST_TIMEOUT_SEC, Stop } from './common'
 import type { Ctx } from './common'
 import type { Fns, RunContext } from './context'
+import { parseBuildPlan } from '@shared/build-plan'
 
 export function makeDevice(c: RunContext): Pick<Fns, 'produceDevice'> {
   const { run, host, factory, attended } = c
@@ -120,6 +121,16 @@ export function makeDevice(c: RunContext): Pick<Fns, 'produceDevice'> {
             const saved = png ? await saveShot(png) : undefined
             if (!saved) throw new Error(png ? 'This build cannot keep screenshots.' : 'This build cannot take a screenshot of a page.')
             await line('screenshot', 'Screenshot', true, Date.now() - started, `Saved ${saved.name}`)
+            // The pages the plan says the change touches (ADR-0168): paths on this same address, checked when the plan was read.
+            for (const route of parseBuildPlan(c.outputs.get('plan') ?? '').routes) {
+              const at = Date.now()
+              const page = new URL(route, handle.url)
+              if (page.origin !== new URL(handle.url).origin) continue
+              const more = await web.capture(page.toString(), (config.screenshotDelaySec ?? 0) * 1000, ctx.signal).catch(() => undefined)
+              if (ctx.signal.aborted) throw cancelStop(ctx)
+              const kept = more ? await saveShot(more) : undefined
+              await line('screenshot', `Screenshot of ${route}`, !!kept, Date.now() - at, kept ? `Saved ${kept.name}` : 'The page could not be captured.')
+            }
           } catch (error) {
             if (ctx.signal.aborted || isAbort(error)) throw cancelStop(ctx)
             await line('screenshot', 'Screenshot', false, Date.now() - started, errorMessage(error))

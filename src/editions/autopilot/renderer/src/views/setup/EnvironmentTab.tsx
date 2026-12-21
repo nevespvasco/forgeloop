@@ -130,6 +130,14 @@ export function EnvironmentTab({ config, patch, promotions, env, commands, appSu
             <Switch checked={config.modelChecks} aria-label="Let the model choose extra review categories" onCheckedChange={(on) => patch({ modelChecks: on })} />
             <span>Let the model choose extra review categories (security, UI, data, design…). Off, each round checks the project's own commands, the task coverage and the code review, plus what the task's words and the changed files call for. Fewer reviewers means fewer rounds that never settle.</span>
           </div>
+          <div className="ap-row">
+            <Switch checked={config.e2eWholeSuite} aria-label="Run the whole end-to-end suite when a change to the UI has no spec" onCheckedChange={(on) => patch({ e2eWholeSuite: on })} />
+            <span>When a change touches the UI and no end-to-end spec covers it, run the project's whole end-to-end script once per task. Slow (up to 15 minutes), so it is off by default; without it that change is not seen by any end-to-end test.</span>
+          </div>
+          <div className="ap-row">
+            <Switch checked={config.planThenBuild} aria-label="Plan on the strong model, build on the middle one" onCheckedChange={(on) => patch({ planThenBuild: on })} />
+            <span>Plan first, build cheaper. A medium or large task gets a short plan from the strongest model (files, decisions, what proves each criterion), and the middle model builds from it. Off, the strongest model builds the task alone. Measure a few tasks before leaving it on.</span>
+          </div>
         </div>
       </Disclosure>
 

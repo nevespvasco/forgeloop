@@ -73,6 +73,14 @@ export function effortArgs(config: ProviderConfig, args: string[], effort: Effor
   return out
 }
 
+/** The turn limit for one call (ADR-0166): only for the Claude CLI, only when the step has one, and never over a `--max-turns` of the provider's own arguments. */
+export function maxTurnsArgs(config: ProviderConfig, args: string[], maxTurns: number | undefined): string[] {
+  if (!maxTurns || !Number.isInteger(maxTurns) || maxTurns < 1 || maxTurns > 1000 || !isClaudeCli(config) || args.some((a) => a === '--max-turns' || a.startsWith('--max-turns='))) return args
+  const out = [...args]
+  out.splice(out.at(-1) === '-' ? out.length - 1 : out.length, 0, '--max-turns', String(maxTurns))
+  return out
+}
+
 /**
  * The Claude CLI's permission mode and settings sources for one call (ADR-0140), before a trailing `-` like every other flag:
  * - a call that may not edit runs in `dontAsk`, so a mode from the person's own settings (`auto`, say) cannot let a read-only step run
@@ -288,7 +296,7 @@ export class CliProvider implements ModelProvider {
       Object.assign(env, sandboxEnv(scratch))
     }
     const built = buildCliArgs(this.config, model, fullPrompt, edits, access ? commandAccessArgs(access, bridge, sandbox) : [])
-    const args = effortArgs(this.config, sessionArgs(claudeModeArgs(this.config, built, { edits, unattended: request.unattended === true }), session), request.effort)
+    const args = maxTurnsArgs(this.config, effortArgs(this.config, sessionArgs(claudeModeArgs(this.config, built, { edits, unattended: request.unattended === true }), session), request.effort), request.maxTurns)
     if (sessionId) yield { type: 'session', sessionId, how: session.resume ? 'resume' : 'new', notes: session.notes ?? [] }
     const child = (() => {
       try {
