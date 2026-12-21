@@ -15,6 +15,14 @@ export const VERIFICATION_ERROR_PREFIX = 'Verification did not pass'
 /** A run that stopped because a reviewer gave no usable answer (ADR-0122). It does not start like the line above: the code was not found wrong. */
 export const UNJUDGED_ERROR_PREFIX = 'Verification could not be judged'
 
+/**
+ * In the error of a verified loop that stopped because a check could not start: an address it needs was taken on the machine
+ * (ADR-0169). Fixed words, so the edition can tell it from code that failed, without asking a model.
+ */
+export const ADDRESS_IN_USE_MARK = 'an address it needs is already in use on this machine'
+/** In the error of a verified loop that stopped because a command failed again after a fix that changed no file (ADR-0169). */
+export const NO_CHANGE_MARK = 'the fix step changed no file'
+
 /** What picks "my tasks" in a Notion database. Every part is needed: there is no "everything recently edited" fallback. */
 export interface NotionIntakeFilter {
   /** A people property of the database. */

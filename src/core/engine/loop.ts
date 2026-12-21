@@ -1,5 +1,5 @@
 import type { Step, StepRun } from '@shared/domain'
-import { UNJUDGED_ERROR_PREFIX, VERIFICATION_ERROR_PREFIX } from '@shared/autopilot-helpers'
+import { ADDRESS_IN_USE_MARK, NO_CHANGE_MARK, UNJUDGED_ERROR_PREFIX, VERIFICATION_ERROR_PREFIX } from '@shared/autopilot-helpers'
 import { extractArtifacts } from '@shared/artifacts'
 import { BASE_CHECKS_ID, compareChecks, comparisonFindings, parseMeasure } from '@shared/base-checks'
 import { finishedRounds, loopPasses, seedsUnder } from '@shared/resume-helpers'
@@ -8,6 +8,7 @@ import { allowsNoTests, layerFindings } from '@shared/test-layers'
 import { criteriaFindings, extractCriteria } from '@shared/task-criteria'
 import { allowsTestRemoval, findTestTampering, TAMPERING_HEADING } from '@shared/test-tampering'
 import { REMEMBERED_PASS_PREFIX, VERIFICATION_LABEL, classifyByRules, commandVerdict, generalChecks, parseVerificationVerdict, verificationStalled, verificationDrifting, isDocsPath, DRIFT_ROUNDS, STALL_ROUNDS, type VerificationCategory } from '@shared/verification'
+import { commandFailure } from '../command-failure'
 import { errorMessage } from '../errors'
 import { Stop } from './common'
 import type { Ctx } from './common'
@@ -74,6 +75,17 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
   }
 
   /**
+   * A command suite judged on the engine's exit line alone. When it failed, the finding names the step and carries the line that says
+   * why, made inert (ADR-0169): "Project checks: exit code 1" told nobody that the specs never started.
+   */
+  const commandSuiteVerdict = (step: Step, output: string, category: VerificationCategory): { verdict: 'pass' | 'fail'; findings: string[]; addressInUse?: true } => {
+    const v = commandVerdict(output, category)
+    if (v.verdict === 'pass') return v
+    const failure = commandFailure(step.title, output)
+    return { verdict: 'fail', findings: [failure.finding], ...(failure.addressInUse ? { addressInUse: true as const } : {}) }
+  }
+
+  /**
    * What this round's diff did to the project's tests (ADR-0160, ADR-0163): tests removed, skipped or made to say less, and layers that changed with no test. Found by the app from the diff,
    * in fixed words, and never by a model; a task that carries the label may remove tests.
    */
@@ -98,11 +110,16 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
       // The fix step of the next round reads the checks as `steps.<id>.output`, which is this map and not the step run.
       c.outputs.set(own.step.id, `${note}${c.outputs.get(own.step.id) ?? ''}`)
     }
-    return results.map((r) => (r.category === 'baseline' ? { ...r, verdict: 'fail' as const, findings: [...findings, ...r.findings].slice(0, 20) } : r))
+    // What the app found in the diff is about the code: the round is no longer one that only commands failed.
+    return results.map((r) => {
+      if (r.category !== 'baseline') return r
+      const { environment: _environment, commandOnly: _commandOnly, ...rest } = r
+      return { ...rest, verdict: 'fail' as const, findings: [...findings, ...r.findings].slice(0, 20) }
+    })
   }
 
   /** What every selected category came to in one pass. A category with no suite that ran, or a verdict not clearly pass, is a failure. */
-  const verificationResults = (suites: { step: Step; rel: string }[], prefix: string): { category: VerificationCategory; verdict: 'pass' | 'fail'; unjudged?: true; findings: string[]; warnings?: string[] }[] =>
+  const verificationResults = (suites: { step: Step; rel: string }[], prefix: string): { category: VerificationCategory; verdict: 'pass' | 'fail'; unjudged?: true; environment?: true; commandOnly?: true; findings: string[]; warnings?: string[] }[] =>
     (c.verification?.categories ?? []).map((category) => {
       const ran = suites
         .filter((s) => s.step.verifies === category)
@@ -121,18 +138,39 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
         if (sr.status !== 'succeeded') return [{ verdict: 'fail' as const, ...(s.kind === 'command' || s.kind === 'device' ? {} : { unjudged: true as const }), findings: [`${s.title} did not finish${sr.error ? `: ${sr.error}` : ''}.`] }]
         // A device step that finished succeeded in every action it was asked to do; one that failed is a step that did not finish (above, ADR-0121).
         // The changed specs (ADR-0156) are judged on the engine's exit-code line only: a spec the model wrote could print a result block.
-        const v = s.kind === 'command' ? (category === 'baseline' && !s.changedSpecs ? baselineVerdict(sr.output) : commandVerdict(sr.output, category)) : s.kind === 'device' ? { verdict: 'pass' as const, findings: [] as string[] } : parseVerificationVerdict(sr.output, category)
+        const v = s.kind === 'command' ? (category === 'baseline' && !s.changedSpecs ? baselineVerdict(sr.output) : commandSuiteVerdict(s, sr.output, category)) : s.kind === 'device' ? { verdict: 'pass' as const, findings: [] as string[] } : parseVerificationVerdict(sr.output, category)
         // The task coverage answers each criterion the task lists; a criterion that is not met, or not answered, fails the round whatever the verdict said (ADR-0161).
         const unmet = category === 'acceptance' && s.kind !== 'command' && s.kind !== 'device' && !('unjudged' in v && v.unjudged) ? criteriaFindings(sr.output, taskCriteria) : []
         if (unmet.length > 0) return [{ ...v, verdict: 'fail' as const, findings: [...unmet, ...v.findings].slice(0, 20) }]
-        return [v]
+        return [s.kind === 'command' ? { ...v, command: true as const } : v]
       })
       const failing = failed.filter((v) => v.verdict === 'fail')
+      // Only commands failed here, and (below) whether every one of them could not start on a taken address (ADR-0169).
+      const commandOnly = failing.length > 0 && failing.every((v) => 'command' in v && v.command === true)
+      const environment = commandOnly && failing.every((v) => 'addressInUse' in v && v.addressInUse === true)
       // One suite that found something wrong is a real failure whatever the others did; only when every failure is a missing answer is the category unjudged.
       const unjudged = failing.length > 0 && failing.every((v) => 'unjudged' in v && v.unjudged === true)
       const warnings = failed.flatMap((v) => ('warnings' in v ? (v.warnings ?? []) : [])).slice(0, 20)
-      return { category, verdict: failing.length > 0 ? ('fail' as const) : ('pass' as const), ...(unjudged ? { unjudged: true as const } : {}), findings: failing.flatMap((v) => v.findings).slice(0, 20), ...(warnings.length > 0 ? { warnings } : {}) }
+      return { category, verdict: failing.length > 0 ? ('fail' as const) : ('pass' as const), ...(unjudged ? { unjudged: true as const } : {}), ...(environment ? { environment: true as const } : {}), ...(commandOnly ? { commandOnly: true as const } : {}), findings: failing.flatMap((v) => v.findings).slice(0, 20), ...(warnings.length > 0 ? { warnings } : {}) }
     })
+
+  /** The titles of the command suites of the failing categories that did not pass in this round, for the line that says why the loop stopped. */
+  const failedCommandTitles = (suites: { step: Step; rel: string }[], prefix: string, failing: readonly VerificationCategory[]): string[] =>
+    suites
+      .filter((s) => s.step.kind === 'command' && s.step.verifies !== undefined && failing.includes(s.step.verifies))
+      .filter((s) => {
+        const sr = run.stepRuns.find((r) => r.path === `${prefix}${s.rel}`)
+        if (!sr || sr.status === 'skipped') return false
+        if (sr.status !== 'succeeded') return true
+        return (s.step.verifies === 'baseline' && !s.step.changedSpecs ? baselineVerdict(sr.output) : commandVerdict(sr.output, s.step.verifies as VerificationCategory)).verdict === 'fail'
+      })
+      .map((s) => s.step.title.replace(/\s+/g, ' ').trim().slice(0, 80))
+      .filter(Boolean)
+
+  const sameStamps = (a: Record<string, string | null>, b: Record<string, string | null>): boolean => {
+    const keys = Object.keys(a)
+    return keys.length === Object.keys(b).length && keys.every((key) => key in b && a[key] === b[key])
+  }
 
   /** What each changed file holds now (ADR-0155); undefined when the host cannot say, which makes every remembered category run again. */
   const stampChanges = async (): Promise<Record<string, string | null> | undefined> => (host.changeStamps ? host.changeStamps(factory).catch(() => undefined) : undefined)
@@ -176,6 +214,8 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
     let ran = 0
     let stoppedOnText = false
     let stalledOn: VerificationCategory[] | undefined
+    // A round another round cannot help (ADR-0169): the fixed words of why, and the steps that failed.
+    let hopeless: { why: 'address' | 'no-change'; titles: string[] } | undefined
     let driftedOn: VerificationCategory[] | undefined
     let stoppedJudged = false
     let stoppedItems = false
@@ -260,7 +300,7 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
         loopRun.output = produced[produced.length - 1] ?? ''
         if (verified) {
           const results = withTampering(verificationResults(suites, prefix), await tamperingFindings(), suites, prefix)
-          await emit({ type: 'verification.round', path, round: i, results })
+          await emit({ type: 'verification.round', path, round: i, results: results.map(({ commandOnly: _commandOnly, ...shown }) => shown) })
           // A reviewer that gave no usable answer has not said the code is wrong (ADR-0122). Another round would send the agent to change
           // code it was never told about, so the loop stops here: no fix, no stall count, and the run fails with a line that says so.
           const unjudged = results.filter((r) => r.unjudged).map((r) => r.category)
@@ -290,6 +330,19 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
             }
             stoppedVerified = true
             break
+          }
+          // Only commands failed, and nothing a fix step writes can make them pass (ADR-0169): every one could not start because an
+          // address was taken on the machine, or they failed again on files the fix step of this round left exactly as they were.
+          const failed = results.filter((r) => r.verdict === 'fail')
+          if (failed.every((r) => r.commandOnly)) {
+            const before = stamps.get(i - 1)
+            const now = stamps.get(i)
+            const fixRan = i > first && run.stepRuns.some((r) => r.path === `${prefix}fixes` && r.status === 'succeeded')
+            const why = failed.every((r) => r.environment) ? ('address' as const) : fixRan && before && now && sameStamps(before, now) ? ('no-change' as const) : undefined
+            if (why) {
+              hopeless = { why, titles: failedCommandTitles(suites, prefix, failing) }
+              break
+            }
           }
           // What passed is not run again until the last round; what failed is.
           const stalled = verificationStalled(history)
@@ -338,6 +391,16 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
           'failed',
           `${VERIFICATION_ERROR_PREFIX}: only documentation was changed in the last ${DRIFT_ROUNDS} rounds and ${driftedOn.map((c) => VERIFICATION_LABEL[c]).join(', ')} kept finding something new, so the loop stopped after ${ran} ${ran === 1 ? 'round' : 'rounds'}. A task that asks for a concept or a design is being checked like code: decide whether it should be built, or run it without these reviews, before resuming.`
         )
+      if (verified && !stoppedVerified && hopeless) {
+        const names = hopeless.titles.join(', ') || failing.map((c) => VERIFICATION_LABEL[c]).join(', ')
+        const rounds = `${ran} ${ran === 1 ? 'round' : 'rounds'}`
+        throw new Stop(
+          'failed',
+          hopeless.why === 'address'
+            ? `${VERIFICATION_ERROR_PREFIX}: ${names} could not start because ${ADDRESS_IN_USE_MARK}, so the loop stopped after ${rounds}. No change to the code frees it: stop the program that holds the address, then resume.`
+            : `${VERIFICATION_ERROR_PREFIX}: ${names} failed again and ${NO_CHANGE_MARK}, so the loop stopped after ${rounds}. Another round would run the same command on the same files: read its output and decide what to change before resuming.`
+        )
+      }
       if (verified && !stoppedVerified && stalledOn)
         throw new Stop(
           'failed',

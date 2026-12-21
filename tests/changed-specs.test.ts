@@ -243,6 +243,87 @@ describe('running the changed specs in the engine', () => {
   })
 })
 
+describe('a round another round cannot help (ADR-0169)', () => {
+  const TAKEN = 'Error: http://127.0.0.1:4010/control/health is already used, make sure that nothing is running on the port/url'
+  /** The loop as the edition builds it: the fix step, the checks, the specs and one reviewer, for up to `rounds` rounds. */
+  const loopFactory = (rounds: number) => {
+    const f = specsFactory(dir)
+    const loop = f.steps[0] as Step
+    loop.maxIterations = rounds
+    loop.steps = [step({ id: 'fixes', prompt: 'fix', kind: 'refine' }), ...(loop.steps ?? []).map((s) => (s.id === CHANGED_SPECS_ID ? { ...s, title: 'End-to-end specs of the change' } : s)), step({ id: 'review', prompt: 'review', kind: 'review', verifies: 'review' })]
+    return f
+  }
+  const pass = '```verification\n{"category":"review","verdict":"pass","findings":[]}\n```'
+  const fail = '```verification\n{"category":"review","verdict":"fail","findings":["A bug."]}\n```'
+  const withReview = (f: ReturnType<typeof loopFactory>) => {
+    const r = run(f)
+    r.verification = { categories: ['baseline', 'review'], sources: {} }
+    return r
+  }
+  const specs = (output: string): EngineHost['runCommand'] => async (_c, options) => (options.argv ? { exitCode: 1, output, timedOut: false } : { exitCode: 0, output: 'ok', timedOut: false })
+  const rounds = (events: { type: string }[]) => events.filter((e) => e.type === 'verification.round') as unknown as { round: number; results: { category: string; verdict: string; environment?: true; commandOnly?: true; findings: string[] }[] }[]
+
+  it('stops in the first round when the specs could not start on a taken address: no second round, no fix for it', async () => {
+    let fixes = 0
+    const { h, events } = host(scripted((req) => (req.prompt === 'review' ? pass : (fixes++, 'fixed'))), { changedSpecs: async () => ['e2e/a.spec.ts'], runCommand: specs(TAKEN) })
+    const r = withReview(loopFactory(3))
+    await go(r, h)
+    expect(r.status).toBe('failed')
+    expect(r.error).toBe('Verification did not pass: End-to-end specs of the change could not start because an address it needs is already in use on this machine, so the loop stopped after 1 round. No change to the code frees it: stop the program that holds the address, then resume.')
+    expect(fixes).toBe(0) // nothing a model writes frees an address: it is never asked
+    const [first, ...more] = rounds(events)
+    expect(more).toEqual([])
+    const baseline = first?.results.find((x) => x.category === 'baseline')
+    expect(baseline).toMatchObject({ verdict: 'fail', environment: true })
+    expect(baseline?.findings[0]).toBe(`End-to-end specs of the change: the command could not start because an address it needs is already in use on this machine. Last output: ${TAKEN}`)
+    expect(baseline && 'commandOnly' in baseline).toBe(false) // an engine detail, not part of the event
+  })
+
+  it('goes on while a reviewer also found something, then stops once only the address is left', async () => {
+    let reviews = 0
+    const { h, events } = host(scripted((req) => (req.prompt === 'review' ? (++reviews === 1 ? fail : pass) : 'fixed')), { changedSpecs: async () => ['e2e/a.spec.ts'], runCommand: specs(TAKEN) })
+    const r = withReview(loopFactory(5))
+    await go(r, h)
+    expect(rounds(events).map((x) => x.round)).toEqual([1, 2])
+    expect(r.error).toMatch(/already in use on this machine, so the loop stopped after 2 rounds/)
+  })
+
+  it('stops when a command fails again and the fix step changed no file', async () => {
+    let fixes = 0
+    const { h, events } = host(scripted((req) => (req.prompt === 'review' ? pass : (fixes++, 'Nothing to fix.'))), { changedSpecs: async () => ['e2e/a.spec.ts'], runCommand: specs('1 failed'), changeStamps: async () => ({ 'src/a.ts': 'same' }) })
+    const r = withReview(loopFactory(6))
+    await go(r, h)
+    expect(rounds(events).map((x) => x.round)).toEqual([1, 2])
+    expect(fixes).toBe(1) // the one of round 2, which changed nothing; not five
+    expect(r.error).toBe('Verification did not pass: End-to-end specs of the change failed again and the fix step changed no file, so the loop stopped after 2 rounds. Another round would run the same command on the same files: read its output and decide what to change before resuming.')
+  })
+
+  it('does not stop early when the fix changed a file, or when nobody can say what changed', async () => {
+    let n = 0
+    const changing = host(scripted((req) => (req.prompt === 'review' ? pass : 'fixed')), { changedSpecs: async () => ['e2e/a.spec.ts'], runCommand: specs('1 failed'), changeStamps: async () => ({ 'src/a.ts': String(++n) }) })
+    const a = withReview(loopFactory(3))
+    await go(a, changing.h)
+    expect(rounds(changing.events)).toHaveLength(3)
+    expect(a.error).toMatch(/failed in each of the last 3 rounds/)
+
+    const blind = host(scripted((req) => (req.prompt === 'review' ? pass : 'fixed')), { changedSpecs: async () => ['e2e/a.spec.ts'], runCommand: specs('1 failed') })
+    const b = withReview(loopFactory(3))
+    await go(b, blind.h)
+    expect(rounds(blind.events)).toHaveLength(3)
+  })
+
+  it('does not stop early when the app itself found something in the diff, whatever the commands did', async () => {
+    const removed = 'diff --git a/src/a.test.ts b/src/a.test.ts\n--- a/src/a.test.ts\n+++ b/src/a.test.ts\n@@ -1,3 +1,1 @@\n-it("works", () => {\n-  expect(1).toBe(1)\n-})\n'
+    const { h, events } = host(scripted((req) => (req.prompt === 'review' ? pass : 'fixed')), { changedSpecs: async () => ['e2e/a.spec.ts'], runCommand: specs(TAKEN), buildDiff: async () => removed })
+    const r = withReview(loopFactory(2))
+    await go(r, h)
+    const first = rounds(events)[0]?.results.find((x) => x.category === 'baseline')
+    expect(first?.findings.length).toBeGreaterThan(1) // the app's finding about the removed test, then the command's
+    expect(first?.environment).toBeUndefined()
+    expect(rounds(events)).toHaveLength(2)
+  })
+})
+
 describe.skipIf(!hasGit)('the files a change touched since it left its base', () => {
   it('lists committed, uncommitted and untracked files since the base, without deleted ones', async () => {
     const root = join(dir, 'repo')

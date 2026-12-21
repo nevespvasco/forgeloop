@@ -804,6 +804,21 @@ describe('the manager of a failed task run (ADR-0120)', () => {
     expect(await store.tasks('p1')).toMatchObject([{ phase: 'blocked', reason: 'Still failing.' }])
   })
 
+  it('does not ask the manager when the engine said no change to the code helps (ADR-0169)', async () => {
+    for (const error of [
+      'Verification did not pass: End-to-end specs of the change could not start because an address it needs is already in use on this machine, so the loop stopped after 1 round. No change to the code frees it: stop the program that holds the address, then resume.',
+      'Verification did not pass: End-to-end specs of the change failed again and the fix step changed no file, so the loop stopped after 2 rounds. Another round would run the same command on the same files: read its output and decide what to change before resuming.'
+    ]) {
+      const h = lifecycleHarness({ manager: manager({ started: { runId: 'run-2' }, cause: 'x' }) })
+      await store.setConfig('p1', config({ managerActs: true }))
+      await store.upsertTask({ projectId: 'p1', taskId: 'A-1', title: 'Task A-1', ref: { source: 'linear', id: 'A-1' }, phase: 'working', size: 'M', runId: 'run-A-1', agentState: 'In progress' })
+      await h.lifecycle.onRunFinished('run-A-1', 'failed', error)
+      expect(asked).toEqual([])
+      expect(await store.tasks('p1')).toMatchObject([{ phase: 'blocked', reason: error.slice(0, 500) }])
+      expect((await store.tasks('p1'))[0]?.managerFixes).toBeUndefined()
+    }
+  })
+
   it('blocks with what the manager says when it starts nothing, and when it throws', async () => {
     const needs = lifecycleHarness({ manager: manager({ why: 'The manager’s reading: The cause is not clear. It needs a person.' }) })
     await store.setConfig('p1', config({ managerActs: true }))

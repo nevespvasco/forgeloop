@@ -24,7 +24,7 @@ const FAILURE =
   /\b(?:fail(?:ed|ure|ures|ing)?|\w*(?:error|exception)s?|panick?ed|panic|assert(?:ion)?\w*|traceback|expected|received|not ok|fatal|ERR!)\b|[✗✖×●]/i
 /** pytest marks the lines of a failure with a leading `E`. */
 const PYTEST_E = /^E\s{2,}\S/
-const looksLikeFailure = (line: string): boolean => FAILURE.test(line) || PYTEST_E.test(line)
+export const looksLikeFailure = (line: string): boolean => FAILURE.test(line) || PYTEST_E.test(line)
 
 const clip = (line: string): string => (line.length > MAX_LINE_CHARS ? `${line.slice(0, MAX_LINE_CHARS)}… [${line.length - MAX_LINE_CHARS} more characters]` : line)
 const omitted = (n: number): string => `… ${n} line${n === 1 ? '' : 's'} omitted …`

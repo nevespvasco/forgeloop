@@ -377,7 +377,8 @@ export class RunManager {
       ...(this.deps.changedSpecs ? { changedSpecs: (f, base, planned) => this.deps.changedSpecs!(f, base, planned) } : {}),
       ...(this.deps.guardChanges ? { guardChanges: (f) => this.deps.guardChanges!(f) } : {}),
       buildItem: (o) => this.deps.buildItem(o),
-      runCommand: (command, options) => this.deps.runCommand(command, options),
+      // Nobody watches an autopilot run: what its commands start may not outlive them and hold an address the next run needs (ADR-0169).
+      runCommand: (command, options) => this.deps.runCommand(command, run.trigger === 'autopilot' ? { ...options, reap: true } : options),
       ...(this.deps.devices ? { devices: { acquire: (target, signal) => (this.deps.devices as DeviceProvider).acquire(target, { runId: run.id, signal }) } } : {}),
       ...(this.deps.appRuns
         ? {

@@ -177,3 +177,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0166](0166-a-run-does-not-start-beside-work-that-exists-and-cannot-run-forever.md) | A run does not start beside work that exists, and no call runs forever | Accepted |
 | [0167](0167-a-change-to-the-ui-with-no-spec-runs-the-whole-end-to-end-script.md) | A change to the UI with no spec runs the whole end-to-end script | Accepted |
 | [0168](0168-the-plan-names-pages-to-capture-and-pictures-lose-their-metadata.md) | The plan names pages to capture, and pictures lose their metadata | Accepted |
+| [0169](0169-nothing-a-command-started-outlives-it-and-a-round-that-cannot-help-stops.md) | Nothing a command started outlives it, and a round that cannot help stops | Accepted |

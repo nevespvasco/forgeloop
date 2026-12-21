@@ -57,6 +57,52 @@ describe.skipIf(process.platform === 'win32')('runCommand', () => {
     expect(isAlive(pid)).toBe(false)
   })
 
+  // A test runner starts its servers in a group of their own (ADR-0169): a signal to the command's group never reaches them.
+  const DETACHED = `"${process.execPath}" -e "const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},1e3)'],{detached:true,stdio:'ignore'});require('fs').writeFileSync('pid',String(c.pid));c.unref();SETTLE"`
+
+  it('stops what the command started in a group of its own when it times out', async () => {
+    const cwd = await tempDir()
+    const result = await runCommand(DETACHED.replace('SETTLE', 'setInterval(()=>{},1e3)'), { cwd, signal: new AbortController().signal, timeoutMs: 600 })
+    expect(result.timedOut).toBe(true)
+    const pid = Number((await readFile(join(cwd, 'pid'), 'utf8')).trim())
+    expect(pid).toBeGreaterThan(1)
+    expect(isAlive(pid)).toBe(false) // already gone when the command returns: the next command finds its address free
+  })
+
+  it('stops it when aborted, even after its parent is gone', async () => {
+    const cwd = await tempDir()
+    const controller = new AbortController()
+    // The parent leaves at once and the shell waits: by the abort the server is an orphan, and only its mark finds it.
+    const running = runCommand(`${DETACHED.replace('SETTLE', '')}; sleep 60`, { cwd, signal: controller.signal, timeoutMs: 10_000 })
+    await waitFor(() => existsSync(join(cwd, 'pid')))
+    const pid = Number((await readFile(join(cwd, 'pid'), 'utf8')).trim())
+    await new Promise((r) => setTimeout(r, 200))
+    expect(isAlive(pid)).toBe(true)
+    controller.abort()
+    await running
+    expect(isAlive(pid)).toBe(false)
+  })
+
+  it('leaves it alone when the command ends by itself, unless asked to reap', async () => {
+    const kept = await tempDir()
+    expect((await runCommand(DETACHED.replace('SETTLE', ''), { cwd: kept, ...live() })).exitCode).toBe(0)
+    const keptPid = Number((await readFile(join(kept, 'pid'), 'utf8')).trim())
+    expect(isAlive(keptPid)).toBe(true) // a person's own factory may start a server for its later steps
+    process.kill(keptPid, 'SIGKILL')
+
+    const reaped = await tempDir()
+    expect((await runCommand(DETACHED.replace('SETTLE', ''), { cwd: reaped, ...live(), reap: true })).exitCode).toBe(0)
+    expect(isAlive(Number((await readFile(join(reaped, 'pid'), 'utf8')).trim()))).toBe(false)
+  })
+
+  it('gives every command a mark of its own', async () => {
+    const cwd = await tempDir()
+    const one = (await runCommand('echo $FORGELOOP_COMMAND_ID', { cwd, ...live() })).output.trim()
+    const two = (await runCommand('echo $FORGELOOP_COMMAND_ID', { cwd, ...live() })).output.trim()
+    expect(one).toMatch(/^[0-9a-f]{24}$/)
+    expect(two).not.toBe(one)
+  })
+
   it('kills the process group when aborted', async () => {
     const cwd = await tempDir()
     const controller = new AbortController()
@@ -127,4 +173,9 @@ function isAlive(pid: number): boolean {
   } catch {
     return false
   }
+}
+
+async function waitFor(check: () => boolean, ms = 5000): Promise<void> {
+  const until = Date.now() + ms
+  while (!check() && Date.now() < until) await new Promise((r) => setTimeout(r, 25))
 }

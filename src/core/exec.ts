@@ -1,7 +1,9 @@
 import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { lstat, realpath } from 'node:fs/promises'
 import { delimiter, isAbsolute } from 'node:path'
 import { AppError } from './errors'
+import { descendantsOf, processesMarked, signalEach, stopProcesses } from './process-tree'
 import { searchPath } from './providers/executable'
 
 /** Output kept from a command (the tail, because that is where test failures and errors are). */
@@ -25,7 +27,15 @@ export interface CommandRequest {
    * shown to the user. Nothing is parsed by a shell, so a value in `args` can never become shell syntax.
    */
   argv?: { file: string; args: string[] }
+  /**
+   * Nothing the command started may outlive it, even when it ended by itself (ADR-0169): what is left is stopped before this returns.
+   * For runs nobody watches, where a server left behind keeps its address and fails the next run. A cancel or a timeout always does this.
+   */
+  reap?: boolean
 }
+
+/** The name of the mark every command's environment carries, so what it started can be found after its parents are gone (ADR-0169). */
+export const COMMAND_MARK = 'FORGELOOP_COMMAND_ID'
 
 export interface CommandResult {
   /** `null` when the process was killed by a signal (timeout, cancel). */
@@ -96,7 +106,8 @@ export async function resolveCommandCwd(cwd: string | undefined): Promise<string
 
 /**
  * Run `command` with `sh -c` in its own process group. The command string is passed as a single
- * argv element and is never interpolated by us. Cancelling or timing out kills the whole group.
+ * argv element and is never interpolated by us. Cancelling or timing out kills the whole group, and what the command started in a
+ * group or a session of its own (a test runner's servers): found below it while it lives, and by its mark afterwards (ADR-0169).
  */
 export async function runCommand(command: string, request: CommandRequest): Promise<CommandResult> {
   if (!command.trim()) throw new AppError('The command is empty.', 'invalid')
@@ -104,7 +115,8 @@ export async function runCommand(command: string, request: CommandRequest): Prom
   const cwd = await resolveCommandCwd(request.cwd)
   if (request.signal.aborted) throw new AppError('Cancelled', 'cancelled')
 
-  const env = deviceCommandEnv(request)
+  const mark = `${COMMAND_MARK}=${randomBytes(12).toString('hex')}`
+  const env = { ...deviceCommandEnv(request), [COMMAND_MARK]: mark.slice(COMMAND_MARK.length + 1) }
   const wrap = request.wrap
   if (wrap && (!isAbsolute(wrap.file) || wrap.file.includes('\0') || wrap.args.some((a) => a.includes('\0')))) throw new AppError('The device wrapper is not valid.', 'invalid')
   const argv = request.argv
@@ -137,9 +149,17 @@ export async function runCommand(command: string, request: CommandRequest): Prom
       /* group already gone */
     }
   }
+  let stopped = false
   const killTree = () => {
+    stopped = true
+    // Read before the first signal: once a parent is gone, what it started belongs to pid 1 and only the mark finds it.
+    const below = child.pid !== undefined && !closed ? descendantsOf(child.pid) : []
     signalGroup('SIGTERM')
-    setTimeout(() => signalGroup('SIGKILL'), 2000).unref()
+    signalEach(below, 'SIGTERM')
+    setTimeout(() => {
+      signalGroup('SIGKILL')
+      signalEach(below, 'SIGKILL')
+    }, 2000).unref()
   }
   let timedOut = false
   const onAbort = () => killTree()
@@ -180,7 +200,9 @@ export async function runCommand(command: string, request: CommandRequest): Prom
   } finally {
     clearTimeout(timer)
     request.signal.removeEventListener('abort', onAbort)
-    killTree()
+    if (!closed) killTree()
+    // The command is gone; what it left running is not. Waited for, so the next command finds the addresses free.
+    if (stopped || request.reap) await stopProcesses(processesMarked(mark))
   }
 }
 

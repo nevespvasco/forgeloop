@@ -800,6 +800,13 @@ body {
   border-collapse: collapse;
   font-size: var(--text-sm);
 }
+.ap-insight__findings {
+  margin: var(--space-1) 0 0;
+  padding-left: 1.1rem;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
 .ap-insight__table caption {
   text-align: left;
   color: var(--text-muted);
