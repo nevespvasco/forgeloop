@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-22
+
 ### Changed
 - The last verification round, which only confirms, does not run the project's checks and the end-to-end specs again when no file changed since they passed. ADR-0172.
 - Autopilot: runs leave out the advisor model of your own Claude CLI settings. Your settings and other runs are not changed. ADR-0173.
