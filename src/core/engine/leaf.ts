@@ -25,6 +25,7 @@ import { isModelStepKind } from '@shared/model-strategy'
 import type { Ctx } from './common'
 import type { ProduceCall } from './common'
 import type { Fns, RunContext } from './context'
+import { changeStampsOf } from './stamps'
 
 export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'> {
   const { run, host, factory, outputs, attended, stepScope } = c
@@ -302,6 +303,10 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
           await emit({ type: 'step.started', step: { ...stepRun } }) // lets viewers reset the streamed text
         }
 
+        // What a command of the project's checks is about to read: the last round compares against this, not against the end of the round,
+        // because what runs after it (the guard, a reviewer) may still change the files (ADR-0172).
+        if (c.verifyMemory && leaf === 'command' && step.verifies === 'baseline' && iteration !== undefined)
+          c.verifyMemory.checkedOn.set(step.id, { round: iteration, stamps: await changeStampsOf(host, factory) })
         if (usesModel && resolved) await planCache(step, stepRun, resolved, promptPrefixChars)
         await producers[leaf]({ step, stepRun, command, ...(argv ? { argv } : {}), resolved, system, skills, previous, iteration, ctx })
 

@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { createHolds } from '@autopilot/shared/shared-cause'
 import { isSafeRelativePath } from '@shared/paths'
 import { ProjectSchema, newId, type Project, type Run, type RunEvent } from '@shared/domain'
 import { toStoredFactory } from '@shared/project-helpers'
@@ -18,7 +19,7 @@ import { lstat, readFile, readdir, realpath, stat, writeFile } from 'node:fs/pro
 import { proposedArtifacts, writeArtifact } from '../../artifacts'
 import { COMMAND_MARK, runCommand } from '../../exec'
 import { leftoversIn, stopProcesses } from '../../process-tree'
-import { gitBranches, gitBranchCreate, gitCheckTaskBase, gitCommit, gitDiff, gitDiffAgainstBase, gitMergeBase, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitRevertProtected, gitShowAtBase, gitWorktreeRemove } from '../../git'
+import { gitBranches, gitBranchCreate, gitCheckTaskBase, gitCommit, gitDeleteUnpushedBranch, gitDiff, gitDiffAgainstBase, gitFetch, gitMergeBase, gitShowHead, gitLocalBranches, gitPendingFiles, gitPush, gitRepoOfFolder, gitRevertProtected, gitShowAtBase, gitWorktreeRemove } from '../../git'
 import { GithubClient } from '../../integrations/github'
 import { GithubEditionApi } from '../../integrations/github-edition'
 import { LinearEditionClient } from '../../integrations/linear-edition'
@@ -170,6 +171,23 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     return reverted
   }
 
+  /**
+   * What was merged on the remote since the person last pulled is part of the base (ADR-0174): the remote-tracking branches are
+   * fetched before a task's worktree is cut. No local branch moves. A project without a remote starts from its own branch.
+   */
+  const beforeWorkspace: NonNullable<ServiceOptions['beforeWorkspace']> = async (factory) => {
+    const path = factory.context.projectPath
+    if (factory.workspace?.mode !== 'worktree' || !path) return undefined
+    const remote = (await gitRepoOfFolder(path, options.allowLocalRemote).catch(() => undefined))?.remote
+    if (!remote) return undefined
+    try {
+      await gitFetch({ projectPath: path, remote, ...(options.allowLocalRemote ? { allowLocalRemote: true } : {}) })
+    } catch (error) {
+      throw new AppError(`The newest code could not be fetched, so no task starts from an old copy. ${error instanceof Error ? error.message : ''}`.trim().slice(0, 500), 'config')
+    }
+    return remote
+  }
+
   /** The environment of a worktree, and its install, before the first step (ADR-0098). A problem here fails the run with its words. */
   const afterWorkspace: NonNullable<ServiceOptions['afterWorkspace']> = async (workspace, factory) => {
     const i = need()
@@ -190,12 +208,12 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     if (commands.install) {
       const [file, ...args] = commands.install
       const result = await runCommand(commands.install.join(' '), { cwd: workspace.path, timeoutMs: 15 * 60_000, signal: new AbortController().signal, argv: { file: file as string, args } })
-      if (result.exitCode !== 0) throw new AppError(`Installing the dependencies failed (${commands.install.join(' ')}).`, 'invalid')
+      if (result.exitCode !== 0) throw new AppError(`Installing the dependencies failed (${commands.install.join(' ')}).`, 'config')
       // The browsers a test runner needs are not part of the install (ADR-0157): fixed installers, from the binary the install just made.
       for (const tool of await detectTestTools(workspace.path)) {
         const [toolFile, ...toolArgs] = tool
         const done = await runCommand(tool.join(' '), { cwd: workspace.path, timeoutMs: 15 * 60_000, signal: new AbortController().signal, argv: { file: toolFile as string, args: toolArgs } })
-        if (done.exitCode !== 0) throw new AppError(`Installing the test browsers failed (${tool.join(' ')}).`, 'invalid')
+        if (done.exitCode !== 0) throw new AppError(`Installing the test browsers failed (${tool.join(' ')}).`, 'config')
       }
     }
   }
@@ -250,7 +268,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     return result
   }
 
-  return createAppServices(host, { ...options, afterWorkspace, guardChanges, startCiRun, applyProposals }, (i, base) => {
+  return createAppServices(host, { ...options, beforeWorkspace, afterWorkspace, guardChanges, startCiRun, applyProposals }, (i, base) => {
     internals = i
     const settings = async () => (await i.settings.get()).integrations
     const changed = (): void => host.publishWorkChanged?.()
@@ -291,6 +309,14 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
       // The project's own come first and a name is used once (shared/skills-policy.ts `orderSkills`).
       return [...new Set([...own, ...hit.result.trusted])]
     }
+
+    const holds = createHolds()
+    const restored = store.paused().then(
+      (paused) => {
+        if (paused) i.killSwitch.set(true)
+      },
+      () => undefined
+    )
 
     // ---- the task source of a project, chosen by its setup ----
     const sourceFor = (projectId: string): TaskSourcePort => {
@@ -476,8 +502,14 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const factory = buildTaskFactory({ ...common, size, ...(prerequisite ? { prerequisite } : {}), ...(acceptedChecks?.length ? { acceptedChecks } : {}), ...(allNotes.length ? { notes: allNotes } : {}), budgetAllows: (scheduler.last()?.remaining ?? 0) >= 0.4, fixFactoryId: fixer.id, ...(testMap ? { testMap } : {}), ...(baseBranch ? { baseBranch } : {}) })
         const saved = await i.factories.save(toStoredFactory(factory))
         if (allowsProtectedChanges(task.labels)) mayChangeProtected.add(saved.id)
-        const started = await i.manager.start({ factoryId: saved.id, input: `${task.id}: ${task.title}`, origin: task.ref, requestId: taskRequestId(projectId, task.id, attempt) }, 'autopilot')
-        return { runId: started.runId }
+        try {
+          const started = await i.manager.start({ factoryId: saved.id, input: `${task.id}: ${task.title}`, origin: task.ref, requestId: taskRequestId(projectId, task.id, attempt) }, 'autopilot')
+          return { runId: started.runId }
+        } catch (error) {
+          // A start that is tried again every few minutes (ADR-0174) must not leave its two factories behind each time.
+          for (const id of [saved.id, fixer.id]) await i.factories.delete(id).catch(() => undefined)
+          throw error
+        }
       },
       steer: (runId, message) => i.manager.steer(runId, message),
       async resume(runId, message) {
@@ -567,6 +599,15 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         await apps.beforeRemove(row.projectId, run.workspace.path)
         await reapWorktree(run.workspace.path)
         await gitWorktreeRemove(run.workspace.sourcePath, run.workspace.path)
+      },
+      async discardUntouched(row: TaskRow): Promise<boolean> {
+        const run = row.runId ? await i.runs.get(row.runId) : null
+        if (run?.workspace?.mode !== 'worktree') return false
+        const { path, sourcePath, branch } = run.workspace
+        if ((await gitPendingFiles(path)).files.length > 0) return false
+        await worktrees.remove(row)
+        if (branch) await gitDeleteUnpushedBranch(sourcePath, branch)
+        return true
       }
     }
 
@@ -658,6 +699,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const run = await i.runs.get(runId)
         return run ? explainVerificationFailure(run) : undefined
       },
+      holds,
       onFailurePattern: (row, config, pattern) => learn(row, config, pattern),
       afterTerminal: () => {
         changed()
@@ -667,6 +709,8 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     scheduler = createScheduler({
       store, source: sourceFor, judge, quota, runs, paused: () => i.killSwitch.paused,
       onStartFailure: (row, reason) => lifecycle.block(row, reason),
+      holds,
+      onStartHeld: (row, reason) => lifecycle.startHeld(row, reason),
       onNeedsAnswer: (row, reason) => lifecycle.block(row, reason)
     })
     const promotion = createPromotionCheck({
@@ -791,6 +835,7 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
     let lastPromotion = 0
     let evaluation: EvaluationView | undefined
     const tick = async (): Promise<void> => {
+      await restored
       if (i.killSwitch.paused) return
       await lifecycle.reconcile()
       await lifecycle.sweep()
@@ -839,11 +884,14 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
 
     const work: AutopilotApi['work'] = {
       async board(): Promise<WorkBoard> {
+        await restored
         const projects = await Promise.all((await listProjects()).map(card))
         const last = scheduler.last()
         return { projects, tasks: await store.tasks(), ...(last ? { evaluation: last } : evaluation ? { evaluation } : {}), paused: i.killSwitch.paused }
       },
       async evaluateNow() {
+        await restored
+        holds.clear()
         // Pausing stops fixes and merges too: reconcile starts both, so it waits with everything else (the scheduler says why).
         if (!i.killSwitch.paused) await lifecycle.reconcile()
         const result = await scheduler.evaluate()
@@ -867,6 +915,8 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         changed()
       },
       resumeTask: async (projectId, taskId) => {
+        await restored
+        holds.clear()
         // A resume starts work now, so it waits while autonomy is paused (a task put back in the queue would wait there anyway).
         if (i.killSwitch.paused) throw new AppError('Autonomy is paused. Switch it back on to continue a task.', 'invalid')
         await lifecycle.resume(projectId, taskId)
@@ -1021,9 +1071,23 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
 
     return {
       work,
+      /** The pause is kept, so that opening the app again does not start work a person had paused. */
+      autonomy: {
+        async paused() {
+          await restored
+          return base.autonomy.paused()
+        },
+        async setPaused(paused: boolean) {
+          await restored
+          await base.autonomy.setPaused(paused)
+          await store.setPaused(paused === true)
+        }
+      },
       taskApp,
       setup,
       async init() {
+        // Before anything can start: a paused autopilot stays paused.
+        await restored
         await base.init()
         // What a crash or a quit in the middle of a command left behind, before the first run of this session needs its address.
         for (const projectId of await store.projectIds().catch(() => [] as string[])) await reapProject(projectId)

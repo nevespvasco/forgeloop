@@ -32,6 +32,16 @@ describe('parseDependencies', () => {
     expect(parseDependencies('- **Depends on:** [[A]], [[B|alias]] and [[A#Heading]]\nBlocked by [[C^block]]')).toEqual(['A', 'B', 'C'])
     expect(parseDependencies('Relacionada: [[MR-003]]')).toEqual([])
   })
+  it('reads the list under a heading or a bare "depends on" line, and stops at the next text', () => {
+    expect(parseDependencies('## Blocked by\n\n- [[MR-002]]\n- ENG-7 the parser\n\nSome text about ENG-9.')).toEqual(['MR-002', 'ENG-7'])
+    expect(parseDependencies('### Depende de: MR-002')).toEqual(['MR-002'])
+    expect(parseDependencies('Depende de:\n1. [[A]]\n2. [[B]]\n## Contexto\n- [[C]]')).toEqual(['A', 'B'])
+  })
+  it('does not take what a task "requires" for a task, unless only keys or links follow', () => {
+    expect(parseDependencies('- Requires SHA-256 for the token\nRequer UTF-8 em todo o lado')).toEqual([])
+    expect(parseDependencies('Requires: ENG-12 and ENG-13')).toEqual(['ENG-12', 'ENG-13'])
+    expect(parseDependencies('Requires the work of [[MR-004]] first')).toEqual(['MR-004'])
+  })
   it('never turns a link into a path, caps the list and is skipped by the confirming label', () => {
     expect(linkName('../../etc/passwd')).toBeUndefined()
     expect(linkName('sub/dir')).toBeUndefined()

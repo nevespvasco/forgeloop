@@ -162,7 +162,16 @@ async function scenario(options: Options = {}) {
     return { ...(await task(id)), finished: done } as TaskRow & { finished: typeof done }
   }
 
-  return { root, bare, work, world, model, api, events, dataDir, projectId, config, tasks, task, tick, until, runFinished, workThrough, save: (c: Partial<EditionProjectConfig> = {}) => api.setup.save(projectId, { ...config, ...c }) }
+  /** The app opened again on the same data. */
+  const reopen = async () => {
+    api.shutdown()
+    const next = createAutopilotServices(host, { fetch: world.fetch, allowLocalRemote: true, logHostAllowed: () => true, ciTiming: { setInterval: () => ({}) as never, clearInterval: () => undefined } as never })
+    open.push(next)
+    await next.init()
+    return next
+  }
+
+  return { reopen, root, bare, work, world, model, api, events, dataDir, projectId, config, tasks, task, tick, until, runFinished, workThrough, save: (c: Partial<EditionProjectConfig> = {}) => api.setup.save(projectId, { ...config, ...c }) }
 }
 
 type Scenario = Awaited<ReturnType<typeof scenario>>
@@ -371,7 +380,7 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     expect(git(s.bare, 'rev-parse', 'refs/heads/main')).toBe(git(s.work, 'rev-parse', 'main'))
   })
 
-  it('F. blocks a task whose environment is missing a key, leaves no worktree behind and never writes a value anywhere', async () => {
+  it('F. holds the queue when the environment is missing a key, leaves no worktree behind and never writes a value anywhere', async () => {
     const live = ['sk', 'live', 'fake0value0for0tests'].join('_') // built at runtime: a test value, never a real key
     const s = await scenario({ env: 'API_KEY=\nDB_URL=\n' })
     await writeFile(join(s.work, '.env'), `API_KEY=${live}\nDB_URL=postgres://localhost/dev_db_value\n`)
@@ -379,15 +388,14 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     s.world.issue('ENG-1', 'Add a greeting file')
     await s.tick()
     const row = await s.task('ENG-1')
-    expect(row.phase).toBe('blocked')
+    expect(row.phase).toBe('queued')
+    expect(s.world.state.issues.get('ENG-1')!.state).toBe('Ready')
     expect(row.reason).toMatch(/Missing environment keys: API_KEY/)
     expect(git(s.work, 'worktree', 'list')).not.toMatch(/autopilot/)
     expect(git(s.work, 'branch', '--list')).not.toMatch(/autopilot/)
 
     // The person gives the worktree its own value; the task goes through and the worktree .env is private and never committed.
     await s.api.setup.setEnvOverride(s.projectId, 'API_KEY', 'sk_test_worktree_only_value')
-    s.world.state.issues.get('ENG-1')!.state = 'Ready'
-    await s.api.work.resumeTask(s.projectId, 'ENG-1')
     await s.tick()
     const started = await s.task('ENG-1')
     expect(started.phase, started.reason).toBe('working')
@@ -412,16 +420,73 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     expect(s.model.prompts.join('\n')).not.toContain('sk_test_worktree_only_value')
   })
 
-  it('F2. a failing install blocks the task and removes its worktree and branch', async () => {
+  it('F2. a failing install holds the queue and removes its worktree and branch', async () => {
     const s = await scenario({ install: 'exit 3' })
     await s.save()
     s.world.issue('ENG-1', 'Add a greeting file')
     await s.tick()
     const row = await s.task('ENG-1')
-    expect(row.phase).toBe('blocked')
+    expect(row.phase).toBe('queued')
     expect(row.reason).toMatch(/Installing the dependencies failed \(make deps\)/)
     expect(git(s.work, 'worktree', 'list').split('\n')).toHaveLength(1)
     expect(git(s.work, 'branch', '--list')).not.toMatch(/autopilot/)
+  })
+
+  it('F3. a task starts from what was merged on the remote, also when the local integration branch was never pulled', async () => {
+    const s = await scenario()
+    const other = join(s.root, 'other')
+    git(s.root, 'clone', '-q', '--branch', 'develop', s.bare, other)
+    await writeFile(join(other, 'package-lock.json'), '{"lockfileVersion":3}\n')
+    git(other, 'add', '.')
+    git(other, '-c', 'user.name=O', '-c', 'user.email=o@o', 'commit', '-q', '-m', 'merged on the host')
+    git(other, 'push', '-q', 'origin', 'develop')
+    const before = git(s.work, 'rev-parse', 'develop')
+
+    await s.save()
+    s.world.issue('ENG-1', 'Add a greeting file')
+    await s.tick()
+    await s.workThrough('ENG-1')
+    const pr = s.world.pull()
+    // The work sits on top of what was merged, and what was merged is not taken for the agent's change and undone.
+    expect(git(s.bare, 'ls-tree', '-r', '--name-only', pr.head)).toContain('package-lock.json')
+    expect(git(s.bare, 'diff', '--name-only', 'develop', pr.head).split('\n')).toEqual(['feature.txt'])
+    expect(git(s.work, 'rev-parse', 'develop')).toBe(before)
+  })
+
+  it('F4. a provider that cannot be reached holds the queue: however often it is tried, no task is left blocked or paused', async () => {
+    const s = await scenario()
+    await s.save()
+    const provider = (await s.api.providers.list()).find((p) => p.id === 'ollama')!
+    await s.api.providers.save({ ...provider, baseUrl: 'http://127.0.0.1:1/v1' })
+    s.world.issue('ENG-1', 'Add a greeting file')
+    s.world.issue('ENG-2', 'Add another file')
+    // Each evaluation asked by hand lets the hold go, as its fifteen minutes passing would.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await s.tick()
+      await s.until('the task is back in the queue', async () => (await s.task('ENG-1')).phase === 'queued' && (await s.task('ENG-1')).attempt === attempt + 1)
+    }
+    expect((await s.task('ENG-1')).reason).toMatch(/Could not reach/)
+    expect((await s.tasks()).filter((t) => t.phase !== 'queued')).toEqual([])
+    expect(s.world.state.issues.get('ENG-2')!.state).toBe('Ready')
+    expect(git(s.work, 'branch', '--list', '*eng-1*', '*ENG-1*')).toBe('')
+
+    await s.api.providers.save(provider)
+    await s.tick()
+    await s.workThrough('ENG-1')
+    expect(s.world.pull()).toBeTruthy()
+  }, 90_000) // the provider's own retries, three times over
+
+  it('H0. a paused autopilot is still paused when the app is opened again', async () => {
+    const s = await scenario()
+    await s.save()
+    await s.api.autonomy.setPaused(true)
+    const api = await s.reopen()
+    expect(await api.autonomy.paused()).toBe(true)
+    s.world.issue('ENG-1', 'Add a greeting file')
+    await api.work.evaluateNow()
+    expect((await api.work.board()).tasks).toEqual([])
+    await api.autonomy.setPaused(false)
+    expect(await (await s.reopen()).autonomy.paused()).toBe(false)
   })
 
   it('H. pause stops new work, Stop cancels a running task, Resume goes on with the stopped run in its worktree', async () => {

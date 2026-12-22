@@ -180,6 +180,8 @@ export interface BasePort {
 }
 
 export interface WorktreePort {
+  /** Removes a failed run's worktree and branch, only when it left nothing behind (ADR-0174); false when there is work to keep. */
+  discardUntouched?(row: TaskRow): Promise<boolean>
   /** Removes the task's worktree. Never the project folder. */
   remove(row: TaskRow): Promise<void>
 }

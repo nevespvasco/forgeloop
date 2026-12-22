@@ -12,7 +12,8 @@ import { commandFailure } from '../command-failure'
 import { errorMessage } from '../errors'
 import { Stop } from './common'
 import type { Ctx } from './common'
-import type { Fns, RunContext } from './context'
+import type { Fns, RunContext, VerifyMemory } from './context'
+import { changeStampsOf, sameStamps } from './stamps'
 
 export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepareVerificationRound' | 'verificationResults' | 'runLoop'> {
   const { run, host, factory } = c
@@ -127,10 +128,14 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
         .filter((x) => x.stepRun && x.stepRun.status !== 'skipped')
       if (ran.length === 0) {
         // A suite that was skipped says why (the code review waits for the task coverage): that is more useful than "nothing ran".
-        const why = suites.filter((s) => s.step.verifies === category).map((s) => run.stepRuns.find((r) => r.path === `${prefix}${s.rel}`)?.skipReason).find((r): r is string => !!r)
+        const reasons = suites.filter((s) => s.step.verifies === category).map((s) => run.stepRuns.find((r) => r.path === `${prefix}${s.rel}`)?.skipReason).filter((r): r is string => !!r)
         // Skipped because it passed in an earlier round and nothing asked for it again (ADR-0116): that is a pass, not a missing check.
-        if (why?.startsWith(REMEMBERED_PASS_PREFIX)) return { category, verdict: 'pass' as const, findings: [] as string[] }
-        return { category, verdict: 'fail' as const, findings: [why ?? `No check for ${VERIFICATION_LABEL[category]} ran in this round.`] }
+        // The project's checks keep the warnings of the round they ran in: the evidence is read from the last round only (ADR-0172).
+        if (reasons.some((r) => r.startsWith(REMEMBERED_PASS_PREFIX))) {
+          const warnings = category === 'baseline' ? (c.verifyMemory?.checkWarnings ?? []) : []
+          return { category, verdict: 'pass' as const, findings: [] as string[], ...(warnings.length > 0 ? { warnings } : {}) }
+        }
+        return { category, verdict: 'fail' as const, findings: [reasons[0] ?? `No check for ${VERIFICATION_LABEL[category]} ran in this round.`] }
       }
       const failed = ran.flatMap(({ step: s, stepRun }) => {
         const sr = stepRun as StepRun
@@ -167,13 +172,8 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
       .map((s) => s.step.title.replace(/\s+/g, ' ').trim().slice(0, 80))
       .filter(Boolean)
 
-  const sameStamps = (a: Record<string, string | null>, b: Record<string, string | null>): boolean => {
-    const keys = Object.keys(a)
-    return keys.length === Object.keys(b).length && keys.every((key) => key in b && a[key] === b[key])
-  }
-
   /** What each changed file holds now (ADR-0155); undefined when the host cannot say, which makes every remembered category run again. */
-  const stampChanges = async (): Promise<Record<string, string | null> | undefined> => (host.changeStamps ? host.changeStamps(factory).catch(() => undefined) : undefined)
+  const stampChanges = (): ReturnType<typeof changeStampsOf> => changeStampsOf(host, factory)
 
   /**
    * The remembered categories the last round must look at again (ADR-0155): those whose concern a fix touched since each one passed, by
@@ -267,7 +267,7 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
       // A slice loop runs one pass per slice still to build and a few spare for retries, never more than its limit allows plus those.
       let end = first + (ledger ? Math.max(1, Math.min(max + SLICE_SPARE_PASSES, ledger.items.length - ledger.done.length + SLICE_SPARE_PASSES)) : max)
       let bonusUsed = false
-      const memory = verified ? { skip: new Set<VerificationCategory>(), passedRound: new Map<VerificationCategory, number>(), confirming: false } : undefined
+      const memory: VerifyMemory | undefined = verified ? { skip: new Set(), passedRound: new Map(), confirming: false, checkedOn: new Map(), checkWarnings: [] } : undefined
       // What the changed files held at the end of each round of this run, for the last round to compare against (ADR-0155).
       const stamps = new Map<number, Record<string, string | null> | undefined>()
       c.verifyMemory = memory
@@ -309,6 +309,7 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
           failing = results.filter((r) => r.verdict === 'fail').map((r) => r.category)
           history.push(failing)
           const mem = memory as NonNullable<typeof memory>
+          mem.checkWarnings = results.find((r) => r.category === 'baseline')?.warnings ?? []
           stamps.set(i, await stampChanges())
           if (failing.length === 0) {
             // Some categories were not run in this round, only remembered: one last round looks again at those a fix touched since they

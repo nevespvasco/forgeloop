@@ -66,6 +66,11 @@ export interface GenerateRequest {
   /** Nobody is watching this run (schedule, CI, autopilot). The Claude CLI then ignores the folder's own settings files (ADR-0140). */
   unattended?: boolean
   /**
+   * Leave out the second, stronger model the person may have set up in their own Claude CLI (ADR-0173). Set on the autopilot's runs only:
+   * its calls are not in the usage the CLI reports for the step's model. Every other provider ignores it.
+   */
+  disableAdvisor?: boolean
+  /**
    * What the tool may run besides editing (ADR-0034), already resolved for this run. Used only together with
    * `allowEdits`, and only by the Claude CLI; ignored by every other provider.
    */
