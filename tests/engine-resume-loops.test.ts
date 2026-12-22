@@ -260,6 +260,71 @@ describe('a verified loop remembers what passed and stops when it goes nowhere (
     expect(done.error).toContain('UI review still failing')
   })
 
+  /** security fails in round 1 and passes after; ui passes in round 1 and then answers `later`, one per call. */
+  const lateFinding = async (max: number, later: ('pass' | 'fail')[]) => {
+    let uiCalls = 0
+    let securityCalls = 0
+    const provider = scripted((q) => (q.prompt.includes('review ui') ? verdict('ui', ++uiCalls === 1 ? 'pass' : (later[Math.min(uiCalls - 2, later.length - 1)] as 'pass' | 'fail')) : verdict('security', ++securityCalls >= 2 ? 'pass' : 'fail')))
+    const r = run(factory([verifyLoop([suite('ui', 'ui'), suite('sec', 'security')], max)]), 'task')
+    r.verification = { categories: ['ui', 'security'], sources: {} }
+    return go(r, host(provider).h)
+  }
+
+  it('gives one more round to fix what the confirming round found at the limit, and confirms it (ADR-0175)', async () => {
+    const done = await lateFinding(3, ['fail', 'pass'])
+    expect(done.status).toBe('succeeded')
+    // Round 3 confirms and finds something, round 4 fixes it, round 5 confirms.
+    expect(stepRun(done, 'verify')?.loopEnd).toMatchObject({ reason: 'verified', iterations: 5 })
+  })
+
+  it('gives that round also when the confirming round was itself the one allowed past the limit', async () => {
+    const done = await lateFinding(2, ['fail', 'pass'])
+    expect(done.status).toBe('succeeded')
+    expect(stepRun(done, 'verify')?.loopEnd).toMatchObject({ reason: 'verified', iterations: 5 })
+  })
+
+  it('stops when the late fix round does not fix it', async () => {
+    const done = await lateFinding(3, ['fail'])
+    expect(done.status).toBe('failed')
+    expect(done.error).toContain('UI review still failing after 4 rounds')
+    expect(done.stepRuns.some((s) => s.path.startsWith('verify#5/'))).toBe(false)
+  })
+
+  it('gives the late fix round only once', async () => {
+    // Fails on confirming, passes the fix round, fails on the confirming round again.
+    let securityCalls = 0
+    const provider = scripted((q) => {
+      if (!q.prompt.includes('review sec')) {
+        const n = provider.requests.filter((x) => x.prompt.includes('review ui')).length
+        return verdict('ui', n === 2 ? 'fail' : 'pass')
+      }
+      return verdict('security', [1, 3].includes(++securityCalls) ? 'fail' : 'pass')
+    })
+    const r = run(factory([verifyLoop([suite('ui', 'ui'), suite('sec', 'security')], 3)]), 'task')
+    r.verification = { categories: ['ui', 'security'], sources: {} }
+    const done = await go(r, host(provider).h)
+    expect(done.status).toBe('failed')
+    expect(done.error).toContain('Security review still failing after 5 rounds')
+  })
+
+  it('gives a resumed run its own late fix round', async () => {
+    let uiCalls = 0
+    let securityCalls = 0
+    // The first run fails both reviews twice. The resumed one confirms at its limit, finds something, and fixes it.
+    const provider = scripted((q) => (q.prompt.includes('review ui') ? verdict('ui', [1, 2, 4].includes(++uiCalls) ? 'fail' : 'pass') : verdict('security', ++securityCalls <= 3 ? 'fail' : 'pass')))
+    const f = factory([verifyLoop([suite('ui', 'ui'), suite('sec', 'security')], 2)])
+    const first = run(f, 'task')
+    first.verification = { categories: ['ui', 'security'], sources: {} }
+    await go(first, host(provider).h)
+    expect(first.status).toBe('failed')
+
+    const second = run(f, 'task')
+    second.verification = first.verification
+    await go(second, host(provider).h, { seed: first.stepRuns })
+    expect(second.status).toBe('succeeded')
+    expect(stepRun(second, 'verify')?.loopEnd).toMatchObject({ reason: 'verified', iterations: 7 })
+  })
+
   it('says a remembered check runs again only if a fix touches what it checks', async () => {
     let securityCalls = 0
     const provider = scripted((q) => (q.prompt.includes('review ui') ? verdict('ui', 'pass') : verdict('security', ++securityCalls >= 2 ? 'pass' : 'fail')))

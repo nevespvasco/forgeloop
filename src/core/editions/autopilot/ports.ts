@@ -81,6 +81,8 @@ export interface RunPort {
   steer(runId: string, message: string): Promise<void>
   cancel(runId: string): Promise<void>
   status(runId: string): Promise<'running' | 'succeeded' | 'failed' | 'cancelled' | 'paused' | 'unknown'>
+  /** When a run ended and what it said, for an end that no event told us about. */
+  ending?(runId: string): Promise<{ at?: number; error?: string } | undefined>
 }
 
 /**

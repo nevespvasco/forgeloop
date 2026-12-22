@@ -549,6 +549,19 @@ describe('lifecycle: runs that ended unseen, and passes that overlap', () => {
     expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'blocked', reason: expect.stringMatching(/not watching/) })
   })
 
+  it('counts the grace from the end of the run too, and then gives the run’s own error', async () => {
+    const h = lifecycleHarness()
+    await seedWorking({ updatedAt: 1 })
+    h.runs.statuses['run-A-1'] = 'failed'
+    // The task row is old, the run has only just ended: its event is still on its way.
+    h.runs.port.ending = async () => ({ at: 9_999_000, error: 'UI review still failing after 3 rounds.' })
+    await h.lifecycle.reconcile()
+    expect((await store.tasks('p1'))[0]?.phase).toBe('working')
+    h.runs.port.ending = async () => ({ at: 1, error: 'UI review still failing after 3 rounds.' })
+    await h.lifecycle.reconcile()
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'blocked', reason: expect.stringMatching(/UI review still failing/) })
+  })
+
   it('a task whose run is gone is blocked with a way out, and one whose run is still going is left alone', async () => {
     const h = lifecycleHarness()
     await seedWorking({ updatedAt: 1 })

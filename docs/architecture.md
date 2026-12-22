@@ -660,7 +660,8 @@ parsers), `stopWhenVerified` loops, the *Autopilot* template and `CiService.push
 **How a task is verified (ADR-0115 to ADR-0117).** Review steps never edit: they read in the project folder, the `{{diff}}` they get starts
 with the names of every changed file and says where a cut copy continues, and the task coverage review has a larger diff budget and the
 middle model tier. A fix step in the first round of a verified loop is skipped while no check has run and no earlier answer left a file unwritten (`{{steps.file-notes.output}}`). A verified loop does not run a category again once it passed, until one last round that runs all of them (it may
-come one round past the limit), and it ends early when no round had fewer failing categories than the first of the last three. A task
+come one round past the limit). When that last round fails at the limit, once per run one more round fixes what it found and one confirms it
+([ADR-0175](adr/0175-a-late-finding-gets-one-fix-round.md)). It ends early when no round had fewer failing categories than the first of the last three. A task
 of size XL is cut into slices (L was too, until ADR-0142) by a plan step and built one per pass of a loop that runs the project's tests after each, before the
 whole change is verified. The engine keeps the ledger of those slices (`Step.itemsFrom`, `StepRun.ledger`, `shared/slices.ts`,
 [ADR-0133](adr/0133-the-engine-keeps-the-slice-ledger.md)): a pass gets its slice as `{{each}}`, the other titles as `{{each.done}}` and

@@ -186,7 +186,7 @@ export function explainVerificationFailure(run: Pick<Run, 'stepRuns'> & Partial<
     const kb = largest ? Math.max(1, Math.round(largest[1] / 1024)) : 0
     parts.push(`The fix steps only wrote documentation (${files.length === 1 ? files[0]?.[0] : `${files.length} files`}${kb > 0 ? `, about ${kb} KB` : ''}), so this looks like a task that asks for a concept or a design being checked like code. Reviewers find a new point in a long document every round.`)
   }
-  if (everyRound.length === 0) parts.push('No single check failed in every round: each round the reviewers raised something different, which usually means there is no real defect left to fix.')
+  if (everyRound.length === 0) parts.push('No single check failed in every round: each round the reviewers raised something different, so no one defect explains it. Read the last round’s findings: they may still be real.')
   else parts.push(`${names(everyRound)} failed in every round, which points to one real problem the fixes did not remove.`)
   return parts.join(' ')
 }
