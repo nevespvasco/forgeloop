@@ -435,9 +435,12 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
   const recoverWorking = async (row: TaskRow): Promise<void> => {
     if (!row.runId || now() - row.updatedAt < WORKING_RECOVER_AFTER_MS) return
     const status = await deps.runs.status(row.runId).catch(() => undefined)
-    if (status === 'succeeded' || status === 'failed' || status === 'cancelled')
-      await api.onRunFinished(row.runId, status, status === 'failed' ? 'The run ended while the app was not watching it (it was probably closed).' : undefined)
-    else if (status === 'unknown') await block(row, 'The run of this task is gone, so the work cannot go on. Resume starts it again.')
+    if (status === 'succeeded' || status === 'failed' || status === 'cancelled') {
+      // The row may be as old as the run's start, so the grace is counted from the run's end too: the event gets its chance first.
+      const ending = await deps.runs.ending?.(row.runId).catch(() => undefined)
+      if (ending?.at !== undefined && now() - ending.at < WORKING_RECOVER_AFTER_MS) return
+      await api.onRunFinished(row.runId, status, status === 'failed' ? (ending?.error ?? 'The run ended while the app was not watching it (it was probably closed).') : undefined)
+    } else if (status === 'unknown') await block(row, 'The run of this task is gone, so the work cannot go on. Resume starts it again.')
   }
 
   const reconcileOnce = async (): Promise<void> => {

@@ -183,3 +183,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0172](0172-the-confirming-round-does-not-run-a-command-again-on-the-same-files.md) | The confirming round does not run a command again on the same files | Accepted |
 | [0173](0173-autopilot-runs-leave-out-the-person-s-advisor-model.md) | Autopilot runs leave out the person's advisor model | Accepted |
 | [0174](0174-the-queue-waits-on-a-shared-cause-and-tasks-start-from-the-newest-base.md) | The queue waits on a shared cause, and tasks start from the newest base | Accepted |
+| [0175](0175-a-late-finding-gets-one-fix-round.md) | A late finding gets one fix round | Accepted |
