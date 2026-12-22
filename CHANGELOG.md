@@ -5,9 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-22
+
 ### Changed
 - When the last, confirming round of a verification finds something and no round is left, one more round fixes it and one confirms the fix, once per run. ADR-0175.
-- The task coverage and public contract reviews report a replaced or removed behaviour, or an unrecorded contract change, as a finding in the first round rather than a note. ADR-0175.
+- The task coverage and public contract reviews report a replaced or removed behaviour, or an unrecorded contract change, as a finding as soon as they see it, not as a note. ADR-0175.
 
 ### Fixed
 - Autopilot: a run that just ended is no longer reported as ended "while the app was not watching it"; a recovered run keeps its own error.
