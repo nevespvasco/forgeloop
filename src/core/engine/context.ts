@@ -46,11 +46,22 @@ export interface RunContext {
   /** What this run verifies (ADR-0085); it only ever grows. */
   verification: RunVerification | undefined
   /** What a verified loop remembers between its rounds (ADR-0116): the categories that passed and are not run again until the last round. */
-  verifyMemory: { skip: Set<VerificationCategory>; passedRound: Map<VerificationCategory, number>; confirming: boolean } | undefined
+  verifyMemory: VerifyMemory | undefined
   overlay: StagingOverlay | undefined
   plannedSlots: PlanSlot[] | undefined
   /** The executors of the run, by name: how they call one another. */
   fns: Fns
+}
+
+export interface VerifyMemory {
+  skip: Set<VerificationCategory>
+  passedRound: Map<VerificationCategory, number>
+  /** This round only confirms: the one before had no failure, and nothing is fixed in it. */
+  confirming: boolean
+  /** By step id, what the changed files held just before a command of the project's checks last ran, and in which round (ADR-0172). */
+  checkedOn: Map<string, { round: number; stamps: Record<string, string | null> | undefined }>
+  /** What the project's checks warned about in the last round: a round that does not run them again still says it. */
+  checkWarnings: string[]
 }
 
 export interface Fns {

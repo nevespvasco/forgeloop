@@ -7,9 +7,10 @@ import { decide } from '../policy/decide'
 import { Stop, clip, evaluateCondition } from './common'
 import type { Ctx, Judgement } from './common'
 import type { Fns, RunContext } from './context'
+import { changeStampsOf, provenSame } from './stamps'
 
 export function makeConditions(c: RunContext): Pick<Fns, 'judge' | 'doubtText' | 'askAboutCondition' | 'judgedLimits' | 'evaluateJudged' | 'skip' | 'skipIfNeeded'> {
-  const { host, policy, attended, judged, run } = c
+  const { host, policy, attended, judged, run, factory } = c
   const outputsOf: Fns['outputsOf'] = (...args: Parameters<Fns['outputsOf']>) => c.fns.outputsOf(...args)
   const emit: Fns['emit'] = (...args: Parameters<Fns['emit']>) => c.fns.emit(...args)
   const planVerification: Fns['planVerification'] = (...args: Parameters<Fns['planVerification']>) => c.fns.planVerification(...args)
@@ -112,6 +113,14 @@ export function makeConditions(c: RunContext): Pick<Fns, 'judge' | 'doubtText' |
       // In the last round a remembered category is one no fix touched since it passed (ADR-0155); the prefix still makes it a pass.
       await skip(step, path, iteration, memory.confirming ? `${REMEMBERED_PASS_PREFIX} ${round}; no fix since then touched what it checks.` : `${REMEMBERED_PASS_PREFIX} ${round}; it runs again in the last round if a fix touches what it checks.`)
       return true
+    }
+    // The project's checks passed in the round before, and the files are the ones the command read: it would print the same (ADR-0172).
+    if (memory?.confirming && step.kind === 'command' && step.verifies === 'baseline') {
+      const checked = memory.checkedOn.get(step.id)
+      if (checked?.stamps && checked.round + 1 === iteration && provenSame(checked.stamps, await changeStampsOf(host, factory))) {
+        await skip(step, path, iteration, `${REMEMBERED_PASS_PREFIX} ${checked.round}; no file changed since the command ran.`)
+        return true
+      }
     }
     // The last round only confirms: nothing is fixed in it, every category is looked at once more.
     if (memory?.confirming && step.kind === 'refine') {
