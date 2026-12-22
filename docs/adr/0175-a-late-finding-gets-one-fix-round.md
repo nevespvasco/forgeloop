@@ -1,6 +1,6 @@
 # ADR-0175: A late finding gets one fix round
 
-* Status: Accepted
+* Status: Accepted (the wording about earlier notes, and the end after a late fix round that fails: superseded by [ADR-0176](0176-the-same-files-are-not-judged-twice-and-a-late-disagreement-waits-for-a-person.md))
 * Date: 2026-12-22
 * Supersedes in part: [ADR-0155](0155-the-last-verification-round-reruns-only-what-the-fixes-touched.md) (the round limit)
 

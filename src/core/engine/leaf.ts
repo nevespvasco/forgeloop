@@ -304,8 +304,8 @@ export function makeLeaf(c: RunContext): Pick<Fns, 'recordFollowUps' | 'runLeaf'
         }
 
         // What a command of the project's checks is about to read: the last round compares against this, not against the end of the round,
-        // because what runs after it (the guard, a reviewer) may still change the files (ADR-0172).
-        if (c.verifyMemory && leaf === 'command' && step.verifies === 'baseline' && iteration !== undefined)
+        // because what runs after it (the guard, a reviewer) may still change the files (ADR-0172). The same for the task coverage (ADR-0176).
+        if (c.verifyMemory && ((leaf === 'command' && step.verifies === 'baseline') || step.verifies === 'acceptance') && iteration !== undefined)
           c.verifyMemory.checkedOn.set(step.id, { round: iteration, stamps: await changeStampsOf(host, factory) })
         if (usesModel && resolved) await planCache(step, stepRun, resolved, promptPrefixChars)
         await producers[leaf]({ step, stepRun, command, ...(argv ? { argv } : {}), resolved, system, skills, previous, iteration, ctx })

@@ -219,6 +219,40 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     expect(existsSync(join(s.work, 'feature.txt'))).toBe(false)
   })
 
+  it('S. opens a pull request held for a person when a last review disagrees after everything had passed, and never merges it (ADR-0176)', async () => {
+    const calls: Record<string, number> = {}
+    const said = (category: string, verdict: 'pass' | 'fail', extra: object = {}) =>
+      `Read it.\n\n\`\`\`verification\n${JSON.stringify({ category, verdict, findings: verdict === 'fail' ? ['the old greeting is gone, says @octocat'] : [], ...extra })}\n\`\`\``
+    const s = await scenario({
+      model: (prompt) => {
+        if (prompt.includes('Which of these checks')) return PLAN(['api'])
+        const category = (/"category":\s*"(\w+)"/.exec(prompt) ?? /category (\w+)/.exec(prompt))?.[1]
+        if (category !== 'acceptance' && category !== 'api') return defaultModel(prompt)
+        const n = (calls[category] = (calls[category] ?? 0) + 1)
+        // The contract review fails once, so the coverage is only remembered in the round where everything passes, and then disagrees.
+        if (category === 'api') return said('api', n === 1 ? 'fail' : 'pass', { notes: ['no version bump'] })
+        return said('acceptance', n === 1 ? 'pass' : 'fail', { criteria: [{ n: 1, status: 'met', evidence: 'feature.txt' }] })
+      }
+    })
+    await s.save({ mergeWithoutApproval: true })
+    s.world.issue('ENG-1', 'Add a greeting file', { description: 'Create feature.txt with hello.\n\n## Acceptance criteria\n\n- feature.txt holds hello\n' })
+    await s.tick()
+    const row = await s.workThrough('ENG-1')
+    expect(row.phase, row.reason).toBe('waiting-checks')
+    expect(row.needsPerson).toContain('acceptance')
+    expect(row.evidence?.at(-1)?.failed).toContain('acceptance')
+    const pr = s.world.pull()
+    expect(pr.body.startsWith('### Needs a person before it merges')).toBe(true)
+    expect(pr.body).toContain('`the old greeting is gone, says @octocat`')
+    expect(pr.body).toMatch(/### Known issues[\s\S]*`no version bump`/)
+
+    s.world.approve(pr)
+    await s.tick()
+    await s.tick()
+    expect(merged(s)).toBe(0)
+    expect(await s.task('ENG-1')).toMatchObject({ phase: 'waiting-review', reason: expect.stringMatching(/waits for you to decide/) })
+  })
+
   it('B. fixes red checks with the fix factory in the same worktree and branch, then merges after the approval', async () => {
     const s = await scenario()
     await s.save()

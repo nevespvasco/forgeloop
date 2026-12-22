@@ -262,6 +262,29 @@ describe('lifecycle', () => {
     expect(row).toMatchObject({ phase: 'waiting-checks', pullRequest: { repo: 'acme/api', number: 5 }, agentState: 'In review' })
     expect(h.src.calls.some((c) => c.includes('comment A-1: Opened a pull request'))).toBe(true)
   })
+  it('never merges a pull request held for a person, also after a fix run recorded clean evidence (ADR-0176)', async () => {
+    const h = lifecycleHarness()
+    await seedWorking()
+    await h.lifecycle.onPullRequestOpened('run-A-1', { repo: 'acme/api', number: 5, url: 'https://github.com/acme/api/pull/5' }, ['acceptance'])
+    const row = (await store.tasks('p1'))[0] as TaskRow
+    expect(row.needsPerson).toEqual(['acceptance'])
+    // What a fix run leaves: it has no task coverage, so its record on the new commit says nothing failed.
+    await store.upsertTask({ ...row, evidence: [{ sha: 'a'.repeat(40), at: 2, source: 'fix', passed: ['baseline'], failed: [], warnings: [], paths: ['src/a.ts'], risk: 'low', riskReasons: [] }] })
+    await h.lifecycle.reconcile()
+    expect(h.log).not.toContain('merge')
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'waiting-review', needsPerson: ['acceptance'], reason: expect.stringMatching(/waits for you to decide/) })
+    // A task that starts again and opens another pull request with nothing open is no longer held.
+    await h.lifecycle.onPullRequestOpened('run-A-1', { repo: 'acme/api', number: 6, url: 'https://github.com/acme/api/pull/6' })
+    await h.lifecycle.reconcile()
+    expect(h.log).toContain('merge')
+  })
+  it('finishes a held task once the person merges its pull request on the host (ADR-0176)', async () => {
+    const h = lifecycleHarness({ states: { 'A-1': 'In review' }, pr: { state: async () => ({ state: 'merged', checks: 'success' }) } })
+    await seedWorking({ pullRequest: { repo: 'acme/api', number: 5 }, phase: 'waiting-review', agentState: 'In review', needsPerson: ['acceptance'] })
+    await h.lifecycle.reconcile()
+    expect(h.log).not.toContain('merge')
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'merged', agentState: 'Testing', worktreeRemoved: true })
+  })
   it('follows the whole path to a merge into the integration branch, then writes back and cleans up', async () => {
     const h = lifecycleHarness({ q: quota(1, 0.22) })
     await seedWorking({ pullRequest: { repo: 'acme/api', number: 5 }, phase: 'waiting-checks', agentState: 'In review' })

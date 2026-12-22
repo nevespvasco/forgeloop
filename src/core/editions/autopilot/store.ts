@@ -37,6 +37,7 @@ const TaskRowSchema = z.object({
     warnings: z.array(z.string().max(700)).max(10), paths: z.array(z.string().max(300)).max(200),
     risk: z.enum(['low', 'medium', 'high']), riskReasons: z.array(z.string().max(200)).max(10)
   })).max(8).optional(),
+  needsPerson: z.array(z.enum(VERIFICATION_CATEGORIES)).max(20).optional(),
   fixCounts: z.object({ checks: z.number().int().min(0), review: z.number().int().min(0), merge: z.number().int().min(0) }).optional(),
   fixKind: z.enum(['checks', 'review', 'merge']).optional(),
   handledReviews: z.array(z.string().max(200)).max(50).optional(),

@@ -90,6 +90,7 @@ describe('merge gate for a solo project (ADR-0112)', () => {
     ['production target', { baseBranch: 'main' }],
     ['other target', { baseBranch: 'feature/x' }],
     ['draft', { draft: true }],
+    ['held for a person, even with clean evidence and an approval', { needsPerson: ['acceptance' as const], humanApproved: true }],
     ['failing checks', { checks: 'failure' as const }],
     ['pending checks', { checks: 'pending' as const }],
     ['no checks', { checks: 'none' as const }],

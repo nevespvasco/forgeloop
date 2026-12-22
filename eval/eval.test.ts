@@ -34,7 +34,8 @@ async function play(c: EvalCase): Promise<Trajectory> {
   })
   const suites: Step[] = c.suites.map((s) => ({ ...step({ id: s === 'baseline' ? 'base' : s, prompt: `review ${s}` }), verifies: s as Step['verifies'] }))
   const loop: Step = { ...step({ id: 'verify', prompt: '' }), kind: 'loop', maxIterations: c.maxRounds ?? 3, stopWhenVerified: true, steps: [step({ id: 'fix', prompt: 'apply the fix' }), ...suites] }
-  const { h, events } = host(provider)
+  // The fix step comes first in every round but the first, where there is nothing to fix.
+  const { h, events } = host(provider, c.stamps ? { changeStamps: async () => c.stamps?.[Math.min(reviews.baseline ?? 1, c.stamps.length) - 1] ?? {} } : {})
   const finished = await executeRun({ run: run(factory([loop]), c.task ?? 'task'), host: h, signal: new AbortController().signal })
   return trajectoryOf({
     status: finished.status,

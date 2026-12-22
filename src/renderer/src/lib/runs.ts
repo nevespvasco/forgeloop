@@ -112,6 +112,7 @@ export function describeLoopEnd(end: LoopEnd): { tone: 'success' | 'warning' | '
   const passes = (n: number): string => `${n} ${n === 1 ? 'pass' : 'passes'}`
   if (end.reason === 'stop-text') return { tone: 'success', text: `Stopped after pass ${end.iterations}: "${end.stopText}" appeared in the output.` }
   if (end.reason === 'verified') return { tone: 'success', text: `Every selected check passed in pass ${end.iterations}.` }
+  if (end.reason === 'held') return { tone: 'warning', text: `Stopped after ${passes(end.iterations)}: every check had passed, and then a last review disagreed. The pull request waits for a person.` }
   if (end.reason === 'items') return { tone: 'success', text: `Every slice was built, in ${passes(end.iterations)}.` }
   if (end.reason === 'judged') return { tone: 'success', text: `Stopped after pass ${end.iterations}: the AI said yes to “${end.stopQuestion ?? ''}”.` }
   if (end.reason === 'limit') {
@@ -125,6 +126,7 @@ export function describeLoopEnd(end: LoopEnd): { tone: 'success' | 'warning' | '
 export function loopEndBadge(end: LoopEnd): { tone: 'success' | 'warning'; text: string } | undefined {
   if (end.reason === 'stop-text' || end.reason === 'judged' || end.reason === 'verified') return { tone: 'success', text: `Stopped at pass ${end.iterations}` }
   if (end.reason === 'items') return { tone: 'success', text: 'All slices built' }
+  if (end.reason === 'held') return { tone: 'warning', text: 'Needs a person' }
   if (end.reason === 'limit') return { tone: 'warning', text: 'Limit reached' }
   return undefined
 }
