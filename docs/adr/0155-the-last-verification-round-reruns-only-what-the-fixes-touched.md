@@ -1,6 +1,6 @@
 # ADR-0155: The last verification round reruns only what the fixes touched
 
-* Status: Accepted (the project checks in the last round: superseded by [ADR-0172](0172-the-confirming-round-does-not-run-a-command-again-on-the-same-files.md); the round limit: by [ADR-0175](0175-a-late-finding-gets-one-fix-round.md))
+* Status: Accepted (the project checks in the last round: superseded by [ADR-0172](0172-the-confirming-round-does-not-run-a-command-again-on-the-same-files.md); the round limit: by [ADR-0175](0175-a-late-finding-gets-one-fix-round.md); the task coverage in every last round: by [ADR-0176](0176-the-same-files-are-not-judged-twice-and-a-late-disagreement-waits-for-a-person.md))
 * Date: 2026-12-17
 * Supersedes in part: [ADR-0116](0116-verification-remembers-passes-and-stops-without-progress.md) (the last round that looks at everything)
 

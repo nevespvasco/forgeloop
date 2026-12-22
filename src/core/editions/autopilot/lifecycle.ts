@@ -1,5 +1,6 @@
 import { blockReason, reasonWithContext, BLOCKED_WORKTREE_DAYS } from '@autopilot/shared/failure'
 import { runFailureCause, type Holds } from '@autopilot/shared/shared-cause'
+import type { VerificationCategory } from '@shared/verification'
 import { overlappingPaths } from '@autopilot/shared/evidence'
 import { MAX_HANDLED_REVIEWS } from '@autopilot/shared/review-fix'
 import { decideMerge } from '@autopilot/shared/merge-gate'
@@ -77,7 +78,7 @@ export interface LifecycleDeps {
 
 export interface Lifecycle {
   startHeld(row: TaskRow, reason: string): Promise<void>
-  onPullRequestOpened(runId: string, pr: { repo: string; number: number; url: string }): Promise<void>
+  onPullRequestOpened(runId: string, pr: { repo: string; number: number; url: string }, needsPerson?: VerificationCategory[]): Promise<void>
   onRunFinished(runId: string, status: 'succeeded' | 'failed' | 'cancelled', error?: string): Promise<void>
   reconcile(): Promise<void>
   block(row: TaskRow, reason: string): Promise<void>
@@ -339,7 +340,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
     // Another open pull request of this project that was opened first and touches the same files goes first (ADR-0106).
     const mine = (row.evidence ?? []).find((e) => e.sha === review.headSha)
     const waitsFor = mine ? await olderOverlaps(row, mine.paths) : []
-    const base = { waitsFor, headSha: review.headSha, evidence: mine, baseBranch: review.baseBranch, draft: review.draft, checks: state.checks, humanApproved: review.humanApproved, changesRequested: review.changesRequested, mergeable: review.mergeable, threads: review.threads }
+    const base = { waitsFor, ...(row.needsPerson ? { needsPerson: row.needsPerson } : {}), headSha: review.headSha, evidence: mine, baseBranch: review.baseBranch, draft: review.draft, checks: state.checks, humanApproved: review.humanApproved, changesRequested: review.changesRequested, mergeable: review.mergeable, threads: review.threads }
     // The cheap conditions first: the TypeSafe question is only asked once nothing else stands in the way.
     const cheap = decideMerge({ ...base, comments: review.texts.map((t) => ({ id: t.id, verdict: 'clear' as const })) }, config)
     if (!cheap.allowed) {
@@ -473,11 +474,11 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       await requeue(row, { attempt: row.attempt, usedAtStart: undefined }, reason)
     },
 
-    async onPullRequestOpened(runId, pr) {
+    async onPullRequestOpened(runId, pr, needsPerson = []) {
       const row = await byRun(runId)
       if (!row || row.fixRunId === runId) return
       const config = await deps.store.getConfig(row.projectId)
-      const next = await save(row, { phase: 'waiting-checks', pullRequest: { repo: pr.repo, number: pr.number }, pullRequestUrl: pr.url, reason: undefined })
+      const next = await save(row, { phase: 'waiting-checks', pullRequest: { repo: pr.repo, number: pr.number }, pullRequestUrl: pr.url, needsPerson, reason: undefined })
       await say(next, `Opened a pull request: ${pr.url}`)
       await move(next, config, 'pr-opened')
     },

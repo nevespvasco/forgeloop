@@ -390,16 +390,36 @@ describe('the last round reruns only what a fix touched since it passed (ADR-015
     expect(stepRun(done, 'verify#3/acc')?.status).toBe('succeeded')
   })
 
-  it('looks at the task coverage again in the last round even when it ran in the round before', async () => {
+  it('does not ask the task coverage again about the files it passed on in the round before (ADR-0176)', async () => {
     let accCalls = 0
     const provider = scripted((q) => (q.prompt.includes('review acc') ? verdict('acceptance', ++accCalls >= 2 ? 'pass' : 'fail') : verdict(q.prompt.includes('review ui') ? 'ui' : 'security', 'pass')))
     const r = run(factory([verifyLoop([suite('ui', 'ui'), suite('sec', 'security'), suite('acc', 'acceptance')], 2)]), 'task')
     r.verification = { categories: ['acceptance', 'security', 'ui'], sources: {} }
-    const done = await go(r, host(provider, { changeStamps: stampsBy({ 'src/a.ts': 'a' }, { 'src/a.ts': 'a', 'src/renderer/App.tsx': 'b' }) }).h)
+    const before = { 'src/a.ts': 'a' }
+    const after = { 'src/a.ts': 'a', 'src/renderer/App.tsx': 'b' }
+    // Taken twice a round: just before the coverage runs, and at the end.
+    const done = await go(r, host(provider, { changeStamps: stampsBy(before, before, after, after) }).h)
     expect(done.status).toBe('succeeded')
-    expect([stepRun(done, 'verify#2/acc')?.status, stepRun(done, 'verify#3/acc')?.status]).toEqual(['succeeded', 'succeeded'])
+    expect([stepRun(done, 'verify#2/acc')?.status, stepRun(done, 'verify#3/acc')?.status]).toEqual(['succeeded', 'skipped'])
+    expect(accCalls).toBe(2)
     expect(stepRun(done, 'verify#3/ui')?.status).toBe('succeeded')
     expect(stepRun(done, 'verify#3/sec')?.status).toBe('skipped')
+  })
+
+  it('asks the task coverage again when the files changed while it ran, or when they cannot be proven the same', async () => {
+    const base = { 'src/a.ts': 'a' }
+    const ui = { 'src/a.ts': 'a', 'src/renderer/App.tsx': 'b' }
+    const unread = { ...ui, 'src/big.ts': null }
+    const cases: EngineHost['changeStamps'][] = [stampsBy(base, base, ui, { ...ui, 'src/b.ts': 'c' }), stampsBy(base, base, unread, unread), async () => { throw new Error('no git') }]
+    for (const changeStamps of cases) {
+      let accCalls = 0
+      const provider = scripted((q) => (q.prompt.includes('review acc') ? verdict('acceptance', ++accCalls >= 2 ? 'pass' : 'fail') : verdict(q.prompt.includes('review ui') ? 'ui' : 'security', 'pass')))
+      const r = run(factory([verifyLoop([suite('ui', 'ui'), suite('sec', 'security'), suite('acc', 'acceptance')], 2)]), 'task')
+      r.verification = { categories: ['acceptance', 'security', 'ui'], sources: {} }
+      const done = await go(r, host(provider, { changeStamps }).h)
+      expect(done.status).toBe('succeeded')
+      expect(stepRun(done, 'verify#3/acc')?.status).toBe('succeeded')
+    }
   })
 
   it('counts a file it could not read as changed', async () => {

@@ -1090,14 +1090,16 @@ export interface ApprovalCommand {
 export type ApprovalGateKind = 'before' | 'after' | 'command' | 'condition'
 
 export interface LoopEnd {
-  /** `items`: every slice of the ledger was built (ADR-0133). */
-  reason: 'stop-text' | 'judged' | 'verified' | 'limit' | 'completed' | 'items'
+  /** `items`: every slice of the ledger was built (ADR-0133). `held`: everything had passed and a last review disagreed, so a person decides (ADR-0176). */
+  reason: 'stop-text' | 'judged' | 'verified' | 'limit' | 'completed' | 'items' | 'held'
   /** Passes that ran. */
   iterations: number
   /** The stop text the loop was set to wait for, when there was one. */
   stopText?: string
   /** The question a `judged` stop was set to wait for, when there was one. */
   stopQuestion?: string
+  /** A `held` loop: what each check that did not agree said. Model text, capped: shown as plain text only. */
+  held?: { category: VerificationCategory; findings: string[] }[]
 }
 
 export interface StepRun {

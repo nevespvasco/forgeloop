@@ -58,7 +58,7 @@ export interface VerifyMemory {
   passedRound: Map<VerificationCategory, number>
   /** This round only confirms: the one before had no failure, and nothing is fixed in it. */
   confirming: boolean
-  /** By step id, what the changed files held just before a command of the project's checks last ran, and in which round (ADR-0172). */
+  /** By step id, what the changed files held just before a command of the project's checks (ADR-0172) or the task coverage (ADR-0176) last ran, and in which round. */
   checkedOn: Map<string, { round: number; stamps: Record<string, string | null> | undefined }>
   /** What the project's checks warned about in the last round: a round that does not run them again still says it. */
   checkWarnings: string[]

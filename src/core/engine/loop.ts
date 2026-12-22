@@ -1,4 +1,4 @@
-import type { Step, StepRun } from '@shared/domain'
+import type { LoopEnd, Step, StepRun } from '@shared/domain'
 import { ADDRESS_IN_USE_MARK, NO_CHANGE_MARK, UNJUDGED_ERROR_PREFIX, VERIFICATION_ERROR_PREFIX } from '@shared/autopilot-helpers'
 import { extractArtifacts } from '@shared/artifacts'
 import { BASE_CHECKS_ID, compareChecks, comparisonFindings, parseMeasure } from '@shared/base-checks'
@@ -13,7 +13,7 @@ import { errorMessage } from '../errors'
 import { Stop } from './common'
 import type { Ctx } from './common'
 import type { Fns, RunContext, VerifyMemory } from './context'
-import { changeStampsOf, sameStamps } from './stamps'
+import { changeStampsOf, provenSame, sameStamps } from './stamps'
 
 export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepareVerificationRound' | 'verificationResults' | 'runLoop'> {
   const { run, host, factory } = c
@@ -196,6 +196,34 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
     return again
   }
 
+  /**
+   * What a pull request held for a person has to say, when a loop that would block may end that way instead (ADR-0176); undefined when it
+   * may not. Only an autopilot run whose task coverage is part of the plan, that had a round with nothing failing, and whose last round
+   * left the project's checks and the security review passing and no criterion of the task open. Decided from the record, never by a model.
+   */
+  const heldFindings = (suites: { step: Step; rel: string }[], prefix: string, results: ReturnType<typeof verificationResults>, wasGreen: boolean, stale: ReadonlySet<VerificationCategory>): NonNullable<LoopEnd['held']> | undefined => {
+    if (run.trigger !== 'autopilot' || !wasGreen) return undefined
+    const of = (category: VerificationCategory) => results.find((r) => r.category === category)
+    const ranIn = (category: VerificationCategory): StepRun[] =>
+      suites.filter((s) => s.step.verifies === category).map((s) => run.stepRuns.find((r) => r.path === `${prefix}${s.rel}`)).filter((r): r is StepRun => !!r && r.status !== 'skipped')
+    const coverage = of('acceptance')
+    if (!coverage || of('baseline')?.verdict !== 'pass') return undefined
+    if (of('security')?.verdict === 'fail' || stale.has('security')) return undefined
+    // Without a list of criteria there is nothing that says the core of the task is done: a coverage that fails then blocks as before.
+    if (coverage.verdict === 'fail' && (taskCriteria.length === 0 || ranIn('acceptance').some((r) => criteriaFindings(r.output, taskCriteria).length > 0))) return undefined
+    const failed = results.filter((r) => r.verdict === 'fail')
+    // A command or a device check that failed is a fact, not an opinion: it blocks, also when a reviewer of its category failed too.
+    const measured = suites.filter((s) => (s.step.kind === 'command' || s.step.kind === 'device') && failed.some((r) => r.category === s.step.verifies))
+    if (measured.some((s) => {
+      const sr = run.stepRuns.find((r) => r.path === `${prefix}${s.rel}`)
+      return sr && sr.status !== 'skipped' && (sr.status !== 'succeeded' || (s.step.kind === 'command' && commandVerdict(sr.output, s.step.verifies as VerificationCategory).verdict === 'fail'))
+    })) return undefined
+    return [
+      ...failed.map((r) => ({ category: r.category, findings: ranIn(r.category).length > 0 ? r.findings : ['It did not read the final change.'] })),
+      ...[...stale].filter((category) => !failed.some((r) => r.category === category)).map((category) => ({ category, findings: ['It did not read the change again after the last fix.'] }))
+    ]
+  }
+
   /** A loop: its body, in order, up to `maxIterations` times or until `stopWhen` appears. */
   const runLoop = async (step: Step, path: string, iteration: number | undefined, ctx: Ctx, previousIn: string, seeds?: StepRun[]): Promise<string> => {
     let previous = previousIn
@@ -219,6 +247,8 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
     let driftedOn: VerificationCategory[] | undefined
     let stoppedJudged = false
     let stoppedItems = false
+    // What a person has to decide, when the last round allows a pull request held for one (ADR-0176).
+    let held: LoopEnd['held']
     // A slice loop (ADR-0133): the engine keeps the ledger of which slice is built. A list it cannot read leaves the loop as it was.
     let ledger: SliceLedger | undefined
     const checkId = [...body].reverse().find((s) => s.kind === 'command' && !s.disabled)?.id
@@ -313,6 +343,8 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
           const mem = memory as NonNullable<typeof memory>
           mem.checkWarnings = results.find((r) => r.category === 'baseline')?.warnings ?? []
           stamps.set(i, await stampChanges())
+          // Only what the last round said may hold a pull request.
+          held = undefined
           if (failing.length === 0) {
             // Some categories were not run in this round, only remembered: one last round looks again at those a fix touched since they
             // passed, and the task coverage again, before the loop ends (ADR-0155). When none is left, this round already saw the end
@@ -323,8 +355,14 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
               const passed = results.filter((r) => r.verdict === 'pass' && r.category !== 'baseline').map((r) => r.category)
               for (const category of passed) if (!mem.skip.has(category)) mem.passedRound.set(category, i)
               mem.confirming = true
-              // The task coverage looks at the end state in every last round, even when it ran in this one.
-              mem.skip = new Set(passed.filter((category) => !again.has(category) && category !== 'acceptance'))
+              // The task coverage too, when the files are proven to be the ones it just passed: asked twice about the same change it may
+              // answer differently, and that is no finding (ADR-0176). Any doubt about the files asks it again.
+              const coverage = suites.filter((s) => s.step.verifies === 'acceptance')
+              const coverageStands = coverage.length > 0 && coverage.every((s) => {
+                const seen = mem.checkedOn.get(s.step.id)
+                return seen?.round === i && seen.stamps !== undefined && provenSame(seen.stamps, stamps.get(i))
+              })
+              mem.skip = new Set(passed.filter((category) => !again.has(category) && (category !== 'acceptance' || coverageStands)))
               if (!bonusUsed && i + 1 >= end) {
                 end = i + 2
                 bonusUsed = true
@@ -334,6 +372,9 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
             stoppedVerified = true
             break
           }
+          // A round that only confirms already ran what a fix touched; any other round leaves remembered reviews that have not seen its fix.
+          const stale = mem.confirming ? new Set<VerificationCategory>() : rerunInLastRound(mem.skip, mem.passedRound, stamps, stamps.get(i))
+          held = heldFindings(suites, prefix, results, history.some((round) => round.length === 0), stale)
           // Only commands failed, and nothing a fix step writes can make them pass (ADR-0169): every one could not start because an
           // address was taken on the machine, or they failed again on files the fix step of this round left exactly as they were.
           const failed = results.filter((r) => r.verdict === 'fail')
@@ -416,11 +457,13 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
           'failed',
           `${VERIFICATION_ERROR_PREFIX}: ${stalledOn.map((c) => VERIFICATION_LABEL[c]).join(', ')} failed in each of the last ${STALL_ROUNDS} rounds and the number of failing checks did not go down, so the loop stopped after ${ran} ${ran === 1 ? 'round' : 'rounds'}. Read the findings and decide what to change before resuming.`
         )
-      if (verified && !stoppedVerified)
+      if (verified && !stoppedVerified && !held)
         throw new Stop('failed', `${VERIFICATION_ERROR_PREFIX}: ${failing.map((c) => (c === 'review' && failing.includes('acceptance') ? `${VERIFICATION_LABEL[c]} (not reached: it waits for the task coverage)` : VERIFICATION_LABEL[c])).join(', ')} still failing after ${ran} ${ran === 1 ? 'round' : 'rounds'}.`)
       const judgedQuestion = judgedStop?.question.trim() || undefined
       loopRun.loopEnd = stoppedVerified
         ? { reason: 'verified', iterations: ran }
+        : verified && held
+        ? { reason: 'held', iterations: ran, held }
         : stoppedItems
         ? { reason: 'items', iterations: ran }
         : stoppedOnText

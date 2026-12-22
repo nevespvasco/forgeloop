@@ -272,10 +272,7 @@ describe('the task coverage and the code review in a verified loop', () => {
 describe('the last round reruns what the fixes touched (ADR-0155)', () => {
   const body = [suite('base', 'baseline'), suite('acceptance', 'acceptance'), suite('review', 'review'), suite('security', 'security'), suite('ui', 'ui')]
   /** The changed file holds one thing after round 1 and another from round 2 on: the fix of round 2 edited it. */
-  const editedInRound2 = (file: string) => {
-    let calls = 0
-    return async () => ({ [file]: ++calls === 1 ? 'sha256:before' : 'sha256:after' })
-  }
+  const editedInRound2 = (file: string, uiCalls: () => number) => async () => ({ [file]: uiCalls() < 2 ? 'sha256:before' : 'sha256:after' })
 
   it('does not run the security review again for a fix to a label in a component, and still checks the task and the code', async () => {
     let uiCalls = 0
@@ -284,7 +281,7 @@ describe('the last round reruns what the fixes touched (ADR-0155)', () => {
       if (of('ui')) return verdict('ui', ++uiCalls === 1 ? 'fail' : 'pass')
       return verdict(of('acceptance') ? 'acceptance' : of('review') ? 'review' : of('security') ? 'security' : 'baseline', 'pass')
     })
-    const { h, events } = host(provider, { changedPaths: async () => ['src/renderer/SaveButton.tsx'], changeStamps: editedInRound2('src/renderer/SaveButton.tsx') })
+    const { h, events } = host(provider, { changedPaths: async () => ['src/renderer/SaveButton.tsx'], changeStamps: editedInRound2('src/renderer/SaveButton.tsx', () => uiCalls) })
     const r = await executeRun({ run: run(factory([loop(body)]), 'Fix the aria-label on the login button'), host: h, signal: new AbortController().signal })
     expect(r.status).toBe('succeeded')
     expect(r.verification?.categories).toEqual(['baseline', 'acceptance', 'review', 'security', 'ui'])
@@ -306,10 +303,27 @@ describe('the last round reruns what the fixes touched (ADR-0155)', () => {
       if (of('ui')) return verdict('ui', ++uiCalls === 1 ? 'fail' : 'pass')
       return verdict(of('acceptance') ? 'acceptance' : of('review') ? 'review' : of('security') ? 'security' : 'baseline', 'pass')
     })
-    const { h } = host(provider, { changedPaths: async () => ['src/renderer/SaveButton.tsx', 'src/main/auth.ts'], changeStamps: editedInRound2('src/main/auth.ts') })
+    const { h } = host(provider, { changedPaths: async () => ['src/renderer/SaveButton.tsx', 'src/main/auth.ts'], changeStamps: editedInRound2('src/main/auth.ts', () => uiCalls) })
     const r = await executeRun({ run: run(factory([loop(body)]), 'Fix the aria-label on the login button'), host: h, signal: new AbortController().signal })
     expect(r.status).toBe('succeeded')
     expect(r.stepRuns.find((s) => s.path === 'verify#3/security')?.status).toBe('succeeded')
+  })
+})
+
+describe('what reviewers note without failing the change (ADR-0176)', () => {
+  const out = (category: string, body: object) => `\`\`\`verification\n${JSON.stringify({ category, verdict: 'pass', findings: [], ...body })}\n\`\`\``
+  const sr = (stepId: string, status: string, output: string, kind = 'custom') => ({ stepId, status, output, kind })
+  it('reads notes from any reviewer, capped, and never as a finding', () => {
+    expect(parseVerificationVerdict(out('api', { notes: ['the error shape differs', 3, ''] }), 'api')).toEqual({ verdict: 'pass', findings: [], notes: ['the error shape differs'] })
+    expect(parseVerificationVerdict(out('api', { notes: Array.from({ length: 200 }, (_, n) => `n${n}`) }), 'api').notes?.length).toBeLessThanOrEqual(20)
+    expect(parseVerificationVerdict(out('api', { notes: 'text' }), 'api').notes).toBeUndefined()
+  })
+  it('lists the notes of each reviewer’s last finished review once, and none from a command', async () => {
+    const { knownIssuesOf } = await import('../src/core/integrations/pull-request')
+    expect(knownIssuesOf({ stepRuns: [
+      sr('acceptance', 'succeeded', out('acceptance', { notes: ['old'] })), sr('acceptance', 'succeeded', out('acceptance', { notes: ['seasons are partial'] })), sr('acceptance', 'skipped', ''),
+      sr('api', 'succeeded', out('api', { notes: ['seasons are partial', 'no version bump'] })), sr('ui', 'succeeded', out('ui', { notes: ['printed'] }), 'command')
+    ] } as never)).toEqual(['seasons are partial', 'no version bump'])
   })
 })
 

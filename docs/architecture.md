@@ -661,7 +661,9 @@ parsers), `stopWhenVerified` loops, the *Autopilot* template and `CiService.push
 with the names of every changed file and says where a cut copy continues, and the task coverage review has a larger diff budget and the
 middle model tier. A fix step in the first round of a verified loop is skipped while no check has run and no earlier answer left a file unwritten (`{{steps.file-notes.output}}`). A verified loop does not run a category again once it passed, until one last round that runs all of them (it may
 come one round past the limit). When that last round fails at the limit, once per run one more round fixes what it found and one confirms it
-([ADR-0175](adr/0175-a-late-finding-gets-one-fix-round.md)). It ends early when no round had fewer failing categories than the first of the last three. A task
+([ADR-0175](adr/0175-a-late-finding-gets-one-fix-round.md)). The task coverage is not asked again about the files it just passed on, and an
+Autopilot run that had passed everything and then met a review that disagrees ends its loop as `held`: the pull request opens with what is
+open, `TaskRow.needsPerson` is set and the app never merges it ([ADR-0176](adr/0176-the-same-files-are-not-judged-twice-and-a-late-disagreement-waits-for-a-person.md)). It ends early when no round had fewer failing categories than the first of the last three. A task
 of size XL is cut into slices (L was too, until ADR-0142) by a plan step and built one per pass of a loop that runs the project's tests after each, before the
 whole change is verified. The engine keeps the ledger of those slices (`Step.itemsFrom`, `StepRun.ledger`, `shared/slices.ts`,
 [ADR-0133](adr/0133-the-engine-keeps-the-slice-ledger.md)): a pass gets its slice as `{{each}}`, the other titles as `{{each.done}}` and
