@@ -263,6 +263,7 @@ export function makeText(c: RunContext): Pick<Fns, 'planCache' | 'produceText'> 
           cwd: projectPath,
           allowEdits,
           ...(unattended ? { unattended: true } : {}),
+          ...(options.run.trigger === 'autopilot' ? { disableAdvisor: true } : {}),
           ...(stepRun.kind === 'review' ? { proposeFiles: false } : {}),
           ...(files.workspace ? { workspace: files.workspace } : {}),
           ...(mcpSpec ? { mcpServers: [mcpSpec] } : {}),
