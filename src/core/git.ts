@@ -149,14 +149,7 @@ export async function gitChangedSince(projectPath: string, base?: string): Promi
   if (!(await isRepo(root)) || !(await hasHead(root))) return []
   let since = 'HEAD'
   const name = base ? await validBranchName(root, base).catch(() => undefined) : undefined
-  for (const ref of name ? [`refs/heads/${name}`, `refs/remotes/origin/${name}`] : []) {
-    const met = await run(root, ['merge-base', 'HEAD', ref])
-    const sha = firstLine(met.stdout)
-    if (met.code === 0 && /^[0-9a-f]{7,64}$/.test(sha)) {
-      since = sha
-      break
-    }
-  }
+  if (name) since = (await forkPoint(root, name)) ?? since
   const changed = await run(root, ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=d', '--relative', '--no-ext-diff', since, '--', '.'])
   if (changed.code !== 0) throw failure(changed, 'Could not list the changed files')
   const untracked = await run(root, ['ls-files', '--others', '--exclude-standard', '-z', '--', '.'])
@@ -388,6 +381,9 @@ export interface WorktreeInput {
   branch: string
   /** What the new branch starts from. Default: where the project is now. */
   base?: string
+  /** The remote whose copy of `base` also counts (default `origin`), and whether it wins when the two have diverged (ADR-0174). */
+  remote?: string
+  preferRemote?: boolean
   /** A full commit hash to start from instead of `base` (ADR-0148): checked by git before anything is made. */
   commit?: string
 }
@@ -410,23 +406,49 @@ export async function gitWorktreeAdd(input: WorktreeInput): Promise<{ path: stri
   const dir = resolve(root, branch.replace(/\//g, '-'))
   if (!dir.startsWith(root + sep)) throw new AppError('That worktree would be outside its folder.', 'invalid')
   if (await lstat(dir).then(() => true, () => false)) throw new AppError(`${dir} already exists. Choose another branch name or remove the folder.`, 'invalid')
-  const start = input.commit ? await commitStart(repo, input.commit) : base ? await worktreeStart(repo, base) : undefined
+  const start = input.commit ? await commitStart(repo, input.commit) : base ? await baseRef(repo, base, input.remote, input.preferRemote) : undefined
   // `--no-track`: the new branch never follows its base, so nothing it pushes can land on the base branch by default.
   const made = await run(repo, ['worktree', 'add', '--no-track', '-b', branch, '--', dir, ...(start ? [start] : [])], 1024 * 1024, PUSH_TIMEOUT_MS)
   if (made.code !== 0) throw failure(made, `Could not make a worktree for "${branch}"`)
   return { path: await realpath(dir), branch }
 }
 
+const refExists = async (repo: string, ref: string): Promise<boolean> => (await run(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])).code === 0
+const isAncestor = async (repo: string, older: string, newer: string): Promise<boolean> => (await run(repo, ['merge-base', '--is-ancestor', older, newer])).code === 0
+
 /**
- * The commit a worktree starts from, for a base branch name: the local branch when there is one, otherwise the same branch of
- * `origin` (a fresh clone has only `origin/develop`, and newer git no longer guesses that). Full ref names, so a tag or a file of
+ * The ref a base branch name stands for (ADR-0174): the local branch or the same branch of the remote as last fetched, whichever
+ * holds the other's commits. Merges happen on the remote, so a local branch that was never pulled is behind it. When the two
+ * have diverged the local one wins, unless `preferRemote` says the work lands on the remote. Full ref names, so a tag or a file of
  * the same name can never be taken instead.
  */
-async function worktreeStart(repo: string, base: string): Promise<string> {
-  for (const ref of [`refs/heads/${base}`, `refs/remotes/origin/${base}`]) {
-    if ((await run(repo, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])).code === 0) return ref
+async function baseRef(repo: string, base: string, remote = 'origin', preferRemote = false): Promise<string> {
+  const local = `refs/heads/${base}`
+  const far = `refs/remotes/${remote}/${base}`
+  const [here, there] = [await refExists(repo, local), await refExists(repo, far)]
+  if (here && there) {
+    if (await isAncestor(repo, local, far)) return far
+    return preferRemote && !(await isAncestor(repo, far, local)) ? far : local
   }
-  throw new AppError(`The branch "${base}" does not exist here or on origin. Create it, or fetch it, before starting.`, 'invalid')
+  if (here) return local
+  if (there) return far
+  throw new AppError(`The branch "${base}" does not exist here or on ${remote}. Create it, or fetch it, before starting.`, 'invalid')
+}
+
+/**
+ * Where the checked-out branch left a base branch: of the merge bases with the local branch and with each remote's copy, the newest.
+ * A branch cut from the remote would otherwise be compared with a stale local one, and what was merged since would look like its own.
+ */
+async function forkPoint(repo: string, branch: string): Promise<string | undefined> {
+  const remotes = (await run(repo, ['for-each-ref', '--format=%(refname)', `refs/remotes/*/${branch}`])).stdout.split('\n').map((l) => l.trim()).filter(Boolean)
+  let newest: string | undefined
+  for (const ref of [`refs/heads/${branch}`, ...remotes]) {
+    const found = await run(repo, ['merge-base', 'HEAD', ref])
+    const sha = firstLine(found.stdout)
+    if (found.code !== 0 || !/^[0-9a-f]{7,64}$/.test(sha)) continue
+    if (!newest || (await isAncestor(repo, newest, sha))) newest = sha
+  }
+  return newest
 }
 
 /** A full commit hash that exists in this repository, as a worktree start (ADR-0148). Never a name: a hash only. */
@@ -468,12 +490,7 @@ export async function gitCheckTaskBase(projectPath: string, input: { branch: str
   const branch = await validBranchName(root, input.branch)
   const integration = await validBranchName(root, input.integration)
   if (branch === integration) return { ok: false, why: 'is-integration' }
-  const refOf = async (name: string): Promise<string | undefined> => {
-    for (const ref of [`refs/heads/${name}`, `refs/remotes/origin/${name}`]) {
-      if ((await run(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])).code === 0) return ref
-    }
-    return undefined
-  }
+  const refOf = (name: string): Promise<string | undefined> => baseRef(root, name, 'origin', true).catch(() => undefined)
   const target = await refOf(branch)
   const base = await refOf(integration)
   if (!target || !base) return { ok: false, why: 'not-found' }
@@ -892,15 +909,10 @@ export async function gitShowAtBase(projectPath: string, rawBase: string, file: 
   const root = await projectRoot(projectPath)
   if (!isSafeRelativePath(file) || !(await isRepo(root)) || !(await hasHead(root))) return undefined
   const branch = await validBranchName(root, rawBase)
-  for (const ref of [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`]) {
-    const found = await run(root, ['merge-base', 'HEAD', ref])
-    const base = firstLine(found.stdout)
-    if (found.code === 0 && /^[0-9a-f]{7,64}$/.test(base)) {
-      const shown = await run(root, ['show', `${base}:${file}`])
-      return shown.code === 0 ? shown.stdout : undefined
-    }
-  }
-  return undefined
+  const base = await forkPoint(root, branch)
+  if (!base) return undefined
+  const shown = await run(root, ['show', `${base}:${file}`])
+  return shown.code === 0 ? shown.stdout : undefined
 }
 
 export async function gitRevertProtected(
@@ -911,14 +923,7 @@ export async function gitRevertProtected(
   const root = await projectRoot(projectPath)
   if (!(await isRepo(root)) || !(await hasHead(root))) return []
   const branch = await validBranchName(root, rawBase)
-  let base: string | undefined
-  for (const ref of [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`]) {
-    const found = await run(root, ['merge-base', 'HEAD', ref])
-    if (found.code === 0 && /^[0-9a-f]{7,64}$/.test(firstLine(found.stdout))) {
-      base = firstLine(found.stdout)
-      break
-    }
-  }
+  const base = await forkPoint(root, branch)
   if (!base) return []
   const changed = await run(root, ['diff', '--name-status', '-z', '--no-renames', '--no-ext-diff', base, '--'])
   if (changed.code !== 0) return []

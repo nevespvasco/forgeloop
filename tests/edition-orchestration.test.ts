@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { CHECKS_PENDING_LIMIT_MS, createLifecycle } from '@core/editions/autopilot/lifecycle'
+import { createHolds, type Holds } from '@autopilot/shared/shared-cause'
 import { createPromotionCheck } from '@core/editions/autopilot/promotion-check'
 import { createScheduler } from '@core/editions/autopilot/scheduler'
 import { EditionStore } from '@core/editions/autopilot/store'
@@ -210,7 +211,7 @@ describe('scheduler', () => {
   })
 })
 
-function lifecycleHarness(opts: { prerequisites?: PrerequisitePort; base?: BasePort; manager?: ManagerPort; explain?: (runId: string) => Promise<string | undefined>; states?: Record<string, string>; pr?: Partial<PullRequestPort>; q?: ReturnType<typeof quota>; topics?: Record<string, 'clear' | 'pending' | 'unsure'> } = {}) {
+function lifecycleHarness(opts: { prerequisites?: PrerequisitePort; base?: BasePort; manager?: ManagerPort; explain?: (runId: string) => Promise<string | undefined>; states?: Record<string, string>; pr?: Partial<PullRequestPort>; q?: ReturnType<typeof quota>; topics?: Record<string, 'clear' | 'pending' | 'unsure'>; holds?: Holds } = {}) {
   const src = fakeSource([], opts.states ?? { 'A-1': 'In progress' })
   const runs = fakeRuns()
   const q = opts.q ?? quota(1)
@@ -235,6 +236,7 @@ function lifecycleHarness(opts: { prerequisites?: PrerequisitePort; base?: BaseP
   const lifecycle = createLifecycle({
     store, source: () => src.port, pr, judge: judge({}, opts.topics), quota: q, runs: runs.port,
     worktrees: { remove: async (r) => void log.push(`rm ${r.taskId}`) },
+    ...(opts.holds ? { holds: opts.holds } : {}),
     ...(opts.manager ? { manager: opts.manager } : {}),
     ...(opts.base ? { base: opts.base } : {}),
     ...(opts.prerequisites ? { prerequisites: opts.prerequisites } : {}),
@@ -490,6 +492,15 @@ describe('lifecycle', () => {
     expect(row.reason).toMatch(/^Verification did not pass: UI review, Design still failing after 19 rounds\. Why: 4 rounds had something failing/)
     expect(row.reason).toMatch(/concept task checked like code/)
     expect((row.reason ?? '').length).toBeLessThanOrEqual(500)
+  })
+  it('pauses a task with work to keep when the provider fails, holding the queue instead of blocking (ADR-0174)', async () => {
+    const holds = createHolds()
+    const h = lifecycleHarness({ holds })
+    await seedWorking()
+    await h.lifecycle.onRunFinished('run-A-1', 'failed', 'Claude CLI reported an error: Claude usage limit reached')
+    expect((await store.tasks('p1'))[0]).toMatchObject({ phase: 'paused', held: true, runId: 'run-A-1' })
+    expect(holds.of('p2')).toMatch(/usage limit/)
+    expect(h.src.calls.filter((c) => c.includes('comment'))).toEqual([])
   })
   it('blocks a run that fails, creates follow-ups for one that succeeds, and blocks one without a pull request', async () => {
     const h = lifecycleHarness()

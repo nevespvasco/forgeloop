@@ -1,4 +1,5 @@
 import { blockReason, reasonWithContext, BLOCKED_WORKTREE_DAYS } from '@autopilot/shared/failure'
+import { runFailureCause, type Holds } from '@autopilot/shared/shared-cause'
 import { overlappingPaths } from '@autopilot/shared/evidence'
 import { MAX_HANDLED_REVIEWS } from '@autopilot/shared/review-fix'
 import { decideMerge } from '@autopilot/shared/merge-gate'
@@ -48,6 +49,8 @@ const BASE_REFUSED: Record<BaseRefusalReason | 'moved' | 'unreadable', string> =
 }
 
 export interface LifecycleDeps {
+  /** Where a failure every task shares holds the queue (ADR-0174). */
+  holds?: Holds
   store: TaskStorePort
   source(projectId: string): TaskSourcePort | undefined
   pr: PullRequestPort
@@ -73,6 +76,7 @@ export interface LifecycleDeps {
 }
 
 export interface Lifecycle {
+  startHeld(row: TaskRow, reason: string): Promise<void>
   onPullRequestOpened(runId: string, pr: { repo: string; number: number; url: string }): Promise<void>
   onRunFinished(runId: string, status: 'succeeded' | 'failed' | 'cancelled', error?: string): Promise<void>
   reconcile(): Promise<void>
@@ -460,6 +464,12 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
   const api: Lifecycle = {
     block,
 
+    /** The task did not start for a cause that is not its own: it waits in the queue, and nothing is written to the tracker but its state. */
+    async startHeld(row, reason) {
+      // The same attempt again: no run was saved for this one.
+      await requeue(row, { attempt: row.attempt, usedAtStart: undefined }, reason)
+    },
+
     async onPullRequestOpened(runId, pr) {
       const row = await byRun(runId)
       if (!row || row.fixRunId === runId) return
@@ -482,6 +492,14 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       if (status === 'failed') {
         // The reason the person reads carries the "why" as well as the engine's line (the task page shows nothing else).
         const text = reasonWithContext(error ?? 'The run failed.', await deps.explain?.(runId).catch(() => undefined))
+        // The provider or a daily limit would fail the next task too: the queue waits, and this one stays where it stopped (ADR-0174).
+        const shared = row.runId === runId && deps.holds && error && !error.startsWith(VERIFICATION_ERROR_PREFIX) ? runFailureCause(error) : undefined
+        if (shared) {
+          deps.holds?.set(shared, row.projectId, error ?? '')
+          // Nothing to keep: the same task goes back to the queue and is the one that tries again, so no other one is used up.
+          if (await deps.worktrees.discardUntouched?.(row).catch(() => false)) return void (await requeue(row, {}, text.slice(0, 500)))
+          return void (await save(row, { phase: 'paused', held: true, reason: text.slice(0, 500) }))
+        }
         // The manager gets one go per task, and only where the person allowed it (ADR-0120). Anything it cannot do is the old behaviour: blocked.
         // A wrong base is not a step the manager can fix: the task starts again from where its code is, or blocks (ADR-0138).
         if (error?.startsWith(WRONG_BASE_PREFIX) && row.runId === runId) return moveBase(row, runId, text)
@@ -592,7 +610,7 @@ export function createLifecycle(deps: LifecycleDeps): Lifecycle {
       // A refusal (the daily limits, a worktree that is gone) leaves the task as it is and tells the person why.
       const resumed = await deps.runs.resume(row.runId, message)
       // A warning about a failure resumed again and again stays on the task while it works: it is the only place a task note shows it.
-      const working = await save(row, { phase: 'working', reason: resumed.warning?.slice(0, 500), blockedAt: undefined, runId: resumed.runId, fixRunId: undefined, fixAttempts: 0 })
+      const working = await save(row, { phase: 'working', held: undefined, reason: resumed.warning?.slice(0, 500), blockedAt: undefined, runId: resumed.runId, fixRunId: undefined, fixAttempts: 0 })
       const config = await deps.store.getConfig(row.projectId)
       const source = deps.source(row.projectId)
       const task = ref(working)

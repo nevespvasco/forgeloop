@@ -186,6 +186,8 @@ export interface ServiceOptions {
    * and its unpushed branch are removed again (the caller reports the failure).
    */
   afterWorkspace?: (workspace: RunWorkspace, factory: Factory) => Promise<void>
+  /** Before a worktree is cut: brings in what the remote has and names that remote (ADR-0174). A throw stops the start. */
+  beforeWorkspace?: (factory: Factory) => Promise<string | undefined>
   /** Puts back the files a task may not change, before a verification suite reads the project (ADR-0126). The Autopilot edition supplies it. */
   guardChanges?: (factory: Factory) => Promise<{ file: string; reason: string }[]>
   /** An edition's step after a generate or refine step succeeded: it may write the proposed files into the run's worktree (ADR-0093). */
@@ -446,7 +448,8 @@ export function createAppServices<Extra extends object = Record<never, never>>(
       return next
     },
     prepareWorkspace: async (input) => {
-      const made = await prepareWorkspace(input)
+      const fetched = await options.beforeWorkspace?.(input.factory)
+      const made = await prepareWorkspace({ ...input, ...(fetched ? { fetched } : {}) })
       if (made && options.afterWorkspace) {
         try {
           await options.afterWorkspace(made, input.factory)

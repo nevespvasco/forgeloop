@@ -60,6 +60,8 @@ const TaskRowSchema = z.object({
   resumes: z.number().int().min(0).max(10).optional(),
   flakyRetries: z.number().int().min(0).max(5).optional(),
   acceptedInherited: z.array(z.enum(['lint', 'typecheck', 'format', 'test', 'build'])).max(5).optional(),
+  /** Paused by a cause every task shares (ADR-0174), not by a person. */
+  held: z.boolean().optional(),
   reason: z.string().max(500).optional(),
   updatedAt: z.number()
 })
@@ -71,7 +73,9 @@ const FileSchema = z.object({
   cursors: z.record(z.string(), z.string().max(200)).default({}),
   patterns: z.record(z.string(), z.array(z.string().max(100)).max(20)).default({}),
   /** Learned skills the person marked for a pull request into the project. */
-  promoteSkills: z.array(z.string().max(100)).max(100).default([])
+  promoteSkills: z.array(z.string().max(100)).max(100).default([]),
+  /** The pause switch, so that opening the app again does not start work a person had paused. */
+  paused: z.boolean().default(false)
 })
 export type EditionFile = z.infer<typeof FileSchema>
 
@@ -121,6 +125,16 @@ export class EditionStore {
       delete file.projects[projectId]
       delete file.cursors[projectId]
       file.tasks = file.tasks.filter((t) => t.projectId !== projectId)
+    })
+  }
+
+  paused(): Promise<boolean> {
+    return this.exclusive(async () => (await this.read()).paused)
+  }
+
+  setPaused(paused: boolean): Promise<void> {
+    return this.change((file) => {
+      file.paused = paused
     })
   }
 

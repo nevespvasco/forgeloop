@@ -3,6 +3,7 @@ import { conceptualScope, scopeQuestion } from '@autopilot/shared/scope'
 import { planBatch } from '@autopilot/shared/projection'
 import { expectedBefore, mayMove, stateFor } from '@autopilot/shared/state-map'
 import { PREREQUISITE_LABEL } from '@autopilot/shared/prerequisites'
+import { holdNote, startFailureCause, type Holds } from '@autopilot/shared/shared-cause'
 import type { TaskRow, TaskSize } from '@autopilot/shared/types'
 import type { JudgePort, QuotaPort, RunPort, SourceTask, TaskSourcePort, TaskStorePort } from './ports'
 
@@ -39,6 +40,10 @@ export interface SchedulerDeps {
   now?(): number
   /** The run could not start (a missing key, no integration branch…): the task is blocked with this reason. */
   onStartFailure(row: TaskRow, reason: string): Promise<void>
+  /** The queue's waiting on a cause every task shares (ADR-0174). */
+  holds?: Holds
+  /** A run could not start for such a cause: the task goes back to the queue instead of being blocked. */
+  onStartHeld?(row: TaskRow, reason: string): Promise<void>
   /** A task that may only ask for a concept: it is blocked with a question before any run starts, and a Resume answers it. */
   onNeedsAnswer?(row: TaskRow, reason: string): Promise<void>
 }
@@ -120,7 +125,7 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
           continue
         }
         const row = byId.get(found.id)
-        lookups.push({ name: found.title ? (/^[0-9a-f]{32}$/i.test(name) ? found.title : `${name} ${found.title}`.slice(0, 150)) : name, found: true, id: found.id, state: found.state, ready: readyStates.has(lower(found.state)), inQueue: inQueue.has(found.id), ...(row ? { phase: row.phase } : {}), doneStates })
+        lookups.push({ name: found.title ? (/^[0-9a-f]{32}$/i.test(name) ? found.title : `${name} ${found.title}`.slice(0, 150)) : name, found: true, id: found.id, state: found.state, ready: readyStates.has(lower(found.state)), inQueue: inQueue.has(found.id), ...(row ? { phase: row.held && row.phase === 'paused' ? 'working' : row.phase } : {}), doneStates })
       }
       if (unreadable) {
         // Going on without knowing is how a task got built on a base that lacked its dependency: hold it, try again next time.
@@ -174,6 +179,12 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
       const config = await deps.store.getConfig(projectId)
       if (!config.enabled) continue
       reserve = Math.max(reserve, config.reserveFraction)
+      const held = deps.holds?.of(projectId)
+      if (held) {
+        const note = holdNote(held)
+        if (!evaluation.notes.includes(note)) evaluation.notes.push(note)
+        continue
+      }
       const rows = await deps.store.tasks(projectId)
       const active = rows.filter((r) => r.phase === 'working' || (r.phase === 'waiting-checks' && (!config.experiments.freeSlotWhileChecking || r.fixFinished === false))).length
       const slots = config.maxActiveTasks === null ? Number.POSITIVE_INFINITY : config.maxActiveTasks - active
@@ -248,6 +259,8 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
         evaluation.deferred.push({ projectId: c.projectId, taskId: c.task.id, reason: 'does-not-fit' })
         continue
       }
+      // A task that could not start a moment ago said why the ones behind it cannot either.
+      if (deps.holds?.of(c.projectId)) continue
       const config = await deps.store.getConfig(c.projectId)
       // Asked once: after the person pressed Resume the task goes ahead as written. Nothing is started and no allowance is used.
       const concept = c.scopeAsked ? undefined : conceptualScope(`${c.task.title}\n${c.task.text}`, c.task.labels)
@@ -274,7 +287,17 @@ export function createScheduler(deps: SchedulerDeps): Scheduler {
         await deps.store.upsertTask({ projectId: c.projectId, taskId: c.task.id, title: c.task.title, ref: c.task.ref, ...taskUrl(c.task), phase: 'working', runId })
         evaluation.started.push({ projectId: c.projectId, taskId: c.task.id })
       } catch (error) {
-        await deps.onStartFailure(row, (error instanceof Error ? error.message : 'The run could not start.').slice(0, 500))
+        const reason = (error instanceof Error ? error.message : 'The run could not start.').slice(0, 500)
+        const code = (error as { code?: unknown } | null)?.code
+        const scope = deps.holds && deps.onStartHeld ? startFailureCause(typeof code === 'string' ? code : undefined, reason) : undefined
+        if (!scope) {
+          await deps.onStartFailure(row, reason)
+          continue
+        }
+        deps.holds?.set(scope, c.projectId, reason)
+        const note = holdNote(reason.slice(0, 300))
+        if (!evaluation.notes.includes(note)) evaluation.notes.push(note)
+        await deps.onStartHeld?.(row, reason)
       }
     }
     return (last = evaluation)

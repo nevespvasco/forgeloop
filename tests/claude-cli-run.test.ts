@@ -52,6 +52,11 @@ describe('the Claude CLI provider reads stream-json', () => {
     await expect(run(claude(command))).rejects.toThrow(/Credit balance is too low/)
   })
 
+  it('says what the CLI reported when it also exits with an error', async () => {
+    const command = await fake(`echo '{"type":"result","is_error":true,"result":"Please run /login"}'\nexit 1`)
+    await expect(run(claude(command))).rejects.toThrow(/reported an error: Please run \/login/)
+  })
+
   it('still answers, with an estimate, when an older CLI prints plain text', async () => {
     const chunks = await run(claude(await fake('echo plain answer')))
     expect(chunks.find((c) => c.type === 'text')).toEqual({ type: 'text', text: 'plain answer\n' })
