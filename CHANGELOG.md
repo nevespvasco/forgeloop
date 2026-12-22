@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-22
+
 ### Changed
 - The last verification round does not ask the task coverage again about files it has just passed on. ADR-0176.
 - Autopilot: when everything had passed and a last review then disagrees, the task opens a pull request that says what is open and waits for a person, instead of ending blocked. The app never merges it. ADR-0176.
