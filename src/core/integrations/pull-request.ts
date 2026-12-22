@@ -7,7 +7,7 @@ import { followUpsOf, inertInline, isOpenFollowUp } from '@shared/follow-ups'
 import { BASE_CHECKS_ID, CHECK_NAMES, parseMeasure } from '@shared/base-checks'
 import { CHANGED_SPECS_ID, safeSpecPath } from '@shared/changed-specs'
 import { beforeStartNotes, mergePremises } from '@shared/premises'
-import { parseVerificationVerdict } from '@shared/verification'
+import { REMEMBERED_PASS_PREFIX, parseVerificationVerdict } from '@shared/verification'
 import { stripArtifacts } from '@shared/artifacts'
 import { scanFences } from '@shared/fences'
 import { AppError } from '../errors'
@@ -161,10 +161,11 @@ export function commitMessageFor(title: string, description: string): string {
 /**
  * The end-to-end specs the app itself ran on the last round of the change (ADR-0156), from the stored run: each path checked again and
  * shown as a code span, the result in fixed words from the recorded exit code. Nothing the specs printed gets in. Empty when the run has
- * no such step or its last round touched no spec.
+ * no such step or its last round touched no spec. A last round that did not run them again because no file had changed (ADR-0172) is
+ * looked past: the round before holds the result.
  */
 export function changedSpecsRun(run: Run): string[] {
-  const last = [...run.stepRuns].reverse().find((s) => s.stepId === CHANGED_SPECS_ID && (s.status === 'succeeded' || s.status === 'failed' || s.status === 'skipped'))
+  const last = [...run.stepRuns].reverse().find((s) => s.stepId === CHANGED_SPECS_ID && (s.status === 'succeeded' || s.status === 'failed' || (s.status === 'skipped' && !s.skipReason?.startsWith(REMEMBERED_PASS_PREFIX))))
   if (!last || last.status === 'skipped') return []
   const specs = (last.specs ?? []).map(safeSpecPath).filter((p): p is string => !!p)
   if (specs.length === 0) return []

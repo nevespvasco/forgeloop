@@ -28,6 +28,9 @@ const DISABLE_OWN_SKILLS = '--disable-slash-commands'
  */
 const STRICT_MCP = '--strict-mcp-config'
 
+/** Makes the Claude CLI ignore the `advisorModel` of the person's own settings, for this process only (ADR-0173). */
+const DISABLE_ADVISOR = 'CLAUDE_CODE_DISABLE_ADVISOR_TOOL'
+
 /** Claude CLI output format that carries real usage and the subscription limits (ADR-0069). It needs `--verbose` in print mode. */
 const STREAM_JSON = 'stream-json'
 
@@ -283,6 +286,7 @@ export class CliProvider implements ModelProvider {
 
     // The sandbox is asked for only on the autopilot's runs (`resolveRunAccess`); where it cannot start, the allowed list applies as before.
     const env = bridge ? { ...childEnv(), MCP_TOOL_TIMEOUT: APPROVAL_TOOL_TIMEOUT_MS } : childEnv()
+    if (request.disableAdvisor && isClaudeCli(this.config)) env[DISABLE_ADVISOR] = '1'
     const folder = access?.sandbox && request.cwd && sandboxAvailable() ? request.cwd : undefined
     // The scratch folder next to the working folder, the one place outside it a sandboxed command may write (ADR-0158). Reads outside the
     // folder are blocked, so the scratch folder and what the tools need (their installs, browser caches, the repository's `.git`) are reopened.

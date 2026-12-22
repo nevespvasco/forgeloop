@@ -163,7 +163,7 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0152](0152-what-a-test-run-wrote-is-not-part-of-the-change.md) | What a test run wrote is not part of the change | Accepted |
 | [0153](0153-the-pull-request-describes-the-change-and-the-checks-the-app-ran.md) | The pull request describes the change and the checks the app ran | Accepted |
 | [0154](0154-a-task-keeps-what-a-person-sees-unless-it-asks.md) | A task keeps what a person sees unless it asks to change it | Accepted |
-| [0155](0155-the-last-verification-round-reruns-only-what-the-fixes-touched.md) | The last verification round reruns only what the fixes touched | Accepted |
+| [0155](0155-the-last-verification-round-reruns-only-what-the-fixes-touched.md) | The last verification round reruns only what the fixes touched | Accepted; project checks in the last round superseded by 0172 |
 | [0156](0156-the-app-runs-the-end-to-end-specs-a-change-touches.md) | The app runs the end-to-end specs a change touches | Accepted |
 | [0157](0157-the-autopilot-installs-the-browsers-its-tests-need.md) | The autopilot installs the browsers its tests need | Accepted |
 | [0158](0158-the-autopilot-runs-any-command-inside-a-sandbox.md) | The autopilot runs any command inside a sandbox | Accepted |
@@ -180,4 +180,6 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0169](0169-nothing-a-command-started-outlives-it-and-a-round-that-cannot-help-stops.md) | Nothing a command started outlives it, and a round that cannot help stops | Accepted |
 | [0170](0170-a-round-s-reviewers-run-side-by-side.md) | A round's reviewers run side by side | Accepted |
 | [0171](0171-unmeasured-ways-of-working-are-off-until-switched-on.md) | Unmeasured ways of working are off until switched on | Accepted |
+| [0172](0172-the-confirming-round-does-not-run-a-command-again-on-the-same-files.md) | The confirming round does not run a command again on the same files | Accepted |
+| [0173](0173-autopilot-runs-leave-out-the-person-s-advisor-model.md) | Autopilot runs leave out the person's advisor model | Accepted |
 | [0174](0174-the-queue-waits-on-a-shared-cause-and-tasks-start-from-the-newest-base.md) | The queue waits on a shared cause, and tasks start from the newest base | Accepted |

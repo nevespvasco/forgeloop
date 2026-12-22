@@ -842,4 +842,5 @@ markdown parser, project-folder checks) is tested the same way.
 
 The reviewers of a verification round run as one parallel step after the task coverage (`groupReviewers`, ADR-0170). A parallel step
 may set `staggerSec`, so the first child of each tier starts ahead of the others and they can read its cache. Unmeasured ways of
-working are per-project switches, all off (`experiments`, ADR-0171).
+working are per-project switches, all off (`experiments`, ADR-0171). The round that only confirms does not run a command of the
+project's checks again when `changeStamps`, taken just before it last ran, says no file changed since (ADR-0172).
