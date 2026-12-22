@@ -180,3 +180,4 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0169](0169-nothing-a-command-started-outlives-it-and-a-round-that-cannot-help-stops.md) | Nothing a command started outlives it, and a round that cannot help stops | Accepted |
 | [0170](0170-a-round-s-reviewers-run-side-by-side.md) | A round's reviewers run side by side | Accepted |
 | [0171](0171-unmeasured-ways-of-working-are-off-until-switched-on.md) | Unmeasured ways of working are off until switched on | Accepted |
+| [0174](0174-the-queue-waits-on-a-shared-cause-and-tasks-start-from-the-newest-base.md) | The queue waits on a shared cause, and tasks start from the newest base | Accepted |

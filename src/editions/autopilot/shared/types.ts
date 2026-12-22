@@ -249,6 +249,8 @@ export interface TaskRow {
   flakyRetries?: number
   /** The task goes on with these base failures taken as inherited: it opens its pull request with a note instead of waiting again. */
   acceptedInherited?: CheckName[]
+  /** Paused by a cause every task shares (ADR-0174), not by a person. */
+  held?: boolean
   /** Why it is blocked or paused, in words for the person. */
   reason?: string
   updatedAt: number

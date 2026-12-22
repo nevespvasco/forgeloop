@@ -19,15 +19,20 @@ export const DEPENDENCY_CONFIRMED_LABEL = 'autopilot:dependency-confirmed'
 /** The words that say a line names what the task needs first (Portuguese and English). */
 const DEPENDS_WORDS = /^(?:depende\s+de|depends\s+on|blocked\s+by|bloquead[oa]\s+por|requer|requires?)\b/i
 /** What may stand before those words: list marks, quote marks, emphasis and spaces. */
-const LINE_MARKS = ' \t>*_-'
+const LINE_MARKS = ' \t>*_-#'
+/** What "requires" names is often not a task (`SHA-256`, `UTF-8`): after these words a bare key counts only when nothing else follows. */
+const REQUIRES_WORDS = /^(?:requer|requires?)$/i
+const ONLY_KEYS = /^[\s:*_.,;&+]*(?:[A-Z][A-Z0-9]{1,9}-\d{1,7}(?:[\s*_.,;&+]|\band\b|\be\b)*)+$/
+/** A list line under a heading such as `## Blocked by`. */
+const LIST_LINE = /^\s{0,8}(?:>\s*)?(?:[-*+]|\d{1,3}[.)])\s+/
 
-/** The rest of a line after its "depends on" words, or undefined when the line does not start with them. Linear in the line. */
-function afterDependsWords(line: string): string | undefined {
+/** What follows the "depends on" words a line starts with, or undefined when it does not start with them. Linear in the line. */
+function afterDependsWords(line: string): { words: string; rest: string } | undefined {
   let start = 0
   while (start < line.length && LINE_MARKS.includes(line.charAt(start))) start++
   const rest = line.slice(start)
   const hit = DEPENDS_WORDS.exec(rest)
-  return hit ? rest.slice(hit[0].length) : undefined
+  return hit ? { words: hit[0], rest: rest.slice(hit[0].length) } : undefined
 }
 const WIKILINK = /\[\[([^\]\n]{1,300})\]\]/g
 /** An issue key as trackers write it (`ENG-12`), on a line that names what the task needs first. */
@@ -48,14 +53,26 @@ export function linkName(raw: string): string | undefined {
 export function parseDependencies(text: string, labels: readonly string[] = []): string[] {
   if (labels.some((l) => l.trim().toLowerCase() === DEPENDENCY_CONFIRMED_LABEL)) return []
   const names: string[] = []
-  for (const line of text.slice(0, MAX_SCAN).split('\n')) {
-    const rest = afterDependsWords(line.slice(0, 1000))
-    if (rest === undefined) continue
-    const found = [...[...rest.matchAll(WIKILINK)].map((m) => linkName(m[1] ?? '')), ...[...rest.replace(WIKILINK, ' ').matchAll(ISSUE_KEY)].map((m) => m[0])]
-    for (const name of found) {
-      if (name && !names.some((n) => n.toLowerCase() === name.toLowerCase())) names.push(name)
-      if (names.length >= MAX_DEPENDENCIES) return names
+  const add = (raw: string, keys: boolean): void => {
+    const found = [...[...raw.matchAll(WIKILINK)].map((m) => linkName(m[1] ?? '')), ...(keys ? [...raw.replace(WIKILINK, ' ').matchAll(ISSUE_KEY)].map((m) => m[0]) : [])]
+    for (const name of found) if (name && names.length < MAX_DEPENDENCIES && !names.some((n) => n.toLowerCase() === name.toLowerCase())) names.push(name)
+  }
+  // Set while the lines read are the list under a "depends on" line that named nothing itself.
+  let list: { keys: boolean } | undefined
+  for (const full of text.slice(0, MAX_SCAN).split('\n')) {
+    const line = full.slice(0, 1000)
+    const hit = afterDependsWords(line)
+    if (hit) {
+      const requires = REQUIRES_WORDS.test(hit.words)
+      const bare = hit.rest.replace(/[\s:*_.]/g, '') === ''
+      list = bare ? { keys: true } : undefined
+      if (!bare) add(hit.rest, !requires || ONLY_KEYS.test(hit.rest.replace(WIKILINK, ' ')))
+    } else if (list && line.trim() !== '') {
+      const item = LIST_LINE.exec(line)
+      if (item) add(line.slice(item[0].length), list.keys)
+      else list = undefined
     }
+    if (names.length >= MAX_DEPENDENCIES) break
   }
   return names
 }

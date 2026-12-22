@@ -352,6 +352,9 @@ export class CliProvider implements ModelProvider {
       if (spawnError) throw new AppError(`Could not start "${command}": ${spawnError.message}`, 'config')
       if (guard.timedOut) throw new AppError(`${this.name} stopped responding: no output for ${this.config.timeoutSec}s.`, 'timeout')
       if (code !== 0) {
+        // The CLI says why on its output, such as a login that expired or a limit, and often nothing on stderr.
+        stream?.end()
+        if (stream?.error) throw new AppError(`${this.name} reported an error: ${stream.error}`, 'unknown')
         const tail = stderr.trim().split('\n').slice(-6).join('\n')
         throw new AppError(`${this.name} exited with code ${code}${tail ? `:\n${tail}` : ''}`, 'unknown')
       }

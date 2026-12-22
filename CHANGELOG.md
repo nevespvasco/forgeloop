@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Autopilot: a task's worktree starts from what was merged on the remote, fetched first. ADR-0174.
+- Autopilot: a cause every task shares (provider, daily limit, project setup) makes the queue wait instead of blocking task after task. ADR-0174.
+
+### Fixed
+- Autopilot: a paused autopilot stays paused when the app is opened again.
+- Autopilot: a "requires" line no longer makes dependencies of ordinary words, and a list under "Blocked by" is read.
+
 ## [0.37.0] - 2026-12-21
 
 ### Added

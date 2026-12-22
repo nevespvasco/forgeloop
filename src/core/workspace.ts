@@ -8,7 +8,13 @@ import { gitCreateBranch, gitStatus, gitWorktreeAdd } from './git'
  * (ADR-0033). The branch name comes from the factory's pattern (fixed tokens only) and is validated by git itself.
  * Returns undefined for `folder` mode: the run works in the project folder as it is.
  */
-export async function prepareWorkspace(input: { factory: Factory; runId: string; origin?: WorkOrigin }): Promise<RunWorkspace | undefined> {
+export async function prepareWorkspace(input: {
+  factory: Factory
+  runId: string
+  origin?: WorkOrigin
+  /** The remote that was just fetched for this start: the worktree starts from what it has (ADR-0174). */
+  fetched?: string
+}): Promise<RunWorkspace | undefined> {
   const config = input.factory.workspace
   if (!config || config.mode === 'folder') return undefined
   const sourcePath = input.factory.context.projectPath
@@ -25,6 +31,6 @@ export async function prepareWorkspace(input: { factory: Factory; runId: string;
     return { mode: 'branch', sourcePath, path: sourcePath, branch, ...(base ? { base } : {}) }
   }
   if (!config.worktreeRoot?.trim()) throw new AppError('This factory works in a worktree, so it needs a folder for it. Choose one in Setup → Project.', 'config')
-  const made = await gitWorktreeAdd({ projectPath: sourcePath, root: config.worktreeRoot, branch, ...(base ? { base } : {}) })
+  const made = await gitWorktreeAdd({ projectPath: sourcePath, root: config.worktreeRoot, branch, ...(base ? { base } : {}), ...(input.fetched ? { remote: input.fetched, preferRemote: true } : {}) })
   return { mode: 'worktree', sourcePath, path: made.path, branch: made.branch, ...(base ? { base } : {}) }
 }
