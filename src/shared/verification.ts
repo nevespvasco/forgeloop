@@ -241,6 +241,8 @@ export interface VerificationVerdict {
   findings: string[]
   /** Things worth a person's eye that do not fail the round (the task coverage lists what the diff added that nobody asked for). */
   warnings?: string[]
+  /** What the reviewer saw and did not count as a finding: shown to the person as a known issue, and never fails the round (ADR-0176). */
+  notes?: string[]
 }
 
 const clip = (text: string): string => text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, MAX_FINDING_CHARS)
@@ -259,22 +261,21 @@ export function parseVerificationVerdict(output: string, category: VerificationC
   } catch {
     return fail('The verification block is not valid JSON, so the review could not judge.')
   }
-  const body = parsed as { category?: unknown; verdict?: unknown; findings?: unknown; extras?: unknown } | null
+  const body = parsed as { category?: unknown; verdict?: unknown; findings?: unknown; extras?: unknown; notes?: unknown } | null
   if (!body || typeof body !== 'object') return fail('The verification block is not an object, so the review could not judge.')
   const findings = (Array.isArray(body.findings) ? body.findings : [])
     .slice(0, MAX_FINDINGS)
     .map((f) => (typeof f === 'string' ? f : typeof f === 'object' && f ? [(f as { title?: unknown }).title, (f as { detail?: unknown }).detail].filter((x): x is string => typeof x === 'string').join(': ') : ''))
     .map(clip)
     .filter(Boolean)
+  const lines = (list: unknown): string[] => (Array.isArray(list) ? list.slice(0, MAX_FINDINGS).filter((x): x is string => typeof x === 'string').map(clip).filter(Boolean) : [])
+  const notes = lines(body.notes)
   // Only the task coverage may warn: what the diff added that was not asked for is shown to the person, and never fails the round.
-  const warnings =
-    category === 'acceptance' && Array.isArray(body.extras)
-      ? body.extras.slice(0, MAX_FINDINGS).filter((x): x is string => typeof x === 'string').map(clip).filter(Boolean)
-      : []
+  const warnings = category === 'acceptance' ? lines(body.extras) : []
   if (body.category !== category) return fail(`The verification block is for "${String(body.category).slice(0, 30)}", not "${category}".`)
-  if (body.verdict === 'pass') return { verdict: 'pass', findings, ...(warnings.length > 0 ? { warnings } : {}) }
+  if (body.verdict === 'pass') return { verdict: 'pass', findings, ...(warnings.length > 0 ? { warnings } : {}), ...(notes.length > 0 ? { notes } : {}) }
   if (body.verdict !== 'fail') return fail(`The verification block's verdict is not "pass" or "fail", so the review could not judge.`)
-  return { verdict: 'fail', findings: findings.length > 0 ? findings : ['The review did not approve.'], ...(warnings.length > 0 ? { warnings } : {}) }
+  return { verdict: 'fail', findings: findings.length > 0 ? findings : ['The review did not approve.'], ...(warnings.length > 0 ? { warnings } : {}), ...(notes.length > 0 ? { notes } : {}) }
 }
 
 /** A command suite passes only on exit code 0 (the engine writes `exit code: N` into a command step's output). */

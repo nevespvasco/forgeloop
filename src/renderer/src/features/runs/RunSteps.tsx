@@ -93,7 +93,7 @@ function toStep(node: TimelineNode, ctx: Ctx, branch: boolean, group?: string): 
 
   const badges: NonNullable<TimelineStep['badges']> = []
   if (retries > 0) badges.push({ id: 'retries', label: retryLabel(retries), tone: 'warning', icon: <Icon name="refresh" size={12} />, title: `You rejected the output and asked for another attempt (${retryLabel(retries)})` })
-  if (step.loopEnd && end) badges.push({ id: 'loop-end', label: end.text, tone: end.tone, icon: <Icon name={step.loopEnd.reason === 'limit' ? 'alert' : 'check'} size={12} />, title: describeLoopEnd(step.loopEnd).text })
+  if (step.loopEnd && end) badges.push({ id: 'loop-end', label: end.text, tone: end.tone, icon: <Icon name={end.tone === 'warning' ? 'alert' : 'check'} size={12} />, title: describeLoopEnd(step.loopEnd).text })
   if (step.cliEdits) badges.push({ id: 'edits', label: 'Edits files', icon: <Icon name="edit" size={12} />, title: 'The command-line model was allowed to edit files in the project folder directly. Look at what changed with your Git tools (git status, git diff).' })
   if (exit) badges.push({ id: 'exit', label: exit.text, tone: EXIT_TONE[exit.tone], title: step.exitCode === 0 ? 'The command succeeded' : 'The command failed, but this step is allowed to fail' })
 
@@ -149,7 +149,7 @@ function toStep(node: TimelineNode, ctx: Ctx, branch: boolean, group?: string): 
     ...(loopEnd
       ? {
           footer: (
-            <Callout tone={loopEnd.tone} role="note" icon={<Icon name={step.loopEnd?.reason === 'limit' ? 'alert' : step.loopEnd?.reason === 'stop-text' ? 'checkCircle' : 'loop'} size={14} />}>
+            <Callout tone={loopEnd.tone} role="note" icon={<Icon name={loopEnd.tone === 'warning' ? 'alert' : step.loopEnd?.reason === 'stop-text' ? 'checkCircle' : 'loop'} size={14} />}>
               {loopEnd.text}
             </Callout>
           )

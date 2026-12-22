@@ -1,5 +1,6 @@
 import { assertNotProd, isProdBranch } from './branch-guard'
 import type { EditionProjectConfig } from './types'
+import { VERIFICATION_LABEL, type VerificationCategory } from '@shared/verification'
 import { evidenceGaps, type Evidence } from './evidence'
 
 /** What the TypeSafe question said about one piece of review text: does it still ask for something? */
@@ -26,6 +27,8 @@ export interface MergeInput {
   evidence?: Evidence
   /** Open pull requests of the same project that touch the same files and were opened first (ADR-0106). This one waits for them. */
   waitsFor?: { task: string; files: string[] }[]
+  /** The checks a last review disagreed with when the pull request was opened (ADR-0176). Only a person merges it, whatever a later fix run says. */
+  needsPerson?: VerificationCategory[]
 }
 
 /** What the gate reads of a project's configuration. The last two are optional so a caller without them asks for nothing more. */
@@ -43,6 +46,7 @@ export interface MergeDecision {
  */
 export function decideMerge(input: MergeInput, config: MergeConfig): MergeDecision {
   const reasons: string[] = []
+  if (input.needsPerson && input.needsPerson.length > 0) reasons.push(`It waits for you to decide and merge it: ${input.needsPerson.map((c) => VERIFICATION_LABEL[c]).join(', ')} did not agree at the end. The description says what is open.`)
   if (isProdBranch(input.baseBranch, config.prodBranches)) reasons.push(`The pull request targets "${input.baseBranch}", a production branch.`)
   else if (input.baseBranch !== config.integrationBranch) reasons.push(`It targets "${input.baseBranch}", not the integration branch "${config.integrationBranch}".`)
   if (input.draft) reasons.push('The pull request is still a draft.')

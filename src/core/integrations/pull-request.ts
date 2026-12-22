@@ -7,7 +7,7 @@ import { followUpsOf, inertInline, isOpenFollowUp } from '@shared/follow-ups'
 import { BASE_CHECKS_ID, CHECK_NAMES, parseMeasure } from '@shared/base-checks'
 import { CHANGED_SPECS_ID, safeSpecPath } from '@shared/changed-specs'
 import { beforeStartNotes, mergePremises } from '@shared/premises'
-import { REMEMBERED_PASS_PREFIX, parseVerificationVerdict } from '@shared/verification'
+import { REMEMBERED_PASS_PREFIX, VERIFICATION_CATEGORIES, VERIFICATION_LABEL, parseVerificationVerdict, type VerificationCategory } from '@shared/verification'
 import { stripArtifacts } from '@shared/artifacts'
 import { scanFences } from '@shared/fences'
 import { AppError } from '../errors'
@@ -58,6 +58,20 @@ function projectOf(run: Run): string {
 export function addedBeyondTheTask(run: Run): string[] {
   const last = [...run.stepRuns].reverse().find((s) => s.stepId === 'acceptance' && s.status === 'succeeded')
   return last ? (parseVerificationVerdict(last.output, 'acceptance').warnings ?? []).slice(0, 10) : []
+}
+
+/** What the reviewers saw and did not count as a finding, each from its last review that finished (ADR-0176). Only ever shown as inert code spans. */
+export function knownIssuesOf(run: Run): string[] {
+  const found = VERIFICATION_CATEGORIES.flatMap((category) => {
+    const last = [...run.stepRuns].reverse().find((s) => s.stepId === category && s.status === 'succeeded' && s.kind !== 'command' && s.kind !== 'device')
+    return last ? (parseVerificationVerdict(last.output, category).notes ?? []) : []
+  })
+  return [...new Set(found)].slice(0, 12)
+}
+
+/** What a person has to decide before this pull request merges (ADR-0176), from the engine's record of how the verification ended. */
+export function heldForPerson(run: Run): { category: VerificationCategory; findings: string[] }[] {
+  return [...run.stepRuns].reverse().find((s) => s.loopEnd?.reason === 'held')?.loopEnd?.held ?? []
 }
 
 /**
@@ -191,6 +205,10 @@ export function createPullRequestService(deps: PullRequestDeps) {
     const leftForLater = left.length > 0 ? `\n\n### Left for later\n\n${left.map((f) => `- ${inertInline(f.title)}`).join('\n')}` : ''
     const extras = addedBeyondTheTask(run).map(inertInline).filter(Boolean)
     const beyond = extras.length > 0 ? `\n\n### Added beyond the task\n\nThe task coverage found these in the change, and the task did not ask for them. They did not block it.\n\n${extras.map((e) => `- ${e}`).join('\n')}` : ''
+    const issues = knownIssuesOf(run).map(inertInline).filter(Boolean)
+    const known = issues.length > 0 ? `\n\n### Known issues\n\nReviewers noted these when they last read the change. They did not block it.\n\n${issues.map((e) => `- ${e}`).join('\n')}` : ''
+    const waiting = heldForPerson(run).flatMap((h) => h.findings.slice(0, 5).map((f) => `- ${VERIFICATION_LABEL[h.category]}: ${inertInline(f)}`)).slice(0, 15)
+    const held = waiting.length > 0 ? `### Needs a person before it merges\n\nEvery check had passed, and then a last review disagreed. Forgeloop does not merge this pull request: read these and decide.\n\n${waiting.join('\n')}\n\n` : ''
     const ran = checksTheAppRan(run)
     const checks = ran.length > 0 ? `\n\n### Checks the app ran\n\nThe project's own checks on the final change, run by Forgeloop, not reported by the model.\n\n${ran.map((e) => `- ${e}`).join('\n')}` : ''
     const onTheBase = checksFailingOnTheBase(run)
@@ -201,8 +219,8 @@ export function createPullRequestService(deps: PullRequestDeps) {
     const stood = premises.length > 0 ? `### What this stood on\n\nChecked before the work started. Read this before the rest: it says what was assumed.\n\n${premises.map((e) => `- ${e}`).join('\n')}\n\n` : ''
     const chosen = decisionsOfRun(run).map(inertInline).filter(Boolean)
     const decisions = chosen.length > 0 ? `\n\n### Decisions to confirm\n\nThe task left these open. The plan chose the way that keeps what exists and sends the least; change them if you want otherwise.\n\n${chosen.map((e) => `- ${e}`).join('\n')}` : ''
-    const room = PR_BODY_LIMIT - footer(run.id).length - leftForLater.length - beyond.length - checks.length - specs.length - inherited.length - stood.length - decisions.length
-    const body = `${stood}${text.length > room ? `${text.slice(0, room - 40).trimEnd()}\n\n… (cut to fit a pull request description)` : text}${decisions}${checks}${specs}${beyond}${inherited}${leftForLater}${footer(run.id)}`
+    const room = PR_BODY_LIMIT - footer(run.id).length - leftForLater.length - beyond.length - checks.length - specs.length - inherited.length - stood.length - decisions.length - known.length - held.length
+    const body = `${held}${stood}${text.length > room ? `${text.slice(0, room - 40).trimEnd()}\n\n… (cut to fit a pull request description)` : text}${decisions}${checks}${specs}${known}${beyond}${inherited}${leftForLater}${footer(run.id)}`
 
     // The repository: the item the run started from, else wherever the project's own remote points.
     const origin = run.origin?.ref

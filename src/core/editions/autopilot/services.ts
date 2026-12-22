@@ -11,6 +11,7 @@ import { AppError } from '../../errors'
 import { scrubSecrets } from '../../integrations/ci-logs'
 import { assertNotProd, branchMatches, isProdBranch, taskBase } from '@autopilot/shared/branch-guard'
 import { SCREENSHOT_BRANCH } from '@autopilot/shared/screenshots'
+import { heldForPerson } from '../../integrations/pull-request'
 import { addEvidence, evidenceFrom, type Evidence } from '@autopilot/shared/evidence'
 import { scanDiff, secretWarnings } from '@autopilot/shared/secret-scan'
 import { actionableReviews, allowsProtectedChanges, asksForWork, heldReply, holdForPerson, protectedChangeReason, pushedReply, unsafeChangeReason, renderReviewReport, sandboxRecordReason, scriptsChanged, testArtifactReason, lockfileFollowsManifest, restoreCheckScripts } from '@autopilot/shared/review-fix'
@@ -807,8 +808,10 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         if (event.type === 'pr.opened') {
           const row = (await store.tasks()).find((r) => r.runId === event.runId)
           if (row) {
-            await lifecycle.onPullRequestOpened(event.runId, { repo: event.repo, number: event.number, url: event.url })
-            const run = await i.runs.get(event.runId)
+            // A run that cannot be read cannot say that nothing is open: the pull request then waits for a person (ADR-0176).
+            const run = await i.runs.get(event.runId).catch(() => undefined)
+            const needsPerson = run ? heldForPerson(run).map((h) => h.category) : (['acceptance'] as const).slice()
+            await lifecycle.onPullRequestOpened(event.runId, { repo: event.repo, number: event.number, url: event.url }, needsPerson)
             const opened = (await store.tasks(row.projectId)).find((t) => t.taskId === row.taskId)
             if (run && opened) {
               await publishShots(run, opened)
