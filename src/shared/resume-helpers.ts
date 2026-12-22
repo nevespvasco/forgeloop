@@ -34,7 +34,7 @@ export interface ResumePoint {
   stepId: string
   title: string
   kind: Step['kind']
-  /** A loop: the round the resume goes on at, and the last it may reach before it gives up again. */
+  /** A loop: the round the resume goes on at, and the last of its own limit. A verified loop may go a few rounds past it (ADR-0155, ADR-0175). */
   round?: number
   lastRound?: number
 }

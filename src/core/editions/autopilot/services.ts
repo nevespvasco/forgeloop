@@ -531,6 +531,10 @@ export function createAutopilotServices(host: EditionHost, options: ServiceOptio
         const run = await i.runs.get(runId)
         if (!run) return 'unknown'
         return run.status === 'succeeded' ? 'succeeded' : run.status === 'failed' ? 'failed' : run.status === 'cancelled' ? 'cancelled' : run.status === 'awaiting-approval' ? 'paused' : 'running'
+      },
+      async ending(runId) {
+        const run = await i.runs.get(runId)
+        return run ? { ...(run.finishedAt ? { at: run.finishedAt } : {}), ...(run.error ? { error: run.error } : {}) } : undefined
       }
     }
 

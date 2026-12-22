@@ -488,7 +488,7 @@ export const KEEP_WHAT_EXISTS =
 
 /** Told to the task coverage (ADR-0154): an unasked change to what a person sees is a finding, not an extra. */
 export const UNASKED_BEHAVIOUR =
-  'Also check what already existed. When the diff changes what a person sees or where they land (where a link or button leads, what a page shows, who sees what) and the task does not ask for that in plain words, that is a finding even if the task could be read that way: say what it did before and what it does now. A change the task asks for, and code that moves without changing what a person sees, is not. Also: code that calls a service outside the project, with no test that runs it against a fake of that service (including when the service is down or answers an error), is a finding.'
+  'Also check what already existed. When the diff changes what a person sees or where they land (where a link or button leads, what a page shows, who sees what) and the task does not ask for that in plain words, that is a finding even if the task could be read that way: say what it did before and what it does now. It is never an extra, also when it arrives with something new that takes the place of what was there, and it is reported as soon as you see it, in any round, even if you only noted it before. A change the task asks for, and code that moves without changing what a person sees, is not. Also: code that calls a service outside the project, with no test that runs it against a fake of that service (including when the service is down or answers an error), is a finding.'
 
 /**
  * The pull request's description (ADR-0153): the account of the step that wrote the change (the implementation, or the last slice and the

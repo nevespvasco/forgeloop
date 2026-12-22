@@ -267,6 +267,8 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
       // A slice loop runs one pass per slice still to build and a few spare for retries, never more than its limit allows plus those.
       let end = first + (ledger ? Math.max(1, Math.min(max + SLICE_SPARE_PASSES, ledger.items.length - ledger.done.length + SLICE_SPARE_PASSES)) : max)
       let bonusUsed = false
+      // The round that fixes what a confirming round found at the limit, granted once per run (ADR-0175).
+      let lateFixRound: number | undefined
       const memory: VerifyMemory | undefined = verified ? { skip: new Set(), passedRound: new Map(), confirming: false, checkedOn: new Map(), checkWarnings: [] } : undefined
       // What the changed files held at the end of each round of this run, for the last round to compare against (ADR-0155).
       const stamps = new Map<number, Record<string, string | null> | undefined>()
@@ -355,6 +357,13 @@ export function makeLoop(c: RunContext): Pick<Fns, 'verificationSuites' | 'prepa
           if (drifted) {
             driftedOn = drifted
             break
+          }
+          // A confirming round runs no fix, so what it finds at the limit could never be fixed: one round fixes it and one confirms
+          // the fix (ADR-0175). A fix round that does not fix it ends the loop.
+          if (lateFixRound === i) break
+          if (mem.confirming && lateFixRound === undefined && i + 1 >= end) {
+            lateFixRound = i + 1
+            end = i + 3
           }
           // A category that ran and passed in this round passed on what this round saw; one only remembered keeps the round it last ran in.
           const remembered = mem.skip
