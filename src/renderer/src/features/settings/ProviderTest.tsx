@@ -39,10 +39,10 @@ export function ProviderTest({ config, models, ensureSaved, unsaved }: { config:
   const hint = result && !result.ok ? testFailureHint(result.message) : undefined
 
   return (
-    <section className="provider-part" aria-labelledby="test-heading">
+    <section className="settings-part" aria-labelledby="test-heading">
       <h3 id="test-heading">Test connection</h3>
-      <div className="row">
-        <div className="provider-part__model">
+      <div className="settings-line">
+        <div className="settings-part__model">
           <SuggestInput value={model} onValueChange={setModel} mono options={models.options} loading={models.loading} placeholder="Model (optional)" aria-label="Model to test" />
         </div>
         <Button icon="zap" loading={testing} onClick={() => void test()}>{unsaved ? 'Save and test' : 'Test connection'}</Button>
@@ -59,7 +59,7 @@ export function ProviderTest({ config, models, ensureSaved, unsaved }: { config:
         >
           <div>{result.message}</div>
           {hint ? <p className="check__fix"><strong>Fix:</strong> {hint}</p> : null}
-          {result.sample ? <pre className="provider-part__sample">{result.sample}</pre> : null}
+          {result.sample ? <pre className="settings-part__sample">{result.sample}</pre> : null}
         </Callout>
       ) : null}
     </section>

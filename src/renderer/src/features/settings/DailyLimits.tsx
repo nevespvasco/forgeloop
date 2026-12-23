@@ -1,16 +1,18 @@
 import { useEffect, useState } from 'react'
-import { listedProviders } from '@shared/domain-helpers'
+import { formatUsd, listedProviders } from '@shared/domain-helpers'
+import type { Settings } from '@shared/domain'
 import { api } from '@/api'
-import { AllowanceMeter } from '@/components/AllowanceMeter'
+import { Button } from '@/components/Button'
 import { Callout } from '@/components/Callout'
 import { ErrorState } from '@/components/EmptyState'
 import { Field, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
-import { SettingsBlock } from '@/components/SettingsList'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { SpendMeters } from '@/components/SpendMeters'
 import { parseOptionalPositive } from '@/lib/budget'
+import { formatCount } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
+import { navigate } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { useRuns } from '@/state/runs'
 import { saveSettings } from '@/state/theme'
@@ -54,22 +56,6 @@ function DailyLimitInput({ id, value, label, integer, prefix, onSave }: { id: st
   )
 }
 
-/** What each provider lets you use and when it resets, refreshed when a run finishes (a subscription reports its limits then). */
-function Allowances() {
-  const finished = useRuns((s) => s.finishedTick)
-  const providers = useCatalog((s) => s.providers.data)
-  const { data, error, loading, reload } = useAsync(() => api.spend.allowance(), [finished, providers])
-  if (error && !data) return <ErrorState compact title="Could not read what your providers allow" message={error} onRetry={reload} />
-  if (!data) return loading ? <SkeletonBlock rows={2} label="Loading what your providers allow" /> : null
-  if (data.length === 0) return null
-  return (
-    <div aria-live="polite">
-      <h3 className="settings-group-title">What your providers allow</h3>
-      <div className="allowances">{data.map((a) => <AllowanceMeter key={a.providerId} allowance={a} showName />)}</div>
-    </div>
-  )
-}
-
 /** Today's use of all providers together against the limits, refreshed when a run finishes. */
 function TodaySpend() {
   const finished = useRuns((s) => s.finishedTick)
@@ -79,22 +65,30 @@ function TodaySpend() {
   if (error && !data) return <ErrorState compact title="Could not read today's usage" message={error} onRetry={reload} />
   if (!data) return loading ? <SkeletonBlock rows={2} label="Loading today's usage" /> : null
   return (
-    <div aria-live="polite">
-      <h3 className="settings-group-title">Used today</h3>
+    <section className="settings-part" aria-live="polite">
+      <h3>Used today</h3>
       <SpendMeters line={data.all} />
-    </div>
+      <div><Button size="sm" onClick={() => navigate({ page: 'usage' })}>See usage of each provider</Button></div>
+    </section>
   )
 }
 
+/** The limits in a few words, for their row. */
+export function dailyLimitsSummary(settings: Settings | undefined): string {
+  const parts = [settings?.dailyBudgetUsd !== undefined && formatUsd(settings.dailyBudgetUsd), settings?.dailyMaxTokens !== undefined && `${formatCount(settings.dailyMaxTokens)} tokens`].filter(Boolean)
+  return parts.length > 0 ? `${parts.join(' · ')} per day` : 'No limit'
+}
+
 /** The limits all providers share, and how much is used. One provider's own limits are on its Limits tab. */
-export function DailyLimitsBlock() {
+export function DailyLimits() {
   const settings = useCatalog((s) => s.settings.data)
   const providers = useCatalog((s) => s.providers.data)
   if (!settings) return null
   // Providers that can run work but have no prices: a dollar limit cannot count what they cost.
   const unpriced = listedProviders(providers).filter((p) => p.enabled && (!p.pricing || Object.keys(p.pricing).length === 0))
   return (
-    <SettingsBlock title="Daily limits for all providers" description="Counted from midnight. A run is refused once a limit is reached.">
+    <div className="pane__scroll">
+      <div className="pane__body settings-form">
       <div className="form-row">
         <Field label="Cost per day (USD)">
           {(id) => <DailyLimitInput id={id} label="The daily cost limit" prefix="$" value={settings.dailyBudgetUsd} onSave={(dailyBudgetUsd) => void saveSettings({ dailyBudgetUsd })} />}
@@ -109,7 +103,7 @@ export function DailyLimitsBlock() {
         </Callout>
       ) : null}
       <TodaySpend />
-      <Allowances />
-    </SettingsBlock>
+      </div>
+    </div>
   )
 }

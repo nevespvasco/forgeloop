@@ -4,11 +4,11 @@ import type { ModelLevel, ProviderTierModels, ProviderView, SavedPreset, Setting
 import { BUILT_IN_PRESETS, MAX_MODEL_LEVELS, MAX_SAVED_PRESETS, isBuiltInTier, isLocalLevel, type BuiltInPreset } from '@shared/domain-helpers'
 import { PRESET_LABELS, presetKindTiers } from '@shared/model-presets'
 import { unavailableTierRows } from '@shared/provider-usage'
-import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { ErrorState } from '@/components/EmptyState'
+import { Icon } from '@/components/Icon'
 import { Menu, type MenuItem } from '@/components/Menu'
-import { SettingsBlock } from '@/components/SettingsList'
+import { Row, Rows, RowsHeading } from '@/components/Rows'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { AssignPresetDialog } from '@/features/models/AssignPresetDialog'
 import { deleteLevel, saveLevels } from '@/features/models/levelActions'
@@ -46,15 +46,17 @@ export function ModelsSection() {
   }, [factoriesState, loadFactories])
 
   if (providers.data.length === 0 && providers.state === 'error') return <ErrorState title="Could not load providers" message={providers.error ?? 'Unknown error'} onRetry={() => void loadProviders()} />
-  if (providers.data.length === 0 && providers.state !== 'ready') return <SkeletonBlock rows={7} label="Loading models" />
+  if (providers.data.length === 0 && providers.state !== 'ready') return <div className="page__body"><SkeletonBlock rows={7} label="Loading models" /></div>
   return (
     <SettingsGate>
       {(settings) => (
-        <>
-          <PresetsBlock settings={settings} providers={providers.data} />
-          <LevelsBlock settings={settings} />
+        <div className="page__body page__body--flush">
+          <div className="models-pair">
+            <PresetsBlock settings={settings} providers={providers.data} />
+            <LevelsBlock settings={settings} />
+          </div>
           <ProviderModelsBlock settings={settings} providers={providers.data} />
-        </>
+        </div>
       )}
     </SettingsGate>
   )
@@ -109,13 +111,11 @@ function PresetsBlock({ settings, providers }: { settings: Settings; providers: 
 
   const full = saved.length >= MAX_SAVED_PRESETS
   return (
-    <SettingsBlock
-      title="Presets"
-      description="A preset picks the model for each kind of step. Factories that use it follow your changes."
-      action={<Button size="sm" icon="plus" disabled={full} onClick={() => setEditing({ mode: 'new' })}>New preset…</Button>}
-    >
-      {full ? <p className="field__hint">{MAX_SAVED_PRESETS} presets is the most you can keep. Delete one to make another.</p> : null}
-      <ul className="settings-rows" aria-label="Presets">
+    <section aria-label="Presets">
+      <RowsHeading count={BUILT_IN_PRESETS.length + saved.length} end={<Button size="sm" icon="plus" disabled={full} onClick={() => setEditing({ mode: 'new' })}>New preset…</Button>}>Presets</RowsHeading>
+      <p className="settings-note">A preset picks the model for each kind of step. Factories that use it follow your changes.</p>
+      {full ? <p className="settings-note">{MAX_SAVED_PRESETS} presets is the most you can keep. Delete one to make another.</p> : null}
+      <Rows label="Presets" className="settings-rows">
         {BUILT_IN_PRESETS.map((id) => (
           <PresetRow
             key={id}
@@ -148,7 +148,7 @@ function PresetsBlock({ settings, providers }: { settings: Settings; providers: 
             />
           )
         })}
-      </ul>
+      </Rows>
 
       <PresetEditorDialog
         open={!!editing}
@@ -171,7 +171,7 @@ function PresetsBlock({ settings, providers }: { settings: Settings; providers: 
         onSaveModels={(models) => editingBuiltIn && saveBuiltInModels(editingBuiltIn, models)}
       />
       <AssignPresetDialog preset={assigning} saved={settings.savedPresets} onClose={() => setAssigning(undefined)} />
-    </SettingsBlock>
+    </section>
   )
 }
 
@@ -191,22 +191,23 @@ interface PresetRowProps {
 function PresetRow({ name, use, own = false, models, providers, levels, editLabel, onEdit, menu }: PresetRowProps) {
   // A level that names a provider that was deleted or switched off: runs on it wait until another is chosen.
   const gone = unavailableTierRows(models, providers, levels).length
+  const detail = [use, describeTierModels(models, providers, levels) ?? (use ? undefined : 'Uses the factory’s provider, or the default one')].filter(Boolean).join(' ')
   return (
-    <li className="settings-rows__row">
-      <div className="settings-rows__text">
-        <span className="settings-rows__name">{name}{own ? <Badge>Yours</Badge> : null}</span>
-        <span className="settings-rows__detail">{[use, describeTierModels(models, providers, levels) ?? (use ? undefined : 'Uses the factory’s provider, or the default one')].filter(Boolean).join(' ')}</span>
-        {gone > 0 ? (
-          <p className="field__error" role="alert">
-            {gone === 1 ? 'A level uses a provider' : `${gone} levels use a provider`} that was deleted or switched off. Edit the preset to choose another; factories on it cannot run until then.
-          </p>
-        ) : null}
-      </div>
-      <div className="settings-rows__actions">
-        <Button size="sm" aria-label={editLabel} onClick={onEdit}>Edit…</Button>
-        {menu.length > 0 ? <Menu iconOnly size="sm" align="end" label={`More for ${name}`} items={menu} /> : null}
-      </div>
-    </li>
+    <>
+      <Row
+        title={name}
+        sub={detail}
+        label={`${editLabel}. ${detail}`}
+        end={<>{own ? 'Yours' : null}<Icon name="chevronRight" size={14} /></>}
+        actions={menu.length > 0 ? <Menu iconOnly size="sm" align="end" label={`More for ${name}`} items={menu} /> : undefined}
+        onSelect={onEdit}
+      />
+      {gone > 0 ? (
+        <li className="settings-rows__problem field__error" role="alert">
+          {gone === 1 ? 'A level uses a provider' : `${gone} levels use a provider`} that was deleted or switched off. Edit the preset to choose another; factories on it cannot run until then.
+        </li>
+      ) : null}
+    </>
   )
 }
 
@@ -243,28 +244,25 @@ function LevelsBlock({ settings }: { settings: Settings }) {
 
   const full = levels.length >= MAX_MODEL_LEVELS
   return (
-    <SettingsBlock
-      title="Levels"
-      description="How demanding a step is. Presets and providers choose the model for each level."
-      action={<Button size="sm" icon="plus" disabled={full} onClick={() => setEditing({})}>New level…</Button>}
-    >
-      {full ? <p className="field__hint">{MAX_MODEL_LEVELS} levels is the most you can have. Delete one to make another.</p> : null}
-      <ul className="settings-rows" aria-label="Levels">
+    <section aria-label="Levels">
+      <RowsHeading count={levels.length} end={<Button size="sm" icon="plus" disabled={full} onClick={() => setEditing({})}>New level…</Button>}>Levels</RowsHeading>
+      <p className="settings-note">How demanding a step is. Presets and providers choose the model for each level.</p>
+      {full ? <p className="settings-note">{MAX_MODEL_LEVELS} levels is the most you can have. Delete one to make another.</p> : null}
+      <Rows label="Levels" className="settings-rows">
         {levels.map((level) => (
-          <li key={level.id} className="settings-rows__row">
-            <div className="settings-rows__text">
-              <span className="settings-rows__name">{level.label}{isBuiltInTier(level.id) ? null : <Badge>Yours</Badge>}</span>
-              {level.description ? <span className="settings-rows__detail">{level.description}</span> : null}
-            </div>
-            <div className="settings-rows__actions">
-              {isLocalLevel(level.id) ? <Button size="sm" variant="danger" aria-label={`Delete level ${level.label}`} onClick={() => void removeLevel(level)}>Delete…</Button> : null}
-              <Button size="sm" aria-label={`Edit level ${level.label}`} onClick={() => setEditing({ level })}>Edit…</Button>
-            </div>
-          </li>
+          <Row
+            key={level.id}
+            title={level.label}
+            sub={level.description}
+            label={`Edit level ${level.label}${level.description ? `. ${level.description}` : ''}`}
+            end={<>{isBuiltInTier(level.id) ? null : 'Yours'}<Icon name="chevronRight" size={14} /></>}
+            actions={isLocalLevel(level.id) ? <Button size="sm" variant="ghost" aria-label={`Delete level ${level.label}`} onClick={() => void removeLevel(level)}>Delete…</Button> : undefined}
+            onSelect={() => setEditing({ level })}
+          />
         ))}
-      </ul>
+      </Rows>
       <LevelEditorDialog open={!!editing} level={editing?.level} taken={levels.filter((l) => l.id !== editing?.level?.id).map((l) => l.label)} onClose={() => setEditing(undefined)} onSave={saveLevel} />
-    </SettingsBlock>
+    </section>
   )
 }
 
@@ -300,17 +298,18 @@ function ProviderModelsBlock({ settings, providers }: { settings: Settings; prov
   const [tables, setTables] = useDraftSetting<ProviderTierModels>(settings.providerTierModels, (providerTierModels) => void saveSettings({ providerTierModels }))
   const usable = providers.filter((p) => p.enabled && isProviderAdded(p))
   return (
-    <SettingsBlock title="Default model per level, for each provider" description="Used when a preset does not name a model. Empty uses the model shown in grey.">
+    <section aria-label="Default model per level, for each provider">
+      <RowsHeading>Default model per level, for each provider</RowsHeading>
+      <p className="settings-note">Used when a preset does not name a model. Empty uses the model shown in grey.</p>
       {usable.length === 0 ? (
-        <div className="row">
-          <span className="muted">Turn on a provider to choose its models.</span>
+        <div className="settings-line settings-note">
+          <span>Turn on a provider to choose its models.</span>
           <Button size="sm" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Open providers</Button>
         </div>
       ) : (
         usable.map((provider) => (
-          <section key={provider.id} className="provider-models" aria-label={provider.name}>
-            <h3 className="settings-group-title">{provider.name}</h3>
-            <ProviderTierTableEditor
+          <ProviderTierTableEditor
+              key={provider.id}
               provider={provider}
               value={tables?.[provider.id]}
               onChange={(table) => {
@@ -319,10 +318,9 @@ function ProviderModelsBlock({ settings, providers }: { settings: Settings; prov
                 else delete next[provider.id]
                 setTables(Object.keys(next).length ? next : undefined)
               }}
-            />
-          </section>
+          />
         ))
       )}
-    </SettingsBlock>
+    </section>
   )
 }

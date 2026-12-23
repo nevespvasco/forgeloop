@@ -1,99 +1,147 @@
-/* The sections beside what is open. The column of settings is kept to a width a line can be read at. */
-.settings-layout {
-  display: grid;
-  grid-template-columns: 11rem minmax(0, 1fr);
-  gap: var(--space-6);
-  align-items: start;
-  max-width: 76rem;
-  margin-inline: 0;
+/* Settings (ADR-0177): six sections as tabs, each filling the window. */
+.settings-section {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
-.settings-page {
-  min-width: 0;
+.settings-section:focus-visible {
+  outline: none;
 }
-.settings-nav {
-  position: sticky;
-  top: var(--space-4);
+.settings-actions {
+  display: contents;
+}
+.settings-split,
+.settings-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.settings-pane[hidden] {
+  display: none;
+}
+/* Where one pane fits, the list may be the one in front: the other stays mounted with what was typed in it. */
+@container split (max-width: 56rem) {
+  .settings-split--list .split.split--open .split__list {
+    display: flex;
+    flex: 1 1 100% !important;
+  }
+  .settings-split--list .split.split--open .split__detail {
+    display: none;
+  }
+}
+.settings-pane .pane__title h2 {
+  font-size: inherit;
+  font-weight: inherit;
+}
+.settings-pane__sub {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+/* Beside the title. */
+.settings-pane .pane__head > .muted {
+  flex: none;
+  font-size: var(--text-sm);
+}
+.settings-pane__tabs {
+  flex: none;
+}
+.settings-pane__tabs .tabs {
+  padding: 0 var(--page-pad);
+}
+.settings-pane__error {
+  flex: none;
+  padding: var(--space-2) var(--page-pad);
+}
+/* The fields of one thing, at a width a line can be read at. */
+.settings-form {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-5);
+  max-width: calc(var(--prose) + 2 * var(--page-pad));
 }
-.settings-nav__link {
+.settings-pane__tabs + .pane__scroll > .settings-form {
+  padding-top: var(--space-5);
+}
+.split--stack .settings-form {
+  padding-top: var(--space-4);
+}
+.settings-part {
   display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.settings-part h2,
+.settings-part h3 {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+.settings-form > .pane-section {
+  border-top: 1px solid var(--border);
+}
+.settings-part__model {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.settings-part__sample {
+  max-height: 8rem;
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  overflow: auto;
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  background: var(--bg-sunken);
+  border-radius: var(--radius-sm);
+}
+/* A line of controls or of text with a button. */
+.settings-line {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  min-height: var(--control-lg);
-  padding: 0 var(--space-3);
-  font-size: var(--text-base);
+  min-width: 0;
+}
+.settings-line code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.settings-line__grow {
+  flex: 1;
+}
+/* A quiet sentence between rows, in line with them. */
+.settings-note {
+  margin: 0;
+  padding: var(--space-1) var(--page-pad);
+  font-size: var(--text-sm);
   color: var(--text-muted);
-  border-radius: var(--radius);
 }
-.settings-nav__link:hover {
-  color: var(--text);
-  background: var(--bg-hover);
+.pane__scroll > .settings-note:first-child {
+  padding-top: var(--space-4);
 }
-.settings-nav__link.is-active {
-  color: var(--text);
-  font-weight: 500;
-  background: var(--bg-active);
+.settings-filter {
+  margin: var(--space-3) var(--page-pad) 0;
 }
-.settings-nav__link:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+.settings-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
 }
-.settings-nav__link > svg {
-  flex: none;
-  color: var(--text-faint);
-}
-.settings-nav__count {
-  margin-left: auto;
-  font-size: var(--text-xs);
+.settings-section .is-warn {
   color: var(--warning);
-  font-variant-numeric: tabular-nums;
 }
-@media (max-width: 62rem) {
-  .settings-layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-4);
-  }
-  .settings-nav {
-    position: static;
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-}
-
-.settings-general {
-  max-width: 46rem;
+.settings-section .is-over {
+  color: var(--error);
 }
 .range {
   flex: 1;
+  max-width: 20rem;
   accent-color: var(--accent);
-}
-.about {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  margin: 0;
-}
-.about > div {
-  display: grid;
-  grid-template-columns: 9rem minmax(0, 1fr);
-  align-items: center;
-}
-.about dt {
-  color: var(--text-muted);
-}
-.about dd {
-  margin: 0;
-}
-.about__path {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.about__path code {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 /* ---------- Pricing table ---------- */
@@ -137,51 +185,15 @@
   flex-wrap: wrap;
   gap: 0.5rem;
 }
-.token-row .input {
+.token-row > :first-child {
   flex: 1 1 14rem;
   min-width: 0;
-}
-.connection {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-.connection__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-}
-.connection__detail {
-  margin: 0;
-}
-
-/* Title row with its tooltip beside it. */
-.section-heading {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  min-width: 0;
-}
-.section-heading__aside {
-  margin-left: auto;
 }
 .pricing__model-all {
   font-size: var(--text-sm);
   color: var(--text-muted);
 }
 
-/* Settings breathes more than the rest of the app: roomier cards, stacks and rows. */
-.settings-page .stack {
-  gap: 1.25rem;
-}
-.settings-page .card {
-  gap: var(--space-4);
-  padding: var(--space-6);
-}
-.settings-page .form-row {
-  gap: 1.25rem;
-}
 .permissions {
   width: 100%;
   border-collapse: collapse;
@@ -208,25 +220,26 @@
   font-size: var(--text-sm);
 }
 
-/* A short sentence above the first block of a section. */
-.settings-lead {
-  max-width: 44rem;
-  margin: 0 0 var(--space-4);
-  color: var(--text-muted);
+/* ---------- Models ---------- */
+.models-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
 }
+/* What a preset or a level is for is the point of the row: it wraps instead of being cut. */
+.settings-rows .row__sub {
+  overflow: visible;
+  white-space: normal;
+}
+.settings-rows__problem {
+  padding: 0 var(--space-3) var(--space-2);
+}
+
 .settings-group-title {
   margin: 0 0 var(--space-2);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-muted);
 }
-.settings-filter {
-  margin-top: var(--space-4);
-}
-
-/* Rows of one thing each: a name, a line about it, and its buttons. */
-.settings-rows,
-.integration-list,
 .checks {
   display: flex;
   flex-direction: column;
@@ -234,52 +247,9 @@
   padding: 0;
   list-style: none;
 }
-.settings-rows__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
-  padding: var(--space-3) 0;
-  border-top: 1px solid var(--border);
-}
-.settings-rows__row:first-child,
-.integration-row:first-child,
 .check:first-child {
   padding-top: 0;
   border-top: 0;
-}
-.settings-rows__row:last-child,
-.integration-row:last-child,
-.check:last-child {
-  padding-bottom: 0;
-}
-.settings-rows__text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.settings-rows__name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  font-weight: 500;
-}
-.settings-rows__detail {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-  overflow-wrap: anywhere;
-}
-.settings-rows__actions {
-  display: flex;
-  flex: none;
-  gap: var(--space-2);
-}
-.provider-models + .provider-models {
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--border);
 }
 
 /* ---------- Setup ---------- */
@@ -340,198 +310,6 @@
   color: var(--text-muted);
 }
 
-/* ---------- Providers: a list beside the one that is open ---------- */
-.providers {
-  display: grid;
-  grid-template-columns: minmax(14rem, 17rem) minmax(0, 1fr);
-  gap: var(--space-4);
-  align-items: start;
-}
-.providers__list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-width: 0;
-}
-.providers__list ul {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.providers__group .settings-group-title {
-  padding: 0 var(--space-3);
-}
-.provider-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding-right: var(--space-3);
-  border-radius: var(--radius);
-}
-.provider-row:hover {
-  background: var(--bg-hover);
-}
-.provider-row.is-active {
-  background: var(--bg-active);
-}
-.provider-row__select {
-  flex: 1;
-  min-width: 0;
-  padding: var(--space-2) 0 var(--space-2) var(--space-3);
-  text-align: left;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius);
-}
-.provider-row__text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.provider-row__name {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  font-weight: 500;
-}
-.provider-row__status {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-.provider-row__status > svg {
-  flex: none;
-}
-.provider-row__status.is-ready > svg {
-  color: var(--success);
-}
-.provider-row__status.is-warn > svg {
-  color: var(--warning);
-}
-.providers__editor {
-  min-width: 0;
-}
-.provider-editor {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  padding: var(--space-6);
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-.provider-editor__head,
-.provider-editor__actions,
-.provider-part__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-}
-.provider-editor__title {
-  flex: 1;
-  min-width: 0;
-}
-.provider-editor__title h2 {
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: 600;
-}
-.provider-editor__title p {
-  margin: 0;
-}
-.provider-editor__panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-}
-.provider-part {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-.provider-part h3 {
-  margin: 0;
-  font-size: var(--text-base);
-  font-weight: 600;
-}
-.provider-part__model {
-  flex: 1 1 12rem;
-  max-width: 20rem;
-  min-width: 0;
-}
-.provider-part__sample {
-  max-height: 8rem;
-  margin: var(--space-2) 0 0;
-  padding: var(--space-2) var(--space-3);
-  overflow: auto;
-  font-size: var(--text-xs);
-  white-space: pre-wrap;
-  background: var(--bg-sunken);
-  border-radius: var(--radius-sm);
-}
-.allowances {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-/* ---------- Integrations: one row each, its settings under it ---------- */
-.integration-row {
-  padding: var(--space-4) 0;
-  border-top: 1px solid var(--border);
-}
-.integration-row__head {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-}
-.integration-row__icon {
-  flex: none;
-  margin-top: 2px;
-  color: var(--text-muted);
-}
-.integration-row__text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.integration-row__name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  font-weight: 500;
-}
-.integration-row__description {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-.integration-row__controls {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-3);
-}
-.integration-row > .muted {
-  margin: var(--space-2) 0 0 calc(18px + var(--space-3));
-  font-size: var(--text-sm);
-}
-.integration-row__body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
-  padding: var(--space-5) 0 var(--space-2) calc(18px + var(--space-3));
-}
 .vault {
   display: flex;
   flex-direction: column;
@@ -549,9 +327,4 @@
   flex: 1 1 14rem;
   min-width: 0;
   overflow-wrap: anywhere;
-}
-@media (max-width: 62rem) {
-  .providers {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }

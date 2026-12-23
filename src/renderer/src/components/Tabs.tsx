@@ -6,6 +6,8 @@ export interface TabItem<Id extends string> {
   label: string
   icon?: IconName
   badge?: number
+  /** What the count means, for a screen reader ("2 to fix"). */
+  badgeLabel?: string
   /** The count asks something of the person: it gets the accent. Any other count is neutral. */
   attention?: boolean
   /** A quiet mark of progress next to the label. Never blocks anything. */
@@ -39,7 +41,7 @@ export function Tabs<Id extends string>({ label, tabs, value, onChange, idPrefix
             value={tab.id}
             id={`${idPrefix}-tab-${tab.id}`}
             aria-controls={`${idPrefix}-panel-${tab.id}`}
-            aria-description={tab.done ? 'Done' : undefined}
+            aria-description={tab.done ? 'Done' : tab.badge ? tab.badgeLabel : undefined}
           >
             {tab.icon ? <Icon name={tab.icon} /> : null}
             {tab.label}

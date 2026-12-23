@@ -10,5 +10,5 @@ export function SettingsGate({ children }: { children(settings: Settings): React
   const loadSettings = useCatalog((s) => s.loadSettings)
   if (settings) return <>{children(settings)}</>
   if (state === 'error') return <ErrorState title="Could not load settings" message={error ?? 'Unknown error'} onRetry={() => void loadSettings()} />
-  return <SkeletonBlock rows={5} label="Loading settings" />
+  return <div className="page__body"><SkeletonBlock rows={5} label="Loading settings" /></div>
 }

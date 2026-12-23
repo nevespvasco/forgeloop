@@ -1,44 +1,39 @@
+import { useState } from 'react'
 import { PageHeader } from '@/components/PageHeader'
-import { Icon, type IconName } from '@/components/Icon'
-import { Link } from '@/components/Link'
+import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
 import { useDocumentTitle } from '@/lib/hooks'
-import type { SettingsSection } from '@/lib/router'
+import { navigate, type SettingsSection } from '@/lib/router'
 import { summarizeChecks, useDoctor } from '@/state/doctor'
 import { GeneralSection } from './GeneralSection'
 import { IntegrationsSection } from './IntegrationsSection'
 import { ModelsSection } from './ModelsSection'
 import { ProvidersSection } from './ProvidersSection'
 import { RunsSection } from './RunsSection'
+import { SettingsActionsSlot } from './SettingsFrame'
 import { SkillsSection } from './SkillsSection'
 import './settings.css'
 
-const SECTIONS: readonly { id: SettingsSection; label: string; icon: IconName }[] = [
-  { id: 'providers', label: 'Providers', icon: 'key' },
-  { id: 'models', label: 'Models', icon: 'sparkles' },
-  { id: 'integrations', label: 'Integrations', icon: 'branch' },
-  { id: 'skills', label: 'Skills', icon: 'bookmark' },
-  { id: 'runs', label: 'Runs', icon: 'play' },
-  { id: 'general', label: 'General', icon: 'sliders' }
-]
-
-/** A list of six sections beside the one that is open (ADR-0177). In a narrow window the list becomes a row above it. */
+/** Six sections as tabs in the header (ADR-0177); the open one fills the window. */
 export function SettingsPage({ section = 'providers' }: { section?: SettingsSection }) {
   useDocumentTitle('Settings · Forgeloop')
   const problems = summarizeChecks(useDoctor((s) => s.checks)).fail
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  const tabs: readonly TabItem<SettingsSection>[] = [
+    { id: 'providers', label: 'Providers' },
+    { id: 'models', label: 'Models' },
+    { id: 'integrations', label: 'Integrations' },
+    { id: 'skills', label: 'Skills' },
+    { id: 'runs', label: 'Runs' },
+    // Setup problems are explained there.
+    { id: 'general', label: 'General', badge: problems, badgeLabel: `${problems} to fix`, attention: true }
+  ]
   return (
     <div className="page">
-      <PageHeader title="Settings" />
-      <div className="page__inner settings-layout">
-        <nav className="settings-nav" aria-label="Settings sections">
-          {SECTIONS.map((item) => (
-            <Link key={item.id} to={{ page: 'settings', section: item.id }} className={`settings-nav__link${item.id === section ? ' is-active' : ''}`} aria-current={item.id === section ? 'page' : undefined}>
-              <Icon name={item.icon} size={16} />
-              <span>{item.label}</span>
-              {item.id === 'general' && problems > 0 ? <span className="settings-nav__count" aria-label={`${problems} to fix`}>{problems}</span> : null}
-            </Link>
-          ))}
-        </nav>
-        <div className="settings-page" role="region" aria-label={SECTIONS.find((item) => item.id === section)?.label}>
+      <PageHeader title="Settings" actions={<span ref={setSlot} className="settings-actions" />}>
+        <Tabs label="Settings sections" idPrefix="settings" tabs={tabs} value={section} onChange={(next) => navigate({ page: 'settings', section: next })} />
+      </PageHeader>
+      <SettingsActionsSlot value={slot}>
+        <div className="settings-section" {...tabPanelProps('settings', section)}>
           {section === 'providers' ? <ProvidersSection /> : null}
           {section === 'models' ? <ModelsSection /> : null}
           {section === 'integrations' ? <IntegrationsSection /> : null}
@@ -46,7 +41,7 @@ export function SettingsPage({ section = 'providers' }: { section?: SettingsSect
           {section === 'runs' ? <RunsSection /> : null}
           {section === 'general' ? <GeneralSection /> : null}
         </div>
-      </div>
+      </SettingsActionsSlot>
     </div>
   )
 }

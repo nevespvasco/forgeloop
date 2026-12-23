@@ -12,7 +12,7 @@ import { SettingsGate } from './SettingsGate'
 /** What runs may do and what they start from: autonomy, schedules, new-factory defaults, ignored files, memory (ADR-0177). */
 export function RunsSection() {
   return (
-    <div className="settings-general">
+    <div className="page__body">
       <SettingsGate>
         {(settings) => (
           <>

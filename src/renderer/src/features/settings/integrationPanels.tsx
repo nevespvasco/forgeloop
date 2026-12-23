@@ -82,7 +82,7 @@ export function GithubPanel({ value: github, status, set }: PanelProps<GithubSet
 function GithubPermissions({ followingChecks }: { followingChecks: boolean }) {
   return (
     <>
-      <div className="row">
+      <div className="settings-line">
         <span>Create a fine-grained token, only for the repositories you work in, with these permissions.</span>
         <Button asChild size="sm"><a href={githubTokenUrl(followingChecks)} target="_blank" rel="noreferrer noopener">Create a token on GitHub ↗</a></Button>
       </div>
@@ -232,7 +232,7 @@ export function ObsidianPanel({ value: obsidian, status, set }: PanelProps<Obsid
           </MoreOptions>
         </section>
       ))}
-      <div className="row">
+      <div className="settings-line">
         <Button icon="plus" loading={adding} disabled={obsidian.vaults.length >= OBSIDIAN_MAX_VAULTS} onClick={() => void add()}>Add vault</Button>
         {obsidian.vaults.length >= OBSIDIAN_MAX_VAULTS ? <span className="muted">{OBSIDIAN_MAX_VAULTS} vaults is the most.</span> : null}
       </div>

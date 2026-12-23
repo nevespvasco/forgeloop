@@ -39,7 +39,7 @@ export function IgnoredFilesBlock({ settings }: { settings: Settings }) {
         archives and other binary files are always skipped.
       </p>
       {customised ? (
-        <div className="row">
+        <div className="settings-line">
           <Button variant="danger" onClick={() => void reset()}>Reset to the built-in list…</Button>
         </div>
       ) : (

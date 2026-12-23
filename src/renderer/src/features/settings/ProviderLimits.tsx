@@ -57,7 +57,7 @@ export function ProviderLimits({ draft, isNew, onChange, priceRows, onPriceRowsC
         <Skeleton width="60%" height={28} />
       ) : null}
 
-      <section className="provider-part" aria-labelledby="provider-daily-heading">
+      <section className="settings-part" aria-labelledby="provider-daily-heading">
         <h3 id="provider-daily-heading">Daily limits</h3>
         <div className="form-row">
           <Field label="Cost per day (USD)">
@@ -142,7 +142,7 @@ function PriceTable({ rows, onChange, errors, models }: { rows: PriceRow[]; onCh
         </table>
       ) : null}
       <datalist id="pricing-models">{models.map((m) => <option key={m} value={m} />)}</datalist>
-      <div className="row">
+      <div className="settings-line">
         <Button size="sm" icon="plus" onClick={() => onChange([...rows, { model: unpriced[0] ?? '', input: '', output: '' }])}>Add a model</Button>
         {!hasFallback ? <Button size="sm" onClick={() => onChange([...rows, { model: FALLBACK_MODEL, input: '', output: '' }])}>Add one price for all other models</Button> : null}
       </div>

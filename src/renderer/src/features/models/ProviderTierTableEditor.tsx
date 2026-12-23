@@ -41,17 +41,29 @@ export function ProviderTierTableEditor({ provider, value, onChange }: Props) {
   }
   const anySuggestion = levels.some((l) => suggestion(l.id))
   return (
-    <div className="kind-models">
-      <ul className="kind-models__rows" aria-label={`${provider.name} models per level`}>
+    <section className="provider-models" aria-label={provider.name}>
+      <header className="provider-models__head">
+        <h3>{provider.name}</h3>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={!value}
+          onClick={async () => {
+            const ok = await confirm({ title: 'Clear these models?', message: 'This provider goes back to its default model for each level.', confirmLabel: 'Clear', danger: true })
+            if (ok) onChange(undefined)
+          }}
+        >
+          Clear…
+        </Button>
+        <Button size="sm" icon="sparkles" disabled={!anySuggestion} onClick={() => void useSuggested()}>Use suggested</Button>
+      </header>
+      <ul className="provider-models__levels" aria-label={`${provider.name} models per level`}>
         {levels.map((level) => {
           const tier = level.id
           const suggested = suggestion(tier)
           return (
-            <li key={tier} className="kind-models__row">
-              <div className="kind-models__kind">
-                <label className="kind-models__name" htmlFor={`${baseId}-${tier}`}>{level.label}</label>
-                {level.description ? <span className="faint kind-models__tier">{level.description}</span> : null}
-              </div>
+            <li key={tier}>
+              <label htmlFor={`${baseId}-${tier}`}>{level.label}</label>
               <SuggestInput
                 id={`${baseId}-${tier}`}
                 value={value?.[tier] ?? ''}
@@ -64,21 +76,6 @@ export function ProviderTierTableEditor({ provider, value, onChange }: Props) {
           )
         })}
       </ul>
-      <div className="kind-models__actions">
-        <Button size="sm" icon="sparkles" disabled={!anySuggestion} onClick={() => void useSuggested()}>Use suggested</Button>
-        <span className="spacer" />
-        <Button
-          size="sm"
-          variant="danger"
-          disabled={!value}
-          onClick={async () => {
-            const ok = await confirm({ title: 'Clear these models?', message: 'This provider goes back to its default model for each level.', confirmLabel: 'Clear', danger: true })
-            if (ok) onChange(undefined)
-          }}
-        >
-          Clear…
-        </Button>
-      </div>
-    </div>
+    </section>
   )
 }

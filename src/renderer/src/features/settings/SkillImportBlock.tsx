@@ -4,7 +4,6 @@ import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { TextInput } from '@/components/Fields'
-import { SettingsBlock } from '@/components/SettingsList'
 import { useImportJob } from '@/features/skills/importJob'
 import { SkillImportDialog } from '@/features/skills/SkillImportDialog'
 import { errorMessage } from '@/lib/errors'
@@ -79,7 +78,8 @@ export function SkillImportBlock({ onSaved }: { onSaved(): void }) {
   const shownError = localError ?? error
 
   return (
-    <SettingsBlock title="Import a skill from GitHub" description="Only text files are downloaded, at the exact commit you see; scripts never are. An imported skill never updates by itself.">
+    <section className="settings-part" aria-label="Import a skill from GitHub">
+      <h2>Import a skill from GitHub</h2>
       <form
         className="skill-import__form"
         onSubmit={(e) => {
@@ -90,6 +90,7 @@ export function SkillImportBlock({ onSaved }: { onSaved(): void }) {
         <TextInput id={SKILL_URL_ID} aria-label="GitHub link to a repository or skill folder" type="url" inputMode="url" spellCheck={false} placeholder="https://github.com/owner/repo" value={url} onChange={(e) => job.setUrl(e.target.value)} />
         <Button type="submit" variant="primary" icon="search" loading={finding} disabled={!url.trim() || working}>Find skills</Button>
       </form>
+      <p className="field__hint">Only text files are downloaded, at the exact commit you see; scripts never are. An imported skill never updates by itself.</p>
       {shownError ? <p className="field__error" role="alert">{shownError}</p> : null}
       {choices ? (
         <div className="skill-import__found" role="region" aria-label="Skills found at that link">
@@ -145,6 +146,6 @@ export function SkillImportBlock({ onSaved }: { onSaved(): void }) {
         }}
         onSave={(p) => void saveFromDialog(p)}
       />
-    </SettingsBlock>
+    </section>
   )
 }

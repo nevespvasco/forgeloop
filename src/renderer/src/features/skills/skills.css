@@ -219,22 +219,6 @@
     grid-template-areas: 'side' 'main' 'actions';
   }
 }
-.skill-pack {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-.skill-pack__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-.skill-pack__title {
-  font-weight: 600;
-}
-
 /* What the content scan found, above the files. */
 .skill-findings__list {
   display: flex;
@@ -266,7 +250,7 @@
   white-space: pre-wrap;
 }
 
-/* In Settings the rows sit inside a block, so they are divided by a line instead of being boxes in a box. */
+/* What a link holds, in Settings: rows divided by a line instead of being boxes in a box. */
 .skill-list--rows {
   gap: 0;
 }

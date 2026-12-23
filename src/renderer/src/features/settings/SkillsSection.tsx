@@ -2,18 +2,21 @@ import { useEffect, useState } from 'react'
 import { SearchField } from 'aifactory-ui'
 import type { Settings } from '@shared/domain'
 import { MAX_SKILL_BUDGET_CHARS, MIN_SKILL_BUDGET_CHARS } from '@shared/skills-helpers'
+import { describeCounts } from '@shared/skill-scan'
 import type { SkillListing, SkillRef, SkillSummary } from '@shared/skills'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
-import { Button } from '@/components/Button'
+import { Button, IconButton } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Field, NumberField, Switch } from '@/components/Fields'
+import { Icon } from '@/components/Icon'
 import { MoreOptions } from '@/components/MoreOptions'
-import { SettingsBlock } from '@/components/SettingsList'
+import { Row, Rows, RowsHeading } from '@/components/Rows'
 import { SkeletonBlock } from '@/components/Skeleton'
+import { SplitView } from '@/components/SplitView'
 import { useImportJob } from '@/features/skills/importJob'
 import { PackReviewDialog } from '@/features/skills/PackReviewDialog'
-import { groupPacks, reviewQueue } from '@/features/skills/packs'
+import { groupPacks, repoOf, reviewQueue } from '@/features/skills/packs'
 import { ScannerSettings } from '@/features/skills/ScannerSettings'
 import { ScanBadge } from '@/features/skills/SkillFindings'
 import { SkillReviewDialog } from '@/features/skills/SkillReviewDialog'
@@ -35,25 +38,31 @@ export function SkillsSection() {
 /** Trust is given only in the review, where the text can be read: a row never offers it on its own. */
 function SkillRows({ label, skills, onReview, onRemove }: { label: string; skills: readonly SkillSummary[]; onReview(skill: SkillRef): void; onRemove?(skill: SkillSummary): void }) {
   return (
-    <ul className="skill-list skill-list--rows" aria-label={label}>
-      {skills.map((skill) => (
-        <li key={`${skill.source}:${skill.name}`} className="skill-row">
-          <span className="skill-row__text">
-            <span className="skill-row__name">
-              {skill.name}
-              <Badge tone={skill.trusted ? 'success' : 'warning'} icon={skill.trusted ? 'checkCircle' : 'alert'}>{skill.trusted ? 'Trusted' : 'Needs review'}</Badge>
-              {skill.trusted ? null : <ScanBadge scan={skill.scan} />}
-            </span>
-            <span className="skill-row__desc">{skill.description || 'No description.'}</span>
-            <span className="skill-row__desc mono">{skill.origin ? `${skill.origin.url} @ ${skill.origin.commit.slice(0, 7)}` : skill.location}</span>
-          </span>
-          <span className="skill-row__badges">
-            {onRemove ? <Button size="sm" variant="danger" aria-label={`Remove imported skill ${skill.name}`} onClick={() => onRemove(skill)}>Remove…</Button> : null}
-            <Button size="sm" aria-label={`Review skill ${skill.name}`} onClick={() => onReview({ name: skill.name, source: skill.source })}>Review</Button>
-          </span>
-        </li>
-      ))}
-    </ul>
+    <Rows label={label}>
+      {skills.map((skill) => {
+        // An imported one is under its repository and commit already; the review has the full address.
+        const from = repoOf(skill) ? '' : ` · ${skill.origin ? `${skill.origin.url} @ ${skill.origin.commit.slice(0, 7)}` : skill.location}`
+        return (
+          <Row
+            key={`${skill.source}:${skill.name}`}
+            icon={<Icon name="bookmark" size={16} />}
+            title={skill.name}
+            sub={`${skill.description || 'No description.'}${from}`}
+            label={`Review skill ${skill.name}. ${skill.trusted ? 'Trusted' : ['Needs review', describeCounts(skill.scan)].filter(Boolean).join(', ')}`}
+            end={
+              skill.trusted ? 'Trusted' : (
+                <>
+                  <ScanBadge scan={skill.scan} />
+                  <Badge tone="warning">Needs review</Badge>
+                </>
+              )
+            }
+            actions={onRemove ? <IconButton icon="trash" size="sm" label={`Remove imported skill ${skill.name}`} onClick={() => onRemove(skill)} /> : undefined}
+            onSelect={() => onReview({ name: skill.name, source: skill.source })}
+          />
+        )
+      })}
+    </Rows>
   )
 }
 
@@ -107,23 +116,43 @@ function Skills({ settings }: { settings: Settings }) {
   const { skillScanner, skillBudgetChars } = settings
   return (
     <>
-      <p className="settings-lead">Instructions the model follows in a step. Nothing in a skill is ever run, and none is used without your approval until you trust it.</p>
-      <SkillImportBlock onSaved={reload} />
-      {error ? (
-        <SettingsBlock title="Your skills"><ErrorState compact title="Could not list skills" message={error} onRetry={reload} /></SettingsBlock>
-      ) : !listing ? (
-        <SettingsBlock title="Your skills">{loading ? <SkeletonBlock rows={3} label="Loading skills" /> : null}</SettingsBlock>
-      ) : (
-        <SkillLists listing={listing} userSkillsEnabled={settings.userSkillsEnabled} onUserSkillsChange={(on) => void setUserSkills(on)} onReview={setReviewing} onReviewPack={setPack} onRemove={(s) => void remove(s)} />
-      )}
-      <SettingsBlock title="Reading and checking skills">
-        <Field label="Most skill text per step (characters)" hint={`About ${formatCount(Math.round(skillBudgetChars / 4))} tokens. What does not fit is cut.`}>
-          {(id) => <NumberField id={id} min={MIN_SKILL_BUDGET_CHARS} max={MAX_SKILL_BUDGET_CHARS} step={1000} value={skillBudgetChars} onCommit={(chars) => void saveSettings({ skillBudgetChars: chars })} />}
-        </Field>
-        <MoreOptions label="Deep scan with an installed scanner" changed={[skillScanner.enabled ? 'On' : 'Off', skillScanner.enabled && skillScanner.cloud && 'also uses the cloud']}>
-          <ScannerSettings settings={skillScanner} />
-        </MoreOptions>
-      </SettingsBlock>
+      <SplitView
+        name="settings-skills"
+        detailLabel="Adding and reading skills"
+        initial={42}
+        detail={
+          <div className="pane__scroll">
+            <div className="pane__body settings-form">
+              <SkillImportBlock onSaved={reload} />
+              <section className="pane-section settings-part">
+                <h2>Your own skills</h2>
+                <Switch checked={settings.userSkillsEnabled} onChange={(on) => void setUserSkills(on)} label="Use my own skills" description={<>From <code>~/.claude/skills</code>, in every factory. One factory can also turn this on for itself.</>} />
+                <p className="field__hint">Skills inside a project (<code>.factory/skills</code>, <code>.claude/skills</code>, <code>.agents/skills</code>) are listed in that project’s factories.</p>
+              </section>
+              <section className="pane-section settings-part">
+                <h2>Reading and checking skills</h2>
+                <Field label="Most skill text per step (characters)" hint={`About ${formatCount(Math.round(skillBudgetChars / 4))} tokens. What does not fit is cut.`}>
+                  {(id) => <NumberField id={id} min={MIN_SKILL_BUDGET_CHARS} max={MAX_SKILL_BUDGET_CHARS} step={1000} value={skillBudgetChars} onCommit={(chars) => void saveSettings({ skillBudgetChars: chars })} />}
+                </Field>
+                <MoreOptions label="Deep scan with an installed scanner" changed={[skillScanner.enabled ? 'On' : 'Off', skillScanner.enabled && skillScanner.cloud && 'also uses the cloud']}>
+                  <ScannerSettings settings={skillScanner} />
+                </MoreOptions>
+              </section>
+            </div>
+          </div>
+        }
+      >
+        <div className="pane__scroll">
+          <p className="settings-note">Instructions the model follows in a step. Nothing in a skill is ever run, and none is used without your approval until you trust it.</p>
+          {error ? (
+            <ErrorState compact title="Could not list skills" message={error} onRetry={reload} />
+          ) : !listing ? (
+            loading ? <div className="pane__body"><SkeletonBlock rows={3} label="Loading skills" /></div> : null
+          ) : (
+            <SkillLists listing={listing} onReview={setReviewing} onReviewPack={setPack} onRemove={(s) => void remove(s)} />
+          )}
+        </div>
+      </SplitView>
       <PackReviewDialog skills={pack?.skills} title={pack?.title ?? ''} onClose={() => setPack(undefined)} onChanged={reload} />
       <SkillReviewDialog skill={reviewing} query={{}} onClose={() => setReviewing(undefined)} onChanged={() => reload()} />
     </>
@@ -132,14 +161,12 @@ function Skills({ settings }: { settings: Settings }) {
 
 interface ListsProps {
   listing: SkillListing
-  userSkillsEnabled: boolean
-  onUserSkillsChange(on: boolean): void
   onReview(skill: SkillRef): void
   onReviewPack(pack: { title: string; skills: SkillSummary[] }): void
   onRemove(skill: SkillSummary): void
 }
 
-function SkillLists({ listing, userSkillsEnabled, onUserSkillsChange, onReview, onReviewPack, onRemove }: ListsProps) {
+function SkillLists({ listing, onReview, onReviewPack, onRemove }: ListsProps) {
   const [filter, setFilter] = useState('')
   const allImported = listing.skills.filter((s) => s.source === 'imported')
   const allOwn = listing.skills.filter((s) => s.source === 'user')
@@ -152,54 +179,52 @@ function SkillLists({ listing, userSkillsEnabled, onUserSkillsChange, onReview, 
   return (
     <>
       {filterable ? <SearchField aria-label="Filter skills" placeholder="Filter skills by name or description" value={filter} onValueChange={setFilter} autoComplete="off" spellCheck={false} wrapperClassName="settings-filter" /> : null}
-      <SettingsBlock
-        title="Imported skills"
-        description={queue.length > 0 ? `${pluralize(queue.length, 'skill')} to review before ${queue.length === 1 ? 'it' : 'they'} can be used freely.` : undefined}
-        action={queue.length > 0 ? <Button size="sm" icon="shield" onClick={() => onReviewPack({ title: 'Imported skills that need review', skills: queue })}>Review one by one</Button> : undefined}
-      >
+      <section aria-label="Imported skills">
+        <RowsHeading count={allImported.length} end={queue.length > 0 ? <Button size="sm" icon="shield" onClick={() => onReviewPack({ title: 'Imported skills that need review', skills: queue })}>Review one by one</Button> : undefined}>Imported skills</RowsHeading>
+        {queue.length > 0 ? <p className="settings-note">{pluralize(queue.length, 'skill')} to review before {queue.length === 1 ? 'it' : 'they'} can be used freely.</p> : null}
         {allImported.length === 0 ? (
-          <EmptyState compact icon="download" title="Nothing imported yet" description="Paste a GitHub link above to find skills.">
+          <EmptyState compact icon="download" title="Nothing imported yet" description="Paste a GitHub link to find skills.">
             <Button size="sm" onClick={() => document.getElementById(SKILL_URL_ID)?.focus()}>Paste a link</Button>
           </EmptyState>
         ) : imported.length === 0 ? (
-          <p className="muted">No imported skill matches “{filter.trim()}”.</p>
+          <p className="settings-note">No imported skill matches “{filter.trim()}”.</p>
         ) : (
           <>
             {packs.map((p) => (
-              <section key={p.repo} className="skill-pack" aria-label={`Skills from ${p.repo}`}>
-                <header className="skill-pack__head">
-                  <span>
-                    <span className="skill-pack__title">{p.repo}</span>{' '}
-                    <span className="muted">{pluralize(p.skills.length, 'skill')} · {p.needsReview === 0 ? 'all trusted' : `${p.needsReview} to review`} · commit <span className="mono">{p.commit.slice(0, 7)}</span></span>
-                  </span>
+              <section key={p.repo} aria-label={`Skills from ${p.repo}`}>
+                <div className="settings-line settings-note">
+                  <span className="settings-line__grow"><strong>{p.repo}</strong> {pluralize(p.skills.length, 'skill')} · {p.needsReview === 0 ? 'all trusted' : `${p.needsReview} to review`} · commit <span className="mono">{p.commit.slice(0, 7)}</span></span>
                   {p.needsReview > 0 ? <Button size="sm" aria-label={`Review pack ${p.repo}`} onClick={() => onReviewPack({ title: `Review ${p.repo}`, skills: p.skills })}>Review pack</Button> : null}
-                </header>
+                </div>
                 <SkillRows label={`Skills from ${p.repo}`} skills={p.skills} onReview={onReview} onRemove={onRemove} />
               </section>
             ))}
             {loose.length > 0 ? <SkillRows label="Imported skills" skills={loose} onReview={onReview} onRemove={onRemove} /> : null}
           </>
         )}
-      </SettingsBlock>
+      </section>
 
-      <SettingsBlock title="My skills">
-        <Switch checked={userSkillsEnabled} onChange={onUserSkillsChange} label="Use my own skills" description={<>From <code>~/.claude/skills</code>, in every factory. One factory can also turn this on for itself.</>} />
-        {listing.userSkills === 'disabled' ? null : listing.userSkills === 'missing' ? (
-          <p className="muted">There is no <code>~/.claude/skills</code> folder on this computer.</p>
+      <section aria-label="My skills">
+        <RowsHeading {...(allOwn.length > 0 ? { count: allOwn.length } : {})}>My skills</RowsHeading>
+        {listing.userSkills === 'disabled' ? (
+          <p className="settings-note">Off. Turn on “Use my own skills” to list them.</p>
+        ) : listing.userSkills === 'missing' ? (
+          <p className="settings-note">There is no <code>~/.claude/skills</code> folder on this computer.</p>
         ) : allOwn.length === 0 ? (
-          <p className="muted">No skills found in <code>~/.claude/skills</code>.</p>
+          <p className="settings-note">No skills found in <code>~/.claude/skills</code>.</p>
         ) : own.length === 0 ? (
-          <p className="muted">None of your skills matches “{filter.trim()}”.</p>
+          <p className="settings-note">None of your skills matches “{filter.trim()}”.</p>
         ) : (
           <SkillRows label="My skills" skills={own} onReview={onReview} />
         )}
         {listing.problems.length > 0 ? (
-          <MoreOptions label={`${pluralize(listing.problems.length, 'folder')} skipped`}>
-            <ul className="skill-problems">{listing.problems.map((p) => <li key={p.location}><span className="mono">{p.location}</span> {p.message}</li>)}</ul>
-          </MoreOptions>
+          <div className="settings-note">
+            <MoreOptions label={`${pluralize(listing.problems.length, 'folder')} skipped`}>
+              <ul className="skill-problems">{listing.problems.map((p) => <li key={p.location}><span className="mono">{p.location}</span> {p.message}</li>)}</ul>
+            </MoreOptions>
+          </div>
         ) : null}
-        <p className="field__hint">Skills inside a project (<code>.factory/skills</code>, <code>.claude/skills</code>, <code>.agents/skills</code>) are listed in that project’s factories.</p>
-      </SettingsBlock>
+      </section>
     </>
   )
 }

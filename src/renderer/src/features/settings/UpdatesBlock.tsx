@@ -40,7 +40,7 @@ function Updates() {
           {status.checkedAt && inPlace ? <span className="faint"> Last checked {formatRelative(Date.parse(status.checkedAt))}.</span> : null}
         </p>
       )}
-      <div className="row">
+      <div className="settings-line">
         {inPlace && view.action !== 'install' ? <Button icon="refresh" loading={view.busy} disabled={view.busy} onClick={() => void checkForUpdates()}>Check now</Button> : null}
         {view.action === 'install' ? <Button variant="primary" icon="refresh" onClick={() => void installUpdate()}>Restart to update</Button> : null}
         {view.action === 'download' ? <Button icon="external" onClick={() => void window.open(status.releaseUrl, '_blank', 'noopener,noreferrer')}>Open the release page</Button> : null}

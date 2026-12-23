@@ -80,7 +80,7 @@ export function ProviderKey({ provider, requiresKey, secret, onSecretChange }: P
 
   if (!requiresKey && !provider.hasSecret && !addAnyway) {
     return (
-      <div className="row">
+      <div className="settings-line">
         <span className="muted">This provider needs no API key.</span>
         <Button size="sm" onClick={() => setAddAnyway(true)}>Add a key anyway</Button>
       </div>
@@ -88,11 +88,11 @@ export function ProviderKey({ provider, requiresKey, secret, onSecretChange }: P
   }
 
   return (
-    <section className="provider-part" aria-labelledby="secret-heading">
-      <div className="provider-part__head">
+    <section className="settings-part" aria-labelledby="secret-heading">
+      <div className="settings-line">
         <h3 id="secret-heading">API key</h3>
         {provider.hasSecret ? (
-          <Badge tone={storage.weak ? 'warning' : 'success'} icon="lock">{storage.weak ? 'Key stored (weak protection)' : 'Key stored'}</Badge>
+          storage.weak ? <Badge tone="warning" icon="lock">Key stored (weak protection)</Badge> : <span className="settings-state"><Icon name="lock" size={12} /> Key stored</span>
         ) : requiresKey ? (
           <Badge tone="warning" icon="key">No key stored</Badge>
         ) : null}

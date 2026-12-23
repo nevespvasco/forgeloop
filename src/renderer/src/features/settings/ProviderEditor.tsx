@@ -4,7 +4,6 @@ import type { ProviderConfig, ProviderView } from '@shared/domain'
 import { isClaudeCli, isCommandProvider, newCommandAccess } from '@shared/domain-helpers'
 import { deleteImpactLines, providerUsage } from '@shared/provider-usage'
 import { api } from '@/api'
-import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { Callout } from '@/components/Callout'
 import { Field, NumberField, Segmented, Switch, TextArea, TextInput } from '@/components/Fields'
@@ -21,6 +20,8 @@ import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
+import type { ProviderStatus } from '@/lib/providerStatus'
+import { SettingsPane } from './SettingsFrame'
 import { useProviderDraft, type ProviderDraft } from './providerDraft'
 import { ProviderKey } from './ProviderKey'
 import { ProviderLimits } from './ProviderLimits'
@@ -29,6 +30,10 @@ import { ProviderTest } from './ProviderTest'
 interface Props {
   provider: ProviderView | ProviderConfig
   isNew: boolean
+  /** Behind the daily limits: kept, so what was typed is still there. */
+  hidden: boolean
+  /** Whether a run could use it, as far as the app can tell. */
+  status: ProviderStatus | undefined
   onSaved(provider: ProviderView): void
   onCancelNew(): void
   onDeleted(): void
@@ -56,7 +61,7 @@ const withoutEmptyPrices = (c: ProviderConfig): ProviderConfig => ({ ...c, prici
 
 const KIND_LABEL: Record<ProviderConfig['kind'], string> = { 'anthropic-api': 'Anthropic API', 'openai-compatible': 'OpenAI-compatible API', cli: 'Command-line tool', acp: 'ACP agent' }
 
-export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDeleted, onUnsavedChange }: Props) {
+export function ProviderEditor({ provider, isNew, hidden, status, onSaved, onCancelNew, onDeleted, onUnsavedChange }: Props) {
   const upsert = useCatalog((s) => s.upsertProvider)
   const removeProvider = useCatalog((s) => s.removeProvider)
   const defaultId = useCatalog((s) => s.settings.data?.defaultProviderId)
@@ -189,22 +194,29 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
   )
 
   return (
-    <div className="provider-editor">
-      <header className="provider-editor__head">
-        <div className="provider-editor__title">
-          <h2>{draft.name || 'Untitled provider'}</h2>
-          {KIND_LABEL[draft.kind] === draft.name ? null : <p className="muted">{KIND_LABEL[draft.kind]}</p>}
-        </div>
-        {isNew ? null : defaultId === draft.id ? (
-          <Badge>Default provider</Badge>
+    <SettingsPane
+      hidden={hidden}
+      title={draft.name || 'Untitled provider'}
+      sub={
+        <>
+          {KIND_LABEL[draft.kind]}
+          {status && provider.enabled ? <span className={status.ready ? undefined : 'is-warn'}> · {status.label}</span> : status ? ' · Off' : null}
+        </>
+      }
+      action={
+        isNew ? null : defaultId === draft.id ? (
+          <span className="muted">Default provider</span>
         ) : (
           <Button size="sm" onClick={() => void saveSettings({ defaultProviderId: draft.id })}>Set as default</Button>
-        )}
-      </header>
+        )
+      }
+    >
+      <div className="settings-pane__tabs">
+        <Tabs<ProviderTab> label="Provider settings" idPrefix="provider" tabs={tabs} value={tab} onChange={setTab} />
+      </div>
 
-      <Tabs<ProviderTab> label="Provider settings" idPrefix="provider" tabs={tabs} value={tab} onChange={setTab} />
-
-      <div className="provider-editor__panel" {...tabPanelProps('provider', tab)}>
+      <div className="pane__scroll" {...tabPanelProps('provider', tab)}>
+        <div className="pane__body settings-form">
         {tab === 'connection' ? (
           <>
             {draft.builtin ? null : nameField}
@@ -317,11 +329,12 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
             models={[...new Set([draft.defaultModel, ...draft.models, ...discovered.detected].filter(Boolean))]}
           />
         ) : null}
+        </div>
       </div>
 
-      {error ? <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />}>{error}</Callout> : null}
+      {error ? <div className="settings-pane__error"><Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />}>{error}</Callout></div> : null}
 
-      <div className="provider-editor__actions">
+      <div className="pane__foot">
         {isNew ? (
           <Button onClick={onCancelNew}>Cancel</Button>
         ) : (
@@ -331,7 +344,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
         {dirty && !isNew ? <span className="muted">Unsaved changes</span> : null}
         <Button variant="primary" loading={saving} disabled={!dirty} onClick={() => void save()}>{isNew ? 'Add provider' : 'Save changes'}</Button>
       </div>
-    </div>
+    </SettingsPane>
   )
 }
 
@@ -339,7 +352,7 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
 function DetectedModels({ models, saved, onUse }: { models: ModelOptions; saved: readonly string[]; onUse(detected: string[]): void }) {
   const fresh = models.detected.filter((id) => !saved.includes(id))
   return (
-    <div className="row">
+    <div className="settings-line">
       <span className="field__hint" role="status">
         {models.loading
           ? 'Asking the provider for its models…'

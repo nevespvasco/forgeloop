@@ -1,22 +1,18 @@
-/* The usage page: kit stat cards, chart, meters and table in the standard centred column. */
+/* Usage (ADR-0177): the figures, the chart across the window, then who used it beside the limits. */
 .usage__body {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
 }
-.usage-today,
 .usage-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-3);
 }
-.usage-tiles {
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
-}
-.usage-today__name {
-  margin: 0;
-  font-size: var(--text-base);
-  font-weight: var(--weight-medium);
+@container page (max-width: 48rem) {
+  .usage-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 /* The kit's items have a fixed width of their own; here they fill their column. */
 .usage-kpi,
@@ -24,23 +20,47 @@
   width: 100%;
   max-width: none;
 }
-.usage__note {
-  margin: 0;
-  font-size: var(--text-sm);
-}
-.usage__section-head {
+.usage__head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
+  min-height: var(--control);
+  margin-bottom: var(--space-2);
 }
-.usage__section > .usage__section-head {
-  margin-bottom: var(--space-3);
+.usage__head h2 {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-muted);
 }
-.usage__section-head h2 {
-  margin: 0;
-  font-size: var(--text-md, 1rem);
+.usage__note {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+.usage-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-6) var(--space-8);
+  align-items: start;
+}
+.usage-limits {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: var(--space-5) var(--space-6);
+}
+.usage-limits h3,
+.usage-limits .allowance__name {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-base);
+  font-weight: 500;
+}
+@container page (max-width: 64rem) {
+  .usage-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .usage-name {
   display: inline-flex;
@@ -57,5 +77,5 @@
 /* Rubric scores per factory, scorer and preset (ADR-0147). */
 .usage-scores-scroll { overflow-x: auto; }
 .usage-scores { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-.usage-scores th, .usage-scores td { text-align: left; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border); }
+.usage-scores th, .usage-scores td { text-align: left; padding: var(--space-2) var(--space-3) var(--space-2) 0; border-bottom: 1px solid var(--border); }
 .usage-scores th { color: var(--text-muted); font-weight: 500; }

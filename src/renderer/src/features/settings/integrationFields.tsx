@@ -161,18 +161,18 @@ export function Connection({ kind, status }: { kind: IntegrationKind; status: In
   }
 
   return (
-    <div className="connection" aria-live="polite">
-      <div className="connection__row">
+    <div className="settings-part" aria-live="polite">
+      <div className="settings-line">
         <Button icon="refresh" loading={busy} disabled={!status?.enabled || !status.configured} onClick={() => void test()}>Test connection</Button>
         {status ? (
-          <span className="connection__state">
+          <span>
             {kind === 'obsidian' ? (
-              status.configured ? <Badge tone="success" icon="checkCircle">Vault found</Badge> : <Badge tone="warning" icon="alert">No vault</Badge>
-            ) : status.account ? <Badge tone="success" icon="checkCircle">Connected as {status.account}</Badge> : status.configured ? <Badge icon="key">{kind === 'typesafe' || kind === 'linear' ? 'Key stored' : kind === 'slack' ? 'Webhook stored' : 'Token stored'}</Badge> : <Badge tone="warning" icon="alert">{kind === 'typesafe' || kind === 'linear' ? 'No key' : kind === 'slack' ? 'No webhook' : 'No token'}</Badge>}
+              status.configured ? <span className="settings-state"><Icon name="checkCircle" size={12} /> Vault found</span> : <Badge tone="warning" icon="alert">No vault</Badge>
+            ) : status.account ? <span className="settings-state"><Icon name="checkCircle" size={12} /> Connected as {status.account}</span> : status.configured ? <span className="settings-state"><Icon name="key" size={12} /> {kind === 'typesafe' || kind === 'linear' ? 'Key stored' : kind === 'slack' ? 'Webhook stored' : 'Token stored'}</span> : <Badge tone="warning" icon="alert">{kind === 'typesafe' || kind === 'linear' ? 'No key' : kind === 'slack' ? 'No webhook' : 'No token'}</Badge>}
           </span>
         ) : null}
       </div>
-      {status && !status.account ? <p className="muted connection__detail">{status.detail}</p> : null}
+      {status && !status.account ? <p className="muted">{status.detail}</p> : null}
       {failure ? (
         <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />} title="Connection failed">{failure}</Callout>
       ) : null}

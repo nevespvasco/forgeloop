@@ -324,7 +324,7 @@
   flex-direction: column;
   padding: var(--space-1) var(--space-2);
 }
-.row {
+.rows > .row {
   position: relative;
   display: flex;
   align-items: center;
@@ -332,10 +332,10 @@
   padding-right: var(--space-1);
   border-radius: var(--radius);
 }
-.row:hover {
+.rows > .row:hover {
   background: var(--bg-hover);
 }
-.row.is-selected {
+.rows > .row.is-selected {
   background: var(--bg-active);
 }
 .row__main {

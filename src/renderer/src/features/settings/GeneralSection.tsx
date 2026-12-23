@@ -26,7 +26,7 @@ function UiScale({ id, value }: { id: string; value: number }) {
   }, [debounced])
   useFlushOnLeave(() => save(local))
   return (
-    <div className="row">
+    <div className="settings-line">
       <input id={id} type="range" className="range" min={0.8} max={1.5} step={0.05} value={local} aria-valuetext={`${Math.round(local * 100)} percent`} onChange={(e) => setLocal(Number(e.target.value))} />
       <span className="mono">{Math.round(local * 100)}%</span>
     </div>
@@ -35,7 +35,7 @@ function UiScale({ id, value }: { id: string; value: number }) {
 
 export function GeneralSection() {
   return (
-    <div className="settings-general">
+    <div className="page__body">
       <SetupBlock />
       <SettingsGate>{(settings) => <Preferences settings={settings} />}</SettingsGate>
       <DataBlock />

@@ -82,7 +82,7 @@ export function NewFactoriesBlock({ settings }: { settings: Settings }) {
       <SkillPicker label="Skills for model steps" value={defaults.skills ?? []} allowUserSkills={settings.userSkillsEnabled} onChange={(skills) => remember('skills', { skills })} />
       <p className="field__hint">Trusting commands, command access and automatic fixes always start off.</p>
       {hasShownDefault(defaults) ? (
-        <div className="row">
+        <div className="settings-line">
           <Button variant="danger" onClick={() => void reset()}>Reset to the built-in starting point…</Button>
         </div>
       ) : null}
