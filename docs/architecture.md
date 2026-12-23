@@ -772,7 +772,7 @@ Development builds, unpacked folders and `FORGELOOP_DISABLE_UPDATES=1` report `u
 
 ### 8e. Closing with unsaved edits
 
-The page reports what is unsaved on `factory:unsaved` (`features/shell/unsavedSync.ts`: fixed words only), and `main/leave-guard.ts` asks before the
+The page reports what is unsaved on `factory:unsaved` (`features/shell/unsavedSync.ts`, and `lib/unsaved.ts` in the Autopilot edition: fixed words only), and `main/leave-guard.ts` asks before the
 window closes, the app quits or an update installs ([ADR-0179](adr/0179-the-app-asks-before-it-closes-with-unsaved-edits.md)). It asks before
 `services.shutdown()`, so Cancel leaves the runs going. "Start over" releases the guard: its restart is never held back.
 

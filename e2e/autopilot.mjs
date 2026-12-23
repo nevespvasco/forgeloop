@@ -29,6 +29,14 @@ const app = await electron.launch({
   cwd: process.cwd(),
   env: { ...process.env, FORGELOOP_DISABLE_UPDATES: '1' }
 })
+// The question about unsaved edits is a native dialog: it is answered here, and counted. "Cancel" unless a check says otherwise.
+await app.evaluate(({ dialog }) => {
+  globalThis.leave = { asked: [], response: 1 }
+  dialog.showMessageBox = async (...args) => {
+    globalThis.leave.asked.push(args.at(-1))
+    return { response: globalThis.leave.response, checkboxChecked: false }
+  }
+})
 const page = await app.firstWindow()
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
@@ -119,7 +127,54 @@ try {
   const denied = await page.evaluate(() => window.autopilot.app.__proto__ === undefined || typeof window.autopilot.app.openAnything)
   if (denied === 'function') fail('an unlisted method is on the bridge')
 
+  // 9. Closing the window or quitting with unsaved edits asks first (ADR-0179): Cancel keeps the app and what was typed, Discard changes exits.
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const questionsAsked = () => app.evaluate(() => globalThis.leave.asked)
+  const closeWindow = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+  const quit = () => app.evaluate(({ app: electronApp }) => electronApp.quit())
+  if ((await questionsAsked()).length) fail('something asked about unsaved changes already')
+  const command = page.getByLabel('Command that starts the app')
+  const token = page.getByRole('dialog', { name: 'GitHub' }).getByLabel('Token', { exact: true })
+  const key = page.getByRole('dialog', { name: 'Your own provider' }).getByLabel('API key', { exact: true })
+  const attempts = [
+    ['an integration', token, closeWindow, async () => {
+      await page.getByRole('button', { name: 'Set up GitHub' }).click()
+      await token.fill('not-saved-yet')
+    }],
+    ['a provider', key, quit, async () => {
+      await page.getByRole('dialog', { name: 'GitHub' }).getByRole('button', { name: 'Close' }).last().click()
+      await page.getByRole('tab', { name: 'Providers' }).click()
+      await page.getByRole('button', { name: 'Set up: OpenAI-compatible API' }).click()
+      await key.fill('not-saved-yet')
+    }],
+    ['a project', command, closeWindow, async () => {
+      await page.getByRole('dialog', { name: 'Your own provider' }).getByRole('button', { name: 'Cancel' }).click()
+      await page.getByRole('button', { name: 'Projects', exact: true }).click()
+      await page.getByRole('button', { name: `Set up ${card.name}` }).click()
+      await page.getByRole('tab', { name: 'Environment' }).click()
+      await command.fill('not-saved-yet')
+    }],
+    ['a project', command, quit, async () => undefined]
+  ]
+  for (const [index, [what, field, leave, makeDirty]] of attempts.entries()) {
+    await makeDirty()
+    await sleep(200) // the page tells the app
+    await leave()
+    for (let i = 0; i < 50 && (await questionsAsked()).length <= index; i++) await sleep(100)
+    const questions = await questionsAsked()
+    if (questions.length !== index + 1 || !questions[index].detail.includes(`You changed ${what} and have`)) fail(`the question about ${what}: ${JSON.stringify(questions)}`)
+    await sleep(300) // long enough for a close that was not held back
+    if ((await field.inputValue()) !== 'not-saved-yet') fail(`Cancel lost what was typed in ${what}`)
+  }
+  if ((await page.evaluate((id) => window.autopilot.setup.get(id), card.id)).app?.command) fail('an unsaved change was saved')
+  log('closing and quitting with unsaved changes ask first; Cancel keeps the app and the edits')
+
   if (errors.length) fail(`page errors:\n${errors.join('\n')}`)
+  await app.evaluate(() => void (globalThis.leave.response = 0)) // Discard changes
+  const exited = new Promise((resolve) => app.process().once('exit', resolve))
+  await quit().catch(() => undefined)
+  if ((await Promise.race([exited, sleep(15000).then(() => 'still open')])) === 'still open') fail('Discard changes did not quit the app')
+  log('Discard changes quits')
   console.log('• AUTOPILOT E2E OK')
 } finally {
   await app.close().catch(() => undefined)

@@ -13,7 +13,8 @@ export function unsavedKinds(): UnsavedKind[] {
     project: useCatalog.getState().projects.data.some((p) => p.archivedAt === undefined && edits[p.id] !== undefined),
     template: !!kinds.template,
     memory: !!kinds.memory,
-    provider: !!kinds.provider || useProviderDraft.getState().draft !== null
+    provider: !!kinds.provider || useProviderDraft.getState().draft !== null,
+    integration: !!kinds.integration
   }
   return UNSAVED_KINDS.filter((kind) => held[kind])
 }

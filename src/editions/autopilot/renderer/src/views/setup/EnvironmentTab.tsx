@@ -4,6 +4,7 @@ import type { DetectedCommands, EnvView } from '@autopilot/shared/api'
 import { KeyStorageNote } from '../settings/KeyStorageNote'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Button, ErrorNote, Row, Section, Status } from '../../components/ui'
+import { useReportUnsaved } from '../../lib/unsaved'
 import type { Tone } from '../../lib/work'
 import { Fields, type TabProps } from './shared'
 
@@ -20,6 +21,7 @@ export function EnvironmentTab({ config, patch, env, commands, appSuggestion, on
   const [forgetting, setForgetting] = useState<string | undefined>()
   const [value, setValue] = useState('')
   const [name, setName] = useState('')
+  useReportUnsaved('project', giving !== undefined && (value !== '' || name.trim() !== giving))
   const open = (key: string): void => {
     setGiving(key)
     setName(key)

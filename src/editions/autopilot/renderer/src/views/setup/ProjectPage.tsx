@@ -9,6 +9,7 @@ import { Button, ErrorNote, Loading, MoreMenu, Page, PageHead, SaveBar, Section,
 import { errorText } from '../../hooks'
 import type { ProjectTab, Route } from '../../lib/route'
 import { formIssues, issueCountByTab, leftToDo, SETUP_TABS, type LeftItem } from '../../lib/setup'
+import { useReportUnsaved } from '../../lib/unsaved'
 import { AdvancedTab } from './AdvancedTab'
 import { EnvironmentTab } from './EnvironmentTab'
 import { LimitsTab } from './LimitsTab'
@@ -79,6 +80,7 @@ export function ProjectPage({ project, tab: wanted, go, setUnsaved, onChanged }:
     setUnsaved(dirty)
     return () => setUnsaved(false)
   }, [dirty, setUnsaved])
+  useReportUnsaved('project', dirty)
 
   const back = { label: 'Projects', onClick: () => go({ view: 'projects' }) }
   if (!saved || !draft) {

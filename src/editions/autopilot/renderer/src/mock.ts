@@ -295,7 +295,8 @@ export function createMockApi(): AutopilotApi {
     },
     onRunEvent: () => () => undefined,
     onUpdateStatus: () => () => undefined,
-    onWorkChanged: (listener) => (listeners.add(listener), () => void listeners.delete(listener))
+    onWorkChanged: (listener) => (listeners.add(listener), () => void listeners.delete(listener)),
+    setUnsaved: () => undefined // a browser tab has no main process to ask
   }
   return api
 }

@@ -19,12 +19,13 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
   return () => ipcRenderer.removeListener(channel, handler)
 }
 
-/** `window.autopilot`: the request methods come from the edition's own table, plus three push channels. */
+/** `window.autopilot`: the request methods come from the edition's own table, plus three push channels and the one-way `setUnsaved`. */
 const api: AutopilotApi = {
   ...bridgeFrom<AutopilotRequestApi>(AUTOPILOT_BRIDGE_METHODS, call),
   onRunEvent: (listener) => subscribe<RunEvent>(IPC.runEvent, listener),
   onUpdateStatus: (listener) => subscribe<UpdateStatus>(IPC.update, listener),
-  onWorkChanged: (listener) => subscribe<void>('autopilot:work-changed', () => listener())
+  onWorkChanged: (listener) => subscribe<void>('autopilot:work-changed', () => listener()),
+  setUnsaved: (kinds) => ipcRenderer.send(IPC.unsaved, kinds)
 }
 
 contextBridge.exposeInMainWorld('autopilot', api)

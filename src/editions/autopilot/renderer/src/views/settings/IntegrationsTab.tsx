@@ -8,6 +8,7 @@ import { Button, ErrorNote, Loading, Row, Section, Status, SwitchRow } from '../
 import { errorText, useLoad } from '../../hooks'
 import type { IntegrationId } from '../../lib/route'
 import { integrationStanding, testPassed } from '../../lib/settings'
+import { useReportUnsaved } from '../../lib/unsaved'
 import { KeyStorageNote } from './KeyStorageNote'
 import { QualityLine } from './QualityLine'
 
@@ -128,6 +129,7 @@ function SignIn({ id, label, current, status, save, reload, guard }: { id: Exclu
   const [removing, setRemoving] = useState(false)
   const on = current[id].enabled
   const usesCli = id === 'github' && current.github.auth === 'gh'
+  useReportUnsaved('integration', !usesCli && secret.trim() !== '')
   const word = id === 'github' ? 'token' : 'key'
 
   const test = async (): Promise<void> => {
@@ -226,6 +228,7 @@ function Board({ current, save, guard }: { current: IntegrationsSettings; save: 
   const [board, setBoard] = useState(saved)
   const [busy, setBusy] = useState(false)
   const changed = board.trim() !== saved
+  useReportUnsaved('integration', changed)
   return (
     <form
       className="ap-create__row"

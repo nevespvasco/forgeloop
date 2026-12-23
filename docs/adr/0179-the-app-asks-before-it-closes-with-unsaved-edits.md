@@ -25,7 +25,8 @@ run is cancelled, and only then `beforeunload`. A page that refused there kept a
 
 * Cancel leaves every run going (`e2e/smoke.mjs`; `tests/main-leave-guard.test.ts` and `tests/main-updater-install.test.ts` cover the restart paths).
 * A new page with a Save button passes its kind to `useLeaveGuard`; a draft that outlives its page is added to `features/shell/unsavedSync.ts`.
-* The Autopilot edition shares the guard but its page reports nothing yet, so it closes as before.
+* The Autopilot edition shares the guard. Its forms report with `useReportUnsaved` (`renderer/src/lib/unsaved.ts`): a project's setup and a value typed
+  for one of its variables, a provider being added or changed, and a typed key or board of an integration (`e2e/autopilot.mjs`).
 * A system that ends the app politely (a logout, `SIGTERM`) meets the same question while something is unsaved.
 
 ## Alternatives considered

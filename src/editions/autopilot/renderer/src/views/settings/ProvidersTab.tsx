@@ -8,6 +8,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Button, ErrorNote, Loading, MoreMenu, Row, Section, Status, SwitchRow } from '../../components/ui'
 import { errorText, useLoad } from '../../hooks'
 import { nextDefault, providerStanding } from '../../lib/settings'
+import { useReportUnsaved } from '../../lib/unsaved'
 import { KeyStorageNote } from './KeyStorageNote'
 
 /** The shipped providers are offered first; these three are for anything else. */
@@ -227,6 +228,7 @@ function ProviderDialog({ start, saved, onClose, onSaved }: { start: ProviderCon
   const [secret, setSecret] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | undefined>()
+  useReportUnsaved('provider', secret.trim() !== '' || JSON.stringify(draft) !== JSON.stringify(start))
   const command = isCommandProvider(draft)
   const url = draft.kind === 'openai-compatible' || (draft.kind === 'anthropic-api' && !draft.builtin)
   const needsUrl = draft.kind === 'openai-compatible'
