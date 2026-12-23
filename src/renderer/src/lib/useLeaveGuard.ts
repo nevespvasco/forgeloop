@@ -32,36 +32,9 @@ export function useBeforeNavigate(onLeave: (targetHash: string, stop: () => bool
 }
 
 /**
- * Asks before the window is closed while `active`. The desktop window shows no question of its own: a close that a page refuses just does
- * nothing, so the page asks and then closes the window itself.
- */
-export function useCloseGuard(active: boolean, question: LeaveQuestion): void {
-  const asked = useRef(question)
-  asked.current = question
-  useEffect(() => {
-    if (!active) return
-    let leaving = false
-    let asking = false
-    const onClose = (event: BeforeUnloadEvent): void => {
-      if (leaving) return
-      event.preventDefault()
-      if (asking) return
-      asking = true
-      void confirm({ ...asked.current, danger: true }).then((leave) => {
-        asking = false
-        if (!leave) return
-        leaving = true
-        window.close()
-      })
-    }
-    window.addEventListener('beforeunload', onClose)
-    return () => window.removeEventListener('beforeunload', onClose)
-  }, [active])
-}
-
-/**
- * Asks before anything leaves this page while `active`: the sidebar, a link, the command palette, or closing the window. Nothing is
- * unmounted while the question is open. Call the returned function before a move that should not ask (after a save).
+ * Asks before anything leaves this page while `active`: the sidebar, a link or the command palette. Nothing is
+ * unmounted while the question is open. Closing the window does not ask: quitting stops the runs before a page is asked, so a page that
+ * refused would keep a window with nothing behind it. Call the returned function before a move that should not ask (after a save).
  */
 export function useLeaveGuard(active: boolean, question: LeaveQuestion): () => void {
   const disarmed = useRef(false)
@@ -79,7 +52,6 @@ export function useLeaveGuard(active: boolean, question: LeaveQuestion): () => v
       window.location.hash = target
     })
   })
-  useCloseGuard(active, question)
   return () => {
     disarmed.current = true
   }

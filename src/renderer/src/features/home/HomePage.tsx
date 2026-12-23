@@ -12,6 +12,7 @@ import { Link } from '@/components/Link'
 import { KindGlyph } from '@/components/KindGlyph'
 import { ThinkingIndicator } from '@/components/ThinkingIndicator'
 import { pendingDecisions } from '@/lib/decisions'
+import { overlayLive } from '@/lib/board'
 import { errorMessage } from '@/lib/errors'
 import { formatRelative, pluralize } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
@@ -294,10 +295,8 @@ function RecentRuns() {
   const live = useLiveSummaries()
   const { data, error } = useAsync(() => api.runs.list({ limit: 8 }), [finished, started])
   const rows = useMemo(() => {
-    const byId = new Map((data ?? []).map((r) => [r.id, r]))
-    for (const run of Object.values(live)) byId.set(run.id, run)
     // A run that waits is already in "Needs you".
-    return [...byId.values()].filter((r) => r.status !== 'awaiting-approval').sort((a, b) => b.startedAt - a.startedAt).slice(0, 5)
+    return overlayLive(data ?? [], live).filter((r) => r.status !== 'awaiting-approval').sort((a, b) => b.startedAt - a.startedAt).slice(0, 5)
   }, [data, live])
   if (data !== undefined && rows.length === 0) return null
   return (

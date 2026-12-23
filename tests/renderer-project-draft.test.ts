@@ -11,7 +11,7 @@ vi.mock('@/state/toasts', () => ({ toast: { success: vi.fn(), error: vi.fn(), wa
 // Tests know no `@/` alias, so the plain helpers are pointed at their files.
 vi.mock('@/lib/errors', () => import('../src/renderer/src/lib/errors'))
 vi.mock('@/lib/format', () => import('../src/renderer/src/lib/format'))
-vi.mock('@/lib/useLeaveGuard', () => ({ useBeforeNavigate: vi.fn(), useCloseGuard: vi.fn() }))
+vi.mock('@/lib/useLeaveGuard', () => ({ useBeforeNavigate: vi.fn() }))
 vi.mock('@/lib/router', () => ({ navigate: vi.fn(), parseHash: vi.fn() }))
 vi.mock('@/state/hot', () => import('../src/renderer/src/state/hot'))
 

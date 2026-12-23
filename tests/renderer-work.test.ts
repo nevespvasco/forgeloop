@@ -156,6 +156,10 @@ describe('runs board', () => {
     expect(merged.map((r) => r.id).sort()).toEqual(['a', 'b'])
   })
 
+  it('leaves out a run that ended and is not in the list: it was archived or deleted', () => {
+    expect(overlayLive([run('a', 'succeeded', 5)], { gone: run('gone', 'succeeded', 9) }).map((r) => r.id)).toEqual(['a'])
+  })
+
   it('keeps only the live runs of the chosen project, found through their factory', () => {
     const live = {
       a: { ...run('a', 'running', 1), factoryId: 'f1' },

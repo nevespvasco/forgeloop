@@ -4,7 +4,7 @@ import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
 import { pluralize } from '@/lib/format'
 import { navigate, parseHash } from '@/lib/router'
-import { useBeforeNavigate, useCloseGuard } from '@/lib/useLeaveGuard'
+import { useBeforeNavigate } from '@/lib/useLeaveGuard'
 import { useCatalog } from '@/state/catalog'
 import { confirm, confirmWithChoice } from '@/state/confirm'
 import { hotStore } from '@/state/hot'
@@ -105,13 +105,11 @@ const onProjectPage = (hash: string, id: string): boolean => {
 }
 
 /**
- * Asks before the page of a project with unsaved changes is left, whatever leads away (a link, the sidebar, the palette, closing the window).
+ * Asks before the page of a project with unsaved changes is left, whatever leads away (a link, the sidebar, the palette).
  * Moving between the project's own tabs never asks.
  */
 export function useProjectGuard(projectId: string): void {
   const asking = useRef(false)
-  const dirty = useProjectDrafts((s) => s.edits[projectId] !== undefined)
-  useCloseGuard(dirty, { title: 'Close without saving?', message: 'You changed this project and have not saved it.', confirmLabel: 'Discard changes' })
   useBeforeNavigate((target, stop) => {
     const project = stored(projectId)
     if (onProjectPage(target, projectId) || !project || project.archivedAt !== undefined || editsOf(projectId) === NONE) return

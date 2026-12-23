@@ -1398,30 +1398,28 @@ try {
     prGithub.close()
   }
 
-  // 7. Closing the window with unsaved changes asks; Cancel keeps the window and what was typed, Discard changes closes it.
-  const windowCount = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
-  const closeWindow = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close())
+  // 7. Leaving a project with unsaved changes asks; Cancel keeps the page and what was typed, Discard changes goes on.
   const unsavedIn = (await api('projects.list'))[0]
   await page.evaluate((id) => (location.hash = `#/projects/${id}/settings`), unsavedIn.id)
   const unsavedName = page.getByLabel('Name', { exact: true })
   await unsavedName.fill('Not saved yet')
-  await closeWindow()
-  const closeQuestion = page.getByRole('dialog').or(page.getByRole('alertdialog')).filter({ hasText: 'Close without saving?' })
-  await closeQuestion.getByRole('button', { name: 'Cancel' }).click({ timeout: 5000 })
-  if ((await windowCount()) !== 1 || (await unsavedName.inputValue()) !== 'Not saved yet') throw new Error('Cancel lost the window or the unsaved change')
-  if (errors.length) throw new Error(`renderer errors:\n${errors.join('\n')}`)
-  const windowGone = page.waitForEvent('close', { timeout: 10000 })
-  await closeWindow()
-  await closeQuestion.getByRole('button', { name: 'Discard changes' }).click({ timeout: 5000 })
-  await windowGone
-  log('closing with unsaved changes asks first')
+  await page.evaluate(() => (location.hash = '#/history'))
+  const leaveQuestion = page.getByRole('dialog').or(page.getByRole('alertdialog')).filter({ hasText: 'Save your changes to' })
+  await leaveQuestion.getByRole('button', { name: 'Cancel' }).click({ timeout: 5000 })
+  if ((await unsavedName.inputValue()) !== 'Not saved yet') throw new Error('Cancel lost the unsaved change')
+  await page.evaluate(() => (location.hash = '#/history'))
+  await leaveQuestion.getByRole('button', { name: 'Discard changes' }).click({ timeout: 5000 })
+  await page.waitForURL(/#\/history/, { timeout: 5000 })
+  if ((await api('projects.get', unsavedIn.id)).name !== unsavedIn.name) throw new Error('discarded changes were saved')
+  log('leaving a project with unsaved changes asks first')
 
+  if (errors.length) throw new Error(`renderer errors:\n${errors.join('\n')}`)
   log('E2E OK')
 } catch (error) {
   await shot('failure').catch(() => {})
   console.error(error)
   process.exitCode = 1
 } finally {
-  await app.close().catch(() => {}) // the last check closes the window, and with it the app
+  await app.close()
   model.close()
 }
