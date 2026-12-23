@@ -69,30 +69,31 @@ in another.
 ## 3. Navigation
 
 ```
-Top bar (every screen, every width): what the app is doing · N need you · the other app · Pause / Resume autonomy
+Header row (every screen, every width): what the page is for · N need you · the other app · Pause / Resume autonomy
 Sidebar: Search · Work · Projects · Usage · Settings
 
-Work ──────── task ── Overview · Diagram and log · Cost
+Work ──────── task ── reason · diagram · Details · Cost
 Projects ──── project ── Tasks · Branches and merge · Environment · Limits · Advanced
 Usage
 Settings ──── Providers · Integrations · General
 ```
 
-A project opens as its own page, no longer under the list. A line that says "Settings → Integrations → GitHub" is a button that goes there.
+A task and a project open next to their list, and as a page of their own in a narrow window. A line that says "Settings → Integrations → GitHub" is a button that goes there.
 Leaving a project with unsaved changes asks first, whatever the way out.
 
 ## 4. Screens
 
-**Frame.** *Pause autonomy* sits in the top bar, so it does not depend on the sidebar. While paused, a band says that nothing starts, is fixed
+**Frame.** *Pause autonomy* sits in the header row of every page, so it does not depend on the sidebar. While paused, a band says that nothing starts, is fixed
 or merges, and that runs under way finish. Actions that need autonomy are disabled and say so.
 
 **Work.** *Which task needs me?* One list for every project, in four groups: Needs you, Working, Waiting, Done. A row has the title, project, state, the
-whole reason, and the one action it needs (*Resume*, *Open pull request*); the rest is in ⋯. One function (`groupOf`) decides the group for
+reason; pressing it opens the task next to the list, whole reason and actions first. One function (`groupOf`) decides the group for
 the list and every count; a reason it does not know goes to Needs you. A project filter appears with a second project. Until a project works by itself, the screen shows *Get started*: provider, GitHub, task tool, project, setup, switch on, each with its button.
 
 **Task page.** *What is happening and what do I do?* The state, the whole reason and its action come first. *Stop* is always in the header and asks,
-saying what it does. Overview has the steps as a readable list, then what was tried, the size and the heads-ups. The drawing, its timeline and the
-events are under Diagram and log; cost and model context are under Cost.
+saying what it does. The diagram of the whole task comes right after the reason; its
+timeline, tokens and events unfold under it. Details has what was checked and tried, the message box, the size and the heads-ups; cost and model
+context are under Cost. A project draws the way of its tasks from its own settings.
 
 **Projects.** *Which projects run by themselves?* A list, one primary action (*Add a project*). A project's page has the autonomy switch, one list
 of what is left (each line goes to its place), five tabs and a save bar that says when there is something to save. The switch never saves the form.

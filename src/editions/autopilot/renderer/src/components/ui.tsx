@@ -1,4 +1,4 @@
-import { forwardRef, useId, type ReactNode } from 'react'
+import { createContext, forwardRef, useContext, useId, type ReactNode } from 'react'
 import { Badge, Button as KitButton, Callout, DropdownMenu, IconButton, Skeleton, Switch, TabsList, TabsTrigger, type ButtonProps, type DropdownMenuEntry } from 'aifactory-ui'
 import { ChevronLeft, Ellipsis, ExternalLink } from 'lucide-react'
 import type { Tone } from '../lib/work'
@@ -26,23 +26,49 @@ export function LinkButton({ href, variant = 'secondary', size = 'md', children 
   )
 }
 
-/** A page: one column with a readable width. `wide` is for tables. */
-export function Page({ wide, children }: { wide?: boolean; children: ReactNode }) {
-  return <div className={cx('ap-page', wide && 'ap-page--wide')}>{children}</div>
+/** What the frame puts on every page: the controls at the end of its header row, a line under it, and whether two panes fit side by side. */
+export const Frame = createContext<{ controls?: ReactNode; notice?: ReactNode; wide: boolean }>({ wide: true })
+
+/** A page fills the window: one header row, then a body that scrolls. `split` leaves the body to panes that scroll on their own. */
+export function Page({ head, split, className, children }: { head: ReactNode; split?: boolean; className?: string; children: ReactNode }) {
+  const { notice } = useContext(Frame)
+  return (
+    <div className="ap-page">
+      {head}
+      {notice}
+      {split ? <div className="ap-split">{children}</div> : <div className={cx('ap-body', className)}>{children}</div>}
+    </div>
+  )
 }
 
-export function PageHead({ title, context, back, actions, badge }: { title: ReactNode; context?: ReactNode; back?: { label: string; onClick(): void }; actions?: ReactNode; badge?: ReactNode }) {
+/** The one header row of a page: its name, what narrows it (tabs, a filter), its actions, and the app's own controls at the far end. */
+export function PageHead({ title, children, actions }: { title: string; children?: ReactNode; actions?: ReactNode }) {
+  const { controls } = useContext(Frame)
   return (
     <header className="ap-head">
-      <div className="ap-head__text">
+      <h1>{title}</h1>
+      <div className="ap-head__mid">{children}</div>
+      <div className="ap-actions">
+        {actions}
+        {controls}
+      </div>
+    </header>
+  )
+}
+
+/** What is open next to a list: its name and state, a line of facts, and what can be done with it. */
+export function DetailHead({ title, context, back, actions, badge }: { title: ReactNode; context?: ReactNode; back?: { label: string; onClick(): void }; actions?: ReactNode; badge?: ReactNode }) {
+  return (
+    <header className="ap-detail__head">
+      <div className="ap-detail__text">
         {back ? (
           <button type="button" className="ap-back" onClick={back.onClick}>
             <ChevronLeft aria-hidden="true" />
             {back.label}
           </button>
         ) : null}
-        <div className="ap-head__title">
-          <h1>{title}</h1>
+        <div className="ap-detail__title">
+          <h2>{title}</h2>
           {badge}
         </div>
         {context ? <p>{context}</p> : null}
@@ -60,7 +86,7 @@ export function Section({ title, hint, action, card = true, tone, children, id }
       {title || action ? (
         <div className="ap-section__head">
           <div>
-            {title ? <h2 id={heading}>{title}</h2> : null}
+            {title ? <h3 id={heading}>{title}</h3> : null}
             {hint ? <p>{hint}</p> : null}
           </div>
           {action}
@@ -105,6 +131,11 @@ const VARIANT = { neutral: 'neutral', accent: 'info', info: 'info', success: 'su
 /** A state: always a word, the colour only helps to find it. */
 export function Status({ tone, children, live }: { tone: Tone; children: ReactNode; live?: boolean }) {
   return <Badge className="ap-status" data-tone={tone} variant={VARIANT[tone]} dot pulse={live}>{children}</Badge>
+}
+
+/** The same state inside a list, without a box of its own. */
+export function State({ tone, children }: { tone: Tone; children: ReactNode }) {
+  return <span className="ap-dot" data-tone={tone}>{children}</span>
 }
 
 /** The rare actions of a row or a page. Always visible; the last one is the destructive one (ADR-0079). */

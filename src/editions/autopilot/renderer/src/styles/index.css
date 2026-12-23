@@ -1,15 +1,17 @@
 /*
  * The Autopilot window's stylesheet (ADR-0093). It uses the assisted app's tokens, base rules and kit bridge, so the two apps look
- * like one family (ADR-0019, ADR-0086), and imports only the kit components this window renders.
+ * like one family (ADR-0019, ADR-0086), with the colours of its own mark (palette.css, ADR-0178), and imports only the kit components this window renders.
  */
 @layer theme, base, components, utilities;
 
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities) source(none);
 
+@import 'aifactory-ui/fonts.css';
 @import '../../../../../renderer/src/styles/tokens.css';
 @import '../../../../../renderer/src/styles/base.css' layer(base);
 @import '../../../../../renderer/src/styles/kit-bridge.css';
+@import './palette.css';
 @import 'aifactory-ui/source/app-shell.css';
 @import 'aifactory-ui/source/avatar.css';
 @import 'aifactory-ui/source/button.css';
@@ -39,8 +41,6 @@
 @import 'aifactory-ui/source/dropdown-menu.css';
 @import 'aifactory-ui/source/skeleton.css';
 @import 'aifactory-ui/source/text-area.css';
-@import 'aifactory-ui/source/run-timeline.css';
-@import 'aifactory-ui/source/stage-strip.css';
 
 @import '../../../../../renderer/src/styles/sibling.css';
 @import './edition.css';

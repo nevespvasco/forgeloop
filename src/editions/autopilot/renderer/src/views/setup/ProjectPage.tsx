@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { Switch, Tabs, TabsContent } from 'aifactory-ui'
 import type { ChecklistItem, DetectedCommands, EnvView, ProjectCard, PromotionChoice } from '@autopilot/shared/api'
 import { normalizeApp } from '@autopilot/shared/task-app'
 import type { EditionProjectConfig } from '@autopilot/shared/types'
 import { api } from '../../api'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
-import { Button, ErrorNote, Loading, MoreMenu, Page, PageHead, SaveBar, Section, TabBar } from '../../components/ui'
+import { ProjectRoute } from '../../components/ProjectRoute'
+import { Button, DetailHead, ErrorNote, Frame, Loading, MoreMenu, SaveBar, Section, TabBar } from '../../components/ui'
 import { errorText } from '../../hooks'
 import type { ProjectTab, Route } from '../../lib/route'
 import { formIssues, issueCountByTab, leftToDo, SETUP_TABS, type LeftItem } from '../../lib/setup'
@@ -34,8 +35,9 @@ const text = (config: EditionProjectConfig): string => JSON.stringify(normalizeA
  * One project: whether it works by itself, what is left to do, and its setup (ADR-0178). What is typed is a draft until Save. The switch
  * and the two actions that happen at once (a branch, a value for a variable) change only their own part of it.
  */
-export function ProjectPage({ project, tab: wanted, go, setUnsaved, onChanged }: { project: ProjectCard; tab: ProjectTab | undefined; go(route: Route): void; setUnsaved(dirty: boolean): void; onChanged(): void }) {
+export function ProjectPage({ project, paused, tab: wanted, go, setUnsaved, onChanged }: { project: ProjectCard; paused: boolean; tab: ProjectTab | undefined; go(route: Route): void; setUnsaved(dirty: boolean): void; onChanged(): void }) {
   const id = project.id
+  const { wide } = useContext(Frame)
   const [saved, setSaved] = useState<EditionProjectConfig | undefined>()
   const [draft, setDraft] = useState<EditionProjectConfig | undefined>()
   const [facts, setFacts] = useState<Facts | undefined>()
@@ -82,13 +84,13 @@ export function ProjectPage({ project, tab: wanted, go, setUnsaved, onChanged }:
   }, [dirty, setUnsaved])
   useReportUnsaved('project', dirty)
 
-  const back = { label: 'Projects', onClick: () => go({ view: 'projects' }) }
+  const back = wide ? undefined : { label: 'All projects', onClick: () => go({ view: 'projects' }) }
   if (!saved || !draft) {
     return (
-      <Page>
-        <PageHead title={project.name} context={project.path} back={back} />
+      <article className="ap-detail">
+        <DetailHead title={project.name} context={project.path} back={back} />
         {unread ? <ErrorNote title="Could not read the setup" onRetry={() => void load()}>{unread}</ErrorNote> : <Loading label="Loading the setup" lines={5} />}
-      </Page>
+      </article>
     )
   }
 
@@ -136,27 +138,31 @@ export function ProjectPage({ project, tab: wanted, go, setUnsaved, onChanged }:
     if (route.view === 'projects' && route.projectId === id && route.tab) setTab(route.tab)
     else go(route)
   }
-  const why = saved.enabled ? 'It takes ready tasks by itself.' : dirty ? 'Save the changes first.' : blocked ? 'Finish what is left below first.' : 'It takes no tasks until you switch it on.'
+  const why = saved.enabled ? (paused ? 'It is on, and takes tasks again when you resume autonomy.' : 'It takes ready tasks by itself.') : dirty ? 'Save the changes first.' : blocked ? 'Finish what is left below first.' : 'It takes no tasks until you switch it on.'
 
   return (
-    <Page>
-      <PageHead title={project.name} context={project.path} back={back} actions={<MoreMenu label="More actions for this project" items={[{ id: 'remove', label: 'Remove project…', danger: true, onSelect: () => setRemoving(true) }]} />} />
-      <div className="ap-panel">
-        <div className="ap-item">
-          <div className="ap-item__text">
-            <label className="ap-item__label" htmlFor="ap-enabled">Work on this project by itself</label>
-            <span className="ap-item__hint" id="ap-enabled-why">{why}</span>
-          </div>
-          <Switch id="ap-enabled" aria-describedby="ap-enabled-why" checked={saved.enabled} disabled={!saved.enabled && (dirty || blocked || !facts)} onCheckedChange={(on) => void setEnabled(on)} />
-        </div>
-        {switching ? <div className="ap-panel__body"><ErrorNote onDismiss={() => setSwitching(undefined)}>{switching}</ErrorNote></div> : null}
-      </div>
+    <article className="ap-detail">
+      <DetailHead
+        title={project.name}
+        context={project.path}
+        back={back}
+        actions={
+          <>
+            <label className="ap-enable" htmlFor="ap-enabled">Work on this project by itself</label>
+            <Switch id="ap-enabled" aria-describedby="ap-enabled-why" checked={saved.enabled} disabled={!saved.enabled && (dirty || blocked || !facts)} onCheckedChange={(on) => void setEnabled(on)} />
+            <MoreMenu label="More actions for this project" items={[{ id: 'remove', label: 'Remove project…', danger: true, onSelect: () => setRemoving(true) }]} />
+          </>
+        }
+      />
+      <p className="ap-muted ap-why" id="ap-enabled-why">{why}</p>
+      {switching ? <ErrorNote onDismiss={() => setSwitching(undefined)}>{switching}</ErrorNote> : null}
+      <ProjectRoute config={draft} onOpen={setTab} />
       {facts ? <WhatIsLeft items={left} onOpen={open} /> : <Loading label="Looking at the project" lines={2} />}
 
-      <Tabs variant="underline" value={tab} onValueChange={(t) => setTab(t as ProjectTab)}>
+      <Tabs variant="underline" className="ap-detail__tabs" value={tab} onValueChange={(t) => setTab(t as ProjectTab)}>
         <TabBar label="Parts of the setup" tabs={SETUP_TABS.map((t) => ({ ...t, count: counts[t.id] }))} />
-        <TabsContent value="tasks" className="ap-tab"><TasksTab config={draft} patch={patch} vaults={known.vaults} states={known.states} go={go} /></TabsContent>
-        <TabsContent value="merge" className="ap-tab">
+        <TabsContent value="tasks" className="ap-tab ap-form-pane"><TasksTab config={draft} patch={patch} vaults={known.vaults} states={known.states} go={go} /></TabsContent>
+        <TabsContent value="merge" className="ap-tab ap-form-pane">
           <MergeTab
             config={draft}
             patch={patch}
@@ -169,7 +175,7 @@ export function ProjectPage({ project, tab: wanted, go, setUnsaved, onChanged }:
             }}
           />
         </TabsContent>
-        <TabsContent value="environment" className="ap-tab">
+        <TabsContent value="environment" className="ap-tab ap-form-pane">
           {facts ? (
             <EnvironmentTab
               config={draft}
@@ -191,8 +197,8 @@ export function ProjectPage({ project, tab: wanted, go, setUnsaved, onChanged }:
             />
           ) : <Loading label="Reading the environment" />}
         </TabsContent>
-        <TabsContent value="limits" className="ap-tab"><LimitsTab config={draft} patch={patch} /></TabsContent>
-        <TabsContent value="advanced" className="ap-tab"><AdvancedTab config={draft} patch={patch} /></TabsContent>
+        <TabsContent value="limits" className="ap-tab ap-form-pane"><LimitsTab config={draft} patch={patch} /></TabsContent>
+        <TabsContent value="advanced" className="ap-tab ap-form-pane"><AdvancedTab config={draft} patch={patch} /></TabsContent>
       </Tabs>
 
       <p role="status" className={done && !dirty ? 'ap-saved' : 'sr-only'}>{done && !dirty ? 'Saved.' : ''}</p>
@@ -214,7 +220,7 @@ export function ProjectPage({ project, tab: wanted, go, setUnsaved, onChanged }:
       >
         <p>Your folder, your tasks in their own tool and the open pull requests are not touched. Past runs stay in Usage.</p>
       </ConfirmDialog>
-    </Page>
+    </article>
   )
 }
 

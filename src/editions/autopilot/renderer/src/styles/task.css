@@ -1,5 +1,4 @@
 /* The page of one task (views/TaskPage.tsx and its parts). */
-.ap-task__top { display: flex; flex-direction: column; gap: var(--space-4); }
 .ap-switch { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); }
 .ap-switch__find { width: min(18rem, 100%); }
 .ap-now { display: flex; flex-direction: column; gap: var(--space-3); }
@@ -13,17 +12,30 @@
 .ap-findings { list-style: disc; margin: var(--space-1) 0 0; padding-inline-start: var(--space-4); color: var(--text-muted); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
 .ap-output { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-xs); }
 .ap-cost-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); gap: var(--space-4); align-items: start; }
-.ap-diagram { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-.ap-diagram > p { margin: 0; }
-.ap-diagram__kit { border-radius: var(--radius-xl); overflow: hidden; box-shadow: 0 0 0 1px var(--border); }
+/* The drawing goes from edge to edge of the pane. Opening the timeline adds its own room under it, so the drawing keeps its size. */
+.ap-diagram { --drawing-shown: max(20rem, var(--drawing) + 2.25rem); height: var(--drawing-shown); margin-inline: calc(var(--space-6) * -1); border-block: 1px solid var(--border); }
+.ap-diagram[data-open='true'] { height: calc(var(--drawing-shown) + 16rem); }
+.ap-diagram__kit { height: 100%; }
+/* The kit puts its zoom buttons over the middle column, which is where a round's checks are. */
+.ap-diagram__canvas > [data-no-pan]:has([aria-label='Zoom in']) { left: auto; right: var(--space-4); bottom: var(--space-4); translate: none; }
 /* Unlayered, so it wins over the kit's fixed canvas height. */
-.ap-diagram__canvas { height: 32rem; }
+.ap-diagram__canvas { flex: 1 1 0; height: auto; min-height: 0; }
 .ap-diagram[data-open='true'] .ap-diagram__kit > :last-child { flex: 0 0 18rem; }
 
 .ap-table { width: 100%; border-collapse: collapse; }
-.ap-table th { padding: var(--space-2) var(--space-4); text-align: start; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--text-muted); white-space: nowrap; }
-.ap-table td { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); vertical-align: top; line-height: 1.5; }
+.ap-table th { padding: var(--space-2) var(--space-4) var(--space-2) 0; text-align: start; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--text-muted); white-space: nowrap; }
+.ap-table td { padding: var(--space-2) var(--space-4) var(--space-2) 0; border-top: 1px solid var(--border); vertical-align: top; line-height: 1.5; }
 .ap-table .ap-num { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* The kit's name of the workflow and of the run: a chevron with no menu behind it, over what the page says already. */
 .ap-diagram__canvas > [data-no-pan]:first-child { display: none; }
 .ap-table td > .ap-item__hint { display: block; }
+
+.ap-table :is(th, td):last-child { padding-inline-end: 0; }
+
+.ap-checked { margin: 0; }
+.ap-checked > div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--space-3); padding: var(--space-2) 0; }
+.ap-checked dt { color: var(--text-muted); }
+.ap-checked dd { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.ap-checked .ap-findings { margin-top: 0; }
+.ap-checked .ap-item__hint { display: block; }
+.ap-files { list-style: none; margin: 0; padding: var(--space-2) var(--space-5); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.7; overflow-wrap: anywhere; }

@@ -25,8 +25,9 @@ export function providerStanding(provider: Pick<ProviderView, 'id' | 'kind' | 'e
 }
 
 /** What an integration still needs, or that it is on. Being switched on is not the same as being connected. */
-export function integrationStanding(id: IntegrationId, settings: IntegrationsSettings, status: Pick<IntegrationStatus, 'configured'> | undefined): Standing {
-  if (!settings[id].enabled) return { label: 'Off', tone: 'neutral' }
+export function integrationStanding(id: IntegrationId, settings: IntegrationsSettings, status: (Pick<IntegrationStatus, 'configured'> & { hasSecret?: boolean }) | undefined, testFailed = false): Standing {
+  if (!settings[id].enabled) return status?.hasSecret ? { label: 'Key saved, off', tone: 'warning' } : { label: 'Off', tone: 'neutral' }
+  if (testFailed) return { label: 'Test failed', tone: 'error' }
   if (id === 'obsidian') return settings.obsidian.vaults.length > 0 ? { label: 'On', tone: 'success' } : { label: 'Needs a vault', tone: 'warning' }
   if (!status) return { label: 'Not checked', tone: 'neutral' }
   if (!status.configured) return { label: id === 'github' && settings.github.auth === 'gh' ? 'Needs a login' : 'Needs a key', tone: 'warning' }

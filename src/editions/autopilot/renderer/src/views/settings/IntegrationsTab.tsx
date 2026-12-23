@@ -41,6 +41,8 @@ export function IntegrationsTab({ open: wanted }: { open?: IntegrationId }) {
   const settings = useLoad(() => api.settings.get())
   const status = useLoad(() => api.integrations.status())
   const [open, setOpen] = useState<IntegrationId | undefined>(wanted)
+  // What the last test of each one said, for as long as this page is open.
+  const [failed, setFailed] = useState<Partial<Record<IntegrationId, boolean>>>({})
   const reload = async (): Promise<void> => void (await Promise.all([settings.reload(), status.reload()]))
 
   if (settings.error) return <ErrorNote title="Could not read the settings" onRetry={() => void settings.reload()}>{settings.error}</ErrorNote>
@@ -48,7 +50,7 @@ export function IntegrationsTab({ open: wanted }: { open?: IntegrationId }) {
   const current = settings.data.integrations
   const entry = ENTRIES.find((e) => e.id === open)
   const line = (e: Entry) => {
-    const state = integrationStanding(e.id, current, status.data?.find((s) => s.kind === e.id))
+    const state = integrationStanding(e.id, current, status.data?.find((s) => s.kind === e.id), failed[e.id])
     return (
       <li key={e.id}>
         <Row label={e.label} hint={e.why}>
@@ -76,6 +78,7 @@ export function IntegrationsTab({ open: wanted }: { open?: IntegrationId }) {
                 await reload()
               }}
               reload={reload}
+              onTested={(ok) => setFailed((f) => ({ ...f, [entry.id]: !ok }))}
             />
           </DialogContent>
         </Dialog>
@@ -85,7 +88,7 @@ export function IntegrationsTab({ open: wanted }: { open?: IntegrationId }) {
 }
 
 /** One integration, in the order it is set up. Every change is saved at once, and a failure is shown here, next to what failed. */
-function Setup({ entry, current, status, save, reload }: { entry: Entry; current: IntegrationsSettings; status: IntegrationStatus | undefined; save: Save; reload(): Promise<void> }) {
+function Setup({ entry, current, status, save, reload, onTested }: { onTested(ok: boolean): void; entry: Entry; current: IntegrationsSettings; status: IntegrationStatus | undefined; save: Save; reload(): Promise<void> }) {
   const { id, label } = entry
   const [problem, setProblem] = useState<string | undefined>()
   const guard = async (action: () => Promise<unknown>): Promise<boolean> => {
@@ -114,7 +117,7 @@ function Setup({ entry, current, status, save, reload }: { entry: Entry; current
         ) : null}
       </div>
       {problem ? <ErrorNote onDismiss={() => setProblem(undefined)}>{problem}</ErrorNote> : null}
-      {id === 'obsidian' ? <Vaults current={current} save={save} guard={guard} /> : <SignIn id={id} label={label} current={current} status={status} save={save} reload={reload} guard={guard} />}
+      {id === 'obsidian' ? <Vaults current={current} save={save} guard={guard} /> : <SignIn id={id} label={label} current={current} status={status} save={save} reload={reload} guard={guard} onTested={onTested} />}
       {id === 'notion' ? <Board current={current} save={save} guard={guard} /> : null}
     </div>
   )
@@ -122,7 +125,7 @@ function Setup({ entry, current, status, save, reload }: { entry: Entry; current
 
 type Guard = (action: () => Promise<unknown>) => Promise<boolean>
 
-function SignIn({ id, label, current, status, save, reload, guard }: { id: Exclude<IntegrationId, 'obsidian'>; label: string; current: IntegrationsSettings; status: IntegrationStatus | undefined; save: Save; reload(): Promise<void>; guard: Guard }) {
+function SignIn({ id, label, current, status, save, reload, guard, onTested }: { onTested(ok: boolean): void; id: Exclude<IntegrationId, 'obsidian'>; label: string; current: IntegrationsSettings; status: IntegrationStatus | undefined; save: Save; reload(): Promise<void>; guard: Guard }) {
   const [secret, setSecret] = useState('')
   const [busy, setBusy] = useState<'save' | 'test' | undefined>()
   const [result, setResult] = useState<{ ok: boolean; message: string; warnings: string[] } | undefined>()
@@ -138,8 +141,10 @@ function SignIn({ id, label, current, status, save, reload, guard }: { id: Exclu
     try {
       const r = await api.integrations.test(id)
       const ok = testPassed(r)
+      onTested(ok)
       setResult({ ok, message: ok ? `Connected as ${r.account}.` : [r.detail, r.fix].filter(Boolean).join(' '), warnings: r.warnings })
     } catch (error) {
+      onTested(false)
       setResult({ ok: false, message: errorText(error), warnings: [] })
     } finally {
       setBusy(undefined)
@@ -156,6 +161,7 @@ function SignIn({ id, label, current, status, save, reload, guard }: { id: Exclu
     })
     setBusy(undefined)
     if (saved && on) await test()
+    else if (saved) setResult({ ok: true, message: `Saved. Switch ${label} on, at the top, to use it.`, warnings: [] })
   }
   return (
     <>

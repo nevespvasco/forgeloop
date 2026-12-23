@@ -2,6 +2,7 @@ import { isProdBranch } from '@autopilot/shared/branch-guard'
 import { appIssues } from '@autopilot/shared/task-app'
 import { parseRepoPin } from '@autopilot/shared/skills-policy'
 import { followUpTargetIssues } from '@autopilot/shared/follow-up-target'
+import { sourceLabel } from '@autopilot/shared/source-label'
 import type { ChecklistItem } from '@autopilot/shared/api'
 import type { EditionProjectConfig, StateEvent } from '@autopilot/shared/types'
 import { isIntegration, type ProjectTab, type Route } from './route'
@@ -141,4 +142,27 @@ export function parseBounded(text: string, min: number, max: number, previous: n
   if (t === '') return previous
   const n = Number(t)
   return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : previous
+}
+
+/** One place on the way of a task through a project, and the part of the setup that decides it. */
+export interface RouteStop {
+  id: 'source' | 'branch' | 'checks' | 'pull-request' | 'approval' | 'merge' | 'production'
+  title: string
+  text: string
+  tab: ProjectTab
+}
+
+/** The way every task of this project goes, in the words of its own settings, so what they add up to can be seen before it is saved. */
+export function projectRoute(config: EditionProjectConfig): RouteStop[] {
+  const into = config.integrationBranch || 'the integration branch'
+  const people = [...config.reviewers.users, ...config.reviewers.teams]
+  return [
+    { id: 'source', title: sourceLabel(config.source.kind), text: config.readyStates.length ? `Tasks in ${config.readyStates.join(' or ')}` : 'No ready state yet', tab: 'tasks' },
+    { id: 'branch', title: 'Own branch', text: `Cut from ${into}`, tab: 'merge' },
+    { id: 'checks', title: 'Checks and reviews', text: `Up to ${config.maxFixAttempts} ${config.maxFixAttempts === 1 ? 'fix' : 'fixes'}`, tab: 'limits' },
+    { id: 'pull-request', title: 'Pull request', text: `Into ${into}`, tab: 'merge' },
+    { id: 'approval', title: config.mergeWithoutApproval ? 'Nobody approves' : 'A person approves', text: config.mergeWithoutApproval ? 'The checks decide' : people.length ? people.slice(0, 2).join(', ') + (people.length > 2 ? ` and ${people.length - 2} more` : '') : 'On GitHub', tab: 'merge' },
+    { id: 'merge', title: config.mergeTrial ? 'Nothing is merged' : 'Merged', text: config.mergeTrial ? 'Trial: it only says what it would do' : `Into ${into}`, tab: 'merge' },
+    { id: 'production', title: 'Production', text: `Never touched: ${config.prodBranches.join(', ')}`, tab: 'merge' }
+  ]
 }

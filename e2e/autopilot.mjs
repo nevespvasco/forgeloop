@@ -59,7 +59,7 @@ try {
   await page.getByRole('dialog', { name: 'GitHub' }).waitFor()
   if ((await page.evaluate(() => window.autopilot.settings.get())).integrations.github.enabled) fail('opening an integration switched it on')
   await page.getByRole('dialog', { name: 'GitHub' }).getByRole('button', { name: 'Close' }).last().click()
-  await page.getByRole('button', { name: 'Work', exact: true }).click()
+  await page.getByRole('navigation').getByRole('button', { name: /^Work/ }).click()
   await page.getByText('No projects yet').waitFor()
   log('Work: empty state, and its steps lead to the place that does them')
 
@@ -101,9 +101,14 @@ try {
   // 6. The UI: the project is listed, its setup opens, pause works and shows.
   await page.getByRole('button', { name: 'Projects', exact: true }).click()
   await page.getByRole('heading', { name: 'Projects', exact: true }).waitFor()
+  // The list of projects is next to the one that is open.
   await page.getByRole('button', { name: `Set up ${card.name}` }).click()
   await page.getByRole('heading', { name: card.name, exact: true }).waitFor()
   await page.getByText('Where tasks come from').waitFor()
+  // The drawing of a task's way comes from the project's own settings, and each place opens the part that decides it.
+  const way = page.getByRole('list', { name: 'The way of a task through this project' })
+  await way.getByRole('button', { name: /^Production Never touched: .*main/ }).click()
+  await page.getByRole('tab', { name: 'Branches and merge', selected: true }).waitFor()
   await page.getByRole('button', { name: 'Pause autonomy' }).click()
   await page.getByRole('button', { name: 'Resume autonomy' }).waitFor()
   if ((await page.evaluate(() => window.autopilot.autonomy.paused())) !== true) fail('pause did not reach the services')

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaultProjectConfig, type EditionProjectConfig } from '../src/editions/autopilot/shared/types'
-import { EVENT_HINT, EVENT_LABEL, FLOW_EVENTS, formIssues, issueCountByTab, leftToDo, mergeModeOf, parseBounded, SETUP_TABS, setMergeMode, setState, statePreview } from '../src/editions/autopilot/renderer/src/lib/setup'
+import { EVENT_HINT, EVENT_LABEL, FLOW_EVENTS, formIssues, issueCountByTab, leftToDo, mergeModeOf, parseBounded, projectRoute, SETUP_TABS, setMergeMode, setState, statePreview } from '../src/editions/autopilot/renderer/src/lib/setup'
 import { STATE_EVENTS } from '../src/editions/autopilot/shared/types'
 
 const base = (over: Partial<EditionProjectConfig> = {}): EditionProjectConfig => ({ ...defaultProjectConfig(), ...over })
@@ -104,5 +104,22 @@ describe('a number box with a range', () => {
     expect(parseBounded('99', 1, 10, 5)).toBe(10)
     expect(parseBounded('2.6', 0, 4, 2)).toBe(3)
     expect(parseBounded('0', 0, 4, 2)).toBe(0)
+  })
+})
+
+describe('the way of a task, drawn from the project\'s settings', () => {
+  const stop = (config: EditionProjectConfig, id: string) => projectRoute(config).find((s) => s.id === id)
+  it('ends at production, which is never touched, and names the branches', () => {
+    const way = projectRoute(base({ readyStates: ['Ready'], integrationBranch: 'develop', prodBranches: ['main', 'prod'] }))
+    expect(way.map((s) => s.id)).toEqual(['source', 'branch', 'checks', 'pull-request', 'approval', 'merge', 'production'])
+    expect(way.at(-1)?.text).toBe('Never touched: main, prod')
+    expect(way[0]?.text).toBe('Tasks in Ready')
+    expect(way[1]?.text).toBe('Cut from develop')
+  })
+  it('says when nobody approves, and when nothing is merged at all', () => {
+    expect(stop(base(), 'approval')?.title).toBe('A person approves')
+    expect(stop(base({ mergeWithoutApproval: true }), 'approval')).toMatchObject({ title: 'Nobody approves', text: 'The checks decide' })
+    expect(stop(base({ mergeTrial: true }), 'merge')?.title).toBe('Nothing is merged')
+    expect(stop(base({ readyStates: [] }), 'source')?.text).toBe('No ready state yet')
   })
 })

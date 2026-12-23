@@ -187,7 +187,12 @@ export function createMockApi(): AutopilotApi {
         const notice = working ? [{ seq: 1, ts: Date.now(), runId: id, type: 'run.notice', kind: 'tokens', message: 'This task has used 1.3M tokens in 16 min. Nothing was stopped: write to it, pause it, or let it go on.', tokens: 1_300_000, elapsedMs: 960_000 }] : []
         // The task whose specs could not start keeps what each round found, as a real run does.
         const rounds = runs.get(id)?.error === MOCK_ADDRESS_STOP ? MOCK_ADDRESS_ROUNDS.map((r, n) => ({ seq: 10 + n, ts: Date.now(), runId: id, type: 'verification.round', path: 'verify', ...r })) : []
-        return [...notice, ...rounds, ...own] as never
+        // The task held for a person: its reviewer did not agree in the last round, though its step ended well.
+        const run = runs.get(id)
+        const held = run?.stepRuns.find((s) => s.loopEnd?.held)?.loopEnd?.held
+        const last = Math.max(0, ...(run?.stepRuns ?? []).map((s) => (s.path.startsWith('verify#') ? (s.iteration ?? 0) : 0)))
+        const disagreed = held ? [{ seq: 20, ts: Date.now(), runId: id, type: 'verification.round', path: 'verify', round: last, results: held.map((h) => ({ category: h.category, verdict: 'fail', findings: h.findings })) }] : []
+        return [...notice, ...rounds, ...disagreed, ...own] as never
       }
     },
     failures: {

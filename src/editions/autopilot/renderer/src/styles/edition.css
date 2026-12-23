@@ -1,4 +1,6 @@
 /* The document of the Autopilot window. The screens' own styles are in the files next to this one. */
+/* The kit's own typefaces, which it ships as local files. */
+:root { --font-sans: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif; --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace; }
 html { font-size: calc(16px * var(--ui-scale, 1)); }
 html, body, #root { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font-sans); font-size: var(--text-base); }

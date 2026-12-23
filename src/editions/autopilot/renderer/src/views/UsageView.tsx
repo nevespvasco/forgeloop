@@ -22,20 +22,21 @@ export function UsageView({ go }: { go(route: Route): void }) {
   }
   const view = history.data ? usageView(history.data) : undefined
   return (
-    <Page>
-      <PageHead title="Usage" actions={<Button loading={busy} onClick={() => void reload()}>Refresh</Button>} />
-
-      <Section title="Allowance windows" hint="How close each provider is to its limit. New tasks wait when there is too little room." card={false}>
-        {allowance.error ? <ErrorNote title="Could not read the allowance" onRetry={() => void allowance.reload()}>{allowance.error}</ErrorNote> : null}
-        {today.error ? <ErrorNote title="Could not read today's usage" onRetry={() => void today.reload()}>{today.error}</ErrorNote> : null}
-        {allowance.loading || today.loading ? <Loading label="Loading the limits" lines={2} /> : <Limits allowance={allowance.error ? undefined : (allowance.data ?? [])} today={today.data} />}
-      </Section>
-
-      {history.error ? <ErrorNote title="Could not read the usage history" onRetry={() => void history.reload()}>{history.error}</ErrorNote> : null}
-      {!view && !history.error ? <Loading label="Loading the last 30 days" lines={5} /> : null}
-      {view?.empty ? <EmptyState className="ap-empty" title="Nothing was spent in the last 30 days" description="The numbers appear after the first task has run." action={<Button onClick={() => go({ view: 'work' })}>Go to Work</Button>} /> : null}
-      {view && !view.empty ? <Spent view={view} go={go} /> : null}
-      {history.data?.loop?.tasks ? <Results loop={history.data.loop} /> : null}
+    <Page split head={<PageHead title="Usage" actions={<Button loading={busy} onClick={() => void reload()}>Refresh</Button>} />}>
+      <div className="ap-detail">
+        {history.error ? <ErrorNote title="Could not read the usage history" onRetry={() => void history.reload()}>{history.error}</ErrorNote> : null}
+        {!view && !history.error ? <Loading label="Loading the last 30 days" lines={5} /> : null}
+        {view?.empty ? <EmptyState className="ap-empty" variant="bare" title="Nothing was spent in the last 30 days" description="The numbers appear after the first task has run." action={<Button onClick={() => go({ view: 'work' })}>Go to Work</Button>} /> : null}
+        {view && !view.empty ? <Spent view={view} go={go} /> : null}
+      </div>
+      <aside className="ap-side" aria-label="Limits and results">
+        <Section title="Allowance windows" hint="New tasks wait when there is too little room." card={false}>
+          {allowance.error ? <ErrorNote title="Could not read the allowance" onRetry={() => void allowance.reload()}>{allowance.error}</ErrorNote> : null}
+          {today.error ? <ErrorNote title="Could not read today's usage" onRetry={() => void today.reload()}>{today.error}</ErrorNote> : null}
+          {allowance.loading || today.loading ? <Loading label="Loading the limits" lines={2} /> : <Limits allowance={allowance.error ? undefined : (allowance.data ?? [])} today={today.data} />}
+        </Section>
+        {history.data?.loop?.tasks ? <Results loop={history.data.loop} /> : null}
+      </aside>
     </Page>
   )
 }
@@ -54,7 +55,7 @@ function Limits({ allowance, today }: { /** Nothing when it could not be read: t
         return (
           <div className="ap-panel" key={id}>
             <div className="ap-panel__body">
-              <h3>{a?.name ?? line?.name}</h3>
+              <h4>{a?.name ?? line?.name}</h4>
               {a?.windows.length ? (
                 <ul className="ap-windows">
                   {a.windows.map((w) => {
@@ -91,6 +92,7 @@ function Spent({ view, go }: { view: UsageModel; go(route: Route): void }) {
   const priced = measure === 'usd'
   // A column of dashes would read as "no fixes"; it shows once some task has a cost recorded for them.
   const fixes = priced && view.topTasks.some((t) => t.fixShare > 0)
+  const mostSpent = Math.max(0.000001, ...view.projects.map((p) => (priced ? p.costUsd : p.tokensIn + p.tokensOut)))
   return (
     <>
       <Section title={priced ? 'Spent' : 'Tokens used'} hint={`${view.summary.join(' ')}${view.ranges.some((r) => r.points.some((p) => p.previous !== undefined)) ? ' A grey bar is the same day of the period before.' : ''}`} card={false}>
@@ -113,7 +115,7 @@ function Spent({ view, go }: { view: UsageModel; go(route: Route): void }) {
             <thead><tr><th scope="col">Project</th><th scope="col" className="ap-num">Runs</th><th scope="col" className="ap-num">Tokens in</th><th scope="col" className="ap-num">Tokens out</th>{priced ? <th scope="col" className="ap-num">Cost</th> : null}</tr></thead>
             <tbody>
               {view.projects.map((p) => (
-                <tr key={p.id}><td>{p.name}</td><td className="ap-num">{p.runs}</td><td className="ap-num">{tokenCount(p.tokensIn)}</td><td className="ap-num">{tokenCount(p.tokensOut)}</td>{priced ? <td className="ap-num">{money(p.costUsd)}</td> : null}</tr>
+                <tr key={p.id}><td>{p.name}<i className="ap-bar" aria-hidden="true" style={{ width: `${(100 * (priced ? p.costUsd : p.tokensIn + p.tokensOut)) / mostSpent}%` }} /></td><td className="ap-num">{p.runs}</td><td className="ap-num">{tokenCount(p.tokensIn)}</td><td className="ap-num">{tokenCount(p.tokensOut)}</td>{priced ? <td className="ap-num">{money(p.costUsd)}</td> : null}</tr>
               ))}
             </tbody>
           </table>
@@ -158,19 +160,29 @@ function Spent({ view, go }: { view: UsageModel; go(route: Route): void }) {
 
 /** How well the work goes, over every task on the board. */
 function Results({ loop }: { loop: LoopMetrics }) {
-  const facts: [string, number][] = [
-    ['Tasks', loop.tasks],
-    ['Merged', loop.merged],
-    ['Merged with no fix', loop.firstPass],
-    ['Blocked', loop.blocked],
-    ['Fixes for failing checks', loop.fixRuns.checks],
-    ['Fixes after a review', loop.fixRuns.review],
-    ['Fixes for the merge', loop.fixRuns.merge],
-    ...(loop.highRisk > 0 ? [['With high risk', loop.highRisk] as [string, number]] : [])
+  const parts = [
+    { id: 'clean', label: 'Merged with no fix', value: loop.firstPass },
+    { id: 'fixed', label: 'Merged after a fix', value: Math.max(0, loop.merged - loop.firstPass) },
+    { id: 'blocked', label: 'Blocked', value: loop.blocked },
+    { id: 'open', label: 'Still open', value: Math.max(0, loop.tasks - loop.merged - loop.blocked) }
   ]
+  const fixes: [string, number][] = [
+    ['Failing checks', loop.fixRuns.checks],
+    ['A review', loop.fixRuns.review],
+    ['The merge', loop.fixRuns.merge]
+  ]
+  const most = Math.max(1, ...fixes.map(([, n]) => n))
   return (
-    <Section title="How the work went" hint="Every task on the board, since the start.">
-      <dl className="ap-facts">{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
-    </Section>
+    <>
+      <Section title="How the work went" hint={`${loop.tasks} ${loop.tasks === 1 ? 'task' : 'tasks'} on the board, since the start.${loop.highRisk > 0 ? ` ${loop.highRisk} with high risk.` : ''}`}>
+        <div>
+          <div className="ap-share" aria-hidden="true">{parts.filter((p) => p.value > 0).map((p) => <span key={p.id} data-part={p.id} style={{ flex: p.value }} />)}</div>
+          <ul className="ap-legend">{parts.map((p) => <li key={p.id} data-part={p.id}>{p.label}<b>{p.value}</b></li>)}</ul>
+        </div>
+      </Section>
+      <Section title="What fixes were for">
+        <ul className="ap-legend ap-legend--bars">{fixes.map(([name, n]) => <li key={name}><span>{name}{n > 0 ? <i className="ap-bar" style={{ width: `${(n / most) * 100}%` }} /> : null}</span><b>{n}</b></li>)}</ul>
+      </Section>
+    </>
   )
 }

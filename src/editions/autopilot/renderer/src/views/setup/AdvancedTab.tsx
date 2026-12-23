@@ -1,4 +1,5 @@
 import { FieldTextarea, FormField } from 'aifactory-ui'
+import { TaskPath } from '../../components/TaskPath'
 import { Section, SwitchRow } from '../../components/ui'
 import { splitList } from '../../lib/setup'
 import type { TabProps } from './shared'
@@ -8,18 +9,6 @@ const EXPERIMENTS = [
   { key: 'lowEffortBuild', label: 'Build at low effort', text: 'The step that writes the change thinks less and costs less; the checks still judge it.' },
   { key: 'testMap', label: 'Tell the builder which tests cover which files', text: 'A list made from the imports of the existing tests. It adds a little to the prompt.' },
   { key: 'freeSlotWhileChecking', label: 'Start the next task while checks run', text: 'A task that only waits for the checks of its pull request holds no slot, so more tasks can be open at once.' }
-] as const
-
-/** The fixed path every task follows (ADR-0094), in words. */
-const PATH = [
-  ['Take the task', 'It is ready and assigned to you.'],
-  ['Make a worktree', 'A copy of the project cut from the integration branch, never your own folder.'],
-  ['Plan and implement', 'The model is chosen per step.'],
-  ['Verify until clean', "The project's own checks, and the reviews the task needs."],
-  ['Open the pull request', 'Into the integration branch.'],
-  ['Follow the checks', 'Fixed until they are green, or the task is blocked.'],
-  ['Merge', 'After an approval, or by itself when nobody approves. Never into production.'],
-  ['Write back', 'The state of the task and any new tasks; the worktree is removed.']
 ] as const
 
 /** What works well as it is: how work is checked, skills, ways of working that are not measured yet, and the path of a task. */
@@ -47,9 +36,7 @@ export function AdvancedTab({ config, patch }: TabProps) {
       </Section>
 
       <Section title="How a task runs" hint="Every task follows the same path.">
-        <ol className="ap-path">
-          {PATH.map(([title, text]) => <li key={title}><strong>{title}</strong><span>{text}</span></li>)}
-        </ol>
+        <TaskPath />
       </Section>
     </>
   )

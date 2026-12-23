@@ -10,14 +10,18 @@ import { ProvidersTab } from './settings/ProvidersTab'
 export function SettingsView({ route, go }: { route: Extract<Route, { view: 'settings' }>; go(route: Route): void }) {
   const [tab, setTab] = useState<SettingsTab>(route.tab ?? 'providers')
   return (
-    <Page>
-      <PageHead title="Settings" />
-      <Tabs variant="underline" value={tab} onValueChange={(v) => setTab(v as SettingsTab)}>
-        <TabBar label="Settings" tabs={[{ id: 'providers', label: 'Providers' }, { id: 'integrations', label: 'Integrations' }, { id: 'general', label: 'General' }]} />
-        <TabsContent value="providers" className="ap-tab"><ProvidersTab /></TabsContent>
-        <TabsContent value="integrations" className="ap-tab"><IntegrationsTab open={route.integration} /></TabsContent>
-        <TabsContent value="general" className="ap-tab"><GeneralTab go={go} /></TabsContent>
-      </Tabs>
-    </Page>
+    <Tabs variant="underline" className="ap-tabbed" value={tab} onValueChange={(v) => setTab(v as SettingsTab)}>
+      <Page
+        head={
+          <PageHead title="Settings">
+            <TabBar label="Settings" tabs={[{ id: 'providers', label: 'Providers' }, { id: 'integrations', label: 'Integrations' }, { id: 'general', label: 'General' }]} />
+          </PageHead>
+        }
+      >
+        <TabsContent value="providers" className="ap-tab ap-form-pane"><ProvidersTab /></TabsContent>
+        <TabsContent value="integrations" className="ap-tab ap-form-pane"><IntegrationsTab open={route.integration} /></TabsContent>
+        <TabsContent value="general" className="ap-tab ap-form-pane"><GeneralTab go={go} /></TabsContent>
+      </Page>
+    </Tabs>
   )
 }

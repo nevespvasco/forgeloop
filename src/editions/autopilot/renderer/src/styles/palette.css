@@ -1,0 +1,29 @@
+/*
+ * The Autopilot's own colours, taken from its mark (build/autopilot/icon.svg): the teal of the loop for what can be acted on, and the
+ * dark green of its tile under everything. Only the values change: the names and their meaning are the shared tokens' (ADR-0019, ADR-0178),
+ * and the assisted app keeps its own. Success is a leaf green here, so that "it went well" is not mistaken for "press this".
+ */
+:root {
+  --bg: #101615;
+  --bg-elevated: #161e1d;
+  --bg-raised: #1d2725;
+  --bg-sunken: #0b1110;
+  --bg-hover: rgb(230 255 248 / 0.045);
+  --bg-active: rgb(230 255 248 / 0.085);
+  --border: #232e2c;
+  --border-strong: #34423f;
+  --text: #e8eeec;
+  --text-muted: #a0ada9;
+  --text-faint: #82908c;
+
+  --accent: #2fd0b0;
+  --accent-strong: #5eead4;
+  --accent-contrast: #04211b;
+  --accent-soft: rgb(47 208 176 / 0.13);
+  --accent-line: rgb(47 208 176 / 0.42);
+
+  --success: #93cb63;
+  --success-soft: rgb(147 203 99 / 0.13);
+
+  --code-bg: #0c1211;
+}

@@ -1,19 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppShell, type AppNavSection } from 'aifactory-ui'
-import { CirclePause, FolderGit2, Gauge, ListChecks, Pause, Play, Settings as SettingsIcon } from 'lucide-react'
+import { FolderGit2, Gauge, ListChecks, Pause, Play, Settings as SettingsIcon } from 'lucide-react'
 import { api } from './api'
 import { AutopilotMark } from '@shared/ui/BrandMarks'
 import { SiblingButton, useSiblingHotkey, useSiblingSwitch } from './components/SiblingButton'
 import { CommandMenu, OPEN_KEYS, useCommandMenuHotkey } from './components/CommandMenu'
 import { ConfirmDialog } from './components/ConfirmDialog'
-import { Button, ErrorNote } from './components/ui'
+import { Button, ErrorNote, Frame } from './components/ui'
 import type { CommandTarget } from './lib/command-menu'
 import { leavesProject, type Route, type View } from './lib/route'
 import { countGroups } from './lib/work'
 import { errorText, useBoard } from './hooks'
 import { ProjectsView } from './views/ProjectsView'
 import { SettingsView } from './views/SettingsView'
-import { TaskPage } from './views/TaskPage'
 import { UsageView } from './views/UsageView'
 import { WorkView } from './views/WorkView'
 
@@ -23,7 +22,10 @@ const VIEWS: { id: View; label: string; icon: typeof ListChecks }[] = [
   { id: 'usage', label: 'Usage', icon: Gauge },
   { id: 'settings', label: 'Settings', icon: SettingsIcon }
 ]
-const NAV: AppNavSection[] = [{ id: 'main', items: VIEWS.map((v) => ({ id: v.id, label: v.label, icon: <v.icon className="size-[1.125rem] stroke-[1.5]" aria-hidden="true" /> })) }]
+/** The width of the page area from which a list and what is open in it fit side by side. */
+const TWO_PANES = 900
+
+const navOf = (needs: number): AppNavSection[] => [{ id: 'main', items: VIEWS.map((v) => ({ id: v.id, label: v.label, icon: <v.icon className="size-[1.125rem] stroke-[1.5]" aria-hidden="true" />, ...(v.id === 'work' && needs > 0 ? { trailing: <span className="ap-needs">{needs} {needs === 1 ? 'needs' : 'need'} you</span> } : {}) })) }]
 
 export interface OpenTask {
   projectId: string
@@ -59,9 +61,20 @@ export function App() {
   const current = useRef(route)
   current.current = route
   const narrow = useNarrow()
+  const area = useRef<HTMLDivElement>(null)
+  const [wide, setWide] = useState(() => window.innerWidth >= TWO_PANES + 260)
+  useEffect(() => {
+    if (!area.current) return
+    const watch = new ResizeObserver(([entry]) => entry && setWide(entry.contentRect.width >= TWO_PANES))
+    watch.observe(area.current)
+    return () => watch.disconnect()
+  }, [])
   const board = useBoard()
   const sibling = useSiblingSwitch()
   useSiblingHotkey(sibling.press)
+  // One board feeds every screen, so each screen that opens asks for it again: nothing on it is older than the visit.
+  const reloadBoard = board.reload
+  useEffect(() => void reloadBoard(), [route.view, reloadBoard])
   const paused = board.data?.paused ?? false
 
   // The interface scale is the one appearance setting there is (the app has a single theme).
@@ -112,8 +125,28 @@ export function App() {
 
   const tasks = board.data?.tasks ?? []
   const counts = countGroups(tasks)
-  const open = route.view === 'work' ? route.task : undefined
   const reload = useCallback(() => void board.reload(), [board.reload])
+  const folded = rail || narrow
+  const needs = counts['needs-you']
+  const frame = useMemo(
+    () => ({
+      wide,
+      controls: (
+        <>
+          {folded && route.view !== 'work' && needs > 0 ? <button type="button" className="ap-needs" onClick={() => go({ view: 'work' })}>{needs} {needs === 1 ? 'needs' : 'need'} you</button> : null}
+          {folded ? <span className="ap-sibling"><SiblingButton switcher={sibling} /></span> : null}
+          <Button variant={paused ? 'primary' : 'secondary'} leadingIcon={paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />} onClick={() => void setPaused(!paused)}>{paused ? 'Resume autonomy' : 'Pause autonomy'}</Button>
+        </>
+      ),
+      notice: (
+        <>
+          {problem ? <div className="ap-notice"><ErrorNote onDismiss={() => setProblem(undefined)}>{problem}</ErrorNote></div> : null}
+          {paused ? <p className="ap-notice ap-notice--paused">Autonomy is paused: no task starts, is fixed or is merged until you resume it. Work already under way goes on to its end.</p> : null}
+        </>
+      )
+    }),
+    [wide, route.view, needs, folded, sibling, paused, problem, go, setPaused]
+  )
 
   return (
     <AppShell
@@ -122,7 +155,7 @@ export function App() {
       // The kit draws `brand` as a workspace switcher (with an arrow); Autopilot has nothing to switch, so the header is a plain label.
       brand={{ name: 'Autopilot', icon: <AutopilotMark size={20} className="ap-brand-mark" /> }}
       sidebarHeader={<span className="ap-brand"><AutopilotMark size={20} className="ap-brand-mark" />Autopilot</span>}
-      nav={NAV}
+      nav={navOf(needs)}
       activeId={route.view}
       collapsed={rail}
       railToggle={!narrow}
@@ -132,48 +165,17 @@ export function App() {
       searchShortcut={OPEN_KEYS}
       onSearch={() => setMenu(true)}
       labels={{ sidebar: 'Sidebar', primary: 'Main', toggleSidebar: rail ? 'Show the sidebar' : 'Hide the sidebar' }}
-      headerHeight={48}
-      header={
-        <div className="ap-top" aria-live="polite">
-          {paused ? <span className="ap-top__paused"><CirclePause aria-hidden="true" />Paused</span> : null}
-          {counts['needs-you'] > 0 ? (
-            <button type="button" className="ap-top__needs" onClick={() => go({ view: 'work' })}>{counts['needs-you']} {counts['needs-you'] === 1 ? 'needs' : 'need'} you</button>
-          ) : null}
-          {counts.working > 0 ? <span>{counts.working} working</span> : null}
-          {board.data && counts['needs-you'] + counts.working === 0 && !paused ? <span>No task is working</span> : null}
-        </div>
-      }
-      headerActions={
-        <div className="ap-top__actions">
-          <SiblingButton switcher={sibling} />
-          <Button variant={paused ? 'primary' : 'secondary'} leadingIcon={paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />} onClick={() => void setPaused(!paused)}>
-            {paused ? 'Resume autonomy' : 'Pause autonomy'}
-          </Button>
-        </div>
-      }
+      sidebarFooter={<span className="ap-sibling"><SiblingButton switcher={sibling} /></span>}
       contentClassName="ap-content"
     >
-      {problem ? <div className="ap-band"><ErrorNote onDismiss={() => setProblem(undefined)}>{problem}</ErrorNote></div> : null}
-      {paused ? (
-        <p className="ap-band ap-band--paused">Autonomy is paused: no task starts, is fixed or is merged until you resume it. Work already under way goes on to its end.</p>
-      ) : null}
-      {open ? (
-        <TaskPage
-          key={`${open.projectId}/${open.taskId}`}
-          row={tasks.find((t) => t.projectId === open.projectId && t.taskId === open.taskId)}
-          wanted={open}
-          tasks={tasks}
-          project={board.data?.projects.find((p) => p.id === open.projectId)}
-          paused={paused}
-          waiting={!board.data}
-          go={go}
-          onChanged={reload}
-        />
-      ) : null}
-      {route.view === 'work' && !open ? <WorkView board={board} go={go} /> : null}
-      {route.view === 'projects' ? <ProjectsView key={`${route.projectId ?? ''}/${visit}`} route={route} go={go} setUnsaved={setUnsaved} onChanged={reload} /> : null}
-      {route.view === 'usage' ? <UsageView go={go} /> : null}
-      {route.view === 'settings' ? <SettingsView key={visit} route={route} go={go} /> : null}
+      <Frame.Provider value={frame}>
+        <div className="ap-area" ref={area}>
+          {route.view === 'work' ? <WorkView board={board} task={route.task} go={go} /> : null}
+          {route.view === 'projects' ? <ProjectsView visit={visit} board={board} route={route} go={go} setUnsaved={setUnsaved} /> : null}
+          {route.view === 'usage' ? <UsageView go={go} /> : null}
+          {route.view === 'settings' ? <SettingsView key={visit} route={route} go={go} /> : null}
+        </div>
+      </Frame.Provider>
       <CommandMenu open={menu} onOpenChange={setMenu} board={board.data} onChoose={choose} />
       <ConfirmDialog
         open={leaving !== undefined}
