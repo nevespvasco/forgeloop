@@ -38,9 +38,10 @@ and cancel.
   "Budget exceeded", it is not shown as cancelled by the user. Under `supervised` the budget is still checked between steps
   ([ADR-0011](0011-cost-as-user-priced-estimates.md)). `budget.onExceed: 'pause'` is in the contract and not wired yet.
 * **Everything the agent sends is hostile** ([AGENTS.md](../../AGENTS.md)). Our own Zod schemas (`acp/schemas.ts`) parse a
-  second time what the SDK has already parsed: a message chunk is capped at 256 KB, a title at 500 characters, the shown input at
+  second time what the SDK has already parsed: a message chunk is capped at 256 KB, a title at 500 characters, the input shown in the timeline at
   2000, a line at 4 MB (the connection ends beyond it), control characters are removed, unknown kinds become `other`, and an
-  update that does not fit is dropped. A permission question that cannot be read is refused.
+  update that does not fit is dropped. A permission question that cannot be read is refused. Its text is not capped here:
+  the run's gate judges all of it and refuses one too long to show ([ADR-0034](0034-cli-command-access.md)).
 * **Reasoning and tool calls are recorded**, not shown yet: `step.thought` and `step.tool` events in the audit trail, with their own
   labels in the history. A timeline in the step view comes with the work that adds the app's own files and terminals.
 * **The step's model is ignored for now**: the agent uses its own default. Choosing a model through ACP's configuration options comes with sessions.

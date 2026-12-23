@@ -4,7 +4,8 @@ import { resolveAnswers, type AnsweredQuestion, type StepQuestion } from '@share
 import { AppError } from '../errors'
 import type { PermissionAnswer, PermissionAsk } from '../providers/types'
 import { supervisedPolicy } from '@shared/autonomy-helpers'
-import { allowKey, decide, describeRequest, type PolicyRequest } from '../policy/decide'
+import { MAX_ASK_TEXT, shownAskText } from '../policy/ask-text'
+import { allowKey, decide, describeRequest, judgedByText, type PolicyRequest } from '../policy/decide'
 import { toolKindOf } from '../policy/tool-kind'
 import { MAX_REJECT_RETRIES, Stop } from './common'
 import type { Ctx } from './common'
@@ -60,8 +61,17 @@ export function makeGate(c: RunContext): Pick<Fns, 'awaitDecision' | 'commandGat
    * and the answer goes back to the tool: a refusal is told to the model and the step carries on, it does not stop the run.
    */
   const commandGate = async (step: StepRun, ask: PermissionAsk, ctx: Ctx, access?: { commandAccess?: CommandAccess; allowEdits: boolean }): Promise<PermissionAnswer> => {
-    const request: PolicyRequest = { kind: 'tool', tool: ask.tool, toolKind: ask.toolKind ?? toolKindOf(ask.tool), text: ask.text }
-    const command: ApprovalCommand = { tool: ask.tool, text: ask.text }
+    const toolKind = ask.toolKind ?? toolKindOf(ask.tool)
+    // The policy and "always allow" work on the text as it was sent; what a person sees is the same text with hidden characters marked.
+    const request: PolicyRequest = { kind: 'tool', tool: ask.tool, toolKind, text: ask.text }
+    const command: ApprovalCommand = { tool: ask.tool, text: shownAskText(ask.text) }
+    const tooLong = ask.text.length > MAX_ASK_TEXT
+    /** Too long to be read whole: refused without asking, never cut and shown (ADR-0034). The model is told, so it can send less at once. */
+    const refuseTooLong = async (): Promise<PermissionAnswer> => {
+      const program = judgedByText(toolKind) ? refusedProgram(ask.text.slice(0, 200)) : undefined
+      await emit({ type: 'policy.decision', path: step.path, request: describeRequest(request), verdict: 'deny', ruleId: 'ask.too-long', ...(program ? { program } : {}) })
+      return { allow: false, reason: `Refused: this is ${ask.text.length} characters long, and a request over ${MAX_ASK_TEXT} characters cannot be read in full before it is approved. Split it into shorter ones.` }
+    }
     // An ACP agent names what each call does and asks about all of them, so it is always judged: by the run's policy, or by
     // `supervised` when there is none. The Claude CLI only asks what its own rules leave open, and keeps its legacy path.
     const effective = policy ?? (ask.toolKind ? supervisedPolicy() : undefined)
@@ -70,6 +80,8 @@ export function makeGate(c: RunContext): Pick<Fns, 'awaitDecision' | 'commandGat
       await emit({ type: 'policy.decision', path: step.path, request: describeRequest(request), verdict: 'deny', ruleId: 'files.outside-project' })
       return { allow: false, reason: 'Refused: the file is outside the project folder.' }
     }
+    // A command, or an unknown tool, over the limit is refused at every level. A large file edit is still settled by its kind below.
+    if (tooLong && judgedByText(toolKind)) return refuseTooLong()
     if (effective && !ask.outsideProject) {
       const d = decide(request, { policy: effective, commandAccess: access?.commandAccess, attended, allowEdits: access?.allowEdits ?? true, allowAlways, paused: host.autonomy?.paused() === true })
       if (d.verdict === 'allow' || d.verdict === 'deny') {
@@ -81,6 +93,7 @@ export function makeGate(c: RunContext): Pick<Fns, 'awaitDecision' | 'commandGat
         return { allow: false, reason: `Refused by the autonomy policy (${d.ruleId}).${allowed.length > 0 ? ` Allowed commands: ${allowed.join('; ')}.` : ''}` }
       }
     }
+    if (tooLong) return refuseTooLong()
     if (effective?.permissions.allowAlways === 'run' && allowKey(request)) command.canAlways = true
     const decision = await awaitDecision(step, 'command', ctx, command)
     if (decision.action === 'approve') {

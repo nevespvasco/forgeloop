@@ -1,14 +1,13 @@
 import { useState } from 'react'
 import type { StepRun } from '@shared/domain'
 import { Button } from '@/components/Button'
-import { Callout } from '@/components/Callout'
 import { Field, TextArea, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { Gate } from './Gate'
 import { useGateAnswer } from './gateAnswer'
 
-/** The app caps what a tool asked at this length and marks the cut with "…" (`MAX_ASK_TEXT` in the core): then this is not all of it. */
-const CAPPED_AT = 2000
+/** From here on a request may not fit its box, so the panel says that it goes on. The core shows a request whole or refuses it (`MAX_ASK_TEXT`). */
+const isLong = (text: string): boolean => text.length > 1000 || text.split('\n').length > 10
 
 interface Props {
   runId: string
@@ -32,7 +31,6 @@ export function ToolRequestPanel({ runId, step, projectPath }: Props) {
   const who = step.providerName ?? 'The model'
   const deny = (): void => void send('deny', { action: 'reject', ...(reason.trim() ? { reason: reason.trim() } : {}) })
   // A command that cannot be read cannot be allowed.
-  const cut = !!ask && ask.text.length > CAPPED_AT && ask.text.endsWith('…')
   const unreadable = !ask || (isShell && !ask.text.trim())
 
   return (
@@ -69,11 +67,7 @@ export function ToolRequestPanel({ runId, step, projectPath }: Props) {
         {isShell ? <span aria-hidden="true">$ </span> : null}
         {ask?.text || '(nothing shown)'}
       </pre>
-      {cut ? (
-        <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="This is only the beginning">
-          The text is longer than {CAPPED_AT} characters and the rest is not shown here. Deny it, and ask for a shorter one, if you cannot tell what it does.
-        </Callout>
-      ) : null}
+      {ask && isLong(ask.text) ? <p className="approval__note">{ask.text.length.toLocaleString()} characters. Scroll to read all of it.</p> : null}
       {isQuestion ? null : (
         <p className="approval__note">
           {projectPath ? <>Runs in <code>{projectPath}</code>. </> : null}

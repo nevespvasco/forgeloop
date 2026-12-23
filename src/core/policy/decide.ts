@@ -50,11 +50,15 @@ export interface DecideContext {
 /** Separators after which a shell starts another command. A request containing one is judged part by part. */
 const SHELL_SEPARATORS = /&&|\|\||[;&|\n\r`]|\$\(|<\(|>\(/
 
-/** Pieces of a shell line, each of which would run as a command of its own. */
+/** Runs of blanks as one space, the way a shell reads them between words. Other control characters count as blanks too. */
+// eslint-disable-next-line no-control-regex
+const foldBlanks = (s: string): string => s.replace(/[\u0000-\u0020\u007f]+/g, ' ').trim()
+
+/** Pieces of a shell line, each of which would run as a command of its own, with the blanks between its words folded. */
 export function commandSegments(text: string): string[] {
   return text
     .split(SHELL_SEPARATORS)
-    .map((s) => s.trim())
+    .map(foldBlanks)
     .filter(Boolean)
 }
 
@@ -65,17 +69,18 @@ export function startsWithCommand(text: string, prefix: string): boolean {
   return p.length > 0 && (t === p || t.startsWith(`${p} `))
 }
 
-/** Any part of a shell line starts with one of the prefixes. */
+/** Any part of a shell line starts with one of the prefixes. A line continued with a backslash is read both joined and apart. */
 function anySegmentMatches(text: string, prefixes: readonly string[]): boolean {
-  return commandSegments(text).some((seg) => prefixes.some((p) => startsWithCommand(seg, p)))
+  return [...commandSegments(text), ...commandSegments(text.replace(/\\\r?\n/g, ''))].some((seg) => prefixes.some((p) => startsWithCommand(seg, p)))
 }
 
 /**
  * Every part of a shell line is covered by an allowed prefix. A line with redirection or a substitution never counts
- * as covered: `npm test > ~/.bashrc` is not `npm test`.
+ * as covered: `npm test > ~/.bashrc` is not `npm test`. Nor does one with a control character, which a shell does not read as a blank.
  */
 function everySegmentAllowed(text: string, allowed: readonly string[]): boolean {
-  if (/[<>]|\$\{|\$\(/.test(text)) return false
+  // eslint-disable-next-line no-control-regex
+  if (/[<>]|\$\{|\$\(|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(text)) return false
   const segments = commandSegments(text)
   return segments.length > 0 && segments.every((seg) => allowed.some((p) => startsWithCommand(seg, p)))
 }
@@ -98,6 +103,9 @@ export function matchesGlob(path: string, glob: string): boolean {
   }
   return new RegExp(`^${re}$`).test(norm)
 }
+
+/** The tools whose text decides: a command, or a tool nobody knows. The others are settled by what kind they are. */
+export const judgedByText = (kind: ToolKind): boolean => kind === 'execute' || kind === 'other'
 
 /** The key "always allow" stores and later asks are compared with. Tool and text, so one allowance never covers another command. */
 export function allowKey(request: PolicyRequest): string | undefined {
@@ -142,7 +150,7 @@ function base(request: PolicyRequest, ctx: DecideContext): Decision {
       const text = request.kind === 'terminal' ? request.argv.join(' ') : request.text
       const key = allowKey(request)
       // The ask-first list wins over everything below it, "always allow" included (ADR-0034).
-      if (anySegmentMatches(text, policy.permissions.askFirst) && (request.kind === 'terminal' || request.toolKind === 'execute' || request.toolKind === 'other'))
+      if ((request.kind === 'terminal' || judgedByText(request.toolKind)) && anySegmentMatches(text, policy.permissions.askFirst))
         return { verdict: 'ask', ruleId: 'ask-first' }
       if (key && ctx.allowAlways?.has(key)) return { verdict: 'allow', ruleId: 'allow-always' }
       if (request.kind === 'tool') {

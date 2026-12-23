@@ -27,24 +27,36 @@ const oneLine = (s: string, n: number): string => cap(s.replace(/[\u0000-\u001f\
 const KindSchema = z.string().transform((k): ToolKind => (TOOL_KINDS.includes(k as ToolKind) ? (k as ToolKind) : 'other'))
 const StatusSchema = z.enum(STATUSES).optional().catch(undefined)
 
-/** The part of a tool call's input worth showing: a command, a path or a URL, else a short JSON. */
-export function inputLine(raw: unknown): string | undefined {
+const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string')
+
+/** A command's separate arguments as the words after it. None is left out, whatever its type: the text must say all that would run. */
+function argWords(args: unknown): string[] {
+  if (args === undefined || args === null) return []
+  return (Array.isArray(args) ? args : [args]).map((a) => (typeof a === 'string' ? a : (JSON.stringify(a) ?? '')))
+}
+
+/** What a tool call's input says it does, whole and as it was sent: a command with its arguments, a path or a URL, else the input as JSON. */
+function inputText(raw: unknown): string | undefined {
   if (raw === undefined || raw === null) return undefined
-  if (typeof raw === 'string') return oneLine(raw, MAX_INPUT_CHARS)
-  if (typeof raw === 'object') {
-    const o = raw as Record<string, unknown>
-    for (const key of ['command', 'cmd', 'file_path', 'path', 'url', 'query']) {
-      const v = o[key]
-      if (typeof v === 'string' && v) return oneLine(v, MAX_INPUT_CHARS)
-      if (Array.isArray(v) && v.every((x) => typeof x === 'string')) return oneLine(v.join(' '), MAX_INPUT_CHARS)
-    }
-    try {
-      return oneLine(JSON.stringify(raw) ?? '', MAX_INPUT_CHARS)
-    } catch {
-      return undefined
-    }
+  if (typeof raw !== 'object') return String(raw)
+  const o = raw as Record<string, unknown>
+  for (const key of ['command', 'cmd', 'file_path', 'path', 'url', 'query']) {
+    const v = o[key]
+    const text = isStrings(v) ? v.join(' ') : v
+    if (typeof text !== 'string' || !text) continue
+    return key === 'command' || key === 'cmd' ? [text, ...argWords(o.args)].join(' ') : text
   }
-  return oneLine(String(raw), MAX_INPUT_CHARS)
+  try {
+    return JSON.stringify(raw)
+  } catch {
+    return undefined
+  }
+}
+
+/** The input as one short line for the timeline. For display only: a permission question is judged on the whole text (`parsePermission`). */
+export function inputLine(raw: unknown): string | undefined {
+  const text = inputText(raw)
+  return text === undefined ? undefined : oneLine(text, MAX_INPUT_CHARS)
 }
 
 const ToolCallFields = z.looseObject({
@@ -159,6 +171,7 @@ const PermissionSchema = z.looseObject({
 export interface ParsedPermission {
   tool: string
   toolKind: ToolKind
+  /** Whole and as it was sent, line breaks included: the gate judges it, and refuses what is too long to show (ADR-0034). */
   text: string
   options: { optionId: string; kind: string }[]
 }
@@ -168,12 +181,13 @@ export function parsePermission(raw: unknown): ParsedPermission | null {
   const parsed = PermissionSchema.safeParse(raw)
   if (!parsed.success) return null
   const { toolCall, options } = parsed.data
-  const call = toToolCall(toolCall)
-  const toolKind: ToolKind = (toolCall.kind as ToolKind | undefined) ?? 'other'
+  const kind = toolCall.kind as ToolKind | undefined
+  const input = inputText(toolCall.rawInput)
+  const toolKind: ToolKind = kind ?? 'other'
   return {
-    tool: call.kind ?? 'tool',
+    tool: kind ?? 'tool',
     toolKind,
-    text: call.input ?? (call.title || call.kind || 'tool call'),
+    text: input?.trim() ? input : toolCall.title?.trim() || kind || 'tool call',
     options: options.map((o) => ({ optionId: o.optionId, kind: o.kind }))
   }
 }

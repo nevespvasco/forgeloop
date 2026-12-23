@@ -109,7 +109,7 @@ Persisted shapes change **additively** (optional fields or Zod defaults). Breaki
 * **Command access** (Claude CLI only; ADR-0034): `commandAccess` and `unattendedCommandAccess` are never exported, never in a
   committed flow file, and reset on every import. The ask-first list wins at every level, so never use `bypassPermissions`.
   The approval bridge fails closed: its socket lives in a `0700` folder, every question carries the token, and an
-  error or a missing answer is a denial. Entries go through `isValidCommandPattern` before they reach a permission rule.
+  error or a missing answer is a denial. A request is judged on its whole text and shown whole; one over `MAX_ASK_TEXT` is refused in `commandGate`, never cut. Entries go through `isValidCommandPattern` before they reach a permission rule.
 * **ACP agents** ([ADR-0053](docs/adr/0053-acp-client-provider.md)): everything an agent sends is hostile and goes through `core/providers/acp/schemas.ts`
   (caps, control characters removed, unknown shapes dropped). Every permission question goes through `decide`; the agent is only ever
   answered `allow_once` or `reject_once` ("always" lives in the app, per run); an unreadable or unanswerable question is a refusal.
