@@ -222,7 +222,12 @@ export function mockWorld(now: number): MockWorld {
         const cost = Math.round((0.4 + rnd() * 2.2) * 100) / 100
         const at = new Date(day).setHours(9 + Math.floor(rnd() * 8), Math.floor(rnd() * 60), 0, 0)
         const fix = rnd() < 0.22
-        summaries.push({ id: `older-${project.id}-${back}-${n}`, startedAt: at, usage: { inputTokens: Math.round(cost * 44_000), outputTokens: Math.round(cost * 6_000), costUsd: fix ? Math.round(cost * 35) / 100 : cost }, trigger: fix ? 'ci' : 'autopilot', projectId: project.id, requestId: `autopilot-${project.id}-older-${back}-${n}` })
+        // Like the real runs: a fix comes from its pull request (numbers below every pull request on the board), a task run from its request id.
+        const number = 30 - back
+        const from: Pick<UsageRun, 'origin' | 'requestId'> = fix
+          ? { origin: { ref: { source: 'github', kind: 'pr', repo: project.repo, number }, title: `Older work ${number}`, url: `https://github.com/${project.repo}/pull/${number}` } }
+          : { requestId: `autopilot-${project.id}-older-${back}-${n}` }
+        summaries.push({ id: `older-${project.id}-${back}-${n}`, startedAt: at, usage: { inputTokens: Math.round(cost * 44_000), outputTokens: Math.round(cost * 6_000), costUsd: fix ? Math.round(cost * 35) / 100 : cost }, trigger: 'autopilot', projectId: project.id, ...from })
       }
     }
   }
@@ -410,7 +415,7 @@ function promptPartsOf(input: number, model: string, taskId: string): { promptPa
   return { promptParts, ...(reports ? { context: { used: Math.min(input, 190_000), size: 200_000 } } : {}) }
 }
 
-/** A fix of failing checks: the fix factory (a fix, then the project checks), started by the checks of the pull request. */
+/** A fix of failing checks: the fix factory (a fix, then the project checks), started from the pull request with the trigger every run of the edition has. */
 function fixRun(project: ProjectSeed, seed: TaskSeed, attempt: number, at: number, now: number, live: boolean): Run {
   const rnd = random(`${seed.id}/fix/${attempt}`)
   const start = live ? now - 6 * 60_000 : at
@@ -434,8 +439,9 @@ function fixRun(project: ProjectSeed, seed: TaskSeed, attempt: number, at: numbe
     startedAt: start,
     ...(live ? {} : { finishedAt: fixDone + 90_000 }),
     status: live ? 'running' : failedForGood ? 'failed' : 'succeeded',
-    trigger: 'ci',
+    trigger: 'autopilot',
     projectId: project.id,
+    requestId: `ci-fix:${project.repo}#${seed.pr}:${attempt}`,
     origin: { ref: { source: 'github', kind: 'pr', repo: project.repo, number: seed.pr as number }, title: seed.title, url: `https://github.com/${project.repo}/pull/${seed.pr}` },
     stepRuns,
     usage: { inputTokens: Math.round(tokens * 0.9), outputTokens: Math.round(tokens * 0.1), costUsd: fixCost }

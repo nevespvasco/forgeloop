@@ -275,6 +275,9 @@ describe.skipIf(!hasGit)('Autopilot scenarios', () => {
     expect(fixRun?.workspace?.path).toBe((await s.api.runs.get(fixing.runId as string))?.workspace?.path)
     await s.until('the fix is pushed', async () => git(s.bare, 'rev-parse', `refs/heads/${pr.head}`) !== opened)
     expect(git(s.bare, 'show', `${pr.head}:check.txt`)).toBe('ok')
+    // The Usage screen tells the fix from the task's own run.
+    const usage = await s.api.work.usage()
+    expect([usage.tasks.runs.at(-1), usage.fixes.runs.at(-1)]).toEqual([1, 1])
     // The fix run's prompt got the scrubbed report of the failing check, never a second pull request.
     expect(s.model.prompts.some((p) => p.includes('Report of the failing checks') && p.includes('expected 2, got 1'))).toBe(true)
     expect(s.world.pullsOpened()).toHaveLength(1)
