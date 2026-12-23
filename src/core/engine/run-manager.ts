@@ -100,6 +100,29 @@ interface ActiveRun {
   steer: string[]
 }
 
+/** What a new run takes from the app and never from the UI: the folder and checks of an earlier run, and what a person wrote before it started. */
+interface StartInherit {
+  workspace?: RunWorkspace
+  verification?: RunVerification
+  steer?: string[]
+}
+
+const cleanMessages = (messages: readonly string[]): string[] => messages.map(cleanSteer).filter((m): m is string => m !== undefined)
+
+/** What a person wrote to a run and no step that succeeded had read, oldest first, from the run's own audit trail. */
+function unreadMessages(events: readonly RunEvent[], steps: readonly StepRun[]): string[] {
+  const waiting: string[] = []
+  for (const event of events) {
+    if (event.type !== 'run.steer') continue
+    if (event.state === 'queued') waiting.push(event.text)
+    else if (steps.some((s) => s.path === event.path && s.status === 'succeeded')) {
+      const at = waiting.indexOf(event.text)
+      if (at !== -1) waiting.splice(at, 1)
+    }
+  }
+  return waiting
+}
+
 /** Owns in-flight runs: lifecycle, human approvals, cancellation, persistence and the audit trail. */
 export class RunManager {
   private readonly active = new Map<string, ActiveRun>()
@@ -129,7 +152,7 @@ export class RunManager {
     }
   }
 
-  async start(options: StartRunOptions, trigger: RunTrigger = 'manual', inherit?: { workspace: RunWorkspace; verification?: RunVerification }): Promise<{ runId: string }> {
+  async start(options: StartRunOptions, trigger: RunTrigger = 'manual', inherit?: StartInherit): Promise<{ runId: string }> {
     const requestId = options.requestId?.trim()
     if (requestId !== undefined && !/^[\w.:#/@-]{1,100}$/.test(requestId))
       throw new AppError('The request id may only contain letters, digits and . _ : # / @ - (max 100 characters).', 'invalid')
@@ -150,7 +173,7 @@ export class RunManager {
     }
   }
 
-  private async startNew(options: StartRunOptions, trigger: RunTrigger, requestId: string | undefined, inherit?: { workspace: RunWorkspace; verification?: RunVerification }): Promise<{ runId: string }> {
+  private async startNew(options: StartRunOptions, trigger: RunTrigger, requestId: string | undefined, inherit?: StartInherit): Promise<{ runId: string }> {
     const factory = await this.deps.getFactory(options.factoryId)
     if (!factory) throw new AppError('Factory not found.', 'not-found')
     if (factory.archivedAt) throw new AppError('Restore this factory before running it.', 'invalid')
@@ -160,7 +183,7 @@ export class RunManager {
     await this.deps.assertDailyLimits?.(factory, override, providerTierModels)
     const origin = options.origin ? await this.deps.resolveOrigin(options.origin) : undefined
     const autonomy = factory.autonomy ?? (await this.deps.appAutonomy?.())
-    const extra = { trigger, origin, requestId, providerTierModels, autonomy, ...(inherit ? { workspace: inherit.workspace, ...(inherit.verification ? { verification: inherit.verification } : {}) } : {}) }
+    const extra = { trigger, origin, requestId, providerTierModels, autonomy, ...(inherit?.workspace ? { workspace: inherit.workspace } : {}), ...(inherit?.verification ? { verification: inherit.verification } : {}), ...(inherit?.steer ? { steer: cleanMessages(inherit.steer) } : {}) }
     const ref = options.followUpOf
     if (!ref) return this.launch(factory, options.input, override, extra)
 
@@ -264,9 +287,11 @@ export class RunManager {
       const usable = this.deps.workspaceExists ? await this.deps.workspaceExists(previous.workspace.path) : true
       if (!usable) throw new AppError(`This run worked in ${previous.workspace.path}, which no longer exists, so it cannot be resumed. Run it again instead.`, 'invalid')
     }
+    // A message the stopped run had and no finished step read goes on with the new one: the step that would have used it runs again (ADR-0129).
+    const unread = previous.trigger === 'autopilot' ? unreadMessages(await this.deps.runs.events(previous.id).catch(() => []), previous.stepRuns) : []
     return this.launch(factory, previous.input, {}, {
       // An autopilot run stays one: its gates answer by the policy, its edits are written, and the edition hears when it ends (ADR-0113).
-      trigger: previous.trigger === 'autopilot' ? 'autopilot' : 'resume', resumedFrom: previous.id, steer: (options.steer ?? []).map(cleanSteer).filter((m): m is string => m !== undefined), seed: fix ? seedWithFeedback(previous.stepRuns, fix) : previous.stepRuns, origin: previous.origin, providerTierModels, autonomy: previous.autonomy,
+      trigger: previous.trigger === 'autopilot' ? 'autopilot' : 'resume', resumedFrom: previous.id, steer: [...unread, ...cleanMessages(options.steer ?? [])].slice(-STEER_MAX_QUEUED), seed: fix ? seedWithFeedback(previous.stepRuns, fix) : previous.stepRuns, origin: previous.origin, providerTierModels, autonomy: previous.autonomy,
       // What the task needed to be checked was chosen by a finished step, so the copied step cannot choose it again.
       ...(previous.verification ? { verification: previous.verification } : {}),
       ...(previous.workspace ? { workspace: previous.workspace } : {}),
@@ -366,6 +391,7 @@ export class RunManager {
         type: 'workspace.created', mode: run.workspace.mode, path: run.workspace.path, branch: run.workspace.branch,
         ...(run.workspace.base ? { base: run.workspace.base } : {})
       })
+    for (const text of active.steer) await this.record(active, { type: 'run.steer', state: 'queued', text })
 
     const host: EngineHost = {
       resolveProvider: (selector, f) => this.deps.resolveProvider(selector, f),

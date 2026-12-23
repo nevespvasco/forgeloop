@@ -18,6 +18,19 @@ describe('what a person says to a running task', () => {
     expect(events.filter((e) => e.type === 'run.steer')).toEqual([{ type: 'run.steer', state: 'applied', text: 'Use the existing http client, not fetch.', path: 'a' }])
   })
 
+  it('passes over the step that picks the checks and the parallel readers, so the step that does the work reads it', async () => {
+    const provider = scripted(() => 'done')
+    const f = factory([
+      step({ id: 'classify', prompt: 'pick', kind: 'plan', classifies: true }),
+      step({ id: 'explore', prompt: '', kind: 'parallel', steps: [step({ id: 'r1', prompt: 'read', kind: 'plan' })] }),
+      step({ id: 'implement', prompt: 'build', kind: 'generate' })
+    ])
+    const queue = ['Use the http client.']
+    const { h, events } = host(provider)
+    await executeRun({ run: run(f), host: h, signal: new AbortController().signal, takeSteer: () => queue.splice(0) })
+    expect(events.filter((e) => e.type === 'run.steer')).toEqual([{ type: 'run.steer', state: 'applied', text: 'Use the http client.', path: 'implement' }])
+  })
+
   it('changes nothing for a run nobody wrote to', async () => {
     const provider = scripted(() => 'done')
     const { h, events } = host(provider)
