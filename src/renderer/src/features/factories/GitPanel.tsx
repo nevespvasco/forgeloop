@@ -5,6 +5,7 @@ import { Button, IconButton } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Field, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
+import { SettingsBlock } from '@/components/SettingsList'
 import { Modal } from '@/components/Modal'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { errorMessage } from '@/lib/errors'
@@ -13,8 +14,6 @@ import { describeChange, describePull } from '@/lib/git'
 import { useAsync } from '@/lib/hooks'
 import { toast } from '@/state/toasts'
 import { PullDialog } from './PullDialog'
-import { Card } from '@/components/Card'
-import { Collapse } from 'aifactory-ui'
 import { Callout } from '@/components/Callout'
 
 function NewBranchDialog({ projectPath, open, onClose, onCreated }: { projectPath: string; open: boolean; onClose(): void; onCreated(branch: string): void }) {
@@ -56,7 +55,7 @@ function NewBranchDialog({ projectPath, open, onClose, onCreated }: { projectPat
       open={open}
       onClose={close}
       title="New branch"
-      description="Creates the branch from the current HEAD and checks it out."
+      description="Starts from the last commit and switches the folder to it."
       size="sm"
       initialFocus={input}
       footer={
@@ -94,69 +93,49 @@ function NewBranchDialog({ projectPath, open, onClose, onCreated }: { projectPat
   )
 }
 
-/** Compact view of the project's git state: branch, HEAD, changed files, and a new-branch action. */
+/** The project's git state: branch, last commit and uncommitted files, with New branch and Pull. Committing and pushing happen from a run. */
 export function GitPanel({ projectPath, revision = 0, onChanged }: { projectPath: string; revision?: number; onChanged?(): void }) {
   const { data: status, error, loading, reload } = useAsync(() => api.git.status(projectPath), [projectPath, revision])
-  const [showChanges, setShowChanges] = useState(false)
   const [branchOpen, setBranchOpen] = useState(false)
   const [pullOpen, setPullOpen] = useState(false)
-  const listId = 'git-changes'
 
   return (
-    <Card as="section" className="git-panel" aria-labelledby="git-heading">
-      <div className="git-panel__head">
-        <h2 id="git-heading" className="design__heading"><Icon name="branch" size={16} /> Git</h2>
-        <span className="spacer" />
-        <IconButton icon="refresh" label="Refresh git status" size="sm" onClick={reload} disabled={loading} />
-      </div>
-
+    <SettingsBlock title="Git" className="git-panel" action={<IconButton icon="refresh" label="Refresh git status" size="sm" onClick={reload} disabled={loading} />}>
       {error && !status ? (
         <ErrorState compact title="Could not read git status" message={error} onRetry={reload} />
       ) : loading && !status ? (
         <SkeletonBlock rows={3} label="Reading git status" />
       ) : status && !status.isRepo ? (
-        <EmptyState compact icon="branch" title="Not a git repository" description="Run git init in this folder to track what the factory changes, use {{diff}} in prompts and commit applied files." />
+        <EmptyState compact icon="branch" title="Not a git repository" description="Run git init in this folder to see what a run changed and to commit it." />
       ) : status ? (
         <div className="git-panel__body" aria-busy={loading}>
           {error ? (
             <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />} action={<Button size="sm" variant="ghost" icon="refresh" onClick={reload}>Retry</Button>}>
-Could not refresh: {error}. What follows may be out of date.
-</Callout>
+              Could not refresh: {error}. What follows may be out of date.
+            </Callout>
           ) : null}
           <dl className="git-panel__facts">
-            <div><dt>Branch</dt><dd><Badge tone="accent" icon="branch">{status.branch ?? '(detached)'}</Badge></dd></div>
-            <div><dt>HEAD</dt><dd>{status.head ? <code>{status.head}</code> : <span className="faint">no commits yet</span>}</dd></div>
-            {status.ahead || status.behind ? (
-              <div><dt>Upstream</dt><dd className="mono">{status.ahead ? `↑${status.ahead}` : ''} {status.behind ? `↓${status.behind}` : ''}</dd></div>
-            ) : null}
-            <div>
-              <dt>Changes</dt>
-              <dd>
-                {status.changes.length === 0 ? (
-                  <span className="faint">Working tree clean</span>
-                ) : (
-                  <button type="button" className="link-button" aria-expanded={showChanges} aria-controls={listId} onClick={() => setShowChanges((s) => !s)}>
-                    {pluralize(status.changes.length, 'changed file')} <Icon name="chevronRight" size={12} className="chevron-turn" />
-                  </button>
-                )}
-              </dd>
-            </div>
+            <div><dt>Branch</dt><dd>{status.branch ? <strong className="mono">{status.branch}</strong> : <span className="faint">Not on a branch</span>}</dd></div>
+            <div><dt>Last commit</dt><dd>{status.head ? <code>{status.head}</code> : <span className="faint">None yet</span>}</dd></div>
+            {status.ahead ? <div><dt>To push</dt><dd>{pluralize(status.ahead, 'commit')}</dd></div> : null}
+            {status.behind ? <div><dt>To pull</dt><dd>{pluralize(status.behind, 'commit')}</dd></div> : null}
           </dl>
-          {status.changes.length > 0 ? (
-            <Collapse open={showChanges} id={listId}>
-            <ul className="git-panel__changes" aria-label="Changed files">
-              {status.changes.map((change) => {
-                const kind = describeChange(change.code)
-                return (
-                  <li key={change.path}>
-                    <Badge tone={kind.tone}>{kind.label}</Badge>
-                    <code className="truncate" title={change.path}>{change.path}</code>
-                  </li>
-                )
-              })}
-            </ul>
-            </Collapse>
-          ) : null}
+          <div className="git-panel__work">
+            <h3 className="git-panel__title">{status.changes.length === 0 ? 'No uncommitted changes' : pluralize(status.changes.length, 'uncommitted change')}</h3>
+            {status.changes.length > 0 ? (
+              <ul className="git-panel__changes" aria-label="Changed files">
+                {status.changes.map((change) => {
+                  const kind = describeChange(change.code)
+                  return (
+                    <li key={change.path}>
+                      <Badge tone={kind.tone}>{kind.label}</Badge>
+                      <code className="truncate" title={change.path}>{change.path}</code>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : null}
+          </div>
           <div className="row">
             <Button size="sm" icon="plus" onClick={() => setBranchOpen(true)}>New branch…</Button>
             <Button size="sm" icon="download" onClick={() => setPullOpen(true)}>Pull…</Button>
@@ -187,6 +166,6 @@ Could not refresh: {error}. What follows may be out of date.
           reload()
         }}
       />
-    </Card>
+    </SettingsBlock>
   )
 }

@@ -83,7 +83,7 @@ function StepBox({ box, handlers, dragging }: { box: FlowBox; handlers: FlowItem
         type="button"
         className="flow-box__header"
         title={box.title}
-        aria-label={`${box.title}, ${box.kind === 'loop' ? 'loop' : 'parallel group'}: ${box.subtitle}. Press Enter to edit. Drag, or Alt with an arrow key, to move.`}
+        aria-label={`${box.title}, ${box.kind === 'loop' ? 'repeated steps' : 'steps at the same time'}: ${box.subtitle}. Press Enter to edit. Drag, or Alt with an arrow key, to move.`}
         {...handlers}
       >
         <span className="flow-box__title truncate">{box.title}</span>
@@ -154,9 +154,8 @@ export function FlowView({ steps, onSelect, onMove, onAdd }: Props) {
         </div>
       </ScrollArea>
       <ul className="flow__legend" aria-label="Legend">
-        <li><Badge tone="neutral">Model step</Badge></li>
-        <li><span className="flow__swatch flow__swatch--command" /> Command (shell)</li>
-        <li><span className="flow__swatch flow__swatch--loop" /> Loop with back edge</li>
+        <li><span className="flow__swatch flow__swatch--command" /> Runs on this computer</li>
+        <li><span className="flow__swatch flow__swatch--loop" /> Repeats</li>
         <li><span className="flow__swatch flow__swatch--diamond" /> Runs only when…</li>
         <li><span className="flow__swatch flow__swatch--off" /> Skipped</li>
       </ul>

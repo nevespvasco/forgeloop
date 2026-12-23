@@ -70,7 +70,6 @@ export function TemplateDetailsDialog({ open, title, description, confirmLabel, 
             <TextInput
               id={id}
               ref={nameRef}
-              
               value={name}
               maxLength={80}
               onChange={(e) => setName(e.target.value)}
@@ -81,9 +80,9 @@ export function TemplateDetailsDialog({ open, title, description, confirmLabel, 
           )}
         </Field>
         <Field label="Description" hint="Shown on the template card.">
-          {(id) => <TextArea id={id}  rows={3} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />}
+          {(id) => <TextArea id={id} rows={3} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />}
         </Field>
-        <Field label="Group">
+        <Field label="Category">
           {(id) => (
             <Select id={id} value={category} onChange={(e) => setCategory(e.target.value as TemplateCategory)}>
               {CATEGORY_ORDER.map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}

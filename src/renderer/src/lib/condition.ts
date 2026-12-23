@@ -4,7 +4,7 @@ import { DEFAULT_NO_BELOW, DEFAULT_YES_ABOVE, conditionRegexProblem, judgedCondi
 export const CONDITION_OPS: readonly { value: Condition['op']; label: string }[] = [
   { value: 'contains', label: 'contains' },
   { value: 'not-contains', label: 'does not contain' },
-  { value: 'matches', label: 'matches regex' },
+  { value: 'matches', label: 'matches a pattern (regex)' },
   { value: 'judged', label: 'is judged yes by AI' }
 ]
 

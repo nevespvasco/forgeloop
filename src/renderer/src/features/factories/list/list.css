@@ -6,7 +6,8 @@
 }
 .card.factory-card {
   position: relative;
-  gap: 0;
+  gap: var(--space-2);
+  padding: var(--space-4);
   transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
 .factory-card:hover,
@@ -14,7 +15,33 @@
   border-color: var(--border-strong);
   box-shadow: var(--shadow-sm);
 }
+.factory-card.is-selected {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+}
+.factory-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-sm);
+}
+.factory-card__title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
+}
+.factory-card__pin {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-faint);
+}
 .factory-card__link {
+  min-width: 0;
   color: var(--text);
 }
 .factory-card__link::after {
@@ -30,116 +57,67 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-/* Secondary actions stay out of the way until the card is in play. */
+/* What can be pressed on a card sits above the link that covers it. */
 .factory-card__actions {
   position: relative;
   z-index: 1;
+  display: inline-flex;
+  flex: none;
+}
+.factory-card__description {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.factory-card__facts {
   display: flex;
-  gap: 2px;
-  opacity: 0.6;
-  transition: opacity var(--dur) var(--ease);
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
 }
-.factory-card:hover .factory-card__actions,
-.factory-card:focus-within .factory-card__actions,
-.factory-card__actions:has([aria-expanded='true']) {
-  opacity: 1;
+.factory-card__line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
 }
-@media (hover: none) {
-  .factory-card__actions {
-    opacity: 1;
-  }
+.factory-card__line > svg {
+  flex: none;
+}
+.factory-card__line time {
+  white-space: nowrap;
 }
 .factory-card__foot {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
   min-width: 0;
-}
-.factory-card__foot > .truncate {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-.factory-card__schedule {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  color: var(--info);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.factory-card__schedule.is-paused {
-  color: var(--text-faint);
-  text-decoration: line-through;
-}
-.factory-card__last {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.card.onboarding {
-  gap: var(--space-2);
-  margin-bottom: var(--space-6);
-  border-left: 3px solid var(--accent);
-}
-.onboarding__text {
-  max-width: 52rem;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-.onboarding__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-.onboarding code {
-  font-size: 0.9em;
-}
-
-/* ---------- Factories board ---------- */
-.board-toolbar {
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-3);
-}
-.board-toolbar .select {
-  width: auto;
-  min-width: 9rem;
-}
-.board-toolbar__count {
-  margin-left: auto;
-}
-.board-group + .board-group {
-  margin-top: var(--space-6);
-}
-.board-group__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-}
-.board-group__title {
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--text-muted);
+  min-height: var(--control-sm);
+  margin-top: auto;
 }
 .factory-card__project {
   display: flex;
   align-items: center;
-  gap: 0.375rem;
+  gap: var(--space-1);
   min-width: 0;
   font-size: var(--text-xs);
   color: var(--text-faint);
+  white-space: nowrap;
 }
 .factory-card__project > svg {
   flex: none;
 }
-/* The state sits first in the footer and carries the colour; the rest stays quiet. */
 .factory-card__state {
   display: inline-flex;
-  flex: none;
   align-items: center;
-  gap: 0.25rem;
-  font-weight: 500;
+  gap: var(--space-2);
+  min-width: 0;
+  font-weight: var(--weight-medium);
 }
 .factory-card__state--accent {
   color: var(--accent);
@@ -149,6 +127,9 @@
 }
 .factory-card__state--error {
   color: var(--error);
+}
+.factory-card__state--success {
+  color: var(--success);
 }
 .factory-card__state--muted {
   color: var(--text-muted);
@@ -170,14 +151,44 @@
   }
 }
 
-/* The last run wraps instead of clipping "2d ago" in a narrow card. */
-.factory-card__last {
+.onboarding {
+  margin-bottom: var(--space-5);
+}
+.onboarding .row {
+  margin-top: var(--space-2);
+}
+
+/* ---------- Factories board ---------- */
+.board-toolbar {
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-4);
+}
+.board-group + .board-group {
+  margin-top: var(--space-6);
+}
+.board-group__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.board-group__title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+/* Selecting several: stays in sight while the list scrolls. */
+.select-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
   flex-wrap: wrap;
-  row-gap: 0.125rem;
-}
-.factory-card__last time {
-  white-space: nowrap;
-}
-.factory-card [class*='stat'] {
-  min-width: 0;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
 }

@@ -4,6 +4,7 @@ import { Button, IconButton } from '@/components/Button'
 import { CHIP_LIMIT } from '@/lib/listFilter'
 import { splitPatterns } from '@/lib/patterns'
 import { TextInput } from '@/components/Fields'
+import { useWarnUnsaved } from '@/features/settings/unsaved'
 
 interface Props {
   label: string
@@ -43,6 +44,7 @@ function PatternListFree({ label, patterns, placeholder, onChange, decorate, emp
   const [note, setNote] = useState<string>()
   const [expanded, setExpanded] = useState(false)
   const labelId = useId()
+  useWarnUnsaved(draft, `“${draft.trim()}” (${label})`)
 
   /** Commas and new lines separate patterns, so a pasted list becomes one entry each. */
   const add = (): void => {

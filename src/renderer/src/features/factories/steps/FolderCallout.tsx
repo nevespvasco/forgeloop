@@ -6,8 +6,7 @@ import { Callout } from '@/components/Callout'
 export function FolderCallout({ children }: { children: ReactNode }) {
   return (
     <Callout tone="warning" role="alert" icon={<Icon name="alert" size={16} />} title="This step needs a project folder">
-{children}
-      
-</Callout>
+      {children}
+    </Callout>
   )
 }

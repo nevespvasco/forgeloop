@@ -15,6 +15,7 @@ import type { StepEdit } from '@/lib/factoryFlow'
 import { errorMessage } from '@/lib/errors'
 import { pluralize } from '@/lib/format'
 import { tierOptionLabel } from '@/lib/modelStrategy'
+import { navigate } from '@/lib/router'
 import { KIND_META } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import { Checkbox } from '@/components/Checkbox'
@@ -27,7 +28,7 @@ interface Props {
   onClose(): void
   /** The user accepted. Nothing outside this edit is touched. */
   onApply(edit: StepEdit): void
-  /** "Redraft the whole flow…": hands over to the dialog that drafts every step. */
+  /** "Write all the steps again…": hands over to the dialog that drafts every step. */
   onRedraft(): void
 }
 
@@ -144,26 +145,28 @@ export function EditStepsDialog({ open, factory, target, onClose, onApply, onRed
             {model ? <span className="muted"> · {model}</span> : null}
           </>
         ) : (
-          <span className="muted">No provider is ready</span>
+          <span className="muted">No provider is ready to write it</span>
         )}
       </span>
-      <button type="button" className="link-button" aria-expanded={changing || needsModel} onClick={() => setChanging((c) => !c)}>
-        {changing || needsModel ? 'Done' : 'Change'}
-      </button>
+      {usable.length === 0 ? (
+        <Button size="sm" onClick={() => { onClose(); navigate({ page: 'settings', section: 'providers' }) }}>Set up a provider</Button>
+      ) : needsModel ? null : (
+        <button type="button" className="link-button" aria-expanded={changing} onClick={() => setChanging((c) => !c)}>{changing ? 'Done' : 'Change'}</button>
+      )}
     </div>
   )
   const picker =
     changing || needsModel ? (
       <div className="stack">
         {needsModel ? <p className="muted" role="status">{provider?.name} has no model chosen yet. Pick one to write the step.</p> : null}
-        <ProviderModelPicker value={choice} onChange={setChoice} inheritLabel="Factory default" fallbackProviderId={factory.providerId} />
+        <ProviderModelPicker value={choice} onChange={setChoice} inheritLabel="The factory’s provider" fallbackProviderId={factory.providerId} />
       </div>
     ) : null
 
   const ready = wish.trim() !== '' && !needsModel && usable.length > 0 && !tooBig && !(mode === 'change' && steps.length === 0)
   const footer = proposal ? (
     <>
-      <Button variant="danger" onClick={onClose}>Discard</Button>
+      <Button onClick={onClose}>Discard</Button>
       <span className="spacer" />
       <Button icon="refresh" onClick={() => void run()}>Try again</Button>
       <Button variant="primary" disabled={asked?.kind === 'insert' && picked.size === 0} onClick={accept}>
@@ -226,10 +229,10 @@ export function EditStepsDialog({ open, factory, target, onClose, onApply, onRed
                       <span className="skill-row__name">{s.title}</span>
                       <span className="skill-row__desc">
                         <Badge>{KIND_META[s.kind].label}</Badge> {s.tier ? <Badge>{tierOptionLabel(s.tier)}</Badge> : null}
-                        {s.gate !== 'none' ? <Badge>{s.gate === 'before' ? 'Pauses before' : 'Pauses after'}</Badge> : null}
+                        {s.gate !== 'none' ? <Badge>{s.gate === 'before' ? 'Stops before it runs' : 'Stops after the answer'}</Badge> : null}
                       </span>
                       {s.tierReason ? <span className="skill-row__desc">{s.tierReason}</span> : null}
-                      <details><summary className="muted">Show prompt</summary><pre className="skill-review__body">{s.prompt}</pre></details>
+                      <details><summary className="muted">Show instructions</summary><pre className="skill-review__body">{s.prompt}</pre></details>
                     </span>
                   </label>
                 </li>
@@ -239,18 +242,21 @@ export function EditStepsDialog({ open, factory, target, onClose, onApply, onRed
         </div>
       ) : (
         <div className="stack">
-          <Segmented<Mode>
-            label="What to do"
-            value={mode}
-            options={[
-              { value: 'insert', label: 'Add a step' },
-              { value: 'change', label: 'Change a step' }
-            ]}
-            onChange={(next) => {
-              setMode(next)
-              setPlace(next === 'insert' ? steps.length - 1 : Math.min(place < 0 ? 0 : place, Math.max(0, steps.length - 1)))
-            }}
-          />
+          {/* Opened from a step's own menu, what to do is already said. */}
+          {target ? null : (
+            <Segmented<Mode>
+              label="What to do"
+              value={mode}
+              options={[
+                { value: 'insert', label: 'Add a step' },
+                { value: 'change', label: 'Change a step' }
+              ]}
+              onChange={(next) => {
+                setMode(next)
+                setPlace(next === 'insert' ? steps.length - 1 : Math.min(place < 0 ? 0 : place, Math.max(0, steps.length - 1)))
+              }}
+            />
+          )}
           <div className="field">
             <label className="field__label" htmlFor="edit-place">{mode === 'insert' ? 'Where' : 'Which step'}</label>
             <Select id="edit-place" value={String(place)} onChange={(e) => setPlace(Number(e.target.value))}>
@@ -261,11 +267,10 @@ export function EditStepsDialog({ open, factory, target, onClose, onApply, onRed
             </Select>
           </div>
           <div className="field">
-            <label className="field__label" htmlFor="edit-wish">{mode === 'change' ? 'What should change?' : 'What’s missing?'}</label>
+            <label className="field__label" htmlFor="edit-wish">{mode === 'change' ? 'What should change?' : 'What should it do?'}</label>
             <TextArea
               id="edit-wish"
               ref={wishRef}
-              
               rows={4}
               value={wish}
               placeholder={mode === 'change' ? 'e.g. Also check for accessibility problems, and keep the output short' : 'e.g. A security review of the changed files before the tests'}
@@ -283,12 +288,14 @@ export function EditStepsDialog({ open, factory, target, onClose, onApply, onRed
               <Checkbox checked={useTask} onChange={(on) => setUseTask(on)} /> Use the factory’s task as background (it is not shown here)
             </label>
           ) : null}
-          {tooBig ? <p className="field__error" role="alert">This flow is too large to send for an edit (over 60 steps or a very long prompt).</p> : null}
+          {tooBig ? <p className="field__error" role="alert">This flow is too large to send for an edit (over 60 steps or very long instructions).</p> : null}
           {modelLine}
           {picker}
-          <p className="field__hint">
-            <button type="button" className="link-button" onClick={onRedraft}>Redraft the whole flow instead…</button>
-          </p>
+          {target ? null : (
+            <p className="field__hint">
+              <button type="button" className="link-button" onClick={onRedraft}>Write all the steps again…</button>
+            </p>
+          )}
         </div>
       )}
     </Modal>

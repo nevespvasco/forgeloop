@@ -1,45 +1,42 @@
-import { CardHeader } from 'aifactory-ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isCommandProvider, isProviderAdded, listedProviders, newId } from '@shared/domain-helpers'
 import type { ProviderConfig, ProviderView } from '@shared/domain'
-import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { api } from '@/api'
 import { Badge } from '@/components/Badge'
+import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { ToggleSwitch } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
 import { Menu, type MenuItem } from '@/components/Menu'
 import { SkeletonBlock } from '@/components/Skeleton'
-import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
 import { useFlipList } from '@/lib/flip'
-import { useBusy } from '@/lib/useBusy'
 import { orderProviders } from '@/lib/providerOrder'
 import { providerStatus } from '@/lib/providerStatus'
+import { useBusy } from '@/lib/useBusy'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { useDoctor } from '@/state/doctor'
 import { useProviderTests } from '@/state/providerTests'
 import { toast } from '@/state/toasts'
-import { ProvidersOverview } from './ProvidersOverview'
+import { DailyLimitsBlock } from './DailyLimitsBlock'
+import { useProviderDraft } from './providerDraft'
 import { ProviderEditor } from './ProviderEditor'
+import { useFlushOnLeave } from './unsaved'
 
-const CUSTOM_DESCRIPTION: Record<ProviderConfig['kind'], string> = {
-  'anthropic-api': 'A service that speaks the Anthropic API. Needs a key.',
-  'openai-compatible': 'Any service that speaks the OpenAI API (hosted or local). Needs the base URL.',
-  cli: 'Any command-line tool that reads a prompt and prints an answer.',
-  acp: 'Any agent that speaks the Agent Client Protocol over stdio, such as claude-agent-acp or codex-acp.'
-}
+/** The kinds someone can add by hand, after the shipped ones. */
+const CUSTOM: readonly { kind: ProviderConfig['kind']; label: string; description: string }[] = [
+  { kind: 'anthropic-api', label: 'Other Anthropic-style API', description: 'A service that speaks the Anthropic API. Needs a key.' },
+  { kind: 'openai-compatible', label: 'Other OpenAI-style API', description: 'Hosted or local. Needs its address.' },
+  { kind: 'cli', label: 'Command-line tool', description: 'Any tool that reads a prompt and prints an answer.' },
+  { kind: 'acp', label: 'Agent (ACP)', description: 'Any agent that speaks the Agent Client Protocol.' }
+]
 
-const CUSTOM_LABEL: Record<ProviderConfig['kind'], string> = {
-  'anthropic-api': 'Custom Anthropic-compatible API',
-  'openai-compatible': 'Custom OpenAI-compatible API',
-  cli: 'Custom CLI tool',
-  acp: 'Custom ACP agent'
-}
+const NEW_NAME: Record<ProviderConfig['kind'], string> = { cli: 'My CLI', acp: 'My ACP agent', 'anthropic-api': 'Anthropic (custom)', 'openai-compatible': 'OpenAI-compatible' }
 
 function blankProvider(kind: ProviderConfig['kind']): ProviderConfig {
   const base = {
     id: newId('provider'),
-    name: kind === 'cli' ? 'My CLI' : kind === 'acp' ? 'My ACP agent' : kind === 'anthropic-api' ? 'Anthropic (custom)' : 'OpenAI-compatible',
+    name: NEW_NAME[kind],
     kind,
     enabled: true,
     description: '',
@@ -59,11 +56,29 @@ function blankProvider(kind: ProviderConfig['kind']): ProviderConfig {
 export function ProvidersSection() {
   const { data: providers, state, error } = useCatalog((s) => s.providers)
   const loadProviders = useCatalog((s) => s.loadProviders)
+  if (state === 'error' && providers.length === 0) {
+    return <ErrorState title="Could not load providers" message={error ?? 'Unknown error'} onRetry={() => void loadProviders()} />
+  }
+  if (state !== 'ready' && providers.length === 0) return <SkeletonBlock rows={6} label="Loading providers" />
+  return (
+    <>
+      <ProviderList providers={providers} />
+      <DailyLimitsBlock />
+    </>
+  )
+}
+
+function ProviderList({ providers }: { providers: ProviderView[] }) {
   const defaultId = useCatalog((s) => s.settings.data?.defaultProviderId)
-  const [selectedId, setSelectedId] = useState<string>()
-  const [created, setCreated] = useState<ProviderConfig | null>(null)
-  const [dirty, setDirty] = useState(false)
-  // Bumped when the user agrees to drop edits, so the editor starts over from what is saved.
+  const upsertProvider = useCatalog((s) => s.upsertProvider)
+  // Edits left behind on an earlier visit open first.
+  const [created, setCreated] = useState<ProviderConfig | null>(() => {
+    const kept = useProviderDraft.getState().draft
+    return kept?.isNew ? kept.config : null
+  })
+  const [selectedId, setSelectedId] = useState<string | undefined>(() => useProviderDraft.getState().draft?.config.id)
+  const unsaved = useRef({ edits: false, key: false })
+  // Bumped when the person agrees to drop edits, so the editor starts over from what is saved.
   const [resetCount, setResetCount] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
   const checks = useDoctor((s) => s.checks)
@@ -72,53 +87,39 @@ export function ProvidersSection() {
   useEffect(() => {
     void loadChecks()
   }, [loadChecks])
-  const onDirtyChange = useCallback((value: boolean) => setDirty(value), [])
+  const onUnsavedChange = useCallback((next: { edits: boolean; key: boolean }): void => {
+    unsaved.current = next
+  }, [])
+  useFlushOnLeave(() => {
+    if (unsaved.current.key) toast.warning('The API key was not saved', 'You left Providers before pressing “Save and test key”.')
+  })
 
-  /** Runs `action` at once, or after the user agrees to drop edits that are not saved yet. */
+  /** Runs `action` at once, or after the person agrees to drop what is not saved yet. */
   const guard = async (action: () => void): Promise<void> => {
-    if (dirty) {
+    const { edits, key } = unsaved.current
+    if (edits || key) {
       const ok = await confirm({
         title: 'Discard unsaved changes?',
-        message: 'This provider has edits that are not saved. Switching away loses them.',
+        message: edits ? 'This provider has edits that are not saved. Switching away loses them.' : 'You typed an API key that is not saved. Switching away loses it.',
         confirmLabel: 'Discard changes',
         danger: true
       })
       if (!ok) return
-      setDirty(false)
+      useProviderDraft.getState().clear()
+      unsaved.current = { edits: false, key: false }
       setResetCount((n) => n + 1)
     }
     action()
   }
 
-  const upsertProvider = useCatalog((s) => s.upsertProvider)
-
   const listed = orderProviders(listedProviders(providers))
-  const enabledProviders = listed.filter((p) => p.enabled)
-  const availableProviders = listed.filter((p) => !p.enabled)
+  const on = listed.filter((p) => p.enabled)
+  const off = listed.filter((p) => !p.enabled)
   // Rows glide to their new place when one is switched on or off (or the first of the list changes).
-  useFlipList(listRef, [created ? 'new' : '', ...enabledProviders.map((p) => p.id), '|', ...availableProviders.map((p) => p.id)].join(','))
+  useFlipList(listRef, [created ? 'new' : '', ...on.map((p) => p.id), '|', ...off.map((p) => p.id)].join(','))
 
-  /** Shipped presets not in the list yet come first, then the blank custom kinds: nothing here repeats a listed provider. */
-  const addItems: MenuItem[] = [
-    ...providers.filter((p) => !isProviderAdded(p)).map((preset): MenuItem => ({
-      id: preset.id,
-      label: preset.name,
-      description: preset.description,
-      icon: isCommandProvider(preset) ? 'terminal' : 'cloud',
-      onSelect: () => void guard(() => void addPreset(preset))
-    })),
-    ...(['anthropic-api', 'openai-compatible', 'cli', 'acp'] as const).map((kind, index): MenuItem => ({
-      id: kind,
-      label: CUSTOM_LABEL[kind],
-      description: CUSTOM_DESCRIPTION[kind],
-      icon: kind === 'cli' || kind === 'acp' ? 'terminal' : 'cloud',
-      separated: index === 0 && providers.some((p) => !isProviderAdded(p)),
-      onSelect: () => void guard(() => setCreated(blankProvider(kind)))
-    }))
-  ]
-
-  const addPreset = async (preset: ProviderView): Promise<void> => {
-    const { hasSecret: _hasSecret, ...config } = preset
+  const addShipped = async (shipped: ProviderView): Promise<void> => {
+    const { hasSecret: _hasSecret, ...config } = shipped
     try {
       const saved = await api.providers.save({ ...config, added: true, enabled: true })
       upsertProvider(saved)
@@ -128,6 +129,26 @@ export function ProvidersSection() {
       toast.error('Could not add the provider', errorMessage(error))
     }
   }
+
+  /** Shipped providers not in the list yet come first, then the blank kinds: nothing here repeats a listed provider. */
+  const notAdded = providers.filter((p) => !isProviderAdded(p))
+  const addItems: MenuItem[] = [
+    ...notAdded.map((shipped): MenuItem => ({
+      id: shipped.id,
+      label: shipped.name,
+      description: shipped.description,
+      icon: isCommandProvider(shipped) ? 'terminal' : 'cloud',
+      onSelect: () => void guard(() => void addShipped(shipped))
+    })),
+    ...CUSTOM.map(({ kind, label, description }, index): MenuItem => ({
+      id: kind,
+      label,
+      description,
+      icon: kind === 'cli' || kind === 'acp' ? 'terminal' : 'cloud',
+      separated: index === 0 && notAdded.length > 0,
+      onSelect: () => void guard(() => setCreated(blankProvider(kind)))
+    }))
+  ]
 
   const toggling = useBusy()
   const setEnabled = async (provider: ProviderView): Promise<void> => {
@@ -139,35 +160,30 @@ export function ProvidersSection() {
     }
   }
 
-  if (state === 'error' && providers.length === 0) {
-    return <ErrorState title="Could not load providers" message={error ?? 'Unknown error'} onRetry={() => void loadProviders()} />
-  }
-  if (state !== 'ready' && providers.length === 0) return <SkeletonBlock rows={6} label="Loading providers" />
+  const selected: ProviderView | ProviderConfig | undefined = created ?? listed.find((p) => p.id === selectedId) ?? listed[0]
 
-  const selected: (ProviderView | ProviderConfig) | undefined =
-    created ?? listed.find((p) => p.id === selectedId) ?? listed[0]
+  if (!selected) {
+    return (
+      <section className="settings-block" aria-label="Providers">
+        <EmptyState icon="sparkles" title="No providers" description="Factories need a provider to run: an API with a key, or a tool installed on this computer.">
+          <Menu label="Add provider" icon="plus" variant="primary" items={addItems} />
+        </EmptyState>
+      </section>
+    )
+  }
 
   return (
-    <div className="stack">
-    <ProvidersOverview />
-    <div className="providers">
-      <aside className="providers__list" aria-label="Providers">
-        <div className="providers__list-head">
-          <CardHeader title="Providers" />
-          <Menu
-            label="Add provider"
-            icon="plus"
-            size="sm"
-            align="end"
-            items={addItems}
-          />
-        </div>
-        <div ref={listRef} className="providers__groups">
+    <section className="settings-block" aria-label="Providers">
+      <header className="settings-block__head">
+        <h2 className="settings-block__title">Providers</h2>
+        <Menu label="Add provider" icon="plus" size="sm" align="end" items={addItems} />
+      </header>
+      <div className="providers">
+        <div ref={listRef} className="providers__list">
           {created ? (
             <ul>
               <li className="provider-row is-active" data-flip-key="new">
                 <span className="provider-row__select">
-                  <Icon name={isCommandProvider(created) ? 'terminal' : 'cloud'} size={16} />
                   <span className="provider-row__text">
                     <span className="provider-row__name truncate">{created.name}</span>
                     <span className="provider-row__status">New, not saved yet</span>
@@ -176,15 +192,15 @@ export function ProvidersSection() {
               </li>
             </ul>
           ) : null}
-          {([['Enabled', enabledProviders], ['Available', availableProviders]] as const).map(([title, group]) =>
+          {([['On', on], ['Off', off]] as const).map(([title, group]) =>
             group.length > 0 ? (
-              <section key={title} className="providers__group" aria-label={`${title} providers`}>
-                <h3 className="providers__group-title">{title} <span className="faint">{group.length}</span></h3>
+              <section key={title} className="providers__group" aria-label={`Providers that are ${title.toLowerCase()}`}>
+                <h3 className="settings-group-title">{title}</h3>
                 <ul>
                   {group.map((provider) => {
-                    const { ready: usable, label: status } = providerStatus(provider, checks, tests)
-                    const active = !created && provider.id === selected?.id
-                    const tone = !provider.enabled ? 'off' : usable ? 'ready' : 'warn'
+                    const { ready, label } = providerStatus(provider, checks, tests)
+                    const active = !created && provider.id === selected.id
+                    const toggle = (): void => void toggling.run(provider.id, () => setEnabled(provider))
                     return (
                       <li key={provider.id} data-flip-key={provider.id} className={`provider-row${active ? ' is-active' : ''}`}>
                         <button
@@ -192,30 +208,27 @@ export function ProvidersSection() {
                           className="provider-row__select"
                           aria-current={active ? 'true' : undefined}
                           onClick={() => {
-                            if (provider.id === selected?.id && !created) return
+                            if (active) return
                             void guard(() => {
                               setCreated(null)
                               setSelectedId(provider.id)
                             })
                           }}
                         >
-                          <span className={`provider-row__dot is-${tone}`} aria-hidden="true" />
-                          <Icon name={isCommandProvider(provider) ? 'terminal' : 'cloud'} size={16} />
                           <span className="provider-row__text">
-                            <span className="provider-row__name truncate">{provider.name}</span>
-                            <span className={`provider-row__status${usable ? ' is-ready' : ''}`}>
-                              {status}{!isCommandProvider(provider) && provider.models.length > 0 ? ` · ${provider.models.length} model${provider.models.length === 1 ? '' : 's'}` : ''}
+                            <span className="provider-row__name">
+                              <span className="truncate">{provider.name}</span>
+                              {defaultId === provider.id ? <Badge>Default</Badge> : null}
                             </span>
+                            {provider.enabled ? (
+                              <span className={`provider-row__status ${ready ? 'is-ready' : 'is-warn'}`}>
+                                <Icon name={ready ? 'checkCircle' : 'alert'} size={12} />
+                                {label}
+                              </span>
+                            ) : null}
                           </span>
-                          {defaultId === provider.id ? <Badge>Default</Badge> : null}
                         </button>
-                        <ToggleSwitch
-                          checked={provider.enabled}
-                          aria-label={`Enable ${provider.name}`}
-                          aria-busy={toggling.busy === provider.id || undefined}
-                          disabled={toggling.busy === provider.id}
-                          onChange={() => void (provider.id === selected?.id ? guard(() => void toggling.run(provider.id, () => setEnabled(provider))) : toggling.run(provider.id, () => setEnabled(provider)))}
-                        />
+                        <ToggleSwitch checked={provider.enabled} aria-label={`Use ${provider.name}`} aria-busy={toggling.busy === provider.id || undefined} disabled={toggling.busy === provider.id} onChange={toggle} />
                       </li>
                     )
                   })}
@@ -224,32 +237,29 @@ export function ProvidersSection() {
             ) : null
           )}
         </div>
-      </aside>
 
-      <section className="providers__editor" aria-label="Provider settings">
-        {selected ? (
+        <section className="providers__editor" aria-label="Provider settings">
           <ProviderEditor
             key={`${selected.id}:${resetCount}`}
             provider={selected}
             isNew={created !== null}
-            onDirtyChange={onDirtyChange}
+            onUnsavedChange={onUnsavedChange}
             onSaved={(saved) => {
               setCreated(null)
               setSelectedId(saved.id)
             }}
-            onCancelNew={() => setCreated(null)}
+            onCancelNew={() => {
+              useProviderDraft.getState().clear()
+              setCreated(null)
+            }}
             onDeleted={() => {
+              useProviderDraft.getState().clear()
               setCreated(null)
               setSelectedId(undefined)
             }}
           />
-        ) : (
-          <EmptyState icon="sparkles" title="No providers" description="Add an API or CLI backend to run factories.">
-            <Menu label="Add provider" icon="plus" variant="primary" items={addItems} />
-          </EmptyState>
-        )}
-      </section>
-    </div>
-    </div>
+        </section>
+      </div>
+    </section>
   )
 }

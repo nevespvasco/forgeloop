@@ -61,13 +61,13 @@ flowchart LR
 | 🌿 **Git-aware** | Branch status, real diffs, commit applied files, pull from a remote, open a pull request from a run. |
 | 📬 **GitHub, Notion, Linear & Slack** *(opt-in)* | Work inbox, start runs from issues or PRs, follow CI, send results back to an item or a Slack channel after a preview. |
 | 🗒️ **Obsidian** *(opt-in, a folder on your computer)* | Add one or more vaults. Start a run from a note, save a result as a new note (or add it to the note it came from) after a preview, give a run read-only notes with `{{vault}}`, and let autopilot work the notes assigned to you. Autopilot can also read tasks from Linear or Notion and write the new tasks it finds as notes here. Nothing leaves your machine, unless you choose Linear or Notion as the place for the new tasks of a vault project. |
-| ✋ **Needs you** | Everything waiting on an approval or an answer in one list, answered in place with the keyboard. |
+| ✋ **Needs you** | Everything that waits for an approval or an answer on one page, answered in place, and the follow-ups to deal with below it. |
 | 📈 **Usage** | Tokens, cost and time per day, factory, model and project, from your local history. |
 | 🔀 **For each item** *(opt-in)* | One step reads a list and runs the same steps per item, a few at a time, with caps, a gate and a budget per item. |
 | 🕘 **Version history** | Restore an earlier shape of a factory without touching its trust or schedule. |
 | 🧠 **Any model per step** | Strong model to plan, fast model for docs. Claude, Codex, Gemini, OpenAI, Ollama, LM Studio… Local servers are detected: their installed models appear in every model picker, no key needed. |
 | 📜 **Full history** | Prompts, outputs, cost and an audit log for every run. Search, re-run, export. |
-| 🧩 **Templates** | Feature, refactor, debug, review, tests, docs, PR description… or save your own. Remember where a run works, the model, a budget and more as the start of every new factory (Settings → New factories). |
+| 🧩 **Templates** | Feature, refactor, debug, review, tests, docs, PR description… or save your own. Set the model, the limits and more that every new factory starts with (*Settings → Runs*). |
 | 🔐 **Private** | Keys in the OS keychain, never in the UI. Exports have no secrets or local paths. |
 
 ## ⬇ Install
@@ -83,7 +83,7 @@ Get the latest build from [**Releases**](https://github.com/nevespvasco/forgeloo
 **Updates install themselves.** Forgeloop checks for a new release at launch and once a day, downloads it in the
 background and offers **Restart to update** (the AppImage and a signed macOS app also update the next time you quit; the
 `.deb` asks for your password). It never restarts in the middle of a run. Turn the check off, or check now, in
-*Settings → About*. An unsigned macOS build replaces itself when you press the button, as long as it can write the folder
+*Settings → General*. An unsigned macOS build replaces itself when you press the button, as long as it can write the folder
 it is in (keep it in *Applications*, not on the disk image); otherwise it links you to the download.
 
 <details>
@@ -133,16 +133,15 @@ edited first, then updated or saved as a copy), a file, pasted JSON or a project
 Once a flow has steps, **Add steps with AI** on the Steps tab asks only *what's missing*: the model sees your current steps, you pick where the new step goes, and nothing else changes. A step's **…** menu has *Add a step after this with AI…* and *Change this step with AI…*, which shows the old and new text side by side. *Redraft the whole flow instead…* is still there.
 
 The sidebar shows your **projects with the factories inside them** (pinned ones first). Every factory belongs to
-one project: **New factory** first asks which one (or a new folder), and the choice is final. The **+** on a project makes a
-factory there directly, blank or from a template; any template works in any project, and a factory's **⋯ → Copy to
-project…** puts a copy in another one. The folder, the files the model sees and where a run works are set on the project
+one project: **New factory** first asks which one (or a new folder), and the choice is final. Any template works in any
+project, and a factory's **⋯ → Copy to another project…** puts a copy in another one. The folder, the files the model sees and where a run works are set on the project
 page, with its git, files and context inspector.
 
-**4. Run it:** the **Run** button in the factory header (or <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd>)
+**4. Run it:** the **Run** button (or <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd>)
 
-It lights up once there is a task, a step and a usable provider, and says what is missing until then. Limits, command trust
-and the schedule are behind the gear next to it.
-Stage cards across the top show each step: done, running or waiting for you. Click a card to see its output.
+It lights up once there is a task, a step and a usable provider; until then the page lists what is missing, with a link to each thing.
+Limits, what a run may do without asking and the schedule are on the factory's **Settings** tab.
+The run lists its steps: done, running or waiting for you. Open one to see its output.
 
 The first time you press **Run** on a factory with no skills chosen, Forgeloop asks whether to pick some or run without; the answer is remembered.
 
@@ -164,7 +163,7 @@ The first time you press **Run** on a factory with no skills chosen, Forgeloop a
 | **Pull request step** | Commits the run's changes, pushes the branch and opens a pull request. Always asks first. Can follow the new pull request's checks and propose a fix when they fail (chosen per factory). |
 | **Workspace** | Where a run works: the project folder, a new branch, or a new git worktree. |
 | **Condition** | Skip a step unless an earlier output contains (or matches) some text. |
-| **Model strategy** | Pick a preset (Economy, Balanced, Quality, or one you made) or one model for every step. A preset sets how demanding each step is and, if you choose, which provider and model each level uses, so one preset can mix every provider you have connected (the built-in ones too). Make and edit presets in Settings → Models; a factory follows its preset. *Customize…* makes a new preset from the factory's current setup. *What each step will use* shows the result. |
+| **Models** (preset) | Pick a preset (Economy, Balanced, Quality, or one you made) or one model for every step. A preset sets how demanding each step is and, if you choose, which provider and model each level uses, so one preset can mix every provider you have connected (the built-in ones too). Make and edit presets in Settings → Models; a factory follows its preset. *Customize…* makes a new preset from the factory's current setup. *What each step will use* shows the result. |
 | **Tier** (level) | How hard a step is: most capable, balanced, or fast and cheap, which you can rename, and add levels of your own, in Settings → Models. The planner suggests one of the three built-in levels per step; a preset, or each provider's rows in Settings → Models, turn levels into models. |
 | **Escalation** | A loop can switch its later passes to the most capable tier when the first passes did not settle it. |
 | **Run** | One execution, saved with prompts, outputs, cost and audit log. |
@@ -226,7 +225,7 @@ The first time you press **Run** on a factory with no skills chosen, Forgeloop a
 | <kbd>Ctrl/⌘</kbd>+<kbd>1</kbd>…<kbd>8</kbd> | Factories · History · Templates · Memory · Settings · Work · Projects · Usage |
 | <kbd>g</kbd> then <kbd>d</kbd> / <kbd>w</kbd> / <kbd>f</kbd> / <kbd>h</kbd> / <kbd>p</kbd> / <kbd>u</kbd> / <kbd>s</kbd> | Go to Needs you · Work · Factories · History · Projects · Usage · Settings |
 | <kbd>Ctrl/⌘</kbd>+<kbd>,</kbd> | Settings |
-| <kbd>Ctrl/⌘</kbd>+<kbd>B</kbd> | Toggle sidebar |
+| <kbd>Ctrl/⌘</kbd>+<kbd>B</kbd> | Show or hide the sidebar |
 | <kbd>Ctrl/⌘</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> | Open Forgeloop Autopilot (a separate download; the button at the top of the sidebar does the same) |
 | <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Move the focused step up or down |
 | <kbd>/</kbd> | Search |
@@ -235,11 +234,11 @@ The first time you press **Run** on a factory with no skills chosen, Forgeloop a
 
 ## 🔒 Privacy
 
-* Everything is stored **on your machine** (*Settings → About* shows where). *Settings → About → Start over* erases all of it
+* Everything is stored **on your machine** (*Settings → General* shows where). *Settings → General → Start over* erases all of it
   (factories, runs, projects, memory, providers and their keys, skills, settings) and restarts the app as new; your project folders are not touched.
 * **No telemetry, no account.**
 * The app only talks to the model endpoints you set up, GitHub, Notion, Linear, Slack and TypeSafe if you switch them on (TypeSafe only receives the question and the one output a *judged* condition looks at, plus the task and step prompts if you also switch on “Also help the planner”, and scrubbed failing-check logs if you switch on “Also read failing checks”), and GitHub's release
-  page for this project to look for updates (switch that off in *Settings → About*).
+  page for this project to look for updates (switch that off in *Settings → General*).
 * It writes to GitHub, Linear, Notion, an Obsidian vault or Slack **only after you confirm a preview**. (The Autopilot edition also rewrites the status line of a task note, and nothing else in it.)
 
 ## 🧪 Develop

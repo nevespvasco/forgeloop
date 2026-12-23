@@ -36,7 +36,7 @@ Use a strong model to plan and review, a balanced one to write code, and a fast 
 | **Settings → Models → Presets** | Make and edit presets. A preset says how demanding each kind of step is and which provider and model each level uses, and each level can use a different provider, so one preset can mix every provider you have connected. Economy, Balanced and Quality are built in: their levels are fixed, but *Edit models…* chooses their providers and models (*Reset* undoes it). |
 | **Settings → Models → Default model per level** | For each provider, the model each level uses when a preset names that provider but no model, or when that provider is the factory's or the app's. *Use suggested* fills the three built-in levels from the provider's models. |
 | **Deleting a provider** | The confirmation lists the presets and factories that use it. They keep naming it, marked as deleted, and a run or a preset save asks you to choose another provider first. |
-| **Task tab → Model strategy** | Pick a preset (or *One model for every step*) for this factory. The factory follows it: change the preset in Settings and every factory on it changes. *Customize…* saves a new preset from the factory's current setup and switches to it. *What each step will use* shows which provider · model each step gets, and why. |
+| **Models tab** | Pick a preset (or *One model for every step*) for this factory. The factory follows it: change the preset in Settings and every factory on it changes. *Customize…* saves a new preset from the factory's current setup and switches to it. *What each step will use* shows which provider · model each step gets, and why. |
 
 Editing a preset changes the factories on it for their next run. Factories whose steps were given a tier by hand show as
 *Custom* and keep those tiers. Levels you made stay on this machine: an export, a committed flow file or a saved template
@@ -109,7 +109,7 @@ Under **Advanced** you can change the start-up time limit and ask for a cold boo
   `ANDROID_HOME` if the SDK is not in the default folder. Tests need a Gradle wrapper (`gradlew`) in the project's root folder.
 * **iOS:** a Mac with Xcode, an iOS simulator runtime and a simulator. Build the app into the project folder (for example
   `xcodebuild … -derivedDataPath build`) so the `.app` can be installed.
-* A project folder is needed for installs and tests (set on the project). **Settings → Setup** shows what this computer has.
+* A project folder is needed for installs and tests (set on the project). **Settings → General** shows what this computer has.
 
 The step stores the device's *name* (not an id), so a flow file saved into the project works on a teammate's computer, which
 picks its own emulator or simulator with that name.
@@ -187,7 +187,7 @@ Read `FORGELOOP_BROWSER` and `FORGELOOP_HEADLESS` in your test config (or in the
 
 **Headed browsers** open on your screen. On Linux without a screen, Forgeloop starts the command on a virtual display
 with `xvfb-run`. Without either, the step fails and says what to install (for example `sudo apt install xvfb`).
-**Settings → Setup** shows a *Browser tests* row with what works on this machine.
+**Settings → General** shows a *Browser tests* row with what works on this machine.
 
 ### Safety
 
@@ -231,7 +231,7 @@ By default it **may not run shell commands** (your tests, `pnpm`, `sed`…).
 | Setting | Where | Options |
 | --- | --- | --- |
 | **Command access** | Provider settings | *None* (default), **Allowed commands** (a list you edit, with suggestions from the project) or **Everything** |
-| Factory override | gear in the factory header → **Safety and budget** | Same options, for this factory only |
+| Factory override | the factory's **Settings** tab → **Permissions** | Same options, for this factory only |
 | **Always ask first** | Provider settings | Commands that always pause for your Allow or Deny, at every level (`git push`, `rm -rf`, `sudo`…). Edit freely. |
 
 > [!WARNING]
@@ -303,7 +303,7 @@ project uses these settings live, so changing them once changes them everywhere 
 Set the folder on the project first (a factory never stores one).
 
 **What the model never sees:** dependency and build folders, lockfiles, binaries and credential files such as `.env`.
-The list is in **Settings → Context**. A project can switch single entries off on its **Files** tab.
+The list is in **Settings → Runs**. A project can switch single entries off on its **Files** tab.
 
 **On the Files tab you can:**
 
@@ -323,7 +323,7 @@ The list is in **Settings → Context**. A project can switch single entries off
 * **Use one:** go to **Templates** and pick one (feature, refactor, debugging, code review, tests, docs, PR
   description, test-and-fix loop, parallel review, spec after an interview, build test-first…).
 * **Change one:** a template's **⋯ → Edit template…** opens it for editing (details, model strategy, steps, skills,
-  files). Then **Update template**, or **Save as new template…** to keep the original too. Updating a built-in one saves
+  files). Then **Save** (**Save as my version** for a built-in one), or **Save as new…** to keep the original too. Updating a built-in one saves
   *your* version in its place; **⋯ → Restore original** brings the built-in one back.
 * **Make one:** open a factory's actions menu → **Save as template…**. It appears under **Your templates**, where you
   can rename, edit or delete it.
@@ -440,7 +440,7 @@ are left out.
 | Limit | Where | What happens |
 | --- | --- | --- |
 | Factory budget | Factory settings | The run fails once it passes the max cost or tokens. |
-| Daily limit, all providers | Settings → General → Daily limits | New runs are refused once reached. Also shows today's use. |
+| Daily limit, all providers | Settings → Providers → Daily limits | New runs are refused once reached. Also shows today's use. |
 | Daily limit, one provider | Settings → Providers → *provider* → Daily limits | Blocks only runs that call that provider. |
 
 * Days count from local midnight, in USD and/or tokens.
@@ -486,14 +486,14 @@ Details: [ADR-0144](adr/0144-route-steps-choose-the-next-step.md), [ADR-0145](ad
 
 ### Give several steps the same role
 
-Above the step list, **Roles → Add a role** names a role once: its instructions and, if you want, its level. On a model step,
+Below the step list, **Shared roles → Add a role** names a role once: its instructions and, if you want, its level. On a model step,
 **Role** picks it. The role's instructions come first and the step's own are added after them; anything you set on the step itself
 (level, model, skills) wins. A role travels with an exported workflow, minus a level or a provider only this machine has.
 Details: [ADR-0146](adr/0146-named-roles.md).
 
 ### Score a share of the runs against a rubric
 
-Below the step list, **Scores → Add a scorer** writes what a good result looks like and the labels a grader may give (for example
+Below the step list, **Scores → Add a score** writes what a good result looks like and the labels a grader may give (for example
 *good* 100 %, *partial* 50 %, *bad* 0 %). **Share of runs** decides how many runs are graded; 0 is off. After a sampled run succeeds,
 the workflow's cheap model reads the task and the answer and picks one label. The run page shows the score, and **Usage → Scores**
 shows the average per workflow, scorer and model preset. Scoring is skipped when a daily limit is reached, its cost counts toward

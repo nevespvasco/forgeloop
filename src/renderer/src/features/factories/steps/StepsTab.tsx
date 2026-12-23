@@ -5,11 +5,12 @@ import { forEachEnabled } from '@shared/for-each'
 import { applyPresetTiers, presetKindTiers, presetName } from '@shared/model-presets'
 import { Button } from '@/components/Button'
 import { Segmented } from '@/components/Fields'
+import { MoreOptions } from '@/components/MoreOptions'
 import { PresetTiersContext } from '@/features/models/PresetTiers'
 import { SkillScopeContext } from '@/features/skills/SkillScope'
 import { applySetupChange, applyStepEdit, type StepEdit } from '@/lib/factoryFlow'
-import { pluralize } from '@/lib/format'
-import { countCommandSteps, countDeviceSteps, countLeafSteps, createStep, moveWithin } from '@/lib/steps'
+import { navigate } from '@/lib/router'
+import { createStep, moveWithin } from '@/lib/steps'
 import { useCatalog } from '@/state/catalog'
 import { toast } from '@/state/toasts'
 import { EditStepsDialog } from '../EditStepsDialog'
@@ -18,16 +19,24 @@ import { ProposeSetupDialog } from '../ProposeSetupDialog'
 import { StepAiContext } from '../stepAi'
 import type { FactoryDraft } from '../useFactoryDraft'
 import { FlowView } from '../flow/FlowView'
+import { useStepPlan } from '../model/useStepPlan'
 import { StepFocusContext, StepList, type StepFocus } from './StepList'
 import { RolesContext } from './rolesContext'
 import { RolesPanel } from './RolesPanel'
-import { ScorersPanel } from './ScorersPanel'
+import { ScorersPanel, scoresIssue } from './ScorersPanel'
+import { StepsEnvContext, type StepsEnv } from './stepsEnv'
 import { TemplateUpdateNotice } from './TemplateUpdateNotice'
 
-type View = 'steps' | 'flow'
+type View = 'list' | 'diagram'
 
-/** The steps, as a list or a flow, with "Add steps with AI". */
-export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
+interface Props {
+  draft: FactoryDraft
+  /** The draft is a template's: what a template never keeps (scores, the models a run would use, where a factory's settings are) is left out. */
+  template?: boolean
+}
+
+/** The steps from top to bottom, one "Add step", and AI help. The diagram is another way to look at the same list, never the only way to do something. */
+export function StepsSectionBody({ draft, template = false }: Props) {
   const { factory, update } = draft
   const [breakdownOpen, setBreakdownOpen] = useState(false)
   /** The "write a step with AI" dialog: open, and where it points. */
@@ -40,27 +49,25 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
   const forEachAvailability = {
     enabled: factory ? forEachEnabled(factory, appForEach ? { forEach: appForEach } : undefined) : false,
     maxItems: appForEach?.maxItems ?? 20,
-    maxConcurrency: appForEach?.maxConcurrency ?? 3
+    maxConcurrency: appForEach?.maxConcurrency ?? 3,
+    ...(factory && !template ? { openSettings: () => navigate({ page: 'factory', id: factory.id, tab: 'settings', part: 'limits' }) } : {})
   }
-  // A new step starts with the tier its factory's preset gives its kind, so it never silently falls back to "Auto".
+  // A new step starts with the level its factory's preset gives its kind, so it never silently falls back to following the factory.
   const presetSteps = (f: Factory, step: Step): Step[] =>
     f.modelPreset ? applyPresetTiers([step], presetKindTiers(f.modelPreset, savedPresets), presetName(f.modelPreset, savedPresets), { onlyUntiered: true }) : [step]
-  const [view, setView] = useState<View>('steps')
+  const [view, setView] = useState<View>('list')
   const [focus, setFocus] = useState<StepFocus | null>(null)
 
   // Clicking a node in the flow: go back to the list and open that step.
   const selectFromFlow = useCallback((id: string) => {
-    setView('steps')
+    setView('list')
     setFocus({ id, nonce: Date.now() })
   }, [])
 
-  const steps = factory?.steps
-  const summary = useMemo(() => {
-    if (!steps) return ''
-    const commands = countCommandSteps(steps)
-    const devices = countDeviceSteps(steps)
-    return `${pluralize(countLeafSteps(steps), 'model call')}${commands > 0 ? `, ${pluralize(commands, 'command')}` : ''}${devices > 0 ? `, ${pluralize(devices, 'device step')}` : ''} per run.`
-  }, [steps])
+  const plan = useStepPlan(template ? null : factory)
+  const trusted = factory?.trustCommands === true
+  const singleModel = factory?.modelStrategy === 'single'
+  const env = useMemo<StepsEnv>(() => ({ trusted, singleModel, models: new Map(plan.map((row) => [row.id, row.label])) }), [trusted, singleModel, plan])
 
   if (!factory) return null
 
@@ -80,58 +87,72 @@ export function StepsSectionBody({ draft }: { draft: FactoryDraft }) {
   return (
     <StepAiContext.Provider value={(target) => setEditAi({ target })}>
       <TemplateUpdateNotice draft={draft} />
-      <div className="design__steps-head">
-        <p className="muted">{summary} Alt+↑/↓ reorders the focused step.</p>
-        <div className="design__steps-actions">
+      {factory.steps.length > 1 ? (
+        <div className="steps-head">
+          <p className="muted">Steps run from top to bottom.</p>
           <Segmented<View>
-            label="Steps view"
+            label="View"
             size="sm"
             value={view}
             options={[
-              { value: 'steps', label: 'Steps' },
-              { value: 'flow', label: 'Flow' }
+              { value: 'list', label: 'List' },
+              { value: 'diagram', label: 'Diagram' }
             ]}
             onChange={(next) => {
               setFocus(null)
               setView(next)
             }}
           />
-          <Button icon="sparkles" onClick={() => (factory.steps.length > 0 ? setEditAi({}) : setBreakdownOpen(true))}>Add steps with AI</Button>
         </div>
-      </div>
+      ) : null}
       <ForEachContext.Provider value={forEachAvailability}>
-      {view === 'flow' ? (
-        <FlowView
-          steps={factory.steps}
-          onSelect={selectFromFlow}
-          onMove={(parentId, from, to) => update((f) => ({ ...f, steps: moveWithin(f.steps, parentId, from, to) }))}
-          onAdd={(kind) => update((f) => ({ ...f, steps: [...f.steps, ...presetSteps(f, createStep(kind))] }))}
-        />
-      ) : (
-        <StepFocusContext.Provider value={focus}>
-          <SkillScopeContext.Provider
-            value={{ projectPath: factory.context.projectPath, factorySkills: factory.skills ?? [], allowUserSkills: factory.allowUserSkills === true }}
-          >
-            <PresetTiersContext.Provider value={(step) => presetSteps(factory, step)[0] ?? step}>
-              <RolesContext.Provider value={factory.roles ?? []}>
-                <RolesPanel
-                  roles={factory.roles ?? []}
-                  steps={factory.steps}
-                  onChange={(roles, steps) => update((f) => ({ ...f, roles, ...(steps ? { steps } : {}) }))}
-                />
-                <StepList
-                  steps={factory.steps}
-                  rootSteps={factory.steps}
-                  projectPath={factory.context.projectPath}
-                  onChange={(next) => update((f) => ({ ...f, steps: next }))}
-                />
-                <ScorersPanel scorers={factory.scorers ?? []} steps={factory.steps} onChange={(scorers) => update((f) => ({ ...f, scorers }))} />
-              </RolesContext.Provider>
-            </PresetTiersContext.Provider>
-          </SkillScopeContext.Provider>
-        </StepFocusContext.Provider>
-      )}
+        {view === 'diagram' && factory.steps.length > 1 ? (
+          <FlowView
+            steps={factory.steps}
+            onSelect={selectFromFlow}
+            onMove={(parentId, from, to) => update((f) => ({ ...f, steps: moveWithin(f.steps, parentId, from, to) }))}
+            onAdd={(kind) => update((f) => ({ ...f, steps: [...f.steps, ...presetSteps(f, createStep(kind))] }))}
+          />
+        ) : (
+          <StepsEnvContext.Provider value={env}>
+            <StepFocusContext.Provider value={focus}>
+              <SkillScopeContext.Provider
+                value={{ projectPath: factory.context.projectPath, factorySkills: factory.skills ?? [], allowUserSkills: factory.allowUserSkills === true }}
+              >
+                <PresetTiersContext.Provider value={(step) => presetSteps(factory, step)[0] ?? step}>
+                  <RolesContext.Provider value={factory.roles ?? []}>
+                    <StepList
+                      steps={factory.steps}
+                      rootSteps={factory.steps}
+                      projectPath={factory.context.projectPath}
+                      onChange={(next) => update((f) => ({ ...f, steps: next }))}
+                      footer={
+                        <Button icon="sparkles" variant="ghost" onClick={() => (factory.steps.length > 0 ? setEditAi({}) : setBreakdownOpen(true))}>
+                          Add steps with AI
+                        </Button>
+                      }
+                    />
+                  </RolesContext.Provider>
+                </PresetTiersContext.Provider>
+              </SkillScopeContext.Provider>
+            </StepFocusContext.Provider>
+          </StepsEnvContext.Provider>
+        )}
       </ForEachContext.Provider>
+      <div className="step-groups">
+        <MoreOptions label="Shared roles" changed={(factory.roles ?? []).map((r) => r.title || 'Unnamed')}>
+          <RolesPanel
+            roles={factory.roles ?? []}
+            steps={factory.steps}
+            onChange={(roles, steps) => update((f) => ({ ...f, roles, ...(steps ? { steps } : {}) }))}
+          />
+        </MoreOptions>
+        {template ? null : (
+          <MoreOptions label="Scores" changed={(factory.scorers ?? []).map((s) => `${s.name || 'Unnamed'}: ${s.sampling > 0 ? `${s.sampling}% of runs` : 'off'}`)} issue={scoresIssue(factory.scorers ?? [])}>
+            <ScorersPanel scorers={factory.scorers ?? []} steps={factory.steps} onChange={(scorers) => update((f) => ({ ...f, scorers }))} />
+          </MoreOptions>
+        )}
+      </div>
       <EditStepsDialog
         open={editAi !== null}
         factory={factory}

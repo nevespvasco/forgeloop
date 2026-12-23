@@ -6,14 +6,10 @@ import { Button } from '@/components/Button'
 import { Modal } from '@/components/Modal'
 import { useSkillListing } from '@/features/skills/useSkillListing'
 import { navigate } from '@/lib/router'
-import { pluralize } from '@/lib/format'
-import { countAllSteps } from '@/lib/steps'
 import { templateSkillHints, type TemplateSkillHint } from '@/lib/templateSkills'
 import { CATEGORY_LABEL } from './categories'
 import { useTemplateActions } from './useTemplateActions'
 import { Checkbox } from '@/components/Checkbox'
-
-const LINKED_SHOWN = Number.POSITIVE_INFINITY
 
 /**
  * "Use a skill if one is available": nothing is chosen until the user ticks the box, and the match is shown
@@ -69,18 +65,15 @@ interface Props {
   linkedProjects: readonly Pick<Project, 'id' | 'name'>[]
   open: boolean
   onClose(): void
-  onRename(): void
   onChanged(): void
 }
 
-/** Everything about a template that does not fit on its card: the outline, the skill to use, who links it, and its actions. */
-export function TemplatePreview({ template, projectId, linkedProjects, open, onClose, onRename, onChanged }: Props) {
-  const { busy, use, restore, remove } = useTemplateActions(template, projectId, onChanged)
+/** What does not fit on a template's card: its steps, the skill to use, and the projects that link it. */
+export function TemplatePreview({ template, projectId, linkedProjects, open, onClose, onChanged }: Props) {
+  const { busy, use } = useTemplateActions(template, projectId, onChanged)
   const hints = templateSkillHints(template)
   const [wantSkill, setWantSkill] = useState(false)
   const [chosen, setChosen] = useState<Record<number, string | undefined>>({})
-  const shownLinked = linkedProjects.slice(0, LINKED_SHOWN)
-  const more = linkedProjects.length - shownLinked.length
 
   return (
     <Modal
@@ -93,6 +86,7 @@ export function TemplatePreview({ template, projectId, linkedProjects, open, onC
       footer={
         <>
           <Button onClick={onClose}>Close</Button>
+          <Button icon="edit" onClick={() => { onClose(); navigate({ page: 'templates', id: template.id }) }}>Edit…</Button>
           <Button
             variant="primary"
             loading={busy}
@@ -108,13 +102,12 @@ export function TemplatePreview({ template, projectId, linkedProjects, open, onC
       <div className="template-preview">
         <div className="template-preview__meta">
           <Badge>{CATEGORY_LABEL[template.category]}</Badge>
-          <span className="faint">{pluralize(countAllSteps(template.steps), 'step')}</span>
           {template.custom && !template.replaces ? <Badge tone="info">Yours</Badge> : null}
           {template.replaces ? <Badge tone="info" title="Your edited version of a built-in template">Edited</Badge> : null}
         </div>
 
         <section aria-labelledby="tpl-outline">
-          <h3 id="tpl-outline" className="section-title">What it does</h3>
+          <h3 id="tpl-outline" className="section-title">Steps</h3>
           <ol className="template-card__outline">
             {template.outline.map((line) => <li key={line}>{line}</li>)}
           </ol>
@@ -138,24 +131,12 @@ export function TemplatePreview({ template, projectId, linkedProjects, open, onC
           </section>
         ) : null}
 
-        <section aria-labelledby="tpl-linked">
-          <h3 id="tpl-linked" className="section-title">Linked projects</h3>
-          {linkedProjects.length === 0 ? (
-            <p className="muted">Not linked to any project. It still works in every project.</p>
-          ) : (
-            <p className="muted">
-              {shownLinked.map((p) => p.name).join(', ')}
-              {more > 0 ? ` and ${more} more` : ''}
-            </p>
-          )}
-        </section>
-
-        <section className="template-preview__actions" aria-label="Template actions">
-          {template.replaces ? <Button size="sm" variant="danger" icon="refresh" onClick={() => void restore().then((done) => done && onClose())}>Restore original…</Button> : null}
-          {template.custom && !template.replaces ? <Button size="sm" variant="danger" icon="trash" onClick={() => void remove().then((done) => done && onClose())}>Delete…</Button> : null}
-          <Button size="sm" variant="secondary" icon="edit" onClick={() => { onClose(); navigate({ page: 'templates', id: template.id }) }}>Edit template…</Button>
-          {template.custom ? <Button size="sm" variant="secondary" onClick={onRename}>Rename or recategorise…</Button> : null}
-        </section>
+        {linkedProjects.length > 0 ? (
+          <section aria-labelledby="tpl-linked">
+            <h3 id="tpl-linked" className="section-title">Suggested in</h3>
+            <p className="muted">{linkedProjects.map((p) => p.name).join(', ')}</p>
+          </section>
+        ) : null}
       </div>
     </Modal>
   )

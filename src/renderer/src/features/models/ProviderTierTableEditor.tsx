@@ -30,7 +30,8 @@ export function ProviderTierTableEditor({ provider, value, onChange }: Props) {
     const fit = tierFit(provider, tier)
     return fit.score === 3 ? fit.model : undefined
   }
-  const useSuggested = (): void => {
+  const useSuggested = async (): Promise<void> => {
+    if (value && !(await confirm({ title: 'Use the suggested models?', message: `The models you chose for ${provider.name} are replaced.`, confirmLabel: 'Use suggested', danger: true }))) return
     const next: ProviderTierTable = {}
     for (const { id: tier } of levels) {
       const model = suggestion(tier)
@@ -41,7 +42,7 @@ export function ProviderTierTableEditor({ provider, value, onChange }: Props) {
   const anySuggestion = levels.some((l) => suggestion(l.id))
   return (
     <div className="kind-models">
-      <ul className="kind-models__rows" aria-label={`${provider.name} models per tier`}>
+      <ul className="kind-models__rows" aria-label={`${provider.name} models per level`}>
         {levels.map((level) => {
           const tier = level.id
           const suggested = suggestion(tier)
@@ -64,7 +65,7 @@ export function ProviderTierTableEditor({ provider, value, onChange }: Props) {
         })}
       </ul>
       <div className="kind-models__actions">
-        <Button size="sm" icon="sparkles" disabled={!anySuggestion} onClick={useSuggested}>Use suggested</Button>
+        <Button size="sm" icon="sparkles" disabled={!anySuggestion} onClick={() => void useSuggested()}>Use suggested</Button>
         <span className="spacer" />
         <Button
           size="sm"

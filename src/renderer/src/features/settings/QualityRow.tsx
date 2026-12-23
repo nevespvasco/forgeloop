@@ -1,14 +1,13 @@
-import { CardHeader } from 'aifactory-ui'
 import { useState } from 'react'
 import type { QualityState } from '@shared/quality'
 import { api } from '@/api'
-import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
-import { Card } from '@/components/Card'
+import { ErrorState } from '@/components/EmptyState'
 import { errorMessage } from '@/lib/errors'
 import { useAsync } from '@/lib/hooks'
 import { confirm } from '@/state/confirm'
 import { toast } from '@/state/toasts'
+import { IntegrationRow } from './IntegrationRow'
 
 const BADGE: Record<QualityState, { label: string; tone: 'success' | 'warning' | 'neutral' }> = {
   ready: { label: 'Ready', tone: 'success' },
@@ -23,9 +22,9 @@ const BADGE: Record<QualityState, { label: string; tone: 'success' | 'warning' |
 
 /**
  * The local code quality server (ADR-0137): one button sets it up, one stops it. Nothing runs until a press, and there is no login or
- * token to handle here: the app keeps its own in the keychain.
+ * token to handle here: the app keeps its own.
  */
-export function QualitySettings() {
+export function QualityRow() {
   const status = useAsync(() => api.quality.status(), [])
   const [busy, setBusy] = useState<'setup' | 'stop'>()
   const state = status.data?.state
@@ -45,30 +44,30 @@ export function QualitySettings() {
         }
         await api.quality.setup({ pull })
       }
-      status.reload()
     } catch (e) {
       toast.error(kind === 'stop' ? 'Could not stop the server' : 'Could not set up the server', errorMessage(e))
-      status.reload()
     } finally {
+      status.reload()
       setBusy(undefined)
     }
   }
   const canSetup = state === 'image-missing' || state === 'stopped' || state === 'starting' || state === 'no-token'
+  const button =
+    state === 'ready' ? (
+      <Button size="sm" loading={busy === 'stop'} onClick={() => void run('stop')}>Stop server</Button>
+    ) : canSetup ? (
+      <Button size="sm" loading={busy === 'setup'} onClick={() => void run('setup')}>{state === 'stopped' ? 'Start server' : 'Set up'}</Button>
+    ) : status.data ? (
+      <Button size="sm" icon="refresh" loading={status.loading} onClick={status.reload}>Check again</Button>
+    ) : null
   return (
-    <Card as="section" aria-label="Code quality">
-      <CardHeader title="Code quality" />
-      <p className="muted">
-        A SonarQube server on this computer, in Docker, that checks your code for bugs, smells and duplicates. Nothing runs until you press Set up, and nothing leaves this computer.
-      </p>
-      {status.data && state ? (
-        <p className="muted" role="status">
-          <Badge tone={BADGE[state].tone} icon={state === 'ready' ? 'checkCircle' : 'alert'}>{BADGE[state].label}</Badge> {status.data.message}
-        </p>
-      ) : null}
-      <div className="token-row">
-        {state === 'ready' ? <Button variant="secondary" loading={busy === 'stop'} disabled={busy === 'setup'} onClick={() => void run('stop')}>Stop server</Button> : null}
-        {canSetup ? <Button variant="primary" loading={busy === 'setup'} disabled={busy === 'stop'} onClick={() => void run('setup')}>{state === 'stopped' ? 'Start server' : 'Set up'}</Button> : null}
-      </div>
-    </Card>
+    <IntegrationRow
+      icon="shield"
+      name="Code quality"
+      description="A SonarQube server on this computer, in Docker, that finds bugs, smells and duplicates. Nothing runs until you press the button, and nothing leaves this computer."
+      badge={state ? BADGE[state] : undefined}
+      action={button}
+      note={status.error && !status.data ? <ErrorState compact title="Could not check the server" message={status.error} onRetry={status.reload} /> : status.data ? <p className="muted" role="status">{status.data.message}</p> : null}
+    />
   )
 }

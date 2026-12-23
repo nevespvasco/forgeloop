@@ -1,17 +1,12 @@
 import { useMemo, useState } from 'react'
-import type { Project } from '@shared/domain'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Icon } from '@/components/Icon'
-import { Link } from '@/components/Link'
-import { Menu } from '@/components/Menu'
 import { PageHeader } from '@/components/PageHeader'
 import { SkeletonCards } from '@/components/Skeleton'
 import { pluralize } from '@/lib/format'
 import { useDocumentTitle } from '@/lib/hooks'
 import { navigate, PROJECT_TABS, type ProjectTab } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
-import { cleanUpRuns } from '@/features/factories/factoryActions'
 import { addProjectFromFolder } from './projectActions'
 import { ProjectCard } from './ProjectCard'
 import { MissingProject, ProjectWorkspace } from './ProjectWorkspace'
@@ -61,8 +56,8 @@ export function ProjectsPage({ id, tab }: { id?: string; tab?: ProjectTab }) {
     <div className="page">
       <PageHeader
         title="Projects"
-        subtitle="A folder with the settings that belong to it. Factories in a project use them, and can still change anything for themselves."
-        actions={<Button variant="primary" icon="plus" onClick={() => void add()}>Add project…</Button>}
+        subtitle="A project is a folder you work in. Its factories share its files and settings."
+        actions={projects.length > 0 ? <Button variant="primary" icon="plus" onClick={() => void add()}>Add project…</Button> : undefined}
       />
       <div className="page__inner">
         {slice.state === 'error' ? (
@@ -70,7 +65,7 @@ export function ProjectsPage({ id, tab }: { id?: string; tab?: ProjectTab }) {
         ) : slice.state !== 'ready' && projects.length === 0 ? (
           <SkeletonCards label="Loading projects" />
         ) : projects.length === 0 ? (
-          <EmptyState icon="folder" title="No projects yet" description="Add the folders you work in once, set what the model should see, and pick one when you create a factory.">
+          <EmptyState icon="folder" title="No projects yet" description="Add the folder you work in. Factories are made inside a project.">
             <Button variant="primary" icon="plus" onClick={() => void add()}>Add project…</Button>
           </EmptyState>
         ) : (

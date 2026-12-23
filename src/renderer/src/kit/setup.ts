@@ -18,8 +18,3 @@ export function groupChecks(checks: readonly DoctorCheck[]): CheckSection[] {
   for (const check of checks) sections.find((s) => s.id === SECTION_OF(check))?.checks.push(check)
   return sections.filter((s) => s.checks.length > 0)
 }
-
-/** The sections that still have something to do: they start open. */
-export function sectionsWithWork(sections: readonly CheckSection[]): string[] {
-  return sections.filter((s) => s.checks.some((c) => c.status !== 'ok')).map((s) => s.id)
-}

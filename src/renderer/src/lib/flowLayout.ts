@@ -221,7 +221,7 @@ export function layoutFlow(steps: readonly Step[], options: FlowOptions = {}): F
             ? 'Code quality · asks first'
             : step.kind === 'device'
             ? runAppSubtitle(step)
-            : `${KIND_LABEL[step.kind]}${step.gate !== 'none' ? ` · gate ${step.gate}` : ''}`
+            : `${KIND_LABEL[step.kind]}${step.gate !== 'none' ? ` · ${step.gate === 'before' ? 'asks before it runs' : 'stops after the answer'}` : ''}`
     return {
       id: `n:${step.id}`,
       stepId: step.id,

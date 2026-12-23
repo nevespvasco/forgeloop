@@ -7,10 +7,10 @@ import { useTree } from '@/state/tree'
 import { archiveProject, deleteProject, newFactoryInProject } from './projectActions'
 
 /** Leaves the page of the project, or of one of its factories, once the project is gone. `inside` is read before it goes. */
-function leaveIfInside(projectId: string, inside: ReadonlySet<string>, gone: 'archived' | 'deleted'): void {
+function leaveIfInside(projectId: string, inside: ReadonlySet<string>): void {
   const route = parseHash(window.location.hash)
   if (route.page === 'factory' && inside.has(route.id)) navigate({ page: 'factories' })
-  if (route.page === 'projects' && route.id === projectId && gone === 'deleted') navigate({ page: 'projects' })
+  if (route.page === 'projects' && route.id === projectId) navigate({ page: 'projects' })
 }
 
 /** Everything that can be done to a project from a list or from its own page: one order, one set of words (ADR-0177). */
@@ -19,7 +19,7 @@ export function projectMenuItems(project: Project): MenuItem[] {
   const inside = new Set(factories.map((f) => f.id))
   const archived = project.archivedAt !== undefined
   return [
-    { id: 'new', label: 'New factory', icon: 'plus', disabled: archived, onSelect: () => void newFactoryInProject(project) },
+    { id: 'new', label: 'New factory', icon: 'plus', disabled: archived, onSelect: () => newFactoryInProject(project) },
     {
       id: 'template',
       label: 'New factory from a template…',
@@ -36,7 +36,7 @@ export function projectMenuItems(project: Project): MenuItem[] {
       label: archived ? 'Restore' : 'Archive',
       icon: 'archive',
       separated: true,
-      onSelect: () => void archiveProject(project, !archived).then((done) => (done && !archived ? leaveIfInside(project.id, inside, 'archived') : undefined))
+      onSelect: () => void archiveProject(project, !archived).then((done) => (done && !archived ? leaveIfInside(project.id, inside) : undefined))
     },
     {
       id: 'delete',
@@ -44,7 +44,7 @@ export function projectMenuItems(project: Project): MenuItem[] {
       icon: 'trash',
       danger: true,
       separated: true,
-      onSelect: () => void deleteProject(project, factories.length).then((gone) => (gone ? leaveIfInside(project.id, inside, 'deleted') : undefined))
+      onSelect: () => void deleteProject(project, factories.length).then((gone) => (gone ? leaveIfInside(project.id, inside) : undefined))
     }
   ]
 }

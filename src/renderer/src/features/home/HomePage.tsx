@@ -66,7 +66,7 @@ function DraftChat({ above, below }: { above: ReactNode; below: ReactNode }) {
   const seed = useComposerSeed((s) => s.seed)
   useEffect(() => {
     if (!seed) return
-    setDraft(seed.task)
+    if (seed.task) setDraft(seed.task)
     if (seed.projectId) setProjectIdState(seed.projectId)
     useComposerSeed.getState().set(undefined)
   }, [seed])

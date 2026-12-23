@@ -15,6 +15,8 @@ export function IdentityDialog() {
   const [description, setDescription] = useState('')
   const nameRef = useRef<HTMLInputElement>(null)
   const renaming = request?.options.mode === 'rename'
+  // An imported factory already exists: closing this keeps it under the name it came with.
+  const imported = !renaming && request?.options.excludeId !== undefined
 
   useEffect(() => {
     if (!request) return
@@ -37,13 +39,13 @@ export function IdentityDialog() {
     <Modal
       open={request !== null}
       onClose={() => close(null)}
-      title={renaming ? 'Rename factory' : 'Name your factory'}
+      title={renaming ? 'Rename factory' : imported ? 'Name the imported factory' : 'Name your factory'}
       size="sm"
       initialFocus={nameRef}
       footer={
         <>
-          <Button onClick={() => close(null)}>Cancel</Button>
-          <Button variant="primary" disabled={!canSubmit} onClick={submit}>{renaming ? 'Save' : 'Create'}</Button>
+          <Button onClick={() => close(null)}>{imported ? 'Keep its name' : 'Cancel'}</Button>
+          <Button variant="primary" disabled={!canSubmit} onClick={submit}>{renaming || imported ? 'Save' : 'Create'}</Button>
         </>
       }
     >
@@ -53,7 +55,6 @@ export function IdentityDialog() {
             <TextInput
               id={id}
               ref={nameRef}
-              
               value={name}
               maxLength={80}
               placeholder="e.g. Ship a fix"
@@ -67,9 +68,9 @@ export function IdentityDialog() {
             />
           )}
         </Field>
-        <Field label="Description">
+        <Field label="Description (optional)">
           {(id) => (
-            <TextArea id={id}  rows={2} value={description} placeholder="Optional" onChange={(e) => setDescription(e.target.value)} />
+            <TextArea id={id} rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
           )}
         </Field>
       </div>

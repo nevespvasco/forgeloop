@@ -1,12 +1,14 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { PresetTiersContext } from '@/features/models/PresetTiers'
 import type { Step, StepKind } from '@shared/domain'
+import { EmptyState } from '@/components/EmptyState'
 import { Menu, type MenuItem } from '@/components/Menu'
 import { Icon } from '@/components/Icon'
 import { useFlipList } from '@/lib/flip'
-import { containsStep, createStep, dropIndex, duplicateStep, isContainer, KIND_META, KIND_TONE, LEAF_KINDS, moveItem } from '@/lib/steps'
+import { containsStep, createStep, dropIndex, duplicateStep, KIND_META, KIND_TONE, moveItem } from '@/lib/steps'
 import { toast } from '@/state/toasts'
 import { StepCard, KIND_ICON } from './StepCard'
+import { addableKinds, isNestedIn, type NestedIn } from './stepKinds'
 import { FOR_EACH_OFF_HINT, useForEach } from '../forEachContext'
 
 /** Set by the designer (e.g. from the Flow view) to open and focus one step wherever it is nested. */
@@ -16,13 +18,9 @@ export interface StepFocus {
 }
 export const StepFocusContext = createContext<StepFocus | null>(null)
 
-/** The order of the "Add step" menu: model steps, then commands, then the two containers. */
-const ADD_ORDER: StepKind[] = [...LEAF_KINDS.filter((k) => k !== 'command' && k !== 'device' && k !== 'quality' && k !== 'pull-request'), 'command', 'device', 'quality', 'pull-request', 'route', 'loop', 'parallel', 'for-each']
-
-/** The "Add step" menu: three groups (ask a model / run something here / structure steps), shared with the Flow view. */
-export function addStepItems(onPick: (kind: StepKind) => void, nested?: 'loop' | 'parallel' | 'for-each', forEachOn = false): MenuItem[] {
-  // A route needs an order among its siblings, which a parallel group's children do not have (ADR-0144).
-  return ADD_ORDER.filter((k) => !(nested && isContainer({ kind: k })) && !(nested === 'parallel' && k === 'route')).map((kind) => ({
+/** The "Add step" menu: three groups (ask a model / run something here / control the order), shared with the diagram. */
+export function addStepItems(onPick: (kind: StepKind) => void, nested?: NestedIn, forEachOn = false): MenuItem[] {
+  return addableKinds(nested).map((kind) => ({
     id: kind,
     label: KIND_META[kind].label,
     // "For each item" is off by default (ADR-0072): it stays in the menu, greyed, saying where to turn it on.
@@ -35,18 +33,28 @@ export function addStepItems(onPick: (kind: StepKind) => void, nested?: 'loop' |
   }))
 }
 
+const EMPTY_BODY: Record<NestedIn, string> = {
+  loop: 'Nothing to repeat yet. Add the first step.',
+  parallel: 'Nothing here yet. Add the steps to run side by side.',
+  'for-each': 'Nothing runs per item yet. Add a step that uses “This item” ({{each}}).'
+}
+
+const ADD_LABEL: Record<NestedIn, string> = { loop: 'Add step to loop', parallel: 'Add step to group', 'for-each': 'Add step for each item' }
+
 interface ListProps {
   steps: Step[]
   onChange(steps: Step[]): void
   /** The whole factory's steps, so references can be linted across loops. */
   rootSteps: Step[]
   /** Set for the body of a loop, the children of a parallel group or the body of a for-each step (none nests). */
-  nested?: 'loop' | 'parallel' | 'for-each'
+  nested?: NestedIn
   /** The factory's project folder; command steps need one. */
   projectPath?: string
+  /** Shown beside "Add step" (the AI help of the top level). */
+  footer?: ReactNode
 }
 
-export function StepList({ steps, onChange, rootSteps, nested, projectPath }: ListProps) {
+export function StepList({ steps, onChange, rootSteps, nested, projectPath, footer }: ListProps) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
   const justAdded = useRef<string | undefined>(undefined)
   // The step added or duplicated last rises into place; the others do not move.
@@ -68,7 +76,9 @@ export function StepList({ steps, onChange, rootSteps, nested, projectPath }: Li
     const id = justAdded.current
     if (!id) return
     justAdded.current = undefined
-    document.querySelector<HTMLElement>(`[data-step-id="${id}"] [data-step-title]`)?.focus()
+    // The menu that added it gives the focus back to its button as it closes, so this waits its turn.
+    const timer = window.setTimeout(() => document.querySelector<HTMLElement>(`[data-step-id="${id}"] [data-step-title]`)?.focus(), 80)
+    return () => window.clearTimeout(timer)
   }, [steps])
 
   // Asked to show a step: open every card on the way down and focus the target once it is rendered.
@@ -127,15 +137,11 @@ export function StepList({ steps, onChange, rootSteps, nested, projectPath }: Li
   return (
     <div className={`step-list${nested ? ' step-list--nested' : ''}`}>
       {steps.length === 0 ? (
-        <p className="step-list__empty">
-          {nested === 'loop'
-            ? 'The loop body is empty. Add a step to repeat.'
-            : nested === 'parallel'
-              ? 'The group is empty. Add steps to run side by side.'
-              : nested === 'for-each'
-                ? 'Nothing runs per item yet. Add a step that uses {{each}}.'
-              : 'No steps yet. Add one to get started.'}
-        </p>
+        nested ? (
+          <p className="step-list__empty">{EMPTY_BODY[nested]}</p>
+        ) : (
+          <EmptyState compact icon="list" title="No steps yet" description="Steps run from top to bottom, and each one can read the answers before it." />
+        )
       ) : (
         <ol ref={listRef} className="step-list__items">
           {steps.map((step, index) => (
@@ -144,36 +150,39 @@ export function StepList({ steps, onChange, rootSteps, nested, projectPath }: Li
               data-flip-key={step.id}
               className={`${entering === step.id ? 'is-entering ' : ''}${drag ? `${drag.from === index ? 'is-dragging ' : ''}${drag.to === index && drag.to !== drag.from ? (drag.to > drag.from ? 'is-drop-after' : 'is-drop-before') : ''}` : ''}`}
             >
-              {steps.length > 1 ? (
-                <button
-                  type="button"
-                  className="step-grip"
-                  aria-label={`Drag ${step.title} to reorder. Or focus the step and press Alt and an arrow key.`}
-                  onPointerDown={(e) => {
-                    e.preventDefault()
-                    e.currentTarget.setPointerCapture(e.pointerId)
-                    setDragState({ from: index, to: index })
-                  }}
-                  onPointerMove={(e) => {
-                    const current = dragRef.current
-                    if (current) setDragState({ from: current.from, to: dropIndex(rowMids(), e.clientY, current.from) })
-                  }}
-                  onPointerUp={() => {
-                    const current = dragRef.current
-                    setDragState(null)
-                    if (current && current.from !== current.to) move(current.from, current.to)
-                  }}
-                  onPointerCancel={() => setDragState(null)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') setDragState(null)
-                  }}
-                >
-                  <Icon name="grip" size={14} />
-                </button>
-              ) : null}
               <StepCard
                 step={step}
                 index={index}
+                nested={nested}
+                grip={
+                  steps.length > 1 ? (
+                    <button
+                      type="button"
+                      className="step-card__grip"
+                      aria-label={`Drag ${step.title} to reorder. Its menu has Move up and Move down too.`}
+                      onPointerDown={(e) => {
+                        e.preventDefault()
+                        e.currentTarget.setPointerCapture(e.pointerId)
+                        setDragState({ from: index, to: index })
+                      }}
+                      onPointerMove={(e) => {
+                        const current = dragRef.current
+                        if (current) setDragState({ from: current.from, to: dropIndex(rowMids(), e.clientY, current.from) })
+                      }}
+                      onPointerUp={() => {
+                        const current = dragRef.current
+                        setDragState(null)
+                        if (current && current.from !== current.to) move(current.from, current.to)
+                      }}
+                      onPointerCancel={() => setDragState(null)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') setDragState(null)
+                      }}
+                    >
+                      <Icon name="grip" size={14} />
+                    </button>
+                  ) : null
+                }
                 count={steps.length}
                 rootSteps={rootSteps}
                 projectPath={projectPath}
@@ -202,15 +211,16 @@ export function StepList({ steps, onChange, rootSteps, nested, projectPath }: Li
                 }}
                 onMove={(direction) => move(index, index + direction)}
                 renderNested={(inner, change) => (
-                  <StepList nested={step.kind === 'loop' ? 'loop' : step.kind === 'for-each' ? 'for-each' : 'parallel'} steps={inner} rootSteps={rootSteps} projectPath={projectPath} onChange={change} />
+                  <StepList nested={isNestedIn(step.kind) ? step.kind : undefined} steps={inner} rootSteps={rootSteps} projectPath={projectPath} onChange={change} />
                 )}
               />
             </li>
           ))}
         </ol>
       )}
-      <div className="step-list__footer">
-        <Menu label={nested === 'loop' ? 'Add step to loop' : nested === 'parallel' ? 'Add step to group' : nested === 'for-each' ? 'Add step for each item' : 'Add step'} icon="plus" size="sm" items={addItems} />
+      <div className="step-list__footer step-list__add">
+        <Menu label={nested ? ADD_LABEL[nested] : 'Add step'} icon="plus" size={nested ? 'sm' : 'md'} items={addItems} />
+        {footer}
       </div>
     </div>
   )

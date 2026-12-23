@@ -11,6 +11,7 @@ import { Check } from '@/features/factories/steps/Check'
 import { SettingRow, SettingsGroup } from '@/features/factories/steps/SettingRow'
 import { WebFields } from '@/features/factories/steps/WebRunFields'
 import { Callout } from '@/components/Callout'
+import '@/features/factories/steps/steps.css'
 
 const MISSING = '__missing__'
 /** What a newly switched-on screenshot waits: enough for most splash screens. */
@@ -25,14 +26,14 @@ const PLATFORMS: { value: AppPlatform; label: string; description: string }[] = 
 type AndroidTest = NonNullable<NonNullable<DeviceStepConfig['test']>['android']>
 type IosTest = NonNullable<NonNullable<DeviceStepConfig['test']>['ios']>
 
-/** Where the app runs and how each platform is set up. The step editor and the project's Run app dialog share it. */
+/** Where the app runs and how each platform is set up. The step editor and the project's Settings share it. */
 export function RunAppEditor({ app, projectPath, tests, onChange }: { app: AppRunConfig; projectPath: string | undefined; tests: boolean; onChange(next: AppRunConfig): void }) {
   const platforms = appPlatformsOf(app)
   return (
     <>
       <section className="device-block" aria-label="Where it runs">
         <h4 className="device-block__title">Where should it run?</h4>
-        <p className="device-block__lead">Choose one or more. They run one after the other: web, then Android, then iOS.</p>
+        <p className="device-block__lead">With more than one, they start in this order.</p>
         <ul className="actions">
           {PLATFORMS.map((platform) => (
             <li key={platform.value} className={`action${app[platform.value] ? ' action--on' : ''}`}>
@@ -40,7 +41,7 @@ export function RunAppEditor({ app, projectPath, tests, onChange }: { app: AppRu
             </li>
           ))}
         </ul>
-        {platforms.length === 0 ? <p className="field__hint" role="status">Nothing is ticked, so this step has nothing to run.</p> : null}
+        {platforms.length === 0 ? <p className="field__hint" role="status">{tests ? 'Nothing is ticked, so this step has nothing to run.' : 'Tick at least one.'}</p> : null}
       </section>
 
       {app.web ? <WebFields config={app.web} projectPath={projectPath} onChange={(web) => onChange({ ...app, web })} /> : null}
@@ -49,7 +50,6 @@ export function RunAppEditor({ app, projectPath, tests, onChange }: { app: AppRu
         if (!config) return null
         return <MobileFields key={platform} platform={platform} config={{ ...config, platform }} onConfig={(next) => onChange({ ...app, [platform]: next })} tests={tests} />
       })}
-
     </>
   )
 }
@@ -95,11 +95,11 @@ function MobileFields({ config, tests: offerTests, onConfig }: MobileProps) {
     <>
       <section className="device-block" aria-label={android ? 'Android' : 'iOS'}>
         <h4 className="device-block__title">{android ? 'Android' : 'iOS'}</h4>
-        {config.platform === 'ios' && !isMac ? <p className="field__hint">iOS simulators only run on a Mac. You can set this step up here; it runs on a Mac.</p> : null}
+        {config.platform === 'ios' && !isMac ? <p className="field__hint">iOS simulators only run on a Mac. You can still set it up here.</p> : null}
         <Field
           label={config.platform === 'ios' ? 'Simulator' : 'Emulator'}
-          hint="Only emulators and simulators that already exist are listed. Forgeloop starts it if it is not running, and stops it afterwards only if it started it."
-          info="Create devices in Android Studio (Device Manager) or Xcode (Window → Devices and Simulators). The step stores the name, so a teammate's computer picks its own copy."
+          hint="Started if it is not running, and stopped afterwards only if Forgeloop started it."
+          info="Only devices that already exist are listed. Create them in Android Studio (Device Manager) or Xcode (Window → Devices and Simulators). The name is stored, so a teammate's computer picks its own copy."
           error={target && target.kind !== config.platform ? 'This device does not match the platform. Pick one again.' : undefined}
         >
           {(id) => (
@@ -136,7 +136,7 @@ This computer has no device with that name. Pick one of the listed ones, or crea
 
       <section className="device-block" aria-label="What it should do">
         <h4 className="device-block__title">What should it do?</h4>
-        <p className="device-block__lead">Everything here is optional. With nothing ticked, the step only gets the device ready for the steps after it.</p>
+        <p className="device-block__lead">{offerTests ? 'All optional. With nothing ticked, the step only gets the device ready for the steps after it.' : 'All optional. With nothing ticked, only the device starts.'}</p>
         <ul className="actions">
           <Action
             label={config.platform === 'ios' ? 'Install an app' : 'Install an app (APK)'}

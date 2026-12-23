@@ -32,9 +32,9 @@ export function ContextInspector({ projectPath, context, revision = 0 }: Props) 
   const [showFiles, setShowFiles] = useState(false)
 
   if (!projectPath) {
-    return <EmptyState compact icon="folder" title="No project folder" description="Choose a folder to preview the context that factories will receive." />
+    return <EmptyState compact icon="folder" title="No project folder" description="Choose a folder to see what the model gets." />
   }
-  if (error) return <ErrorState compact title="Could not build the context" message={error} onRetry={reload} />
+  if (error) return <ErrorState compact title="Could not read the files" message={error} onRetry={reload} />
   if (loading && !data) return <SkeletonBlock rows={6} label="Building context preview" />
   if (!data) return null
 
@@ -46,9 +46,9 @@ export function ContextInspector({ projectPath, context, revision = 0 }: Props) 
         <Badge icon="file">{pluralize(data.files.length, 'file')}</Badge>
         <Badge>{formatBytes(data.bytes)} of {formatBytes(context.maxBytes)}</Badge>
         <Badge>≈ {estimateTokens(data.text).toLocaleString()} tokens</Badge>
-        {data.truncated ? <Badge tone="warning" icon="alert">Truncated</Badge> : null}
+        {data.truncated ? <Badge tone="warning" icon="alert">Cut off</Badge> : null}
         <span className="spacer" />
-        <CopyButton text={data.text} label="Copy context" />
+        <CopyButton text={data.text} label="Copy" />
       </div>
       <div
         className={`meter${ratio >= 1 ? ' meter--full' : ''}`}
@@ -62,15 +62,13 @@ export function ContextInspector({ projectPath, context, revision = 0 }: Props) 
       </div>
       {data.sensitive?.length ? (
         <Callout tone="warning" role="alert" icon={<Icon name="lock" size={16} />} title="Credentials may be sent to the model">
-These included files look like they hold secrets: <code>{data.sensitive.join(' ')}</code>. Remove them from the include list, or ignore them again.
-          
-</Callout>
+          These included files look like they hold secrets: <code>{data.sensitive.join(' ')}</code>. Remove them from the include list, or ignore them again.
+        </Callout>
       ) : null}
       {data.truncated ? (
         <Callout tone="warning" icon={<Icon name="alert" size={16} />}>
-            The context hit the size limit, so some files are cut off or missing. Raise the limit, narrow the include list or add excludes.
-          
-</Callout>
+          Over the size limit, so some files are cut off or missing. Choose fewer files or raise the limit.
+        </Callout>
       ) : null}
       <Disclosure open={showFiles} onOpenChange={setShowFiles} summary={`${showFiles ? 'Hide' : 'Show'} included files`}>
         <ul className="inspector__files">
@@ -78,7 +76,7 @@ These included files look like they hold secrets: <code>{data.sensitive.join(' '
         </ul>
       </Disclosure>
       <pre className="inspector__text" tabIndex={0} aria-label="Rendered context block">
-        {data.text ? data.text.slice(0, DISPLAY_LIMIT) : 'The context block is empty.'}
+        {data.text ? data.text.slice(0, DISPLAY_LIMIT) : 'Nothing is sent yet. Tick a file or a folder above.'}
       </pre>
       {clipped ? <p className="field__hint">Showing the first {DISPLAY_LIMIT.toLocaleString()} characters.</p> : null}
     </div>

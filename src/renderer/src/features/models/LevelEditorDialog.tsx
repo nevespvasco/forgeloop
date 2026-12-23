@@ -3,6 +3,7 @@ import { MAX_LEVEL_DESCRIPTION_CHARS, MAX_LEVEL_LABEL_CHARS, type ModelLevel } f
 import { Button } from '@/components/Button'
 import { Field, TextInput } from '@/components/Fields'
 import { Modal } from '@/components/Modal'
+import { confirm } from '@/state/confirm'
 import { levelNameProblem } from './levelHelpers'
 
 interface Props {
@@ -29,6 +30,13 @@ export function LevelEditorDialog({ open, level, taken, onClose, onSave }: Props
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
+  const changed = open && (label !== (level?.label ?? '') || description !== (level?.description ?? ''))
+  // Closing with Escape or a click outside would otherwise lose what was typed without a word.
+  const close = async (): Promise<void> => {
+    if (changed && !(await confirm({ title: 'Discard your changes?', message: 'This level has edits that are not saved.', confirmLabel: 'Discard', danger: true }))) return
+    onClose()
+  }
+
   const problem = levelNameProblem(label, taken)
   const submit = (): void => {
     setTouched(true)
@@ -39,12 +47,12 @@ export function LevelEditorDialog({ open, level, taken, onClose, onSave }: Props
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={() => void close()}
       title={level ? 'Edit level' : 'New level'}
-      description="A level says how demanding a step is. Each preset (and each provider) chooses the model a level uses."
+      description="How demanding a step is. Presets and providers choose its model."
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={() => void close()}>Cancel</Button>
           <Button variant="primary" disabled={!!problem && touched} onClick={submit}>{level ? 'Save changes' : 'Create level'}</Button>
         </>
       }
@@ -54,7 +62,6 @@ export function LevelEditorDialog({ open, level, taken, onClose, onSave }: Props
           {(id) => (
             <TextInput
               id={id}
-              
               value={label}
               maxLength={MAX_LEVEL_LABEL_CHARS + 20}
               placeholder="e.g. Deep reasoning"
@@ -72,7 +79,6 @@ export function LevelEditorDialog({ open, level, taken, onClose, onSave }: Props
           {(id) => (
             <TextInput
               id={id}
-              
               value={description}
               maxLength={MAX_LEVEL_DESCRIPTION_CHARS}
               placeholder="e.g. Architecture decisions and tricky bugs"

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { SkeletonBlock } from '@/components/Skeleton'
@@ -6,15 +6,16 @@ import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
 import { TaskTab } from '../task/TaskTab'
 import { MissingProjectNotice } from '@/features/projects/ProjectChoice'
 import { useDocumentTitle } from '@/lib/hooks'
-import { doneTabs, providerProblems, readiness, runBlockers } from '@/lib/factoryFlow'
+import { doneTabs } from '@/lib/factoryFlow'
 import { FACTORY_TABS, navigate, type FactorySettingsPart, type FactoryTab } from '@/lib/router'
-import { isProviderUsable, useCatalog } from '@/state/catalog'
+import { useCatalog } from '@/state/catalog'
 import { useUi } from '@/state/ui'
 import { ModelSectionBody } from '../model/ModelTab'
 import { StepsSectionBody } from '../steps/StepsTab'
 import { FactorySkills } from '../skills/SkillsTab'
 import { useFactoryDraft, type FactoryDraft } from '../useFactoryDraft'
 import { FactorySettingsTab } from './FactorySettingsTab'
+import { RunNeeds, useRunNeeds } from './RunNeeds'
 import { WorkspaceHeader } from './WorkspaceHeader'
 import './workspace.css'
 
@@ -41,15 +42,8 @@ export function FactoryWorkspace({ id, tab, runId, part }: Props) {
   const { factory, load } = draft
   const runRequest = useUi((s) => s.runRequest)
   const requestRun = useUi((s) => s.requestRun)
-  const providers = useCatalog((s) => s.providers.data)
-  const settings = useCatalog((s) => s.settings.data)
   const project = useCatalog((s) => s.projects.data.find((p) => p.id === factory?.projectId))
-  // The run button waits for the essentials and says what is missing (a provider that is not ready counts as missing).
-  const ready = useMemo(() => {
-    if (!factory) return undefined
-    const problems = providerProblems(factory, providers, settings, isProviderUsable)
-    return readiness(factory, problems.notReady.length === 0 && !problems.noneReady, runBlockers(factory, providers, settings).length > 0)
-  }, [factory, providers, settings])
+  const needs = useRunNeeds(factory)
   useDocumentTitle(factory ? `${factory.name} · Forgeloop` : 'Factory · Forgeloop')
 
   // Running from another tab goes to Task, which then consumes the request.
@@ -68,7 +62,7 @@ export function FactoryWorkspace({ id, tab, runId, part }: Props) {
   if (load === 'missing' || !factory) {
     return (
       <div className="page">
-        <EmptyState icon="layers" title="Factory not found" description="It may have been deleted or imported on another machine.">
+        <EmptyState icon="layers" title="Factory not found" description="It may have been deleted.">
           <Button variant="primary" onClick={() => navigate({ page: 'factories' })}>Back to factories</Button>
         </EmptyState>
       </div>
@@ -81,7 +75,7 @@ export function FactoryWorkspace({ id, tab, runId, part }: Props) {
 
   return (
     <div className="page page--fill workspace">
-      <WorkspaceHeader draft={draft} project={project} ready={ready} onRun={() => requestRun(id)} />
+      <WorkspaceHeader draft={draft} project={project} blocked={needs.some((n) => n.blocks)} onRun={tab === 'task' ? undefined : () => requestRun(id)} />
       <div className="workspace__tabs">
         <Tabs label="Factory sections" idPrefix="workspace" tabs={tabs} value={tab} onChange={(next) => navigate({ page: 'factory', id, tab: next })} />
       </div>
@@ -89,7 +83,8 @@ export function FactoryWorkspace({ id, tab, runId, part }: Props) {
         <div className="tab-scroll" key={tab}>
           <div className="setup-tab">
             <MissingProjectNotice draft={draft} />
-            {tab === 'task' ? <TaskTab factory={factory} runId={runId} draft={draft} /> : tab === 'settings' ? <FactorySettingsTab draft={draft} part={part} /> : body?.(draft)}
+            {tab === 'task' ? null : <RunNeeds needs={needs} tab={tab} />}
+            {tab === 'task' ? <TaskTab factory={factory} runId={runId} draft={draft} needs={needs} /> : tab === 'settings' ? <FactorySettingsTab draft={draft} part={part} /> : body?.(draft)}
           </div>
         </div>
       </div>

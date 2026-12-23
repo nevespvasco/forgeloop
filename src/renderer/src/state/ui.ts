@@ -53,12 +53,8 @@ interface UiState {
   paletteMode: PaletteMode
   shortcutsOpen: boolean
   newFactoryOpen: boolean
-  importTextOpen: boolean
-  projectFlowsOpen: boolean
   /** The project the factory being created goes into (ADR-0046); empty until the first step of "New factory" chose one. */
   newFactoryProjectId: string
-  /** A factory just created or imported: its first tab shows the short "follow the tabs" note until dismissed. */
-  guideFor: string | null
   /** Set by Ctrl/Cmd+Enter; the Task tab consumes it. */
   runRequest: { factoryId: string; nonce: number } | null
   toggleSidebar(): void
@@ -69,10 +65,7 @@ interface UiState {
   closePalette(): void
   setShortcutsOpen(open: boolean): void
   setNewFactoryOpen(open: boolean): void
-  setImportTextOpen(open: boolean): void
-  setProjectFlowsOpen(open: boolean): void
   setNewFactoryProjectId(id: string): void
-  setGuideFor(factoryId: string | null): void
   requestRun(factoryId: string): void
   clearRunRequest(): void
 }
@@ -89,10 +82,7 @@ export const useUi = hotStore<UiState>(import.meta.hot, 'ui', (set) => ({
   paletteMode: 'all',
   shortcutsOpen: false,
   newFactoryOpen: false,
-  importTextOpen: false,
-  projectFlowsOpen: false,
   newFactoryProjectId: '',
-  guideFor: null,
   runRequest: null,
   toggleSidebar: () =>
     set((s) => {
@@ -111,11 +101,8 @@ export const useUi = hotStore<UiState>(import.meta.hot, 'ui', (set) => ({
   openPalette: (mode = 'all') => set({ paletteOpen: true, paletteMode: mode }),
   closePalette: () => set({ paletteOpen: false }),
   setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),
-  setGuideFor: (guideFor) => set({ guideFor }),
   // Opening the dialog starts over at the project step; closing it keeps the choice for the dialogs it leads to.
   setNewFactoryOpen: (newFactoryOpen) => set(newFactoryOpen ? { newFactoryOpen, newFactoryProjectId: '' } : { newFactoryOpen }),
-  setImportTextOpen: (importTextOpen) => set({ importTextOpen }),
-  setProjectFlowsOpen: (projectFlowsOpen) => set({ projectFlowsOpen }),
   setNewFactoryProjectId: (newFactoryProjectId) => set({ newFactoryProjectId }),
   requestRun: (factoryId) => set({ runRequest: { factoryId, nonce: Date.now() } }),
   clearRunRequest: () => set({ runRequest: null })

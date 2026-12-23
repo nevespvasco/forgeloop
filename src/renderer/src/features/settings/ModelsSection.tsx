@@ -1,63 +1,43 @@
-import { CardHeader, DataTable } from 'aifactory-ui'
 import { useEffect, useRef, useState } from 'react'
 import { isProviderAdded } from '@shared/domain-helpers'
-import type { ModelLevel, ProviderTierModels, SavedPreset, TierModels } from '@shared/domain'
+import type { ModelLevel, ProviderTierModels, ProviderView, SavedPreset, Settings, TierModels } from '@shared/domain'
 import { BUILT_IN_PRESETS, MAX_MODEL_LEVELS, MAX_SAVED_PRESETS, isBuiltInTier, isLocalLevel, type BuiltInPreset } from '@shared/domain-helpers'
 import { PRESET_LABELS, presetKindTiers } from '@shared/model-presets'
-import { Button } from '@/components/Button'
-import { describeTierModels } from '@/lib/modelStrategy'
 import { unavailableTierRows } from '@shared/provider-usage'
-import { confirm } from '@/state/confirm'
+import { Badge } from '@/components/Badge'
+import { Button } from '@/components/Button'
 import { ErrorState } from '@/components/EmptyState'
-import { Link } from '@/components/Link'
+import { Menu, type MenuItem } from '@/components/Menu'
+import { SettingsBlock } from '@/components/SettingsList'
 import { SkeletonBlock } from '@/components/Skeleton'
 import { AssignPresetDialog } from '@/features/models/AssignPresetDialog'
-import { LevelEditorDialog } from '@/features/models/LevelEditorDialog'
 import { deleteLevel, saveLevels } from '@/features/models/levelActions'
+import { LevelEditorDialog } from '@/features/models/LevelEditorDialog'
 import { levelUsage, newLevelId } from '@/features/models/levelHelpers'
-import { PresetEditorDialog } from '@/features/models/PresetEditorDialog'
 import { addPreset, updatePreset } from '@/features/models/presetActions'
-import { describePresetTiers } from '@/features/models/presetSummary'
+import { PresetEditorDialog } from '@/features/models/PresetEditorDialog'
 import { ProviderTierTableEditor } from '@/features/models/ProviderTierTableEditor'
 import { useDebounced } from '@/lib/hooks'
+import { describeTierModels } from '@/lib/modelStrategy'
+import { navigate } from '@/lib/router'
 import { useLevels } from '@/lib/useLevels'
 import { useCatalog } from '@/state/catalog'
+import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
 import { toast } from '@/state/toasts'
-import { SectionHeading } from '@/components/SectionHeading'
-import { Card } from '@/components/Card'
+import { SettingsGate } from './SettingsGate'
+import { useFlushOnLeave } from './unsaved'
 
-/** Edited locally and saved once typing settles, so a slow save can never overwrite what is being typed. */
-function useDraftSetting<T>(saved: T | undefined, save: (value: T | undefined) => void): [T | undefined, (next: T | undefined) => void] {
-  const [draft, setDraft] = useState<T | undefined>(saved)
-  const dirty = useRef(false)
-  useEffect(() => {
-    if (!dirty.current) setDraft(saved)
-  }, [saved])
-  const debounced = useDebounced(draft, 500)
-  useEffect(() => {
-    if (!dirty.current) return
-    dirty.current = false
-    save(debounced)
-    // `save` is a fresh closure every render; only the settled value matters.
-  }, [debounced])
-  return [
-    draft,
-    (next) => {
-      dirty.current = true
-      setDraft(next)
-    }
-  ]
+const BUILT_IN_USE: Record<BuiltInPreset, string> = {
+  economy: 'Lowest cost.',
+  balanced: 'Strong models only where they matter.',
+  quality: 'The strongest models for most steps.'
 }
 
-/** Settings → Models: each provider’s model per difficulty tier. */
+/** Which model runs a step: presets, the levels they are made of, and each provider's own model per level (ADR-0051, ADR-0060). */
 export function ModelsSection() {
-  const { data: settings, state, error } = useCatalog((s) => s.settings)
-  const loadSettings = useCatalog((s) => s.loadSettings)
   const providers = useCatalog((s) => s.providers)
-
-  const [tables, setTables] = useDraftSetting<ProviderTierModels>(settings?.providerTierModels, (providerTierModels) => void saveSettings({ providerTierModels }))
-
+  const loadProviders = useCatalog((s) => s.loadProviders)
   const loadFactories = useCatalog((s) => s.loadFactories)
   const factoriesState = useCatalog((s) => s.factories.state)
   // The editor knows which factories follow a preset, so they have to be loaded before an edit is saved.
@@ -65,13 +45,27 @@ export function ModelsSection() {
     if (factoriesState === 'idle') void loadFactories()
   }, [factoriesState, loadFactories])
 
+  if (providers.data.length === 0 && providers.state === 'error') return <ErrorState title="Could not load providers" message={providers.error ?? 'Unknown error'} onRetry={() => void loadProviders()} />
+  if (providers.data.length === 0 && providers.state !== 'ready') return <SkeletonBlock rows={7} label="Loading models" />
+  return (
+    <SettingsGate>
+      {(settings) => (
+        <>
+          <PresetsBlock settings={settings} providers={providers.data} />
+          <LevelsBlock settings={settings} />
+          <ProviderModelsBlock settings={settings} providers={providers.data} />
+        </>
+      )}
+    </SettingsGate>
+  )
+}
+
+function PresetsBlock({ settings, providers }: { settings: Settings; providers: readonly ProviderView[] }) {
+  const levels = useLevels()
+  const saved = settings.savedPresets ?? []
   const [editing, setEditing] = useState<{ mode: 'new' | 'edit'; preset?: SavedPreset } | undefined>()
   const [assigning, setAssigning] = useState<SavedPreset | undefined>()
   const [editingBuiltIn, setEditingBuiltIn] = useState<BuiltInPreset | undefined>()
-  const [editingLevel, setEditingLevel] = useState<{ level?: ModelLevel } | undefined>()
-  const levels = useLevels()
-  const factories = useCatalog((s) => s.factories.data)
-  const savedPresets = settings?.savedPresets ?? []
 
   const savePreset = (preset: SavedPreset): void => {
     const mode = editing?.mode
@@ -90,17 +84,140 @@ export function ModelsSection() {
   const removePreset = async (preset: SavedPreset): Promise<void> => {
     const ok = await confirm({
       title: `Delete the preset “${preset.name}”?`,
-      message: 'Factories that use it keep the tiers their steps have now (they show as Custom or as the preset they match) and go back to the provider’s default model for each level.',
+      message: 'Factories that use it keep the levels their steps have now, and go back to the provider’s model for each level.',
       confirmLabel: 'Delete',
       danger: true
     })
     if (!ok) return
-    const rest = (settings?.savedPresets ?? []).filter((p) => p.id !== preset.id)
+    const rest = saved.filter((p) => p.id !== preset.id)
     void saveSettings({ savedPresets: rest.length ? rest : undefined })
   }
+
+  const saveBuiltInModels = (id: BuiltInPreset, models: TierModels | undefined): void => {
+    setEditingBuiltIn(undefined)
+    const next = { ...(settings.builtInPresetModels ?? {}) }
+    if (models) next[id] = models
+    else delete next[id]
+    void saveSettings({ builtInPresetModels: Object.keys(next).length > 0 ? next : undefined }).then((ok) => {
+      if (ok) toast.success('Models saved', `Factories on ${PRESET_LABELS[id]} use them from their next run.`)
+    })
+  }
+  const resetBuiltIn = async (id: BuiltInPreset): Promise<void> => {
+    const ok = await confirm({ title: `Reset the ${PRESET_LABELS[id]} preset?`, message: 'Every level goes back to the factory’s provider, or the default one, with its model for that level.', confirmLabel: 'Reset', danger: true })
+    if (ok) saveBuiltInModels(id, undefined)
+  }
+
+  const full = saved.length >= MAX_SAVED_PRESETS
+  return (
+    <SettingsBlock
+      title="Presets"
+      description="A preset picks the model for each kind of step. Factories that use it follow your changes."
+      action={<Button size="sm" icon="plus" disabled={full} onClick={() => setEditing({ mode: 'new' })}>New preset…</Button>}
+    >
+      {full ? <p className="field__hint">{MAX_SAVED_PRESETS} presets is the most you can keep. Delete one to make another.</p> : null}
+      <ul className="settings-rows" aria-label="Presets">
+        {BUILT_IN_PRESETS.map((id) => (
+          <PresetRow
+            key={id}
+            name={PRESET_LABELS[id]}
+            use={BUILT_IN_USE[id]}
+            models={settings.builtInPresetModels?.[id]}
+            providers={providers}
+            levels={levels}
+            editLabel={`Edit the models of the ${PRESET_LABELS[id]} preset`}
+            onEdit={() => setEditingBuiltIn(id)}
+            menu={settings.builtInPresetModels?.[id] ? [{ id: 'reset', label: 'Reset its models…', icon: 'refresh', danger: true, onSelect: () => void resetBuiltIn(id) }] : []}
+          />
+        ))}
+        {saved.map((preset) => {
+          const gone = unavailableTierRows(preset.tierModels, providers, levels).length > 0
+          return (
+            <PresetRow
+              key={preset.id}
+              name={preset.name}
+              own
+              models={preset.tierModels}
+              providers={providers}
+              levels={levels}
+              editLabel={`Edit preset ${preset.name}`}
+              onEdit={() => setEditing({ mode: 'edit', preset })}
+              menu={[
+                { id: 'assign', label: 'Use in factories…', description: gone ? 'Choose another provider for its levels first.' : undefined, icon: 'flow', disabled: gone, onSelect: () => setAssigning(preset) },
+                { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void removePreset(preset) }
+              ]}
+            />
+          )
+        })}
+      </ul>
+
+      <PresetEditorDialog
+        open={!!editing}
+        mode={editing?.mode ?? 'new'}
+        initial={editing?.preset ? { id: editing.preset.id, name: editing.preset.name, kindTiers: presetKindTiers(editing.preset.id, saved), tierModels: editing.preset.tierModels, providerId: editing.preset.providerId, createdAt: editing.preset.createdAt } : undefined}
+        taken={saved.filter((p) => p.id !== editing?.preset?.id).map((p) => p.name)}
+        count={saved.length}
+        onClose={() => setEditing(undefined)}
+        onSave={savePreset}
+      />
+      <PresetEditorDialog
+        open={!!editingBuiltIn}
+        mode="builtin"
+        {...(editingBuiltIn ? { builtIn: editingBuiltIn } : {})}
+        initial={editingBuiltIn ? { name: PRESET_LABELS[editingBuiltIn], kindTiers: presetKindTiers(editingBuiltIn, undefined), tierModels: settings.builtInPresetModels?.[editingBuiltIn] } : undefined}
+        taken={[]}
+        count={saved.length}
+        onClose={() => setEditingBuiltIn(undefined)}
+        onSave={() => undefined}
+        onSaveModels={(models) => editingBuiltIn && saveBuiltInModels(editingBuiltIn, models)}
+      />
+      <AssignPresetDialog preset={assigning} saved={settings.savedPresets} onClose={() => setAssigning(undefined)} />
+    </SettingsBlock>
+  )
+}
+
+interface PresetRowProps {
+  name: string
+  /** What it is for, in a few words. */
+  use?: string
+  own?: boolean
+  models: TierModels | undefined
+  providers: readonly ProviderView[]
+  levels: readonly ModelLevel[]
+  editLabel: string
+  onEdit(): void
+  menu: readonly MenuItem[]
+}
+
+function PresetRow({ name, use, own = false, models, providers, levels, editLabel, onEdit, menu }: PresetRowProps) {
+  // A level that names a provider that was deleted or switched off: runs on it wait until another is chosen.
+  const gone = unavailableTierRows(models, providers, levels).length
+  return (
+    <li className="settings-rows__row">
+      <div className="settings-rows__text">
+        <span className="settings-rows__name">{name}{own ? <Badge>Yours</Badge> : null}</span>
+        <span className="settings-rows__detail">{[use, describeTierModels(models, providers, levels) ?? (use ? undefined : 'Uses the factory’s provider, or the default one')].filter(Boolean).join(' ')}</span>
+        {gone > 0 ? (
+          <p className="field__error" role="alert">
+            {gone === 1 ? 'A level uses a provider' : `${gone} levels use a provider`} that was deleted or switched off. Edit the preset to choose another; factories on it cannot run until then.
+          </p>
+        ) : null}
+      </div>
+      <div className="settings-rows__actions">
+        <Button size="sm" aria-label={editLabel} onClick={onEdit}>Edit…</Button>
+        {menu.length > 0 ? <Menu iconOnly size="sm" align="end" label={`More for ${name}`} items={menu} /> : null}
+      </div>
+    </li>
+  )
+}
+
+function LevelsBlock({ settings }: { settings: Settings }) {
+  const levels = useLevels()
+  const factories = useCatalog((s) => s.factories.data)
+  const [editing, setEditing] = useState<{ level?: ModelLevel } | undefined>()
+
   const saveLevel = (label: string, description: string): void => {
-    const current = editingLevel?.level
-    setEditingLevel(undefined)
+    const current = editing?.level
+    setEditing(undefined)
     const next: ModelLevel[] = current
       ? levels.map((l) => (l.id === current.id ? { id: l.id, label, ...(description ? { description } : {}) } : l))
       : [...levels, { id: newLevelId(), label, ...(description ? { description } : {}) }]
@@ -110,7 +227,7 @@ export function ModelsSection() {
   }
 
   const removeLevel = async (level: ModelLevel): Promise<void> => {
-    const usage = levelUsage(level.id, settings ?? {}, factories)
+    const usage = levelUsage(level.id, settings, factories)
     const used = [
       usage.presets > 0 ? `${usage.presets} ${usage.presets === 1 ? 'preset gives' : 'presets give'} it a model or a kind of step` : '',
       usage.factories > 0 ? `${usage.factories} ${usage.factories === 1 ? 'factory has' : 'factories have'} steps on it` : ''
@@ -124,192 +241,88 @@ export function ModelsSection() {
     if (ok) void deleteLevel(level.id)
   }
 
-  const saveBuiltInModels = (id: BuiltInPreset, models: TierModels | undefined): void => {
-    setEditingBuiltIn(undefined)
-    const next = { ...(settings?.builtInPresetModels ?? {}) }
-    if (models) next[id] = models
-    else delete next[id]
-    void saveSettings({ builtInPresetModels: Object.keys(next).length > 0 ? next : undefined }).then((ok) => {
-      if (ok) toast.success('Models saved', `Factories on ${PRESET_LABELS[id]} use them from their next run.`)
-    })
-  }
-  const usable = providers.data.filter((p) => p.enabled && isProviderAdded(p))
-
-  if (state === 'error' && !settings) return <ErrorState title="Could not load settings" message={error ?? 'Unknown error'} onRetry={() => void loadSettings()} />
-  if (!settings || (providers.data.length === 0 && providers.state !== 'error' && providers.state !== 'ready')) return <SkeletonBlock rows={7} label="Loading model strategy" />
-
+  const full = levels.length >= MAX_MODEL_LEVELS
   return (
-    <div className="stack">
-      {providers.state === 'error' && providers.data.length === 0 ? (
-        <p className="field__error" role="alert">Could not load providers: {providers.error ?? 'unknown error'}.</p>
-      ) : null}
-      <Card as="section"  aria-labelledby="levels-heading">
-        <div className="row">
-          <SectionHeading
-            as="h2"
-            id="levels-heading"
-            className="design__heading"
-            topic="levels"
-            tip="A level says how demanding a step is. Each preset decides which provider and model a level means, and each provider has a default model per level below. Rename the three built-in levels or add your own: a loop that escalates always goes to Most capable."
-          >
-            Levels
-          </SectionHeading>
-          <span className="spacer" />
-          <Button size="sm" icon="plus" disabled={levels.length >= MAX_MODEL_LEVELS} onClick={() => setEditingLevel({})}>New level…</Button>
-        </div>
-        <DataTable<ModelLevel>
-          className="levels-table"
-          columns={[
-            { id: 'level', header: 'Level', width: '30%', cell: (level) => <span className="kind-models__name">{level.label}</span>, sortValue: (level) => level.label },
-            { id: 'source', header: 'Kind', width: '9rem', cell: (level) => <span className="faint">{isBuiltInTier(level.id) ? 'Built in' : 'Yours'}</span> },
-            { id: 'description', header: 'Description', cell: (level) => <span className="muted" title={level.description ?? undefined}>{level.description ?? 'No description'}</span> },
-            {
-              id: 'actions',
-              header: <span className="sr-only">Actions</span>,
-              width: '13rem',
-              cell: (level) => (
-                <span className="row">
-                  <Button size="sm" aria-label={`Edit level ${level.label}`} onClick={() => setEditingLevel({ level })}>Edit…</Button>
-                  {isLocalLevel(level.id) ? <Button size="sm" variant="danger" icon="trash" aria-label={`Delete level ${level.label}`} onClick={() => void removeLevel(level)}>Delete</Button> : null}
-                </span>
-              )
-            }
-          ]}
-          rows={levels}
-          getRowId={(level) => level.id}
-        />
-      </Card>
-      <LevelEditorDialog
-        open={!!editingLevel}
-        level={editingLevel?.level}
-        taken={levels.filter((l) => l.id !== editingLevel?.level?.id).map((l) => l.label)}
-        onClose={() => setEditingLevel(undefined)}
-        onSave={saveLevel}
-      />
-      <Card as="section"  aria-label="Presets">
-        <div className="row">
-          <CardHeader title="Presets" />
-          <span className="spacer" />
-          <Button size="sm" icon="plus" disabled={savedPresets.length >= MAX_SAVED_PRESETS} onClick={() => setEditing({ mode: 'new' })}>New preset…</Button>
-        </div>
-        <p className="muted">A preset says how demanding each kind of step is and which provider and model each level uses, so one preset can mix every provider you have connected. A factory just picks one, and follows it when you change it here.</p>
-        <ul className="kind-models__rows" aria-label="Presets">
-          {BUILT_IN_PRESETS.map((id) => (
-            <li key={id} className="kind-models__row">
-              <div className="kind-models__kind">
-                <span className="kind-models__name">{PRESET_LABELS[id]}</span>
-                <span className="faint kind-models__tier">Built in</span>
-              </div>
-              <div className="stack">
-                <span className="muted">{describePresetTiers(id, undefined)}</span>
-                <span className="faint">{describeTierModels(settings.builtInPresetModels?.[id], providers.data, levels) ?? 'Models: the factory’s or app’s provider, with its default model for each level'}</span>
-                <GoneProviders rows={unavailableTierRows(settings.builtInPresetModels?.[id], providers.data, levels)} />
-                <div className="row">
-                  <Button size="sm" aria-label={`Edit the models of the ${PRESET_LABELS[id]} preset`} onClick={() => setEditingBuiltIn(id)}>Edit models…</Button>
-                  <span className="spacer" />
-                  {settings.builtInPresetModels?.[id] ? (
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      aria-label={`Reset the models of the ${PRESET_LABELS[id]} preset`}
-                      onClick={async () => {
-                        const ok = await confirm({ title: `Reset the ${PRESET_LABELS[id]} preset?`, message: 'Its models go back to the factory’s or app’s provider, with its default model for each level.', confirmLabel: 'Reset', danger: true })
-                        if (ok) saveBuiltInModels(id, undefined)
-                      }}
-                    >
-                      Reset…
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
-            </li>
-          ))}
-          {savedPresets.map((preset) => {
-            const models = describeTierModels(preset.tierModels, providers.data, levels)
-            const gone = unavailableTierRows(preset.tierModels, providers.data, levels)
-            return (
-              <li key={preset.id} className="kind-models__row">
-                <div className="kind-models__kind">
-                  <span className="kind-models__name">{preset.name}</span>
-                  <span className="faint kind-models__tier">Yours</span>
-                </div>
-                <div className="stack">
-                  <span className="muted">{describePresetTiers(preset.id, savedPresets)}</span>
-                  <span className="faint">{models ?? 'Models: the factory’s or app’s provider, with its default model for each level'}</span>
-                  <GoneProviders rows={gone} />
-                  <div className="row">
-                    <Button size="sm" aria-label={`Edit preset ${preset.name}`} onClick={() => setEditing({ mode: 'edit', preset })}>Edit…</Button>
-                    <Button size="sm" aria-label={`Use preset ${preset.name} in factories`} disabled={gone.length > 0} title={gone.length > 0 ? 'Choose another provider for its levels first' : undefined} onClick={() => setAssigning(preset)}>Use in factories…</Button>
-                    <span className="spacer" />
-                    <Button size="sm" variant="danger" icon="trash" aria-label={`Delete preset ${preset.name}`} onClick={() => void removePreset(preset)}>Delete</Button>
-                  </div>
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-      </Card>
-      <PresetEditorDialog
-        open={!!editing}
-        mode={editing?.mode ?? 'new'}
-        initial={editing?.preset ? { id: editing.preset.id, name: editing.preset.name, kindTiers: presetKindTiers(editing.preset.id, savedPresets), tierModels: editing.preset.tierModels, providerId: editing.preset.providerId, createdAt: editing.preset.createdAt } : undefined}
-        taken={savedPresets.filter((p) => p.id !== editing?.preset?.id).map((p) => p.name)}
-        count={savedPresets.length}
-        onClose={() => setEditing(undefined)}
-        onSave={savePreset}
-      />
-      <PresetEditorDialog
-        open={!!editingBuiltIn}
-        mode="builtin"
-        {...(editingBuiltIn ? { builtIn: editingBuiltIn } : {})}
-        initial={editingBuiltIn ? { name: PRESET_LABELS[editingBuiltIn], kindTiers: presetKindTiers(editingBuiltIn, undefined), tierModels: settings.builtInPresetModels?.[editingBuiltIn] } : undefined}
-        taken={[]}
-        count={savedPresets.length}
-        onClose={() => setEditingBuiltIn(undefined)}
-        onSave={() => undefined}
-        onSaveModels={(models) => editingBuiltIn && saveBuiltInModels(editingBuiltIn, models)}
-      />
-      <AssignPresetDialog preset={assigning} saved={settings.savedPresets} onClose={() => setAssigning(undefined)} />
-      <Card as="section"  aria-labelledby="tier-models-heading">
-        <SectionHeading
-          as="h2"
-          id="tier-models-heading"
-          className="design__heading"
-          topic="the model per level"
-          tip="Each provider has one row per level: the model it uses for that level. It applies when a preset names this provider for a level but no model, or names no provider and this one is the factory's or the app's default. A row left empty uses the model suggested for the three built-in levels, or the provider's default. A step names its own provider or model in the Steps tab, which wins over everything here. Runs keep a copy of these tables, so a resume or re-run uses the same models; the Task tab of each factory shows which model every step will use and why."
-        >
-          Default model per level, for each provider
-        </SectionHeading>
-        {usable.length === 0 ? (
-          <p className="faint">Add and enable a provider in <Link to={{ page: 'settings', section: 'providers' }}>Providers</Link> to choose its models.</p>
-        ) : (
-          usable.map((provider) => (
-            <div key={provider.id} className="stack">
-              <h3 className="factory-settings__title">{provider.name}</h3>
-              <ProviderTierTableEditor
-                provider={provider}
-                value={tables?.[provider.id]}
-                onChange={(table) => {
-                  const next = { ...(tables ?? {}) }
-                  if (table) next[provider.id] = table
-                  else delete next[provider.id]
-                  setTables(Object.keys(next).length ? next : undefined)
-                }}
-              />
+    <SettingsBlock
+      title="Levels"
+      description="How demanding a step is. Presets and providers choose the model for each level."
+      action={<Button size="sm" icon="plus" disabled={full} onClick={() => setEditing({})}>New level…</Button>}
+    >
+      {full ? <p className="field__hint">{MAX_MODEL_LEVELS} levels is the most you can have. Delete one to make another.</p> : null}
+      <ul className="settings-rows" aria-label="Levels">
+        {levels.map((level) => (
+          <li key={level.id} className="settings-rows__row">
+            <div className="settings-rows__text">
+              <span className="settings-rows__name">{level.label}{isBuiltInTier(level.id) ? null : <Badge>Yours</Badge>}</span>
+              {level.description ? <span className="settings-rows__detail">{level.description}</span> : null}
             </div>
-          ))
-        )}
-      </Card>
-    </div>
+            <div className="settings-rows__actions">
+              {isLocalLevel(level.id) ? <Button size="sm" variant="danger" aria-label={`Delete level ${level.label}`} onClick={() => void removeLevel(level)}>Delete…</Button> : null}
+              <Button size="sm" aria-label={`Edit level ${level.label}`} onClick={() => setEditing({ level })}>Edit…</Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <LevelEditorDialog open={!!editing} level={editing?.level} taken={levels.filter((l) => l.id !== editing?.level?.id).map((l) => l.label)} onClose={() => setEditing(undefined)} onSave={saveLevel} />
+    </SettingsBlock>
   )
 }
 
-/** Under a preset whose level names a provider that was deleted or switched off: runs on it wait until another is chosen. */
-function GoneProviders({ rows }: { rows: readonly { tier: string }[] }) {
-  if (rows.length === 0) return null
+/** Edited locally and saved once typing settles or the page is left, so a slow save can never overwrite what is being typed. */
+function useDraftSetting<T>(saved: T | undefined, save: (value: T | undefined) => void): [T | undefined, (next: T | undefined) => void] {
+  const [draft, setDraft] = useState<T | undefined>(saved)
+  const dirty = useRef(false)
+  useEffect(() => {
+    if (!dirty.current) setDraft(saved)
+  }, [saved])
+  const debounced = useDebounced(draft, 500)
+  const flush = (value: T | undefined): void => {
+    if (!dirty.current) return
+    dirty.current = false
+    save(value)
+  }
+  useEffect(() => {
+    flush(debounced)
+    // Only the settled value matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debounced])
+  useFlushOnLeave(() => flush(draft))
+  return [
+    draft,
+    (next) => {
+      dirty.current = true
+      setDraft(next)
+    }
+  ]
+}
+
+function ProviderModelsBlock({ settings, providers }: { settings: Settings; providers: readonly ProviderView[] }) {
+  const [tables, setTables] = useDraftSetting<ProviderTierModels>(settings.providerTierModels, (providerTierModels) => void saveSettings({ providerTierModels }))
+  const usable = providers.filter((p) => p.enabled && isProviderAdded(p))
   return (
-    <p className="field__error" role="alert">
-      {rows.length === 1 ? 'A level uses a provider' : `${rows.length} levels use a provider`} that was deleted or switched off. Edit the preset to choose another; factories on it cannot run until then.
-    </p>
+    <SettingsBlock title="Default model per level, for each provider" description="Used when a preset does not name a model. Empty uses the model shown in grey.">
+      {usable.length === 0 ? (
+        <div className="row">
+          <span className="muted">Turn on a provider to choose its models.</span>
+          <Button size="sm" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Open providers</Button>
+        </div>
+      ) : (
+        usable.map((provider) => (
+          <section key={provider.id} className="provider-models" aria-label={provider.name}>
+            <h3 className="settings-group-title">{provider.name}</h3>
+            <ProviderTierTableEditor
+              provider={provider}
+              value={tables?.[provider.id]}
+              onChange={(table) => {
+                const next = { ...(tables ?? {}) }
+                if (table) next[provider.id] = table
+                else delete next[provider.id]
+                setTables(Object.keys(next).length ? next : undefined)
+              }}
+            />
+          </section>
+        ))
+      )}
+    </SettingsBlock>
   )
 }

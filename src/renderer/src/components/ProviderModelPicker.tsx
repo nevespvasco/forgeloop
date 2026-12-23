@@ -44,7 +44,7 @@ export function ProviderModelPicker({ value, onChange, inheritLabel, fallbackPro
   // With a level, the field says which model the provider really uses for it: its table row, a model that suits the level, or its default.
   const forLevel = level && effective ? providerTierModel(effective, level, settings?.providerTierModels)?.model : undefined
   // Without a provider the step's own (the factory's or the app's) decides, so there is no model to name yet.
-  const modelPlaceholder = level && !value.providerId ? 'Chosen by the provider that runs the step' : forLevel ? `${effective?.name}: ${forLevel}` : effective?.defaultModel ? `Default: ${effective.defaultModel}` : 'Provider default'
+  const modelPlaceholder = level && !value.providerId ? 'That provider’s model' : forLevel ? `${effective?.name}: ${forLevel}` : effective?.defaultModel ? `Default: ${effective.defaultModel}` : 'Provider default'
   const selectable = providers.filter((p) => (p.enabled && isProviderAdded(p)) || p.id === value.providerId)
   const labelClass = hideLabels ? 'sr-only' : 'field__label'
   const label = (text: string): string => (labelPrefix ? `${labelPrefix} ${text.toLowerCase()}` : text)

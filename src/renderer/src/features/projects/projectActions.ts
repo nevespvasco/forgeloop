@@ -1,5 +1,4 @@
 import type { Project } from '@shared/domain'
-import { applyFactoryDefaults } from '@shared/factory-defaults-helpers'
 import { api } from '@/api'
 import { errorMessage } from '@/lib/errors'
 import { confirmWithChoice } from '@/state/confirm'
@@ -7,7 +6,7 @@ import { useCatalog } from '@/state/catalog'
 import { askFactoryIdentity } from '@/state/identity'
 import { toast } from '@/state/toasts'
 import { pickProjectFolder, runsChoice } from '@/features/factories/factoryActions'
-import { blankFactory, openFactory } from '@/features/factories/newFactory'
+import { openFactory, openNewFactory } from '@/features/factories/newFactory'
 
 /** Chooses a folder and saves it as a project (the one that already has that folder, if any). Resolves the project, or null. */
 export async function addProjectFromFolder(path?: string): Promise<Project | null> {
@@ -23,18 +22,9 @@ export async function addProjectFromFolder(path?: string): Promise<Project | nul
   }
 }
 
-/** A blank factory inside a project. The project decides the folder, the files and where a run works, so those defaults are left out. */
-export async function newFactoryInProject(project: Project): Promise<void> {
-  const identity = await askFactoryIdentity({}, { projectId: project.id })
-  if (!identity) return
-  try {
-    const defaults = useCatalog.getState().settings.data?.factoryDefaults
-    const base = { ...blankFactory(identity), projectId: project.id }
-    const factory = applyFactoryDefaults(base, defaults ? { ...defaults, context: undefined, workspace: undefined } : undefined, useCatalog.getState().settings.data?.savedPresets)
-    openFactory(await api.factories.save(factory), 'task')
-  } catch (error) {
-    toast.error('Could not create factory', errorMessage(error))
-  }
+/** The "New factory" dialog with this project already chosen. */
+export function newFactoryInProject(project: Project): void {
+  openNewFactory({ projectId: project.id })
 }
 
 /** A factory made from a template, inside a project. */

@@ -1,22 +1,27 @@
-/* ---------- The Task tab (the new run and the run below it) ---------- */
-.run-tab {
-  width: 100%;
-  max-width: var(--content-width);
-  margin: 0 auto;
-  padding: var(--space-5) var(--space-8) var(--space-10);
-}
+/* ---------- The Task tab (the task and the run below it) ---------- */
 .run-tab {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-4);
+  width: 100%;
 }
-/* The composer starts something new; the console below shows what already happened. A rule keeps them apart. */
-.run-tab > .run {
-  padding-top: var(--space-6);
+/* The box starts something new; the console below shows what already happened. A rule keeps them apart. */
+.run-tab__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding-top: var(--space-4);
   border-top: 1px solid var(--border);
 }
-.run-form {
-  gap: 0.5rem;
+.run-tab__heading {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.card.run-form {
+  gap: var(--space-3);
 }
 .run-form__folder > div:nth-child(2) {
   display: flex;
@@ -27,18 +32,25 @@
   min-height: 6.5rem;
   font-size: var(--text-md);
 }
-.run-form__footer {
-  margin-top: var(--space-2);
-}
-.run-form__options-body {
+.run-form__links {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  max-width: 34rem;
-  padding-top: var(--space-1);
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+  font-size: var(--text-sm);
 }
-.run-form__actions {
+.run-form__links a {
   display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+}
+.run-form__links a:hover {
+  color: var(--accent);
+}
+.run-form__footer {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
@@ -57,4 +69,3 @@
   margin: 0;
   font-size: var(--text-sm);
 }
-

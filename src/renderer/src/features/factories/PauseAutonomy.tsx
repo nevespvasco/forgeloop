@@ -37,7 +37,7 @@ export function PauseAutonomy() {
         disabled={paused === undefined && readError === undefined}
         onChange={(on) => void change(on)}
         label="Pause autonomy"
-        description="While on, every question goes to you (or is refused when nobody is there), in every run, until you turn it off or restart the app."
+        description="Every question in every run goes to you, or is refused when nobody is there, until you turn this off or restart the app."
       />
       {readError ? (
         <p className="field__error" role="alert">

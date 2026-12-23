@@ -1,29 +1,34 @@
-import { QualityStepBody } from './QualityStepBody'
-import { useContext, useMemo, type KeyboardEvent, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { Collapse } from 'aifactory-ui'
 import type { Step, StepKind } from '@shared/domain'
 import { appRunOf, describeAppRun } from '@shared/domain-helpers'
 import { Badge } from '@/components/Badge'
+import { IconButton } from '@/components/Button'
+import { Callout } from '@/components/Callout'
 import { Card } from '@/components/Card'
+import { Field, Select } from '@/components/Fields'
+import { Icon } from '@/components/Icon'
 import { KindGlyph } from '@/components/KindGlyph'
-import { KIND_ICON } from '@/lib/kindIcons'
-import { Icon, type IconName } from '@/components/Icon'
 import { Menu, type MenuItem } from '@/components/Menu'
-import { Select } from '@/components/Fields'
-import { adoptKindDefaults, changeLeafKind, KIND_META, KIND_TONE, LEAF_KINDS, lostByKindChange, siblingsOf } from '@/lib/steps'
-import { routeHeadline, stepFacts, stepHeadline } from '@/lib/stepSummary'
-import { StepAiContext } from '../stepAi'
-import { useCatalog } from '@/state/catalog'
+import { pluralize } from '@/lib/format'
+import { KIND_ICON } from '@/lib/kindIcons'
+import { adoptKindDefaults, changeLeafKind, KIND_META, KIND_TONE, lostByKindChange, siblingsOf } from '@/lib/steps'
+import { routeHeadline } from '@/lib/stepSummary'
 import { confirm } from '@/state/confirm'
+import { StepAiContext } from '../stepAi'
 import type { BodyProps } from './bodies'
-import { ForEachBody, LoopBody, ParallelBody } from './ContainerBodies'
 import { CommandStepBody } from './CommandStepBody'
+import { ForEachBody, LoopBody, ParallelBody } from './ContainerBodies'
 import { DeviceStepBody } from './DeviceStepBody'
 import { ModelStepBody } from './ModelStepBody'
 import { PullRequestStepBody } from './PullRequestStepBody'
+import { QualityStepBody } from './QualityStepBody'
 import { RouteStepBody } from './RouteStepBody'
 import { useStepIssues } from './stepIssues'
+import { misplacedKind, switchableKinds, type NestedIn } from './stepKinds'
+import { asksFirst, listFacts, stepLine } from './stepText'
+import { useStepsEnv } from './stepsEnv'
 import './steps.css'
-import { Collapse } from 'aifactory-ui'
 
 export { KIND_ICON }
 
@@ -33,6 +38,10 @@ interface Props {
   count: number
   rootSteps: Step[]
   projectPath?: string
+  /** The kind of the step this one sits in: it decides which types it can be. */
+  nested?: NestedIn
+  /** The handle that drags the step. */
+  grip?: ReactNode
   expanded: boolean
   onToggle(): void
   onChange(step: Step): void
@@ -47,22 +56,38 @@ const describeDevice = (step: Step): string => {
   return app ? describeAppRun(app).join(' → ') : 'Nothing chosen to run'
 }
 
+/** The type of a step that has something to write or run. A container keeps its type, and so does a route, which has no text to carry over. */
+const keepsKind = (kind: StepKind): boolean => kind === 'loop' || kind === 'parallel' || kind === 'for-each' || kind === 'route'
+
 /**
- * One step. Closed: a headline and a few facts. Open: the one main thing the step is about, then its other settings as lines
- * that say what they are set to. The header carries only what needs attention.
+ * One step. Closed, the whole row opens it: what it is called, what it does, its model, and only what someone changed. Open: the few
+ * fields that matter, then its other settings in named groups that say what is set inside.
  */
-export function StepCard({ step, index, count, rootSteps, projectPath, expanded, onToggle, onChange, onRemove, onDuplicate, onMove, renderNested }: Props) {
+export function StepCard({ step, index, count, rootSteps, projectPath, nested, grip, expanded, onToggle, onChange, onRemove, onDuplicate, onMove, renderNested }: Props) {
   const issues = useStepIssues(step, rootSteps, projectPath)
-  const providers = useCatalog((s) => s.providers.data)
+  const env = useStepsEnv()
   const bodyId = `step-body-${step.id}`
-  const providerName = step.providerId ? providers.find((p) => p.id === step.providerId)?.name : undefined
-  // Kinds whose type cannot be switched in place: containers, and a route, which has no prompt to carry over.
-  const container = step.kind === 'loop' || step.kind === 'parallel' || step.kind === 'for-each' || step.kind === 'route'
-  const facts = useMemo(() => stepFacts(step, providerName), [step, providerName])
+  const misplaced = misplacedKind(step.kind, nested)
+  const problems = issues.count + (misplaced ? 1 : 0)
+  const model = env.models.get(step.id)
+
+  // Opening swaps the row for a header, so the button that was pressed is gone: its counterpart takes the focus.
+  const toggleRef = useRef<HTMLButtonElement>(null)
+  const pressed = useRef(false)
+  const toggle = (): void => {
+    pressed.current = true
+    onToggle()
+  }
+  useEffect(() => {
+    if (!pressed.current) return
+    pressed.current = false
+    toggleRef.current?.focus({ preventScroll: true })
+  }, [expanded])
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
     event.preventDefault()
+    event.stopPropagation()
     onMove(event.key === 'ArrowUp' ? -1 : 1)
   }
 
@@ -84,8 +109,8 @@ export function StepCard({ step, index, count, rootSteps, projectPath, expanded,
   const aiItems: MenuItem[] =
     openAi && rootIndex !== -1
       ? [
-          { id: 'ai-insert', label: 'Add a step after this with AI…', icon: 'sparkles', separated: true, onSelect: () => openAi({ kind: 'insert', after: rootIndex }) },
-          { id: 'ai-change', label: 'Change this step with AI…', icon: 'sparkles', onSelect: () => openAi({ kind: 'change', index: rootIndex }) }
+          { id: 'ai-change', label: 'Change this step with AI…', icon: 'sparkles', separated: true, onSelect: () => openAi({ kind: 'change', index: rootIndex }) },
+          { id: 'ai-insert', label: 'Add a step after this with AI…', icon: 'sparkles', onSelect: () => openAi({ kind: 'insert', after: rootIndex }) }
         ]
       : []
 
@@ -110,49 +135,76 @@ export function StepCard({ step, index, count, rootSteps, projectPath, expanded,
   else if (step.kind === 'route') body = <RouteStepBody {...bodyProps} />
   else body = <ModelStepBody {...bodyProps} />
 
+  const flags = (
+    <span className="step-card__flags">
+      {problems > 0 ? <Badge tone="warning" icon="alert">{pluralize(problems, 'thing')} to fix</Badge> : null}
+      {step.disabled ? <Badge>Skipped</Badge> : null}
+      {!step.disabled && asksFirst(step, env.trusted) ? <Badge icon="shield">Asks first</Badge> : null}
+      {!step.disabled && step.gate !== 'none' && !(asksFirst(step, env.trusted) && step.gate === 'before') ? <Badge icon="pause">{step.gateWhen ? 'May stop for you' : 'Stops for you'}</Badge> : null}
+    </span>
+  )
+  const mark = (
+    <>
+      <span className="step-card__index" aria-hidden="true">{index + 1}</span>
+      <span className="step-card__glyph" aria-hidden="true"><KindGlyph kind={step.kind} size={15} /></span>
+    </>
+  )
+  const facts = listFacts(step)
+  const line = step.kind === 'route' ? routeHeadline(step, (id) => siblingsOf(rootSteps, step.id).siblings.find((s) => s.id === id)?.title ?? id) : stepLine(step, describeDevice)
+
   return (
     <Card as="article" className={`step-card${step.disabled ? ' step-card--disabled' : ''}${expanded ? ' step-card--open' : ''}`} data-step-id={step.id} data-kind={step.kind} data-tone={KIND_TONE[step.kind]} onKeyDown={onKeyDown} aria-label={`Step ${index + 1}: ${step.title}`}>
       <div className="step-card__header">
-        <button type="button" className="step-card__toggle" aria-expanded={expanded} aria-controls={bodyId} aria-label={expanded ? `Collapse step ${index + 1}` : `Expand step ${index + 1}`} onClick={onToggle}>
-          <span className="step-card__index" aria-hidden="true">{index + 1}</span>
-          <Icon name="chevronRight" size={14} className="chevron-turn" />
-        </button>
-        <span className="step-card__glyph" aria-hidden="true"><KindGlyph kind={step.kind} size={15} /></span>
-        <input
-          className="step-card__title"
-          data-step-title
-          aria-label="Step name"
-          value={step.title}
-          onChange={(e) => onChange({ ...step, title: e.target.value })}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') (e.target as HTMLInputElement).blur()
-          }}
-        />
-        <div className="step-card__flags">
-          {issues.count > 0 ? <Badge tone="warning" icon="alert" title="Things to fix in this step">{issues.count}</Badge> : null}
-          {step.disabled ? <Badge title="Kept, but not run">Skipped</Badge> : null}
-          {(step.kind === 'pull-request' || step.kind === 'device' || step.kind === 'quality') && !step.disabled ? <Badge icon="pause" title="It asks before it runs">Asks first</Badge> : null}
-        </div>
+        {grip}
+        {expanded ? (
+          <>
+            {mark}
+            <input
+              className="step-card__title"
+              data-step-title
+              aria-label="Step name"
+              value={step.title}
+              onChange={(e) => onChange({ ...step, title: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') (e.target as HTMLInputElement).blur()
+              }}
+            />
+            {flags}
+            <IconButton ref={toggleRef} size="sm" icon="chevronUp" label={`Close step ${index + 1}`} aria-expanded aria-controls={bodyId} onClick={toggle} />
+          </>
+        ) : (
+          <button ref={toggleRef} type="button" className="step-card__row" aria-expanded={false} aria-controls={bodyId} aria-label={`Edit step ${index + 1}: ${step.title}`} onClick={toggle}>
+            {mark}
+            <span className="step-card__text">
+              <span className="step-card__name">{step.title}</span>
+              <span className={`step-card__line truncate${step.kind === 'command' ? ' mono' : ''}`}>{line}</span>
+              {model || facts.length > 0 ? (
+                <span className="step-card__facts">
+                  {model ? <span className="mono">{model}</span> : null}
+                  {facts.map((fact) => <span key={fact}>{fact}</span>)}
+                </span>
+              ) : null}
+            </span>
+            {flags}
+            <Icon name="chevronDown" size={14} className="step-card__chevron" />
+          </button>
+        )}
         <Menu label={`Actions for step ${index + 1}`} iconOnly size="sm" align="end" items={actions} />
       </div>
 
-      <Collapse open={!expanded}>
-        <div className="step-card__summary">
-          <p className={`step-card__headline${step.kind === 'command' ? ' mono' : ''} truncate`}>{step.kind === 'route' ? routeHeadline(step, (id) => siblingsOf(rootSteps, step.id).siblings.find((s) => s.id === id)?.title ?? id) : stepHeadline(step, describeDevice)}</p>
-          {facts.length > 0 ? <p className="step-card__facts">{facts.join(' · ')}</p> : null}
-        </div>
-      </Collapse>
       <Collapse open={expanded} id={bodyId}>
         <div className="step-card__body">
-          {!container ? (
-            <label className="step-type">
-              <span className="step-type__label">Type</span>
-              <Select aria-label="Step type" className="step-type__select" value={step.kind} onChange={(e) => changeKind(e.target.value as StepKind)}>
-                {LEAF_KINDS.map((k) => <option key={k} value={k}>{KIND_META[k].label} — {KIND_META[k].description}</option>)}
-              </Select>
-            </label>
+          {misplaced ? <Callout tone="warning" role="alert" icon={<Icon name="alert" size={16} />}>{misplaced}</Callout> : null}
+          {keepsKind(step.kind) ? (
+            <p className="quiet-line">{KIND_META[step.kind].label}: {KIND_META[step.kind].description.charAt(0).toLowerCase() + KIND_META[step.kind].description.slice(1)}.</p>
           ) : (
-            <p className="step-type step-type--fixed">{KIND_META[step.kind].label} · {KIND_META[step.kind].description}</p>
+            <Field label="Type">
+              {(id) => (
+                <Select id={id} value={step.kind} onChange={(e) => changeKind(e.target.value as StepKind)}>
+                  {switchableKinds(step.kind, nested).map((k) => <option key={k} value={k}>{KIND_META[k].label}: {KIND_META[k].description}</option>)}
+                </Select>
+              )}
+            </Field>
           )}
           {body}
         </div>

@@ -11,7 +11,7 @@ export function useSaveAsTemplate(): { start(factory: Factory): void; dialog: Re
     <TemplateDetailsDialog
       open={factory !== null}
       title="Save as template"
-      description="Keeps the steps, prompts and context settings. The project folder, command trust, schedule and budget are not saved, so every factory made from it starts untrusted."
+      description="Keeps the steps, roles, models, skills and file choices. The project folder, command trust, schedule and budget are not saved, so every factory made from it starts untrusted."
       confirmLabel="Save template"
       initial={{ name: factory?.name ?? '', description: factory?.description ?? '', category: 'build' }}
       onSubmit={async (details) => {

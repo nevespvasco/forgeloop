@@ -1,5 +1,7 @@
-.project-templates__item,
-.project-factories__link {
+.row--wrap {
+  flex-wrap: wrap;
+}
+.project-templates__item {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -7,26 +9,32 @@
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius);
   color: var(--text);
-  text-decoration: none;
 }
-.row--wrap {
-  flex-wrap: wrap;
+.project-templates__item:hover {
+  background: var(--bg-hover);
 }
-.project-inheritance__list {
+.project-card__path {
+  -webkit-line-clamp: 1;
+  overflow-wrap: anywhere;
+}
+.project-starts {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.project-inheritance__list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: var(--space-3);
+  margin-top: var(--space-4);
 }
-.project-templates__item:hover,
-.project-factories__link:hover {
-  background: var(--bg-hover);
+.save-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-5);
+  font-size: var(--text-sm);
+  background: var(--warning-soft);
+  border-bottom: 1px solid var(--border);
+}
+.save-bar > svg {
+  flex: none;
+  color: var(--warning);
 }

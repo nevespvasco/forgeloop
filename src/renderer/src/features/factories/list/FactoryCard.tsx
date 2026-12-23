@@ -1,25 +1,24 @@
 import { useMemo } from 'react'
-import { CardFooter, CardHeader, CardStats } from 'aifactory-ui'
 import type { Factory, ScheduleInfo } from '@shared/domain'
 import { api } from '@/api'
-import { StatusPill } from '@/components/Badge'
-import { IconButton } from '@/components/Button'
+import { Button } from '@/components/Button'
 import { Card } from '@/components/Card'
+import { Checkbox } from '@/components/Checkbox'
 import { Icon, type IconName } from '@/components/Icon'
 import { Link } from '@/components/Link'
 import { Menu } from '@/components/Menu'
 import { Spinner } from '@/components/Spinner'
 import { type BoardRun, type BoardState } from '@/lib/factoryBoard'
-import { formatRelative, pluralize } from '@/lib/format'
+import { formatDateTime, formatRelative, pluralize } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
-import { describeSchedule } from '@/lib/schedule'
 import { navigate } from '@/lib/router'
+import { RUN_STATUS_LABEL } from '@/lib/runs'
+import { describeSchedule } from '@/lib/schedule'
 import { countAllSteps } from '@/lib/steps'
-import { providerLabel, useCatalog } from '@/state/catalog'
+import { useCatalog } from '@/state/catalog'
 import { useLiveSummaries, useRuns } from '@/state/runs'
-import { useTree } from '@/state/tree'
-import { useSaveAsTemplate } from '@/features/templates/useSaveAsTemplate'
-import { archiveFactory, cleanUpRuns, deleteFactory, duplicateFactory, exportFactory, renameFactory, togglePin } from '../factoryActions'
+import { useUi } from '@/state/ui'
+import { useFactoryMenu } from '../useFactoryMenu'
 
 export type LastRun = BoardRun
 
@@ -49,24 +48,51 @@ export function useSchedules(): Map<string, ScheduleInfo> {
   return useMemo(() => new Map((data ?? []).map((info) => [info.factoryId, info])), [data])
 }
 
-const STATE_VIEW: Record<BoardState, { label: string; icon: IconName | 'spinner'; tone: 'accent' | 'info' | 'error' | 'muted' }> = {
-  'needs-you': { label: 'Needs you', icon: 'pause', tone: 'accent' },
-  running: { label: 'Running', icon: 'spinner', tone: 'info' },
-  failed: { label: 'Last run failed', icon: 'errorCircle', tone: 'error' },
-  draft: { label: 'Draft', icon: 'edit', tone: 'muted' },
-  scheduled: { label: 'Scheduled', icon: 'clock', tone: 'info' },
-  idle: { label: 'Ready', icon: 'checkCircle', tone: 'muted' }
+interface StateView {
+  label: string
+  icon: IconName | 'spinner'
+  tone: 'accent' | 'info' | 'error' | 'success' | 'muted'
+}
+
+/** One line that says how the factory stands: what waits, what runs, or how the last run ended. */
+function stateView(state: BoardState, lastRun: LastRun | undefined, runsKnown: boolean): StateView {
+  switch (state) {
+    case 'needs-you':
+      return { label: 'Needs you', icon: 'pause', tone: 'accent' }
+    case 'running':
+      return { label: 'Running', icon: 'spinner', tone: 'info' }
+    case 'failed':
+      return { label: 'Last run failed', icon: 'errorCircle', tone: 'error' }
+    case 'draft':
+      return { label: 'No steps yet', icon: 'edit', tone: 'muted' }
+    default:
+      if (!lastRun) return { label: runsKnown ? 'Never run' : '—', icon: 'history', tone: 'muted' }
+      return lastRun.status === 'succeeded'
+        ? { label: 'Last run succeeded', icon: 'checkCircle', tone: 'success' }
+        : { label: `Last run: ${RUN_STATUS_LABEL[lastRun.status].toLowerCase()}`, icon: 'history', tone: 'muted' }
+  }
 }
 
 /** Status in a list is an icon with coloured text, never a filled lozenge (ADR-0019). */
-function StateLabel({ state }: { state: BoardState }) {
-  const view = STATE_VIEW[state]
+function StateLabel({ state, lastRun, runsKnown }: { state: BoardState; lastRun: LastRun | undefined; runsKnown: boolean }) {
+  const view = stateView(state, lastRun, runsKnown)
   return (
-    <span className={`factory-card__state factory-card__state--${view.tone}`}>
-      {view.icon === 'spinner' ? <Spinner size={12} /> : <Icon name={view.icon} size={12} />}
-      {view.label}
+    <span className="factory-card__line">
+      <span className={`factory-card__state factory-card__state--${view.tone}`}>
+        {view.icon === 'spinner' ? <Spinner size={12} /> : <Icon name={view.icon} size={12} />}
+        {view.label}
+      </span>
+      {lastRun && state !== 'draft' ? <time className="faint" dateTime={new Date(lastRun.startedAt).toISOString()}>{formatRelative(lastRun.startedAt)}</time> : null}
     </span>
   )
+}
+
+/** While factories are being picked, a card is a box to tick instead of a link. */
+export interface CardSelection {
+  /** The Select mode is on: every card shows its box. */
+  active: boolean
+  selected: boolean
+  toggle(shift: boolean): void
 }
 
 interface Props {
@@ -79,90 +105,88 @@ interface Props {
   schedule: ScheduleInfo | undefined
   /** Show which project the factory belongs to. Off when the card sits under its project's heading. */
   showProject?: boolean
+  selection?: CardSelection
 }
 
-/** A factory in the list: its name opens it; the state, the provider, the size and the last run are read off the card. */
-export function FactoryCard({ factory, state, lastRun, runsKnown, schedule, showProject = true }: Props) {
-  const providers = useCatalog((s) => s.providers.data)
-  const projects = useCatalog((s) => s.projects.data)
-  const project = showProject ? projects.find((p) => p.id === factory.projectId) : undefined
+/** A factory in the list: its name opens it, one line says how it stands, one button runs or opens it. */
+export function FactoryCard({ factory, state, lastRun, runsKnown, schedule, showProject = true, selection }: Props) {
+  const project = useCatalog((s) => (showProject ? s.projects.data.find((p) => p.id === factory.projectId) : undefined))
   const schedulerOn = useCatalog((s) => s.settings.data?.schedulerEnabled ?? true)
-  const saveTemplate = useSaveAsTemplate()
+  const menu = useFactoryMenu(factory)
+  const picking = selection?.active === true
   const scheduled = factory.schedule?.enabled ? factory.schedule : undefined
+  const open = (): void => navigate({ page: 'factory', id: factory.id, tab: 'task' })
+  // Run uses the saved task, so a factory without one opens instead, and so does one that is busy or has nothing to run.
+  const canRun = (state === 'idle' || state === 'scheduled' || state === 'failed') && !!factory.task?.trim() && factory.steps.some((s) => !s.disabled)
+  const run = (): void => {
+    useUi.getState().requestRun(factory.id)
+    open()
+  }
+
   return (
-    <Card as="li" className={`factory-card${state === 'needs-you' ? ' is-waiting' : ''}`} data-state={state}>
-      {saveTemplate.dialog}
-      <CardHeader
-        icon={<Icon name={factory.pinned ? 'pin' : 'layers'} size={18} />}
-        title={
-          <Link to={{ page: 'factory', id: factory.id, tab: 'task' }} className="factory-card__link" data-nav-item>
+    <Card as="li" className={`factory-card${state === 'needs-you' ? ' is-waiting' : ''}${selection?.selected ? ' is-selected' : ''}`} data-state={state}>
+      {menu.dialog}
+      <div className="factory-card__head">
+        {picking ? (
+          <span className="factory-card__actions">
+            <Checkbox checked={selection.selected} onChange={() => selection.toggle(false)} aria-label={`Select ${factory.name}`} />
+          </span>
+        ) : null}
+        <h3 className="factory-card__title">
+          <Link
+            to={{ page: 'factory', id: factory.id, tab: 'task' }}
+            className="factory-card__link truncate"
+            data-nav-item
+            onClick={(event) => {
+              if (!selection || !(picking || event.metaKey || event.ctrlKey || event.shiftKey)) return
+              event.preventDefault()
+              selection.toggle(event.shiftKey)
+            }}
+          >
             {factory.name}
           </Link>
-        }
-        description={factory.description || <span className="faint">No description</span>}
-        action={
+          {factory.pinned ? (
+            <span className="factory-card__pin" role="img" aria-label="Pinned"><Icon name="pin" size={12} /></span>
+          ) : null}
+        </h3>
+        {picking ? null : (
           <span className="factory-card__actions">
-            <IconButton icon="pin" size="sm" label={factory.pinned ? 'Unpin' : 'Pin to top'} active={factory.pinned} onClick={() => void togglePin(factory)} />
-            <Menu
-              iconOnly
-              size="sm"
-              align="end"
-              label={`Actions for ${factory.name}`}
-              items={[
-                { id: 'design', label: 'Edit steps', icon: 'edit', onSelect: () => navigate({ page: 'factory', id: factory.id, tab: 'steps' }) },
-                { id: 'rename', label: 'Rename…', icon: 'edit', onSelect: () => void renameFactory(factory) },
-                { id: 'duplicate', label: 'Duplicate', icon: 'copy', onSelect: () => void duplicateFactory(factory.id) },
-                { id: 'copy', label: 'Copy to project…', icon: 'folder', onSelect: () => useTree.getState().setCopying(factory.id) },
-                { id: 'template', label: 'Save as template…', icon: 'grid', onSelect: () => saveTemplate.start(factory) },
-                { id: 'export', label: 'Export to file…', icon: 'download', onSelect: () => void exportFactory(factory.id) },
-                { id: 'runs', label: 'Clean up runs…', icon: 'history', onSelect: () => cleanUpRuns({ factoryId: factory.id }) },
-                { id: 'archive', label: 'Archive', icon: 'archive', separated: true, onSelect: () => void archiveFactory(factory, true) },
-                { id: 'delete', label: 'Delete…', icon: 'trash', danger: true, separated: true, onSelect: () => void deleteFactory(factory) }
-              ]}
-            />
+            <Menu iconOnly size="sm" align="end" label={`Actions for ${factory.name}`} items={menu.items} />
           </span>
-        }
-      />
-      <CardStats
-        items={[
-          { label: 'Steps', value: pluralize(countAllSteps(factory.steps), 'step') },
-          {
-            label: 'Last run',
-            value: lastRun ? (
-              <span className="factory-card__last">
-                <StatusPill status={lastRun.status} />
-                <time className="faint" dateTime={new Date(lastRun.startedAt).toISOString()}>{formatRelative(lastRun.startedAt)}</time>
-              </span>
-            ) : runsKnown ? (
-              <span className="faint">Never run</span>
-            ) : (
-              '—'
-            )
-          }
-        ]}
-      />
-      <CardFooter>
-        <span className="factory-card__foot">
-          <StateLabel state={state} />
-          {project ? (
-            <span className="factory-card__project">
-              <Icon name="folder" size={12} />
-              <span className="truncate">{project.name}</span>
-            </span>
-          ) : null}
-          <span className="truncate">{providerLabel(providers, factory.providerId)}</span>
-          {scheduled ? (
-            <span
-              className={`factory-card__schedule${schedulerOn ? '' : ' is-paused'}`}
-              title={`${describeSchedule(scheduled)}${schedulerOn ? '' : ' (paused: scheduled runs are off in Settings)'}${schedule?.nextRunAt ? `. Next run ${new Date(schedule.nextRunAt).toLocaleString()}` : ''}`}
-            >
-              <Icon name="clock" size={12} />
-              <span className="sr-only">Scheduled: </span>
+        )}
+      </div>
+      {factory.description ? <p className="factory-card__description">{factory.description}</p> : null}
+      <div className="factory-card__facts">
+        <StateLabel state={state} lastRun={lastRun} runsKnown={runsKnown} />
+        {scheduled ? (
+          <span className="factory-card__line faint">
+            <Icon name="clock" size={12} />
+            <span>
               {describeSchedule(scheduled)}
+              {!schedulerOn ? ' · paused in Settings' : schedule?.nextRunAt ? ` · next ${formatDateTime(schedule.nextRunAt)}` : ''}
             </span>
-          ) : null}
-        </span>
-      </CardFooter>
+          </span>
+        ) : null}
+      </div>
+      <div className="factory-card__foot">
+        {project ? (
+          <span className="factory-card__project">
+            <Icon name="folder" size={12} />
+            <span className="truncate">{project.name}</span>
+          </span>
+        ) : null}
+        <span className="factory-card__project">{pluralize(countAllSteps(factory.steps), 'step')}</span>
+        <span className="spacer" />
+        {picking ? null : (
+          <span className="factory-card__actions">
+            {canRun ? (
+              <Button size="sm" icon="play" aria-label={`Run ${factory.name}`} onClick={run}>Run</Button>
+            ) : (
+              <Button size="sm" aria-label={`Open ${factory.name}`} onClick={open}>Open</Button>
+            )}
+          </span>
+        )}
+      </div>
     </Card>
   )
 }

@@ -3,8 +3,8 @@ import type { FactoryTemplate, TemplateCategory } from '@shared/domain'
 import { projectsForTemplate } from '@shared/project-helpers'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
-import { Icon } from '@/components/Icon'
 import { Button } from '@/components/Button'
+import { Callout } from '@/components/Callout'
 import { Menu } from '@/components/Menu'
 import { Select, Segmented } from '@/components/Fields'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
@@ -14,16 +14,16 @@ import { Tabs, tabPanelProps, type TabItem } from '@/components/Tabs'
 import { navigate } from '@/lib/router'
 import { pluralize } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
-import { countAllSteps } from '@/lib/steps'
+import { templateSkillHints } from '@/lib/templateSkills'
+import { addProjectFromFolder } from '@/features/projects/projectActions'
 import { useCatalog } from '@/state/catalog'
 import { useTree } from '@/state/tree'
 import { CATEGORY_LABEL, CATEGORY_ORDER } from './categories'
-import { TemplateDetailsDialog } from './TemplateDetailsDialog'
 import { TemplatePreview } from './TemplatePreview'
 import { byCategory, defaultTab, groupTemplates, type TemplateTab } from './templateGroups'
 import { useTemplateActions } from './useTemplateActions'
 import './templates.css'
-import { CardFooter, CardHeader, CardStats, SearchField } from 'aifactory-ui'
+import { CardHeader, SearchField } from 'aifactory-ui'
 import { Card } from '@/components/Card'
 import { Kbd } from '@/components/Kbd'
 
@@ -31,17 +31,16 @@ function TemplateCard({ template, projectId, onChanged }: { template: FactoryTem
   const projects = useCatalog((s) => s.projects.data)
   const linked = projectsForTemplate(projects.filter((p) => p.archivedAt === undefined), template.id)
   const [previewing, setPreviewing] = useState(false)
-  const [editing, setEditing] = useState(false)
   const { busy, use, restore, remove } = useTemplateActions(template, projectId, onChanged)
+  // A template that suggests skills asks about them first, in its details.
+  const asksSkills = templateSkillHints(template).length > 0
   return (
     <Card as="li" className="template-card">
       <CardHeader
-        icon={<Icon name="grid" size={18} />}
         title={
-          // The whole card opens the preview: this button's ::after covers it, the menu and Use button sit above.
-          <button type="button" className="template-card__open" onClick={() => setPreviewing(true)} aria-label={`Preview template ${template.name}`}>{template.name}</button>
+          // The whole card opens the details: this button's ::after covers it, the menu and the buttons sit above.
+          <button type="button" className="template-card__open" onClick={() => setPreviewing(true)} aria-label={`Details of ${template.name}`}>{template.name}</button>
         }
-        description={template.description || <span className="faint">No description</span>}
         action={
           <span className="template-card__menu">
             <Menu
@@ -50,8 +49,7 @@ function TemplateCard({ template, projectId, onChanged }: { template: FactoryTem
               align="end"
               label={`Actions for template ${template.name}`}
               items={[
-                { id: 'edit', label: 'Edit template…', icon: 'edit', onSelect: () => navigate({ page: 'templates', id: template.id }) },
-                ...(template.custom ? [{ id: 'details', label: 'Rename or recategorise…', icon: 'edit' as const, onSelect: () => setEditing(true) }] : []),
+                { id: 'edit', label: 'Edit…', icon: 'edit', onSelect: () => navigate({ page: 'templates', id: template.id }) },
                 ...(template.replaces ? [{ id: 'restore', label: 'Restore original…', icon: 'refresh' as const, danger: true, separated: true, onSelect: () => void restore() }] : []),
                 ...(template.custom && !template.replaces ? [{ id: 'delete', label: 'Delete…', icon: 'trash' as const, danger: true, separated: true, onSelect: () => void remove() }] : [])
               ]}
@@ -59,38 +57,20 @@ function TemplateCard({ template, projectId, onChanged }: { template: FactoryTem
           </span>
         }
       />
-      <CardStats
-        items={[
-          { label: 'Category', value: <span className="template-card__category"><Badge>{CATEGORY_LABEL[template.category]}</Badge>{template.replaces ? <Badge tone="info" title="Your edited version of a built-in template">Edited</Badge> : null}</span> },
-          { label: 'Steps', value: pluralize(countAllSteps(template.steps), 'step') }
-        ]}
-      />
-      <CardFooter
-        action={
-          <span className="template-card__use">
-            <Button size="sm" variant="primary" loading={busy} disabled={!projectId} data-nav-item onClick={() => void use()} aria-label={`Use template ${template.name}`}>
-              Use template
-            </Button>
-          </span>
-        }
-      >
-        {template.custom ? 'Yours' : 'Built-in'}
-      </CardFooter>
-      <TemplatePreview template={template} projectId={projectId} linkedProjects={linked} open={previewing} onClose={() => setPreviewing(false)} onRename={() => setEditing(true)} onChanged={onChanged} />
-      {template.custom ? (
-        <TemplateDetailsDialog
-          open={editing}
-          title="Edit template"
-          description="Only the card changes. Factories already made from this template are not touched."
-          confirmLabel="Save"
-          initial={{ name: template.name, description: template.description, category: template.category }}
-          onSubmit={async (details) => {
-            await api.templates.update(template.id, details)
-            onChanged()
-          }}
-          onClose={() => setEditing(false)}
-        />
-      ) : null}
+      {template.description ? <p className="template-card__description">{template.description}</p> : null}
+      <div className="template-card__footer">
+        <span className="template-card__meta">
+          {pluralize(template.outline.length, 'step')}
+          {template.replaces ? <Badge tone="info" title="Your edited version of a built-in template">Edited</Badge> : null}
+        </span>
+        <span className="template-card__buttons">
+          <Button size="sm" variant="ghost" onClick={() => setPreviewing(true)}>Details</Button>
+          <Button size="sm" loading={busy} disabled={!projectId} data-nav-item onClick={() => (asksSkills ? setPreviewing(true) : void use())} aria-label={`Use template ${template.name}`}>
+            Use template
+          </Button>
+        </span>
+      </div>
+      <TemplatePreview template={template} projectId={projectId} linkedProjects={linked} open={previewing} onClose={() => setPreviewing(false)} onChanged={onChanged} />
     </Card>
   )
 }
@@ -148,8 +128,8 @@ export function TemplatesPage() {
     }
     if (tab === 'project') {
       return shown.length === 0 ? (
-        <EmptyState compact icon="grid" title="No templates linked to this project yet" description="Every template works in every project. Link the ones you reach for most and they show up here.">
-          {project ? <Button onClick={() => navigate({ page: 'projects', id: project.id })}>Choose on the project</Button> : null}
+        <EmptyState compact icon="grid" title="No templates linked to this project yet" description="Link the ones you use most and they show up here.">
+          {project ? <Button onClick={() => navigate({ page: 'projects', id: project.id, tab: 'settings' })}>Open the project</Button> : null}
           <Button variant="ghost" onClick={() => setPicked('builtin')}>Browse built-in</Button>
         </EmptyState>
       ) : (
@@ -158,8 +138,9 @@ export function TemplatesPage() {
     }
     if (tab === 'mine') {
       return shown.length === 0 ? (
-        <EmptyState compact icon="grid" title="Nothing saved yet" description="Open a factory’s actions menu and choose Save as template… to reuse its steps later.">
-          <Button onClick={() => setPicked('builtin')}>Browse built-in</Button>
+        <EmptyState compact icon="grid" title="Nothing saved yet" description="Open a factory’s ⋯ menu and choose “Save as template…” to reuse its steps.">
+          <Button onClick={() => navigate({ page: 'factories' })}>Open factories</Button>
+          <Button variant="ghost" onClick={() => setPicked('builtin')}>Browse built-in</Button>
         </EmptyState>
       ) : (
         <Grid items={shown} projectId={projectId} onChanged={reload} />
@@ -168,24 +149,19 @@ export function TemplatesPage() {
     const inCategory = category === 'all' ? shown : shown.filter((t) => t.category === category)
     return (
       <>
-        <Segmented<'all' | TemplateCategory>
-          size="sm"
-          label="Category"
-          value={category}
-          onChange={setCategory}
-          options={[{ value: 'all', label: 'All' }, ...CATEGORY_ORDER.map((c) => ({ value: c, label: CATEGORY_LABEL[c] }))]}
-        />
+        <div className="template-category">
+          <Segmented<'all' | TemplateCategory>
+            size="sm"
+            label="Category"
+            value={category}
+            onChange={setCategory}
+            options={[{ value: 'all', label: 'All' }, ...CATEGORY_ORDER.map((c) => ({ value: c, label: CATEGORY_LABEL[c] }))]}
+          />
+        </div>
         {inCategory.length === 0 ? (
           <p className="muted template-empty">No {CATEGORY_LABEL[category as TemplateCategory]?.toLowerCase()} templates{filtering ? ' match' : ''}.</p>
-        ) : category === 'all' ? (
-          byCategory(inCategory).map((g) => (
-            <section key={g.category} className="template-group" aria-labelledby={`tpl-${g.category}`}>
-              <h2 id={`tpl-${g.category}`} className="section-title">{CATEGORY_LABEL[g.category]}</h2>
-              <Grid items={g.items} projectId={projectId} onChanged={reload} />
-            </section>
-          ))
         ) : (
-          <Grid items={inCategory} projectId={projectId} onChanged={reload} />
+          <Grid items={byCategory(inCategory).flatMap((g) => g.items)} projectId={projectId} onChanged={reload} />
         )}
       </>
     )
@@ -207,17 +183,22 @@ export function TemplatesPage() {
 
   return (
     <div className="page">
-      <PageHeader title="Templates" subtitle="Ready-made workflows. Using one creates your own editable copy." actions={projectPicker} />
+      <PageHeader title="Templates" subtitle="Using one makes a factory of your own that you can change." actions={projectPicker} />
       <div className="page__inner">
         {projects.length === 0 && projectsState === 'ready' ? (
-          <p className="muted" role="status">Add a project first (Projects page): every factory belongs to one.</p>
+          <Callout tone="info" role="status" title="Add a project to use a template">
+            <p>Every factory belongs to a project: the folder it works in.</p>
+            <Button size="sm" onClick={() => void addProjectFromFolder()}>Add a project…</Button>
+          </Callout>
         ) : null}
         {error ? (
           <ErrorState title="Could not load templates" message={error} onRetry={reload} />
         ) : loading && !data ? (
           <SkeletonCards label="Loading templates" />
         ) : !data || data.length === 0 ? (
-          <EmptyState icon="grid" title="No templates available" description="Build a factory from scratch instead." />
+          <EmptyState icon="grid" title="No templates available" description="Make a factory of your own instead.">
+            <Button onClick={() => navigate({ page: 'factories' })}>Open factories</Button>
+          </EmptyState>
         ) : (
           <>
             <div className="toolbar">

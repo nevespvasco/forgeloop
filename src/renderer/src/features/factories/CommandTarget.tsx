@@ -40,14 +40,14 @@ export function CommandTarget({ step, onChange }: { step: Step; onChange(step: S
       <Field
         label="Run on"
         error={state === 'error' ? `Could not list devices: ${error}` : undefined}
-        hint="Forgeloop gets the device ready after you approve, then runs the command with its details in the environment (ANDROID_SERIAL, SIMULATOR_UDID, FORGELOOP_BROWSER)."
-        info="The command text stays exactly what you wrote. To install, launch, test and screenshot without writing commands, use a Device step instead."
+        hint={target ? `Made ready after you approve. The command finds it in ${target.kind === 'browser' ? 'FORGELOOP_BROWSER' : target.kind === 'android' ? 'ANDROID_SERIAL' : 'SIMULATOR_UDID'}.` : undefined}
+        info="The command text stays exactly what you wrote. To install, start, test and screenshot an app without writing commands, use a “Run the app” step instead."
       >
         {(id) => (
-          <div className="device-picker">
+          <div className="picker-row">
             <Select id={id} value={choice.value} onChange={(e) => pick(e.target.value)}>
               <option value="">This computer</option>
-              {choice.missing && target && target.kind !== 'browser' ? <option value="__missing__">{target.kind === 'android' ? target.avd : target.device} — not found on this computer</option> : null}
+              {choice.missing && target && target.kind !== 'browser' ? <option value="__missing__">{target.kind === 'android' ? target.avd : target.device} (not found on this computer)</option> : null}
               <optgroup label="Browser">
                 {BROWSERS.map((b) => (
                   <option key={b.id} value={b.id}>{b.label}</option>
@@ -75,13 +75,13 @@ export function CommandTarget({ step, onChange }: { step: Step; onChange(step: S
         )}
       </Field>
       {target ? (
-        <div className="form-row form-row--switches">
+        <>
           {target.kind !== 'ios' ? (
             <Switch
               checked={!target.headless}
               onChange={(show) => onChange({ ...step, target: { ...target, headless: !show } })}
               label={target.kind === 'browser' ? 'Show the browser window' : 'Show the emulator window'}
-              description="Off by default: it runs in the background."
+              description="Off: it runs in the background."
             />
           ) : null}
           {target.kind !== 'browser' ? (
@@ -92,7 +92,7 @@ export function CommandTarget({ step, onChange }: { step: Step; onChange(step: S
               description="Later steps reuse it instead of starting it again."
             />
           ) : null}
-        </div>
+        </>
       ) : null}
     </>
   )

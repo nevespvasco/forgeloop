@@ -1,21 +1,22 @@
 import type { Step } from '@shared/domain'
-import { Field, Segmented, Select, TextArea, TextInput } from '@/components/Fields'
+import { Field, Segmented, Select, Switch, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
+import { MoreOptions } from '@/components/MoreOptions'
 import { navigate } from '@/lib/router'
-import { afterOpenSummary, branchSummary } from '@/lib/stepSummary'
+import { afterOpenSummary } from '@/lib/stepSummary'
 import { useCatalog } from '@/state/catalog'
+import { RememberSwitch } from './AnswerSettings'
 import type { BodyProps } from './bodies'
-import { ModelRow, RememberRow, RunsRow, SkillsRow } from './commonRows'
-import { Check } from './Check'
 import { FolderCallout } from './FolderCallout'
-import { LintList, PromptEditor } from './PromptEditor'
-import { SettingRow, SettingSwitch, SettingsGroup } from './SettingRow'
+import { ModelSettings } from './ModelSettings'
+import { Instructions, SystemPrompt, TemplateField } from './PromptEditor'
+import { RunSettings } from './RunSettings'
 
 type PullRequest = NonNullable<Step['pullRequest']>
 
 const WRITERS: { value: PullRequest['writer']; label: string }[] = [
-  { value: 'template', label: 'Templates' },
-  { value: 'model', label: 'A model (with skills)' }
+  { value: 'template', label: 'Fixed text' },
+  { value: 'model', label: 'A model' }
 ]
 
 const text = (value: string): string | undefined => (value.trim() === '' ? undefined : value)
@@ -29,26 +30,22 @@ function AfterOpen({ pr, set }: { pr: PullRequest; set(patch: Partial<PullReques
   const autoFixOff = !(github?.ci?.autoFix ?? false)
   return (
     <>
-      <div className="fields-stack">
-        <Check label="Follow its checks" description="Watches the pull request's checks while the app is open." checked={after.follow} onChange={(follow) => setAfter({ follow })} />
-        <Check
-          label="Propose a fix when checks fail"
-          description="Starts a fix run that stops at its approval step. Nothing is applied or pushed without you."
-          checked={after.follow && after.autoFix}
-          disabled={!after.follow}
-          onChange={(autoFix) => setAfter({ autoFix })}
-        />
-      </div>
-      <Field label="Fix with" hint="The factory that proposes the fix. Default: this factory.">
-        {(id) => (
-          <Select id={id} value={after.fixFactoryId ?? ''} disabled={!after.follow || !after.autoFix} onChange={(e) => setAfter({ fixFactoryId: e.target.value || undefined })}>
-            <option value="">This factory</option>
-            {factories.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-          </Select>
-        )}
-      </Field>
+      <Switch label="Follow its checks" description="While the app is open." checked={after.follow} onChange={(follow) => setAfter({ follow })} />
+      {after.follow ? (
+        <Switch label="Propose a fix when checks fail" description="Starts a fix run that stops at its approval step. Nothing is applied or pushed without you." checked={after.autoFix} onChange={(autoFix) => setAfter({ autoFix })} />
+      ) : null}
+      {after.follow && after.autoFix ? (
+        <Field label="Fix with">
+          {(id) => (
+            <Select id={id} value={after.fixFactoryId ?? ''} onChange={(e) => setAfter({ fixFactoryId: e.target.value || undefined })}>
+              <option value="">This factory</option>
+              {factories.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </Select>
+          )}
+        </Field>
+      ) : null}
       {after.follow && (watchOff || (after.autoFix && autoFixOff)) ? (
-        <p className="field__hint" role="status">
+        <p className="field__hint field__hint--warning" role="status">
           {watchOff ? 'Following checks is off for the whole app, so nothing will be followed.' : 'Automatic fixing is off for the whole app, so checks are followed but no fix starts.'}{' '}
           <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Settings → Integrations</button>
         </p>
@@ -57,7 +54,7 @@ function AfterOpen({ pr, set }: { pr: PullRequest; set(patch: Partial<PullReques
   )
 }
 
-/** Open a pull request: who writes the text is the main choice; branches and what happens afterwards are rows. */
+/** Open a pull request: who writes the text is the main choice; branches and what happens afterwards are groups. */
 export function PullRequestStepBody({ step, rootSteps, issues, onChange }: BodyProps) {
   const pr: PullRequest = step.pullRequest ?? { writer: 'template', draft: true }
   const set = (patch: Partial<PullRequest>): void => onChange({ ...step, pullRequest: { ...pr, ...patch } })
@@ -69,55 +66,40 @@ export function PullRequestStepBody({ step, rootSteps, issues, onChange }: BodyP
         <Icon name="shield" size={14} /> You always see the repository, branch, files, title and description first. Nothing is committed, pushed or opened until you approve.
       </p>
       <div className="field">
-        <span className="field__label">Who writes the title and description?</span>
-        <Segmented label="Who writes the title and description" value={pr.writer} options={WRITERS} onChange={(writer) => set({ writer })} />
+        <span className="field__label">Who writes the title and description</span>
+        <div className="step-choice">
+          <Segmented label="Who writes the title and description" value={pr.writer} options={WRITERS} onChange={(writer) => set({ writer })} />
+        </div>
       </div>
       {model ? (
-        <PromptEditor
-          step={step}
-          rootSteps={rootSteps}
-          issues={issues}
-          intro="The first line of the answer becomes the title and the rest the description. A skill can bring its own template."
-          onChange={onChange}
-        />
+        <Instructions step={step} rootSteps={rootSteps} issues={issues} hint="The first line of the answer becomes the title, the rest the description." onChange={onChange} />
       ) : (
-        <div className="fields-stack">
-          <Field label="Title" hint="Default: the title of the item this run started from, otherwise the factory name. Variables like {{previous}} work here.">
-            {(id) => (
-              <>
-                <TextInput id={id}  value={pr.title ?? ''} placeholder="e.g. Fix: {{input}}" onChange={(e) => set({ title: text(e.target.value) })} />
-                <LintList issues={issues.prTitle} />
-              </>
-            )}
-          </Field>
-          <Field label="Description" hint="Default: the previous step's output.">
-            {(id) => (
-              <>
-                <TextArea id={id} mono className="prompt__textarea" rows={5} spellCheck={false} value={pr.body ?? ''} placeholder="{{previous}}" onChange={(e) => set({ body: text(e.target.value) })} />
-                <LintList issues={issues.prBody} />
-              </>
-            )}
-          </Field>
-        </div>
+        <>
+          <TemplateField single step={step} rootSteps={rootSteps} issues={issues} lint={issues.prTitle} label="Title" hint="Empty: the title of the issue or note the run started from, otherwise the factory’s name." placeholder="e.g. Fix: {{input}}" value={pr.title ?? ''} onText={(value) => set({ title: text(value) })} />
+          <TemplateField step={step} rootSteps={rootSteps} issues={issues} lint={issues.prBody} label="Description" hint="Empty: the previous step’s answer." placeholder="{{previous}}" value={pr.body ?? ''} onText={(value) => set({ body: text(value) })} />
+        </>
       )}
-      <SettingsGroup>
-        <SettingRow icon="branch" label="Branches" value={branchSummary(pr)}>
-          <Field label="Merge into" hint="Default: the branch the run started from, otherwise the repository's default branch.">
-            {(id) => <TextInput id={id}  value={pr.base ?? ''} placeholder="main" spellCheck={false} onChange={(e) => set({ base: text(e.target.value) })} />}
+      <Switch label="Open as a draft" description="A draft cannot be merged until someone marks it ready." checked={pr.draft} onChange={(draft) => set({ draft })} />
+      <div className="step-groups">
+        {model ? (
+          <ModelSettings step={step} withRole={false} systemIssues={issues.system.length} onChange={onChange}>
+            <SystemPrompt step={step} rootSteps={rootSteps} issues={issues} onChange={onChange} />
+          </ModelSettings>
+        ) : null}
+        <MoreOptions label="Branches" changed={[pr.base?.trim() && `Into ${pr.base.trim()}`, pr.branch?.trim() && `Pushes ${pr.branch.trim()} as it is`]}>
+          <Field label="Merge into" hint="Empty: the branch the run started from, otherwise the repository’s default branch.">
+            {(id) => <TextInput id={id} value={pr.base ?? ''} placeholder="main" spellCheck={false} onChange={(e) => set({ base: text(e.target.value) })} />}
           </Field>
-          <Field label="Push this branch instead" hint="An existing local branch, pushed as it is: nothing is committed. Leave empty to commit the run's changes.">
-            {(id) => <TextInput id={id}  value={pr.branch ?? ''} placeholder="(commit the run's changes)" spellCheck={false} onChange={(e) => set({ branch: text(e.target.value) })} />}
+          <Field label="Push this branch instead" hint="An existing local branch, pushed as it is. Empty: the run’s changes are committed to a new one.">
+            {(id) => <TextInput id={id} value={pr.branch ?? ''} spellCheck={false} onChange={(e) => set({ branch: text(e.target.value) })} />}
           </Field>
-        </SettingRow>
-        <SettingSwitch icon="eye" label="Open as a draft" value={pr.draft ? 'Draft: cannot be merged until marked ready' : 'Ready for review'} checked={pr.draft} onChange={(draft) => set({ draft })} />
-        <SettingRow icon="refresh" label="After opening" value={afterOpenSummary(pr)}>
+        </MoreOptions>
+        <MoreOptions label="After it is opened" changed={[pr.afterOpen?.follow && afterOpenSummary(pr), step.remember && 'Saves its answer to memory']}>
           <AfterOpen pr={pr} set={set} />
-        </SettingRow>
-        {model ? <ModelRow step={step} onChange={onChange} /> : null}
-        {model ? <SkillsRow step={step} onChange={onChange} /> : null}
-        <RunsRow step={step} rootSteps={rootSteps} issue={issues.condition} onChange={onChange} />
-        <RememberRow step={step} onChange={onChange} />
-      </SettingsGroup>
+          <RememberSwitch step={step} onChange={onChange} />
+        </MoreOptions>
+        <RunSettings step={step} rootSteps={rootSteps} issues={issues} stops="none" onChange={onChange} />
+      </div>
     </>
   )
 }

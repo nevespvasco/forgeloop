@@ -40,7 +40,7 @@ export function TemplateUpdateNotice({ draft }: { draft: FactoryDraft }) {
   const apply = async (): Promise<void> => {
     const ok = await confirm({
       title: `Update to version ${data.to} of “${data.templateName}”?`,
-      message: `${lines.join(' ')} Your steps are replaced by the template’s; edits you made to them are kept in the version history. The autonomy policy, the budget, the schedule, the project, roles and scorers stay as they are${data.commands ? '' : ', and so does command trust'}.`,
+      message: `${lines.join(' ')} Your steps are replaced by the template’s; edits you made to them are kept in the version history. Permissions, the budget, the schedule, the project, roles and scores stay as they are${data.commands ? '' : ', and so does command trust'}.`,
       confirmLabel: 'Update the steps'
     })
     if (!ok) return
@@ -59,7 +59,7 @@ export function TemplateUpdateNotice({ draft }: { draft: FactoryDraft }) {
   }
 
   return (
-    <Callout tone="info" icon={<Icon name="refresh" size={16} />} title={`“${data.templateName}” has a newer version (${data.from} → ${data.to})`}>
+    <Callout tone="info" icon={<Icon name="refresh" size={16} />} title={`“${data.templateName}” has a newer version (version ${data.to})`}>
       <p>{lines.join(' ')}</p>
       <div className="template-update__actions">
         <Button size="sm" onClick={() => setHidden(data.to)}>Not now</Button>

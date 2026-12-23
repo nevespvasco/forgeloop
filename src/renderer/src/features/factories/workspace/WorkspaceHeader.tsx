@@ -4,7 +4,6 @@ import { Button, IconButton } from '@/components/Button'
 import { Menu } from '@/components/Menu'
 import { RunAppButton, WithRunApp, type RunApp } from '@/features/projects/RunAppButton'
 import { routeHref } from '@/lib/router'
-import type { Readiness } from '@/lib/factoryFlow'
 import { renameFactory } from '../factoryActions'
 import { useFactoryMenu } from '../useFactoryMenu'
 import type { FactoryDraft } from '../useFactoryDraft'
@@ -13,9 +12,10 @@ import { SaveIndicator } from './SaveIndicator'
 interface Props {
   draft: FactoryDraft
   project: Project | undefined
-  /** What a run still needs, or undefined while the factory loads. */
-  ready: Readiness | undefined
-  onRun(): void
+  /** A run cannot start yet: the list under the tabs says why. */
+  blocked: boolean
+  /** Left out on the Task tab, which has its own Run beside the task. */
+  onRun: (() => void) | undefined
 }
 
 /** The trail, the name, the autosave state and the factory's actions. The tabs sit below it. */
@@ -29,7 +29,7 @@ function HeaderBody(props: Props & { app: RunApp | undefined }) {
   return factory ? <Header {...props} factory={factory} /> : null
 }
 
-function Header({ draft, project, ready, onRun, app, factory }: Props & { app: RunApp | undefined; factory: Factory }) {
+function Header({ draft, project, blocked, onRun, app, factory }: Props & { app: RunApp | undefined; factory: Factory }) {
   const menu = useFactoryMenu(factory, draft)
   const trail = [
     { id: 'factories', label: 'Factories', href: routeHref({ page: 'factories' }) },
@@ -45,12 +45,7 @@ function Header({ draft, project, ready, onRun, app, factory }: Props & { app: R
         <SaveIndicator draft={draft} />
         <span className="spacer" />
         {app ? <RunAppButton app={app} /> : null}
-        <span className="workspace__run" title={ready && !ready.ready ? `Not ready: ${ready.missing.join(', ')}` : undefined}>
-          <Button size="sm" variant="primary" icon="play" disabled={!ready?.ready} aria-describedby={ready && !ready.ready ? 'workspace-run-missing' : undefined} onClick={onRun}>
-            Run
-          </Button>
-          {ready && !ready.ready ? <span id="workspace-run-missing" className="sr-only">Not ready: {ready.missing.join(', ')}.</span> : null}
-        </span>
+        {onRun ? <Button size="sm" variant="primary" icon="play" disabled={blocked} onClick={onRun}>Run</Button> : null}
         <Menu
           iconOnly
           size="sm"

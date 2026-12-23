@@ -4,9 +4,9 @@ import { DEFAULT_ROUTE_VISITS, MAX_ROUTE_VISITS, MAX_ROUTES, ROUTE_END, isBackRo
 import { Button, IconButton } from '@/components/Button'
 import { Field, NumberField, Select } from '@/components/Fields'
 import { Callout } from '@/components/Callout'
-import { conditionSources, gateChoiceSources, siblingsOf, withoutKey } from '@/lib/steps'
+import { conditionSources, gateChoiceSources, moveItem, siblingsOf, withoutKey } from '@/lib/steps'
 import type { BodyProps } from './bodies'
-import { ConditionFields, DEFAULT_CONDITION } from './commonRows'
+import { ConditionFields, DEFAULT_CONDITION } from './ConditionFields'
 
 /**
  * A route step (ADR-0144): ordered choices of the next step among its siblings, each always or only when a condition holds. Going back is
@@ -27,8 +27,7 @@ export function RouteStepBody({ step, rootSteps, issues, onChange }: BodyProps) 
       {current && current !== ROUTE_END && !targets.some((t) => t.id === current) ? <option value={current}>{label(current)}</option> : null}
       {targets.map((t) => (
         <option key={t.id} value={t.id}>
-          {isBackRoute(step, t.id, siblings) ? '↩ ' : ''}
-          {t.title}
+          {t.title}{isBackRoute(step, t.id, siblings) ? ' (back)' : ''}
         </option>
       ))}
       <option value={ROUTE_END}>The end</option>
@@ -58,7 +57,11 @@ export function RouteStepBody({ step, rootSteps, issues, onChange }: BodyProps) 
                   </Select>
                 )}
               </Field>
-              <IconButton size="sm" icon="trash" label={`Remove route ${index + 1}`} onClick={() => setRoutes(routes.filter((_, i) => i !== index))} />
+              <span className="route-body__tools">
+                <IconButton size="sm" icon="arrowUp" label={`Move route ${index + 1} up`} disabled={index === 0} onClick={() => setRoutes(moveItem(routes, index, index - 1))} />
+                <IconButton size="sm" icon="arrowDown" label={`Move route ${index + 1} down`} disabled={index === routes.length - 1} onClick={() => setRoutes(moveItem(routes, index, index + 1))} />
+                <IconButton size="sm" icon="trash" label={`Remove route ${index + 1}`} onClick={() => setRoutes(routes.filter((_, i) => i !== index))} />
+              </span>
             </div>
             {route.when ? <ConditionFields when={route.when} sources={sources} gateSources={gateSources} onChange={(when) => setRoute(index, { ...route, when })} /> : null}
           </li>
@@ -68,7 +71,7 @@ export function RouteStepBody({ step, rootSteps, issues, onChange }: BodyProps) 
         Add a route
       </Button>
       <div className="sentence">
-        <Field label="When no route is taken" hint="Routes are checked in order; the first that holds wins.">
+        <Field label="When no route is taken" hint="Checked in order: the first that holds wins.">
           {(id) => (
             <Select id={id} value={step.otherwise ?? ''} onChange={(e) => onChange(e.target.value ? { ...step, otherwise: e.target.value } : withoutKey(step, 'otherwise'))}>
               <option value="">Go on to the next step</option>
@@ -77,7 +80,7 @@ export function RouteStepBody({ step, rootSteps, issues, onChange }: BodyProps) 
           )}
         </Field>
         {goesBack ? (
-          <Field label="Times it may send the run back" hint="To the same earlier step. Past it the run stops as failed, so a disagreement cannot loop for ever.">
+          <Field label="Times it may send the run back" hint="Past it the run stops as failed, so it cannot go round for ever.">
             {(id) => (
               <NumberField id={id} min={1} max={MAX_ROUTE_VISITS} value={step.maxVisits ?? DEFAULT_ROUTE_VISITS} onCommit={(maxVisits) => onChange({ ...step, maxVisits })} />
             )}

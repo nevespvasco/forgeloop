@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { IntegrationStatus } from '../src/shared/domain'
-import { INTEGRATIONS, cardState, filterIntegrations, groupIntegrations, githubPermissions, githubTokenUrl } from '../src/renderer/src/lib/integrations'
+import { INTEGRATIONS, cardState, githubPermissions, githubTokenUrl } from '../src/renderer/src/lib/integrations'
 import { orderProviders } from '../src/renderer/src/lib/providerOrder'
 
 const status = (kind: 'github' | 'notion', over: Partial<IntegrationStatus> = {}): IntegrationStatus =>
@@ -34,13 +34,6 @@ describe('integrations gallery', () => {
     expect(cardState(INTEGRATIONS.find((e) => !e.kind)!, undefined)).toBe('planned')
   })
 
-  it('filters by connection and by search text', () => {
-    const statuses = [status('github'), status('notion', { enabled: false })]
-    expect(filterIntegrations(INTEGRATIONS, statuses, 'connected', '').map((e) => e.id)).toEqual(['github'])
-    expect(filterIntegrations(INTEGRATIONS, statuses, 'not-connected', '').map((e) => e.id)).not.toContain('github')
-    expect(filterIntegrations(INTEGRATIONS, statuses, 'all', '  NOTION ').map((e) => e.id)).toEqual(['notion'])
-  })
-
   it('asks for the checks permissions only when following checks', () => {
     expect(githubPermissions(false).map((p) => p.name)).toEqual(['Issues', 'Pull requests'])
     expect(githubPermissions(true).map((p) => p.name)).toEqual(['Issues', 'Pull requests', 'Checks', 'Actions'])
@@ -54,15 +47,5 @@ describe('integrations gallery: Linear, Slack and sections', () => {
     expect(INTEGRATIONS.find((e) => e.id === 'linear')).toMatchObject({ kind: 'linear', group: 'sources', credential: 'API key' })
     expect(INTEGRATIONS.find((e) => e.id === 'slack')).toMatchObject({ kind: 'slack', group: 'publish', credential: 'webhook URL' })
     expect(INTEGRATIONS.filter((e) => !e.kind).map((e) => e.id)).toEqual(['gitlab', 'jira'])
-  })
-
-  it('groups the cards in page order and leaves out empty sections', () => {
-    expect(groupIntegrations(INTEGRATIONS).map((g) => [g.id, g.entries.map((e) => e.id)])).toEqual([
-      ['sources', ['github', 'notion', 'linear', 'obsidian']],
-      ['publish', ['slack']],
-      ['judgments', ['typesafe']],
-      ['planned', ['gitlab', 'jira']]
-    ])
-    expect(groupIntegrations(INTEGRATIONS.filter((e) => e.id === 'slack')).map((g) => g.id)).toEqual(['publish'])
   })
 })

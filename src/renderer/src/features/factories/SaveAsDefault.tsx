@@ -9,7 +9,7 @@ import { toast } from '@/state/toasts'
 /**
  * "Use as default for new factories", a button next to a choice people tend to repeat. It remembers this factory's value for the section;
  * new factories then start with it. When it is already what is remembered it says so instead. The same values can be
- * edited in Settings → New factories.
+ * edited in Settings → Runs.
  */
 export function SaveAsDefault({ factory, section }: { factory: Factory; section: DefaultsSection }) {
   const defaults = useCatalog((s) => s.settings.data?.factoryDefaults)
@@ -33,7 +33,7 @@ export function SaveAsDefault({ factory, section }: { factory: Factory; section:
     ? `New factories already start with this ${label}. Click to stop using it as the default.`
     : clears
       ? `Stop remembering a ${label} for new factories.`
-      : `Remember this ${label} so every new factory starts with it. You can change it later in Settings → New factories.`
+      : `Remember this ${label} so every new factory starts with it. You can change it later in Settings → Runs.`
   return (
     <Tooltip label={tip} side="top">
       <Button size="sm" variant="secondary" icon={isDefault ? 'check' : 'bookmark'} className="default-action" aria-pressed={isDefault} onClick={() => void save()}>

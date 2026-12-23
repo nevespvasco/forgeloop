@@ -472,7 +472,7 @@ export function createMockApi(): FactoryApi {
               ? `Connected as ${known.account}.`
               : `${kind === 'typesafe' || kind === 'linear' ? 'An API key' : kind === 'slack' ? 'A webhook URL' : 'A token'} is stored. Use Test connection to check it.`,
       warnings: configured && known ? known.warnings : [],
-      ...(config.enabled && !configured ? { fix: `Paste a ${label} ${secretWord} below, then test the connection.` } : {})
+      ...(config.enabled && !configured ? { fix: `Paste a ${label} ${secretWord}, then test the connection.` } : {})
     }
   }
 

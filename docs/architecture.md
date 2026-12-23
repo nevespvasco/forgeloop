@@ -438,7 +438,7 @@ Most OpenAI-style services need no code at all: add a custom *OpenAI-compatible*
 
 * `{{files}}` = directory tree + selected files, capped at a byte budget, skipping dependency/build folders,
   lockfiles, credential files (`.env*`, keys) and binaries, never following symlinks, and re-checking `realpath` before
-  each read. The skipped names are an editable ignore list: the app-wide one in Settings → Context, minus the entries a
+  each read. The skipped names are an editable ignore list: the app-wide one in Settings → Runs, minus the entries a
   factory switched off, plus the factory's own `exclude` ([ADR-0030](adr/0030-context-ignore-defaults.md)). The inspector
   alerts when an included file looks like it holds credentials.
 * **`project.tree` and `project.search`** list and find files for the project page under the same ignore rules as the
@@ -761,7 +761,7 @@ electron-updater behind `HostUpdater` ([ADR-0038](adr/0038-the-app-updates-itsel
 `settings.checkForUpdates` on (the default) it checks 15 s after launch and every 24 h while the app is open; "Check now"
 always works. A newer version downloads in the background and is verified against the sha512 in the release's
 `latest-*.yml`. The state (`idle` → `checking` → `up-to-date` | `downloading` → `ready` | `manual` | `error`) is pushed to
-the renderer on the `factory:update` channel and shown in Settings → About and, once ready, in the sidebar.
+the renderer on the `factory:update` channel and shown in Settings → General and, once ready, in the sidebar.
 `updates.install()` quits and installs, and is refused while a run is in progress. The AppImage and a signed macOS app also
 install a staged update when they quit; a .deb waits for the button because `dpkg` needs the user's password. A macOS
 copy without a Developer ID signature skips Squirrel: on the button, `main/mac-self-install.ts` extracts the verified zip

@@ -85,7 +85,7 @@ export function SkillPicker({ value, onChange, inheritFrom, kind, projectPath, a
       ) : loading || !listing ? (
         <SkeletonBlock rows={2} label="Loading skills" />
       ) : usable.length === 0 && missing.length === 0 ? (
-        <EmptyState compact icon="sparkles" title="No skills available" description="Add a folder with a SKILL.md to .factory/skills in your project, import one from GitHub, or allow your own skills in Settings.">
+        <EmptyState compact icon="sparkles" title="No skills available" description="Import one from GitHub or allow your own in Settings, or add a folder with a SKILL.md to .factory/skills in the project.">
           <Button size="sm" onClick={() => navigate({ page: 'settings', section: 'skills' })}>Open skill settings</Button>
         </EmptyState>
       ) : (

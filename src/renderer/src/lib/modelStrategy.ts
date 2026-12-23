@@ -58,7 +58,7 @@ function describeResolution(resolution: ModelResolution, providers: readonly Pro
     : !provider
       ? `Provider "${resolution.providerId}" no longer exists; this step will fail.`
       : !provider.enabled
-        ? `${provider.name} is disabled; this step will fail until it is enabled.`
+        ? `${provider.name} is off; this step will fail until you turn it on in Settings → Providers.`
         : undefined
   return { label, ...(problem ? { problem } : {}) }
 }
@@ -68,7 +68,7 @@ export function stepModelPlan({ factory, providerTierModels, autoProviderId, def
   const rows: StepModelRow[] = []
   const visit = (steps: readonly Step[], parent?: Step): void => {
     for (const step of steps) {
-      if (step.steps?.length && (step.kind === 'loop' || step.kind === 'parallel')) {
+      if (step.steps?.length && (step.kind === 'loop' || step.kind === 'parallel' || step.kind === 'for-each')) {
         visit(step.steps, step)
         continue
       }
@@ -161,7 +161,7 @@ export function describeTierPreset(preset: RecommendedTierPreset, providers: rea
     const why = preset.reasons?.[tier]
     return choice ? `• ${tierOptionLabel(tier)}: ${name} · ${choice.model ?? 'default'}${why ? ` (${why})` : ''}` : `• ${tierOptionLabel(tier)}: left unset (no enabled provider for it)`
   })
-  return `${preset.message}\n\n${lines.join('\n')}\n\nThis replaces the current tier mapping. You can change any row afterwards.`
+  return `${preset.message}\n\n${lines.join('\n')}\n\nThis replaces the models chosen now. You can change any row afterwards.`
 }
 
 /**
