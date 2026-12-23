@@ -247,7 +247,15 @@
   display: none;
 }
 .split__handle {
+  width: 1px;
+  border: 0;
   background: var(--border);
+  transition: background var(--dur-fast);
+}
+.split__handle:hover,
+.split__handle:focus-visible,
+.split__handle[data-dragging] {
+  background: var(--border-strong);
 }
 .pane__scroll {
   flex: 1;

@@ -1,6 +1,6 @@
 # ADR-0044: Archiving and cleaning up: a project tree, archived runs, and deleting with a choice
 
-* Status: Accepted
+* Status: Accepted, amended by [ADR-0177](0177-nothing-hidden-one-purpose-per-screen.md) (the sidebar has no tree and no Archived entry; Factories and Projects have them)
 * Date: 2026-12-05
 * Amends: [ADR-0043](0043-projects-inherited-by-factories.md) (what deleting a project does)
 

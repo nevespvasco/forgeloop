@@ -132,7 +132,7 @@ tick what to keep) or add steps yourself on the **Steps** tab.
 
 Once a flow has steps, **Add steps with AI** on the Steps tab asks only *what's missing*: the model sees your current steps, you pick where the new step goes, and nothing else changes. A step's **…** menu has *Add a step after this with AI…* and *Change this step with AI…*, which shows the old and new text side by side. *Redraft the whole flow instead…* is still there.
 
-The sidebar shows your **projects with the factories inside them** (pinned ones first). Every factory belongs to
+**Factories** lists them all by project; the sidebar keeps your pinned ones at hand. Every factory belongs to
 one project: **New factory** first asks which one (or a new folder), and the choice is final. Any template works in any
 project, and a factory's **⋯ → Copy to another project…** puts a copy in another one. The folder, the files the model sees and where a run works are set on the project
 page, with its git, files and context inspector.

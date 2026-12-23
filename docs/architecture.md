@@ -785,7 +785,7 @@ Archiving and cleaning up ([ADR-0044](adr/0044-archiving-and-cleaning-up.md)): a
 the factory it froze, so a project's runs can be found after the factory is gone. `removeFactory` and `projects.delete`
 (in `createAppServices`) delete or archive the runs first and refuse while one is active; `runs.archive` and
 `runs.deleteMany` skip active runs and report `{ done, skipped }`. The scheduler is given only factories that are not
-archived, and `RunManager.start` refuses an archived one. The sidebar tree and the History selection are built from the
+archived, and `RunManager.start` refuses an archived one. The sidebar's factories and the History selection are built from the
 pure helpers in `renderer/lib/projectTree.ts`.
 
 ## 9. Storage layout

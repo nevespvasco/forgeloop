@@ -1,7 +1,8 @@
 # 0177. Nothing hidden, and one purpose per screen
 
 Status: accepted. Amends ADR-0019 (actions on hover), ADR-0044 (bulk actions by modifier-click only), ADR-0082 and ADR-0087 (what Home shows),
-ADR-0084 (where follow-ups are listed), ADR-0088, ADR-0089 and ADR-0091 (Work's tabs, the board, the run's stage strip) and ADR-0092 (settings behind ⋯). ADR-0069, ADR-0079 and ADR-0111 stand.
+ADR-0084 (where follow-ups are listed), ADR-0088, ADR-0089 and ADR-0091 (Work's tabs, the board, the run's stage strip, and the kit's shell, which ADR-0091 had
+turned down), ADR-0092 (settings behind ⋯) and ADR-0069 (the card of usage limits in the sidebar). ADR-0079 and ADR-0111 stand.
 
 ## Context
 A review of every screen, control and text ([ui-review-forgeloop.md](../ui-review-forgeloop.md)) found the same causes again and again: actions that only appear
@@ -24,6 +25,19 @@ consequences sat in a tooltip, and one page (Work) that did four jobs.
 * **Unsaved text is never lost in silence.** A page that is saved with a button asks before it is left.
 * **The accent on a count** means it asks something of the person. Other counts are neutral.
 * Addresses that moved redirect in `lib/router.ts`. The names `src/core` sends people to (Work, History, and the names of the settings sections) do not change.
+
+### The window
+* **The frame is the kit's.** `features/shell/AppFrame.tsx` is the kit's `AppShell` with the `fluid` option, so a page uses the whole window. ADR-0091 kept the app's
+  own shell because the swap changed every page for one list; every page was being laid out again anyway, so that reason is gone.
+* **A page is one header row and panes.** `components/PageHeader.tsx` holds the title, a count, tabs or filters and one primary button.
+  `components/SplitView.tsx` (the kit's `Resizable`) puts a list on the left and what is selected in it on the right; each pane fills the height and
+  scrolls on its own, and a narrow window shows one at a time with *Back*. No page has a maximum width. Only running text and single fields keep a readable line.
+* **Lists are flat rows** (`components/Rows.tsx`). A border is for an object: a composer, code, a chart, a question that waits.
+* **The sidebar only goes to places.** The tree of projects is gone from it: *Factories* and *Projects* list the same things with their ⋯ menus and a
+  *Select* button, and hold *Archived*. Pinned factories (or the last ones changed) stay in the sidebar.
+* **Usage limits.** The sidebar shows the figure closest to its limit at the end of the *Usage* row, in the warning colour when it is close or used up.
+  The whole list, with reset times, is on the *Usage* page.
+* Choosing another row never drops typed text: the panel stays in the page, or the app asks first.
 
 ## Consequences
 * More is on screen at once in the places where a person decides, less everywhere else.

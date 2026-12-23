@@ -1,6 +1,6 @@
 # ADR-0069: Reading provider allowance windows
 
-* Status: Accepted
+* Status: Accepted, amended by [ADR-0177](0177-nothing-hidden-one-purpose-per-screen.md) (the sidebar card of limits is now one figure on its Usage row, and the list is on the Usage page)
 * Date: 2026-12-09
 * Amends: [ADR-0028](0028-daily-limits-per-provider-and-forecast.md) (it rejected reading the provider's own quota), [ADR-0006](0006-provider-abstraction.md) (CLI usage was only estimated)
 
