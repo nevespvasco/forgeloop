@@ -50,6 +50,8 @@ export default defineConfig({
       // electron-vite defaults the renderer to minify:false, which ships a ~1.2 MB unminified entry.
       minify: true,
       cssMinify: true,
+      // A small font written into the stylesheet as a data: address is refused by the page's content policy.
+      assetsInlineLimit: 0,
       sourcemap: false,
       rollupOptions: { input: { index: resolve('src/renderer/index.html') } }
     }
