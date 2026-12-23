@@ -1,6 +1,6 @@
 import { createPreviewQuality } from '@shared/quality-preview'
 import { previewSibling } from '@shared/sibling-helpers'
-import type { AutopilotApi, ChecklistItem, ProjectCard, TaskAppView, WorkBoard } from '@autopilot/shared/api'
+import type { AutopilotApi, EnvView, ChecklistItem, ProjectCard, TaskAppView, WorkBoard } from '@autopilot/shared/api'
 import { appIssues, normalizeApp } from '@autopilot/shared/task-app'
 import { defaultProjectConfig, type TaskRow } from '@autopilot/shared/types'
 import { followUpCheckLabel, sourceCheckLabel } from '@autopilot/shared/source-label'
@@ -17,10 +17,20 @@ import { MOCK_ADDRESS_ROUNDS, MOCK_ADDRESS_STOP, mockWorld } from './mock-data'
 
 
 const siblingSearch = (): string => (typeof window === 'undefined' ? '' : (window.location?.search ?? ''))
+/** `?world=empty` is the app on its first start: no project, no provider added, nothing connected. */
+const isEmptyWorld = (): boolean => new URLSearchParams(siblingSearch()).get('world') === 'empty'
+
+const PAUSED = 'Autonomy is paused. Switch it back on to continue a task.'
 
 export function createMockApi(): AutopilotApi {
   const now = Date.now()
+  const empty = isEmptyWorld()
   const world = mockWorld(now)
+  if (empty) {
+    world.projects.length = world.tasks.length = world.summaries.length = world.allowance.length = 0
+    world.today.providers.length = 0
+    Object.assign(world.today.all, { costUsd: 0, tokens: 0, runs: 0 })
+  }
   const { projects, configs, tasks, runs, summaries, evaluation } = world
   const branches = ['main', 'develop', 'feature/old']
   let paused = false
@@ -32,8 +42,15 @@ export function createMockApi(): AutopilotApi {
       ...PRESET_PROVIDERS.filter((p) => !['claude-cli', 'anthropic'].includes(p.id))
     ].map((p) => [p.id, p])
   )
-  const secretIds = new Set<string>(['prov-api'])
+  if (empty) for (const id of ['prov-cli', 'prov-api']) providerStore.delete(id)
+  const secretIds = new Set<string>(empty ? [] : ['prov-api'])
   let settings = { uiScale: 1, integrations: { github: { enabled: true, apiUrl: 'https://api.github.com', auth: 'token', owners: [], ci: { watch: true, autoFix: true } }, notion: { enabled: false, apiUrl: 'https://api.notion.com/v1' }, typesafe: { enabled: true, apiUrl: 'https://api.typesafe.ai', model: 'jev-latest', planner: false, ci: false }, linear: { enabled: true, apiUrl: 'https://api.linear.app', teamKeys: [] }, slack: { enabled: false }, obsidian: { enabled: true, vaults: [{ id: 'movies-project', name: 'movies-project', path: '/home/dev/Documents/obsidian/movies-project' }] } } } as unknown as Settings
+  if (empty) {
+    const on = settings.integrations as unknown as Record<string, { enabled: boolean; vaults?: unknown[]; ci?: unknown }>
+    for (const one of Object.values(on)) one.enabled = false
+    on.obsidian!.vaults = []
+    on.github!.ci = { watch: false, autoFix: false }
+  }
   const listeners = new Set<() => void>()
   /** What a person wrote to each run's task in this preview. */
   const sentMessages = new Map<string, unknown[]>()
@@ -82,8 +99,14 @@ export function createMockApi(): AutopilotApi {
       { id: 'integration', label: `The branch "${c.integrationBranch}" exists`, ok: branches.includes(c.integrationBranch), ...(branches.includes(c.integrationBranch) ? {} : { hint: 'Create it from the setup: nothing starts without an integration branch.' }) },
       { id: 'ready', label: 'A ready state is chosen', ok: c.readyStates.length > 0 },
       { id: 'taken', label: 'The state for "work started" is chosen', ok: !!c.stateMap.taken },
-      { id: 'env', label: 'Every key the project needs has a usable value', ok: false, hint: 'Missing: SENTRY_DSN' }
+      { id: 'env', label: 'Every key the project needs has a usable value', ok: envOf(id).missing.length === 0, ...(envOf(id).missing.length ? { hint: `Missing: ${envOf(id).missing.join(', ')}` } : {}) }
     ]
+  }
+
+  const envOf = (id: string): EnvView => {
+    const overrides = (configs.get(id) ?? defaultProjectConfig()).envOverrides
+    const without = (names: string[]): string[] => names.filter((n) => !overrides.includes(n))
+    return { files: ['.env'], present: ['DATABASE_URL', 'STRIPE_KEY', 'PORT'], required: ['DATABASE_URL', 'STRIPE_KEY', 'PORT', 'SENTRY_DSN'], missing: without(['SENTRY_DSN']), suspectedProd: without(['STRIPE_KEY']), overrides }
   }
 
   const quality = createPreviewQuality()
@@ -106,7 +129,11 @@ export function createMockApi(): AutopilotApi {
       listModels: async (id) => ({ ok: true, models: providerStore.get(id)?.models ?? [], source: 'stored' })
     },
     integrations: {
-      status: async () => (['github', 'linear', 'notion', 'typesafe'] as const).map((kind) => ({ kind, enabled: kind !== 'notion', configured: kind !== 'notion', hasSecret: kind !== 'notion', detail: kind === 'notion' ? 'Switched off.' : 'A key is saved. Press Test connection to verify it.', warnings: [] })),
+      status: async () => (['github', 'linear', 'notion', 'typesafe'] as const).map((kind) => {
+        const enabled = (settings.integrations as unknown as Record<string, { enabled: boolean }>)[kind]?.enabled ?? false
+        const hasSecret = !empty && kind !== 'notion'
+        return { kind, enabled, configured: enabled && hasSecret, hasSecret, detail: !enabled ? 'Switched off.' : hasSecret ? 'A key is saved. Press Test connection to verify it.' : 'No key is saved.', warnings: [] }
+      }),
       setSecret: async (kind) => ({ kind, enabled: true, configured: true, hasSecret: true, detail: 'Saved.', warnings: [] }),
       clearSecret: async (kind) => ({ kind, enabled: true, configured: false, hasSecret: false, detail: 'No key.', warnings: [] }),
       test: async (kind) => ({ kind, enabled: true, configured: true, hasSecret: true, account: 'dev@example.com', detail: 'Connected.', warnings: [] })
@@ -139,7 +166,7 @@ export function createMockApi(): AutopilotApi {
       }
     },
     failures: {
-      patterns: async () => [
+      patterns: async () => empty ? [] : [
         { signature: 'verification-failed|review|x', kind: 'verification-failed', stepTitle: 'Code review', runs: ['run_a', 'run_b', 'run_c', 'run_d'], message: 'Verification did not pass: Code review still failing after 4 rounds.', lastAt: Date.now() - 3_600_000, resolved: false }
       ]
     },
@@ -154,10 +181,12 @@ export function createMockApi(): AutopilotApi {
         // As the app does: a working task reads it at its next step; a stopped one goes on with it.
         const row = tasks.find((x) => x.projectId === p && x.taskId === t)
         if (!message.trim()) throw new Error('The message is empty.')
+        if (paused && row && row.phase !== 'working') throw new Error(PAUSED)
         if (row?.phase === 'paused' || row?.phase === 'blocked') update(p, t, { phase: 'working', reason: undefined })
         else if (row?.phase !== 'working') throw new Error('This task is not running, so there is nothing to write to.')
       },
       resumeTask: async (p, t) => {
+        if (paused) throw new Error(PAUSED)
         // As the app does (ADR-0113): a task with a pull request has its checks looked at again; one without goes on with the run that stopped.
         const row = tasks.find((x) => x.projectId === p && x.taskId === t)
         const stopped = row?.runId ? runs.get(row.runId)?.status : undefined
@@ -166,11 +195,13 @@ export function createMockApi(): AutopilotApi {
         update(p, t, { phase: row?.pullRequest ? 'waiting-checks' : goesOn ? 'working' : 'queued', reason: undefined })
       },
       acceptInherited: async (p, t) => {
+        if (paused) throw new Error(PAUSED)
         const row = tasks.find((x) => x.projectId === p && x.taskId === t)
         if (row?.phase === 'waiting-prerequisite') update(p, t, { phase: 'queued', reason: 'Started again with the checks that fail on the base taken as known.', waitsFor: undefined })
       },
       setProjectEnabled: async (id, enabled) => {
         const c = configs.get(id) ?? defaultProjectConfig()
+        if (enabled) await api.setup.save(id, { ...c, enabled })
         configs.set(id, { ...c, enabled })
         changed()
       },
@@ -219,9 +250,17 @@ export function createMockApi(): AutopilotApi {
         return card(projects.find((p) => p.id === id) as { id: string; name: string; path: string })
       },
       checklist: async (id) => checklist(id),
-      env: async () => ({ files: ['.env'], present: ['DATABASE_URL', 'STRIPE_KEY', 'PORT'], required: ['DATABASE_URL', 'STRIPE_KEY', 'PORT', 'SENTRY_DSN'], missing: ['SENTRY_DSN'], suspectedProd: ['STRIPE_KEY'], overrides: [] }),
-      setEnvOverride: async () => ({ files: ['.env'], present: [], required: [], missing: [], suspectedProd: [], overrides: [] }),
-      clearEnvOverride: async () => ({ files: ['.env'], present: [], required: [], missing: [], suspectedProd: [], overrides: [] }),
+      env: async (id) => envOf(id),
+      setEnvOverride: async (id, key) => {
+        const c = configs.get(id) ?? defaultProjectConfig()
+        configs.set(id, { ...c, envOverrides: [...new Set([...c.envOverrides, key])] })
+        return envOf(id)
+      },
+      clearEnvOverride: async (id, key) => {
+        const c = configs.get(id) ?? defaultProjectConfig()
+        configs.set(id, { ...c, envOverrides: c.envOverrides.filter((k) => k !== key) })
+        return envOf(id)
+      },
       commands: async () => ({ source: 'package.json', install: 'npm ci', lint: 'npm run lint', test: 'npm test', extraTests: ['npm run test:e2e', 'npm run test:e2e:mobile'], changedSpecs: 'npm run test:e2e -- <changed specs>' }),
       suggestApp: async () => ({ command: 'npm run dev', url: 'http://localhost:5173' }),
       branches: async () => [...branches],

@@ -1,5 +1,7 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { FieldInput, FormField } from 'aifactory-ui'
 import type { EditionProjectConfig } from '@autopilot/shared/types'
+import { parseBounded } from '../../lib/setup'
 
 /** What every tab of a project's setup is given: the config being edited, and a way to change part of it. */
 export interface TabProps {
@@ -7,23 +9,41 @@ export interface TabProps {
   patch(next: Partial<EditionProjectConfig>): void
 }
 
-/** A tab's heading and the one sentence that says, in plain words, what it is for. */
-export function TabHead({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <header className="ap-tab__head">
-      <h3>{title}</h3>
-      <p className="ap-muted">{children}</p>
-    </header>
-  )
+/** Fields inside a panel, side by side when there is room. */
+export function Fields({ children }: { children: ReactNode }) {
+  return <div className="ap-fields">{children}</div>
 }
 
-/** A titled group of fields inside a tab, with the fields side by side when there is room. */
-export function Group({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
+/** A whole number with a range. What is typed stays as typed; only a number inside the range reaches the form, and leaving the box puts the last one back. */
+export function NumberField({ label, hint, value, min, max, placeholder, onChange }: { label: string; hint: ReactNode; value: number | null; min: number; max: number; placeholder?: string; onChange(next: number | null): void }) {
+  const shown = value === null ? '' : String(value)
+  const [text, setText] = useState(shown)
+  const [editing, setEditing] = useState(false)
+  useEffect(() => {
+    if (!editing) setText(shown)
+  }, [shown, editing])
+  const empty = text.trim() === ''
+  const n = Number(text)
+  const wrong = empty ? placeholder === undefined : !Number.isInteger(n) || n < min || n > max
   return (
-    <section className="ap-group" aria-label={title}>
-      <h4>{title}</h4>
-      {hint ? <p className="ap-faint">{hint}</p> : null}
-      <div className="ap-grid">{children}</div>
-    </section>
+    <FormField label={label} hint={hint} error={wrong ? `A whole number from ${min} to ${max}${placeholder === undefined ? '' : ', or empty'}.` : undefined}>
+      <FieldInput
+        inputMode="numeric"
+        placeholder={placeholder}
+        value={text}
+        onFocus={() => setEditing(true)}
+        onBlur={() => {
+          setEditing(false)
+          if (wrong && !empty) onChange(parseBounded(text, min, max, value ?? min))
+        }}
+        onChange={(e) => {
+          setText(e.target.value)
+          const next = e.target.value.trim()
+          if (next === '') return placeholder === undefined ? undefined : onChange(null)
+          const number = Number(next)
+          if (Number.isInteger(number) && number >= min && number <= max) onChange(number)
+        }}
+      />
+    </FormField>
   )
 }

@@ -1,25 +1,35 @@
 import { FieldInput, FormField } from 'aifactory-ui'
-import { parseBounded, parseLimit, parsePercent } from '../../lib/setup'
-import { Group, TabHead, type TabProps } from './shared'
+import { Section, SwitchRow } from '../../components/ui'
+import { Fields, NumberField, type TabProps } from './shared'
 
-/** How much Autopilot may do at once, and how much of your allowance it keeps back. */
+/** How much runs at once, how much of the allowance is kept back, when to give up, and when to be told. */
 export function LimitsTab({ config, patch }: TabProps) {
+  const { notify } = config
   return (
     <>
-      <TabHead title="Limits">How much work runs at the same time in this project, and how much of your provider allowance is kept for fixes.</TabHead>
-      <Group title="At the same time">
-        <FormField label="Tasks at once" hint="Tasks that are being worked on or waiting for their checks. Empty means no limit.">
-          <FieldInput inputMode="numeric" placeholder="No limit" value={config.maxActiveTasks ?? ''} onChange={(e) => patch({ maxActiveTasks: parseLimit(e.target.value, config.maxActiveTasks) })} />
-        </FormField>
-        <FormField label="Sub-agents at most" hint="Helpers that one task may start in parallel. From 0 to 4.">
-          <FieldInput type="number" inputMode="numeric" min={0} max={4} value={config.maxSubagents} onChange={(e) => patch({ maxSubagents: parseBounded(e.target.value, 0, 4, config.maxSubagents) })} />
-        </FormField>
-      </Group>
-      <Group title="Allowance">
-        <FormField label="Kept for fixes (%)" hint="Part of your provider allowance left free for pull requests that are already open: failing checks and reviews. From 0 to 60.">
-          <FieldInput inputMode="numeric" value={Math.round(config.reserveFraction * 100)} onChange={(e) => patch({ reserveFraction: parsePercent(e.target.value, config.reserveFraction) })} />
-        </FormField>
-      </Group>
+      <Section title="How much runs at once">
+        <div className="ap-panel__body">
+          <Fields>
+            <NumberField label="Tasks at once" hint="Being worked on or waiting for their checks. Empty means no limit." placeholder="No limit" value={config.maxActiveTasks} min={1} max={50} onChange={(maxActiveTasks) => patch({ maxActiveTasks })} />
+            <NumberField label="Helpers per task" hint="Sub-agents one task may start side by side." value={config.maxSubagents} min={0} max={4} onChange={(n) => patch({ maxSubagents: n ?? config.maxSubagents })} />
+            <NumberField label="Allowance kept for fixes (%)" hint="Left free for pull requests that are already open: failing checks and reviews." value={Math.round(config.reserveFraction * 100)} min={0} max={60} onChange={(n) => patch({ reserveFraction: (n ?? 0) / 100 })} />
+            <NumberField label="Fix attempts" hint="A fix of a failing check, a review or a conflict is one attempt. After this many the task is blocked and needs you." value={config.maxFixAttempts} min={1} max={10} onChange={(n) => patch({ maxFixAttempts: n ?? config.maxFixAttempts })} />
+          </Fields>
+        </div>
+      </Section>
+      <Section title="Heads-ups">
+        <SwitchRow label="Tell me how much a task has used" hint="Only a heads-up: nothing is ever stopped or failed for tokens or time. You can mute it for one task on its page." checked={notify.enabled} onChange={(enabled) => patch({ notify: { ...notify, enabled } })} />
+        {notify.enabled ? (
+          <div className="ap-panel__body">
+            <Fields>
+              <FormField label="Every so many million tokens" hint="0 switches this part off.">
+                <FieldInput type="number" min={0} max={1000} step={0.5} value={notify.everyTokens / 1_000_000} onChange={(e) => patch({ notify: { ...notify, everyTokens: Math.min(1e9, Math.max(0, Math.round(Number(e.target.value || 0) * 1_000_000))) } })} />
+              </FormField>
+              <NumberField label="Every so many minutes" hint="0 switches this part off." value={notify.everyMinutes} min={0} max={10_080} onChange={(n) => patch({ notify: { ...notify, everyMinutes: n ?? 0 } })} />
+            </Fields>
+          </div>
+        ) : null}
+      </Section>
     </>
   )
 }
