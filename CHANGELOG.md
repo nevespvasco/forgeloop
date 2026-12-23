@@ -5,6 +5,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- The UI kit is `aifactory-ui` 0.8.0: smoother transitions in buttons, charts, menus and notifications.
+
 ## [0.40.0] - 2026-12-22
 
 ### Changed
