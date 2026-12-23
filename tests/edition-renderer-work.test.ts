@@ -54,13 +54,20 @@ describe('work view logic', () => {
     expect(neighbourTask([], { projectId: 'p1', taskId: 'a' }, 1)).toBeUndefined()
   })
   it('offers to write to a task only where the message can reach it', () => {
-    expect(takesMessage(row('a', 'working'))).toBe(true)
-    expect(takesMessage({ ...row('a', 'blocked'), runId: 'r' })).toBe(true)
+    const run = (status: Run['status'], stepRuns: Partial<StepRun>[] = []) => ({ status, stepRuns }) as Pick<Run, 'status' | 'stepRuns'>
+    const failed = run('failed')
+    expect(takesMessage(row('a', 'working'), undefined)).toBe(true)
+    expect(takesMessage({ ...row('a', 'blocked'), runId: 'r' }, failed)).toBe(true)
+    expect(takesMessage({ ...row('a', 'paused'), runId: 'r' }, run('cancelled'))).toBe(true)
+    // A run that ended well, is gone, or stopped on a wrong base is not gone on with: the task starts again without the message.
+    expect(takesMessage({ ...row('a', 'blocked'), runId: 'r' }, run('succeeded'))).toBe(false)
+    expect(takesMessage({ ...row('a', 'blocked'), runId: 'r' }, undefined)).toBe(false)
+    expect(takesMessage({ ...row('a', 'blocked'), runId: 'r' }, run('failed', [{ baseReport: { branch: 'other' } as never }]))).toBe(false)
     // With a pull request the checks are only looked at again, and without its run or worktree the task starts again: a message would be lost.
-    expect(takesMessage({ ...row('a', 'blocked'), runId: 'r', pullRequest: { repo: 'a/b', number: 1 } })).toBe(false)
-    expect(takesMessage({ ...row('a', 'paused'), runId: 'r', worktreeRemoved: true })).toBe(false)
-    expect(takesMessage(row('a', 'paused'))).toBe(false)
-    expect(takesMessage({ ...row('a', 'waiting-review'), runId: 'r' })).toBe(false)
+    expect(takesMessage({ ...row('a', 'blocked'), runId: 'r', pullRequest: { repo: 'a/b', number: 1 } }, failed)).toBe(false)
+    expect(takesMessage({ ...row('a', 'paused'), runId: 'r', worktreeRemoved: true }, failed)).toBe(false)
+    expect(takesMessage(row('a', 'paused'), failed)).toBe(false)
+    expect(takesMessage({ ...row('a', 'waiting-review'), runId: 'r' }, failed)).toBe(false)
   })
   it('says that checking again may start fixes, and how many', () => {
     expect(resumeWords('Check again', 5).hint).toBe('Looks at the pull request and its checks again. If they still fail, it may try up to 5 more fixes.')

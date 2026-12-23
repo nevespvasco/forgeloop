@@ -293,7 +293,7 @@ function taskRun(project: ProjectSeed, seed: TaskSeed, now: number): Run {
           { id: 'build', title: 'Build slice by slice', kind: 'loop', steps: [{ id: 'slice', title: 'Build the next slice', kind: 'generate' }, { id: 'slice-check', title: 'Project checks for this slice', kind: 'command' }] }
         ]
       : [{ id: 'implement', title: 'Implement the task', kind: 'generate' }]),
-    { id: 'verify', title: 'Verify until everything passes', kind: 'loop', steps: [{ id: 'fixes', title: 'Fix what the last round found', kind: 'refine' }, { id: 'baseline', title: 'Project checks', kind: 'command' }, ...(seed.addressTaken ? [{ id: 'changed-specs', title: 'End-to-end specs of the change', kind: 'command' as const }] : []), ...checks] },
+    { id: 'verify', title: 'Verify until everything passes', kind: 'loop', steps: [{ id: 'fixes', title: 'Fix what the last round found', kind: 'refine' }, { id: 'baseline', title: 'Project checks', kind: 'command' }, ...(seed.addressTaken ? [{ id: 'changed-specs', title: 'End-to-end specs of the change', kind: 'command' as const }] : []), ...checks, ...(seed.needsPerson ? [{ id: 'review', title: 'Code review', kind: 'review', verifies: 'review' }] : [])] },
     { id: 'pr', title: 'Open the pull request', kind: 'pull-request' }
   ]
 
@@ -363,7 +363,7 @@ function taskRun(project: ProjectSeed, seed: TaskSeed, now: number): Run {
       add(p('changed-specs'), 'End-to-end specs of the change', 'command', '', 2, 0, 'Error: http://127.0.0.1:4010/control/health is already used, make sure that nothing is running on the port/url or set reuseExistingServer:true in config.webServer.\nexit code: 1', { iteration: round, exitCode: 1 } as Partial<StepRun>)
       t += 2000
     }
-    checks.forEach((c, i) => {
+    ;[...checks, ...(seed.needsPerson ? [{ id: 'review', title: 'Code review', kind: 'review' }] : [])].forEach((c, i) => {
       const seconds = c.kind === 'command' ? vary(130) : vary(70)
       const failing = round === 1 && seed.found && i === 0
       add(p(c.id), c.title, c.kind, 'sonnet', seconds, c.kind === 'command' ? vary(0.11) : vary(0.12), failing ? '' : c.id === 'ui-run' ? 'Took 3 screenshots: light, dark and a narrow width. Nothing out of place.' : 'No findings.', {

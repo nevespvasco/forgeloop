@@ -308,7 +308,7 @@ const MIN_CARD_SCALE = 0.8
 export function diagramView(nodes: readonly Pick<OrchestrationNode, 'x' | 'y' | 'parent' | 'status'>[], width: number): { zoom: number; pan: { x: number; y: number }; height: number } {
   const fit = Math.min(1, width / ORCH_WIDTH)
   const s = Math.max(1, MIN_CARD_SCALE / fit)
-  // Tall enough for the lowest card, with room under it for the kit's own controls.
+  // Tall enough for the lowest card, so none is ever cut off, with room under it for the kit's own controls.
   const height = Math.round(Math.max(0, ...nodes.map((n) => n.y + ORCH_CARD.h)) * fit * s) + 72
   if (s === 1) return { zoom: 70, pan: { x: 0, y: 0 }, height }
   const stages = nodes.filter((n) => n.parent === 'task')
@@ -703,9 +703,15 @@ export function nowText(row: Pick<TaskRow, 'phase' | 'reason' | 'needsPerson' | 
   }
 }
 
-/** Whether a message can reach the task: a running one reads it, and a stopped one only when its own run goes on (one with a pull request is just looked at again). */
-export const takesMessage = (row: Pick<TaskRow, 'phase' | 'pullRequest' | 'runId' | 'worktreeRemoved'>): boolean =>
-  row.phase === 'working' || ((row.phase === 'paused' || row.phase === 'blocked') && !row.pullRequest && Boolean(row.runId) && !row.worktreeRemoved)
+/**
+ * Whether a message can reach the task: a running one reads it, and a stopped one only when its own run goes on. One with a pull request is
+ * just looked at again; one whose run ended well, is unknown, or stopped on a wrong base starts again (`resume` in the lifecycle).
+ */
+export function takesMessage(row: Pick<TaskRow, 'phase' | 'pullRequest' | 'runId' | 'worktreeRemoved'>, run: Pick<Run, 'status' | 'stepRuns'> | undefined): boolean {
+  if (row.phase === 'working') return true
+  if ((row.phase !== 'paused' && row.phase !== 'blocked') || row.pullRequest || !row.runId || row.worktreeRemoved || !run) return false
+  return run.status === 'cancelled' || (run.status === 'failed' && !run.stepRuns.some((s) => s.baseReport))
+}
 
 /** The button that lets a stopped task go on, and in a line what happens then. The long name of a step stays out of the button. */
 export function resumeWords(label: string, maxFixes?: number): { label: string; hint: string } {

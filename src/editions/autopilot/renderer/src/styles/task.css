@@ -13,7 +13,7 @@
 .ap-output { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-xs); }
 .ap-cost-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); gap: var(--space-4); align-items: start; }
 /* The drawing goes from edge to edge of the pane. Opening the timeline adds its own room under it, so the drawing keeps its size. */
-.ap-diagram { --drawing-shown: clamp(20rem, var(--drawing) + 2.25rem, max(24rem, 100vh - 21rem)); height: var(--drawing-shown); margin-inline: calc(var(--space-6) * -1); border-block: 1px solid var(--border); }
+.ap-diagram { --drawing-shown: max(20rem, var(--drawing) + 2.25rem); height: var(--drawing-shown); margin-inline: calc(var(--space-6) * -1); border-block: 1px solid var(--border); }
 .ap-diagram[data-open='true'] { height: calc(var(--drawing-shown) + 16rem); }
 .ap-diagram__kit { height: 100%; }
 /* The kit puts its zoom buttons over the middle column, which is where a round's checks are. */

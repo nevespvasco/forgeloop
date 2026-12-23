@@ -33,7 +33,7 @@ export function TaskOverview({ row, run, report, events, paused, go, onChanged }
       {isStopped(row) && events.error ? <ErrorNote title="Could not read the history of this run" onRetry={() => void events.reload()}>{events.error}</ErrorNote> : null}
       </div>
       <div className="ap-columns__side">
-      {takesMessage(row) ? <WriteToTask row={row} run={run} events={events} paused={paused} onChanged={onChanged} /> : null}
+      {takesMessage(row, run) ? <WriteToTask row={row} run={run} events={events} paused={paused} onChanged={onChanged} /> : null}
       {row.runId && !row.worktreeRemoved && row.phase !== 'merged' && row.phase !== 'promoted' ? <TaskAppControl row={row} go={go} /> : null}
       {following || row.phase === 'queued' ? <Size row={row} onChanged={onChanged} /> : null}
       </div>
