@@ -30,13 +30,13 @@ function MeterRow({ name, used, limit, ratio, label }: { name: string; used: Rea
   )
 }
 
-/** Progress toward the factory's budget while (or after) a run: one aligned row per configured limit. */
+/** Progress toward the run's limits while (or after) a run: one aligned row per configured limit. */
 export function BudgetMeter({ progress }: { progress: BudgetProgress }) {
   return (
     <div className={`budget-meter budget-meter--${progress.level}`}>
       {progress.maxCostUsd !== undefined ? (
         progress.costRatio !== undefined && progress.costUsd !== undefined ? (
-          <MeterRow name="Cost" used={<NumberTicker value={progress.costUsd} digits={4} format={formatUsd} />} limit={formatUsd(progress.maxCostUsd)} ratio={progress.costRatio} label="Cost against budget" />
+          <MeterRow name="Cost" used={<NumberTicker value={progress.costUsd} digits={4} format={formatUsd} />} limit={formatUsd(progress.maxCostUsd)} ratio={progress.costRatio} label="Cost against the limit" />
         ) : (
           <div className="budget-meter__row">
             <span className="budget-meter__name">Cost</span>
@@ -45,11 +45,11 @@ export function BudgetMeter({ progress }: { progress: BudgetProgress }) {
         )
       ) : null}
       {progress.maxTokens !== undefined ? (
-        <MeterRow name="Tokens" used={<NumberTicker value={progress.tokens} format={formatCount} />} limit={formatCount(progress.maxTokens)} ratio={progress.tokenRatio} label="Tokens against budget" />
+        <MeterRow name="Tokens" used={<NumberTicker value={progress.tokens} format={formatCount} />} limit={formatCount(progress.maxTokens)} ratio={progress.tokenRatio} label="Tokens against the limit" />
       ) : null}
       {progress.level !== 'ok' ? (
         <span className={`budget-meter__flag budget-meter__flag--${progress.level}`} role="status">
-          {progress.level === 'over' ? 'Over budget' : 'Close to the limit'}
+          {progress.level === 'over' ? 'Over the limit' : 'Close to the limit'}
         </span>
       ) : null}
     </div>

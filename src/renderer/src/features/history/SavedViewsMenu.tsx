@@ -30,7 +30,7 @@ export function SavedViewsMenu({ current, active, factoryName, projectName, onAp
   const items: MenuItem[] = [
     { id: 'save', label: 'Save current filters', icon: 'bookmark', disabled: !active, description: active ? undefined : 'Choose a filter first', onSelect: () => persist(addView(views, { ...current, id: `v${Date.now().toString(36)}`, name: describeFilters(current, factoryName, projectName) })) },
     ...views.map<MenuItem>((v, i) => ({ id: v.id, label: v.name, icon: 'search', separated: i === 0, onSelect: () => onApply(v) })),
-    ...views.map<MenuItem>((v, i) => ({ id: `rm-${v.id}`, label: `Remove “${v.name}”…`, icon: 'trash', danger: true, separated: i === 0, onSelect: async () => { if (await confirm({ title: 'Remove this saved view?', message: `“${v.name}” is removed from the Views menu. Your runs are not touched.`, confirmLabel: 'Remove', danger: true })) persist(removeView(views, v.id)) } }))
+    ...views.map<MenuItem>((v, i) => ({ id: `rm-${v.id}`, label: `Remove “${v.name}”…`, icon: 'trash', danger: true, separated: i === 0, onSelect: async () => { if (await confirm({ title: 'Remove these saved filters?', message: `“${v.name}” is removed from this menu. Your runs are not touched.`, confirmLabel: 'Remove', danger: true })) persist(removeView(views, v.id)) } }))
   ]
-  return <Menu label="Views" icon="bookmark" items={items} />
+  return <Menu label="Saved filters" align="end" icon="bookmark" items={items} />
 }

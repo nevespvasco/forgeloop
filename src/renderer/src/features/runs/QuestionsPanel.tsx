@@ -1,21 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import { DecisionCardView } from 'aifactory-ui'
-import { Callout } from '@/components/Callout'
+import { DecisionCardView, Disclosure } from 'aifactory-ui'
 import type { StepRun } from '@shared/domain'
 import { completeAnswers, nextQuestionIndex, recommendedOption, stripQuestions, type QuestionAnswer } from '@shared/questions'
-import { api } from '@/api'
 import { Button } from '@/components/Button'
-import { Icon } from '@/components/Icon'
 import { Markdown } from '@/components/Markdown'
-import { errorMessage } from '@/lib/errors'
 import { confirm } from '@/state/confirm'
+import { Gate } from './Gate'
+import { useGateAnswer } from './gateAnswer'
+import { StopRunButton } from './StopRunButton'
 
 interface Props {
   runId: string
   step: StepRun
 }
-
-type Busy = 'answer' | 'approve' | 'stop'
 
 /** What was picked for one question: an option, or the person's own words (`other`). */
 type Pick = { option: number } | { other: string }
@@ -34,9 +31,9 @@ export function QuestionsPanel({ runId, step }: Props) {
   const questions = step.questions ?? []
   const [index, setIndex] = useState(0)
   const [picks, setPicks] = useState<Record<string, Pick>>({})
-  const [busy, setBusy] = useState<Busy>()
-  const [error, setError] = useState<string>()
-  const headingRef = useRef<HTMLHeadingElement>(null)
+  const { busy, error, send } = useGateAnswer<'answer' | 'approve' | 'stop'>(runId, step.path)
+  const cardRef = useRef<HTMLDivElement>(null)
+  const shown = useRef(index)
 
   const question = questions[Math.min(index, Math.max(0, questions.length - 1))]
   // Questions that do not apply to the answers given so far are skipped; an unvisited one counts with its suggestion.
@@ -48,25 +45,18 @@ export function QuestionsPanel({ runId, step }: Props) {
   const settled = stripQuestions(step.output).trim()
   const round = (step.questionRounds ?? 0) + 1
 
-  // Each question takes focus when it appears, so a screen reader starts reading it.
+  // The next question takes the focus the answered one had. Not on first show: several panels can be open on one page.
   useEffect(() => {
-    headingRef.current?.focus()
-  }, [index, question?.id])
+    if (shown.current === index) return
+    shown.current = index
+    cardRef.current?.focus()
+  }, [index])
 
   if (!question) return null
 
   const toAnswers = (all: Record<string, Pick>): QuestionAnswer[] => completeAnswers(questions, toPicks(all))
 
-  const send = async (answers: QuestionAnswer[]): Promise<void> => {
-    setBusy('answer')
-    setError(undefined)
-    try {
-      await api.runs.resolveApproval(runId, step.path, { action: 'answer', answers })
-    } catch (e) {
-      setError(errorMessage(e))
-      setBusy(undefined)
-    }
-  }
+  const answer = (all: Record<string, Pick>): Promise<void> => send('answer', { action: 'answer', answers: toAnswers(all) })
 
   /** Records the answer to this question, then shows the next one, or sends everything after the last. */
   const choose = (pick: Pick): void => {
@@ -74,7 +64,7 @@ export function QuestionsPanel({ runId, step }: Props) {
     setPicks(next)
     const nextIndex = nextQuestionIndex(questions, toPicks(next), index)
     if (nextIndex >= 0) setIndex(nextIndex)
-    else void send(toAnswers(next))
+    else void answer(next)
   }
 
   const useSuggestedForRest = (): void => {
@@ -83,7 +73,7 @@ export function QuestionsPanel({ runId, step }: Props) {
       if (i >= index) next[q.id] = { option: recommendedOption(q) }
     })
     setPicks(next)
-    void send(toAnswers(next))
+    void answer(next)
   }
 
   const approveWithoutAnswering = async (): Promise<void> => {
@@ -92,96 +82,59 @@ export function QuestionsPanel({ runId, step }: Props) {
       message: 'The model’s questions stay unanswered and the step continues with what it wrote. To give your answers, close this and answer them instead.',
       confirmLabel: 'Go on anyway'
     })
-    if (!ok) return
-    setBusy('approve')
-    try {
-      await api.runs.resolveApproval(runId, step.path, { action: 'approve' })
-    } catch (e) {
-      setError(errorMessage(e))
-      setBusy(undefined)
-    }
-  }
-
-  const stopRun = async (): Promise<void> => {
-    const ok = await confirm({
-      title: 'Stop the run?',
-      message: 'This stops the run. You can resume it later.',
-      confirmLabel: 'Stop run',
-      danger: true
-    })
-    if (!ok) return
-    setBusy('stop')
-    try {
-      await api.runs.resolveApproval(runId, step.path, { action: 'reject' })
-    } catch (e) {
-      setError(errorMessage(e))
-      setBusy(undefined)
-    }
+    if (ok) await send('approve', { action: 'approve' })
   }
 
   const locked = busy !== undefined
   const previous = nextQuestionIndex(questions, current, index, -1)
 
   return (
-    <section className="approval questions" aria-label="Questions from the model">
-      <div className="approval__head">
-        <Icon name="help" size={16} />
-        <strong>{step.providerName ?? 'The model'} has questions</strong>
-        <span className="muted">
-          The step is paused. Pick an answer to go to the next question{round > 1 ? ` · round ${round}` : ''}.
-        </span>
-      </div>
-
+    <Gate
+      label="Questions from the model"
+      icon="help"
+      title={total > 1 ? `A few questions before it goes on (${position} of ${total})` : 'A question before it goes on'}
+      note={round > 1 ? `Round ${round}: your last answers led to these.` : 'The step waits for your answers.'}
+      busy={locked}
+      error={error}
+      actions={
+        <>
+          <StopRunButton askReason loading={busy === 'stop'} disabled={locked && busy !== 'stop'} onStop={(reason) => send('stop', { action: 'reject', ...(reason ? { reason } : {}) })} />
+          <span className="spacer" />
+          <Button variant="ghost" loading={busy === 'approve'} disabled={locked && busy !== 'approve'} onClick={() => void approveWithoutAnswering()}>
+            Go on without answering
+          </Button>
+          <Button loading={busy === 'answer'} disabled={locked && busy !== 'answer'} onClick={useSuggestedForRest}>
+            {previous < 0 ? 'Use all suggested answers' : 'Use suggested for the rest'}
+          </Button>
+        </>
+      }
+    >
       {settled ? (
-        <details className="questions__settled">
-          <summary>What is settled so far</summary>
-          <div className="approval__rendered" role="region" aria-label="What is settled so far">
+        <Disclosure summary="What is settled so far">
+          <div className="approval__rendered" role="region" tabIndex={0} aria-label="What is settled so far">
             <Markdown source={settled} />
           </div>
-        </details>
+        </Disclosure>
       ) : null}
-
-      <DecisionCardView
-        className="questions__card"
-        decision={{
-          id: question.id,
-          question: question.question,
-          options: question.options.map((label, i) => ({ id: String(i), label, recommended: question.recommended === i }))
-        }}
-        index={position - 1}
-        total={total}
-        badgeLabel={round > 1 ? `Round ${round}` : 'Needs you'}
-        recommendedLabel="Suggested"
-        otherLabel="Write your own answer…"
-        laterLabel=""
-        disabled={locked}
-        onAnswer={(answer) => choose(answer.kind === 'option' ? { option: Number(answer.option.id) } : { other: answer.text.trim() })}
-        onPrev={previous >= 0 ? () => setIndex(previous) : undefined}
-      />
-
-      {error ? (
-        <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />}>
-{error}
-</Callout>
-      ) : null}
-
-      <div className="approval__actions">
-        <Button variant="danger" icon="x" loading={busy === 'stop'} disabled={locked && busy !== 'stop'} onClick={() => void stopRun()}>
-          Stop run
-        </Button>
-        <span className="spacer" />
-        <button type="button" className="link-button" disabled={locked} onClick={() => void approveWithoutAnswering()}>
-          Go on without answering
-        </button>
-        {previous >= 0 ? (
-          <Button variant="secondary" icon="chevronLeft" disabled={locked} onClick={() => setIndex(previous)}>
-            Back
-          </Button>
-        ) : null}
-        <Button variant="primary" icon="sparkles" disabled={locked} loading={busy === 'answer'} onClick={useSuggestedForRest}>
-          {previous < 0 ? 'Use all suggested answers' : 'Use suggested for the rest'}
-        </Button>
+      <div ref={cardRef} tabIndex={-1} className="questions" aria-label={question.question} role="group">
+        <DecisionCardView
+          className="questions__card"
+          decision={{
+            id: question.id,
+            question: question.question,
+            options: question.options.map((label, i) => ({ id: String(i), label, recommended: question.recommended === i }))
+          }}
+          index={position - 1}
+          total={total}
+          badgeLabel=""
+          recommendedLabel="Suggested"
+          otherLabel="Write your own answer…"
+          laterLabel=""
+          disabled={locked}
+          onAnswer={(a) => choose(a.kind === 'option' ? { option: Number(a.option.id) } : { other: a.text.trim() })}
+          onPrev={previous >= 0 ? () => setIndex(previous) : undefined}
+        />
       </div>
-    </section>
+    </Gate>
   )
 }

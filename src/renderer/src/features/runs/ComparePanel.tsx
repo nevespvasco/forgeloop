@@ -3,6 +3,7 @@ import { formatUsd } from '@shared/domain-helpers'
 import { presetName } from '@shared/model-presets'
 import { scoreAverage } from '@shared/scoring-helpers'
 import { api } from '@/api'
+import { statusLabel } from '@/components/Badge'
 import { formatCount, formatDuration } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { runDurationMs } from '@/lib/runs'
@@ -37,18 +38,18 @@ export function ComparePanel({ run, onOpenRun }: { run: Run; onOpenRun(runId: st
   if (!otherId || !data) return null
   const rows: { label: string; value(c: Column): string }[] = [
     { label: 'Preset', value: (c) => presetName(c.run.factory.modelPreset, saved) },
-    { label: 'Status', value: (c) => c.run.status },
+    { label: 'Status', value: (c) => statusLabel(c.run.status) },
     { label: 'Cost', value: (c) => (c.run.usage.costUsd !== undefined ? formatUsd(c.run.usage.costUsd) : 'not priced') },
     { label: 'Tokens', value: (c) => formatCount(tokensOf(c.run)) },
     { label: 'Time', value: (c) => formatDuration(runDurationMs(c.run, c.run.finishedAt ?? Date.now())) },
     { label: 'Steps run', value: (c) => String(c.run.stepRuns.filter((s) => s.status === 'succeeded').length) },
-    { label: 'Repeats and rounds', value: (c) => String(roundsOf(c.run)) },
+    { label: 'Rounds and repeats', value: (c) => String(roundsOf(c.run)) },
     { label: 'Score', value: (c) => scoreText(c.scores) }
   ]
   return (
-    <section className="compare" aria-label="Comparison">
-      <h3 className="scores__title">Compared with the earlier run</h3>
-      <table className="compare__table">
+    <section className="run-compare" aria-label="Comparison">
+      <h3 className="run-details__title">Compared with the earlier run</h3>
+      <table className="run-compare__table">
         <thead>
           <tr>
             <th scope="col"><span className="sr-only">What</span></th>
@@ -67,7 +68,7 @@ export function ComparePanel({ run, onOpenRun }: { run: Run; onOpenRun(runId: st
           ))}
         </tbody>
       </table>
-      <p className="faint">Both started from commit {run.baseCommit?.slice(0, 7) ?? '?'} with the same task. The changes each made are in their own Diff tab.</p>
+      <p className="faint">Both started from commit {run.baseCommit?.slice(0, 7) ?? '?'} with the same task. Each works in its own copy of the project.</p>
     </section>
   )
 }

@@ -1,12 +1,17 @@
 import { useMemo, useState } from 'react'
-import { DataTable, KpiChart, StatCard, UsageMeter, type DataTableColumn, type DataTableSort } from 'aifactory-ui'
+import { DataTable, KpiChart, StatCard, type DataTableColumn, type DataTableSort } from 'aifactory-ui'
 import type { RunSummary } from '@shared/domain'
 import { formatUsd } from '@shared/domain-helpers'
 import { api } from '@/api'
+import { AllowanceMeter } from '@/components/AllowanceMeter'
+import { Button } from '@/components/Button'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
 import { Segmented } from '@/components/Fields'
 import { PageHeader } from '@/components/PageHeader'
+import { SettingsBlock } from '@/components/SettingsList'
 import { SkeletonBlock } from '@/components/Skeleton'
+import { SpendMeters } from '@/components/SpendMeters'
+import { allowanceRows } from '@/lib/allowance'
 import { change, dailySeries, formatChange, groupRuns, splitPeriods, topN, totalsOf, type Group, type GroupBy, type Period, type Totals } from '@/lib/analytics'
 import { formatCount, formatDuration } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
@@ -36,6 +41,7 @@ export function UsagePage() {
   const finished = useRuns((s) => s.finishedTick)
   const { data, error, loading, reload } = useAsync(() => api.runs.list({ archived: 'include' }), [finished])
   const today = useAsync(() => api.spend.today(), [finished])
+  const allowance = useAsync(() => api.spend.allowance(), [finished])
 
   const model = useMemo(() => {
     if (!data) return undefined
@@ -54,13 +60,11 @@ export function UsagePage() {
   const labels = useMemo(() => (model ? model.series.map((p) => dayTick(p.day)) : []), [model])
   const colorOf = (label: string): string => SERIES_COLORS[lines.findIndex((l) => l.label === label)] ?? OTHER_COLOR
 
-  const report = today.data?.all
-  const meters = report
-    ? ([
-        { id: 'cost' as const, name: 'Cost today', used: report.costUsd, limit: report.limit.maxCostUsd, unit: 'USD', format: (n: number) => formatUsd(n) },
-        { id: 'tokens' as const, name: 'Tokens today', used: report.tokens, limit: report.limit.maxTokens, unit: 'tokens', format: (n: number) => shortNumber(n) }
-      ])
-    : []
+  // A provider's own line says something new only when it has a limit of its own.
+  const limited = (today.data?.providers ?? []).filter((p) => p.limit.maxCostUsd !== undefined || p.limit.maxTokens !== undefined)
+
+  // A provider paid by use has nothing to show until it has a limit; a subscription says when its figures arrive.
+  const allowances = (allowance.data ?? []).filter((a) => a.billing === 'subscription' || allowanceRows(a, Date.now()).length > 0)
 
   const columns: DataTableColumn<Group>[] = [
     {
@@ -82,42 +86,32 @@ export function UsagePage() {
 
   return (
     <div className="page usage">
-      <PageHeader title="Usage" subtitle="What your runs cost in tokens, money and time. Read from local run history: nothing leaves this machine.">
-        <div className="usage__controls">
-          <Segmented<Period> size="sm" label="Period" value={period} options={[{ value: '7d', label: '7 days' }, { value: '30d', label: '30 days' }, { value: '90d', label: '90 days' }]} onChange={setPeriod} />
-        </div>
-      </PageHeader>
+      <PageHeader title="Usage" subtitle="Read from the runs kept here. Nothing leaves this machine." />
 
       <div className="page__inner usage__body">
-        {today.error && !today.data ? <ErrorState compact title="Could not read today's spending" message={today.error} onRetry={today.reload} /> : null}
-        {meters.length > 0 ? (
-          <section className="usage-today" aria-label="Today">
-            {meters.map((m) =>
-              m.limit !== undefined && m.limit > 0 ? (
-                <UsageMeter
-                  key={m.id}
-                  className="usage-meter-card"
-                  name={m.name}
-                  description={`${report?.runs ?? 0} ${report?.runs === 1 ? 'run' : 'runs'} since midnight`}
-                  unit={m.unit}
-                  periods={[{ id: 'today', label: 'Today', used: m.used, limit: m.limit, breakdown: [], daily: dayValuesFor(model?.series, m.id) }]}
-                  formatNumber={(n) => m.format(n)}
-                  duration={0}
-                  labels={{ upgrade: 'Change daily limits' }}
-                  onUpgrade={() => navigate({ page: 'settings', section: 'providers' })}
-                />
-              ) : (
-                <StatCard key={m.id} className="usage-meter-card" label={m.name} value={m.used} format={m.format} animate={false} deltaCaption="no daily limit" />
-              )
-            )}
-          </section>
-        ) : null}
-        {report && report.unpricedTokens > 0 ? <p className="faint usage__note">{formatCount(report.unpricedTokens)} tokens today had no price, so cost is a lower bound.</p> : null}
+        <SettingsBlock title="Today" action={<Button size="sm" onClick={() => navigate({ page: 'settings', section: 'providers' })}>Change limits</Button>}>
+          {today.error && !today.data ? <ErrorState compact title="Could not read what was used today" message={today.error} onRetry={today.reload} /> : null}
+          {today.data ? (
+            <div className="usage-today">
+              <SpendMeters line={today.data.all} />
+              {limited.map((line) => <div key={line.providerId}><h3 className="usage-today__name">{line.name}</h3><SpendMeters line={line} /></div>)}
+            </div>
+          ) : today.loading ? <SkeletonBlock rows={2} label="Loading what was used today" /> : null}
+          {allowances.length > 0 ? (
+            <div className="usage-today">{allowances.map((a) => <AllowanceMeter key={a.providerId} allowance={a} showName />)}</div>
+          ) : allowance.error ? <ErrorState compact title="Could not read what your providers allow" message={allowance.error} onRetry={allowance.reload} /> : null}
+        </SettingsBlock>
 
+        <div className="usage__section-head">
+          <h2>Over time</h2>
+          <Segmented<Period> size="sm" label="Period" value={period} options={[{ value: '7d', label: '7 days' }, { value: '30d', label: '30 days' }, { value: '90d', label: '90 days' }]} onChange={setPeriod} />
+        </div>
         {error && !data ? <ErrorState title="Could not load usage" message={error} onRetry={reload} /> : null}
         {loading && !data ? <SkeletonBlock rows={8} label="Loading usage" /> : null}
         {model && model.current.runs === 0 && model.previous.runs === 0 ? (
-          <EmptyState icon="barChart" title="No runs in this period" description="Start a factory and its tokens, cost and time show up here." />
+          <EmptyState icon="barChart" title="No runs in this period" description="Start a factory and its tokens, cost and time show up here.">
+            <Button onClick={() => navigate({ page: 'factories' })}>Go to factories</Button>
+          </EmptyState>
         ) : null}
 
         {model && (model.current.runs > 0 || model.previous.runs > 0) ? (
@@ -152,7 +146,7 @@ export function UsagePage() {
 
             <section className="usage__section" aria-label="Breakdown">
               <div className="usage__section-head">
-                <h2>By</h2>
+                <h2>Who used it</h2>
                 <Segmented<GroupBy> size="sm" label="Group by" value={by} options={[{ value: 'factory', label: 'Factory' }, { value: 'model', label: 'Model' }, { value: 'project', label: 'Project' }]} onChange={setBy} />
               </div>
               <DataTable<Group> className="usage-table" columns={columns} rows={model.groups} getRowId={(g) => g.key} sort={sort} onSortChange={setSort} />
@@ -165,10 +159,6 @@ export function UsagePage() {
       </div>
     </div>
   )
-}
-
-function dayValuesFor(series: readonly { costUsd: number; tokens: number }[] | undefined, id: 'cost' | 'tokens'): number[] {
-  return (series ?? []).slice(-14).map((p) => (id === 'cost' ? p.costUsd : p.tokens))
 }
 
 function deltaProps(fraction: number | undefined, value: number, kind: 'good-up' | 'bad-up'): { delta?: NonNullable<ReturnType<typeof deltaOf>>; deltaCaption?: string } {

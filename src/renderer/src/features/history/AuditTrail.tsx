@@ -11,18 +11,19 @@ import { formatClock } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { filterByWords } from '@/lib/listFilter'
 import { describeEvent, eventLabel, eventTone } from './auditDetails'
+import './audit.css'
 
 type View = 'table' | 'json'
 
-/** Chronological audit trail of a run, with a raw JSON view. `refreshKey` re-fetches when the run changes. */
+/** Everything that happened in a run, in order, with a raw JSON view. `refreshKey` re-fetches when the run changes. */
 export function AuditTrail({ runId, refreshKey }: { runId: string; refreshKey: string }) {
   const { data: events, error, loading, reload } = useAsync(() => api.runs.events(runId), [runId, refreshKey])
   const [view, setView] = useState<View>('table')
   const [query, setQuery] = useState('')
   const shown = useMemo(() => filterByWords(events ?? [], query, (e) => `${eventLabel(e.type)} ${e.type} ${describeEvent(e)}`), [events, query])
 
-  if (error) return <ErrorState title="Could not load the audit trail" message={error} onRetry={reload} />
-  if (loading && !events) return <SkeletonBlock rows={8} label="Loading audit trail" />
+  if (error) return <ErrorState title="Could not load the full log" message={error} onRetry={reload} />
+  if (loading && !events) return <SkeletonBlock rows={8} label="Loading the full log" />
   if (!events || events.length === 0) return <EmptyState icon="list" title="No events recorded" description="Events appear here as the run progresses." />
 
   const start = events[0]?.ts ?? 0
@@ -40,7 +41,7 @@ export function AuditTrail({ runId, refreshKey }: { runId: string; refreshKey: s
         <CopyButton text={json} label="Copy JSON" />
       </div>
       {view === 'json' ? (
-        <pre className="audit__json" tabIndex={0} aria-label="Audit trail as JSON">{json}</pre>
+        <pre className="audit__json" tabIndex={0} aria-label="Full log as JSON">{json}</pre>
       ) : (
         <div className="audit__table-wrap">
           <DataTable<RunEvent>

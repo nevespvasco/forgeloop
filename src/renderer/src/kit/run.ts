@@ -80,7 +80,8 @@ export function barsToSpans(bars: readonly WaterfallBar[]): KitSpan[] {
       ...(bar.status === 'failed' ? { error: true } : {})
     }
     byPath.set(bar.path, span)
-    const parent = byPath.get(bar.path.slice(0, Math.max(0, bar.path.lastIndexOf('/'))))
+    // A step inside a loop is `loop#2/review`: it belongs to `loop`.
+    const parent = byPath.get(bar.path.slice(0, Math.max(0, bar.path.lastIndexOf('/'))).replace(/#\d+$/, ''))
     if (parent && bar.path.includes('/')) (parent.children ??= []).push(span)
     else roots.push(span)
   }

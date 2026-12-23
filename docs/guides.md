@@ -322,7 +322,7 @@ The list is in **Settings → Runs**. A project can switch single entries off on
 
 * **Use one:** go to **Templates** and pick one (feature, refactor, debugging, code review, tests, docs, PR
   description, test-and-fix loop, parallel review, spec after an interview, build test-first…).
-* **Change one:** a template's **⋯ → Edit template…** opens it for editing (details, model strategy, steps, skills,
+* **Change one:** a template's **⋯ → Edit template…** opens it for editing (details, steps, models, skills,
   files). Then **Save** (**Save as my version** for a built-in one), or **Save as new…** to keep the original too. Updating a built-in one saves
   *your* version in its place; **⋯ → Restore original** brings the built-in one back.
 * **Make one:** open a factory's actions menu → **Save as template…**. It appears under **Your templates**, where you

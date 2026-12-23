@@ -25,7 +25,7 @@ export function ContextMap({ step }: { step: StepRun }) {
             <Badge variant="neutral">
               <span className="ctxmap__key" style={{ background: shade(i) }} aria-hidden="true" />
               {s.label}
-              <span className="faint">~{formatCount(s.tokens)}</span>
+              {' '}<span className="faint">~{formatCount(s.tokens)}</span>
             </Badge>
           </li>
         ))}

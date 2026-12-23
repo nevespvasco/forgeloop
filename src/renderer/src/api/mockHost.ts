@@ -132,17 +132,17 @@ export class MockRuns {
         const key = `${run?.id ?? 'none'}:${step.id}`
         const iteration = self.count(key) + 1
         if (!self.fast) await sleep(500, req.signal)
+        // A task that says "long command" shows the longest question an agent can ask: every word of it must be readable (ADR-0177).
+        if (!self.fast && /long command/i.test(input) && req.onPermission && run && !self.asked.has(run.id)) {
+          self.asked.add(run.id)
+          await req.onPermission({ tool: 'Bash', text: LONG_COMMAND })
+        }
         if (!self.fast && factory.commandAccess && factory.commandAccess.level !== 'edits' && req.onPermission && run && !self.asked.has(run.id)) {
           const text = 'git push origin HEAD'
           if (factory.commandAccess.ask.some((prefix) => text === prefix || text.startsWith(`${prefix} `))) {
             self.asked.add(run.id)
             await req.onPermission({ tool: 'Bash', text })
           }
-        }
-        // A task that says "long command" shows the longest question an agent can ask: every word of it must be readable (ADR-0177).
-        if (!self.fast && /long command/i.test(input) && req.onPermission && run && !self.asked.has(run.id)) {
-          self.asked.add(run.id)
-          await req.onPermission({ tool: 'Bash', text: LONG_COMMAND })
         }
         const asking = step.askQuestions === true && step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'quality' && step.kind !== 'pull-request'
         const reporting = step.reportFollowUps === true && step.kind !== 'command' && step.kind !== 'device' && step.kind !== 'quality' && step.kind !== 'pull-request'

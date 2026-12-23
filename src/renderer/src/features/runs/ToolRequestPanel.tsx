@@ -1,127 +1,93 @@
 import { useState } from 'react'
-import { PermissionRequest } from 'aifactory-ui'
 import type { StepRun } from '@shared/domain'
-import { api } from '@/api'
 import { Button } from '@/components/Button'
+import { Callout } from '@/components/Callout'
+import { Field, TextArea, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
-import { errorMessage } from '@/lib/errors'
-import { toast } from '@/state/toasts'
-import { toKitPermission } from '@/kit/permission'
-import { TextArea, TextInput } from '@/components/Fields'
+import { Gate } from './Gate'
+import { useGateAnswer } from './gateAnswer'
+
+/** The app caps what a tool asked at this length and marks the cut with "…" (`MAX_ASK_TEXT` in the core): then this is not all of it. */
+const CAPPED_AT = 2000
 
 interface Props {
   runId: string
   step: StepRun
-  /** The factory's project folder: where the tool runs. */
+  /** The folder the tool runs in. */
   projectPath?: string
 }
 
-type Busy = 'allow' | 'always' | 'deny'
-
 /**
- * A CLI provider paused this step to ask whether it may run something (ADR-0034). Allow lets it carry on with that call;
- * Deny tells it no and the step carries on without it: it does not stop the run. The text is the model's own.
+ * A CLI provider paused this step to ask whether it may run something (ADR-0034), or the agent asks the person a question. Allow
+ * lets it carry on with that call; Deny tells it no and the step carries on without it. The text is the model's own, shown whole,
+ * and only a click on a button answers.
  */
 export function ToolRequestPanel({ runId, step, projectPath }: Props) {
   const ask = step.pendingCommand
-  const [reason, setReason] = useState('')
-  const [busy, setBusy] = useState<Busy>()
   const isShell = ask?.tool === 'Bash'
   const isQuestion = ask?.tool === 'ask'
+  const [reason, setReason] = useState('')
   const [answer, setAnswer] = useState('')
+  const { busy, error, send } = useGateAnswer<'allow' | 'always' | 'deny'>(runId, step.path)
   const who = step.providerName ?? 'The model'
-
-  const send = async (kind: Busy): Promise<void> => {
-    setBusy(kind)
-    try {
-      await api.runs.resolveApproval(
-        runId,
-        step.path,
-        kind === 'allow' ? { action: 'approve', ...(isQuestion ? { editedOutput: answer } : {}) } : kind === 'always' ? { action: 'approve', always: true } : { action: 'reject', ...(reason.trim() ? { reason: reason.trim() } : {}) }
-      )
-    } catch (error) {
-      toast.error(kind !== 'deny' ? 'Could not allow it' : 'Could not deny it', errorMessage(error))
-      setBusy(undefined)
-    }
-  }
-
-  // A request to run a command or use a tool is the kit's permission prompt. The agent's own question needs a typed answer, so it
-  // keeps the panel below.
-  if (ask && !isQuestion) {
-    const p = toKitPermission(ask, projectPath)
-    return (
-      <PermissionRequest
-        className="approval approval--kit"
-        aria-label={isShell ? 'Approve command' : 'Approve tool use'}
-        agent={{ name: who, icon: <Icon name="sparkles" size={16} /> }}
-        action={p.action}
-        target={{ icon: <Icon name="terminal" size={14} />, label: p.target }}
-        reason={p.reason}
-        detailsTitle={p.detailsTitle}
-        details={p.details.map((d) => ({ id: d.id, icon: <Icon name={d.id === 'cwd' ? 'folder' : 'terminal'} size={14} />, label: <span className="mono">{d.text}</span> }))}
-        scopes={p.scopes}
-        animateIn={false}
-        onAllow={(scope) => void send(scope.value === 'always' ? 'always' : 'allow')}
-        onDeny={() => void send('deny')}
-      />
-    )
-  }
+  const deny = (): void => void send('deny', { action: 'reject', ...(reason.trim() ? { reason: reason.trim() } : {}) })
+  // A command that cannot be read cannot be allowed.
+  const cut = !!ask && ask.text.length > CAPPED_AT && ask.text.endsWith('…')
+  const unreadable = !ask || (isShell && !ask.text.trim())
 
   return (
-    <section className="approval" aria-label={isQuestion ? 'Question from the agent' : isShell ? 'Approve command' : 'Approve tool use'}>
-      <div className="approval__head">
-        <Icon name="terminal" size={16} />
-        <strong>{isQuestion ? `${who} has a question` : isShell ? `${who} wants to run a command` : `${who} wants to use ${ask?.tool ?? 'a tool'}`}</strong>
-        <span className="muted">{isQuestion ? 'The step is paused until you answer or decline.' : 'The step is paused. Allow lets it carry on; Deny tells it no and it carries on without. Neither stops the run.'}</span>
-      </div>
-
-      <dl className="approval__command">
-        <div>
-          <dt>{isShell ? 'Command' : 'Request'}</dt>
-          <dd>
-            <pre className="approval__command-text" tabIndex={0} aria-label={isShell ? 'Command it wants to run' : 'What it wants to do'}>
-              {isShell ? <span aria-hidden="true">$ </span> : null}
-              {ask?.text || '(nothing shown)'}
-            </pre>
-          </dd>
-        </div>
-        {projectPath ? (
-          <div>
-            <dt>Working directory</dt>
-            <dd>
-              <code>{projectPath}</code>
-            </dd>
-          </div>
-        ) : null}
-        <p className="faint">This text was written by the model, not by you or Forgeloop. Read it before you allow it.</p>
-      </dl>
-
-      {isQuestion ? (
-        <TextArea  rows={3} aria-label="Your answer" placeholder="Your answer" value={answer} disabled={busy !== undefined} onChange={(e) => setAnswer(e.target.value)} />
-      ) : null}
-      <TextInput
-        
-        aria-label="Reason for denying (optional); the model is told"
-        placeholder="Reason for denying (optional): the model is told"
-        value={reason}
-        disabled={busy !== undefined}
-        onChange={(e) => setReason(e.target.value)}
-      />
-
-      <div className="approval__actions">
-        <span className="spacer" />
-        <Button variant="secondary" icon="x" loading={busy === 'deny'} disabled={busy !== undefined && busy !== 'deny'} onClick={() => void send('deny')}>
-          {isQuestion ? 'Decline' : 'Deny'}
-        </Button>
-        {ask?.canAlways ? (
-          <Button variant="secondary" icon="check" loading={busy === 'always'} disabled={busy !== undefined && busy !== 'always'} onClick={() => void send('always')}>
-            Always allow this (this run)
+    <Gate
+      label={isQuestion ? 'Question from the agent' : isShell ? 'Approve command' : 'Approve tool use'}
+      icon={isQuestion ? 'help' : 'terminal'}
+      title={isQuestion ? `${who} asks you a question` : isShell ? `${who} wants to run a command` : `${who} wants to use ${ask?.tool ?? 'a tool'}`}
+      note={isQuestion ? 'The step waits until you answer or decline. Neither stops the run.' : 'Allow lets it go on. Deny tells it no, and it goes on without. Neither stops the run.'}
+      busy={busy !== undefined}
+      error={error}
+      actions={
+        <>
+          <Button loading={busy === 'deny'} disabled={busy !== undefined && busy !== 'deny'} onClick={deny}>
+            {isQuestion ? 'Decline' : 'Deny'}
           </Button>
-        ) : null}
-        <Button variant="primary" icon="check" loading={busy === 'allow'} disabled={(busy !== undefined && busy !== 'allow') || !ask || (isQuestion && !answer.trim())} onClick={() => void send('allow')}>
-          {isQuestion ? 'Answer' : 'Allow'}
-        </Button>
-      </div>
-    </section>
+          <span className="spacer" />
+          {ask?.canAlways && !isQuestion ? (
+            <Button loading={busy === 'always'} disabled={unreadable || (busy !== undefined && busy !== 'always')} onClick={() => void send('always', { action: 'approve', always: true })}>
+              Always allow this (this run)
+            </Button>
+          ) : null}
+          <Button
+            variant="primary"
+            loading={busy === 'allow'}
+            disabled={unreadable || (busy !== undefined && busy !== 'allow') || (isQuestion && !answer.trim())}
+            onClick={() => void send('allow', { action: 'approve', ...(isQuestion ? { editedOutput: answer } : {}) })}
+          >
+            {isQuestion ? 'Send answer' : 'Allow'}
+          </Button>
+        </>
+      }
+    >
+      <pre className={isQuestion ? 'approval__text' : 'approval__command-text'} role="region" tabIndex={0} aria-label={isQuestion ? 'What it asks' : isShell ? 'Command it wants to run' : 'What it wants to do'}>
+        {isShell ? <span aria-hidden="true">$ </span> : null}
+        {ask?.text || '(nothing shown)'}
+      </pre>
+      {cut ? (
+        <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="This is only the beginning">
+          The text is longer than {CAPPED_AT} characters and the rest is not shown here. Deny it, and ask for a shorter one, if you cannot tell what it does.
+        </Callout>
+      ) : null}
+      {isQuestion ? null : (
+        <p className="approval__note">
+          {projectPath ? <>Runs in <code>{projectPath}</code>. </> : null}
+          The model wrote this text, not you or Forgeloop. Read it before you allow it.
+        </p>
+      )}
+      {isQuestion ? (
+        <Field label="Your answer">
+          {(id) => <TextArea id={id} rows={3} value={answer} disabled={busy !== undefined} onChange={(e) => setAnswer(e.target.value)} />}
+        </Field>
+      ) : null}
+      <Field label={isQuestion ? 'If you decline, tell it why (optional)' : 'If you deny, tell it why (optional)'}>
+        {(id) => <TextInput id={id} value={reason} disabled={busy !== undefined} onChange={(e) => setReason(e.target.value)} />}
+      </Field>
+    </Gate>
   )
 }

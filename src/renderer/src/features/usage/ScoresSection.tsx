@@ -42,7 +42,7 @@ export function ScoresSection({ since, tick }: { since: number; tick: unknown })
       <div className="usage__section-head">
         <h2>Scores</h2>
       </div>
-      <table className="usage-scores">
+      <div className="usage-scores-scroll"><table className="usage-scores">
         <thead>
           <tr>
             <th scope="col">Factory</th>
@@ -65,7 +65,7 @@ export function ScoresSection({ since, tick }: { since: number; tick: unknown })
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <p className="faint usage__note">Scores are hints from a cheap model reading a share of the runs against each factory’s rubric. Their cost is in the totals above.</p>
     </section>
   )

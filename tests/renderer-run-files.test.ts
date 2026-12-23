@@ -25,26 +25,26 @@ describe('describeLoopEnd', () => {
   it('says which pass the stop text appeared in', () => {
     expect(describeLoopEnd({ reason: 'stop-text', iterations: 2, stopText: 'LGTM' })).toEqual({
       tone: 'success',
-      text: 'Stopped after pass 2: "LGTM" appeared in the output.'
+      text: 'Stopped after round 2: "LGTM" appeared in the output.'
     })
   })
 
   it('warns when the limit was reached without the stop text', () => {
     expect(describeLoopEnd({ reason: 'limit', iterations: 3, stopText: 'LGTM' })).toEqual({
       tone: 'warning',
-      text: 'Reached the limit of 3 passes without "LGTM" appearing, so the loop may not have finished its job.'
+      text: 'Reached the limit of 3 rounds without "LGTM" appearing, so the loop may not have finished its job.'
     })
   })
 
   it('is plain for a loop with no stop text', () => {
-    expect(describeLoopEnd({ reason: 'completed', iterations: 2 })).toEqual({ tone: 'neutral', text: 'Ran all 2 passes.' })
-    expect(describeLoopEnd({ reason: 'judged', iterations: 2, stopQuestion: 'Is it done?' })).toEqual({ tone: 'success', text: 'Stopped after pass 2: the AI said yes to “Is it done?”.' })
+    expect(describeLoopEnd({ reason: 'completed', iterations: 2 })).toEqual({ tone: 'neutral', text: 'Ran all 2 rounds.' })
+    expect(describeLoopEnd({ reason: 'judged', iterations: 2, stopQuestion: 'Is it done?' })).toEqual({ tone: 'success', text: 'Stopped after round 2: the AI said yes to “Is it done?”.' })
     expect(describeLoopEnd({ reason: 'limit', iterations: 3, stopQuestion: 'Is it done?' }).text).toMatch(/without the AI saying yes to “Is it done\?”/)
     expect(describeLoopEnd({ reason: 'limit', iterations: 3, stopText: 'LGTM', stopQuestion: 'Is it done?' }).text).toMatch(/"LGTM" appearing or the AI saying yes/)
   })
 
   it('uses the singular for one pass', () => {
-    expect(describeLoopEnd({ reason: 'completed', iterations: 1 }).text).toBe('Ran 1 pass.')
+    expect(describeLoopEnd({ reason: 'completed', iterations: 1 }).text).toBe('Ran 1 round.')
   })
 })
 
@@ -52,7 +52,7 @@ import { loopEndBadge } from '../src/renderer/src/lib/runs'
 
 describe('loopEndBadge', () => {
   it('is short for a loop that stopped on its text', () => {
-    expect(loopEndBadge({ reason: 'stop-text', iterations: 2, stopText: 'LGTM' })).toEqual({ tone: 'success', text: 'Stopped at pass 2' })
+    expect(loopEndBadge({ reason: 'stop-text', iterations: 2, stopText: 'LGTM' })).toEqual({ tone: 'success', text: 'Stopped at round 2' })
   })
   it('warns for a loop that hit its limit', () => {
     expect(loopEndBadge({ reason: 'limit', iterations: 3, stopText: 'LGTM' })).toEqual({ tone: 'warning', text: 'Limit reached' })

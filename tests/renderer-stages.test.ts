@@ -56,7 +56,7 @@ describe('buildStages', () => {
     ])
     expect(stages[0]).toMatchObject({ durationMs: 1_000, detail: 'exit 0', models: [] })
     expect(stages[1]?.durationMs).toBe(8_000)
-    expect(stages[3]?.detail).toBe('Up to 3 iterations')
+    expect(stages[3]?.detail).toBe('Up to 3 rounds')
     expect(stages[4]?.models).toEqual([])
   })
 
@@ -78,7 +78,7 @@ describe('buildStages', () => {
       sr('revise#2/fix', { kind: 'refine', status: 'running', iteration: 2, providerId: 'api', providerName: 'Claude API', model: 'haiku' })
     ])
     const revise = stagesOf(looped).find((s) => s.path === 'revise')
-    expect(revise?.detail).toBe('Iteration 2 of 3')
+    expect(revise?.detail).toBe('Round 2 of 3')
     expect(revise?.models).toEqual([
       { label: 'Claude API · haiku', short: 'haiku', expected: false, steps: ['fix'] },
       { label: 'Claude CLI · opus', short: 'opus', expected: true, steps: ['check'] }

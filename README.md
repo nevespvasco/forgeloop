@@ -124,11 +124,11 @@ An ACP agent also gets Forgeloop's own tools (run context, memory, trusted skill
 Pick a folder you work in and choose what the model should see and where a run works. Set it up once; every factory in the
 project uses it, and can still change anything for itself without changing the project.
 
-**3. Create a factory:** *New factory*, choose the project, then **Start a new factory**. Give it a name (and, if you like, a
-description; names are unique within a project and can be changed later from the pencil next to the title). You land on the
-**Task** tab with no steps: write the task, then either press **Set up with AI** (a model drafts steps with their tier, skills and conditions, a model strategy and
-skills, and you tick what to keep) or add steps yourself on the **Steps** tab. Or start from a **template** (any of them can be
-edited first, then updated or saved as a copy), a file, pasted JSON or a project folder, and write only the task.
+**3. Create a factory:** *New factory*, choose the project, then how to start: **Describe it** (say on Home what it should do and a
+model drafts the steps), **From a template**, or **From scratch**. You can also import one from a file, pasted JSON or the project
+folder. Names are unique within a project; change one later with the pencil next to the title. A factory with no steps opens on its
+**Task** tab: write the task, then press **Set up with AI** (a model drafts steps with their level, skills and conditions, and you
+tick what to keep) or add steps yourself on the **Steps** tab.
 
 Once a flow has steps, **Add steps with AI** on the Steps tab asks only *what's missing*: the model sees your current steps, you pick where the new step goes, and nothing else changes. A step's **…** menu has *Add a step after this with AI…* and *Change this step with AI…*, which shows the old and new text side by side. *Redraft the whole flow instead…* is still there.
 
@@ -164,12 +164,12 @@ The first time you press **Run** on a factory with no skills chosen, Forgeloop a
 | **Workspace** | Where a run works: the project folder, a new branch, or a new git worktree. |
 | **Condition** | Skip a step unless an earlier output contains (or matches) some text. |
 | **Models** (preset) | Pick a preset (Economy, Balanced, Quality, or one you made) or one model for every step. A preset sets how demanding each step is and, if you choose, which provider and model each level uses, so one preset can mix every provider you have connected (the built-in ones too). Make and edit presets in Settings → Models; a factory follows its preset. *Customize…* makes a new preset from the factory's current setup. *What each step will use* shows the result. |
-| **Tier** (level) | How hard a step is: most capable, balanced, or fast and cheap, which you can rename, and add levels of your own, in Settings → Models. The planner suggests one of the three built-in levels per step; a preset, or each provider's rows in Settings → Models, turn levels into models. |
-| **Escalation** | A loop can switch its later passes to the most capable tier when the first passes did not settle it. |
+| **Level** | How hard a step is: most capable, balanced, or fast and cheap, which you can rename, and add levels of your own, in Settings → Models. The planner suggests one of the three built-in levels per step; a preset, or each provider's rows in Settings → Models, turn levels into models. |
+| **Escalation** | A loop can switch its later rounds to the most capable level when the first rounds did not settle it. |
 | **Run** | One execution, saved with prompts, outputs, cost and audit log. |
 | **Failures** | On a failed run, *What went wrong* shows the step, the reason and how often the same failure happened before in that factory. You can mark it settled, and when it repeated in three runs, save a project note. Kept on this machine, costs no tokens. *Find the cause* asks a cheap model once why it failed; *Fix and retry* then resumes the run with the failing step told what to change, once per failure, and only when you press. In Forgeloop Autopilot the project switch *When a run fails* (off by default) lets the manager do that once for a task whose run failed, before the task is blocked. |
 | **Autopilot reviews and sizes** | In Forgeloop Autopilot the reviewers of a round run side by side. You can set a task's size with a label (`autopilot:size-s`, `-m`, `-l`, `-xl`) when no judgment service is on, and switch on, per project, experiments that are not measured yet (all off). |
-| **Memory** | Short notes for what your project's docs don't say, read by steps whose prompt has `{{memory}}`. Global notes reach every factory; the rest only their own factory. |
+| **Memory** | Short notes for what your project's docs don't say, read by steps whose prompt has `{{memory}}`. A note is for every factory, for one project or for one factory. |
 | **Work item** | A GitHub issue or PR, a Linear issue, a Notion page or an Obsidian note, that a run starts from. |
 | **Vault** | A folder of Markdown notes on this computer that you added in *Settings → Integrations → Obsidian*. A project picks one. Forgeloop only opens the vaults you add, never follows a link out of one and skips hidden folders such as `.obsidian`. |
 | **Publish** | Send a step's output back to GitHub, Linear, Notion, an Obsidian note or a Slack channel, always previewed first. |

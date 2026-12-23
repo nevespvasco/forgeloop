@@ -73,7 +73,7 @@ describe('saved views', () => {
     expect(removeView(views, 'n19')).toHaveLength(11)
   })
   it('names a view from its filters', () => {
-    expect(describeFilters({ ...base, status: 'awaiting-approval', factoryId: 'f', query: 'login' }, () => 'Feature builder', () => undefined)).toBe('Awaiting approval · Feature builder · “login”')
+    expect(describeFilters({ ...base, status: 'awaiting-approval', factoryId: 'f', query: 'login' }, () => 'Feature builder', () => undefined)).toBe('Needs you · Feature builder · “login”')
     expect(describeFilters(base, () => undefined, () => undefined)).toBe('All runs')
   })
 })

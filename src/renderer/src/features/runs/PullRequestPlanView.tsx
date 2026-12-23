@@ -55,7 +55,7 @@ export function PullRequestPlanView({ plan, done = false }: { plan: PullRequestP
       </div>
       <div>
         <dt>Description</dt>
-        <dd><pre className="approval__prompt" tabIndex={0} aria-label="Pull request description">{plan.body}</pre></dd>
+        <dd><pre className="approval__text" tabIndex={0} aria-label="Pull request description">{plan.body}</pre></dd>
       </div>
     </dl>
   )

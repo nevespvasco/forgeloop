@@ -4,9 +4,6 @@
   flex-direction: column;
   gap: var(--space-6);
 }
-.usage__controls {
-  margin-top: var(--space-4);
-}
 .usage-today,
 .usage-tiles {
   display: grid;
@@ -16,8 +13,12 @@
 .usage-tiles {
   grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
 }
+.usage-today__name {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: var(--weight-medium);
+}
 /* The kit's items have a fixed width of their own; here they fill their column. */
-.usage-meter-card,
 .usage-kpi,
 .usage-table {
   width: 100%;
@@ -29,9 +30,12 @@
 }
 .usage__section-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+}
+.usage__section > .usage__section-head {
   margin-bottom: var(--space-3);
 }
 .usage__section-head h2 {
@@ -51,6 +55,7 @@
 }
 
 /* Rubric scores per factory, scorer and preset (ADR-0147). */
+.usage-scores-scroll { overflow-x: auto; }
 .usage-scores { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 .usage-scores th, .usage-scores td { text-align: left; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border); }
 .usage-scores th { color: var(--text-muted); font-weight: 500; }

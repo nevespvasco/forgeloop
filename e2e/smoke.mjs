@@ -213,22 +213,20 @@ try {
   await shot('03-run-finished')
   log('run finished and streamed output rendered')
 
-  // 3b. The stage strip: one card per step, in order, finished, naming the model each used.
-  const stages = await page.locator('[aria-label="Run stages"] button[aria-label]').evaluateAll((cards) => cards.map((c) => c.getAttribute('aria-label')))
-  if (stages.length !== 2 || !stages[0]?.startsWith('Generate, Generate: Succeeded') || !stages[1]?.startsWith('PR, ') || !stages.every((s) => s?.includes('· fake')))
-    throw new Error(`stage strip: ${JSON.stringify(stages)}`)
-  log('stage strip shows every step with its status and model')
+  // 3b. The step list: one row per step, in order, finished, naming the model each used.
+  const rows = await page.locator('.run-steps [data-step-id] > div > button').evaluateAll((found) => found.map((b) => ({ text: (b.textContent ?? '').replace(/\s+/g, ' '), height: Math.round(b.getBoundingClientRect().height) })))
+  if (rows.length !== 2 || !rows[0]?.text.includes('Generate') || !rows[1]?.text.includes('PR') || !rows.every((r) => r.text.includes('Succeeded') && r.text.includes('· fake')))
+    throw new Error(`step list: ${JSON.stringify(rows)}`)
+  log('the step list shows every step with its status and model')
 
-  // 3c. A step header is one line (title, badges and figures side by side) and the stage strip does not scroll sideways.
-  const lines = await page.evaluate(() => ({
-    headers: [...document.querySelectorAll('.run-steps [data-step-id] > div > button')].map((b) => Math.round(b.getBoundingClientRect().height)),
-    strip: (() => { const o = document.querySelector('.run__stages ol'); return o ? o.scrollWidth - o.clientWidth : 0 })()
-  }))
-  if (lines.headers.length === 0 || lines.headers.some((h) => h > 40) || lines.strip > 1) throw new Error(`one-line rows: ${JSON.stringify(lines)}`)
-  log('step headers fit on one line and the stage strip does not scroll')
+  // 3c. A step header is one line (title, badges and figures side by side) and the page does not scroll sideways.
+  const sideways = await page.evaluate(() => { const m = document.querySelector('main'); return m ? m.scrollWidth - m.clientWidth : 0 })
+  if (rows.some((r) => r.height > 40) || sideways > 1) throw new Error(`one-line rows: ${JSON.stringify({ rows, sideways })}`)
+  log('step headers fit on one line and nothing scrolls sideways')
 
-  // 4. Apply the proposed file through the UI (the stage card opens its step in the list).
-  await page.getByRole('button', { name: /^Generate, Generate: Succeeded/ }).click()
+  // 4. Apply the proposed file through the UI, with its step open.
+  const firstStep = page.locator('.run-steps [data-step-id] > div > button').first()
+  if ((await firstStep.getAttribute('aria-expanded')) !== 'true') await firstStep.click()
   await sleep(400)
   await shot('03b-expanded')
   const apply = page.getByRole('button', { name: /apply/i }).first()
@@ -388,6 +386,14 @@ try {
   await waitFor('command approval', async () => (await api('runs.get', cmdRun))?.status === 'awaiting-approval')
   const pending = (await api('runs.get', cmdRun)).stepRuns.find((s) => s.status === 'awaiting-approval')
   if (pending.kind !== 'command' || pending.command !== 'echo from-the-shell && exit 3') throw new Error(`unexpected gate ${JSON.stringify(pending)}`)
+  // What waits is on Home and on its own page, where the whole command can be read before answering (ADR-0177).
+  const hashBefore = await page.evaluate(() => location.hash)
+  await page.evaluate(() => (location.hash = '#/'))
+  await page.getByRole('region', { name: 'Needs you' }).waitFor({ timeout: 5000 })
+  await page.evaluate(() => (location.hash = '#/needs-you'))
+  await page.getByRole('region', { name: 'Waiting for your answer' }).getByText(pending.command).first().waitFor({ timeout: 5000 })
+  await shot('08b-needs-you')
+  await page.evaluate((hash) => (location.hash = hash), hashBefore)
   await api('runs.resolveApproval', cmdRun, pending.path, { action: 'approve' })
   const cmdDone = await finish(cmdRun)
   const t = cmdDone.stepRuns.find((s) => s.stepId === 't')
@@ -894,7 +900,7 @@ try {
   await page.evaluate(() => (location.hash = '#/'))
   const homeTask = page.getByRole('textbox', { name: /Describe what the factory should do/ })
   await homeTask.waitFor({ timeout: 10000 })
-  await page.getByRole('region', { name: 'Needs you' }).waitFor({ timeout: 5000 })
+  if ((await page.getByRole('region', { name: 'Needs you' }).count()) !== 0) throw new Error('Home says something needs you when nothing waits')
   const beforeHome = (await api('factories.list')).length
   await homeTask.fill('Add retry with backoff to the sync client')
   await page.getByRole('button', { name: 'Send message' }).click()
@@ -1282,7 +1288,8 @@ try {
     const githubSwitch = page.getByRole('switch', { name: /Use GitHub/ })
     await githubSwitch.waitFor({ timeout: 10000 })
     if (!(await githubSwitch.isChecked())) throw new Error('the GitHub switch does not reflect the saved settings')
-    await page.getByText(/Connected as|Token stored/).first().waitFor({ timeout: 10000 }).catch(() => {})
+  await page.getByRole('button', { name: 'GitHub settings' }).click()
+  await page.getByText(/Connected as|Token stored/).first().waitFor({ timeout: 10000 }).catch(() => {})
     await shot('11-integrations')
     log('Work inbox and Integrations settings render against the real bridge')
   } finally {
@@ -1391,13 +1398,30 @@ try {
     prGithub.close()
   }
 
+  // 7. Closing the window with unsaved changes asks; Cancel keeps the window and what was typed, Discard changes closes it.
+  const windowCount = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)
+  const closeWindow = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close())
+  const unsavedIn = (await api('projects.list'))[0]
+  await page.evaluate((id) => (location.hash = `#/projects/${id}/settings`), unsavedIn.id)
+  const unsavedName = page.getByLabel('Name', { exact: true })
+  await unsavedName.fill('Not saved yet')
+  await closeWindow()
+  const closeQuestion = page.getByRole('dialog').or(page.getByRole('alertdialog')).filter({ hasText: 'Close without saving?' })
+  await closeQuestion.getByRole('button', { name: 'Cancel' }).click({ timeout: 5000 })
+  if ((await windowCount()) !== 1 || (await unsavedName.inputValue()) !== 'Not saved yet') throw new Error('Cancel lost the window or the unsaved change')
   if (errors.length) throw new Error(`renderer errors:\n${errors.join('\n')}`)
+  const windowGone = page.waitForEvent('close', { timeout: 10000 })
+  await closeWindow()
+  await closeQuestion.getByRole('button', { name: 'Discard changes' }).click({ timeout: 5000 })
+  await windowGone
+  log('closing with unsaved changes asks first')
+
   log('E2E OK')
 } catch (error) {
   await shot('failure').catch(() => {})
   console.error(error)
   process.exitCode = 1
 } finally {
-  await app.close()
+  await app.close().catch(() => {}) // the last check closes the window, and with it the app
   model.close()
 }

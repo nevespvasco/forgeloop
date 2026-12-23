@@ -47,19 +47,12 @@
 @import 'aifactory-ui/source/usage-meter.css';
 @import 'aifactory-ui/source/data-table.css';
 @import 'aifactory-ui/source/tag-input.css';
-@import 'aifactory-ui/source/decision-inbox.css';
-@import 'aifactory-ui/source/approval-card.css';
 @import 'aifactory-ui/source/time-picker.css';
 @import 'aifactory-ui/source/decision-card.css';
-@import 'aifactory-ui/source/permission-request.css';
-@import 'aifactory-ui/source/setup-guide.css';
-@import 'aifactory-ui/source/agent-inbox.css';
-@import 'aifactory-ui/source/agent-inbox-board.css';
 @import 'aifactory-ui/source/agent-plan.css';
 @import 'aifactory-ui/source/number-ticker.css';
 @import 'aifactory-ui/source/shimmer-loader.css';
 @import 'aifactory-ui/source/text-reveal.css';
-@import 'aifactory-ui/source/memory-panel.css';
 @import 'aifactory-ui/source/app-shell.css';
 @import 'aifactory-ui/source/tool-call-card.css';
 @import 'aifactory-ui/source/agent-trail.css';
@@ -69,7 +62,6 @@
 @import 'aifactory-ui/source/disclosure.css';
 @import 'aifactory-ui/source/meter.css';
 @import 'aifactory-ui/source/search-field.css';
-@import 'aifactory-ui/source/stage-strip.css';
 @import 'aifactory-ui/source/diff-view.css';
 @import 'aifactory-ui/source/run-timeline.css';
 @import 'aifactory-ui/source/info-tip.css';

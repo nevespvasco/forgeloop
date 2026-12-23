@@ -1,30 +1,35 @@
-import { useMemo, useState } from 'react'
-import { TraceWaterfall, Collapse, Disclosure } from 'aifactory-ui'
+import { useMemo } from 'react'
+import { TraceWaterfall } from 'aifactory-ui'
 import type { Run } from '@shared/domain'
-import { useNow } from '@/lib/clock'
+import { formatUsd } from '@shared/domain-helpers'
 import { barsToSpans } from '@/kit/run'
+import { useNow } from '@/lib/clock'
+import { formatDuration } from '@/lib/format'
 import { buildWaterfall } from '@/lib/waterfall'
 
 /**
- * The run on one time axis, as the kit's trace viewer: a span is a step, nested like the run's loops and parallel groups,
- * with its time, tokens and cost. The playhead is the run's own clock, so it never plays by itself.
+ * The run on one time axis, as the kit's trace viewer: a span is a step with its time, tokens and cost. The playhead is the run's own
+ * clock, so it never plays by itself. Mounted only while someone looks at it.
  */
-export function WaterfallPanel({ run, active }: { run: Run; active: boolean; onSelect(path: string): void }) {
-  const [open, setOpen] = useState(false)
-  // The clock only ticks while the panel is open on a run that is still going.
+export function WaterfallPanel({ run, active }: { run: Run; active: boolean }) {
   const tick = useNow()
-  const now = open && active ? tick : (run.finishedAt ?? run.startedAt)
+  const now = active ? tick : (run.finishedAt ?? run.startedAt)
   const { bars, totalMs } = useMemo(() => buildWaterfall(run, now), [run, now])
   const spans = useMemo(() => barsToSpans(bars), [bars])
   if (bars.length < 2) return null
-
   return (
-    <section className="waterfall" aria-label="Run timeline">
-      <Disclosure open={open} onOpenChange={setOpen} summary={open ? 'Hide timeline' : 'Show timeline'}>
-        <div className="waterfall__body">
-          <TraceWaterfall className="waterfall__trace" title="Timeline" spans={spans} time={totalMs / 1000} liveLabel="Running" doneLabel="Finished" markSlowest />
-        </div>
-      </Disclosure>
-    </section>
+    <TraceWaterfall
+      className="run-details__wide"
+      title="Where the time went"
+      spanLabel="Step"
+      statLabels={['Time', 'Cost', 'Tokens', 'Model steps', 'Commands', 'Errors']}
+      spans={spans}
+      time={totalMs / 1000}
+      liveLabel="Running"
+      doneLabel="Finished"
+      formatDuration={(seconds) => formatDuration(seconds * 1000)}
+      formatCost={formatUsd}
+      markSlowest
+    />
   )
 }

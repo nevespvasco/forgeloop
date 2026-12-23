@@ -1,129 +1,246 @@
-import { useMemo, useRef, useState } from 'react'
-import { MemoryPanel } from 'aifactory-ui'
-import type { MemoryEntry } from '@shared/domain'
+import { useMemo, useState } from 'react'
+import type { MemoryEntry, Project } from '@shared/domain'
 import { api } from '@/api'
-import { ErrorState } from '@/components/EmptyState'
+import { Badge } from '@/components/Badge'
+import { Button } from '@/components/Button'
+import { Callout } from '@/components/Callout'
+import { EmptyState, ErrorState } from '@/components/EmptyState'
+import { Field, Select, Switch, TextArea, TextInput } from '@/components/Fields'
 import { Icon } from '@/components/Icon'
+import { Link } from '@/components/Link'
 import { PageHeader } from '@/components/PageHeader'
+import { SettingsBlock } from '@/components/SettingsList'
 import { SkeletonBlock } from '@/components/Skeleton'
+import { useLeaveGuard } from '@/lib/useLeaveGuard'
 import { errorMessage } from '@/lib/errors'
+import { formatRelative } from '@/lib/format'
 import { useAsync, useDocumentTitle } from '@/lib/hooks'
+import { charsForFactory, groupMemory, type MemoryFactoryRef, type MemoryGroup } from '@/lib/memoryGroups'
 import { stepsReadVariable } from '@/lib/steps'
-import { charsForFactory } from '@/lib/memoryGroups'
-import { memoryCategories, toKitMemory } from '@/kit/memory'
 import { useCatalog } from '@/state/catalog'
-import { toast } from '@/state/toasts'
+import { confirm } from '@/state/confirm'
+import { toast, useToasts } from '@/state/toasts'
+import { NoteLength } from './NoteLength'
 import './memory.css'
-
-const GUIDE_KEEP = ['Preferences that hold everywhere (“answer in Portuguese”, “use pnpm”)', 'Facts about this machine or a repo you don’t want to commit to', 'Things a run learned that no doc says yet']
-const GUIDE_REPO = ['How the project is built, tested and laid out', 'Decisions and their reasons', 'What a run did: that is in History']
-
-function MemoryGuide() {
-  return (
-    <div className="memory-guide" role="note" aria-label="What belongs in memory">
-      <div className="memory-guide__col">
-        <h2 className="memory-guide__title"><Icon name="check" size={13} /> Keep here</h2>
-        <ul>{GUIDE_KEEP.map((t) => <li key={t}>{t}</li>)}</ul>
-      </div>
-      <div className="memory-guide__col memory-guide__col--repo">
-        <h2 className="memory-guide__title"><Icon name="file" size={13} /> Belongs in the project’s docs</h2>
-        <ul>{GUIDE_REPO.map((t) => <li key={t}>{t}</li>)}</ul>
-        <p className="faint">Agents already read README, AGENTS.md and decision records from the project folder, and they stay current when the code changes.</p>
-      </div>
-    </div>
-  )
-}
 
 /** Mirrors the `memoryBudgetChars` default in the settings schema, which the renderer does not load. */
 const DEFAULT_MEMORY_BUDGET_CHARS = 8_000
 
-/** What is remembered between runs: the kit's memory list, by scope, with what one run is offered against the budget. */
+/** A note for a whole project: every factory of it reads the note, new ones included. The core builds and reads the same scope. */
+const projectScope = (projectId: string): string => `project:${projectId}`
+
+type Draft = Pick<MemoryEntry, 'scope' | 'title' | 'text' | 'pinned'>
+/** The one note being written: `entry` is absent for a new one. */
+interface Editing {
+  entry?: MemoryEntry
+  start: Draft
+  draft: Draft
+}
+
+const isDirty = ({ start, draft }: Editing): boolean =>
+  start.scope !== draft.scope || start.title !== draft.title || start.text !== draft.text || start.pinned !== draft.pinned
+const DISCARD = { title: 'Discard your changes?', message: 'This note has changes you have not saved.', confirmLabel: 'Discard' }
+
+function NoteEditor({ editing, factories, projects, busy, error, onChange, onSave, onCancel }: {
+  editing: Editing
+  factories: readonly MemoryFactoryRef[]
+  projects: readonly Project[]
+  busy: boolean
+  error: string | undefined
+  onChange(patch: Partial<Draft>): void
+  onSave(): void
+  onCancel(): void
+}) {
+  const { draft, entry } = editing
+  const known = draft.scope === 'global' || factories.some((f) => f.id === draft.scope) || projects.some((p) => projectScope(p.id) === draft.scope)
+  return (
+    <form
+      className="note-editor"
+      aria-label={entry ? 'Edit note' : 'New note'}
+      onSubmit={(e) => {
+        e.preventDefault()
+        onSave()
+      }}
+    >
+      <Field label="Title (optional)">{(id) => <TextInput id={id} value={draft.title} onChange={(e) => onChange({ title: e.target.value })} />}</Field>
+      <Field label="Note" error={error}>{(id) => <TextArea id={id} rows={5} autoFocus value={draft.text} onChange={(e) => onChange({ text: e.target.value })} />}</Field>
+      <NoteLength text={draft.text} />
+      <Field label="Who reads it">
+        {(id) => (
+          <Select id={id} value={draft.scope} onChange={(e) => onChange({ scope: e.target.value })}>
+            <option value="global">Every factory, every project</option>
+            {projects.map((p) => <option key={p.id} value={projectScope(p.id)}>Every factory of {p.name}</option>)}
+            {factories.map((f) => <option key={f.id} value={f.id}>Only {f.name}</option>)}
+            {known ? null : <option value={draft.scope}>Nobody (its factory or project was deleted)</option>}
+          </Select>
+        )}
+      </Field>
+      <Switch label="Pinned" description="Kept when there are more notes than one run can read." checked={draft.pinned} onChange={(pinned) => onChange({ pinned })} />
+      <div className="note-editor__actions">
+        {isDirty(editing) ? <span className="muted" role="status">Not saved yet</span> : null}
+        <span className="spacer" />
+        <Button onClick={onCancel}>Cancel</Button>
+        <Button type="submit" variant="primary" loading={busy} disabled={!draft.text.trim() || (!!entry && !isDirty(editing))}>Save</Button>
+      </div>
+    </form>
+  )
+}
+
+function groupTitle(group: MemoryGroup, project: Project | undefined): string {
+  if (group.kind === 'global') return 'Every factory'
+  if (group.kind === 'factory') return group.factory.name
+  return project ? `Every factory of ${project.name}` : 'Notes nobody reads'
+}
+
+function groupNote(group: MemoryGroup, project: Project | undefined): string | undefined {
+  if (group.kind === 'global' || project) return undefined
+  if (group.kind === 'orphan') return 'Their factory or project was deleted. Edit one to give it to another, or delete it.'
+  return group.factory.reads ? group.factory.projectName : 'No step of this factory uses {{memory}}, so these notes are not read.'
+}
+
+/** Notes kept between runs, by who reads them. One note is written at a time, and an unsaved one is never dropped without asking. */
 export function MemoryPage() {
   useDocumentTitle('Memory · Forgeloop')
   const factories = useCatalog((s) => s.factories.data)
+  const projects = useCatalog((s) => s.projects.data)
   const settings = useCatalog((s) => s.settings.data)
-  const settingsState = useCatalog((s) => s.settings.state)
   const { data, error, loading, reload, setData } = useAsync(() => api.memory.list(), [])
-  const [category, setCategory] = useState<string | null>(null)
+  const [editing, setEditing] = useState<Editing>()
+  const [busy, setBusy] = useState(false)
+  const [saveError, setSaveError] = useState<string>()
+  const dirty = editing !== undefined && isDirty(editing)
+  useLeaveGuard(dirty, DISCARD)
 
-  const categories = useMemo(() => memoryCategories(data ?? [], factories), [data, factories])
-  const memories = useMemo(() => (data ?? []).map((e) => toKitMemory(e)), [data])
-  const readers = useMemo(() => factories.filter((f) => stepsReadVariable(f.steps, 'memory')), [factories])
-  // Until the settings arrive the budget is unknown: a 0 here would flag every entry as over budget. If they never arrive, use the schema default.
-  const budgetPending = !settings && settingsState !== 'error'
-  const budget = settings?.memoryBudgetChars ?? DEFAULT_MEMORY_BUDGET_CHARS
-  // What one run is offered: global alone, global plus the chosen factory's, or, across everything, the heaviest factory.
-  const injected = useMemo(() => {
-    const all = data ?? []
-    if (category === 'global') return charsForFactory(all.filter((e) => e.scope === 'global'), 'global')
-    if (category !== null) return charsForFactory(all, category)
-    return Math.max(charsForFactory(all, 'global'), ...factories.map((f) => charsForFactory(all, f.id)))
-  }, [data, category, factories])
+  const refs = useMemo<MemoryFactoryRef[]>(
+    () =>
+      factories.map((f) => {
+        const projectName = projects.find((p) => p.id === f.projectId)?.name
+        return { id: f.id, name: f.name, reads: stepsReadVariable(f.steps, 'memory'), ...(projectName ? { projectName } : {}) }
+      }),
+    [factories, projects]
+  )
+  const entries = data ?? []
+  const groups = groupMemory(entries, refs)
+  const readers = refs.filter((f) => f.reads)
+  const limit = settings?.memoryBudgetChars ?? DEFAULT_MEMORY_BUDGET_CHARS
+  // What the factory with the most to read is offered.
+  const charsOf = (scope: string): number => entries.filter((e) => e.scope === scope).reduce((sum, e) => sum + e.text.length, 0)
+  const most = Math.max(charsForFactory(entries, 'global'), ...factories.map((f) => charsForFactory(entries, f.id) + (f.projectId ? charsOf(projectScope(f.projectId)) : 0)))
 
-  const create = (text: string, scope: string): void => {
-    void api.memory
-      .save({ scope, title: '', text, pinned: false })
-      .then((saved: MemoryEntry) => setData((current) => [...(current ?? []), saved]))
-      .catch((e: unknown) => toast.error('Could not save the entry', errorMessage(e)))
+  const open = async (next: Omit<Editing, 'draft'>): Promise<void> => {
+    if (dirty && !(await confirm({ ...DISCARD, danger: true }))) return
+    setSaveError(undefined)
+    setEditing({ ...next, draft: next.start })
   }
-  const forgotten = useRef(new Map<string, MemoryEntry>())
-  const forget = (id: string): void => {
-    const entry = (data ?? []).find((e) => e.id === id)
-    if (!entry) return
-    forgotten.current.set(id, entry)
-    setData((current) => (current ?? []).filter((e) => e.id !== id))
-    void api.memory.delete(id).catch((e: unknown) => {
-      setData((current) => [...(current ?? []), entry])
-      toast.error('Could not delete the entry', errorMessage(e))
-    })
+  const edit = (entry: MemoryEntry): Promise<void> => open({ entry, start: { scope: entry.scope, title: entry.title, text: entry.text, pinned: entry.pinned } })
+  const cancel = async (): Promise<void> => {
+    if (dirty && !(await confirm({ ...DISCARD, danger: true }))) return
+    setEditing(undefined)
   }
-  // The kit's list lets you take a forgotten note back: it is written again, as it was.
-  const undo = (id: string): void => {
-    const entry = forgotten.current.get(id)
-    if (!entry) return
-    forgotten.current.delete(id)
-    void api.memory
-      .save(entry)
-      .then((saved: MemoryEntry) => setData((current) => [...(current ?? []), saved]))
-      .catch((e: unknown) => toast.error('Could not bring the entry back', errorMessage(e)))
+  const put = (saved: MemoryEntry): void => setData((current) => [...(current ?? []).filter((e) => e.id !== saved.id), saved])
+  const save = async (): Promise<void> => {
+    if (!editing || busy || !editing.draft.text.trim()) return
+    setBusy(true)
+    setSaveError(undefined)
+    try {
+      put(await api.memory.save({ ...editing.entry, ...editing.draft, title: editing.draft.title.trim() }))
+      setEditing(undefined)
+      toast.success('Note saved')
+    } catch (e) {
+      setSaveError(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
   }
+  const remove = async (entry: MemoryEntry): Promise<void> => {
+    try {
+      await api.memory.delete(entry.id)
+      setData((current) => (current ?? []).filter((e) => e.id !== entry.id))
+      const undo = (): void => void api.memory.save(entry).then(put).catch((e: unknown) => toast.error('Could not bring the note back', errorMessage(e)))
+      useToasts.getState().push({ kind: 'info', title: 'Note deleted', message: entry.title || undefined, action: { label: 'Undo', run: undo }, durationMs: 10_000 })
+    } catch (e) {
+      toast.error('Could not delete the note', errorMessage(e))
+    }
+  }
+
+  const add = (): void => void open({ start: { scope: 'global', title: '', text: '', pinned: false } })
+  const editor = editing ? (
+    <NoteEditor
+      key={editing.entry?.id ?? 'new'}
+      editing={editing}
+      factories={refs}
+      projects={projects}
+      busy={busy}
+      error={saveError}
+      onChange={(patch) => setEditing((current) => (current ? { ...current, draft: { ...current.draft, ...patch } } : current))}
+      onSave={() => void save()}
+      onCancel={() => void cancel()}
+    />
+  ) : null
+  const adding = editing !== undefined && !editing.entry
 
   return (
     <div className="page">
-      <PageHeader title="Memory" subtitle="Short notes for what your project’s docs don’t already say. A step only reads them when its prompt has {{memory}}." />
-      <div className="page__inner">
-        {error ? (
-          <ErrorState title="Could not load memory" message={error} onRetry={reload} />
-        ) : (loading && !data) || budgetPending ? (
-          <SkeletonBlock rows={6} label="Loading memory" />
+      <PageHeader
+        title="Memory"
+        subtitle="Short notes your runs can read: preferences, facts about this machine, things a run learned. What the project’s own docs say does not need a note."
+        actions={adding || (data && entries.length === 0) ? undefined : <Button variant="primary" icon="plus" onClick={add}>New note</Button>}
+      />
+      <div className="page__inner memory">
+        {error && !data ? (
+          <ErrorState title="Could not load your notes" message={error} onRetry={reload} />
+        ) : loading && !data ? (
+          <SkeletonBlock rows={6} label="Loading notes" />
         ) : (
           <>
-            <p className={`memory__readers${readers.length === 0 ? ' memory__readers--none' : ''}`} role="note">
-              <Icon name={readers.length === 0 ? 'alert' : 'info'} size={14} />{' '}
-              {readers.length === 0
-                ? 'None of your factories reads memory yet, so these notes are not used. Add {{memory}} to a step\'s prompt (Steps tab) to use them.'
-                : `Read by ${readers.map((f) => f.name).slice(0, 3).join(', ')}${readers.length > 3 ? ` and ${readers.length - 3} more` : ''}.`}
-            </p>
-            <MemoryGuide />
-            <div className="memory-budget" role="group" aria-label="Memory budget">
-              <div className="memory-budget__text">
-                <strong>{injected.toLocaleString()}</strong> of {budget.toLocaleString()} characters per run
-              </div>
-              {injected > budget ? <p className="memory-budget__warn"><Icon name="alert" size={13} /> Over budget: the oldest unpinned entries are left out of prompts. Change the budget in Settings.</p> : null}
-            </div>
-            <MemoryPanel
-              className="memory-panel"
-              title="Notes"
-              categories={categories}
-              memories={memories}
-              enabled
-              category={category}
-              onCategoryChange={setCategory}
-              onCreate={create}
-              onForget={forget}
-              onUndo={undo}
-              labels={{ pause: () => 'Pause is not available', resume: () => 'Resume is not available' }}
-            />
+            {adding ? <SettingsBlock title="New note">{editor}</SettingsBlock> : null}
+            {entries.length > 0 && readers.length === 0 ? (
+              <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="No factory reads these notes yet">
+                Add {'{{memory}}'} to a step’s instructions, on the factory’s Steps tab.
+              </Callout>
+            ) : null}
+            {settings && most > limit ? (
+              <Callout tone="warning" role="note" icon={<Icon name="alert" size={16} />} title="More notes than one run can read">
+                Up to {most.toLocaleString()} characters for a limit of {limit.toLocaleString()}. The oldest notes that are not pinned are left out. <Link to={{ page: 'settings' }}>Change the limit in Settings</Link>
+              </Callout>
+            ) : null}
+            {entries.length === 0 && !adding ? (
+              <EmptyState icon="bookmark" title="No notes yet" description="Write one here, or save a step’s answer as a note from a run.">
+                <Button variant="primary" icon="plus" onClick={add}>New note</Button>
+              </EmptyState>
+            ) : null}
+            {groups.map((group) => {
+              const project = projects.find((p) => projectScope(p.id) === group.id)
+              return (
+              <SettingsBlock key={group.id} title={groupTitle(group, project)} description={groupNote(group, project)}>
+                <ul className="notes">
+                  {group.entries.map((entry) => (
+                    <li key={entry.id} className="note">
+                      {editing?.entry?.id === entry.id ? (
+                        editor
+                      ) : (
+                        <>
+                          <div className="note__body">
+                            {entry.title ? <p className="note__title">{entry.title}</p> : null}
+                            <p className="note__text">{entry.text}</p>
+                            <p className="note__facts muted">
+                              {entry.pinned ? <Badge>Pinned</Badge> : null}
+                              <span>{formatRelative(entry.createdAt)}</span>
+                              {entry.source ? <Link to={{ page: 'history', runId: entry.source.runId, step: entry.source.path }}>From a run</Link> : null}
+                            </p>
+                          </div>
+                          <div className="note__actions">
+                            <Button size="sm" variant="ghost" aria-label={`Edit ${entry.title || 'note'}`} onClick={() => void edit(entry)}>Edit</Button>
+                            <Button size="sm" variant="ghost" aria-label={`Delete ${entry.title || 'note'}`} onClick={() => void remove(entry)}>Delete</Button>
+                          </div>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </SettingsBlock>
+              )
+            })}
           </>
         )}
       </div>

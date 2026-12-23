@@ -49,7 +49,7 @@ describe('summaries of judged steps and loops', () => {
   })
 
   it('shows a judged stop as a success badge', () => {
-    expect(loopEndBadge({ reason: 'judged', iterations: 2 })).toEqual({ tone: 'success', text: 'Stopped at pass 2' })
+    expect(loopEndBadge({ reason: 'judged', iterations: 2 })).toEqual({ tone: 'success', text: 'Stopped at round 2' })
   })
 })
 

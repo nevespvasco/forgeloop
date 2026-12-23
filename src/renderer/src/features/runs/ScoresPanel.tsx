@@ -27,7 +27,7 @@ export function ScoresPanel({ run }: { run: Run }) {
   if (!scored || !ended || error || !data || data.length === 0) return null
   return (
     <section className="scores" aria-label="Scores">
-      <h3 className="scores__title">Scores</h3>
+      <h3 className="run-details__title">Scores</h3>
       <ul className="scores__list">
         {data.map((r) => (
           <li key={r.id} className="scores__item">
@@ -44,7 +44,7 @@ export function ScoresPanel({ run }: { run: Run }) {
           </li>
         ))}
       </ul>
-      <p className="faint">A score is a hint from a cheap model reading this run against your rubric. Nothing changes because of it.</p>
+      <p className="faint">A score is a hint from a cheap model reading this run against your rubric. Nothing starts or changes because of it.</p>
     </section>
   )
 }

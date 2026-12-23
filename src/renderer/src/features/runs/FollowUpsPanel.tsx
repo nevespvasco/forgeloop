@@ -4,10 +4,12 @@ import { followUpsOf, type FollowUp } from '@shared/follow-ups'
 import { api } from '@/api'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
-import { Field, Select } from '@/components/Fields'
+import { EmptyState } from '@/components/EmptyState'
+import { Field, Select, TextArea, TextInput } from '@/components/Fields'
+import { Menu, type MenuItem } from '@/components/Menu'
 import { Modal } from '@/components/Modal'
 import { errorMessage } from '@/lib/errors'
-import { chooseFollowUpFactory, followUpStatus, followUpTask, followUpsLabel, issueRepoOf, openFollowUpCount } from '@/lib/followUps'
+import { chooseFollowUpFactory, followUpStatus, followUpTask, issueRepoOf, openFollowUpCount } from '@/lib/followUps'
 import { assertProvidersAvailable } from '@/lib/runGuard'
 import { navigate } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
@@ -42,28 +44,31 @@ export function FollowUpsPanel({ run }: { run: Run }) {
   const choice: PublishChoice = { id: 'github-issue', label: 'Create a GitHub issue', icon: 'send', target: { kind: 'github-issue', repo: '', followUpId: '' } }
 
   return (
-    <section className="card followups" aria-labelledby={`followups-${run.id}`}>
-      <h3 id={`followups-${run.id}`} className="work-run__heading">Follow-ups <span className="faint">{followUpsLabel(open)} open</span></h3>
+    <section className="followups" aria-labelledby={`followups-${run.id}`}>
+      <h3 id={`followups-${run.id}`} className="followups__heading">Follow-ups <span className="muted">work a step noticed and left out{open > 0 ? '' : ', all dealt with'}</span></h3>
       <ul className="followups__list">
         {items.map((f) => {
           const status = followUpStatus(f)
+          const actions: MenuItem[] = [
+            { id: 'issue', label: 'Create an issue…', icon: 'send', onSelect: () => setIssue({ request: { runId: run.id, target: { kind: 'github-issue', repo: issueRepoOf(run) ?? '', followUpId: f.id } } }) },
+            { id: 'draft', label: 'Draft a factory for it', icon: 'sparkles', onSelect: () => draft(f) },
+            { id: 'dismiss', label: 'Dismiss', icon: 'x', separated: true, onSelect: () => void dismiss(f) }
+          ]
           return (
             <li key={f.id} className={`followups__item followups__item--${status}`}>
-              <div className="followups__title">
-                {f.title}
-                {status === 'started' ? <Badge tone="info" icon="play">Run started</Badge> : null}
-                {status === 'dismissed' ? <Badge>Dismissed</Badge> : null}
+              <div className="followups__text">
+                <p className="followups__title">{f.title}</p>
+                {f.detail ? <p className="muted followups__detail">{f.detail}</p> : null}
+                {f.reason ? <p className="muted">Why it was left out: {f.reason}</p> : null}
               </div>
-              {f.detail ? <p className="muted followups__detail">{f.detail}</p> : null}
-              {f.reason ? <p className="faint">Why it was left out: {f.reason}</p> : null}
               {status === 'open' ? (
                 <div className="followups__actions">
-                  <Button size="sm" variant="ghost" onClick={() => void dismiss(f)}>Dismiss</Button>
-                  <Button size="sm" onClick={() => setIssue({ request: { runId: run.id, target: { kind: 'github-issue', repo: issueRepoOf(run) ?? '', followUpId: f.id } } })}>Create an issue…</Button>
-                  <Button size="sm" onClick={() => draft(f)}>Draft a factory</Button>
-                  <Button size="sm" variant="primary" icon="play" onClick={() => setStarting(f)}>Start a run…</Button>
+                  <Button size="sm" onClick={() => setStarting(f)}>Start a run…</Button>
+                  <Menu iconOnly size="sm" align="end" label={`More for “${f.title}”`} items={actions} />
                 </div>
-              ) : null}
+              ) : (
+                <Badge>{status === 'started' ? 'Run started' : 'Dismissed'}</Badge>
+              )}
             </li>
           )
         })}
@@ -85,31 +90,34 @@ function IssueDialog({ request, choice, onClose }: { request: PublishRequest | n
     [request, chosen]
   )
   if (request && request.target.kind === 'github-issue' && chosen === '') {
-    return (
-      <Modal open onClose={onClose} title="Create a GitHub issue" size="sm" footer={<Button onClick={onClose}>Cancel</Button>}>
-        <RepoAsk onChoose={setRepo} />
-      </Modal>
-    )
+    return <RepoAsk onChoose={setRepo} onClose={onClose} />
   }
   return <PublishDialog request={final} choice={choice} onClose={() => { setRepo(undefined); onClose() }} />
 }
 
-function RepoAsk({ onChoose }: { onChoose(repo: string): void }) {
+function RepoAsk({ onChoose, onClose }: { onChoose(repo: string): void; onClose(): void }) {
   const [value, setValue] = useState('')
+  const repo = value.trim()
+  const next = (): void => {
+    if (repo) onChoose(repo)
+  }
   return (
-    <Field label="Repository" hint="owner/name">
-      {(id) => (
-        <input
-          id={id}
-          className="input"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && value.trim()) onChoose(value.trim())
-          }}
-        />
-      )}
-    </Field>
+    <Modal
+      open
+      onClose={onClose}
+      title="Create a GitHub issue"
+      size="sm"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={!repo} onClick={next}>See the preview</Button>
+        </>
+      }
+    >
+      <Field label="Repository" hint="As owner/name.">
+        {(id) => <TextInput id={id} value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && next()} />}
+      </Field>
+    </Modal>
   )
 }
 
@@ -158,9 +166,11 @@ function StartFromFollowUp({ run, followUp, onClose }: { run: Run; followUp: Fol
       }
     >
       {options.length === 0 ? (
-        <p className="muted">This project has no other factory to run it on. Create one on the Home page.</p>
+        <EmptyState compact icon="layers" title="No factory in this project to run it" description="Describe the work on Home and a factory is drafted for it.">
+          <Button onClick={() => { close(); navigate({ page: 'home' }) }}>Go to Home</Button>
+        </EmptyState>
       ) : (
-        <div className="work-run__fields">
+        <div className="stack">
           <Field label="Factory">
             {(fid) => (
               <Select id={fid} value={id ?? ''} onChange={(e) => setFactoryId(e.target.value)}>
@@ -169,7 +179,7 @@ function StartFromFollowUp({ run, followUp, onClose }: { run: Run; followUp: Fol
             )}
           </Field>
           <Field label="Task">
-            {(fid) => <textarea id={fid} className="input" rows={6} value={text} onChange={(e) => setTask(e.target.value)} />}
+            {(fid) => <TextArea id={fid} rows={6} value={text} onChange={(e) => setTask(e.target.value)} />}
           </Field>
         </div>
       )}

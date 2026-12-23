@@ -263,12 +263,12 @@ export function createMockApi(): FactoryApi {
       const fallback = resolution.providerId ? undefined : all.find((p) => p.enabled)
       const providerId = resolution.providerId ?? fallback?.id ?? 'mock'
       const provider = providers.get(providerId)
-      return { providerId, providerName: provider?.name ?? providerId, model: resolution.model ?? (fallback?.defaultModel || undefined), source: resolution.source, ...(provider?.pricing ? { pricing: provider.pricing } : {}) }
+      return { providerId, providerName: provider?.name ?? providerId, model: resolution.model ?? (fallback?.defaultModel || undefined), source: resolution.source, ...(providerId === 'claude-cli' ? { supportsCommandAccess: true, canEditProject: true } : {}), ...(provider?.pricing ? { pricing: provider.pricing } : {}) }
     },
     skills: (names, allowUser) => mockSkills.resolve(names, allowUser),
     memoryText: (factoryId) =>
       [...memory.values()]
-        .filter((m) => m.scope === 'global' || m.scope === factoryId)
+        .filter((m) => m.scope === 'global' || m.scope === factoryId || m.scope === `project:${factories.get(factoryId)?.projectId}`)
         .map((m) => `- ${m.title}: ${m.text}`)
         .join('\n'),
     itemText: (origin) => (origin ? detailFrom(seedFor(origin.ref)).text : ''),
