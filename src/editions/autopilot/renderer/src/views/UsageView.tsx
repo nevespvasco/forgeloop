@@ -104,7 +104,7 @@ function Spent({ view, go }: { view: UsageModel; go(route: Route): void }) {
           defaultRange="7d"
           defaultType="bar"
           formatValue={(n) => (priced ? money(n) : tokenCount(n))}
-          color="var(--info)"
+          color="var(--indigo)"
           labels={{ empty: 'Nothing was spent in this range.', lastPeriod: 'The days before' }}
         />
       </Section>

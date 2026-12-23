@@ -38,13 +38,15 @@ state shown up to seven times. A person who had not built the app could not foll
   says that an approval is not enough; an allowance is always said as *used*.
 * **A message box is only offered where the message arrives.** A paused or blocked task keeps it for its next run or fix, or refuses it with the
   reason and the text stays in the box (ADR-0129). A pull request whose worktree is gone always refuses, so the box is not there.
-* **The accent is the teal of the Autopilot's own mark, the surfaces are a neutral slate** (`styles/palette.css`). It changes the values of the
-  shared tokens in this window only, never a name or a meaning; Forgeloop keeps its orange. A first version put the mark's dark green under
-  everything, and the whole window was one tone: hard to read, and nothing stood apart. So the surfaces have no hue of the accent and lie in
-  clear steps (lists and header forward, what is open behind them, a drawing deepest), and each colour has one job: teal is pressed, amber
-  waits for a person, blue is at work, green went well, red failed. In a list the word of a state has its colour too, not only a dot.
-* **A kind of step is known by its colour**, the shared palette of ADR-0050: the same in a task's drawing and in the way of a project. The word is
-  always there as well.
+* **One wheel of ten colours, and each has one job** (`styles/palette.css`). It changes values in this window only; Forgeloop keeps its orange and
+  its own colours. The surfaces are a blue slate in clear steps: lists and header forward, what is open behind them, a drawing deepest. Teal, from
+  the Autopilot's mark, is pressed; amber waits for a person, blue is at work, green went well, red failed. Cyan, indigo, violet, pink and orange
+  tell things apart (kinds of step, parts of a chart) and never say how something went. So the kinds of step no longer have the colours of ADR-0050
+  here: a check was lime there, and a check that failed had a green edge. Two earlier versions failed: one tone of green under everything, then
+  colours that were right one by one but meant two things at once.
+* **In a drawing the state wins.** The kind colours the tag and the mark of a card; its edge is grey, or the colour of failed, at work or waiting.
+* **The kit's own fixed colours are put back on the wheel** (`styles/kit-colors.css`). It writes some into its parts, so one state had three colours on
+  one screen. They are found by the name of the class, which a new version may change: a test then fails and names it.
 * **Tokens stand in for dollars** when no model has a price, and the screen says so. An allowance window whose use is not reported is never
   drawn as 0%.
 * **Three stored settings keep having no control**: `requireEvidence`, `gateRules` and `prodKeyExceptions`. They loosen or tighten safety rules,

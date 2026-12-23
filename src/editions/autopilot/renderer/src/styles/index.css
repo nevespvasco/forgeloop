@@ -41,6 +41,7 @@
 @import 'aifactory-ui/source/dropdown-menu.css';
 @import 'aifactory-ui/source/skeleton.css';
 @import 'aifactory-ui/source/text-area.css';
+@import './kit-colors.css';
 
 @import '../../../../../renderer/src/styles/sibling.css';
 @import './edition.css';

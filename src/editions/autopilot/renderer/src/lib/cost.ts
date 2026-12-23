@@ -52,20 +52,20 @@ export function costStepsOf(run: Pick<Run, 'stepRuns' | 'factory'> | undefined):
   return result
 }
 
-/** What filled each part of a prompt, as the card names and colours it. Colours are never the accent (ADR-0019). */
+/** What filled each part of a prompt, as the card names and colours it. The colours tell parts apart, so none is one that says how something went (ADR-0178). */
 const SOURCE: Record<NonNullable<StepRun['promptParts']>[number]['source'], { label: string; color: string }> = {
-  instructions: { label: 'Step instructions', color: 'var(--info)' },
-  task: { label: 'Task', color: 'var(--success)' },
-  files: { label: 'Project files', color: 'var(--warning)' },
-  vault: { label: 'Obsidian notes', color: 'color-mix(in srgb, var(--warning) 60%, var(--info))' },
-  memory: { label: 'Memory', color: 'var(--text-muted)' },
-  diff: { label: 'Diff', color: 'var(--error)' },
-  item: { label: 'Linked item', color: 'var(--text-faint)' },
-  previous: { label: 'Previous output', color: 'color-mix(in srgb, var(--info) 55%, var(--text-faint))' },
-  'earlier-steps': { label: 'Earlier steps', color: 'color-mix(in srgb, var(--success) 55%, var(--text-faint))' },
-  feedback: { label: 'Reviewer feedback', color: 'color-mix(in srgb, var(--warning) 55%, var(--text-faint))' },
-  system: { label: 'System text', color: 'color-mix(in srgb, var(--error) 50%, var(--text-faint))' },
-  skills: { label: 'Skills', color: 'color-mix(in srgb, var(--info) 50%, var(--success))' }
+  instructions: { label: 'Step instructions', color: 'var(--indigo)' },
+  task: { label: 'Task', color: 'var(--orange)' },
+  files: { label: 'Project files', color: 'var(--cyan)' },
+  vault: { label: 'Obsidian notes', color: 'color-mix(in srgb, var(--violet) 55%, var(--bg))' },
+  memory: { label: 'Memory', color: 'color-mix(in srgb, var(--pink) 55%, var(--bg))' },
+  diff: { label: 'Diff', color: 'color-mix(in srgb, var(--orange) 55%, var(--bg))' },
+  item: { label: 'Linked item', color: 'color-mix(in srgb, var(--indigo) 55%, var(--bg))' },
+  previous: { label: 'Previous output', color: 'color-mix(in srgb, var(--cyan) 55%, var(--bg))' },
+  'earlier-steps': { label: 'Earlier steps', color: 'var(--violet)' },
+  feedback: { label: 'Reviewer feedback', color: 'var(--text-muted)' },
+  system: { label: 'System text', color: 'var(--text-faint)' },
+  skills: { label: 'Skills', color: 'var(--pink)' }
 }
 
 export interface ContextView {

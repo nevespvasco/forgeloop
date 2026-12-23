@@ -1,38 +1,56 @@
 /*
- * The Autopilot's own colours (ADR-0178). Only the values change: the names and their meaning are the shared tokens' (ADR-0019), and the
- * assisted app keeps its own.
+ * The Autopilot's own colours (ADR-0178). Forgeloop keeps its own; the shared names (ADR-0019) keep their meaning.
  *
- *   Surfaces are a neutral slate with no green in it, in steps far enough apart to tell the frame, a list and what is open from each other.
- *   Teal, from the app's mark, is only ever "press this". Amber waits for a person, blue is at work, green went well, red failed.
- *   The kinds of step keep the shared palette of ADR-0050, so a card is known by its colour before it is read.
+ * One wheel of ten colours, about 33 degrees apart, picked in OKLCH so that none is much louder than the next; amber is lighter, or it would be
+ * mustard. Half of the wheel has one job each and is used for nothing else:
+ *   teal: press this    amber: waits for a person    blue: at work    green: went well    red: failed
+ * The other half tells things apart (kinds of step, parts of a chart) and never says how something went:
+ *   cyan    indigo    violet    pink    orange
+ * A coloured thing is always built the same way: the colour as text, 15% of it behind, 40% of it as a line.
  */
 :root {
-  --bg: #15181e;
-  --bg-elevated: #1d2129;
-  --bg-raised: #292f3a;
-  --bg-sunken: #0f1116;
-  --bg-hover: rgb(226 234 255 / 0.055);
-  --bg-active: rgb(226 234 255 / 0.11);
-  --border: #2e3541;
-  --border-strong: #4a5464;
-  --text: #f3f5f8;
-  --text-muted: #bac2cf;
-  --text-faint: #98a2b2;
+  --bg: #151921;
+  --bg-elevated: #1e222c;
+  --bg-raised: #2c313f;
+  --bg-sunken: #0e1117;
+  --bg-hover: rgb(188 200 255 / 0.06);
+  --bg-active: rgb(188 200 255 / 0.12);
+  --border: #343947;
+  --border-strong: #4e5568;
+  --text: #f2f3f8;
+  --text-muted: #bcc1cd;
+  --text-faint: #9ba1b0;
 
   --accent: #2fd0b0;
   --accent-strong: #5eead4;
   --accent-contrast: #04211b;
-  --accent-soft: rgb(47 208 176 / 0.13);
-  --accent-line: rgb(47 208 176 / 0.42);
+  --accent-soft: rgb(47 208 176 / 0.15);
+  --accent-line: rgb(47 208 176 / 0.4);
 
-  --success: #8fd460;
-  --success-soft: rgb(143 212 96 / 0.15);
-  --warning: #f7c04a;
-  --warning-soft: rgb(247 192 74 / 0.15);
-  --error: #ff8080;
-  --error-soft: rgb(255 128 128 / 0.15);
-  --info: #74b0ff;
-  --info-soft: rgb(116 176 255 / 0.15);
+  --success: #89dd76;
+  --success-soft: rgb(137 221 118 / 0.15);
+  --warning: #f1c955;
+  --warning-soft: rgb(241 201 85 / 0.15);
+  --error: #f87a79;
+  --error-soft: rgb(248 122 121 / 0.15);
+  --info: #64b3fa;
+  --info-soft: rgb(100 179 250 / 0.15);
 
-  --code-bg: #0f1116;
+  --cyan: #6ed6ea;
+  --indigo: #9aa0f6;
+  --violet: #ce9aee;
+  --pink: #f093c9;
+  --orange: #f79d5c;
+
+  /* The shared names of the kinds of step (ADR-0050), in this window's colours. */
+  --kind-plan: var(--violet);
+  --kind-structure: var(--violet);
+  --kind-generate: var(--cyan);
+  --kind-machine: var(--orange);
+  --kind-test: var(--pink);
+  --kind-review: var(--pink);
+  --kind-pr: var(--indigo);
+  --kind-refine: var(--indigo);
+
+  --code-bg: #0e1117;
 }

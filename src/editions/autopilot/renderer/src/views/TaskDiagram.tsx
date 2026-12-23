@@ -60,8 +60,10 @@ export function TaskDiagram({ row, drawn, live }: { row: TaskRow; drawn: ReturnT
     ...(n.liveSeconds !== undefined ? { liveSeconds: n.liveSeconds } : {}),
     ...(n.usage ? { usage: n.usage } : {})
   }))
-  const kindOf = new Map(drawn.nodes.map((n) => [n.id, n.kind]))
-  const rows: TraceRow[] = drawn.rows.map((r) => ({ ...r, icon: ICON[kindOf.get(r.id) ?? (r.depth > 0 ? 'check' : 'implement')] }))
+  // A step has one card, but one row for each round it ran in.
+  const anyRound = (id: string) => id.replace(/#\d+/g, '')
+  const kindOf = new Map(drawn.nodes.map((n) => [anyRound(n.id), n.kind]))
+  const rows: TraceRow[] = drawn.rows.map((r) => ({ ...r, icon: ICON[kindOf.get(anyRound(r.id)) ?? (r.depth > 0 ? 'check' : 'implement')] }))
   const events: OrchEvent[] = drawn.events.map((e) => ({ ...e, icon: EVENT_ICON[e.kind] }))
   return (
     <div className="ap-diagram" data-open={open} ref={frame} style={{ '--drawing': `${view0?.height ?? 0}px` } as CSSProperties}>

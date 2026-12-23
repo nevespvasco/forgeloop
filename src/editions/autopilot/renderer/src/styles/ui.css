@@ -135,17 +135,17 @@ span.ap-needs { font-size: var(--text-xs); padding: 0 0.4375rem; cursor: inherit
 .ap-dot[data-tone='error'] { color: var(--error); }
 .ap-dot[data-tone='info'], .ap-dot[data-tone='accent'] { color: var(--info); }
 
-/* The colour of each kind of step (ADR-0050): the same in a task's drawing, its timeline and the way of a project. */
+/* The colour of each kind of step (ADR-0178): the same in a task's drawing, its timeline and the way of a project. */
 [data-kind] { --k: var(--text-muted); }
-[data-kind='plan'], [data-node-id]:has(svg[data-kind='plan']) { --k: var(--kind-plan); }
-[data-kind='read'], [data-node-id]:has(svg[data-kind='read']) { --k: var(--kind-structure); }
-[data-kind='implement'], [data-kind='ui'], [data-node-id]:has(svg[data-kind='implement']), [data-node-id]:has(svg[data-kind='ui']) { --k: var(--kind-generate); }
-[data-kind='fix'], [data-node-id]:has(svg[data-kind='fix']) { --k: var(--kind-machine); }
-[data-kind='verify'], [data-kind='check'], [data-kind='ci'], [data-node-id]:has(svg[data-kind='verify']), [data-node-id]:has(svg[data-kind='check']), [data-node-id]:has(svg[data-kind='ci']) { --k: var(--kind-test); }
-[data-kind='review'], [data-node-id]:has(svg[data-kind='review']) { --k: var(--kind-review); }
-[data-kind='pull-request'], [data-node-id]:has(svg[data-kind='pull-request']) { --k: var(--kind-pr); }
-[data-kind='approval'], [data-node-id]:has(svg[data-kind='approval']) { --k: var(--warning); }
-[data-kind='merge'], [data-node-id]:has(svg[data-kind='merge']) { --k: var(--kind-refine); }
+[data-kind='plan'], :is([data-node-id], [data-row]):has(svg[data-kind='plan']) { --k: var(--kind-plan); }
+[data-kind='read'], :is([data-node-id], [data-row]):has(svg[data-kind='read']) { --k: var(--kind-structure); }
+[data-kind='implement'], [data-kind='ui'], :is([data-node-id], [data-row]):has(svg[data-kind='implement']), :is([data-node-id], [data-row]):has(svg[data-kind='ui']) { --k: var(--kind-generate); }
+[data-kind='fix'], :is([data-node-id], [data-row]):has(svg[data-kind='fix']) { --k: var(--kind-machine); }
+[data-kind='verify'], [data-kind='check'], [data-kind='ci'], :is([data-node-id], [data-row]):has(svg[data-kind='verify']), :is([data-node-id], [data-row]):has(svg[data-kind='check']), :is([data-node-id], [data-row]):has(svg[data-kind='ci']) { --k: var(--kind-test); }
+[data-kind='review'], :is([data-node-id], [data-row]):has(svg[data-kind='review']) { --k: var(--kind-review); }
+[data-kind='pull-request'], :is([data-node-id], [data-row]):has(svg[data-kind='pull-request']) { --k: var(--kind-pr); }
+[data-kind='approval'], :is([data-node-id], [data-row]):has(svg[data-kind='approval']) { --k: var(--warning); }
+[data-kind='merge'], :is([data-node-id], [data-row]):has(svg[data-kind='merge']) { --k: var(--kind-refine); }
 svg[data-kind] { color: var(--k); }
 .ap-loading { display: flex; flex-direction: column; gap: var(--space-2); }
 .ap-empty { width: 100%; max-width: none; margin-block: auto; }

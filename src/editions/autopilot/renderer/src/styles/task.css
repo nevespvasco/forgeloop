@@ -11,16 +11,18 @@
 .ap-scroll { overflow-x: auto; }
 .ap-findings { list-style: disc; margin: var(--space-1) 0 0; padding-inline-start: var(--space-4); color: var(--text-muted); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
 .ap-output { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--text-xs); }
-.ap-cost-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); gap: var(--space-4); align-items: start; }
+.ap-cost-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(30rem, 100%), 1fr)); gap: var(--space-4); align-items: start; }
 /* The drawing goes from edge to edge of the pane. Opening the timeline adds its own room under it, so the drawing keeps its size. */
 .ap-diagram { --drawing-shown: max(20rem, var(--drawing) + 2.25rem); height: var(--drawing-shown); margin-inline: calc(var(--space-6) * -1); border-block: 1px solid var(--border); }
 .ap-diagram[data-open='true'] { height: calc(var(--drawing-shown) + 16rem); }
 .ap-diagram__kit { height: 100%; }
-/* The drawing lies deepest and its cards stand out of it, each with an edge in the colour of its kind. What has not started is quieter, but still read. */
+/* The drawing lies deepest and its cards stand out of it. The colour of the kind is on the tag and the mark; the edge says how it went. */
 .ap-diagram__canvas { background-color: var(--bg-sunken); }
-.ap-diagram [data-node-card] { background: var(--bg-elevated); border-color: var(--border-strong); }
-.ap-diagram [data-node-id]:has(svg[data-kind]) > [data-node-card] { border-color: color-mix(in srgb, var(--k, var(--border-strong)) 45%, var(--border)); border-top: 3px solid var(--k, var(--border-strong)); }
-.ap-diagram [data-node-id]:has(svg[data-kind]) > span:first-child { background: color-mix(in srgb, var(--k, var(--text-muted)) 20%, var(--bg-elevated)); color: var(--k, var(--text)); font-weight: var(--weight-strong); }
+.ap-diagram [data-node-card] { border-color: var(--border-strong); }
+.ap-diagram [data-node-card]:has([class*='bg-[#3a1b1b]']) { border-color: var(--error); }
+.ap-diagram [data-node-card]:has([class*='bg-[#38250f]']) { border-color: var(--warning); }
+.ap-diagram [data-node-card]:has([class*='bg-[#12294a]']) { border-color: var(--info); }
+.ap-diagram [data-node-id]:has(svg[data-kind]) > span:first-child { background: color-mix(in srgb, var(--k, var(--text-muted)) 15%, var(--bg-elevated)); color: var(--k, var(--text)); font-weight: var(--weight-strong); }
 .ap-diagram [data-node-id].opacity-60 { opacity: 0.8; }
 /* The kit puts its zoom buttons over the middle column, which is where a round's checks are. */
 .ap-diagram__canvas > [data-no-pan]:has([aria-label='Zoom in']) { left: auto; right: var(--space-4); bottom: var(--space-4); translate: none; }

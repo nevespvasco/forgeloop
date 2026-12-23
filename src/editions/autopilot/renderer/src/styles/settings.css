@@ -19,7 +19,7 @@
 .ap-windows li { display: grid; grid-template-columns: 1fr auto; gap: var(--space-1) var(--space-4); }
 .ap-windows li > :nth-child(3) { grid-column: 1 / -1; }
 /* The kit fills a meter in grey until it is nearly used up. */
-.ap-windows .bg-fg-soft { background: var(--info); }
+.ap-windows .bg-fg-soft { background: var(--indigo); }
 .ap-windows__text { color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .ap-windows__text[data-tone='error'] { color: var(--error); }
 .ap-windows__text[data-tone='warning'] { color: var(--warning); }

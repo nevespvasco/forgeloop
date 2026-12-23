@@ -28,7 +28,27 @@ describe('the Autopilot palette', () => {
   })
   it('keeps every text and state readable on every surface', () => {
     for (const surface of ['--bg', '--bg-elevated', '--bg-raised', '--bg-sunken'])
-      for (const text of ['--text', '--text-muted', '--text-faint', '--accent', '--success', '--warning', '--error', '--info']) expect(contrast(token(text), token(surface)), `${text} on ${surface}`).toBeGreaterThanOrEqual(4.5)
+      for (const text of ['--text', '--text-muted', '--text-faint', '--accent', '--success', '--warning', '--error', '--info', '--cyan', '--indigo', '--violet', '--pink', '--orange']) expect(contrast(token(text), token(surface)), `${text} on ${surface}`).toBeGreaterThanOrEqual(4.5)
     for (const button of ['--accent', '--accent-strong']) expect(contrast(token('--accent-contrast'), token(button)), button).toBeGreaterThanOrEqual(4.5)
+  })
+  it('keeps each colour readable on its own tint', () => {
+    const mix = (over: string, under: string): string => '#' + [1, 3, 5].map((i) => Math.round(parseInt(over.slice(i, i + 2), 16) * 0.15 + parseInt(under.slice(i, i + 2), 16) * 0.85).toString(16).padStart(2, '0')).join('')
+    for (const surface of ['--bg', '--bg-elevated', '--bg-sunken'])
+      for (const hue of ['--success', '--warning', '--error', '--info', '--cyan', '--indigo', '--violet', '--pink', '--orange']) expect(contrast(token(hue), mix(token(hue), token(surface))), `${hue} on ${surface}`).toBeGreaterThanOrEqual(4.5)
+  })
+  it('gives no kind of step a colour that says how something went', () => {
+    const kinds = [...own.matchAll(/--kind-[a-z]+:\s*var\((--[a-z]+)\)/g)].map((m) => m[1])
+    expect(kinds.length).toBeGreaterThan(5)
+    for (const kind of kinds) expect(['--cyan', '--indigo', '--violet', '--pink', '--orange']).toContain(kind)
+  })
+  it('still finds in the kit every fixed colour it puts back on the palette', () => {
+    const kit = ['components/badge/Badge', 'components/cost-waterfall/CostWaterfall', 'components/context-window/ContextWindow', 'components/command-menu/CommandMenu', 'screens/_layouts/AppShell', 'screens/agent-orchestration/orch-bits', 'screens/agent-orchestration/AgentOrchestrationScreen', 'screens/agent-orchestration/OrchBottomPanel', 'screens/agent-orchestration/OrchDetailPanel']
+      .map((file) => read(`node_modules/aifactory-ui/dist/${file}.js`)).join('')
+    const css = read('src/editions/autopilot/renderer/src/styles/kit-colors.css')
+    const named = [...css.matchAll(/\[class\*='([^']+)'\]|\[stroke='([^']+)'\]/g)].map((m) => m[1] ?? m[2] ?? '')
+    expect(named.length).toBeGreaterThan(20)
+    for (const name of named) expect(kit, name).toContain(name)
+    for (const variant of ['neutral', 'info', 'warning', 'success', 'danger', 'accent']) expect(kit).toContain(`${variant}: "bg-`)
+    expect(kit).toContain('"data-variant": variant')
   })
 })
