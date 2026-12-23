@@ -1,3 +1,4 @@
+import './list.css'
 import { useMemo } from 'react'
 import type { Factory, ScheduleInfo } from '@shared/domain'
 import { api } from '@/api'

@@ -807,23 +807,6 @@ textarea.input--mono,
   font-size: var(--text-xs);
 }
 
-/* A titled group of related switches and fields inside a step (ADR-0039). */
-.field-group {
-  display: grid;
-  gap: var(--space-3);
-  margin: 0;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  min-width: 0;
-}
-.field-group__legend {
-  padding: 0 var(--space-2);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
 /* ---------- Filter list: a list built for many items ---------- */
 .filter-list {
   display: flex;
@@ -1046,13 +1029,6 @@ details[open]::details-content {
     stroke-dashoffset: 14;
   }
 }
-.chev {
-  display: inline-flex;
-  transition: transform var(--dur-base) var(--ease-out);
-}
-.chev--open {
-  transform: rotate(180deg);
-}
 /* Cards of a grid arrive in a short stagger, the first dozen only. */
 .card-grid > *,
 .board__cards > li {
@@ -1179,14 +1155,10 @@ details[open]::details-content {
   transform-origin: center;
 }
 .kind-glyph[data-live] > svg,
-.step-card:hover .kind-glyph > svg,
-.step-card--open .kind-glyph > svg {
+.step-card:hover .kind-glyph > svg {
   animation-duration: 1.6s;
   animation-timing-function: var(--ease);
   animation-iteration-count: infinite;
-}
-.step-card:not(:hover):not(.step-card--open) .kind-glyph:not([data-live]) > svg {
-  animation: none;
 }
 /* plan: the lines are written, left to right */
 .kind-glyph[data-anim='plan'] > svg {
@@ -1213,9 +1185,6 @@ details[open]::details-content {
 .kind-glyph[data-anim='test'] > svg path:last-child {
   stroke-dasharray: 14;
   animation: kind-tick 1.6s var(--ease) infinite;
-}
-.step-card:not(:hover):not(.step-card--open) .kind-glyph[data-anim='test']:not([data-live]) > svg path:last-child {
-  animation: none;
 }
 .kind-glyph[data-anim='test'] > svg {
   animation: none !important;
@@ -1292,21 +1261,17 @@ details[open]::details-content {
   25% { transform: rotate(-9deg); }
   75% { transform: rotate(9deg); }
 }
+.step-card:not(:hover) .kind-glyph:not([data-live]) > svg {
+  animation: none;
+}
+.step-card:not(:hover) .kind-glyph[data-anim='test']:not([data-live]) > svg path:last-child {
+  animation: none;
+}
 @media (prefers-reduced-motion: reduce) {
   .kind-glyph > svg,
   .kind-glyph[data-anim='test'] > svg path:last-child {
     animation: none !important;
   }
-}
-
-/* ---------- For each item (ADR-0072) ---------- */
-.settings-subsection {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin-top: var(--space-5);
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--border);
 }
 /* for-each: the stack splits into copies and comes back together */
 .kind-glyph[data-anim='for-each'] > svg {

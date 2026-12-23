@@ -33,7 +33,6 @@ import { archiveFactories, deleteFactories } from './factoryActions'
 import { FactoryCard, useLastRuns, useSchedules } from './list/FactoryCard'
 import { OnboardingCard } from './list/OnboardingCard'
 import { openNewFactory } from './newFactory'
-import './list/list.css'
 
 /** What is picked, how many of all, and what can be done with it. Only factories on screen count: a filter never hides one that would be deleted. */
 function SelectionBar({ chosen, shown, onAll, onDone }: { chosen: Factory[]; shown: number; onAll(on: boolean): void; onDone(): void }) {

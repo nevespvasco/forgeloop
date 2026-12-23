@@ -1,30 +1,4 @@
 /* A slim meter: the fill scales from the left, coloured by how close the limit is. */
-.am {
-  display: block;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--bg-active);
-  overflow: hidden;
-}
-.am__fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--success);
-  transform-origin: left center;
-  transition: transform var(--dur-slow) var(--ease-out);
-}
-.am--warn .am__fill {
-  background: var(--warning);
-}
-.am--over .am__fill {
-  background: var(--error);
-}
-@media (prefers-reduced-motion: reduce) {
-  .am__fill {
-    transition: none;
-  }
-}
 
 .toolbar {
   display: flex;
@@ -41,14 +15,6 @@
 .toolbar .select {
   width: auto;
   min-width: 9rem;
-}
-.section-title {
-  margin-bottom: var(--space-3);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  color: var(--text-faint);
 }
 
 .shortcuts {
@@ -87,15 +53,6 @@
   .shortcuts {
     grid-template-columns: 1fr;
   }
-}
-
-.archived-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  list-style: none;
-  margin: 0;
-  padding: 0;
 }
 .archived-list__row {
   display: flex;

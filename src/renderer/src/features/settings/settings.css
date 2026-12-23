@@ -135,9 +135,6 @@
 .settings-section .is-warn {
   color: var(--warning);
 }
-.settings-section .is-over {
-  color: var(--error);
-}
 .range {
   flex: 1;
   max-width: 20rem;

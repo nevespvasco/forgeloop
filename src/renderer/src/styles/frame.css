@@ -372,6 +372,7 @@
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
+  font-size: var(--text-md);
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -494,12 +495,4 @@
   .settings-block {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-
-/* A step of the way: pages not yet laid out in panes scroll as one column. */
-.page__inner {
-  flex: 1;
-  min-height: 0;
-  padding: var(--space-5) var(--page-pad) var(--space-8);
-  overflow: auto;
 }
