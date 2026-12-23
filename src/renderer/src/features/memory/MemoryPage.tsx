@@ -148,7 +148,7 @@ export function MemoryPage() {
   const [busy, setBusy] = useState(false)
   const [saveError, setSaveError] = useState<string>()
   const dirty = editing !== undefined && isDirty(editing)
-  useLeaveGuard(dirty, DISCARD)
+  useLeaveGuard('memory', dirty, DISCARD)
 
   const refs = useMemo<MemoryFactoryRef[]>(
     () =>

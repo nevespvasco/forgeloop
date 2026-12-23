@@ -770,6 +770,12 @@ next to the bundle with `ditto`, checks the bundle id and version, swaps the bun
 the disk image) it throws `InPlaceInstallUnavailable` and the state becomes `manual`.
 Development builds, unpacked folders and `FORGELOOP_DISABLE_UPDATES=1` report `unsupported` and never check.
 
+### 8e. Closing with unsaved edits
+
+The page reports what is unsaved on `factory:unsaved` (`features/shell/unsavedSync.ts`, and `lib/unsaved.ts` in the Autopilot edition: fixed words only), and `main/leave-guard.ts` asks before the
+window closes, the app quits or an update installs ([ADR-0179](adr/0179-the-app-asks-before-it-closes-with-unsaved-edits.md)). It asks before
+`services.shutdown()`, so Cancel leaves the runs going. "Start over" releases the guard: its restart is never held back.
+
 ### Projects
 
 A saved project ([ADR-0043](adr/0043-projects-inherited-by-factories.md)) is a folder with the settings that belong to it.

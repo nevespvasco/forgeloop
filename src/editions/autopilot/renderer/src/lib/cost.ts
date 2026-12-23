@@ -92,27 +92,3 @@ export function contextOf(run: Pick<Run, 'stepRuns'> | undefined): ContextView |
   const size = step.context?.size
   return { stepTitle: step.title, model: step.model ?? '', categories, ...(size && size > 0 ? { limit: size } : {}) }
 }
-
-const cents = (usd: number): number => Math.round(usd * 100) / 100
-
-function totalStep(id: string, name: string, series: Pick<UsageSeries, 'costUsd' | 'inputTokens' | 'outputTokens'>, kind: CostStepKind): CostStep {
-  return { id, name: name.slice(0, 60), kind, tokensIn: sum(series.inputTokens), tokensOut: sum(series.outputTokens), cost: cents(sum(series.costUsd)) }
-}
-
-/**
- * Where the last days went as waterfall steps: a group per project holding the tasks that cost most in it, and what is left of the
- * project's spend as "Other tasks". There is no duration: a history has no clock per project.
- */
-export function usageCostSteps(history: UsageHistory): CostStep[] {
-  return history.projects.map((project) => {
-    const tasks = history.topTasks.filter((t) => t.projectId === project.id)
-    const children = tasks.map((t) => totalStep(t.id, `${t.taskId} ${t.title}`, t, 'llm'))
-    const rest = {
-      costUsd: [sum(project.costUsd) - sum(tasks.map((t) => sum(t.costUsd)))],
-      inputTokens: [sum(project.inputTokens) - sum(tasks.map((t) => sum(t.inputTokens)))],
-      outputTokens: [sum(project.outputTokens) - sum(tasks.map((t) => sum(t.outputTokens)))]
-    }
-    if (rest.costUsd[0]! > 0.005 || rest.inputTokens[0]! > 0 || rest.outputTokens[0]! > 0) children.push(totalStep(`${project.id}/other`, 'Other tasks', rest, 'llm'))
-    return children.length > 0 ? { id: project.id, name: project.name.slice(0, 60), kind: 'agent' as const, children } : totalStep(project.id, project.name, project, 'llm')
-  })
-}

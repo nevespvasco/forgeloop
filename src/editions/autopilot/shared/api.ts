@@ -1,5 +1,6 @@
 import type { FactoryApi } from '@shared/api'
 import type { RunEvent, UpdateStatus } from '@shared/domain'
+import type { UnsavedKind } from '@shared/unsaved'
 import type { EditionProjectConfig, TaskRow, TaskSize } from './types'
 import type { UsageHistory } from './usage'
 
@@ -165,4 +166,6 @@ export interface AutopilotApi {
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
   /** The board changed: ask for it again. */
   onWorkChanged(listener: () => void): () => void
+  /** One way: what the page holds that is not saved, so the main process can ask before the app closes (ADR-0179). */
+  setUnsaved(kinds: readonly UnsavedKind[]): void
 }

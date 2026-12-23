@@ -159,6 +159,23 @@ describe('update service', () => {
     expect(updater.installs).toBe(1)
   })
 
+  it('installs nothing when the person keeps unsaved edits, or when a run started while they were asked (ADR-0179)', async () => {
+    const updater = fakeUpdater(async () => ({ version: '0.9.0', downloaded: Promise.resolve() }))
+    const { service, state } = setup(updater)
+    await service.check()
+    await flush()
+    updater.mayQuit = async () => false
+    await service.install()
+    expect(updater.installs).toBe(0)
+    expect(service.status().state).toEqual({ kind: 'ready', version: '0.9.0' })
+    updater.mayQuit = async () => {
+      state.active = 1
+      return true
+    }
+    await expect(service.install()).rejects.toThrow('Finish or cancel the run in progress first')
+    expect(updater.installs).toBe(0)
+  })
+
   it('says why an install did not start, and keeps the update ready to try again', async () => {
     const updater = fakeUpdater(async () => ({ version: '0.9.0', downloaded: Promise.resolve() }))
     const { service } = setup(updater)

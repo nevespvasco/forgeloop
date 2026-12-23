@@ -1,12 +1,12 @@
 import type { AutopilotApi } from './api'
 
-type PushChannel = 'onRunEvent' | 'onUpdateStatus' | 'onWorkChanged'
+type PushChannel = 'onRunEvent' | 'onUpdateStatus' | 'onWorkChanged' | 'setUnsaved'
 type RequestApi = Omit<AutopilotApi, PushChannel>
 
 /**
  * The request methods the Autopilot window may call over IPC, by namespace (ADR-0093). The preload is built from this table and
  * the main process refuses any other name; a method of `AutopilotApi` that is not listed fails the build, and so does a name
- * that is not in the API.
+ * that is not in the API. The push channels and the one-way `setUnsaved` are not requests.
  */
 export const AUTOPILOT_BRIDGE_METHODS = {
   app: ['info', 'doctor', 'resetAll', 'sibling', 'openSibling', 'openSiblingDownload'],

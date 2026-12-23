@@ -1,0 +1,20 @@
+/* A project's page (views/setup/). */
+.ap-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: var(--space-5) var(--space-6); align-items: start; }
+.ap-fields > * { min-width: 0; }
+.ap-panel__body p { margin: 0; line-height: 1.5; }
+.ap-panel__body code, .ap-item code { font-family: var(--font-mono); font-size: 0.92em; overflow-wrap: anywhere; }
+.ap-preview { padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--bg-sunken); }
+.ap-suggest { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); color: var(--text-muted); font-size: var(--text-sm); }
+.ap-field-action { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-sm); }
+.ap-create { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border-radius: var(--radius-lg); background: var(--bg-raised); }
+.ap-create__row { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--space-3); }
+.ap-create__row > :first-child { flex: 1 1 16rem; }
+.ap-create__row > .btn { margin-top: 1.625rem; }
+.ap-solo p { margin: 0; }
+.ap-solo ul { margin: var(--space-2) 0; padding-inline-start: var(--space-5); list-style: disc; }
+.ap-path { list-style: none; counter-reset: step; margin: 0; padding: 0; }
+.ap-path li { counter-increment: step; display: flex; flex-wrap: wrap; gap: 0 var(--space-3); padding: var(--space-3) var(--space-4); }
+.ap-path li::before { content: counter(step); flex: none; width: 1.25rem; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.ap-path strong { font-weight: var(--weight-medium); }
+.ap-path span { color: var(--text-muted); }
+.ap-saved { margin: 0; color: var(--text-muted); text-align: end; }

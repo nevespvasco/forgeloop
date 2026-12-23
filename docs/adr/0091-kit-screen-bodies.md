@@ -1,6 +1,6 @@
 # ADR-0091: The kit's screens come as frameless bodies; the board uses one, the others stay as they are
 
-* Status: Accepted, amended by [ADR-0177](0177-nothing-hidden-one-purpose-per-screen.md) (this app now uses the kit's shell); amends [ADR-0088](0088-pages-composed-from-kit-primitives.md) and [ADR-0089](0089-kit-charts-and-agent-items.md)
+* Status: Accepted, amended by [ADR-0177](0177-nothing-hidden-one-purpose-per-screen.md) (this app now uses the kit's shell) and by [ADR-0178](0178-the-autopilot-interface-has-one-place-for-each-thing.md) (where the Autopilot edition uses the cost and context cards); amends [ADR-0088](0088-pages-composed-from-kit-primitives.md) and [ADR-0089](0089-kit-charts-and-agent-items.md)
 * Date: 2026-12-11
 
 ## Context

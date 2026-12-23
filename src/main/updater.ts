@@ -5,6 +5,7 @@ import { app, autoUpdater as nativeUpdater } from 'electron'
 import electronUpdater from 'electron-updater'
 import { searchPath } from '@core/providers/executable'
 import type { FoundUpdate, HostUpdater } from '@core/updates'
+import type { LeaveGuard } from './leave-guard'
 import { bundleOf, installMacUpdate, signedForSquirrel } from './mac-self-install'
 import { waitForStaged } from './update-staging'
 
@@ -51,7 +52,7 @@ function updateLog(): (level: string, message: unknown) => void {
  * password), and the macOS app is handed to Squirrel, which refuses an unsigned app: the download then fails and core
  * offers the download page instead of a Restart button that cannot work.
  */
-export function createHostUpdater(): HostUpdater {
+export function createHostUpdater(guard: LeaveGuard): HostUpdater {
   const { autoUpdater } = electronUpdater
   // FORGELOOP_DISABLE_UPDATES=1 keeps tests and benchmarks of a packaged build off the network.
   const supported =
@@ -96,8 +97,9 @@ export function createHostUpdater(): HostUpdater {
   let staged: { zip: string; version: string } | undefined
 
   let quitting = false
-  app.on('before-quit', () => {
-    quitting = true
+  app.on('before-quit', (event) => {
+    // The shell listens first: a quit it holds back to ask about unsaved edits is not a quit.
+    if (!event.defaultPrevented) quitting = true
   })
 
   const progress = new Set<(percent: number) => void>()
@@ -145,6 +147,49 @@ export function createHostUpdater(): HostUpdater {
     }
   }
 
+  async function installAndQuit(): Promise<void> {
+    // A copy restarted by the updater (or started from a launcher) may carry a PATH without the system folders, and the
+    // .deb install looks up `pkexec` and `dpkg` through it: a miss there used to fail without a word.
+    process.env.PATH = searchPath(process.env).join(delimiter)
+    // Let the IPC call return its first tick before the install (which may block on the password prompt) starts.
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    let failure: unknown
+    const failed = (error: unknown): void => {
+      failure ??= error
+    }
+    if (staged && bundle) {
+      try {
+        // Throws InPlaceInstallUnavailable when pressing again cannot help (core then links to the release page).
+        await installMacUpdate({ bundle, zip: staged.zip, version: staged.version })
+      } catch (error) {
+        log('error', error)
+        throw error
+      }
+      log('info', `Install: replaced ${bundle} with ${staged.version}; relaunching`)
+      app.relaunch()
+      app.quit()
+    } else {
+      autoUpdater.on('error', failed)
+      try {
+        // Silent on Linux/macOS is ignored; restart the app once installed. Errors are emitted synchronously.
+        autoUpdater.quitAndInstall(false, true)
+      } catch (error) {
+        failed(error)
+      } finally {
+        autoUpdater.off('error', failed)
+      }
+    }
+    if (failure !== undefined) throw failure instanceof Error ? failure : new Error(String(failure))
+    // On success the app quits on the next tick (macOS through Squirrel: once Squirrel has the app). Nothing quitting means nothing
+    // was installed, so say so instead of leaving the button looking dead.
+    const deadline = Date.now() + QUIT_WATCHDOG_MS
+    while (!quitting && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100))
+    if (!quitting) {
+      log('error', 'install did not start: the app is still running')
+      throw new Error('the installer did not start. Details are in updates.log in the app\'s logs folder.')
+    }
+  }
+
   return {
     mode: 'in-place',
     async check(): Promise<FoundUpdate | null> {
@@ -172,46 +217,15 @@ export function createHostUpdater(): HostUpdater {
     onProgress(listener) {
       progress.add(listener)
     },
+    mayQuit: () => guard.mayLeave(),
     async install() {
-      // A copy restarted by the updater (or started from a launcher) may carry a PATH without the system folders, and the
-      // .deb install looks up `pkexec` and `dpkg` through it: a miss there used to fail without a word.
-      process.env.PATH = searchPath(process.env).join(delimiter)
-      // Let the IPC call return its first tick before the install (which may block on the password prompt) starts.
-      await new Promise<void>((resolve) => setImmediate(resolve))
-      let failure: unknown
-      const failed = (error: unknown): void => {
-        failure ??= error
-      }
-      if (staged && bundle) {
-        try {
-          // Throws InPlaceInstallUnavailable when pressing again cannot help (core then links to the release page).
-          await installMacUpdate({ bundle, zip: staged.zip, version: staged.version })
-        } catch (error) {
-          log('error', error)
-          throw error
-        }
-        log('info', `Install: replaced ${bundle} with ${staged.version}; relaunching`)
-        app.relaunch()
-        app.quit()
-      } else {
-        autoUpdater.on('error', failed)
-        try {
-          // Silent on Linux/macOS is ignored; restart the app once installed. Errors are emitted synchronously.
-          autoUpdater.quitAndInstall(false, true)
-        } catch (error) {
-          failed(error)
-        } finally {
-          autoUpdater.off('error', failed)
-        }
-      }
-      if (failure !== undefined) throw failure instanceof Error ? failure : new Error(String(failure))
-      // On success the app quits on the next tick (macOS through Squirrel: once Squirrel has the app). Nothing quitting means nothing
-      // was installed, so say so instead of leaving the button looking dead.
-      const deadline = Date.now() + QUIT_WATCHDOG_MS
-      while (!quitting && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100))
-      if (!quitting) {
-        log('error', 'install did not start: the app is still running')
-        throw new Error('the installer did not start. Details are in updates.log in the app\'s logs folder.')
+      // Core asked already (`mayQuit`), and past this point the package may be replaced: nothing may hold the quit back.
+      guard.release()
+      try {
+        await installAndQuit()
+      } catch (error) {
+        guard.rearm() // the app stays open, with whatever was unsaved
+        throw error
       }
     }
   }

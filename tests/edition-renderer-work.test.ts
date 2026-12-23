@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { describeEvaluation, describeFailurePattern, DONE_SHOWN, formatDuration, inboxOf, MAX_HELPERS, neighbourTask, ORCH_CARD, pageIsLive, ORCH_WIDTH, orchestrationOf, resumeLabel, sortTasks, switcherGroups, taskActions, tasksByProject, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
+import { describeEvaluation, describeFailurePattern, DONE_SHOWN, evaluationNotes, formatDuration, groupOf, countGroups, MAX_HELPERS, neighbourTask, nextAction, ORCH_CARD, pageIsLive, ORCH_WIDTH, orchestrationOf, resumeLabel, shownId, sortTasks, statusOf, switcherGroups, taskActions, waitsByItself, workGroups, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
+import { startSteps, type StartFacts } from '../src/editions/autopilot/renderer/src/lib/start'
+import { leavesProject } from '../src/editions/autopilot/renderer/src/lib/route'
+import { decideMerge, type MergeInput } from '../src/editions/autopilot/shared/merge-gate'
+import { defaultProjectConfig } from '../src/editions/autopilot/shared/types'
 import type { Run, StepRun } from '@shared/domain'
 import type { TaskRow } from '@autopilot/shared/types'
 
@@ -39,16 +43,6 @@ describe('work view logic', () => {
     expect(resumeLabel({}, run('succeeded', []))).toBe('Start again')
     expect(resumeLabel({ pullRequest: { repo: 'a/b', number: 1 } }, run('failed', []))).toBe('Check again')
   })
-  it('groups tasks by project, in the order of the projects', () => {
-    const groups = tasksByProject({
-      projects: [
-        { id: 'p2', name: 'B', path: '/b', enabled: true, source: 'linear', ready: true },
-        { id: 'p1', name: 'A', path: '/a', enabled: true, source: 'linear', ready: true }
-      ],
-      tasks: [row('x', 'working'), { ...row('y', 'queued'), projectId: 'p2' }]
-    })
-    expect(groups.map((g) => [g.name, g.tasks.map((t) => t.taskId)])).toEqual([['B', ['y']], ['A', ['x']]])
-  })
   it('lists only the open task\'s project in the switcher, grouped by phase in the Work order, and steps round it', () => {
     const tasks = [row('a', 'merged'), row('b', 'working', 5), row('c', 'blocked'), row('d', 'working', 9), { ...row('z', 'working'), projectId: 'p2' }]
     expect(switcherGroups(tasks, 'p1').map((g) => [g.label, g.tasks.map((t) => t.taskId)])).toEqual([['Blocked', ['c']], ['Working', ['d', 'b']], ['Merged', ['a']]])
@@ -60,9 +54,11 @@ describe('work view logic', () => {
     expect(neighbourTask([], { projectId: 'p1', taskId: 'a' }, 1)).toBeUndefined()
   })
   it('says how many tasks fit and when the window resets', () => {
-    expect(describeEvaluation(undefined)).toBe('Not looked at yet.')
-    expect(describeEvaluation({ at: 0, remaining: 0.62, resetAt: 10_000_000 + 90 * 60_000, fits: 3, of: 5, started: [], deferred: [], notes: [] }, 10_000_000)).toBe('3 of 5 ready tasks fit · 62% of the window is left, it resets in 1 h 30 min')
-    expect(describeEvaluation({ at: 0, remaining: null, fits: 0, of: 0, started: [], deferred: [], notes: [] })).toBe('nothing ready · No allowance window is reported')
+    expect(describeEvaluation(undefined)).toBe('Not looked for tasks yet.')
+    const now = 10_000_000
+    expect(describeEvaluation({ at: now, remaining: 0.62, resetAt: now + 90 * 60_000, fits: 3, of: 5, started: [], deferred: [], notes: [] }, now)).toMatch(/: 3 of 5 ready tasks fit, 62% of your allowance is left, resets in 1 h 30 min\.$/)
+    expect(describeEvaluation({ at: now, remaining: null, fits: 1, of: 1, started: [], deferred: [], notes: [] }, now)).toMatch(/: 1 of 1 ready task fits, your provider reports no allowance limit\.$/)
+    expect(describeEvaluation({ at: now, remaining: null, fits: 0, of: 0, started: [], deferred: [], notes: [] }, now)).toMatch(/: none are ready\.$/)
     expect(formatDuration(30_000)).toBe('1 min')
   })
   describe('the orchestration of one task', () => {
@@ -184,41 +180,103 @@ describe('work view logic', () => {
     })
   })
 
-  it('maps each phase to an inbox status and keeps only the latest finished tasks', () => {
+  it('puts every phase in the group of who moves next, and shows only the latest finished tasks', () => {
     const tasks = [
-      row('a', 'queued'), row('b', 'working'), row('c', 'waiting-checks'), row('d', 'blocked'), row('e', 'waiting-review'), row('f', 'paused'),
+      row('a', 'queued'), row('b', 'working'), row('c', 'waiting-checks'), row('d', 'blocked'), row('e', 'waiting-review'), row('f', 'paused'), row('g', 'waiting-prerequisite'),
       ...Array.from({ length: DONE_SHOWN + 2 }, (_, i) => row(`m${i}`, i % 2 ? 'merged' : 'promoted', 100 + i))
     ]
-    const { items, hidden, queued } = inboxOf(tasks, 1_000_000)
-    const by = (status: string): string[] => items.filter((i) => i.status === status).map((i) => i.id)
-    expect(queued.map((t) => t.taskId)).toEqual(['a'])
-    expect(by('running').sort()).toEqual(['b', 'c'])
-    expect(by('waiting').sort()).toEqual(['d', 'e', 'f'])
-    expect(by('done')).toHaveLength(DONE_SHOWN)
-    expect(by('done')).toContain(`m${DONE_SHOWN + 1}`)
-    expect(by('done')).not.toContain('m0')
+    const { groups, hidden } = workGroups(tasks)
+    expect(groups['needs-you'].map((t) => t.taskId).sort()).toEqual(['d', 'e', 'f'])
+    expect(groups.working.map((t) => t.taskId).sort()).toEqual(['b', 'c'])
+    expect(groups.waiting.map((t) => t.taskId).sort()).toEqual(['a', 'g'])
+    expect(groups.done).toHaveLength(DONE_SHOWN)
+    expect(groups.done[0]?.taskId).toBe(`m${DONE_SHOWN + 1}`)
     expect(hidden).toBe(2)
+    expect(countGroups(tasks)).toEqual({ 'needs-you': 3, working: 2, waiting: 2, done: DONE_SHOWN + 2 })
   })
 
-  it('offers Resume only for a task that can be resumed', () => {
-    const { items } = inboxOf([row('a', 'blocked'), row('b', 'working'), row('c', 'waiting-review')], 1_000_000)
-    expect(items.find((i) => i.id === 'a')?.approval?.approveLabel).toBe('Resume')
-    expect(items.find((i) => i.id === 'b')?.approval).toBeUndefined()
-    expect(items.find((i) => i.id === 'c')?.approval).toBeUndefined()
+  it('offers the one next action of a task, and never a link that is not https', () => {
+    expect(nextAction(row('a', 'blocked'))).toEqual({ kind: 'resume', label: 'Resume' })
+    expect(nextAction({ ...row('a', 'blocked'), pullRequest: { repo: 'a/b', number: 1 } })).toEqual({ kind: 'resume', label: 'Check again' })
+    expect(nextAction(row('b', 'working'))).toBeUndefined()
+    expect(nextAction({ ...row('c', 'waiting-review'), pullRequestUrl: 'https://github.com/a/b/pull/1' })).toEqual({ kind: 'pull-request', label: 'Open pull request' })
+    expect(nextAction({ ...row('c', 'waiting-review'), pullRequestUrl: 'javascript:alert(1)' })).toBeUndefined()
   })
 
+  it('hides ids that are only a page or a note, and says what a fix run is doing', () => {
+    expect(shownId('ENG-12')).toBe('ENG-12')
+    expect(shownId('NOTION-1a2b3c4d')).toBeUndefined()
+    expect(statusOf({ phase: 'waiting-checks' }).label).toBe('Waiting for checks')
+    expect(statusOf({ phase: 'waiting-checks', fixFinished: false, fixKind: 'checks' }).label).toBe('Fixing checks')
+    expect(statusOf({ phase: 'waiting-review', needsPerson: ['review'] }).label).toBe('Yours to merge')
+  })
+
+  it('names the project in a note, and leaves out what the paused band already says', () => {
+    const evaluation = { at: 0, remaining: null, fits: 0, of: 0, started: [], deferred: [], notes: ['p1: 2 ready tasks wait for a free slot.', 'Autonomy is paused.', 'other: x'] }
+    expect(evaluationNotes(evaluation, [{ id: 'p1', name: 'web-app' }], true)).toEqual(['web-app: 2 ready tasks wait for a free slot.', 'other: x'])
+    expect(evaluationNotes(evaluation, [], false)).toHaveLength(3)
+  })
+})
+
+describe('whether a review wait is the app\'s or a person\'s, against the real merge gate', () => {
+  // The record of the checks has its own tests: here it is not asked for, so each case shows one reason.
+  const config = { ...defaultProjectConfig(), requireEvidence: false }
+  const good: MergeInput = { baseBranch: 'develop', draft: false, checks: 'success', humanApproved: true, changesRequested: false, mergeable: 'clean', threads: [], comments: [] }
+  const reason = (over: Partial<MergeInput>): string => {
+    const d = decideMerge({ ...good, ...over }, config)
+    expect(d.allowed).toBe(false)
+    return d.reasons.join(' ')
+  }
+  it('waits by itself for checks, for GitHub and for an older pull request on the same files', () => {
+    expect(waitsByItself(reason({ checks: 'pending' }))).toBe(true)
+    expect(waitsByItself(reason({ mergeable: 'unknown' }))).toBe(true)
+    expect(waitsByItself(reason({ waitsFor: [{ task: 'ENG-1', files: ['src/a.ts', 'src/b.ts'] }] }))).toBe(true)
+    expect(waitsByItself('Checking the pull request before it merges.')).toBe(true)
+  })
+  it('needs a person as soon as one sentence does, and for anything it does not know', () => {
+    expect(waitsByItself(reason({ humanApproved: false }))).toBe(false)
+    expect(waitsByItself(reason({ humanApproved: false, checks: 'pending' }))).toBe(false)
+    expect(waitsByItself(reason({ changesRequested: true }))).toBe(false)
+    expect(waitsByItself(decideMerge(good, defaultProjectConfig()).reasons.join(' '))).toBe(false)
+    expect(waitsByItself('Some new sentence.')).toBe(false)
+    expect(waitsByItself(undefined)).toBe(false)
+    expect(groupOf({ phase: 'waiting-review', reason: 'Checks are still running.', needsPerson: ['review'] })).toBe('needs-you')
+  })
+  it('a pull request on top of another branch waits for that branch, whoever has to approve later', () => {
+    const stacked = 'Waiting for autopilot/ENG-1 to land on develop: the pull request targets it until then. '
+    expect(waitsByItself(stacked + reason({ baseBranch: 'autopilot/ENG-1', humanApproved: false }))).toBe(true)
+    expect(waitsByItself(stacked + reason({ baseBranch: 'autopilot/ENG-1', changesRequested: true }))).toBe(false)
+  })
+})
+
+describe('getting started, and leaving a project', () => {
+  const facts = (over: Partial<StartFacts> = {}): StartFacts => ({ checks: [], statuses: [], settings: { integrations: { github: { ci: { watch: false, autoFix: false } }, obsidian: { enabled: false, vaults: [] } } } as never, projects: [], ...over })
+  const done = (f: StartFacts): string[] => startSteps(f).filter((s) => s.done).map((s) => s.id)
+  it('has nothing done on a new installation, and ticks each thing as it is there', () => {
+    expect(done(facts())).toEqual([])
+    expect(done(facts({ checks: [{ id: 'providers', status: 'fail' }, { id: 'cli:claude-cli', status: 'warn' }] }))).toEqual([])
+    expect(done(facts({ checks: [{ id: 'providers', status: 'ok' }], projects: [{ id: 'p', enabled: false, ready: true }] }))).toEqual(['provider', 'project', 'setup'])
+    // GitHub alone is not enough: a project cannot be switched on until its checks are followed and fixed.
+    expect(done(facts({ statuses: [{ kind: 'github', enabled: true, configured: true }] }))).toEqual([])
+  })
+  it('asks before a project is left, not when only its tab changes', () => {
+    expect(leavesProject({ view: 'projects', projectId: 'a' }, { view: 'projects', projectId: 'a', tab: 'limits' })).toBe(false)
+    expect(leavesProject({ view: 'projects', projectId: 'a' }, { view: 'projects' })).toBe(true)
+    expect(leavesProject({ view: 'projects', projectId: 'a' }, { view: 'work' })).toBe(true)
+    expect(leavesProject({ view: 'usage' }, { view: 'work' })).toBe(false)
+  })
 })
 
 describe('repeated failures on the Work screen (ADR-0124)', () => {
-  it('says what failed, where and in how many runs', () => {
+  it('says what failed and where', () => {
     expect(describeFailurePattern({ signature: 's', kind: 'verification-failed', stepTitle: 'Code review', runs: ['a', 'b', 'c'], message: 'Verification did not pass: still failing.', lastAt: 1, resolved: false })).toEqual({
       title: 'Verification did not pass at "Code review"',
-      detail: '3 runs · Verification did not pass: still failing.'
+      detail: 'Verification did not pass: still failing.'
     })
   })
   it('leaves the step out when there is none, and caps a long message', () => {
     const { title, detail } = describeFailurePattern({ signature: 's', kind: 'step-failed', runs: ['a', 'b', 'c'], message: 'x'.repeat(500), lastAt: 1, resolved: false })
     expect(title).toBe('A step failed')
-    expect(detail.length).toBeLessThanOrEqual('3 runs · '.length + 200)
+    expect(detail.length).toBeLessThanOrEqual(200)
   })
 })

@@ -1578,7 +1578,8 @@ export function createMockApi(): FactoryApi {
     onMenuCommand: () => () => undefined,
     updates: selfUpdate.updates,
     onUpdateStatus: selfUpdate.onUpdateStatus,
-    onAppRunStatus: (listener) => mockAppRun.subscribe(listener)
+    onAppRunStatus: (listener) => mockAppRun.subscribe(listener),
+    setUnsaved: () => undefined // a browser tab has no main process to ask
   }
   return api
 }
