@@ -16,9 +16,9 @@ export type Route =
 
 export type View = Route['view']
 
-/** Going from one tab of a project to another keeps the project's form; anything else leaves it. */
+/** Going from one tab of a project to another keeps the project's form; anything else leaves it. With no project named, the first one is open. */
 export function leavesProject(from: Route, to: Route): boolean {
-  return from.view === 'projects' && from.projectId !== undefined && !(to.view === 'projects' && to.projectId === from.projectId)
+  return from.view === 'projects' && !(from.projectId !== undefined && to.view === 'projects' && to.projectId === from.projectId)
 }
 
 const INTEGRATIONS: readonly IntegrationId[] = ['github', 'linear', 'notion', 'obsidian', 'typesafe']

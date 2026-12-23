@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeEvaluation, describeFailurePattern, DONE_SHOWN, evaluationNotes, formatDuration, groupOf, countGroups, MAX_HELPERS, neighbourTask, nextAction, ORCH_CARD, pageIsLive, ORCH_WIDTH, orchestrationOf, resumeLabel, shownId, sortTasks, statusOf, switcherGroups, taskActions, waitsByItself, workGroups, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
+import { describeEvaluation, describeFailurePattern, diagramView, DONE_SHOWN, evaluationNotes, formatDuration, groupOf, httpsLink, countGroups, MAX_HELPERS, neighbourTask, ORCH_CARD, pageIsLive, ORCH_WIDTH, orchestrationOf, resumeLabel, resumeWords, shownId, sortTasks, statusOf, switcherGroups, takesMessage, taskActions, waitsByItself, workGroups, type PlannedStep } from '../src/editions/autopilot/renderer/src/lib/work'
 import { startSteps, type StartFacts } from '../src/editions/autopilot/renderer/src/lib/start'
 import { leavesProject } from '../src/editions/autopilot/renderer/src/lib/route'
 import { decideMerge, type MergeInput } from '../src/editions/autopilot/shared/merge-gate'
@@ -53,10 +53,36 @@ describe('work view logic', () => {
     expect(neighbourTask(tasks, { projectId: 'p2', taskId: 'z' }, 1)?.taskId).toBe('z')
     expect(neighbourTask([], { projectId: 'p1', taskId: 'a' }, 1)).toBeUndefined()
   })
+  it('offers to write to a task only where the message can reach it', () => {
+    expect(takesMessage(row('a', 'working'))).toBe(true)
+    expect(takesMessage({ ...row('a', 'blocked'), runId: 'r' })).toBe(true)
+    // With a pull request the checks are only looked at again, and without its run or worktree the task starts again: a message would be lost.
+    expect(takesMessage({ ...row('a', 'blocked'), runId: 'r', pullRequest: { repo: 'a/b', number: 1 } })).toBe(false)
+    expect(takesMessage({ ...row('a', 'paused'), runId: 'r', worktreeRemoved: true })).toBe(false)
+    expect(takesMessage(row('a', 'paused'))).toBe(false)
+    expect(takesMessage({ ...row('a', 'waiting-review'), runId: 'r' })).toBe(false)
+  })
+  it('says that checking again may start fixes, and how many', () => {
+    expect(resumeWords('Check again', 5).hint).toBe('Looks at the pull request and its checks again. If they still fail, it may try up to 5 more fixes.')
+    expect(resumeWords('Check again', 1).hint).toContain('up to 1 more fix.')
+    expect(resumeWords('Check again').hint).toContain('as the project allows')
+  })
+  it('opens the diagram whole where it fits, and on the stage that matters where it does not', () => {
+    const at = (id: string, x: number, status: 'done' | 'failed' | 'running' | 'queued') => ({ id, parent: 'task', x, y: 100, status })
+    const nodes = [at('plan', 0, 'done'), at('verify', 440, 'failed'), at('merge', 900, 'queued')]
+    expect(diagramView(nodes, ORCH_WIDTH + 100)).toMatchObject({ zoom: 70, pan: { x: 0, y: 0 } })
+    const narrow = diagramView(nodes, 580)
+    expect(narrow.zoom).toBeGreaterThan(70)
+    // Moved so the failed stage is in the middle, and never past an edge of the drawing.
+    expect(narrow.pan.x).toBe(Math.round(-(440 + ORCH_CARD.w / 2 - ORCH_WIDTH / 2) * 1.6))
+    const reach = (ORCH_WIDTH / 2) * 0.6
+    expect(diagramView([at('merge', 1100, 'running')], 580).pan.x).toBe(-Math.round(reach))
+    expect(diagramView([], 580).pan.x).toBe(0)
+  })
   it('says how many tasks fit and when the window resets', () => {
     expect(describeEvaluation(undefined)).toBe('Not looked for tasks yet.')
     const now = 10_000_000
-    expect(describeEvaluation({ at: now, remaining: 0.62, resetAt: now + 90 * 60_000, fits: 3, of: 5, started: [], deferred: [], notes: [] }, now)).toMatch(/: 3 of 5 ready tasks fit, 62% of your allowance is left, resets in 1 h 30 min\.$/)
+    expect(describeEvaluation({ at: now, remaining: 0.62, resetAt: now + 90 * 60_000, fits: 3, of: 5, started: [], deferred: [], notes: [] }, now)).toMatch(/: 3 of 5 ready tasks fit, 38% of your allowance is used, resets in 1 h 30 min\.$/)
     expect(describeEvaluation({ at: now, remaining: null, fits: 1, of: 1, started: [], deferred: [], notes: [] }, now)).toMatch(/: 1 of 1 ready task fits, your provider reports no allowance limit\.$/)
     expect(describeEvaluation({ at: now, remaining: null, fits: 0, of: 0, started: [], deferred: [], notes: [] }, now)).toMatch(/: none are ready\.$/)
     expect(formatDuration(30_000)).toBe('1 min')
@@ -71,6 +97,13 @@ describe('work view logic', () => {
     ]
     const task = (phase: TaskRow['phase'], extra: Partial<TaskRow> = {}): TaskRow => ({ ...row('ENG-1', phase), title: 'Fix the login', ...extra })
 
+    it('never draws a check as done when its command failed, and says that an approval is not enough on a task held for a person', () => {
+      const failed = orchestrationOf({ run: { id: 'r', startedAt: 0, factory: { steps: spine }, stepRuns: [step('verify', 'running', { kind: 'loop' }), step('verify#1/baseline', 'succeeded', { kind: 'command', exitCode: 1, iteration: 1 })] }, task: task('working') }, 10_000)
+      expect(failed.nodes.find((n) => n.name === 'Project checks')).toMatchObject({ status: 'failed', task: 'Did not pass' })
+      const held = orchestrationOf({ task: task('waiting-review', { needsPerson: ['review'], pullRequest: { repo: 'a/b', number: 1 } }), integrationBranch: 'develop' }, 0).nodes
+      expect(held.some((n) => n.id === 'approval')).toBe(false)
+      expect(held.find((n) => n.id === 'merge')?.task).toBe('You merge it on GitHub: an approval is not enough')
+    })
     it('draws every step of the factory from the start, queued until it runs, and overlays what ran', () => {
       const drawn = orchestrationOf({ run: { id: 'r', startedAt: 0, factory: { steps: spine }, stepRuns: [step('classify', 'succeeded'), step('implement', 'running', { finishedAt: undefined })] }, task: task('working') }, 10_000)
       const status = Object.fromEntries(drawn.nodes.map((n) => [n.id, n.status]))
@@ -195,12 +228,10 @@ describe('work view logic', () => {
     expect(countGroups(tasks)).toEqual({ 'needs-you': 3, working: 2, waiting: 2, done: DONE_SHOWN + 2 })
   })
 
-  it('offers the one next action of a task, and never a link that is not https', () => {
-    expect(nextAction(row('a', 'blocked'))).toEqual({ kind: 'resume', label: 'Resume' })
-    expect(nextAction({ ...row('a', 'blocked'), pullRequest: { repo: 'a/b', number: 1 } })).toEqual({ kind: 'resume', label: 'Check again' })
-    expect(nextAction(row('b', 'working'))).toBeUndefined()
-    expect(nextAction({ ...row('c', 'waiting-review'), pullRequestUrl: 'https://github.com/a/b/pull/1' })).toEqual({ kind: 'pull-request', label: 'Open pull request' })
-    expect(nextAction({ ...row('c', 'waiting-review'), pullRequestUrl: 'javascript:alert(1)' })).toBeUndefined()
+  it('never offers a link that is not https', () => {
+    expect(httpsLink('https://github.com/a/b/pull/1')).toBe('https://github.com/a/b/pull/1')
+    expect(httpsLink('javascript:alert(1)')).toBeUndefined()
+    expect(httpsLink(undefined)).toBeUndefined()
   })
 
   it('hides ids that are only a page or a note, and says what a fix run is doing', () => {
@@ -263,6 +294,8 @@ describe('getting started, and leaving a project', () => {
     expect(leavesProject({ view: 'projects', projectId: 'a' }, { view: 'projects', projectId: 'a', tab: 'limits' })).toBe(false)
     expect(leavesProject({ view: 'projects', projectId: 'a' }, { view: 'projects' })).toBe(true)
     expect(leavesProject({ view: 'projects', projectId: 'a' }, { view: 'work' })).toBe(true)
+    // Without a name it is the first project that is open, and it can have unsaved changes too.
+    expect(leavesProject({ view: 'projects' }, { view: 'work' })).toBe(true)
     expect(leavesProject({ view: 'usage' }, { view: 'work' })).toBe(false)
   })
 })

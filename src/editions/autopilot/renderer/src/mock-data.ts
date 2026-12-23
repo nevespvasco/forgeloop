@@ -38,6 +38,23 @@ interface TaskSeed {
   held?: true
 }
 
+/** What the app would have recorded for the commit of the task's pull request (ADR-0105). */
+const mockEvidence = (seed: TaskSeed, now: number): NonNullable<TaskRow['evidence']>[number] => {
+  const failed = seed.needsPerson ?? (seed.phase === 'blocked' ? (['baseline'] as const) : [])
+  const checks = (['baseline', 'acceptance', 'review', ...seed.checks.map((c) => (c === 'perf' ? 'performance' : c))] as NonNullable<TaskRow['evidence']>[number]['passed']).filter((c) => !(failed as readonly string[]).includes(c))
+  return {
+    sha: `${seed.pr}a3f9c41e07b2d58c6f1e9a4b7d2c0e8f5a6b1c3`.slice(0, 40).padEnd(40, '0'),
+    at: now,
+    source: seed.fixes ? 'fix' : 'work',
+    passed: checks,
+    failed: [...failed],
+    warnings: seed.id === 'ENG-38' ? ['The default page size changed from 50 to 100, which the task does not ask for.'] : [],
+    paths: seed.id.startsWith('ENG') ? ['src/invoices/list.ts', 'src/invoices/cursor.ts', 'tests/invoices/list.test.ts', 'docs/api/invoices.md'] : ['src/invoices/Tabs.tsx', 'src/lib/route.ts', 'e2e/tabs.spec.ts'],
+    risk: seed.id.startsWith('ENG') ? 'medium' : 'low',
+    riskReasons: seed.id.startsWith('ENG') ? ['Changes an API other programs use'] : []
+  }
+}
+
 /** The engine's line for a check that could not start, as the real loop writes it. */
 export const MOCK_ADDRESS_STOP = 'Verification did not pass: End-to-end specs of the change could not start because an address it needs is already in use on this machine, so the loop stopped after 2 rounds. No change to the code frees it: stop the program that holds the address, then resume.'
 /** What each round of that run found, for `runs.events`. */
@@ -155,10 +172,13 @@ export function mockWorld(now: number): MockWorld {
       if (seed.waitsFor) row.waitsFor = seed.waitsFor
       if (seed.needsPerson) row.needsPerson = seed.needsPerson
       if (seed.held) row.held = true
+      if (seed.pr) row.evidence = [mockEvidence(seed, now)]
       if (!seed.id.startsWith('PREREQ')) row.url = `https://linear.app/acme/issue/${seed.id}`
       if (STATE[seed.phase]) row.agentState = STATE[seed.phase] as string
       if (seed.ago !== undefined) {
         const made = taskRun(project, seed, now)
+        // The last review did not agree after everything had passed (ADR-0176): what it said is on the loop's own record.
+        if (seed.needsPerson && made.stepRuns.length) made.stepRuns.push({ ...(made.stepRuns[made.stepRuns.length - 1] as StepRun), stepId: 'verify', path: 'verify', title: 'Verify until everything passes', kind: 'loop', status: 'succeeded', output: '', loopEnd: { reason: 'held', iterations: 2, held: [{ category: 'review', findings: ['The tab is kept in the address, but a link opened in a new window still starts on the first tab.', 'No test covers an address with a tab that no longer exists.'] }] } })
         runs.set(made.id, made)
         summaries.push(summaryOf(made, project.id))
         row.runId = made.id
@@ -273,7 +293,7 @@ function taskRun(project: ProjectSeed, seed: TaskSeed, now: number): Run {
           { id: 'build', title: 'Build slice by slice', kind: 'loop', steps: [{ id: 'slice', title: 'Build the next slice', kind: 'generate' }, { id: 'slice-check', title: 'Project checks for this slice', kind: 'command' }] }
         ]
       : [{ id: 'implement', title: 'Implement the task', kind: 'generate' }]),
-    { id: 'verify', title: 'Verify until everything passes', kind: 'loop', steps: [{ id: 'fixes', title: 'Fix what the last round found', kind: 'refine' }, { id: 'baseline', title: 'Project checks', kind: 'command' }, ...checks] },
+    { id: 'verify', title: 'Verify until everything passes', kind: 'loop', steps: [{ id: 'fixes', title: 'Fix what the last round found', kind: 'refine' }, { id: 'baseline', title: 'Project checks', kind: 'command' }, ...(seed.addressTaken ? [{ id: 'changed-specs', title: 'End-to-end specs of the change', kind: 'command' as const }] : []), ...checks] },
     { id: 'pr', title: 'Open the pull request', kind: 'pull-request' }
   ]
 

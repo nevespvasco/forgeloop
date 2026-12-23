@@ -95,7 +95,10 @@ export const WORK_GROUPS: readonly { id: WorkGroup; label: string; hint: string 
   { id: 'done', label: 'Done', hint: '' }
 ]
 
-/** Finished tasks listed on Work; the older ones stay in the history and the Usage screen. */
+/** How risky the app's own rules call a change. */
+export const RISK_LABEL = { low: 'Low', medium: 'Medium', high: 'High' } as const
+
+/** Finished tasks listed on Work until all of them are asked for. */
 export const DONE_SHOWN = 6
 
 /** The sentences of the merge gate and the lifecycle that say the app itself is waiting for something, not for a person. */
@@ -144,13 +147,6 @@ export function statusOf(row: Grouped & Pick<TaskRow, 'fixFinished' | 'fixKind'>
   return { label: PHASE_LABEL[row.phase], tone: PHASE_TONE[row.phase] }
 }
 
-/** The one thing a person would do next with a task, when there is one. */
-export function nextAction(row: Grouped & Pick<TaskRow, 'pullRequest' | 'pullRequestUrl'>): { kind: 'resume'; label: string } | { kind: 'pull-request'; label: string } | undefined {
-  if (row.phase === 'blocked' || row.phase === 'paused') return { kind: 'resume', label: row.pullRequest ? 'Check again' : 'Resume' }
-  if (groupOf(row) === 'needs-you' && httpsLink(row.pullRequestUrl)) return { kind: 'pull-request', label: 'Open pull request' }
-  return undefined
-}
-
 /** The id a person knows the task by; the ids made from a page or a note are only noise. */
 export function shownId(taskId: string): string | undefined {
   return /^(NOTION|OBS)-[0-9a-f-]{6,}$/i.test(taskId) ? undefined : taskId
@@ -169,12 +165,12 @@ export function momentOf(row: Pick<TaskRow, 'phase' | 'blockedAt' | 'mergedAt'>,
 }
 
 /** The tasks of the Work screen, one list per group. Finished ones are the latest few, with how many were left out. */
-export function workGroups(tasks: readonly TaskRow[]): { groups: Record<WorkGroup, TaskRow[]>; hidden: number } {
+export function workGroups(tasks: readonly TaskRow[], doneShown: number = DONE_SHOWN): { groups: Record<WorkGroup, TaskRow[]>; hidden: number } {
   const groups: Record<WorkGroup, TaskRow[]> = { 'needs-you': [], working: [], waiting: [], done: [] }
   for (const t of sortTasks(tasks)) groups[groupOf(t)].push(t)
   const done = groups.done.sort((a, b) => (b.mergedAt ?? b.updatedAt) - (a.mergedAt ?? a.updatedAt))
-  groups.done = done.slice(0, DONE_SHOWN)
-  return { groups, hidden: Math.max(0, done.length - DONE_SHOWN) }
+  groups.done = done.slice(0, doneShown)
+  return { groups, hidden: Math.max(0, done.length - doneShown) }
 }
 
 /** What the last look for tasks said, with the project's name where the note only has its id and the button by its own name. */
@@ -209,7 +205,7 @@ export function describeEvaluation(e: EvaluationView | undefined, now: number = 
   const looked = `Looked for tasks ${agoLabel(e.at, now)}`
   if (e.of === 0) return `${looked}: none are ready.`
   const reset = e.remaining !== null && e.resetAt && e.resetAt > now ? `, resets in ${formatDuration(e.resetAt - now)}` : ''
-  const room = e.remaining === null ? 'your provider reports no allowance limit' : `${Math.round(e.remaining * 100)}% of your allowance is left${reset}`
+  const room = e.remaining === null ? 'your provider reports no allowance limit' : `${Math.round((1 - e.remaining) * 100)}% of your allowance is used${reset}`
   return `${looked}: ${e.fits} of ${e.of} ready ${e.of === 1 ? 'task fits' : 'tasks fit'}, ${room}.`
 }
 
@@ -293,12 +289,34 @@ const STEP_STATUS: Record<StepRun['status'], OrchestrationStatus> = {
 export const ORCH_CARD = { w: 178, h: 81 } as const
 export const ORCH_WIDTH = 1160
 const COLUMN_GAP = 54
-const ROOT_Y = 70
-const COLUMN_Y = ROOT_Y + ORCH_CARD.h + 64
+const ROOT_Y = 40
+const COLUMN_Y = ROOT_Y + ORCH_CARD.h + 52
 const HELPER_STEP = ORCH_CARD.h + 26
 const HELPER_INDENT = 34
 /** Cards under one column; the rest are summed up in the last one so the canvas never runs off. */
 export const MAX_HELPERS = 5
+
+/** The smallest a card is drawn, as a share of its own size: under this its text cannot be read. */
+const MIN_CARD_SCALE = 0.8
+
+/**
+ * How the drawing opens in a frame of `width` pixels. The kit shrinks it to the width by itself, and 70 is then "all of it". Where that would
+ * make the cards too small, it opens larger and centred on the stage that matters: what needs a person, what failed, what runs.
+ */
+export function diagramView(nodes: readonly Pick<OrchestrationNode, 'x' | 'y' | 'parent' | 'status'>[], width: number): { zoom: number; pan: { x: number; y: number }; height: number } {
+  const fit = Math.min(1, width / ORCH_WIDTH)
+  const s = Math.max(1, MIN_CARD_SCALE / fit)
+  // Tall enough for the lowest card, with room under it for the kit's own controls.
+  const height = Math.round(Math.max(0, ...nodes.map((n) => n.y + ORCH_CARD.h)) * fit * s) + 72
+  if (s === 1) return { zoom: 70, pan: { x: 0, y: 0 }, height }
+  const stages = nodes.filter((n) => n.parent === 'task')
+  const focus = (['needs', 'failed', 'running'] as const).map((status) => stages.find((n) => n.status === status)).find(Boolean) ?? stages[0]
+  // The drawing is scaled about the middle of its top edge; the pan is in its own pixels and never leaves an empty side.
+  const half = ORCH_WIDTH / 2
+  const reach = half * (s - 1)
+  const pan = focus ? -(focus.x + ORCH_CARD.w / 2 - half) * s : 0
+  return { zoom: Math.round(70 * s), pan: { x: Math.round(Math.max(-reach, Math.min(reach, pan))), y: 0 }, height }
+}
 
 /** The steps every task has, before its run exists: the template's spine. */
 const DEFAULT_SPINE: PlannedStep[] = [
@@ -318,6 +336,9 @@ function rootStatus(phase: TaskPhase): OrchestrationStatus {
   if (phase === 'working' || phase === 'waiting-checks') return 'running'
   return 'queued'
 }
+
+/** A check that found something ends like any other step, because the next round reads what it said. Its exit code is what tells it did not pass. */
+const commandFailed = (s: StepRun | undefined): boolean => s?.status === 'succeeded' && s.kind === 'command' && s.exitCode !== undefined && s.exitCode !== 0
 
 function childKind(kind: string, id: string): OrchestrationKind {
   if (kind === 'command') return 'check'
@@ -430,14 +451,14 @@ export function orchestrationOf(
     const children = checks.map((c) => {
       const path = `${verify.id}#${Math.max(1, round)}/${c.at}`
       const s = byPath.get(path)
-      return { id: path, tag: c.kind === 'review' ? 'REVIEW' : c.kind === 'refine' ? 'FIX' : 'CHECK', name: c.title, kind: childKind(c.kind, c.id), ...ofStep(c, s) }
+      return { id: path, tag: c.kind === 'review' ? 'REVIEW' : c.kind === 'refine' ? 'FIX' : 'CHECK', name: c.title, kind: childKind(c.kind, c.id), ...ofStep(c, s), ...(commandFailed(s) ? { status: 'failed' as const, task: 'Did not pass' } : {}) }
     })
     const loopRun = byPath.get(verify.id)
     const own = ofStep(verify, loopRun)
     const anyRunning = children.some((c) => c.status === 'running')
     const anyFailed = children.some((c) => c.status === 'failed')
     const status: OrchestrationStatus = loopRun ? own.status : anyRunning ? 'running' : anyFailed ? 'failed' : children.length > 0 && children.every((c) => c.status === 'done') ? (input.run?.status === 'failed' && !task.pullRequest ? 'failed' : 'done') : round > 0 ? 'running' : 'queued'
-    stages.push(stage(verify.id, 'VERIFY', round > 0 ? `${verify.title} · round ${round}` : verify.title, 'verify', { ...own, status, task: own.task === 'Not started yet' && round > 0 ? `${children.filter((c) => c.status === 'done').length} of ${children.length} passed` : own.task }, children))
+    stages.push(stage(verify.id, 'VERIFY', round > 0 ? `${verify.title} · round ${round}` : verify.title, 'verify', { ...own, status, task: own.task !== 'Not started yet' || round === 0 ? own.task : status === 'failed' && !anyFailed ? `Round ${round} did not pass` : `${children.filter((c) => c.status === 'done').length} of ${children.length} passed` }, children))
   }
   // 4. Pull request: opening it, following its checks, and the fixes for failing ones.
   const pr = spine.find((s) => s.kind === 'pull-request')
@@ -462,10 +483,10 @@ export function orchestrationOf(
   stages.push(
     stage('merge', 'MERGE', `Merge into ${input.integrationBranch ?? 'the integration branch'}`, 'merge', {
       status: mergeStatus,
-      task: merged ? 'Merged' : solo ? 'By itself, when every condition holds' : 'Only with a human approval on the latest commit',
+      task: merged ? 'Merged' : task.needsPerson?.length ? 'You merge it on GitHub: an approval is not enough' : solo ? 'By itself, when every condition holds' : 'Only with a human approval on the latest commit',
       model: 'GitHub'
     }, [
-      ...(solo ? [] : [{ id: 'approval', tag: 'APPROVAL', name: 'A person approves', kind: 'approval' as const, status: mergeStatus, task: task.phase === 'waiting-review' ? line(task.reason) || 'Waiting for an approval' : task.reviewersRequested ? 'Reviewers asked' : 'Reviewers are asked when the checks pass', model: '' }]),
+      ...(solo || task.needsPerson?.length ? [] : [{ id: 'approval', tag: 'APPROVAL', name: 'A person approves', kind: 'approval' as const, status: mergeStatus, task: task.phase === 'waiting-review' ? line(task.reason) || 'Waiting for an approval' : task.reviewersRequested ? 'Reviewers asked' : 'Reviewers are asked when the checks pass', model: '' }]),
       { id: 'writeback', tag: 'TRACKER', name: 'Update the task', kind: 'tracker', status: merged ? 'done' : 'queued', task: task.agentState ? `State: ${task.agentState}` : 'State, follow-ups, worktree removed', model: input.source ?? '' }
     ])
   )
@@ -663,9 +684,13 @@ export function nowText(row: Pick<TaskRow, 'phase' | 'reason' | 'needsPerson' | 
   }
 }
 
+/** Whether a message can reach the task: a running one reads it, and a stopped one only when its own run goes on (one with a pull request is just looked at again). */
+export const takesMessage = (row: Pick<TaskRow, 'phase' | 'pullRequest' | 'runId' | 'worktreeRemoved'>): boolean =>
+  row.phase === 'working' || ((row.phase === 'paused' || row.phase === 'blocked') && !row.pullRequest && Boolean(row.runId) && !row.worktreeRemoved)
+
 /** The button that lets a stopped task go on, and in a line what happens then. The long name of a step stays out of the button. */
-export function resumeWords(label: string): { label: string; hint: string } {
-  if (label === 'Check again') return { label, hint: 'Resuming looks at the pull request and its checks again.' }
+export function resumeWords(label: string, maxFixes?: number): { label: string; hint: string } {
+  if (label === 'Check again') return { label, hint: `Looks at the pull request and its checks again. If they still fail, it may try up to ${maxFixes ?? 'as many'} more ${maxFixes === 1 ? 'fix' : 'fixes'}${maxFixes === undefined ? ' as the project allows' : ''}.` }
   if (label.startsWith('Start again')) return { label, hint: 'It starts again from the beginning.' }
   return { label: 'Resume', hint: `Resuming goes on ${label.replace(/^Continue /, '')}.` }
 }

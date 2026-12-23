@@ -35,6 +35,9 @@ describe('what an integration says about itself', () => {
     expect(integrationStanding('obsidian', settings(), undefined).label).toBe('Needs a vault')
     expect(integrationStanding('notion', settings(), { configured: true }).label).toBe('Needs a board')
     expect(integrationStanding('typesafe', settings(), { configured: true }).label).toBe('Off')
+    // A key saved while it is off would look finished, and it is not; a key that was refused is not "On".
+    expect(integrationStanding('typesafe', settings(), { configured: true, hasSecret: true }).label).toBe('Key saved, off')
+    expect(integrationStanding('linear', settings(), { configured: true, hasSecret: true }, true)).toEqual({ label: 'Test failed', tone: 'error' })
   })
   it('names what GitHub still lacks', () => {
     expect(integrationStanding('github', settings(), { configured: true }).label).toBe('On')

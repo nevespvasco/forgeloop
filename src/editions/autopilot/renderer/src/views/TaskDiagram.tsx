@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { AgentOrchestration, type OrchEvent, type OrchNode, type TraceRow } from 'aifactory-ui'
 import { AlertTriangle, Bot, CheckCheck, ClipboardList, Code2, GitMerge, GitPullRequest, Hammer, Info, ListChecks, Monitor, RotateCcw, ScanSearch, ShieldCheck, Terminal, UserCheck, Workflow } from 'lucide-react'
 import type { TaskRow } from '@autopilot/shared/types'
-import { statusOf, type orchestrationOf, type OrchestrationEvent, type OrchestrationKind } from '../lib/work'
+import { diagramView, statusOf, type orchestrationOf, type OrchestrationEvent, type OrchestrationKind } from '../lib/work'
 
 const STATUS_LABELS = { done: 'Done', running: 'Running', failed: 'Failed', needs: 'Needs you', queued: 'Not started' } as const
 const ICON: Record<OrchestrationKind, ReactNode> = {
@@ -23,10 +23,26 @@ const ICON: Record<OrchestrationKind, ReactNode> = {
 }
 const EVENT_ICON: Record<OrchestrationEvent['kind'], ReactNode> = { info: <Info />, retry: <RotateCcw />, error: <AlertTriangle /> }
 
-/** The whole task on the kit's canvas, with its timeline, the tokens of each card and what happened when under it. */
+/**
+ * The whole task on the kit's canvas, edge to edge, with its timeline, the tokens of each card and what happened when a press away under it
+ * (ADR-0178). It opens on the part that matters now: what needs you, runs or failed.
+ */
 export function TaskDiagram({ row, drawn, live }: { row: TaskRow; drawn: ReturnType<typeof orchestrationOf>; live: boolean }) {
   const [view, setView] = useState('trace')
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(false)
+  const frame = useRef<HTMLDivElement>(null)
+  // The room there is decides how large the cards are, so it is measured before the first drawing and again when it changes much.
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    const element = frame.current
+    if (!element) return
+    const measure = (w: number): void => setWidth((was) => (Math.abs(was - w) < 60 ? was : Math.round(w)))
+    measure(element.clientWidth)
+    const watch = new ResizeObserver(([entry]) => entry && measure(entry.contentRect.width))
+    watch.observe(element)
+    return () => watch.disconnect()
+  }, [])
+  const view0 = width > 0 ? diagramView(drawn.nodes, width) : undefined
   const nodes: OrchNode[] = drawn.nodes.map((n) => ({
     id: n.id,
     tag: n.tag,
@@ -48,18 +64,19 @@ export function TaskDiagram({ row, drawn, live }: { row: TaskRow; drawn: ReturnT
   const rows: TraceRow[] = drawn.rows.map((r) => ({ ...r, icon: ICON[kindOf.get(r.id) ?? (r.depth > 0 ? 'check' : 'implement')] }))
   const events: OrchEvent[] = drawn.events.map((e) => ({ ...e, icon: EVENT_ICON[e.kind] }))
   return (
-    <div className="ap-diagram" data-open={open}>
-      <p className="ap-muted">Press a card for its details. Drag to move the drawing.</p>
-      <AgentOrchestration
+    <div className="ap-diagram" data-open={open} ref={frame} style={{ '--drawing': `${view0?.height ?? 0}px` } as CSSProperties}>
+      {view0 ? <AgentOrchestration
+        key={width}
         className="ap-diagram__kit"
         canvasClassName="ap-diagram__canvas"
-        workflow="Every step of this task"
+        workflow="Every step of this task. Press a card for its details, drag to move the drawing."
         runId=""
         liveLabel={live ? 'Live' : statusOf(row).label}
         nodes={nodes}
         rootId={drawn.rootId}
         statusLabels={STATUS_LABELS}
-        defaultZoom={72}
+        defaultZoom={view0.zoom}
+        defaultPan={view0.pan}
         labels={{ noAgents: 'Nothing to draw yet.', agent: 'Step', noEvents: 'Nothing has happened yet.', panel: 'Step details', subAgents: 'Steps', eventKinds: { tool: 'Tool call', retry: 'New round', error: 'Error', info: 'Info' } }}
         trace={{
           tabs: [
@@ -78,7 +95,7 @@ export function TaskDiagram({ row, drawn, live }: { row: TaskRow; drawn: ReturnT
         traceOpen={open}
         onTraceOpenChange={setOpen}
         formatTokens={(n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n)))}
-      />
+      /> : null}
     </div>
   )
 }

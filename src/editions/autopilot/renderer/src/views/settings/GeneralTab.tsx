@@ -4,7 +4,7 @@ import { api } from '../../api'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Button, ErrorNote, LinkButton, Loading, Row, Section, Status, SwitchRow } from '../../components/ui'
 import { errorText, useLoad } from '../../hooks'
-import type { Route } from '../../lib/route'
+import { isIntegration, type Route } from '../../lib/route'
 import { fixRoute } from '../../lib/settings'
 import type { Tone } from '../../lib/work'
 
@@ -78,11 +78,13 @@ function ComputerCheck({ go }: { go(route: Route): void }) {
       {checks.data ? (
         <ul>
           {checks.data.map((c) => {
-            const fix = fixRoute(c)
+            // A saved key is not a working one: only the integration's own test says that.
+            const untested = c.status === 'ok' && isIntegration(c.id)
+            const fix = untested ? { label: 'Open integration', route: { view: 'settings', tab: 'integrations', integration: c.id } as Route } : fixRoute(c)
             return (
               <li key={c.id}>
                 <Row label={c.label} hint={<>{c.detail}{c.fix ? <span className="ap-state">{c.fix}</span> : null}</>}>
-                  <Status tone={CHECK[c.status].tone}>{CHECK[c.status].label}</Status>
+                  <Status tone={untested ? 'neutral' : CHECK[c.status].tone}>{untested ? 'Not tested' : CHECK[c.status].label}</Status>
                   {fix ? <Button aria-label={`${fix.label} for ${c.label}`} onClick={() => go(fix.route)}>{fix.label}</Button> : null}
                 </Row>
               </li>

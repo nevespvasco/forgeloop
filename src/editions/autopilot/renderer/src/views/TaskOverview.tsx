@@ -1,38 +1,43 @@
 import { useState } from 'react'
-import { Badge, RunTimeline, SegmentedControl, TextArea, type TimelineStep } from 'aifactory-ui'
+import { Badge, Disclosure, SegmentedControl, TextArea } from 'aifactory-ui'
 import type { Run, RunEvent } from '@shared/domain'
 import { VERIFICATION_LABEL } from '@shared/verification'
 import { formatMs, formatTokens, type TaskReport } from '@autopilot/shared/report'
 import { TASK_SIZES, type TaskRow } from '@autopilot/shared/types'
+import type { Evidence } from '@autopilot/shared/evidence'
 import { api } from '../api'
 import { Button, ErrorNote, Row, Section } from '../components/ui'
 import { errorText, type Loadable } from '../hooks'
 import type { Route } from '../lib/route'
-import type { OrchestrationStatus, StageLine } from '../lib/work'
+import { RISK_LABEL, takesMessage } from '../lib/work'
 import { TaskAppControl } from './TaskAppControl'
 
 const isLive = (row: TaskRow): boolean => row.phase === 'working'
 const isStopped = (row: TaskRow): boolean => row.phase === 'paused' || row.phase === 'blocked'
 
-const STEP: Record<OrchestrationStatus, TimelineStep['status']> = { done: 'succeeded', running: 'running', failed: 'failed', needs: 'waiting', queued: 'pending' }
-const WORD: Record<OrchestrationStatus, string | undefined> = { done: undefined, running: 'Running', failed: 'Failed', needs: 'Needs you', queued: undefined }
-const toStep = (s: StageLine): TimelineStep => ({ id: s.id, title: s.title, status: STEP[s.status], statusText: WORD[s.status], ...(s.note ? { note: s.note } : {}), ...(s.facts.length ? { meta: s.facts.join(' · ') } : {}), ...(s.children.length ? { children: s.children.map(toStep) } : {}) })
-
-/** The steps of the task as a list, then the ways to follow it and to change its course. */
-export function TaskOverview({ row, run, report, events, stages, paused, go, onChanged }: { row: TaskRow; run: Run | undefined; report: TaskReport | undefined; events: Loadable<RunEvent[]>; stages: StageLine[]; paused: boolean; go(route: Route): void; onChanged(): void }) {
+/** What was checked and tried, then the ways to follow the task and to change its course. Its steps are in the drawing above. */
+export function TaskOverview({ row, run, report, events, paused, go, onChanged }: { row: TaskRow; run: Run | undefined; report: TaskReport | undefined; events: Loadable<RunEvent[]>; paused: boolean; go(route: Route): void; onChanged(): void }) {
   const following = isLive(row) || isStopped(row)
+  // Why it stopped comes before what was checked on the last commit.
+  const failedFirst = isStopped(row)
+  const evidence = row.evidence?.[row.evidence.length - 1]
+  const held = row.needsPerson?.length ? run?.stepRuns.flatMap((s) => s.loopEnd?.held ?? []) : undefined
+  const checked = evidence || held?.length ? <Checked evidence={evidence} held={held ?? []} /> : null
+  const rounds = following && report ? <Rounds report={report} run={run} live={isLive(row)} /> : null
   return (
-    <>
+    <div className="ap-columns">
+      <div className="ap-columns__main">
       {following ? <HeadsUp row={row} events={events.data ?? []} /> : null}
-      <Section title="Steps">
-        <div className="ap-panel__body"><RunTimeline steps={stages.map(toStep)} labels={{ steps: 'Steps of this task', status: { pending: 'Not started', running: 'Running', waiting: 'Needs you', succeeded: 'Done', failed: 'Failed', skipped: 'Skipped', cancelled: 'Stopped' } }} /></div>
-      </Section>
-      {following ? <WriteToTask row={row} run={run} events={events} paused={paused} onChanged={onChanged} /> : null}
-      {isStopped(row) && report ? <Rounds report={report} run={run} /> : null}
+      {failedFirst ? rounds : checked}
+      {failedFirst ? checked : rounds}
       {isStopped(row) && events.error ? <ErrorNote title="Could not read the history of this run" onRetry={() => void events.reload()}>{events.error}</ErrorNote> : null}
+      </div>
+      <div className="ap-columns__side">
+      {takesMessage(row) ? <WriteToTask row={row} run={run} events={events} paused={paused} onChanged={onChanged} /> : null}
       {row.runId && !row.worktreeRemoved && row.phase !== 'merged' && row.phase !== 'promoted' ? <TaskAppControl row={row} go={go} /> : null}
       {following || row.phase === 'queued' ? <Size row={row} onChanged={onChanged} /> : null}
-    </>
+      </div>
+    </div>
   )
 }
 
@@ -128,14 +133,44 @@ function WriteToTask({ row, run, events, paused, onChanged }: { row: TaskRow; ru
   )
 }
 
+/** What the app recorded about the change, from its own checks and never from what a model said of itself (ADR-0105): the ground for a decision on the pull request. */
+function Checked({ evidence, held }: { evidence: Evidence | undefined; held: readonly { category: keyof typeof VERIFICATION_LABEL; findings: string[] }[] }) {
+  const names = (list: Evidence['passed']): string => list.map((c) => VERIFICATION_LABEL[c]).join(', ')
+  return (
+    <Section title="What was checked" hint={evidence ? `Recorded for commit ${evidence.sha.slice(0, 7)}.` : undefined}>
+      {held.map((h) => (
+        <div className="ap-item" data-stack key={h.category}>
+          <div className="ap-item__text">
+            <span className="ap-item__label">{VERIFICATION_LABEL[h.category]} did not agree</span>
+            <ul className="ap-findings">{h.findings.map((f, i) => <li key={i}>{f}</li>)}</ul>
+          </div>
+        </div>
+      ))}
+      {evidence ? (
+        <dl className="ap-checked">
+          {evidence.failed.length ? <div><dt>Did not pass</dt><dd>{names(evidence.failed)}</dd></div> : null}
+          {evidence.passed.length ? <div><dt>Passed</dt><dd>{names(evidence.passed)}</dd></div> : null}
+          <div><dt>Risk</dt><dd>{RISK_LABEL[evidence.risk]}{evidence.riskReasons.length ? <span className="ap-item__hint">{evidence.riskReasons.join(' · ')}</span> : null}</dd></div>
+          {evidence.warnings.length ? <div><dt>Warnings</dt><dd><ul className="ap-findings">{evidence.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></dd></div> : null}
+        </dl>
+      ) : null}
+      {evidence?.paths.length ? (
+        <Disclosure className="ap-disclosure" summary={evidence.paths.length === 1 ? '1 file changed' : `${evidence.paths.length} files changed`}>
+          <ul className="ap-files">{evidence.paths.map((p) => <li key={p}>{p}</li>)}</ul>
+        </Disclosure>
+      ) : null}
+    </Section>
+  )
+}
+
 /** Round by round, what the checks said before the task stopped. Rounds with no verdict kept say nothing, so they are not drawn. */
-function Rounds({ report, run }: { report: TaskReport; run: Run | undefined }) {
+function Rounds({ report, run, live }: { report: TaskReport; run: Run | undefined; live: boolean }) {
   const loops = report.loops.filter((l) => l.rounds.some((r) => r.failing !== null))
-  // The engine's own line is the reason at the top of the page already.
-  const notes = report.notes.filter((n) => n !== run?.error)
+  // The engine's own line is the reason at the top of the page already, unless a plainer one stands there.
+  const notes = live ? [] : report.notes.filter((n) => report.stop !== undefined || n !== run?.error)
   if (loops.length === 0 && notes.length === 0) return null
   return (
-    <Section title="What was tried" hint={`${formatTokens(report.totalTokens)} tokens in ${formatMs(report.totalMs)}.`}>
+    <Section title={live ? 'Rounds so far' : 'What was tried'} hint={`${formatTokens(report.totalTokens)} tokens in ${formatMs(report.totalMs)}.`}>
       {notes.length ? <ul className="ap-notes">{notes.map((n) => <li key={n}>{n}</li>)}</ul> : null}
       {loops.map((loop) => (
         <div className="ap-scroll" key={loop.loop}>

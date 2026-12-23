@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { Callout, Combobox, IconButton, Tabs, TabsContent } from 'aifactory-ui'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import type { RunEvent } from '@shared/domain'
@@ -8,7 +8,7 @@ import { sourceLabel } from '@autopilot/shared/source-label'
 import type { TaskRow } from '@autopilot/shared/types'
 import { api } from '../api'
 import { StopTaskDialog } from '../components/StopTask'
-import { Button, ErrorNote, LinkButton, Loading, MoreMenu, Page, PageHead, Row, Status, TabBar } from '../components/ui'
+import { Button, DetailHead, ErrorNote, Frame, LinkButton, Loading, MoreMenu, Row, Status, TabBar } from '../components/ui'
 import { errorText, useLoad } from '../hooks'
 import type { Route } from '../lib/route'
 import { groupOf, httpsLink, momentOf, neighbourTask, nowText, orchestrationOf, pageIsLive, resumeLabel, resumeWords, shownId, stagesOf, statusOf, switcherGroups, taskActions } from '../lib/work'
@@ -34,6 +34,7 @@ const editable = (target: EventTarget | null): boolean =>
 
 /** Moves between the tasks of the open task's project without going back to the list (also Alt+↑ and Alt+↓). */
 function TaskSwitcher({ tasks, current, onSwitch }: { tasks: readonly TaskRow[]; current: TaskKey; onSwitch(task: TaskKey): void }) {
+  const { wide } = useContext(Frame)
   const groups = switcherGroups(tasks, current.projectId)
   const count = groups.reduce((n, g) => n + g.tasks.length, 0)
   const step = (by: 1 | -1): void => {
@@ -50,7 +51,8 @@ function TaskSwitcher({ tasks, current, onSwitch }: { tasks: readonly TaskRow[];
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
-  if (count < 2) return null
+  // The list next to the task already does this; the keys work with both.
+  if (count < 2 || wide) return null
   return (
     <div className="ap-switch" role="group" aria-label="Other tasks of this project">
       <Combobox
@@ -78,30 +80,30 @@ interface TaskPageProps {
   tasks: readonly TaskRow[]
   project: ProjectCard | undefined
   paused: boolean
-  /** The board has not been read yet, so a task that is not there may still come. */
-  waiting: boolean
   go(route: Route): void
   onChanged(): void
 }
 
 /**
- * One task (ADR-0178): what is happening and what to do about it first, then its steps and everything that helps to follow it. The drawing
- * of the whole task and what it cost are in tabs of their own.
+ * One task (ADR-0178): what is happening and what to do about it, then the drawing of the whole task, then everything that helps to decide,
+ * to follow it or to change its course.
  */
-export function TaskPage({ row, wanted, tasks, project, paused, waiting, go, onChanged }: TaskPageProps) {
-  const back = { label: 'Work', onClick: () => go({ view: 'work' }) }
+export function TaskPage({ row, wanted, tasks, project, paused, go, onChanged }: TaskPageProps) {
+  const { wide } = useContext(Frame)
+  const back = wide ? undefined : { label: 'All tasks', onClick: () => go({ view: 'work' }) }
   const onSwitch = (task: TaskKey): void => go({ view: 'work', task })
   if (!row)
     return (
-      <Page>
-        <PageHead title={shownId(wanted.taskId) ?? 'Task'} back={back} actions={<TaskSwitcher tasks={tasks} current={wanted} onSwitch={onSwitch} />} />
-        {waiting ? <Loading label="Loading the task" /> : <ErrorNote>This task is no longer in Autopilot.</ErrorNote>}
-      </Page>
+      <article className="ap-detail">
+        <DetailHead title={shownId(wanted.taskId) ?? 'Task'} back={back} />
+        <ErrorNote>This task is no longer in Autopilot.</ErrorNote>
+        <TaskSwitcher tasks={tasks} current={wanted} onSwitch={onSwitch} />
+      </article>
     )
   return <OpenTask row={row} tasks={tasks} project={project} paused={paused} go={go} onSwitch={onSwitch} onChanged={onChanged} back={back} />
 }
 
-function OpenTask({ row, tasks, project, paused, go, onSwitch, onChanged, back }: Pick<TaskPageProps, 'tasks' | 'project' | 'paused' | 'go' | 'onChanged'> & { row: TaskRow; onSwitch(task: TaskKey): void; back: { label: string; onClick(): void } }) {
+function OpenTask({ row, tasks, project, paused, go, onSwitch, onChanged, back }: Pick<TaskPageProps, 'tasks' | 'project' | 'paused' | 'go' | 'onChanged'> & { row: TaskRow; onSwitch(task: TaskKey): void; back: { label: string; onClick(): void } | undefined }) {
   const run = useLoad(async () => (row.runId ? api.runs.get(row.runId) : null), [row.runId, row.phase])
   const events = useLoad<RunEvent[]>(async () => (row.runId ? api.runs.events(row.runId) : []), [row.runId, row.phase, run.data?.status])
   const config = useLoad(async () => api.setup.get(row.projectId), [row.projectId])
@@ -144,7 +146,7 @@ function OpenTask({ row, tasks, project, paused, go, onSwitch, onChanged, back }
   const stages = stagesOf(drawn.nodes, row.reason)
   const report = run.data ? buildTaskReport(run.data, events.data ?? []) : undefined
   const stopped = row.phase === 'blocked' || row.phase === 'paused'
-  const resume = resumeWords(resumeLabel(row, run.data))
+  const resume = resumeWords(resumeLabel(row, run.data), config.data?.maxFixAttempts)
   const reading = run.loading && Boolean(row.runId)
   const waitsForBase = row.phase === 'waiting-prerequisite'
   const pullFirst = groupOf(row) === 'needs-you' && !stopped
@@ -152,9 +154,8 @@ function OpenTask({ row, tasks, project, paused, go, onSwitch, onChanged, back }
   const facts = [shownId(row.taskId), project?.name, row.agentState && source ? `"${row.agentState}" in ${source}` : undefined, momentOf(row)].filter(Boolean).join(' · ')
 
   return (
-    <Page>
-      <div className="ap-task__top">
-        <PageHead
+    <article className="ap-detail">
+        <DetailHead
           title={row.title}
           badge={<Status tone={status.tone} live={row.phase === 'working'}>{status.label}</Status>}
           context={facts}
@@ -168,16 +169,15 @@ function OpenTask({ row, tasks, project, paused, go, onSwitch, onChanged, back }
             </>
           }
         />
-        <TaskSwitcher tasks={tasks} current={row} onSwitch={onSwitch} />
-      </div>
+      <TaskSwitcher tasks={tasks} current={row} onSwitch={onSwitch} />
 
       <section className="ap-now" aria-label="What is happening" data-group={groupOf(row)}>
         {row.needsPerson?.length ? (
           <Callout tone="warning" title="Autopilot will not merge this one: it is yours to decide">{row.reason ?? 'The reviews did not agree at the end. The description of the pull request says what is open.'}</Callout>
         ) : (
-          <p className="ap-now__reason">{nowText(row, stages, integration)}</p>
+          // A stop the app knows is said in plain words, once. The engine's own line is then the first thing under what was tried.
+          stopped && report?.stop ? <p className="ap-now__reason"><strong>{report.stop.title}.</strong> {report.stop.next}</p> : <p className="ap-now__reason">{nowText(row, stages, integration)}</p>
         )}
-        {stopped && report?.stop ? <Callout tone="warning" title={report.stop.title}>{report.stop.next}</Callout> : null}
         {stopped && !reading ? <p className="ap-muted">{paused ? 'Resume autonomy first.' : resume.hint}</p> : null}
         {others.length ? <p>It waits for {others.map((t, i) => <span key={t.taskId}>{i ? ', ' : ''}<button type="button" className="ap-link" onClick={() => onSwitch(t)}>{t.title}</button></span>)}.</p> : null}
         {row.followUps?.length ? <p className="ap-muted">New tasks it wrote: {row.followUps.map((url, i) => <span key={url}>{i ? ', ' : ''}{httpsLink(url) ? <a className="ap-link" href={url} target="_blank" rel="noreferrer">{url.replace(/^https:\/\//, '')}</a> : url}</span>)}</p> : null}
@@ -185,18 +185,19 @@ function OpenTask({ row, tasks, project, paused, go, onSwitch, onChanged, back }
       </section>
       {waitsForBase ? <WaitChoices busy={busy} paused={paused} known={Boolean(row.waitedOn?.length)} onAccept={() => void act(() => api.work.acceptInherited(row.projectId, row.taskId))} onAgain={() => void act(() => api.work.resumeTask(row.projectId, row.taskId))} /> : null}
 
-      <Tabs variant="underline" defaultValue="overview">
-        <TabBar label="Parts of the task" tabs={[{ id: 'overview', label: 'Overview' }, { id: 'diagram', label: 'Diagram and log' }, { id: 'cost', label: 'Cost' }]} />
-        <TabsContent value="overview" className="ap-tab">
-          {run.error ? <ErrorNote title="Could not read the run" onRetry={() => void run.reload()}>{run.error}</ErrorNote> : null}
-          {reading ? <Loading label="Loading the steps" lines={5} /> : <TaskOverview row={row} run={run.data ?? undefined} report={report} events={events} stages={stages} paused={paused} go={go} onChanged={onChanged} />}
-        </TabsContent>
-        <TabsContent value="diagram" className="ap-tab">{reading ? <Loading label="Loading the diagram" lines={5} /> : <TaskDiagram row={row} drawn={drawn} live={live} />}</TabsContent>
-        <TabsContent value="cost" className="ap-tab">{reading ? <Loading label="Loading the cost" /> : <TaskCost run={run.data ?? undefined} />}</TabsContent>
-      </Tabs>
+      {run.error ? <ErrorNote title="Could not read the run" onRetry={() => void run.reload()}>{run.error}</ErrorNote> : null}
+      {reading ? <Loading label="Loading the diagram" lines={8} /> : <TaskDiagram key={row.taskId} row={row} drawn={drawn} live={live} />}
+
+      {reading ? null : (
+        <Tabs variant="underline" defaultValue="details">
+          <TabBar label="More about the task" tabs={[{ id: 'details', label: 'Details' }, { id: 'cost', label: 'Cost' }]} />
+          <TabsContent value="details" className="ap-tab"><TaskOverview row={row} run={run.data ?? undefined} report={report} events={events} paused={paused} go={go} onChanged={onChanged} /></TabsContent>
+          <TabsContent value="cost" className="ap-tab"><TaskCost run={run.data ?? undefined} /></TabsContent>
+        </Tabs>
+      )}
 
       <StopTaskDialog task={stopping ? row : undefined} source={project?.source} onClose={() => setStopping(false)} onStopped={onChanged} />
-    </Page>
+    </article>
   )
 }
 
@@ -204,7 +205,7 @@ function OpenTask({ row, tasks, project, paused, go, onSwitch, onChanged, back }
 function WaitChoices({ busy, paused, known, onAccept, onAgain }: { busy: boolean; paused: boolean; known: boolean; onAccept(): void; onAgain(): void }): ReactNode {
   return (
     <section className="ap-section" aria-label="Do not wait">
-      <div className="ap-section__head"><div><h2>Do not wait</h2><p>It goes on by itself once the fix is in. Both of these start the task again from the beginning.</p></div></div>
+      <div className="ap-section__head"><div><h3>Do not wait</h3><p>It goes on by itself once the fix is in. Both of these start the task again from the beginning.</p></div></div>
       <div className="ap-panel">
         <Row label="Try on the base as it is now" hint="For when you have put the check right yourself."><Button loading={busy} disabled={paused} onClick={onAgain}>Start again now</Button></Row>
         {known ? <Row label="Accept that the base fails" hint="Those checks count as failing before this task, and its pull request says so."><Button loading={busy} disabled={paused} onClick={onAccept}>Go on anyway</Button></Row> : null}
