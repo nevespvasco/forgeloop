@@ -41,7 +41,7 @@ describe('buildBridge', () => {
   })
 
   it('has the shape of FactoryApi without its push channels', () => {
-    const bridge: Omit<FactoryApi, 'onRunEvent' | 'onMenuCommand' | 'onUpdateStatus' | 'onAppRunStatus'> = buildBridge(async () => undefined)
+    const bridge: Omit<FactoryApi, 'onRunEvent' | 'onMenuCommand' | 'onUpdateStatus' | 'onAppRunStatus' | 'setUnsaved'> = buildBridge(async () => undefined)
     expect(bridge.factories.list).toBeTypeOf('function')
   })
 })

@@ -109,6 +109,14 @@ const app = await electron.launch({
   // No test reaches the release feed (ADR-0038): the packaged app would otherwise check GitHub after launch.
   env: { ...process.env, GIT_SSH_COMMAND: fakeSsh, FORGELOOP_DISABLE_UPDATES: '1' }
 })
+// The question about unsaved edits is a native dialog: it is answered here, and counted. "Discard changes" unless a check says otherwise.
+await app.evaluate(({ dialog }) => {
+  globalThis.leave = { asked: [], response: 0 }
+  dialog.showMessageBox = async (...args) => {
+    globalThis.leave.asked.push(args.at(-1))
+    return { response: globalThis.leave.response, checkboxChecked: false }
+  }
+})
 const page = await app.firstWindow()
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
@@ -1413,13 +1421,57 @@ try {
   if ((await api('projects.get', unsavedIn.id)).name !== unsavedIn.name) throw new Error('discarded changes were saved')
   log('leaving a project with unsaved changes asks first')
 
+  // 8. So does closing the window or quitting (ADR-0179), before anything is stopped: Cancel leaves a run going, Discard changes exits.
+  const goOn = join(userData, 'go-on')
+  const begun = join(userData, 'begun')
+  const waitingFactory = await saveFactory('E2E waits for a file', [
+    { id: 'wait', title: 'Wait', kind: 'command', prompt: '', system: '', gate: 'none', remember: false, disabled: false, command: `: > '${begun}'; while [ ! -e '${goOn}' ]; do sleep 0.1; done; echo went on` }
+  ], { trustCommands: true })
+  const { runId: keptRun } = await api('runs.start', { factoryId: waitingFactory.id, input: 'x' })
+  await waitFor('the command to start', async () => existsSync(begun))
+  const questionsAsked = () => app.evaluate(() => globalThis.leave.asked)
+  if ((await questionsAsked()).length) throw new Error('something asked about unsaved changes already')
+  await app.evaluate(() => void (globalThis.leave.response = 1)) // Cancel
+  const dirtyPages = [
+    ['a project', async () => {
+      await page.evaluate((id) => (location.hash = `#/projects/${id}/settings`), unsavedIn.id)
+      await unsavedName.fill('Not saved yet')
+    }, () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())],
+    ['a memory note', async () => {
+      await page.evaluate(() => (location.hash = '#/memory'))
+      await leaveQuestion.getByRole('button', { name: 'Discard changes' }).click({ timeout: 5000 })
+      await page.getByRole('button', { name: /New note|Add note|Write a note/ }).first().click()
+      await page.getByLabel('Note', { exact: true }).fill('Not saved yet')
+    }, () => app.evaluate(({ app: electronApp }) => electronApp.quit())]
+  ]
+  for (const [index, [what, makeDirty, leave]] of dirtyPages.entries()) {
+    await makeDirty()
+    await sleep(200) // the page tells the app
+    await leave()
+    const questions = await waitFor(`the question about ${what}`, async () => ((await questionsAsked()).length > index ? questionsAsked() : null))
+    if (questions.length !== index + 1 || !questions[index].detail.includes(`You changed ${what} and`)) throw new Error(`the question about ${what}: ${JSON.stringify(questions)}`)
+    await sleep(500) // long enough for a shutdown to have reached the run
+    const still = await api('runs.get', keptRun)
+    if (still.status !== 'running') throw new Error(`Cancel did not keep the run: ${still.status} ${still.error}`)
+  }
+  if ((await page.getByLabel('Note', { exact: true }).inputValue()) !== 'Not saved yet') throw new Error('Cancel lost the note')
+  await writeFile(goOn, '')
+  const afterCancel = await finish(keptRun)
+  if (afterCancel.status !== 'succeeded' || !afterCancel.stepRuns[0].output.includes('went on')) throw new Error(`the run after Cancel: ${afterCancel.status} ${afterCancel.error}`)
+  log('closing and quitting with unsaved changes ask first; Cancel keeps the run going')
+
   if (errors.length) throw new Error(`renderer errors:\n${errors.join('\n')}`)
+  await app.evaluate(() => void (globalThis.leave.response = 0)) // Discard changes
+  const exited = new Promise((resolve) => app.process().once('exit', resolve))
+  await app.evaluate(({ app: electronApp }) => electronApp.quit()).catch(() => undefined)
+  if ((await Promise.race([exited, sleep(15000).then(() => 'still open')])) === 'still open') throw new Error('Discard changes did not quit the app')
+  log('Discard changes quits')
   log('E2E OK')
 } catch (error) {
   await shot('failure').catch(() => {})
   console.error(error)
   process.exitCode = 1
 } finally {
-  await app.close()
+  await app.close().catch(() => undefined) // it has quit already when everything passed
   model.close()
 }

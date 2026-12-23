@@ -4,11 +4,11 @@
  * what the services answer. Zod-free and without side effects, so a sandboxed preload can import it.
  *
  * Adding a method to `FactoryApi` fails the build until it is listed here (`BridgeMethodsMatchApi`); listing a name
- * that is not in `FactoryApi` fails it too (`satisfies`). The push channels (`onRunEvent` …) are not requests.
+ * that is not in `FactoryApi` fails it too (`satisfies`). The push channels (`onRunEvent` …) and the one-way `setUnsaved` are not requests.
  */
 import type { FactoryApi } from './api'
 
-type PushChannel = 'onRunEvent' | 'onMenuCommand' | 'onUpdateStatus' | 'onAppRunStatus'
+type PushChannel = 'onRunEvent' | 'onMenuCommand' | 'onUpdateStatus' | 'onAppRunStatus' | 'setUnsaved'
 type RequestApi = Omit<FactoryApi, PushChannel>
 
 export const BRIDGE_METHODS = {

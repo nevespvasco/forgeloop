@@ -20,6 +20,7 @@ import { useModelOptions, type ModelOptions } from '@/lib/useModelOptions'
 import { useCatalog } from '@/state/catalog'
 import { confirm } from '@/state/confirm'
 import { saveSettings } from '@/state/theme'
+import { useReportUnsaved } from '@/state/unsaved'
 import { toast } from '@/state/toasts'
 import { useProviderDraft, type ProviderDraft } from './providerDraft'
 import { ProviderKey } from './ProviderKey'
@@ -87,6 +88,9 @@ export function ProviderEditor({ provider, isNew, onSaved, onCancelNew, onDelete
   useEffect(() => {
     onUnsavedChange({ edits: dirty, key: keyTyped })
   }, [dirty, keyTyped, onUnsavedChange])
+
+  // The draft is counted from its store; a typed key is never kept there.
+  useReportUnsaved('provider', keyTyped)
 
   const isCommand = isCommandProvider(draft)
   const isAcp = draft.kind === 'acp'

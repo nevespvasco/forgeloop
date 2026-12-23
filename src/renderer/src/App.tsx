@@ -15,6 +15,7 @@ import { useStaticCommands } from '@/features/palette/commands'
 import { ShortcutsDialog } from '@/features/palette/ShortcutsDialog'
 import { SettingsPage } from '@/features/settings/SettingsPage'
 import { Sidebar } from '@/features/shell/Sidebar'
+import { startUnsavedSync } from '@/features/shell/unsavedSync'
 import { useGlobalHotkeys } from '@/features/shell/useGlobalHotkeys'
 import { ProjectsPage } from '@/features/projects/ProjectsPage'
 import { TemplateEditorPage } from '@/features/templates/TemplateEditorPage'
@@ -95,10 +96,12 @@ export function App() {
     const stopRuns = startRunSync()
     const stopUpdates = startUpdateSync()
     const stopAppRun = startAppRunSync()
+    const stopUnsaved = startUnsavedSync()
     return () => {
       stopRuns()
       stopUpdates()
       stopAppRun()
+      stopUnsaved()
     }
   }, [])
 

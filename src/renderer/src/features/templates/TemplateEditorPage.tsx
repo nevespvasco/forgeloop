@@ -69,7 +69,7 @@ function Editor({ template, all }: { template: FactoryTemplate; all: readonly Fa
   const from = editedFrom(template, all)
 
   const changed = dirty || category !== template.category
-  const letGo = useLeaveGuard(changed, { title: 'Discard your changes?', message: 'This template has edits you have not saved.', confirmLabel: 'Discard' })
+  const letGo = useLeaveGuard('template', changed, { title: 'Discard your changes?', message: 'This template has edits you have not saved.', confirmLabel: 'Discard' })
 
   if (!factory) return null
   const close = (): void => navigate({ page: 'templates' })

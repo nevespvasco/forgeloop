@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { confirm } from '@/state/confirm'
+import { useReportUnsaved } from '@/state/unsaved'
+import type { UnsavedKind } from '@shared/unsaved'
 
 /** The part of the browser's Navigation API used here; the DOM types do not have it yet. */
 interface LeaveEvent extends Event {
@@ -33,12 +35,13 @@ export function useBeforeNavigate(onLeave: (targetHash: string, stop: () => bool
 
 /**
  * Asks before anything leaves this page while `active`: the sidebar, a link or the command palette. Nothing is
- * unmounted while the question is open. Closing the window does not ask: quitting stops the runs before a page is asked, so a page that
- * refused would keep a window with nothing behind it. Call the returned function before a move that should not ask (after a save).
+ * unmounted while the question is open. Closing the window or quitting is asked by the main process, which is told `kind` is unsaved
+ * (ADR-0179): never with `beforeunload`, which comes after the runs were stopped. Call the returned function before a move that should not ask (after a save).
  */
-export function useLeaveGuard(active: boolean, question: LeaveQuestion): () => void {
+export function useLeaveGuard(kind: UnsavedKind, active: boolean, question: LeaveQuestion): () => void {
   const disarmed = useRef(false)
   const asking = useRef(false)
+  useReportUnsaved(kind, active)
   useEffect(() => {
     if (active) disarmed.current = false
   }, [active])

@@ -2,7 +2,7 @@
  * The typed contract between the renderer and the main process.
  *
  * The preload script exposes an implementation of `FactoryApi` as `window.factory`.
- * Every method is an async request/response over IPC, except `onRunEvent` which is a push channel.
+ * Every method is an async request/response over IPC, except the push channels (`onRunEvent` …) and `setUnsaved`, which is one way.
  * Failures reject with an `Error` whose message is safe to show to the user.
  */
 import type {
@@ -58,6 +58,7 @@ import type {
   WorkSource
 } from './domain'
 import type { QuestionAnswer } from './questions'
+import type { UnsavedKind } from './unsaved'
 import type { FailurePattern } from './failures-helpers'
 import type { FactoryVersion } from './factory-versions'
 import type { TemplateUpdate } from './template-updates'
@@ -586,7 +587,7 @@ export interface FactoryApi {
     status(): Promise<UpdateStatus>
     /** Look for a new release now, whatever the automatic-check setting says. Starts the download when one is found. */
     check(): Promise<UpdateStatus>
-    /** Quit and install a downloaded update. Refused while runs are in progress. */
+    /** Quit and install a downloaded update. Refused while runs are in progress; does nothing when the person keeps unsaved edits. */
     install(): Promise<void>
   }
 
@@ -598,6 +599,8 @@ export interface FactoryApi {
   onUpdateStatus(listener: (status: UpdateStatus) => void): () => void
   /** Push channel: a project's app changed state (starting, ready, stopped, failed). */
   onAppRunStatus(listener: (status: AppRunStatus) => void): () => void
+  /** One way: what the page holds that is not saved, so the app can ask before it closes or quits (ADR-0179). An empty list means nothing. */
+  setUnsaved(kinds: readonly UnsavedKind[]): void
 }
 
 export type MenuCommand =
@@ -618,5 +621,6 @@ export const IPC = {
   runEvent: 'factory:run-event',
   menu: 'factory:menu',
   update: 'factory:update',
-  appRun: 'factory:app-run'
+  appRun: 'factory:app-run',
+  unsaved: 'factory:unsaved'
 } as const
