@@ -453,6 +453,10 @@
   z-index: 90;
   /* A dialog the kit opened blocks the pointer on the rest of the page; a notification (Undo) must stay reachable. */
   pointer-events: auto;
+  /* Over the end of the sidebar: the kit has no such corner, and the others cover the buttons of a pane. */
+  left: 1rem;
+  translate: none;
+  transform: none;
 }
 
 /* ---------- Fields ---------- */
