@@ -1,50 +1,3 @@
-/* ---------- The factory page frame ---------- */
-.workspace__crumbs {
-  margin-bottom: var(--space-1);
-}
-.workspace__header {
-  flex: none;
-  padding: var(--space-3) var(--space-8) 0;
-  background: var(--bg);
-}
-.workspace__title-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control);
-  margin-bottom: var(--space-1);
-}
-.workspace__title {
-  min-width: 0;
-  max-width: 40rem;
-  font-size: var(--text-lg);
-  font-weight: 600;
-  letter-spacing: var(--tracking-title);
-}
-.workspace__title-row .save-indicator {
-  margin-left: var(--space-2);
-}
-.workspace__tabs {
-  flex: none;
-  padding: 0 var(--space-8);
-  border-bottom: 1px solid var(--border);
-}
-.workspace__tabs .tabs {
-  border-bottom: 0;
-  margin-bottom: -1px;
-}
-.workspace__panel {
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-.workspace__panel:focus-visible {
-  outline-offset: -2px;
-}
-.tab-scroll {
-  height: 100%;
-  overflow: auto;
-}
 .save-indicator {
   display: inline-flex;
   align-items: center;
@@ -55,26 +8,75 @@
 .save-indicator--error {
   color: var(--error);
 }
-.setup-tab {
+/* The tab body: all that is left of the window. A form scrolls as one column (`.page__body`); Task and Steps bring their own panes. */
+.workspace-tab {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 0.875rem;
-  width: 100%;
-  max-width: var(--content-width);
-  margin: 0 auto;
-  padding: var(--space-5) var(--space-8) var(--space-10);
+  min-height: 0;
 }
-/* What a run still needs, one line each with the link that fixes it. */
+.workspace-tab.page__body {
+  display: block;
+}
+.workspace-tab:focus-visible {
+  outline-offset: -2px;
+}
+/* What stands in the way of a run, between the header and the tab: slim, and only there when there is something to say. */
+.workspace-strip {
+  display: grid;
+  flex: none;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--page-pad);
+  border-bottom: 1px solid var(--border);
+}
+.workspace-strip:empty {
+  display: none;
+}
+.run-needs {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+.run-needs > strong {
+  flex: none;
+  font-weight: 500;
+}
+.run-needs__icon {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 0.1875rem;
+  color: var(--warning);
+}
 .run-needs__list {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
   margin: 0;
   padding: 0;
   list-style: none;
+  color: var(--text-muted);
 }
 .run-needs__list li {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
+  gap: 0 var(--space-2);
+}
+/* Skills to tick, in the Skills tab and in a step: rows with a line between them, as every other list on this page. */
+.workspace-tab .skill-picker :is(.filter-list, .filter-list__items) {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.workspace-tab .skill-picker .skill-row:not(.skill-row--missing) {
+  padding-inline: var(--space-1);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+.workspace-tab .skill-picker .skill-row:not(.skill-row--missing):focus-within {
+  border-color: var(--accent);
 }

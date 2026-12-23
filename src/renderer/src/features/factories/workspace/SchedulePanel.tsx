@@ -154,9 +154,9 @@ export function ScheduleSettings({ draft: { update }, factory }: SettingsPartPro
             Could not load when it runs next: {infos.error} <button type="button" className="link-button" onClick={infos.reload}>Try again</button>
           </p>
         ) : (
-          <dl className="schedule__facts" aria-label="Schedule status">
+          <dl className="facts" aria-label="Schedule status">
             {form.enabled ? (
-              <div>
+              <>
                 <dt>Next run</dt>
                 <dd>
                   {info?.nextRunAt && !appOff ? (
@@ -167,21 +167,19 @@ export function ScheduleSettings({ draft: { update }, factory }: SettingsPartPro
                     <span className="faint">{appOff ? 'Off for the whole app' : savable ? 'Working it out…' : 'Not scheduled'}</span>
                   )}
                 </dd>
-              </div>
+              </>
             ) : null}
-            <div>
-              <dt>Last scheduled run</dt>
-              <dd>
-                {info?.lastRunAt ? (
-                  <>
-                    {info.lastRunId ? <Link to={{ page: 'factory', id: factory.id, tab: 'task', runId: info.lastRunId }}>{formatDateTime(info.lastRunAt)}</Link> : formatDateTime(info.lastRunAt)}{' '}
-                    <span className="faint">({formatRelative(info.lastRunAt)})</span>
-                  </>
-                ) : (
-                  <span className="faint">Never</span>
-                )}
-              </dd>
-            </div>
+            <dt>Last scheduled run</dt>
+            <dd>
+              {info?.lastRunAt ? (
+                <>
+                  {info.lastRunId ? <Link to={{ page: 'factory', id: factory.id, tab: 'task', runId: info.lastRunId }}>{formatDateTime(info.lastRunAt)}</Link> : formatDateTime(info.lastRunAt)}{' '}
+                  <span className="faint">({formatRelative(info.lastRunAt)})</span>
+                </>
+              ) : (
+                <span className="faint">Never</span>
+              )}
+            </dd>
           </dl>
         )
       ) : null}

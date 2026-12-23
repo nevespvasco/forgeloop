@@ -7,10 +7,14 @@
 .models-preset .btn {
   flex: none;
 }
+.models-plan {
+  padding-block: var(--space-4);
+  border-top: 1px solid var(--border);
+}
 .models-plan__title {
   margin: 0;
-  font-size: var(--text-md);
-  font-weight: var(--weight-strong);
+  font-size: var(--text-base);
+  font-weight: 500;
 }
 .models-plan__toggle {
   display: inline-flex;

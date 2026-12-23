@@ -2,7 +2,6 @@ import { useState } from 'react'
 import type { TemplateUpdate } from '@shared/template-updates'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
-import { Callout } from '@/components/Callout'
 import { Icon } from '@/components/Icon'
 import { confirm } from '@/state/confirm'
 import { errorMessage } from '@/lib/errors'
@@ -59,14 +58,15 @@ export function TemplateUpdateNotice({ draft }: { draft: FactoryDraft }) {
   }
 
   return (
-    <Callout tone="info" icon={<Icon name="refresh" size={16} />} title={`“${data.templateName}” has a newer version (version ${data.to})`}>
-      <p>{lines.join(' ')}</p>
-      <div className="template-update__actions">
-        <Button size="sm" onClick={() => setHidden(data.to)}>Not now</Button>
-        <Button size="sm" variant="primary" loading={busy} onClick={() => void apply()}>
-          Update the steps…
-        </Button>
-      </div>
-    </Callout>
+    <section className="template-update" aria-label="Template update">
+      <Icon name="refresh" size={14} />
+      <p>
+        <strong>“{data.templateName}” has a newer version (version {data.to}).</strong> {lines.join(' ')}
+      </p>
+      <span className="template-update__actions">
+        <Button size="sm" variant="ghost" onClick={() => setHidden(data.to)}>Not now</Button>
+        <Button size="sm" loading={busy} onClick={() => void apply()}>Update the steps…</Button>
+      </span>
+    </section>
   )
 }

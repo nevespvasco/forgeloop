@@ -12,7 +12,7 @@ import type { BodyProps } from './bodies'
 import { JudgedFields } from './JudgedFields'
 import { RunSettings } from './RunSettings'
 
-export function LoopBody({ step, rootSteps, issues, onChange, renderNested }: BodyProps) {
+export function LoopBody({ step, rootSteps, issues, onChange }: BodyProps) {
   const max = step.maxIterations ?? 3
   const escalates = step.escalateAfter !== undefined && step.escalateAfter < max
   const typesafe = useTypesafeStatus()
@@ -40,10 +40,7 @@ export function LoopBody({ step, rootSteps, issues, onChange, renderNested }: Bo
           {(id) => <TextInput id={id} value={step.stopWhen ?? ''} placeholder="e.g. LGTM" onChange={(e) => onChange({ ...step, stopWhen: e.target.value || undefined })} />}
         </Field>
       </div>
-      <div className="nested">
-        <h4 className="nested__title">Repeated in order</h4>
-        {renderNested(step.steps ?? [], (steps) => onChange({ ...step, steps }))}
-      </div>
+      <p className="quiet-line">The steps under it in the list are repeated in order.</p>
       <div className="step-groups">
         <MoreOptions
           label="Stopping and escalating"
@@ -86,14 +83,10 @@ export function LoopBody({ step, rootSteps, issues, onChange, renderNested }: Bo
   )
 }
 
-export function ParallelBody({ step, rootSteps, issues, onChange, renderNested }: BodyProps) {
+export function ParallelBody({ step, rootSteps, issues, onChange }: BodyProps) {
   return (
     <>
-      <div className="nested">
-        <h4 className="nested__title">Run at the same time</h4>
-        <p className="nested__note">They cannot read each other’s answers. The step after the group gets all of them together.</p>
-        {renderNested(step.steps ?? [], (steps) => onChange({ ...step, steps }))}
-      </div>
+      <p className="quiet-line">The steps under it in the list cannot read each other’s answers. The step after the group gets all of them together.</p>
       <div className="step-groups">
         <RunSettings step={step} rootSteps={rootSteps} issues={issues} stops="none" onChange={onChange} />
       </div>
@@ -102,7 +95,7 @@ export function ParallelBody({ step, rootSteps, issues, onChange, renderNested }
 }
 
 /** For each item (ADR-0072): where the list comes from, how many copies and how many at once, and what a failed item does. */
-export function ForEachBody({ step, rootSteps, issues, onChange, renderNested }: BodyProps) {
+export function ForEachBody({ step, rootSteps, issues, onChange }: BodyProps) {
   const availability = useForEach()
   const config = { source: 'previous', maxItems: 10, concurrency: 3, onItemFail: 'continue' as const, ...step.forEach }
   const set = (patch: Partial<NonNullable<Step['forEach']>>): void => onChange({ ...step, forEach: { ...config, ...patch } })
@@ -135,10 +128,7 @@ export function ForEachBody({ step, rootSteps, issues, onChange, renderNested }:
       <p className="quiet-line">
         <Icon name="shield" size={14} /> Items are text from a model and are never run as commands. You are asked before the copies start, unless this factory’s permissions say otherwise.
       </p>
-      <div className="nested">
-        <h4 className="nested__title">Run for each item, in order</h4>
-        {renderNested(step.steps ?? [], (steps) => onChange({ ...step, steps }))}
-      </div>
+      <p className="quiet-line">The steps under it in the list run for each item, in order.</p>
       <div className="step-groups">
         <MoreOptions label="If an item fails, and its cost" changed={[config.onItemFail === 'stop' && 'One failure stops the others', config.perItemMaxUsd !== undefined && `Up to $${config.perItemMaxUsd} each`]}>
           <Switch

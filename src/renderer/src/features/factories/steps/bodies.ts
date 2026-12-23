@@ -7,6 +7,4 @@ export interface BodyProps {
   projectPath?: string
   issues: StepIssues
   onChange(step: Step): void
-  /** Renders the nested list of a loop or a parallel group. */
-  renderNested(steps: Step[], onChange: (steps: Step[]) => void): import('react').ReactNode
 }

@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef } from 'react'
 import { ScrollArea } from 'aifactory-ui'
 import type { Step, StepKind } from '@shared/domain'
 import { Badge } from '@/components/Badge'
@@ -14,6 +14,8 @@ import './flow.css'
 
 interface Props {
   steps: Step[]
+  /** The step shown beside the diagram. */
+  selected?: string
   /** Called with the step id when a node (or loop/group header) is clicked or activated with Enter / Space. */
   onSelect(stepId: string): void
   /** Reorder inside one list: the top level when `parentId` is null, else the body / children of that step. */
@@ -50,13 +52,14 @@ function Edges({ edges, bars, markerId }: { edges: readonly FlowEdge[]; bars: re
   )
 }
 
-function StepNode({ node, handlers, dragging, onSelect }: { node: FlowNode; handlers: FlowItemHandlers | null; dragging: boolean; onSelect(id: string): void }) {
+function StepNode({ node, handlers, dragging, selected, onSelect }: { node: FlowNode; handlers: FlowItemHandlers | null; dragging: boolean; selected: boolean; onSelect(id: string): void }) {
   const kind = node.kind as StepKind
   const label = `${node.fullTitle}, ${KIND_META[kind].label} step${node.disabled ? ', skipped' : ''}${node.subtitle ? `. ${node.subtitle}` : ''}`
   return (
     <button
       type="button"
-      className={`flow-node${node.disabled ? ' is-disabled' : ''}${dragging ? ' is-dragging' : ''}`}
+      className={`flow-node${node.disabled ? ' is-disabled' : ''}${dragging ? ' is-dragging' : ''}${selected ? ' is-selected' : ''}`}
+      aria-current={selected ? 'true' : undefined}
       style={{ left: node.x, top: node.y, width: node.w, height: node.h }}
       data-tone={KIND_TONE[kind]}
       title={node.fullTitle}
@@ -75,13 +78,14 @@ function StepNode({ node, handlers, dragging, onSelect }: { node: FlowNode; hand
 }
 
 /** A loop or a parallel group: a frame around its steps, and a header that opens it. */
-function StepBox({ box, handlers, dragging }: { box: FlowBox; handlers: FlowItemHandlers; dragging: boolean }) {
+function StepBox({ box, handlers, dragging, selected }: { box: FlowBox; handlers: FlowItemHandlers; dragging: boolean; selected: boolean }) {
   return (
-    <div className={`flow-box flow-box--${box.kind}${box.disabled ? ' is-disabled' : ''}${dragging ? ' is-dragging' : ''}`} data-tone="structure" style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
+    <div className={`flow-box flow-box--${box.kind}${box.disabled ? ' is-disabled' : ''}${dragging ? ' is-dragging' : ''}${selected ? ' is-selected' : ''}`} data-tone="structure" style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
       <Card className="flow-box__frame" aria-hidden="true" />
       <button
         type="button"
         className="flow-box__header"
+        aria-current={selected ? 'true' : undefined}
         title={box.title}
         aria-label={`${box.title}, ${box.kind === 'loop' ? 'repeated steps' : 'steps at the same time'}: ${box.subtitle}. Press Enter to edit. Drag, or Alt with an arrow key, to move.`}
         {...handlers}
@@ -107,11 +111,16 @@ function Condition({ badge }: { badge: FlowBadge }) {
  * a join, conditions as diamonds. The lines are one SVG; the steps are buttons laid over it at the positions `layoutFlow`
  * gives, so each is a real control: focusable, opened with Enter or Space, moved by dragging or by Alt with an arrow key.
  */
-export function FlowView({ steps, onSelect, onMove, onAdd }: Props) {
+export function FlowView({ steps, selected, onSelect, onMove, onAdd }: Props) {
   const forEachOn = useForEach().enabled
   const layout = useMemo(() => layoutFlow(steps, { addSlot: true }), [steps])
   const markerId = useId().replace(/:/g, '')
   const stage = useRef<HTMLDivElement>(null)
+  // Wider than its pane, it opens on its middle, where the flow runs, instead of on the edge of the widest group.
+  useLayoutEffect(() => {
+    const view = stage.current?.closest('[data-radix-scroll-area-viewport]')
+    if (view) view.scrollLeft = (view.scrollWidth - view.clientWidth) / 2
+  }, [])
   const { drag, handlers, marker } = useFlowDrag({ layout, steps, stage, onSelect, onMove })
   const description = `Flow of ${steps.length} top-level step${steps.length === 1 ? '' : 's'}. Each step is a button that opens it in the editor; drag it, or press Alt with an arrow key, to move it.`
   const draggingId = drag?.active ? drag.item.stepId : undefined
@@ -126,7 +135,7 @@ export function FlowView({ steps, onSelect, onMove, onAdd }: Props) {
             {marker ? <line className="flow-drop" x1={marker.x1} y1={marker.y1} x2={marker.x2} y2={marker.y2} /> : null}
           </svg>
           {layout.boxes.map((box) => (
-            <StepBox key={box.id} box={box} handlers={handlers({ stepId: box.stepId, parentId: null, index: box.index, title: box.title, rect: box })} dragging={draggingId === box.stepId} />
+            <StepBox key={box.id} box={box} handlers={handlers({ stepId: box.stepId, parentId: null, index: box.index, title: box.title, rect: box })} dragging={draggingId === box.stepId} selected={selected === box.stepId} />
           ))}
           {layout.nodes.map((node) => {
             if (node.kind === 'start' || node.kind === 'end') {
@@ -138,7 +147,7 @@ export function FlowView({ steps, onSelect, onMove, onAdd }: Props) {
             }
             if (node.kind === 'fork' || node.kind === 'join') return null
             const item = node.stepId !== undefined && node.index !== undefined ? { stepId: node.stepId, parentId: node.parentId ?? null, index: node.index, title: node.fullTitle, rect: node } : null
-            return <StepNode key={node.id} node={node} handlers={item ? handlers(item) : null} dragging={draggingId === node.stepId} onSelect={onSelect} />
+            return <StepNode key={node.id} node={node} handlers={item ? handlers(item) : null} dragging={draggingId === node.stepId} selected={selected !== undefined && selected === node.stepId} onSelect={onSelect} />
           })}
           {layout.badges.map((badge) => <Condition key={badge.id} badge={badge} />)}
           {ghost ? (

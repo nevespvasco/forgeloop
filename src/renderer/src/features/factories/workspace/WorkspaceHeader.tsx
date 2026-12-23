@@ -1,9 +1,9 @@
-import { Breadcrumb } from 'aifactory-ui'
+import type { ReactNode } from 'react'
 import type { Factory, Project } from '@shared/domain'
 import { Button, IconButton } from '@/components/Button'
 import { Menu } from '@/components/Menu'
+import { PageHeader } from '@/components/PageHeader'
 import { RunAppButton, WithRunApp, type RunApp } from '@/features/projects/RunAppButton'
-import { routeHref } from '@/lib/router'
 import { renameFactory } from '../factoryActions'
 import { useFactoryMenu } from '../useFactoryMenu'
 import type { FactoryDraft } from '../useFactoryDraft'
@@ -12,13 +12,15 @@ import { SaveIndicator } from './SaveIndicator'
 interface Props {
   draft: FactoryDraft
   project: Project | undefined
-  /** A run cannot start yet: the list under the tabs says why. */
+  /** The tabs. */
+  children: ReactNode
+  /** A run cannot start yet: the strip under the header says why. */
   blocked: boolean
   /** Left out on the Task tab, which has its own Run beside the task. */
   onRun: (() => void) | undefined
 }
 
-/** The trail, the name, the autosave state and the factory's actions. The tabs sit below it. */
+/** One row: the project it belongs to, the name, the autosave state, the tabs, and the factory's actions. */
 export function WorkspaceHeader(props: Props) {
   const { project } = props
   return project ? <WithRunApp project={project}>{(app) => <HeaderBody {...props} app={app} />}</WithRunApp> : <HeaderBody {...props} app={undefined} />
@@ -29,33 +31,36 @@ function HeaderBody(props: Props & { app: RunApp | undefined }) {
   return factory ? <Header {...props} factory={factory} /> : null
 }
 
-function Header({ draft, project, blocked, onRun, app, factory }: Props & { app: RunApp | undefined; factory: Factory }) {
+function Header({ draft, project, blocked, onRun, app, factory, children }: Props & { app: RunApp | undefined; factory: Factory }) {
   const menu = useFactoryMenu(factory, draft)
-  const trail = [
-    { id: 'factories', label: 'Factories', href: routeHref({ page: 'factories' }) },
-    ...(project ? [{ id: 'project', label: project.name, href: routeHref({ page: 'projects', id: project.id }) }] : []),
-    { id: 'factory', label: factory.name }
-  ]
   return (
-    <header className="workspace__header">
-      <Breadcrumb items={trail} className="workspace__crumbs" />
-      <div className="workspace__title-row">
-        <h1 className="workspace__title truncate">{factory.name}</h1>
-        <IconButton icon="edit" size="sm" label="Rename factory" onClick={() => void renameFactory(factory, draft)} />
-        <SaveIndicator draft={draft} />
-        <span className="spacer" />
-        {app ? <RunAppButton app={app} /> : null}
-        {onRun ? <Button size="sm" variant="primary" icon="play" disabled={blocked} onClick={onRun}>Run</Button> : null}
-        <Menu
-          iconOnly
-          size="sm"
-          align="end"
-          label="Factory actions"
-          items={[...(app ? app.items : []), ...menu.items.map((item, i) => (i === 0 && app ? { ...item, separated: true } : item))]}
-        />
-        {app?.dialogs}
-        {menu.dialog}
-      </div>
-    </header>
+    <>
+      <PageHeader
+        title={factory.name}
+        parent={project ? { label: project.name, to: { page: 'projects', id: project.id } } : { label: 'Factories', to: { page: 'factories' } }}
+        beside={
+          <>
+            <IconButton icon="edit" size="sm" label="Rename factory" onClick={() => void renameFactory(factory, draft)} />
+            <SaveIndicator draft={draft} />
+          </>
+        }
+        actions={
+          <>
+            {app ? <RunAppButton app={app} /> : null}
+            {onRun ? <Button variant="primary" icon="play" disabled={blocked} onClick={onRun}>Run</Button> : null}
+            <Menu
+              iconOnly
+              align="end"
+              label="Factory actions"
+              items={[...(app ? app.items : []), ...menu.items.map((item, i) => (i === 0 && app ? { ...item, separated: true } : item))]}
+            />
+          </>
+        }
+      >
+        {children}
+      </PageHeader>
+      {app?.dialogs}
+      {menu.dialog}
+    </>
   )
 }

@@ -1,156 +1,3 @@
-/* The factory list: a grid of kit cards. The name is a link whose box is stretched over the whole card. */
-.factory-grid {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.card.factory-card {
-  position: relative;
-  gap: var(--space-2);
-  padding: var(--space-4);
-  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
-}
-.factory-card:hover,
-.factory-card:focus-within {
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-sm);
-}
-.factory-card.is-selected {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-}
-.factory-card__head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: var(--control-sm);
-}
-.factory-card__title {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  margin: 0;
-  font-size: var(--text-md);
-  font-weight: var(--weight-strong);
-}
-.factory-card__pin {
-  display: inline-flex;
-  flex: none;
-  color: var(--text-faint);
-}
-.factory-card__link {
-  min-width: 0;
-  color: var(--text);
-}
-.factory-card__link::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: var(--radius-xl);
-}
-.factory-card__link:focus-visible {
-  outline: none;
-}
-.factory-card__link:focus-visible::after {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-/* What can be pressed on a card sits above the link that covers it. */
-.factory-card__actions {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  flex: none;
-}
-.factory-card__description {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  margin: 0;
-  overflow: hidden;
-  font-size: var(--text-sm);
-  line-height: 1.45;
-  color: var(--text-muted);
-}
-.factory-card__facts {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  font-size: var(--text-sm);
-}
-.factory-card__line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-.factory-card__line > svg {
-  flex: none;
-}
-.factory-card__line time {
-  white-space: nowrap;
-}
-.factory-card__foot {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-width: 0;
-  min-height: var(--control-sm);
-  margin-top: auto;
-}
-.factory-card__project {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  font-size: var(--text-xs);
-  color: var(--text-faint);
-  white-space: nowrap;
-}
-.factory-card__project > svg {
-  flex: none;
-}
-.factory-card__state {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  font-weight: var(--weight-medium);
-}
-.factory-card__state--accent {
-  color: var(--accent);
-}
-.factory-card__state--info {
-  color: var(--info);
-}
-.factory-card__state--error {
-  color: var(--error);
-}
-.factory-card__state--success {
-  color: var(--success);
-}
-.factory-card__state--muted {
-  color: var(--text-muted);
-}
-/* A card that waits for the user: the accent edge, and two pulses when it appears (ADR-0019). */
-.factory-card.is-waiting {
-  border-color: var(--accent);
-  box-shadow: inset 2px 0 0 var(--accent);
-  animation: factory-wait 1.2s var(--ease) 2;
-}
-@keyframes factory-wait {
-  50% {
-    background: var(--accent-soft);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .factory-card.is-waiting {
-    animation: none;
-  }
-}
-
 .onboarding {
   margin-bottom: var(--space-5);
 }
@@ -158,37 +5,91 @@
   margin-top: var(--space-2);
 }
 
-/* ---------- Factories board ---------- */
-.board-toolbar {
-  gap: var(--space-2) var(--space-3);
-  margin-top: var(--space-4);
+/* A factory in a list: the shared row, with columns at its right edge that line up down the page. */
+.factory-row__pick {
+  display: inline-flex;
+  flex: none;
+  padding-left: var(--space-3);
 }
-.board-group + .board-group {
-  margin-top: var(--space-6);
+.factory-row__pin {
+  display: inline-flex;
+  margin-left: var(--space-2);
+  color: var(--text-faint);
+  vertical-align: -1px;
 }
-.board-group__head {
-  display: flex;
+.factory-row__schedule,
+.factory-row__state {
+  display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  margin-bottom: var(--space-2);
+  white-space: nowrap;
 }
-.board-group__title {
-  font-size: var(--text-sm);
-  font-weight: 600;
+.factory-row__project {
+  width: 8rem;
+}
+.factory-row__steps {
+  width: 4rem;
+}
+.factory-row__state {
+  width: 13rem;
   color: var(--text-muted);
 }
-/* Selecting several: stays in sight while the list scrolls. */
-.select-bar {
-  position: sticky;
-  top: 0;
-  z-index: 2;
+.factory-row__state time {
+  font-weight: 400;
+}
+.factory-row__state--accent {
+  color: var(--accent);
+}
+.factory-row__state--info {
+  color: var(--info);
+}
+.factory-row__state--error {
+  color: var(--error);
+}
+/* Room for Run and the menu, so the columns stay in line whether or not a factory can run from here. */
+.factory-row__actions {
+  justify-content: flex-end;
+  width: 3.5rem;
+}
+@container page (max-width: 60rem) {
+  .factory-row .row__main {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-block: var(--space-2);
+  }
+  .factory-row .row__text {
+    flex-basis: 100%;
+  }
+  .factory-row__end {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .factory-row__end > span {
+    width: auto;
+  }
+  .factory-row__project:empty {
+    display: none;
+  }
+  .factory-row__state {
+    order: -1;
+  }
+}
+
+/* ---------- The page around the rows ---------- */
+.board-search {
+  width: 15rem;
+}
+.board-bar .select {
+  width: auto;
+}
+.board-setup {
+  flex: none;
+  padding: var(--space-3) var(--page-pad) 0;
+}
+.board-setup .onboarding {
+  margin: 0;
+}
+.board-empty {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  margin-top: var(--space-4);
-  padding: var(--space-2) var(--space-3);
-  background: var(--bg-raised);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
+  gap: var(--space-2);
 }

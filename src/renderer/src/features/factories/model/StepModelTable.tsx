@@ -30,9 +30,11 @@ export function StepModelTable({ rows, single, labelledBy }: { rows: readonly St
       <tbody>
         {rows.map((row) => (
           <tr key={`${row.parent ?? ''}/${row.id}`}>
-            <th scope="row" className="step-models__step">
-              <span className="truncate">{row.parent ? `${row.parent} › ` : ''}{row.title}</span>
-              <span className="faint step-models__kind">{KIND_META[row.kind].label}</span>
+            <th scope="row">
+              <div className="step-models__step">
+                <span className="truncate">{row.parent ? `${row.parent} › ` : ''}{row.title}</span>
+                <span className="faint step-models__kind">{KIND_META[row.kind].label}</span>
+              </div>
             </th>
             {single ? null : (
               <td>
@@ -50,17 +52,19 @@ export function StepModelTable({ rows, single, labelledBy }: { rows: readonly St
                 </span>
               ) : null}
             </td>
-            <td className="step-models__why">
-              <span className="muted">{levelWords(row.reason)}</span>
-              {row.problem ? <span className="step-models__problem" role="note"><Icon name="alert" size={12} /> {row.problem}</span> : null}
-              {row.notes.map((note) => <span key={note} className="step-models__note faint" role="note">{levelWords(note)}</span>)}
-              {row.escalation ? (
-                <>
-                  <span className="muted step-models__note">Later rounds: {levelWords(row.escalation.reason)}</span>
-                  {row.escalation.problem ? <span className="step-models__problem" role="note"><Icon name="alert" size={12} /> {row.escalation.problem}</span> : null}
-                  {row.escalation.notes.filter((n) => !row.notes.includes(n)).map((note) => <span key={`esc-${note}`} className="step-models__note faint" role="note">{levelWords(note)}</span>)}
-                </>
-              ) : null}
+            <td>
+              <div className="step-models__why">
+                <span className="muted">{levelWords(row.reason)}</span>
+                {row.problem ? <span className="step-models__problem" role="note"><Icon name="alert" size={12} /> {row.problem}</span> : null}
+                {row.notes.map((note) => <span key={note} className="step-models__note faint" role="note">{levelWords(note)}</span>)}
+                {row.escalation ? (
+                  <>
+                    <span className="muted step-models__note">Later rounds: {levelWords(row.escalation.reason)}</span>
+                    {row.escalation.problem ? <span className="step-models__problem" role="note"><Icon name="alert" size={12} /> {row.escalation.problem}</span> : null}
+                    {row.escalation.notes.filter((n) => !row.notes.includes(n)).map((note) => <span key={`esc-${note}`} className="step-models__note faint" role="note">{levelWords(note)}</span>)}
+                  </>
+                ) : null}
+              </div>
             </td>
           </tr>
         ))}

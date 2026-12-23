@@ -1,4 +1,3 @@
-
 .provider-picker {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -10,30 +9,6 @@
   gap: 0.875rem;
 }
 
-.step-list__items {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.step-list__empty {
-  padding: 1rem;
-  text-align: center;
-  color: var(--text-muted);
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-lg);
-}
-.step-list__footer {
-  margin-top: 0.625rem;
-}
-.step-list--nested {
-  padding: 0.625rem;
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
 .chip {
   height: 1.5rem;
   padding: 0 0.5rem;
@@ -113,10 +88,6 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.5rem 0.625rem;
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
 }
 .project-path code {
   font-size: var(--text-sm);
@@ -149,10 +120,6 @@
 }
 .context__tree {
   margin-top: 0.25rem;
-  padding: 0.25rem;
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
 }
 .tree,
 .tree ul {
@@ -269,20 +236,6 @@
 .meter--full > span {
   background: var(--warning);
 }
-
-@media (max-width: 62rem) {
-  .setup-tab {
-    padding-inline: var(--space-5);
-  }
-  .workspace__header {
-    padding-inline: var(--space-5);
-  }
-}
-
-/* ---------- Safety and budget ---------- */
-.factory-settings {
-  gap: 1rem;
-}
 .factory-settings__title {
   margin-bottom: 0.25rem;
   font-size: var(--text-sm);
@@ -336,11 +289,8 @@
   gap: 0.125rem;
 }
 .git-panel__facts dt {
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  color: var(--text-faint);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
 }
 .git-panel__facts dd {
   margin: 0;
@@ -350,34 +300,14 @@
   flex-direction: column;
   gap: 0.25rem;
   margin: 0;
-  padding: 0.5rem;
   list-style: none;
   font-size: var(--text-sm);
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
 }
 .git-panel__changes li {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   min-width: 0;
-}
-.schedule__facts {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  margin: 0;
-}
-.schedule__facts dt {
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-  color: var(--text-faint);
-}
-.schedule__facts dd {
-  margin: 0.125rem 0 0;
 }
 .schedule__unsaved {
   display: flex;
@@ -401,13 +331,6 @@
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.625rem 0.75rem;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-.project-flow--invalid {
-  border-color: var(--error);
 }
 .project-flow--invalid > svg {
   color: var(--error);
@@ -500,12 +423,6 @@
   gap: 0.5rem;
   font-size: var(--text-xs);
 }
-.search-results .tree {
-  padding: 0.25rem;
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
 .search-results mark {
   color: inherit;
   background: var(--warning-soft);
@@ -565,7 +482,6 @@
   display: flex;
   align-items: center;
   gap: 0.25rem;
-  border: 1px solid var(--border);
   border-radius: var(--radius);
 }
 .folder-picker__item:hover {
@@ -599,15 +515,6 @@
 }
 .folder-picker__when {
   flex: none;
-}
-
-/* ---------- "Use for new factories" ---------- */
-.card__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  min-height: 1.75rem;
 }
 .default-action {
   flex: none;
@@ -832,66 +739,6 @@
   border-radius: 999px;
 }
 
-.flow-node.is-dragging,
-.flow-box.is-dragging {
-  opacity: 0.35;
-}
-.flow-drop {
-  stroke: var(--accent);
-  stroke-width: 3;
-  stroke-linecap: round;
-}
-.flow-ghost {
-  pointer-events: none;
-}
-.flow-ghost rect {
-  fill: var(--bg-raised, var(--bg-sunken));
-  stroke: var(--accent);
-  stroke-width: 1.5;
-  opacity: 0.9;
-}
-.flow-ghost text {
-  font-size: var(--text-sm);
-  font-weight: 600;
-  fill: var(--text);
-}
-.flow-add {
-  position: absolute;
-  display: flex;
-  align-items: stretch;
-}
-.flow-add > .btn {
-  flex: 1;
-  justify-content: center;
-  border: 1.5px dashed var(--border-strong, var(--border));
-  border-radius: 8px;
-  color: var(--accent);
-}
-
-/* ---------- Dragging a step by its grip ---------- */
-.step-list__items > li {
-  position: relative;
-}
-.step-list__items > li.is-dragging {
-  opacity: 0.55;
-}
-.step-list__items > li.is-drop-before::before,
-.step-list__items > li.is-drop-after::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: var(--accent);
-  border-radius: 1px;
-}
-.step-list__items > li.is-drop-before::before {
-  top: -0.3125rem;
-}
-.step-list__items > li.is-drop-after::after {
-  bottom: -0.3125rem;
-}
-
 /* ---------- Version history ---------- */
 .versions {
   display: flex;
@@ -929,10 +776,6 @@
 .prompt__suggestion-actions {
   display: flex;
   gap: var(--space-2);
-}
-
-.step-list__items > li.is-entering {
-  animation: empty-in var(--dur-base) var(--ease-out) both;
 }
 
 /* Changing one step with AI: what it is now beside what is proposed. */

@@ -1,7 +1,6 @@
 import { useMemo } from 'react'
 import type { Factory } from '@shared/domain'
 import { modelLevels } from '@shared/domain-helpers'
-import { Callout } from '@/components/Callout'
 import { Icon } from '@/components/Icon'
 import { describeBlocker, providerProblems, runBlockers } from '@/lib/factoryFlow'
 import { navigate, type FactoryTab, type Route } from '@/lib/router'
@@ -63,12 +62,14 @@ export function useRunNeeds(factory: Factory | null): RunNeed[] {
   }, [factory, providers, settings])
 }
 
-/** The list itself: what is missing, each with a link to the place that fixes it. `tab` is where it is shown, which needs no link to itself. */
+/** The list itself, as one slim line that wraps: what is missing, each with a link to the place that fixes it. `tab` is where it is shown, which needs no link to itself. */
 export function RunNeeds({ needs, tab }: { needs: readonly RunNeed[]; tab: FactoryTab }) {
   if (needs.length === 0) return null
   const blocked = needs.some((n) => n.blocks)
   return (
-    <Callout tone="warning" role="status" className="run-needs" icon={<Icon name="alert" size={16} />} title={blocked ? 'Before you can run' : 'A run would fail now'}>
+    <div role="status" className="run-needs">
+      <Icon name="alert" size={14} className="run-needs__icon" />
+      <strong>{blocked ? 'Before you can run' : 'A run would fail now'}</strong>
       <ul className="run-needs__list">
         {needs.map((need) => (
           <li key={need.id}>
@@ -81,6 +82,6 @@ export function RunNeeds({ needs, tab }: { needs: readonly RunNeed[]; tab: Facto
           </li>
         ))}
       </ul>
-    </Callout>
+    </div>
   )
 }

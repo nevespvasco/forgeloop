@@ -15,7 +15,7 @@ export function FactorySettingsTab({ draft, part }: { draft: FactoryDraft; part:
   const { factory } = draft
   if (!factory) return null
   return (
-    <div className="factory-settings">
+    <>
       <SettingsBlock id="factory-settings-limits" title="Limits" description="A run stops when it passes one of these.">
         <LimitSettings draft={draft} factory={factory} />
       </SettingsBlock>
@@ -28,6 +28,6 @@ export function FactorySettingsTab({ draft, part }: { draft: FactoryDraft; part:
       <SettingsBlock id="factory-settings-advanced" title="Advanced">
         <AdvancedSettings draft={draft} factory={factory} />
       </SettingsBlock>
-    </div>
+    </>
   )
 }

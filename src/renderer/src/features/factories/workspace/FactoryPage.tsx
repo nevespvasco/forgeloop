@@ -22,8 +22,8 @@ import './workspace.css'
 // The parts of a factory are tabs, in the order it is walked through. Task is also where it runs (ADR-0041). The project
 // folder decides what {{files}}, {{diff}}, commands and applied files can do, so it is among the first (ADR-0024).
 const TAB_LABEL: Record<FactoryTab, string> = { task: 'Task', steps: 'Steps', model: 'Models', skills: 'Skills', settings: 'Settings' }
-const SETUP_BODY: Partial<Record<FactoryTab, (draft: FactoryDraft) => ReactNode>> = {
-  steps: (draft) => <StepsSectionBody draft={draft} />,
+/** The tabs that are one scrolling column. Task and Steps lay out their own panes. */
+const COLUMN_BODY: Partial<Record<FactoryTab, (draft: FactoryDraft) => ReactNode>> = {
   model: (draft) => <ModelSectionBody draft={draft} />,
   skills: (draft) => <FactorySkills draft={draft} />
 }
@@ -36,7 +36,7 @@ interface Props {
   part?: FactorySettingsPart
 }
 
-/** A factory: its name and actions, then the tabs it is set up and run from. */
+/** A factory: one header row with its name, tabs and actions, what a run still needs, then the tab, which gets the rest of the window. */
 export function FactoryWorkspace({ id, tab, runId, part }: Props) {
   const draft = useFactoryDraft(id)
   const { factory, load } = draft
@@ -53,7 +53,7 @@ export function FactoryWorkspace({ id, tab, runId, part }: Props) {
 
   if (load === 'loading') {
     return (
-      <div className="page"><div className="page__inner"><SkeletonBlock rows={6} label="Loading factory" /></div></div>
+      <div className="page"><div className="page__body"><SkeletonBlock rows={6} label="Loading factory" /></div></div>
     )
   }
   if (load === 'error') {
@@ -71,22 +71,19 @@ export function FactoryWorkspace({ id, tab, runId, part }: Props) {
 
   const done = doneTabs(factory)
   const tabs: readonly TabItem<FactoryTab>[] = FACTORY_TABS.map((tabId) => ({ id: tabId, label: TAB_LABEL[tabId], ...((done as ReadonlySet<string>).has(tabId) ? { done: true } : {}) }))
-  const body = SETUP_BODY[tab]
+  const body = tab === 'settings' ? <FactorySettingsTab draft={draft} part={part} /> : COLUMN_BODY[tab]?.(draft)
 
   return (
-    <div className="page page--fill workspace">
-      <WorkspaceHeader draft={draft} project={project} blocked={needs.some((n) => n.blocks)} onRun={tab === 'task' ? undefined : () => requestRun(id)} />
-      <div className="workspace__tabs">
+    <div className="page">
+      <WorkspaceHeader draft={draft} project={project} blocked={needs.some((n) => n.blocks)} onRun={tab === 'task' ? undefined : () => requestRun(id)}>
         <Tabs label="Factory sections" idPrefix="workspace" tabs={tabs} value={tab} onChange={(next) => navigate({ page: 'factory', id, tab: next })} />
+      </WorkspaceHeader>
+      <div className="workspace-strip">
+        <MissingProjectNotice draft={draft} />
+        {tab === 'task' ? null : <RunNeeds needs={needs} tab={tab} />}
       </div>
-      <div className="workspace__panel" {...tabPanelProps('workspace', tab)}>
-        <div className="tab-scroll" key={tab}>
-          <div className="setup-tab">
-            <MissingProjectNotice draft={draft} />
-            {tab === 'task' ? null : <RunNeeds needs={needs} tab={tab} />}
-            {tab === 'task' ? <TaskTab factory={factory} runId={runId} draft={draft} needs={needs} /> : tab === 'settings' ? <FactorySettingsTab draft={draft} part={part} /> : body?.(draft)}
-          </div>
-        </div>
+      <div className={`workspace-tab${body ? ' page__body' : ''}`} key={tab} {...tabPanelProps('workspace', tab)}>
+        {body ?? (tab === 'task' ? <TaskTab factory={factory} runId={runId} draft={draft} needs={needs} /> : <StepsSectionBody draft={draft} />)}
       </div>
     </div>
   )
