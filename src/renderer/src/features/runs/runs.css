@@ -511,6 +511,10 @@
   border-radius: 0;
   box-shadow: none;
 }
+/* The viewer keeps 47rem and scrolls; it still reads well in a pane narrower than that. */
+.run-timeline > div {
+  min-width: 34rem;
+}
 
 /* ---------- Follow-ups the agent proposed (ADR-0084) ---------- */
 .followups {
