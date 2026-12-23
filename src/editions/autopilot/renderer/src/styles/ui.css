@@ -26,15 +26,16 @@ span[data-state='checked']:has(> [role='switch']), span[data-state='checked']:ha
 .ap-linkbtn svg { width: 0.875rem; height: 0.875rem; opacity: 0.7; }
 .ap-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 0.15em; text-align: start; }
 
-/* The kit draws text boxes, lists and suggestion boxes in three different greys and borders: one look here. */
-.ap-page :is(input:not([type='range']), select, textarea):not([role='combobox']), [role='dialog'] :is(input, select, textarea):not([role='combobox']) { background-color: var(--bg-sunken); --rc: var(--border-strong); --rw: 1px; --drop: 0 0 transparent; }
-.ap-page :is(input, select, textarea):focus-visible, [role='dialog'] :is(input, select, textarea):focus-visible { --rc: var(--accent); }
-
-/* No reset here, so a list keeps the browser's own edge under the kit's. */
+/* The kit draws text boxes, lists and tag lists in different greys and borders: one look here. `:where` keeps the weight low, so
+   the states below win. A tag list's box is the field, and the input inside it has no look of its own. */
+:where(.ap-page, [role='dialog']) :is(input, select, textarea, .cursor-text:has(> input)) { --rc: var(--border-strong); --rw: 1px; --drop: 0 0 transparent; }
+:where(.ap-page, [role='dialog']) :is(input:not([type='range']):not([role='combobox']), select, textarea, .cursor-text:has(> input)) { background-color: var(--bg-sunken); }
+:where(.ap-page, [role='dialog']) .cursor-text:has(> input) > input:not([type='range']):not([role='combobox']) { background-color: transparent; }
 :is(.ap-page, [role='dialog']) select { border: 0; }
-/* The box of a tag list is the field; the input inside it has no look of its own. */
-:is(.ap-page, [role='dialog']) .cursor-text:has(> input) { background-color: var(--bg-sunken); --rc: var(--border-strong); --rw: 1px; --drop: 0 0 transparent; }
-:is(.ap-page, [role='dialog']) .cursor-text > input:not([type='range']):not([role='combobox']) { background-color: transparent; }
+:is(.ap-page, [role='dialog']) :is(input, select, textarea):focus-visible,
+:is(.ap-page, [role='dialog']) .cursor-text:has(> input:focus-visible) { --rc: var(--accent); }
+:is(.ap-page, [role='dialog']) :is(input, select, textarea)[aria-invalid='true'],
+:is(.ap-page, [role='dialog']) .cursor-text:has(> input[aria-invalid='true']) { --rc: var(--error); }
 
 /* ---- frame ---- */
 .ap-brand { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-1); font-size: 0.9375rem; font-weight: var(--weight-strong); color: var(--text); }

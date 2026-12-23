@@ -176,7 +176,7 @@ export function mockWorld(now: number): MockWorld {
             if (live) row.fixFinished = false
             if (live || (seed.phase === 'blocked' && attempt === seed.fixes)) row.fixRunId = fix.id
           }
-          if (seed.fixes) row.fixAttempts = seed.fixes
+          if (seed.fixes) Object.assign(row, { fixAttempts: seed.fixes, fixCounts: { checks: seed.fixes, review: 0, merge: 0 } })
         }
         if (seed.phase === 'waiting-review' || seed.phase === 'merged' || seed.phase === 'promoted') row.reviewersRequested = true
         if (seed.phase === 'merged' || seed.phase === 'promoted') {

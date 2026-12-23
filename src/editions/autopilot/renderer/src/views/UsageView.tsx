@@ -28,7 +28,7 @@ export function UsageView({ go }: { go(route: Route): void }) {
       <Section title="Allowance windows" hint="How close each provider is to its limit. New tasks wait when there is too little room." card={false}>
         {allowance.error ? <ErrorNote title="Could not read the allowance" onRetry={() => void allowance.reload()}>{allowance.error}</ErrorNote> : null}
         {today.error ? <ErrorNote title="Could not read today's usage" onRetry={() => void today.reload()}>{today.error}</ErrorNote> : null}
-        {allowance.loading || today.loading ? <Loading label="Loading the limits" lines={2} /> : <Limits allowance={allowance.data ?? []} today={today.data} />}
+        {allowance.loading || today.loading ? <Loading label="Loading the limits" lines={2} /> : <Limits allowance={allowance.error ? undefined : (allowance.data ?? [])} today={today.data} />}
       </Section>
 
       {history.error ? <ErrorNote title="Could not read the usage history" onRetry={() => void history.reload()}>{history.error}</ErrorNote> : null}
@@ -41,15 +41,15 @@ export function UsageView({ go }: { go(route: Route): void }) {
 }
 
 /** One panel per provider: its windows, and what went through it today. */
-function Limits({ allowance, today }: { allowance: readonly ProviderAllowance[]; today: SpendReport | undefined }) {
+function Limits({ allowance, today }: { /** Nothing when it could not be read: then no word is said about limits. */ allowance: readonly ProviderAllowance[] | undefined; today: SpendReport | undefined }) {
   const lines = today?.providers ?? []
-  const ids = [...new Set([...allowance.map((a) => a.providerId), ...lines.flatMap((l) => (l.providerId ? [l.providerId] : []))])]
+  const ids = [...new Set([...(allowance ?? []).map((a) => a.providerId), ...lines.flatMap((l) => (l.providerId ? [l.providerId] : []))])]
   const now = Date.now()
-  if (ids.length === 0) return <div className="ap-panel"><p className="ap-panel__foot">No limit is known yet. A subscription reports its own after the first run.</p></div>
+  if (ids.length === 0) return allowance === undefined ? null : <div className="ap-panel"><p className="ap-panel__foot">No limit is known yet. A subscription reports its own after the first run.</p></div>
   return (
     <div className="ap-limits">
       {ids.map((id) => {
-        const a = allowance.find((x) => x.providerId === id)
+        const a = allowance?.find((x) => x.providerId === id)
         const line = lines.find((l) => l.providerId === id)
         return (
           <div className="ap-panel" key={id}>
@@ -68,7 +68,7 @@ function Limits({ allowance, today }: { allowance: readonly ProviderAllowance[];
                     )
                   })}
                 </ul>
-              ) : <p className="ap-muted">No limit reported.</p>}
+              ) : allowance ? <p className="ap-muted">No limit reported.</p> : null}
               {line ? <p className="ap-muted">Today: {todayText(line)}</p> : null}
             </div>
           </div>
@@ -89,9 +89,11 @@ function todayText(line: SpendLine): string {
 function Spent({ view, go }: { view: UsageModel; go(route: Route): void }) {
   const { measure } = view
   const priced = measure === 'usd'
+  // A column of dashes would read as "no fixes"; it shows once some task has a cost recorded for them.
+  const fixes = priced && view.topTasks.some((t) => t.fixShare > 0)
   return (
     <>
-      <Section title={priced ? 'Spent' : 'Tokens used'} hint={`${view.summary.join(' ')} The grey bars are the same number of days before.`} card={false}>
+      <Section title={priced ? 'Spent' : 'Tokens used'} hint={`${view.summary.join(' ')}${view.ranges.some((r) => r.points.some((p) => p.previous !== undefined)) ? ' A grey bar is the same day of the period before.' : ''}`} card={false}>
         {!priced ? <p className="ap-muted">The models you use have no price per token, as in a subscription, so tokens are counted instead of dollars.</p> : null}
         <TrendChart
           className="ap-trend"
@@ -132,7 +134,7 @@ function Spent({ view, go }: { view: UsageModel; go(route: Route): void }) {
         <Section title={`Tasks that ${priced ? 'cost' : 'used'} most, last 30 days`}>
           <div className="ap-scroll">
             <table className="ap-table">
-              <thead><tr><th scope="col">Task</th><th scope="col" className="ap-num">Runs</th><th scope="col" className="ap-num">Tokens</th>{priced ? <><th scope="col" className="ap-num">Spent on fixes</th><th scope="col" className="ap-num">Cost</th></> : null}</tr></thead>
+              <thead><tr><th scope="col">Task</th><th scope="col" className="ap-num">Runs</th><th scope="col" className="ap-num">Tokens</th>{fixes ? <th scope="col" className="ap-num">Spent on fixes</th> : null}{priced ? <th scope="col" className="ap-num">Cost</th> : null}</tr></thead>
               <tbody>
                 {view.topTasks.map((t) => (
                   <tr key={t.id}>
@@ -142,7 +144,7 @@ function Spent({ view, go }: { view: UsageModel; go(route: Route): void }) {
                     </td>
                     <td className="ap-num">{t.runs}</td>
                     <td className="ap-num">{tokenCount(t.tokensIn + t.tokensOut)}</td>
-                    {priced ? <><td className="ap-num">{t.fixShare > 0 ? `${Math.round(t.fixShare * 100)}%` : '–'}</td><td className="ap-num">{money(t.costUsd)}</td></> : null}
+                    {fixes ? <td className="ap-num">{t.fixShare > 0 ? `${Math.round(t.fixShare * 100)}%` : '–'}</td> : null}{priced ? <td className="ap-num">{money(t.costUsd)}</td> : null}
                   </tr>
                 ))}
               </tbody>

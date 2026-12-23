@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { FieldInput, FormField, TagInput } from 'aifactory-ui'
 import type { DetectedCommands, EnvView } from '@autopilot/shared/api'
+import { KeyStorageNote } from '../settings/KeyStorageNote'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import { Button, ErrorNote, Row, Section, Status } from '../../components/ui'
 import type { Tone } from '../../lib/work'
@@ -101,6 +102,7 @@ export function EnvironmentTab({ config, patch, env, commands, appSuggestion, on
       >
         {giving === '' ? <FormField label="Variable"><FieldInput value={name} autoComplete="off" spellCheck={false} onChange={(e) => setName(e.target.value)} /></FormField> : null}
         <FormField label="Value"><FieldInput type="password" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} /></FormField>
+        <KeyStorageNote />
       </ConfirmDialog>
       <ConfirmDialog
         open={forgetting !== undefined}

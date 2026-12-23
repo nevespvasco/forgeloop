@@ -30,7 +30,7 @@ export function createMockApi(): AutopilotApi {
   const empty = isEmptyWorld()
   const search = new URLSearchParams(siblingSearch())
   /** `?tests=fail`: every connection test is refused. `?keyring=weak`: this computer cannot keep a key well. */
-  const options = { testsFail: search.get('tests') === 'fail', weakKeyring: search.get('keyring') === 'weak' }
+  const options = { testsFail: search.get('tests') === 'fail', weakKeyring: search.get('keyring') === 'weak', noPrices: search.get('prices') === 'none', readsFail: search.get('reads') === 'fail' }
   const world = mockWorld(now)
   if (empty) {
     world.projects.length = world.tasks.length = world.summaries.length = world.allowance.length = 0
@@ -174,7 +174,7 @@ export function createMockApi(): AutopilotApi {
     },
     spend: {
       today: async () => world.today,
-      allowance: async () => world.allowance
+      allowance: async () => options.readsFail ? Promise.reject(new Error('The file could not be read.')) : world.allowance
     },
     autonomy: { paused: async () => paused, setPaused: async (p) => ((paused = p), changed()) },
     project: { pickDirectory: async () => '/home/dev/new-project' },
@@ -230,7 +230,7 @@ export function createMockApi(): AutopilotApi {
         configs.set(id, { ...c, enabled })
         changed()
       },
-      usage: async () => usageHistory({ runs: summaries, rows: tasks, projects, now: Date.now() })
+      usage: async () => usageHistory({ runs: options.noPrices ? summaries.map((r) => ({ ...r, usage: { ...r.usage, costUsd: 0 } })) : summaries, rows: tasks, projects, now: Date.now() })
     },
     taskApp: {
       status: async (p, t) => appView(p, t),
