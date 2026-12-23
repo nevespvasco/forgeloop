@@ -212,7 +212,7 @@ export function createMockApi(): AutopilotApi {
         const row = tasks.find((x) => x.projectId === p && x.taskId === t)
         if (!message.trim()) throw new Error('The message is empty.')
         if (paused && row && row.phase !== 'working') throw new Error(PAUSED)
-        if (row?.phase === 'paused' || row?.phase === 'blocked') update(p, t, { phase: 'working', reason: undefined })
+        if (row?.phase === 'paused' || row?.phase === 'blocked') update(p, t, { phase: row.pullRequest ? 'waiting-checks' : 'working', reason: undefined })
         else if (row?.phase !== 'working') throw new Error('This task is not running, so there is nothing to write to.')
       },
       resumeTask: async (p, t) => {

@@ -36,8 +36,8 @@ state shown up to seven times. A person who had not built the app could not foll
   touched. Each place opens the tab that decides it.
 * **A drawing never says more than what was recorded.** A check whose command failed is failed, even though its step ended; a task held for a person
   says that an approval is not enough; an allowance is always said as *used*.
-* **A message box is only offered where the message arrives.** Resuming a task with a pull request, or without its run or worktree, drops a message, so
-  the box is not there.
+* **A message box is only offered where the message arrives.** A paused or blocked task keeps it for its next run or fix, or refuses it with the
+  reason and the text stays in the box (ADR-0129). A pull request whose worktree is gone always refuses, so the box is not there.
 * **The colours come from the Autopilot's own mark**: teal for what can be acted on, on the dark green of its tile (`styles/palette.css`). It changes
   the values of the shared tokens in this window only, never a name or a meaning; Forgeloop keeps its orange. Success is a leaf green here, so
   that it is not taken for the accent.

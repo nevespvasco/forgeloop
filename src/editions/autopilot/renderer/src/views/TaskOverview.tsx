@@ -33,7 +33,7 @@ export function TaskOverview({ row, run, report, events, paused, go, onChanged }
       {isStopped(row) && events.error ? <ErrorNote title="Could not read the history of this run" onRetry={() => void events.reload()}>{events.error}</ErrorNote> : null}
       </div>
       <div className="ap-columns__side">
-      {takesMessage(row, run) ? <WriteToTask row={row} run={run} events={events} paused={paused} onChanged={onChanged} /> : null}
+      {takesMessage(row) ? <WriteToTask row={row} run={run} events={events} paused={paused} onChanged={onChanged} /> : null}
       {row.runId && !row.worktreeRemoved && row.phase !== 'merged' && row.phase !== 'promoted' ? <TaskAppControl row={row} go={go} /> : null}
       {following || row.phase === 'queued' ? <Size row={row} onChanged={onChanged} /> : null}
       </div>
@@ -99,7 +99,7 @@ function WriteToTask({ row, run, events, paused, onChanged }: { row: TaskRow; ru
   }
   const readBy = (path: string | undefined): string => run?.stepRuns.find((s) => s.path === path)?.title ?? 'a step'
   return (
-    <Section title="Write to this task" hint={live ? 'The next step reads it once, as a note from you. It does not change the task and cannot skip a check.' : 'The task goes on from where it stopped, with your message.'}>
+    <Section title="Write to this task" hint={live ? 'The next step reads it once, as a note from you. It does not change the task and cannot skip a check.' : row.pullRequest ? 'The next fix of the pull request reads it once. If the checks pass first, the task waits for you instead of merging.' : 'The task goes on, and the step that does the work reads your message.'}>
       <div className="ap-panel__body">
         {messages.length ? (
           <ul className="ap-messages" aria-label="Messages sent to this task">

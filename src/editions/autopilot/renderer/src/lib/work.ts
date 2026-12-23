@@ -704,13 +704,12 @@ export function nowText(row: Pick<TaskRow, 'phase' | 'reason' | 'needsPerson' | 
 }
 
 /**
- * Whether a message can reach the task: a running one reads it, and a stopped one only when its own run goes on. One with a pull request is
- * just looked at again; one whose run ended well, is unknown, or stopped on a wrong base starts again (`resume` in the lifecycle).
+ * Whether a message can reach the task (ADR-0129): a running one reads it, and a stopped one keeps it for the run that goes on, starts again
+ * or fixes its pull request. What cannot take it is refused with the reason; only a pull request without its worktree always refuses.
  */
-export function takesMessage(row: Pick<TaskRow, 'phase' | 'pullRequest' | 'runId' | 'worktreeRemoved'>, run: Pick<Run, 'status' | 'stepRuns'> | undefined): boolean {
+export function takesMessage(row: Pick<TaskRow, 'phase' | 'pullRequest' | 'worktreeRemoved'>): boolean {
   if (row.phase === 'working') return true
-  if ((row.phase !== 'paused' && row.phase !== 'blocked') || row.pullRequest || !row.runId || row.worktreeRemoved || !run) return false
-  return run.status === 'cancelled' || (run.status === 'failed' && !run.stepRuns.some((s) => s.baseReport))
+  return (row.phase === 'paused' || row.phase === 'blocked') && !(row.pullRequest && row.worktreeRemoved)
 }
 
 /** The button that lets a stopped task go on, and in a line what happens then. The long name of a step stays out of the button. */
