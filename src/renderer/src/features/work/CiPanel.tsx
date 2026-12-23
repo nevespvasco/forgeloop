@@ -12,7 +12,6 @@ import { navigate } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { assertProvidersAvailable } from '@/lib/runGuard'
 import { toast } from '@/state/toasts'
-import { Card } from '@/components/Card'
 import { Callout } from '@/components/Callout'
 
 const REFRESH_MS = 15_000
@@ -97,10 +96,10 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
   const watch = view?.watch
 
   return (
-    <Card as="section" className="ci-panel" aria-labelledby="ci-heading">
+    <section className="pane-section ci-panel" aria-labelledby="ci-heading">
       <div className="ci-panel__head">
-        <h3 id="ci-heading" className="work-run__heading">Checks</h3>
-        <Badge tone={ci.tone}>{ci.label}</Badge>
+        <h3 id="ci-heading">Checks</h3>
+        {ci.tone === 'success' ? <span className="muted">{ci.label}</span> : <Badge tone={ci.tone}>{ci.label}</Badge>}
         {status ? <span className="faint mono" title="Head commit">{shortSha(status.headSha)}</span> : null}
         {watch ? (
           <Button size="sm" variant="ghost" loading={busy === 'stop'} onClick={() => void run('stop', async () => { await api.integrations.unwatchPr(pr); setView(undefined) })}>Stop following</Button>
@@ -122,12 +121,8 @@ export function CiPanel({ pr, fallbackCi }: { pr: PrRef; fallbackCi: keyof typeo
         </p>
       ) : null}
 
-      {error ? <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />}>
-{error}
-</Callout> : null}
-      {view?.error ? <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />}>
-The last check of GitHub failed: {view.error}. It will be tried again.
-</Callout> : null}
+      {error ? <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />}>{error}</Callout> : null}
+      {view?.error ? <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />}>The last check of GitHub failed: {view.error}. It will be tried again.</Callout> : null}
 
       {status ? (
         <ul className="ci-checks" aria-label="Check runs">
@@ -172,7 +167,7 @@ The last check of GitHub failed: {view.error}. It will be tried again.
               )}
             </Field>
             {status.ci === 'failure' ? (
-              <Button size="sm" variant="primary" icon="zap" disabled={!autoFixOn} loading={busy === 'fix'} onClick={() => void run('fix', async () => {
+              <Button size="sm" icon="zap" disabled={!autoFixOn} loading={busy === 'fix'} onClick={() => void run('fix', async () => {
                 const result = await api.integrations.fixNow(pr)
                 if ('runId' in result) toast.success('Fix run started', 'It stops at its approval step.')
                 else toast.info('No fix started', result.skipped)
@@ -184,10 +179,9 @@ The last check of GitHub failed: {view.error}. It will be tried again.
 
           {view?.descriptionStale ? (
             <Callout tone="warning" role="status" icon={<Icon name="alert" size={16} />}>
-                The AI-written part of the description was written for an earlier commit ({shortSha(status.descriptionSha ?? watch.describedAtSha)}); the branch is now at {shortSha(status.headSha)}.{' '}
-                <button type="button" className="link-button" disabled={busy === 'describe'} onClick={() => void run('describe', () => startDescriptionRun(pr))}>Draft a new one</button>. {DESCRIPTION_RUN}
-              
-</Callout>
+              The AI-written part of the description was written for an earlier commit ({shortSha(status.descriptionSha ?? watch.describedAtSha)}); the branch is now at {shortSha(status.headSha)}.{' '}
+              <button type="button" className="link-button" disabled={busy === 'describe'} onClick={() => void run('describe', () => startDescriptionRun(pr))}>Draft a new one</button>. {DESCRIPTION_RUN}
+            </Callout>
           ) : !status.hasAiSection ? (
             <p className="faint">
               The description has no AI section.{' '}
@@ -198,6 +192,6 @@ The last check of GitHub failed: {view.error}. It will be tried again.
           )}
         </>
       ) : null}
-    </Card>
+    </section>
   )
 }

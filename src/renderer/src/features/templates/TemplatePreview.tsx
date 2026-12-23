@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { FactoryTemplate, Project } from '@shared/domain'
 import { SKILL_SOURCE_LABEL, suggestSkills } from '@shared/skills-helpers'
-import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
-import { Modal } from '@/components/Modal'
 import { useSkillListing } from '@/features/skills/useSkillListing'
 import { navigate } from '@/lib/router'
 import { templateSkillHints, type TemplateSkillHint } from '@/lib/templateSkills'
@@ -63,81 +61,63 @@ interface Props {
   projectId: string
   /** Projects that link this template. */
   linkedProjects: readonly Pick<Project, 'id' | 'name'>[]
-  open: boolean
-  onClose(): void
   onChanged(): void
 }
 
-/** What does not fit on a template's card: its steps, the skill to use, and the projects that link it. */
-export function TemplatePreview({ template, projectId, linkedProjects, open, onClose, onChanged }: Props) {
-  const { busy, use } = useTemplateActions(template, projectId, onChanged)
+/** One template: what it is for, its steps, the skill to use, and under them what can be done with it. Give it the template's id as `key`. */
+export function TemplatePreview({ template, projectId, linkedProjects, onChanged }: Props) {
+  const { busy, use, restore, remove } = useTemplateActions(template, projectId, onChanged)
   const hints = templateSkillHints(template)
   const [wantSkill, setWantSkill] = useState(false)
   const [chosen, setChosen] = useState<Record<number, string | undefined>>({})
 
   return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      variant="drawer"
-      size="md"
-      title={template.name}
-      description={template.description || undefined}
-      footer={
-        <>
-          <Button onClick={onClose}>Close</Button>
-          <Button icon="edit" onClick={() => { onClose(); navigate({ page: 'templates', id: template.id }) }}>Edit…</Button>
-          <Button
-            variant="primary"
-            loading={busy}
-            disabled={!projectId}
-            onClick={() => void use(wantSkill ? { hints, chosen } : undefined).then((done) => done && onClose())}
-            aria-label={`Use template ${template.name}`}
-          >
-            Use template
-          </Button>
-        </>
-      }
-    >
-      <div className="template-preview">
-        <div className="template-preview__meta">
-          <Badge>{CATEGORY_LABEL[template.category]}</Badge>
-          {template.custom && !template.replaces ? <Badge tone="info">Yours</Badge> : null}
-          {template.replaces ? <Badge tone="info" title="Your edited version of a built-in template">Edited</Badge> : null}
+    <>
+      <header className="pane__head"><h2 className="pane__title">{template.name}</h2></header>
+      <div className="pane__scroll">
+        <div className="pane__body">
+          {template.description ? <p className="template-preview__description prose-width">{template.description}</p> : null}
+          <dl className="facts">
+            <dt>Category</dt>
+            <dd>{CATEGORY_LABEL[template.category]}</dd>
+            <dt>Made by</dt>
+            <dd>{template.replaces ? 'You, in place of the built-in one' : template.custom ? 'You' : 'Built-in'}</dd>
+            {linkedProjects.length > 0 ? <><dt>Suggested in</dt><dd>{linkedProjects.map((p) => p.name).join(', ')}</dd></> : null}
+          </dl>
+
+          <section className="pane-section" aria-labelledby="tpl-outline">
+            <h3 id="tpl-outline">Steps</h3>
+            <ol className="template-outline">
+              {template.outline.map((line) => <li key={line}>{line}</li>)}
+            </ol>
+          </section>
+
+          {hints.length > 0 ? (
+            <section className="pane-section" aria-labelledby="tpl-skill">
+              <h3 id="tpl-skill">Skills</h3>
+              <label className="skill-row__main">
+                <Checkbox checked={wantSkill} onChange={(on) => setWantSkill(on)} />
+                <span className="skill-row__text"><span className="skill-row__name">{hints.length === 1 ? hints[0]?.label : 'Use skills if they are available'}</span></span>
+              </label>
+              {wantSkill
+                ? hints.map((hint, i) => (
+                    <div key={i}>
+                      {hints.length > 1 ? <p className="field__label">{hint.label}</p> : null}
+                      <SkillHint hint={hint} group={`${template.id}-${i}`} selected={chosen[i]} onSelect={(name) => setChosen((c) => ({ ...c, [i]: name }))} />
+                    </div>
+                  ))
+                : null}
+            </section>
+          ) : null}
         </div>
-
-        <section aria-labelledby="tpl-outline">
-          <h3 id="tpl-outline" className="section-title">Steps</h3>
-          <ol className="template-card__outline">
-            {template.outline.map((line) => <li key={line}>{line}</li>)}
-          </ol>
-        </section>
-
-        {hints.length > 0 ? (
-          <section className="template-card__skill" aria-labelledby="tpl-skill">
-            <h3 id="tpl-skill" className="section-title">Skills</h3>
-            <label className="skill-row__main">
-              <Checkbox checked={wantSkill} onChange={(on) => setWantSkill(on)} />
-              <span className="skill-row__text"><span className="skill-row__name">{hints.length === 1 ? hints[0]?.label : 'Use skills if they are available'}</span></span>
-            </label>
-            {wantSkill
-              ? hints.map((hint, i) => (
-                  <div key={i}>
-                    {hints.length > 1 ? <p className="field__label">{hint.label}</p> : null}
-                    <SkillHint hint={hint} group={`${template.id}-${i}`} selected={chosen[i]} onSelect={(name) => setChosen((c) => ({ ...c, [i]: name }))} />
-                  </div>
-                ))
-              : null}
-          </section>
-        ) : null}
-
-        {linkedProjects.length > 0 ? (
-          <section aria-labelledby="tpl-linked">
-            <h3 id="tpl-linked" className="section-title">Suggested in</h3>
-            <p className="muted">{linkedProjects.map((p) => p.name).join(', ')}</p>
-          </section>
-        ) : null}
       </div>
-    </Modal>
+      <footer className="pane__foot">
+        {template.replaces ? <Button variant="danger" icon="refresh" onClick={() => void restore()}>Restore original…</Button> : null}
+        {template.custom && !template.replaces ? <Button variant="danger" icon="trash" onClick={() => void remove()}>Delete…</Button> : null}
+        <span className="spacer" />
+        <Button icon="edit" onClick={() => navigate({ page: 'templates', id: template.id })}>Edit</Button>
+        <Button variant="primary" loading={busy} disabled={!projectId} onClick={() => void use(wantSkill ? { hints, chosen } : undefined)} aria-label={`Use template ${template.name}`}>Use template</Button>
+      </footer>
+    </>
   )
 }

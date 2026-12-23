@@ -1,23 +1,24 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { SearchField } from 'aifactory-ui'
-import { Callout } from '@/components/Callout'
 import type { WorkItem, WorkItemRef, WorkSource } from '@shared/domain'
 import { parseWorkItemUrl, workItemKey } from '@shared/work'
 import { api } from '@/api'
-import { Badge } from '@/components/Badge'
 import { Button, IconButton } from '@/components/Button'
+import { Callout } from '@/components/Callout'
 import { EmptyState, ErrorState } from '@/components/EmptyState'
-import { Segmented } from '@/components/Fields'
 import { Icon, type IconName } from '@/components/Icon'
 import { Kbd } from '@/components/Kbd'
+import { PageHeader } from '@/components/PageHeader'
+import { Row, Rows, RowsHeading } from '@/components/Rows'
 import { SkeletonBlock } from '@/components/Skeleton'
-import { listWidth, useSplitter } from '@/components/Splitter'
+import { SplitView } from '@/components/SplitView'
+import { Tabs, tabPanelProps } from '@/components/Tabs'
 import { formatRelative } from '@/lib/format'
 import { useAsync } from '@/lib/hooks'
 import { navigate } from '@/lib/router'
-import { filterWorkItems, groupWorkItems, workStateTone } from '@/lib/work'
+import { filterWorkItems, groupWorkItems } from '@/lib/work'
 import { INTEGRATION_LABEL, isIntegrationUsable, useIntegrations } from '@/state/integrations'
-import { WorkDetail } from './WorkDetail'
+import { WorkDetail, type RunDraft } from './WorkDetail'
 
 type SourceFilter = 'all' | WorkSource
 
@@ -28,37 +29,18 @@ function itemIcon(ref: WorkItemRef): IconName {
 function itemWhere(item: WorkItem): string {
   const { ref } = item
   const id = ref.source === 'github' ? `#${ref.number}` : ref.source === 'linear' ? ref.id : INTEGRATION_LABEL[ref.source]
-  return [item.container, id, formatRelative(item.updatedAt)].filter(Boolean).join(' · ')
+  return [item.container, id].filter(Boolean).join(' · ')
 }
 
-/** The title and its state on the first line, where it is from and when on the second. Labels are in the detail. */
-function ItemList({ items, selectedKey, onSelect }: { items: readonly WorkItem[]; selectedKey: string | undefined; onSelect(ref: WorkItemRef): void }) {
-  return (
-    <ul className="work__items">
-      {items.map((item) => {
-        const selected = workItemKey(item.ref) === selectedKey
-        return (
-          <li key={workItemKey(item.ref)}>
-            <button type="button" className={`work-item${selected ? ' is-selected' : ''}`} data-nav-item aria-current={selected ? 'true' : undefined} onClick={() => onSelect(item.ref)}>
-              <Icon name={itemIcon(item.ref)} size={16} className="work-item__icon" />
-              <span className="work-item__main">
-                <span className="work-item__line">
-                  <span className="work-item__title truncate" title={item.title}>{item.title}</span>
-                  <Badge tone={workStateTone(item)}>{item.draft ? 'draft' : item.state}</Badge>
-                </span>
-                <span className="work-item__where truncate">{itemWhere(item)}</span>
-              </span>
-            </button>
-          </li>
-        )
-      })}
-    </ul>
-  )
+function linkLabel(ref: WorkItemRef): string {
+  if (ref.source === 'notion') return 'Notion page'
+  if (ref.source === 'obsidian') return 'Obsidian note'
+  if (ref.source === 'linear') return `Linear issue ${ref.id}`
+  return ref.kind === 'pr' ? `pull request #${ref.number}` : `issue #${ref.number}`
 }
 
 /** Everything you could start a factory from: assigned issues, review requests, your pull requests, your notes. */
 export function WorkList() {
-  const split = useSplitter('inbox', { initial: listWidth(440), min: 352, max: 900 })
   const statuses = useIntegrations((s) => s.statuses)
   const statusState = useIntegrations((s) => s.state)
   const statusError = useIntegrations((s) => s.error)
@@ -66,6 +48,7 @@ export function WorkList() {
   const [selected, setSelected] = useState<WorkItemRef | null>(null)
   const [source, setSource] = useState<SourceFilter>('all')
   const [text, setText] = useState('')
+  const [drafts, setDrafts] = useState<Readonly<Record<string, RunDraft>>>({})
 
   useEffect(() => {
     void loadStatuses()
@@ -96,95 +79,103 @@ export function WorkList() {
     setSelected(linkRef)
   }
 
+  const plain = (body: ReactNode): ReactNode => <><PageHeader title="Work" />{body}</>
+
   if (statusState === 'error' && statuses.length === 0) {
-    return <ErrorState title="Could not check your integrations" message={statusError ?? 'Unknown error'} onRetry={() => void loadStatuses()} />
+    return plain(<ErrorState title="Could not check your integrations" message={statusError ?? 'Unknown error'} onRetry={() => void loadStatuses()} />)
   }
-  if (statusState !== 'ready' && statusState !== 'error') return <div className="work__fill"><SkeletonBlock rows={8} label="Checking your integrations" /></div>
+  if (statusState !== 'ready' && statusState !== 'error') return plain(<div className="page__body"><SkeletonBlock rows={8} label="Checking your integrations" /></div>)
 
   if (usable.length === 0) {
     const anyEnabled = statuses.some((s) => s.enabled)
-    return (
-      <div className="work__fill">
-        <EmptyState
-          icon="inbox"
-          title={anyEnabled ? 'Finish connecting' : 'Connect a tool to see your work'}
-          description={
-            anyEnabled
-              ? 'An integration is on but still needs its token or folder.'
-              : 'Issues, review requests, pull requests and notes assigned to you show up here from GitHub, Linear, Notion or Obsidian.'
-          }
-        >
-          <Button variant="primary" icon="sliders" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Open integrations</Button>
-        </EmptyState>
-      </div>
+    return plain(
+      <EmptyState
+        icon="inbox"
+        title={anyEnabled ? 'Finish connecting' : 'Connect a tool to see your work'}
+        description={
+          anyEnabled
+            ? 'An integration is on but still needs its token or folder.'
+            : 'Issues, review requests, pull requests and notes assigned to you show up here from GitHub, Linear, Notion or Obsidian.'
+        }
+      >
+        <Button variant="primary" icon="sliders" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Open integrations</Button>
+      </EmptyState>
     )
   }
 
   const selectedKey = selected ? workItemKey(selected) : undefined
 
   return (
-    <div className={`work__layout${selected ? ' work__layout--detail' : ''}`} style={split.style}>
-      <section className="work__list" aria-label="Work items" aria-busy={listing.loading}>
-        {statusState === 'error' ? (
-          <ErrorState compact title="Could not refresh your integrations" message={statusError ?? 'Unknown error'} onRetry={() => void loadStatuses()} />
-        ) : null}
-        <div className="toolbar">
-          <SearchField
-            aria-label="Filter work items, or paste a GitHub, Linear or Notion link to open it"
-            aria-invalid={looksLikeLink && !linkRef ? true : undefined}
-            aria-describedby={looksLikeLink ? 'work-link-hint' : undefined}
-            placeholder="Search, or paste a link"
-            value={text}
-            onValueChange={setText}
-            hint={<Kbd shortcut="/" />}
-            data-search-input
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && linkRef) {
-                e.preventDefault()
-                openLink()
-              }
-            }}
-          />
-          {usable.length > 1 ? (
-            <Segmented<SourceFilter>
-              size="sm"
-              label="Source"
-              value={source}
-              options={[{ value: 'all', label: 'All' }, ...usable.map((k) => ({ value: k, label: INTEGRATION_LABEL[k] }))]}
-              onChange={setSource}
+    <>
+      <PageHeader
+        title="Work"
+        {...(listing.data ? { count: visible.length } : {})}
+        actions={
+          <>
+            <SearchField
+              wrapperClassName="work__search"
+              aria-label="Filter work items, or paste a GitHub, Linear or Notion link to open it"
+              aria-invalid={looksLikeLink && !linkRef ? true : undefined}
+              aria-describedby={looksLikeLink ? 'work-link-hint' : undefined}
+              placeholder="Search, or paste a link"
+              value={text}
+              onValueChange={setText}
+              hint={<Kbd shortcut="/" />}
+              data-search-input
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && linkRef) {
+                  e.preventDefault()
+                  openLink()
+                }
+              }}
             />
-          ) : null}
-          <IconButton size="sm" icon="refresh" label="Refresh" disabled={listing.loading} onClick={listing.reload} />
-        </div>
+            <IconButton icon="refresh" label="Refresh" disabled={listing.loading} onClick={listing.reload} />
+          </>
+        }
+      >
+        {usable.length > 1 ? (
+          <Tabs<SourceFilter> label="Source" idPrefix="work" value={source} onChange={setSource} tabs={[{ id: 'all', label: 'All' }, ...usable.map((k) => ({ id: k, label: INTEGRATION_LABEL[k] }))]} />
+        ) : null}
+      </PageHeader>
 
-        {looksLikeLink ? (
-          linkRef ? (
-            <button type="button" id="work-link-hint" className="work__link-hint" onClick={openLink}>
-              <Icon name="arrowRightSmall" size={14} />
-              <span className="truncate">Open {linkRef.source === 'notion' ? 'Notion page' : linkRef.source === 'obsidian' ? 'Obsidian note' : linkRef.source === 'linear' ? `Linear issue ${linkRef.id}` : linkRef.kind === 'pr' ? `pull request #${linkRef.number}` : `issue #${linkRef.number}`}</span>
-              <Kbd shortcut="enter" />
-            </button>
+      {looksLikeLink ? (
+        <div className="page__bar">
+          {linkRef ? (
+            <Button id="work-link-hint" size="sm" icon="arrowRightSmall" shortcut="enter" onClick={openLink}>Open {linkLabel(linkRef)}</Button>
           ) : (
             <p id="work-link-hint" className="field__error" role="alert">That is not a GitHub issue, pull request, Linear issue or Notion page link.</p>
-          )
-        ) : null}
+          )}
+        </div>
+      ) : null}
 
-        {listing.data?.errors.map((e) => (
-          <Callout tone="danger" key={e.source} role="alert" className="work__callout" icon={<Icon name="errorCircle" size={16} />} title={<>Could not load {INTEGRATION_LABEL[e.source]}</>}>
-{e.message}
-              <div className="work__callout-actions">
-                <button type="button" className="link-button" onClick={listing.reload}>Try again</button>
+      <SplitView
+        name="work"
+        detailLabel="Item details"
+        initial={56}
+        onBack={() => setSelected(null)}
+        detail={
+          selected && selectedKey ? (
+            <WorkDetail key={selectedKey} itemRef={selected} draft={drafts[selectedKey] ?? {}} onDraft={(patch) => setDrafts((all) => ({ ...all, [selectedKey]: { ...all[selectedKey], ...patch } }))} />
+          ) : null
+        }
+      >
+        <div className={`pane__scroll${listing.loading && listing.data ? ' work__list--refreshing' : ''}`} aria-busy={listing.loading} {...(usable.length > 1 ? tabPanelProps('work', source) : {})}>
+          {statusState === 'error' ? (
+            <ErrorState compact title="Could not refresh your integrations" message={statusError ?? 'Unknown error'} onRetry={() => void loadStatuses()} />
+          ) : null}
+          {listing.data?.errors.map((e) => (
+            <div key={e.source} className="work__callout">
+              <Callout tone="danger" role="alert" icon={<Icon name="errorCircle" size={16} />} title={<>Could not load {INTEGRATION_LABEL[e.source]}</>}>
+                <p>{e.message}</p>
+                <button type="button" className="link-button" onClick={listing.reload}>Try again</button>{' · '}
                 <button type="button" className="link-button" onClick={() => navigate({ page: 'settings', section: 'integrations' })}>Open integrations</button>
-              </div>
-            
-</Callout>
-        ))}
-
-        <div className={`work__scroll${listing.loading && listing.data ? ' is-refreshing' : ''}`}>
+              </Callout>
+            </div>
+          ))}
           {listing.error ? (
             <ErrorState title="Could not load your work" message={listing.error} onRetry={listing.reload} compact />
           ) : listing.loading && !listing.data ? (
-            <SkeletonBlock rows={8} label="Loading your work" />
+            <div className="page__body"><SkeletonBlock rows={8} label="Loading your work" /></div>
           ) : groups.length === 0 ? (
             <EmptyState
               compact
@@ -196,26 +187,26 @@ export function WorkList() {
             </EmptyState>
           ) : (
             groups.map((group) => (
-              <section key={group.reason} className="work__group" aria-labelledby={`work-group-${group.reason}`}>
-                <h2 id={`work-group-${group.reason}`} className="work__group-title">
-                  {group.label} <span className="work__count">{group.items.length}</span>
-                </h2>
-                <ItemList items={group.items} selectedKey={selectedKey} onSelect={setSelected} />
+              <section key={group.reason} aria-labelledby={`work-group-${group.reason}`}>
+                <RowsHeading id={`work-group-${group.reason}`} count={group.items.length}>{group.label}</RowsHeading>
+                <Rows label={group.label}>
+                  {group.items.map((item) => (
+                    <Row
+                      key={workItemKey(item.ref)}
+                      selected={workItemKey(item.ref) === selectedKey}
+                      onSelect={() => setSelected(item.ref)}
+                      icon={<Icon name={itemIcon(item.ref)} size={16} />}
+                      title={item.title}
+                      sub={itemWhere(item)}
+                      end={<><span>{item.draft ? 'draft' : item.state}</span><time className="work__when" dateTime={new Date(item.updatedAt).toISOString()}>{formatRelative(item.updatedAt)}</time></>}
+                    />
+                  ))}
+                </Rows>
               </section>
             ))
           )}
         </div>
-      </section>
-
-      {split.handle}
-      <section className="work__pane" aria-label="Item details">
-        {selected ? (
-          <WorkDetail key={workItemKey(selected)} itemRef={selected} onBack={() => setSelected(null)} />
-        ) : (
-          <EmptyState icon="inbox" title="Select an item" description="Read it here, then run a factory on it." />
-        )}
-      </section>
-    </div>
+      </SplitView>
+    </>
   )
 }
-

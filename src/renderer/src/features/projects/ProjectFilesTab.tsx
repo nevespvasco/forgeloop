@@ -2,7 +2,7 @@ import { effectiveIgnore, BUILTIN_CONTEXT_IGNORE, missingSecretPatterns } from '
 import type { Project } from '@shared/domain'
 import { Field, NumberField, Switch } from '@/components/Fields'
 import { MoreOptions } from '@/components/MoreOptions'
-import { SettingsBlock } from '@/components/SettingsList'
+import { SplitView } from '@/components/SplitView'
 import { ContextInspector } from '@/features/factories/ContextInspector'
 import { DefaultIgnores } from '@/features/factories/DefaultIgnores'
 import { PatternList } from '@/features/factories/PatternList'
@@ -28,8 +28,29 @@ export function ProjectFilesTab({ draft, setContext, revision, onRefresh }: Prop
   const toggle = (path: string): void => setContext({ include: context.include.includes(path) ? context.include.filter((p) => p !== path) : [...context.include, path] })
 
   return (
-    <div>
-      <SettingsBlock title="Files the model sees" description="Every factory in this project reads these.">
+    <SplitView
+      name="project-files"
+      detailLabel="Context inspector"
+      initial={50}
+      detail={
+        <>
+          <header className="pane__head">
+            <div className="pane__title">
+              <h2>Context inspector</h2>
+              <p className="project-files__lead">Exactly what is sent to the model.</p>
+            </div>
+          </header>
+          <div className="project-inspector"><ContextInspector projectPath={draft.path} context={withFolder} revision={revision} /></div>
+        </>
+      }
+    >
+      <header className="pane__head">
+        <div className="pane__title">
+          <h2>Files the model sees</h2>
+          <p className="project-files__lead">Every factory in this project reads these.</p>
+        </div>
+      </header>
+      <div className="pane__scroll"><div className="pane__body project-files-body">
         <section aria-label="Project files">
           <ProjectFiles
             projectPath={draft.path}
@@ -62,11 +83,7 @@ export function ProjectFilesTab({ draft, setContext, revision, onRefresh }: Prop
           </Field>
           <Switch checked={context.includeTree} onChange={(includeTree) => setContext({ includeTree })} label="Include a folder overview" description="A list of the folders, before the file contents." />
         </MoreOptions>
-      </SettingsBlock>
-
-      <SettingsBlock title="Context inspector" description="Exactly what is sent to the model.">
-        <ContextInspector projectPath={draft.path} context={withFolder} revision={revision} />
-      </SettingsBlock>
-    </div>
+      </div></div>
+    </SplitView>
   )
 }

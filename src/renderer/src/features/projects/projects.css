@@ -1,6 +1,18 @@
 .row--wrap {
   flex-wrap: wrap;
 }
+.project-search {
+  width: 16rem;
+}
+.project-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.project-panel:focus-visible {
+  outline-offset: -2px;
+}
 .project-templates__item {
   display: flex;
   align-items: center;
@@ -13,28 +25,76 @@
 .project-templates__item:hover {
   background: var(--bg-hover);
 }
-.project-card__path {
-  -webkit-line-clamp: 1;
-  overflow-wrap: anywhere;
-}
-.project-starts {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  margin-top: var(--space-4);
-}
+/* On every tab while something is unsaved, under the panel. */
 .save-bar {
-  display: flex;
-  flex: none;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-2) var(--space-5);
   font-size: var(--text-sm);
-  background: var(--warning-soft);
-  border-bottom: 1px solid var(--border);
 }
 .save-bar > svg {
   flex: none;
   color: var(--warning);
+}
+
+/* ---------- Files: the tree on the left, what is sent on the right ---------- */
+.project-panel .pane__title h2 {
+  font-size: inherit;
+  font-weight: inherit;
+}
+.project-files__lead {
+  font-size: var(--text-sm);
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.project-files-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+/* The pane is the frame: the tree and the results need none of their own. */
+.project-files-body .context__tree,
+.project-files-body .search-results .tree {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.project-inspector {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--space-1) var(--page-pad) var(--page-pad);
+  overflow: auto;
+}
+.project-inspector .inspector {
+  flex: 1;
+  min-height: 0;
+}
+.project-inspector .inspector__text {
+  flex: 1;
+  min-height: 12rem;
+  max-height: none;
+}
+/* Stacked under the tree there is no pane height to fill, so the text gets one of its own. */
+@container split (max-width: 56rem) {
+  .project-inspector .inspector__text {
+    max-height: 26rem;
+  }
+}
+
+/* ---------- Git: the whole width, its refresh beside the name ---------- */
+.project-git .settings-block {
+  grid-template-columns: minmax(0, 1fr);
+}
+.project-git .settings-block > header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.project-git .settings-block__action {
+  margin: 0;
+}
+.project-git .git-panel__changes {
+  padding: 0;
+  background: none;
+  border: 0;
 }

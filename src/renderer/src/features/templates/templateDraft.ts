@@ -34,7 +34,3 @@ export function onlyCardChanged(template: FactoryTemplate, draft: Factory): bool
   const { name: _draftName, description: _draftDescription, ...after } = draft
   return JSON.stringify(before) === JSON.stringify(after)
 }
-
-/** The shipped template a card stands in for, when it is your edited copy of one. */
-export const editedFrom = (template: FactoryTemplate, all: readonly FactoryTemplate[]): string | undefined =>
-  template.replaces ? (all.find((t) => t.id === template.replaces)?.name ?? template.replaces) : undefined

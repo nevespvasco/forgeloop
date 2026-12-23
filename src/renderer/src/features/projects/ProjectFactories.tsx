@@ -4,6 +4,8 @@ import type { Factory, Project } from '@shared/domain'
 import { api } from '@/api'
 import { Button } from '@/components/Button'
 import { EmptyState } from '@/components/EmptyState'
+import { Icon } from '@/components/Icon'
+import { Row, Rows, RowsHeading } from '@/components/Rows'
 import { FactoryCard, useLastRuns, useSchedules } from '@/features/factories/list/FactoryCard'
 import { factoryState } from '@/lib/factoryBoard'
 import { useAsync } from '@/lib/hooks'
@@ -24,37 +26,46 @@ export function ProjectFactories({ project, factories }: { project: Project; fac
 
   return (
     <>
-      {factories.length === 0 ? (
-        <EmptyState icon="layers" title="No factories in this project yet" description="A factory is a set of AI steps you can run again and again.">
-          <Button icon="plus" variant="primary" onClick={() => newFactoryInProject(project)}>New factory</Button>
-        </EmptyState>
-      ) : (
-        <>
-          {long ? <SearchField aria-label="Search factories in this project" placeholder="Search factories" value={query} onValueChange={setQuery} data-search-input /> : null}
-          {shown.length === 0 ? (
-            <EmptyState compact icon="search" title="No matching factories" description={`Nothing matches “${query.trim()}”.`}>
-              <Button onClick={() => setQuery('')}>Clear search</Button>
-            </EmptyState>
-          ) : (
-            <ul className="card-grid factory-grid" aria-label="Factories in this project">
-              {shown.map((factory) => {
-                const lastRun = lastRuns?.get(factory.id)
-                return <FactoryCard key={factory.id} factory={factory} state={factoryState(factory, lastRun)} lastRun={lastRun} runsKnown={lastRuns !== undefined} schedule={schedules.get(factory.id)} showProject={false} />
-              })}
-            </ul>
-          )}
-        </>
-      )}
-      {suggested.length > 0 ? (
-        <section className="project-starts" aria-label="Start from a template">
-          <h2 className="settings-block__title">Start from a template</h2>
-          <div className="row row--wrap">
-            {suggested.map((t) => (
-              <Button key={t.id} icon="grid" loading={start.busy === t.id} onClick={() => void start.run(t.id, () => newFactoryFromTemplateInProject(t.id, project))}>{t.name}</Button>
-            ))}
-          </div>
-        </section>
+      {long ? (
+        <div className="page__bar">
+          <SearchField wrapperClassName="project-search" aria-label="Search factories in this project" placeholder="Search factories" value={query} onValueChange={setQuery} data-search-input />
+        </div>
       ) : null}
+      <div className="page__body page__body--flush">
+        {factories.length === 0 ? (
+          <EmptyState icon="layers" title="No factories in this project yet" description="A factory is a set of AI steps you can run again and again.">
+            <Button icon="plus" variant="primary" onClick={() => newFactoryInProject(project)}>New factory</Button>
+          </EmptyState>
+        ) : shown.length === 0 ? (
+          <EmptyState compact icon="search" title="No matching factories" description={`Nothing matches “${query.trim()}”.`}>
+            <Button onClick={() => setQuery('')}>Clear search</Button>
+          </EmptyState>
+        ) : (
+          <Rows label="Factories in this project">
+            {shown.map((factory) => {
+              const lastRun = lastRuns?.get(factory.id)
+              return <FactoryCard key={factory.id} factory={factory} state={factoryState(factory, lastRun)} lastRun={lastRun} runsKnown={lastRuns !== undefined} schedule={schedules.get(factory.id)} showProject={false} />
+            })}
+          </Rows>
+        )}
+        {suggested.length > 0 ? (
+          <section aria-label="Start from a template">
+            <RowsHeading count={suggested.length}>Start from a template</RowsHeading>
+            <Rows label="Start from a template">
+              {suggested.map((t) => (
+                <Row
+                  key={t.id}
+                  icon={<Icon name="grid" size={16} />}
+                  title={t.name}
+                  sub={t.description}
+                  end={start.busy === t.id ? 'Opening…' : 'Use template'}
+                  onSelect={() => { if (!start.busy) void start.run(t.id, () => newFactoryFromTemplateInProject(t.id, project)) }}
+                />
+              ))}
+            </Rows>
+          </section>
+        ) : null}
+      </div>
     </>
   )
 }

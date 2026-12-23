@@ -1,4 +1,3 @@
-import { PageHeader } from '@/components/PageHeader'
 import { useDocumentTitle } from '@/lib/hooks'
 import { WorkList } from './WorkList'
 import './work.css'
@@ -7,8 +6,7 @@ import './work.css'
 export function WorkPage() {
   useDocumentTitle('Work · Forgeloop')
   return (
-    <div className="page page--fill work">
-      <PageHeader title="Work" />
+    <div className="page">
       <WorkList />
     </div>
   )

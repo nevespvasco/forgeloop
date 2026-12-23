@@ -79,7 +79,7 @@ export function TemplateDetailsDialog({ open, title, description, confirmLabel, 
             />
           )}
         </Field>
-        <Field label="Description" hint="Shown on the template card.">
+        <Field label="Description" hint="Shown in the list of templates.">
           {(id) => <TextArea id={id} rows={3} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} />}
         </Field>
         <Field label="Category">
