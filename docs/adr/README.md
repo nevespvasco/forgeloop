@@ -186,4 +186,5 @@ To change a decision, write a new ADR that supersedes the old one (set the old o
 | [0175](0175-a-late-finding-gets-one-fix-round.md) | A late finding gets one fix round | Accepted |
 | [0176](0176-the-same-files-are-not-judged-twice-and-a-late-disagreement-waits-for-a-person.md) | The same files are not judged twice, and a late disagreement waits for a person | Accepted |
 | [0177](0177-nothing-hidden-one-purpose-per-screen.md) | Nothing hidden, and one purpose per screen | Accepted |
+| [0178](0178-the-autopilot-interface-has-one-place-for-each-thing.md) | The Autopilot interface has one place for each thing | Accepted |
 | [0179](0179-the-app-asks-before-it-closes-with-unsaved-edits.md) | The app asks before it closes with unsaved edits | Accepted |

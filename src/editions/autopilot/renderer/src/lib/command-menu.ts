@@ -1,6 +1,6 @@
 import type { WorkBoard } from '@autopilot/shared/api'
 import type { TaskPhase } from '@autopilot/shared/types'
-import { PHASE_LABEL, sortTasks } from './work'
+import { shownId, sortTasks, statusOf } from './work'
 import { sourceLabel } from '@autopilot/shared/source-label'
 
 /**
@@ -51,7 +51,7 @@ export function commandEntries(board: Pick<WorkBoard, 'projects' | 'tasks' | 'pa
       id: `task:${task.projectId}/${task.taskId}`,
       group: 'Tasks',
       label: task.title,
-      hint: [task.taskId, PHASE_LABEL[task.phase], names.get(task.projectId)].filter(Boolean).join(' · '),
+      hint: [shownId(task.taskId), statusOf(task).label, names.get(task.projectId)].filter(Boolean).join(' · '),
       keywords: task.pullRequest ? `#${task.pullRequest.number} ${task.pullRequest.repo}` : '',
       phase: task.phase,
       target: { kind: 'task', projectId: task.projectId, taskId: task.taskId }

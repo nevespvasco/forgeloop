@@ -25,12 +25,8 @@
 @import 'aifactory-ui/source/empty-state.css';
 @import 'aifactory-ui/source/spinner.css';
 @import 'aifactory-ui/source/agent-orchestration.css';
-@import 'aifactory-ui/source/agent-lanes.css';
-@import 'aifactory-ui/source/critical-path.css';
 @import 'aifactory-ui/source/context-window.css';
 @import 'aifactory-ui/source/cost-waterfall.css';
-@import 'aifactory-ui/source/workflow-builder.css';
-@import 'aifactory-ui/source/flow-builder.css';
 @import 'aifactory-ui/source/combobox.css';
 @import 'aifactory-ui/source/form-field.css';
 @import 'aifactory-ui/source/tabs.css';
@@ -39,13 +35,17 @@
 @import 'aifactory-ui/source/disclosure.css';
 @import 'aifactory-ui/source/secret-field.css';
 @import 'aifactory-ui/source/suggest-input.css';
-@import 'aifactory-ui/source/stat-card.css';
 @import 'aifactory-ui/source/trend-chart.css';
-@import 'aifactory-ui/source/breakdown-chart.css';
-@import 'aifactory-ui/source/agent-inbox.css';
-@import 'aifactory-ui/source/integration-settings.css';
-@import 'aifactory-ui/source/app-directory.css';
-@import 'aifactory-ui/source/secret-field.css';
+@import 'aifactory-ui/source/dropdown-menu.css';
+@import 'aifactory-ui/source/skeleton.css';
+@import 'aifactory-ui/source/text-area.css';
+@import 'aifactory-ui/source/run-timeline.css';
+@import 'aifactory-ui/source/stage-strip.css';
 
 @import '../../../../../renderer/src/styles/sibling.css';
 @import './edition.css';
+@import './ui.css';
+@import './work.css';
+@import './projects.css';
+@import './task.css';
+@import './settings.css';

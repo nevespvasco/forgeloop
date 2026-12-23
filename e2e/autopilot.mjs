@@ -44,9 +44,16 @@ try {
   log(`Forgeloop Autopilot ${info.version}: own bridge, isolated data folder`)
 
   // 2. The Work screen renders against the real services, empty.
-  await page.getByRole('heading', { name: 'Work' }).waitFor()
+  await page.getByRole('heading', { name: 'Work', exact: true }).waitFor()
   await page.getByText('No projects yet').waitFor()
-  log('Work: empty state')
+  // A new installation is told what is missing, each line with the button that goes there.
+  await page.getByRole('button', { name: 'Set up GitHub' }).click()
+  await page.getByRole('dialog', { name: 'GitHub' }).waitFor()
+  if ((await page.evaluate(() => window.autopilot.settings.get())).integrations.github.enabled) fail('opening an integration switched it on')
+  await page.getByRole('dialog', { name: 'GitHub' }).getByRole('button', { name: 'Close' }).last().click()
+  await page.getByRole('button', { name: 'Work', exact: true }).click()
+  await page.getByText('No projects yet').waitFor()
+  log('Work: empty state, and its steps lead to the place that does them')
 
   // 3. A project, its defaults, and the rule that stops autonomy being switched on before the setup is done.
   const card = await page.evaluate((path) => window.autopilot.setup.addProject(path), project)
@@ -84,9 +91,10 @@ try {
   log('integration branch created from the setup')
 
   // 6. The UI: the project is listed, its setup opens, pause works and shows.
-  await page.getByRole('button', { name: 'Projects' }).click()
-  await page.getByRole('heading', { name: 'Projects' }).waitFor()
-  await page.getByRole('button', { name: 'Set up' }).click()
+  await page.getByRole('button', { name: 'Projects', exact: true }).click()
+  await page.getByRole('heading', { name: 'Projects', exact: true }).waitFor()
+  await page.getByRole('button', { name: `Set up ${card.name}` }).click()
+  await page.getByRole('heading', { name: card.name, exact: true }).waitFor()
   await page.getByText('Where tasks come from').waitFor()
   await page.getByRole('button', { name: 'Pause autonomy' }).click()
   await page.getByRole('button', { name: 'Resume autonomy' }).waitFor()
@@ -95,14 +103,14 @@ try {
   log('Projects setup opens; pause and resume cross the bridge')
 
   // 7. Settings and Usage render with real data.
-  await page.getByRole('button', { name: 'Usage' }).click()
-  await page.getByRole('heading', { name: 'Usage' }).waitFor()
+  await page.getByRole('button', { name: 'Usage', exact: true }).click()
+  await page.getByRole('heading', { name: 'Usage', exact: true }).waitFor()
   const history = await page.evaluate(() => window.autopilot.work.usage())
   if (history.days.length !== 30 || history.all.costUsd.length !== 30) fail(`usage history has the wrong shape: ${JSON.stringify(history).slice(0, 300)}`)
   // A fresh app has spent nothing: the screen says so instead of drawing empty charts.
   await page.getByText('Nothing was spent in the last 30 days').waitFor()
   await page.getByText('Allowance windows').waitFor()
-  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('tab', { name: 'Integrations' }).click()
   await page.getByText('Tasks assigned to you, and their states.').waitFor()
   log('Usage (history over the bridge, empty state) and Settings render')
