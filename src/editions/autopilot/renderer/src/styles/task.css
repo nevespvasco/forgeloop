@@ -16,6 +16,12 @@
 .ap-diagram { --drawing-shown: max(20rem, var(--drawing) + 2.25rem); height: var(--drawing-shown); margin-inline: calc(var(--space-6) * -1); border-block: 1px solid var(--border); }
 .ap-diagram[data-open='true'] { height: calc(var(--drawing-shown) + 16rem); }
 .ap-diagram__kit { height: 100%; }
+/* The drawing lies deepest and its cards stand out of it, each with an edge in the colour of its kind. What has not started is quieter, but still read. */
+.ap-diagram__canvas { background-color: var(--bg-sunken); }
+.ap-diagram [data-node-card] { background: var(--bg-elevated); border-color: var(--border-strong); }
+.ap-diagram [data-node-id]:has(svg[data-kind]) > [data-node-card] { border-color: color-mix(in srgb, var(--k, var(--border-strong)) 45%, var(--border)); border-top: 3px solid var(--k, var(--border-strong)); }
+.ap-diagram [data-node-id]:has(svg[data-kind]) > span:first-child { background: color-mix(in srgb, var(--k, var(--text-muted)) 20%, var(--bg-elevated)); color: var(--k, var(--text)); font-weight: var(--weight-strong); }
+.ap-diagram [data-node-id].opacity-60 { opacity: 0.8; }
 /* The kit puts its zoom buttons over the middle column, which is where a round's checks are. */
 .ap-diagram__canvas > [data-no-pan]:has([aria-label='Zoom in']) { left: auto; right: var(--space-4); bottom: var(--space-4); translate: none; }
 /* Unlayered, so it wins over the kit's fixed canvas height. */

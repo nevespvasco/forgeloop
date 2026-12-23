@@ -13,6 +13,7 @@ const PATH = [
 ] as const
 
 const ICONS = [ClipboardList, GitBranch, Code2, ShieldCheck, GitPullRequest, CheckCheck, GitMerge, Undo2] as const
+const KINDS = ['task', 'tracker', 'implement', 'check', 'pull-request', 'ci', 'merge', 'tracker'] as const
 
 /** The path as a drawing: one card after the other, joined by a line. */
 export function TaskPath() {
@@ -20,7 +21,7 @@ export function TaskPath() {
     <ol className="ap-path">
       {PATH.map(([title, text], i) => {
         const Icon = ICONS[i] ?? ClipboardList
-        return <li key={title}><span className="ap-tile" aria-hidden="true"><Icon /></span><div><strong>{title}</strong><span>{text}</span></div></li>
+        return <li key={title}><span className="ap-tile" data-kind={KINDS[i]} aria-hidden="true"><Icon /></span><div><strong>{title}</strong><span>{text}</span></div></li>
       })}
     </ol>
   )

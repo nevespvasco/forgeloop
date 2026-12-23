@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { formatElapsed } from '../src/renderer/src/lib/clock'
+import { enterFrom } from '../src/renderer/src/lib/pageEnter'
+
+describe('the move between pages', () => {
+  it('comes from the side the page lies on in the sidebar', () => {
+    expect(enterFrom('home', 'settings')).toBe(1)
+    expect(enterFrom('settings', 'home')).toBe(-1)
+    expect(enterFrom('factories', 'factory')).toBe(1)
+    expect(enterFrom('factory', 'factories')).toBe(-1)
+    expect(enterFrom('factory', 'factory')).toBe(1)
+  })
+})
 
 describe('motion helpers', () => {
   it('formats elapsed time without a blank first second', () => {

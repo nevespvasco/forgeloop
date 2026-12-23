@@ -80,7 +80,7 @@ export function WorkView({ board, task, go }: { board: Loadable<WorkBoard>; task
       {problems}
       {!running ? <GetStarted projects={data.projects} go={go} /> : null}
       {shown.map((g) => (
-        <section className="ap-group" key={g.id} aria-labelledby={`group-${g.id}`}>
+        <section className="ap-group" key={g.id} data-group={g.id} aria-labelledby={`group-${g.id}`}>
           <h2 id={`group-${g.id}`}>{g.label} <span className="ap-count">{groups[g.id].length + (g.id === 'done' ? hidden : 0)}</span></h2>
           <ul>
             {groups[g.id].map((row) => (

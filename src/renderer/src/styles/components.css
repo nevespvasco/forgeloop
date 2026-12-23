@@ -957,19 +957,6 @@ details[open]::details-content {
   }
 }
 
-/* An empty state arrives in a short stagger, once. */
-.empty > * {
-  animation: empty-in var(--dur-base) var(--ease-out) both;
-}
-.empty > :nth-child(2) {
-  animation-delay: var(--stagger);
-}
-.empty > :nth-child(3) {
-  animation-delay: calc(var(--stagger) * 2);
-}
-.empty > :nth-child(4) {
-  animation-delay: calc(var(--stagger) * 3);
-}
 @keyframes empty-in {
   from {
     opacity: 0;
@@ -1028,32 +1015,6 @@ details[open]::details-content {
   from {
     stroke-dashoffset: 14;
   }
-}
-/* Cards of a grid arrive in a short stagger, the first dozen only. */
-.card-grid > *,
-.board__cards > li {
-  animation: empty-in var(--dur-base) var(--ease-out) both;
-}
-.card-grid > :nth-child(2),
-.board__cards > li:nth-child(2) {
-  animation-delay: calc(var(--stagger) * 1);
-}
-.card-grid > :nth-child(3),
-.board__cards > li:nth-child(3) {
-  animation-delay: calc(var(--stagger) * 2);
-}
-.card-grid > :nth-child(4),
-.board__cards > li:nth-child(4) {
-  animation-delay: calc(var(--stagger) * 3);
-}
-.card-grid > :nth-child(5) {
-  animation-delay: calc(var(--stagger) * 4);
-}
-.card-grid > :nth-child(6) {
-  animation-delay: calc(var(--stagger) * 5);
-}
-.card-grid > :nth-child(n + 7) {
-  animation-delay: calc(var(--stagger) * 6);
 }
 /* A slow, faint grid behind a full-size empty state, fading out at the edges. */
 .empty:not(.empty--compact) {

@@ -23,7 +23,7 @@ import { TemplatesPage } from '@/features/templates/TemplatesPage'
 import { UsagePage } from '@/features/usage/UsagePage'
 import { NeedsYouPage } from '@/features/needs/NeedsYouPage'
 import { WorkPage } from '@/features/work/WorkPage'
-import { playPageEnter } from '@/lib/pageEnter'
+import { enterFrom, playPageEnter } from '@/lib/pageEnter'
 import { useRoute, type Route } from '@/lib/router'
 import { useCatalog } from '@/state/catalog'
 import { startRunSync, useAwaitingCount } from '@/state/runs'
@@ -112,14 +112,14 @@ export function App() {
 
   const routeKey = route.page === 'factory' ? `factory/${route.id}` : route.page
   const mainRef = useRef<HTMLDivElement>(null)
-  const firstRoute = useRef(true)
+  const lastPage = useRef<Route['page'] | undefined>(undefined)
   useEffect(() => {
     // Not on first paint: startup should not animate, only navigation.
-    if (firstRoute.current) {
-      firstRoute.current = false
-      return
-    }
-    if (mainRef.current) playPageEnter(mainRef.current)
+    const from = lastPage.current
+    lastPage.current = route.page
+    if (from && mainRef.current) playPageEnter(mainRef.current, enterFrom(from, route.page))
+    // `route.page` is part of the key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeKey])
 
   return (

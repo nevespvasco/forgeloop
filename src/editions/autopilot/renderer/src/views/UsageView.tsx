@@ -181,7 +181,7 @@ function Results({ loop }: { loop: LoopMetrics }) {
         </div>
       </Section>
       <Section title="What fixes were for">
-        <ul className="ap-legend ap-legend--bars">{fixes.map(([name, n]) => <li key={name}><span>{name}{n > 0 ? <i className="ap-bar" style={{ width: `${(n / most) * 100}%` }} /> : null}</span><b>{n}</b></li>)}</ul>
+        <ul className="ap-legend ap-legend--bars">{fixes.map(([name, n]) => <li key={name}><span>{name}{n > 0 ? <i className="ap-bar" data-part="fix" style={{ width: `${(n / most) * 100}%` }} /> : null}</span><b>{n}</b></li>)}</ul>
       </Section>
     </>
   )

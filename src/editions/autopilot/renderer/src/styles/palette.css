@@ -1,20 +1,23 @@
 /*
- * The Autopilot's own colours, taken from its mark (build/autopilot/icon.svg): the teal of the loop for what can be acted on, and the
- * dark green of its tile under everything. Only the values change: the names and their meaning are the shared tokens' (ADR-0019, ADR-0178),
- * and the assisted app keeps its own. Success is a leaf green here, so that "it went well" is not mistaken for "press this".
+ * The Autopilot's own colours (ADR-0178). Only the values change: the names and their meaning are the shared tokens' (ADR-0019), and the
+ * assisted app keeps its own.
+ *
+ *   Surfaces are a neutral slate with no green in it, in steps far enough apart to tell the frame, a list and what is open from each other.
+ *   Teal, from the app's mark, is only ever "press this". Amber waits for a person, blue is at work, green went well, red failed.
+ *   The kinds of step keep the shared palette of ADR-0050, so a card is known by its colour before it is read.
  */
 :root {
-  --bg: #101615;
-  --bg-elevated: #161e1d;
-  --bg-raised: #1d2725;
-  --bg-sunken: #0b1110;
-  --bg-hover: rgb(230 255 248 / 0.045);
-  --bg-active: rgb(230 255 248 / 0.085);
-  --border: #232e2c;
-  --border-strong: #34423f;
-  --text: #e8eeec;
-  --text-muted: #a0ada9;
-  --text-faint: #82908c;
+  --bg: #15181e;
+  --bg-elevated: #1d2129;
+  --bg-raised: #292f3a;
+  --bg-sunken: #0f1116;
+  --bg-hover: rgb(226 234 255 / 0.055);
+  --bg-active: rgb(226 234 255 / 0.11);
+  --border: #2e3541;
+  --border-strong: #4a5464;
+  --text: #f3f5f8;
+  --text-muted: #bac2cf;
+  --text-faint: #98a2b2;
 
   --accent: #2fd0b0;
   --accent-strong: #5eead4;
@@ -22,8 +25,14 @@
   --accent-soft: rgb(47 208 176 / 0.13);
   --accent-line: rgb(47 208 176 / 0.42);
 
-  --success: #93cb63;
-  --success-soft: rgb(147 203 99 / 0.13);
+  --success: #8fd460;
+  --success-soft: rgb(143 212 96 / 0.15);
+  --warning: #f7c04a;
+  --warning-soft: rgb(247 192 74 / 0.15);
+  --error: #ff8080;
+  --error-soft: rgb(255 128 128 / 0.15);
+  --info: #74b0ff;
+  --info-soft: rgb(116 176 255 / 0.15);
 
-  --code-bg: #0c1211;
+  --code-bg: #0f1116;
 }

@@ -6,20 +6,20 @@ import { diagramView, statusOf, type orchestrationOf, type OrchestrationEvent, t
 
 const STATUS_LABELS = { done: 'Done', running: 'Running', failed: 'Failed', needs: 'Needs you', queued: 'Not started' } as const
 const ICON: Record<OrchestrationKind, ReactNode> = {
-  task: <ClipboardList />,
-  plan: <ListChecks />,
-  read: <ScanSearch />,
-  implement: <Code2 />,
-  verify: <Workflow />,
-  check: <Terminal />,
-  review: <ShieldCheck />,
-  fix: <Hammer />,
-  ui: <Monitor />,
-  'pull-request': <GitPullRequest />,
-  ci: <CheckCheck />,
-  approval: <UserCheck />,
-  merge: <GitMerge />,
-  tracker: <Bot />
+  task: <ClipboardList data-kind="task" />,
+  plan: <ListChecks data-kind="plan" />,
+  read: <ScanSearch data-kind="read" />,
+  implement: <Code2 data-kind="implement" />,
+  verify: <Workflow data-kind="verify" />,
+  check: <Terminal data-kind="check" />,
+  review: <ShieldCheck data-kind="review" />,
+  fix: <Hammer data-kind="fix" />,
+  ui: <Monitor data-kind="ui" />,
+  'pull-request': <GitPullRequest data-kind="pull-request" />,
+  ci: <CheckCheck data-kind="ci" />,
+  approval: <UserCheck data-kind="approval" />,
+  merge: <GitMerge data-kind="merge" />,
+  tracker: <Bot data-kind="tracker" />
 }
 const EVENT_ICON: Record<OrchestrationEvent['kind'], ReactNode> = { info: <Info />, retry: <RotateCcw />, error: <AlertTriangle /> }
 

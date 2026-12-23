@@ -41,6 +41,8 @@ consequences sat in a tooltip, and one page (Work) that did four jobs.
   *Approve* and *Reject* that shows neither the command nor what an answer does, so the board is now plain columns of the app's own runs. The run screen
   plays a script on its own clock and has no loops, parallel steps or questions. The usage and home screens have fixed figures and menus this app has
   no data for. Their layout is what the pages follow; the parts come from the kit where one takes real data.
+* **One movement between pages.** A new page slides in a little from the side it lies on in the sidebar, and fades in (`lib/pageEnter.ts`). Cards and
+  empty states no longer arrive one by one on top of it (ADR-0019, motion addendum). Reduced motion gets the fade only.
 * Choosing another row never drops typed text: the panel stays in the page, or the app asks first.
 
 ## Consequences

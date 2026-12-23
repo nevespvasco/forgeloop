@@ -38,9 +38,13 @@ state shown up to seven times. A person who had not built the app could not foll
   says that an approval is not enough; an allowance is always said as *used*.
 * **A message box is only offered where the message arrives.** A paused or blocked task keeps it for its next run or fix, or refuses it with the
   reason and the text stays in the box (ADR-0129). A pull request whose worktree is gone always refuses, so the box is not there.
-* **The colours come from the Autopilot's own mark**: teal for what can be acted on, on the dark green of its tile (`styles/palette.css`). It changes
-  the values of the shared tokens in this window only, never a name or a meaning; Forgeloop keeps its orange. Success is a leaf green here, so
-  that it is not taken for the accent.
+* **The accent is the teal of the Autopilot's own mark, the surfaces are a neutral slate** (`styles/palette.css`). It changes the values of the
+  shared tokens in this window only, never a name or a meaning; Forgeloop keeps its orange. A first version put the mark's dark green under
+  everything, and the whole window was one tone: hard to read, and nothing stood apart. So the surfaces have no hue of the accent and lie in
+  clear steps (lists and header forward, what is open behind them, a drawing deepest), and each colour has one job: teal is pressed, amber
+  waits for a person, blue is at work, green went well, red failed. In a list the word of a state has its colour too, not only a dot.
+* **A kind of step is known by its colour**, the shared palette of ADR-0050: the same in a task's drawing and in the way of a project. The word is
+  always there as well.
 * **Tokens stand in for dollars** when no model has a price, and the screen says so. An allowance window whose use is not reported is never
   drawn as 0%.
 * **Three stored settings keep having no control**: `requireEvidence`, `gateRules` and `prodKeyExceptions`. They loosen or tighten safety rules,

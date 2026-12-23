@@ -8,7 +8,7 @@
 .btn { border-radius: var(--radius-sm); }
 .btn--md { height: var(--control-lg); padding-inline: var(--space-3); font-size: var(--text-base); }
 .btn--sm { height: var(--control); padding-inline: 0.625rem; font-size: var(--text-sm); }
-.btn--icon-md { width: var(--control-lg); height: var(--control-lg); color: var(--text-muted); }
+.btn--icon-md { width: var(--control-lg); height: var(--control-lg); background: var(--bg-raised); color: var(--text-muted); box-shadow: inset 0 0 0 1px var(--border-strong); }
 .btn--icon-md:hover { color: var(--text); }
 /* The one thing to do on a screen, in the accent (ADR-0019). The kit's dark theme paints it off-white. */
 .btn--primary { background: var(--accent); color: var(--accent-contrast); }
@@ -42,8 +42,8 @@ span[data-state='checked']:has(> [role='switch']), span[data-state='checked']:ha
 .ap-brand-mark { flex: none; display: block; }
 .ap-area { height: 100%; min-width: 0; }
 span.ap-needs { font-size: var(--text-xs); padding: 0 0.4375rem; cursor: inherit; }
-.ap-needs { padding: 0.1875rem 0.625rem; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-medium); white-space: nowrap; cursor: pointer; }
-.ap-needs:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.ap-needs { padding: 0.1875rem 0.625rem; border-radius: 999px; background: var(--warning-soft); color: var(--warning); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-medium); white-space: nowrap; cursor: pointer; }
+.ap-needs:hover { background: color-mix(in srgb, var(--warning) 24%, transparent); }
 .ap-needs:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* The other app's name is always readable here, not only under the pointer. */
 .ap-sibling { display: flex; }
@@ -63,6 +63,9 @@ span.ap-needs { font-size: var(--text-xs); padding: 0 0.4375rem; cursor: inherit
 .ap-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-6) var(--space-5) var(--space-10); display: flex; flex-direction: column; gap: var(--space-8); }
 .ap-split { flex: 1; min-height: 0; display: flex; }
 .ap-split > * { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+/* Three depths: the header and the lists stand forward, what is open lies on the page, a drawing lies deepest. */
+.ap-page { background: var(--bg); }
+.ap-head, .ap-list, .ap-side { background: var(--bg-elevated); }
 .ap-list { flex: 0 0 25rem; padding-block: var(--space-2) var(--space-8); border-inline-end: 1px solid var(--border); }
 .ap-list--short { flex-basis: 18rem; min-width: 16rem; }
 .ap-list--start { flex-basis: 56%; max-width: none; padding: var(--space-6) var(--space-5); }
@@ -126,6 +129,24 @@ span.ap-needs { font-size: var(--text-xs); padding: 0 0.4375rem; cursor: inherit
 .ap-dot[data-tone='warning']::before { background: var(--warning); }
 .ap-dot[data-tone='error']::before { background: var(--error); }
 .ap-dot[data-tone='info']::before, .ap-dot[data-tone='accent']::before { background: var(--info); }
+/* In a list the word has the colour too: a dot alone is too small to find. */
+.ap-dot[data-tone='success'] { color: var(--success); }
+.ap-dot[data-tone='warning'] { color: var(--warning); }
+.ap-dot[data-tone='error'] { color: var(--error); }
+.ap-dot[data-tone='info'], .ap-dot[data-tone='accent'] { color: var(--info); }
+
+/* The colour of each kind of step (ADR-0050): the same in a task's drawing, its timeline and the way of a project. */
+[data-kind] { --k: var(--text-muted); }
+[data-kind='plan'], [data-node-id]:has(svg[data-kind='plan']) { --k: var(--kind-plan); }
+[data-kind='read'], [data-node-id]:has(svg[data-kind='read']) { --k: var(--kind-structure); }
+[data-kind='implement'], [data-kind='ui'], [data-node-id]:has(svg[data-kind='implement']), [data-node-id]:has(svg[data-kind='ui']) { --k: var(--kind-generate); }
+[data-kind='fix'], [data-node-id]:has(svg[data-kind='fix']) { --k: var(--kind-machine); }
+[data-kind='verify'], [data-kind='check'], [data-kind='ci'], [data-node-id]:has(svg[data-kind='verify']), [data-node-id]:has(svg[data-kind='check']), [data-node-id]:has(svg[data-kind='ci']) { --k: var(--kind-test); }
+[data-kind='review'], [data-node-id]:has(svg[data-kind='review']) { --k: var(--kind-review); }
+[data-kind='pull-request'], [data-node-id]:has(svg[data-kind='pull-request']) { --k: var(--kind-pr); }
+[data-kind='approval'], [data-node-id]:has(svg[data-kind='approval']) { --k: var(--warning); }
+[data-kind='merge'], [data-node-id]:has(svg[data-kind='merge']) { --k: var(--kind-refine); }
+svg[data-kind] { color: var(--k); }
 .ap-loading { display: flex; flex-direction: column; gap: var(--space-2); }
 .ap-empty { width: 100%; max-width: none; margin-block: auto; }
 .ap-empty p { max-width: 26rem; }
